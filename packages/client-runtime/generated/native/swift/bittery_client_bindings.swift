@@ -12027,6 +12027,7 @@ public enum RuntimeErrorCode: Equatable, Hashable {
     case credentialUnavailable
     case storageUnavailable
     case retryableTransport
+    case connectionRequired
     case versionEvidenceUnavailable
     case authorityMissing
     case accessDenied
@@ -12083,23 +12084,25 @@ public struct FfiConverterTypeRuntimeErrorCode: FfiConverterRustBuffer {
 
         case 13: return .retryableTransport
 
-        case 14: return .versionEvidenceUnavailable
+        case 14: return .connectionRequired
 
-        case 15: return .authorityMissing
+        case 15: return .versionEvidenceUnavailable
 
-        case 16: return .accessDenied
+        case 16: return .authorityMissing
 
-        case 17: return .readOnly
+        case 17: return .accessDenied
 
-        case 18: return .quotaExceeded
+        case 18: return .readOnly
 
-        case 19: return .sizeRejected
+        case 19: return .quotaExceeded
 
-        case 20: return .sourceFailure
+        case 20: return .sizeRejected
 
-        case 21: return .sinkFailure
+        case 21: return .sourceFailure
 
-        case 22: return .invariantViolation
+        case 22: return .sinkFailure
+
+        case 23: return .invariantViolation
 
         default: throw UniffiInternalError.unexpectedEnumCase
         }
@@ -12161,40 +12164,44 @@ public struct FfiConverterTypeRuntimeErrorCode: FfiConverterRustBuffer {
             writeInt(&buf, Int32(13))
 
 
-        case .versionEvidenceUnavailable:
+        case .connectionRequired:
             writeInt(&buf, Int32(14))
 
 
-        case .authorityMissing:
+        case .versionEvidenceUnavailable:
             writeInt(&buf, Int32(15))
 
 
-        case .accessDenied:
+        case .authorityMissing:
             writeInt(&buf, Int32(16))
 
 
-        case .readOnly:
+        case .accessDenied:
             writeInt(&buf, Int32(17))
 
 
-        case .quotaExceeded:
+        case .readOnly:
             writeInt(&buf, Int32(18))
 
 
-        case .sizeRejected:
+        case .quotaExceeded:
             writeInt(&buf, Int32(19))
 
 
-        case .sourceFailure:
+        case .sizeRejected:
             writeInt(&buf, Int32(20))
 
 
-        case .sinkFailure:
+        case .sourceFailure:
             writeInt(&buf, Int32(21))
 
 
-        case .invariantViolation:
+        case .sinkFailure:
             writeInt(&buf, Int32(22))
+
+
+        case .invariantViolation:
+            writeInt(&buf, Int32(23))
 
         }
     }
