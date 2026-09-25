@@ -52,10 +52,7 @@ if (suites === undefined) {
 }
 
 // Linux runners have no display, so headed Chromium runs under Xvfb; macOS has its own.
-// `BITTERY_CHROMIUM_XVFB=required` forces the Linux path on any host (the script tests use it).
-const needsXvfb =
-	process.env.BITTERY_CHROMIUM_XVFB === "required" ||
-	process.platform !== "darwin";
+const needsXvfb = process.platform !== "darwin";
 const xvfbAvailable = (process.env.PATH ?? "")
 	.split(delimiter)
 	.filter((directory) => directory.length > 0)

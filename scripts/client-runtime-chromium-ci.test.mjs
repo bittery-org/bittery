@@ -72,7 +72,6 @@ rmSync(lockPath);
 			BITTERY_CHROMIUM_GATE_LOCK: lockPath,
 			BITTERY_CHROMIUM_GATE_LOG: logPath,
 			BITTERY_CHROMIUM_BUILD_LOG: buildLogPath,
-			BITTERY_CHROMIUM_XVFB: "required",
 			PATH: `${fixtureDirectory}:${process.env.PATH}`,
 		},
 	});
@@ -140,11 +139,7 @@ test("client Runtime Chromium acceptance fails before running when Xvfb is unava
 	const result = spawnSync(process.execPath, [runnerPath], {
 		cwd: packageRoot,
 		encoding: "utf8",
-		env: {
-			...process.env,
-			BITTERY_CHROMIUM_XVFB: "required",
-			PATH: emptyPath,
-		},
+		env: { ...process.env, PATH: emptyPath },
 	});
 
 	assert.notEqual(result.status, 0);
@@ -183,7 +178,6 @@ writeFileSync(process.env.BITTERY_CHROMIUM_GATE_LOG, JSON.stringify(process.argv
 			env: {
 				...process.env,
 				BITTERY_CHROMIUM_GATE_LOG: logPath,
-				BITTERY_CHROMIUM_XVFB: "required",
 				PATH: `${fixtureDirectory}:${process.env.PATH}`,
 			},
 		},
@@ -203,11 +197,7 @@ writeFileSync(process.env.BITTERY_CHROMIUM_GATE_LOG, JSON.stringify(process.argv
 		{
 			cwd: packageRoot,
 			encoding: "utf8",
-			env: {
-				...process.env,
-				BITTERY_CHROMIUM_XVFB: "required",
-				PATH: emptyPath,
-			},
+			env: { ...process.env, PATH: emptyPath },
 		},
 	);
 	assert.notEqual(unavailable.status, 0);
