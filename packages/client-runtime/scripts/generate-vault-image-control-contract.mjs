@@ -30,13 +30,6 @@ const cargo = (fixture = false) =>
 		],
 		{
 			cwd: root,
-			env: {
-				...process.env,
-				CARGO_TARGET_DIR:
-					process.env.CARGO_TARGET_DIR ??
-					"/home/julian/.cache/bittery-greenfield/cargo-target",
-				TMPDIR: process.env.TMPDIR ?? "/home/julian/.cache",
-			},
 		},
 	);
 const schema = JSON.parse((await cargo()).stdout);
