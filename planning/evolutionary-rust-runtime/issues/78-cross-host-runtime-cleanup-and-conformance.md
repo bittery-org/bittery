@@ -15,6 +15,9 @@ closure. Keep those callers and their direct API-contract dependencies visible i
 inventory until105/107 and101 complete their migration and acceptance. These follow-ups do not
 authorize credential mirroring or a generic authenticated proxy. Other Web-only Team/account
 ceremonies remain separate inventory items; passing101 does not establish all Web administration.
+[108](108-web-residual-authenticated-callers.md) owns those remaining authenticated Web callers
+(delivery 109–114), [115](115-runtime-key-material-ceremonies.md) the key-material ceremonies and
+[116](116-runtime-owned-signup-and-recovery.md) Signup/Recovery.
 
 ## Acceptance
 

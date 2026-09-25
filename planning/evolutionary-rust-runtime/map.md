@@ -66,6 +66,11 @@ It records current unaccepted work, approved decisions, evidence and remaining c
   must implement its independently reviewed foreground workflow after105 before101's joined
   acceptance can close. The [contract](recipient-provisioning-and-rotation.md) keeps private
   provisioning, retained Rotation identities and fresh authority in the existing Core owners.
+- [Residual Web callers](web-residual-runtime.md): after Runtime Sign-in, legacy-client Web callers
+  receive 401. [108](issues/108-web-residual-authenticated-callers.md) moves them behind
+  per-resource closed Runtime reads and online-only closed mutations. Shared presentation goes into
+  `@bittery/client-runtime`, and Dashboard and identity use local Runtime data offline. Delivery is
+  109–114. Key ceremonies (115) and Signup/Recovery (116) need their own specifications.
 
 - [Durable Attachment upload renewal](issues/103-durable-attachment-upload-renewal.md): extend the
   existing reservation owner with fixed global file identity, exact ciphertext signing, renewable
@@ -326,6 +331,9 @@ The original 59 tickets are complete. The Desktop/Extension production migration
 ### Delivery dependencies
 
 105 is resolved after100 and restores Team-page reads without a Session export.
+[108 — residual Web authenticated callers](issues/108-web-residual-authenticated-callers.md) is
+resolved and is the next Web delivery priority. 109 is ready; 110–112 follow it in parallel, then
+113, then 114. 115 (key ceremonies) and 116 (Signup/Recovery) need their own specifications.
 107 retains recipient provisioning, Rotation and their complete private/transport/convergence
 closure. Its frontier review is accepted and it is ready with both prerequisites complete.
 Its first bounded Add-Member path now passes Core controls and a real recipient Item-read
