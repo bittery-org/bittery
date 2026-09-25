@@ -73,12 +73,25 @@ mock.module(path.join(bgDir, "sync-manager.ts"), () => ({
 }));
 
 // A cold worker restores its unlocked accounts from storage before any message
-// is routed; the key it reports is what bootstrap hands the vault session.
+// is routed; the key it reports is what bootstrap hands the vault session. A
+// restored key always arrives with the delivery publication that captured it,
+// and bootstrap publishes the restored state inside that publication.
 let restoreCalls = 0;
+const currentPublication = {
+	check: () => {},
+	run: async <T>(
+		_accountId: string,
+		publish: (check: () => void) => Promise<T>,
+	): Promise<T> => publish(() => {}),
+};
 mock.module(path.join(bgDir, "services/session-restore.ts"), () => ({
 	restoreUnlockedSessions: async () => {
 		restoreCalls++;
-		return { accountIds: ["acc-1"], muk: RESTORED_MUK };
+		return {
+			accountIds: ["acc-1"],
+			muk: RESTORED_MUK,
+			publication: currentPublication,
+		};
 	},
 }));
 

@@ -48,6 +48,9 @@ mock.module(path.join(libDir, "storage.ts"), () => ({
 		},
 		getAutoLockTimeout: async () => -1,
 		getAutoLockTimeoutOrDefault: async () => -1,
+		// The vault-session singleton builds the background runtime at import, and its
+		// vault repository subscribes here; this test never locks through the store.
+		onUnlockStateChanged: () => () => {},
 	},
 	// Sibling of `storage`; the lock sequence takes both (packages/storage/CONTEXT.md §4.2).
 	itemCache: {

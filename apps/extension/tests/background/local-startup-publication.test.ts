@@ -16,7 +16,7 @@ mock.module(path.resolve(background, "../lib/storage.ts"), () => ({
 	storage: {},
 	itemCache: {},
 }));
-mock.module(path.join(background, "vault-session.ts"), () => ({
+mock.module(path.join(background, "vault-session/index.ts"), () => ({
 	vaultSession: {
 		dispatch: async (event: { type: string }) => {
 			events.push(event.type);

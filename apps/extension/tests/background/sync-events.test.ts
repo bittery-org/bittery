@@ -119,6 +119,18 @@ mock.module("@bittery/sync", () => ({
 
 mock.module("@bittery/core/services/account-lifecycle", () => ({
 	NO_CREDENTIAL_MIRROR: { purge: async () => {} },
+	// The worker graph (native messaging, auth, the account runtime) imports
+	// these by value at load; the SSE paths under test never call them.
+	IncompleteLifecycleOutcomeError: class extends Error {},
+	lockAccount: async () => {
+		throw new Error("lockAccount is not expected on the SSE path");
+	},
+	removeAccount: async () => {
+		throw new Error("removeAccount is not expected on the SSE path");
+	},
+	signOutAccount: async () => {
+		throw new Error("signOutAccount is not expected on the SSE path");
+	},
 	requireCompleteLifecycleOutcome: (value: unknown) => value,
 	lockAllAccounts: async () => {
 		lockAllCalls++;
@@ -133,6 +145,9 @@ mock.module("@bittery/core/services/account-lifecycle", () => ({
 mock.module(path.join(libDir, "storage.ts"), () => ({
 	storage: {
 		getAutoLockTimeoutOrDefault: async () => 600_000,
+		// The vault-session singleton builds the background runtime at import, and its
+		// vault repository subscribes here; this test never locks through the store.
+		onUnlockStateChanged: () => () => {},
 	},
 	itemCache: {
 		clearItemCache: async () => {},
