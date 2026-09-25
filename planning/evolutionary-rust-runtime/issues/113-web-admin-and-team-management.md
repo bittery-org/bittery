@@ -34,3 +34,15 @@ independent review was in progress and is not recorded. Next: review, then rebas
 bindings, client/index.ts and the React/presentation indexes), integrate, then 114. It added an
 optional `member_user_id` to `ReadTeamAdmin` for per-member access; review must confirm that closed
 extension. No check has been run.
+
+2026-09-25 implementation integrated on `web-residual/integration` after independent static review
+(two rounds, rebased onto 111). `ReadTeamAdmin { account_id }` stays as specified; per-member
+access is a separate closed `ReadTeamMemberAccess { account_id, user_id }` so a member click does not
+re-read the whole Team. `ReadAuditLog` walks bounded Server cursors in Core with typed, validated
+filters. `UpdateTeam`, `DeleteTeam` and `UpdateVaultMemberRole` are online-only commands with no
+Replica write. Shared Core de-duplication: one success-command transport and
+`ForegroundServerFlow::send_with_one_renewal` now serve 111, 112 and 113 (a held failed billing
+redirect is now fenced like every other command); one `useRuntimeServerCommand` hook serves the Web
+commands. Found for 114: the Team avatar upload/remove in `team-settings.tsx` (`useTeamAvatar`,
+`image-uploads`) still uses the legacy client. No check has been run yet; status stays `claimed`
+until the integrated checks pass.

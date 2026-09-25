@@ -4,7 +4,7 @@ import {
 	type QueryKey,
 	useQueryClient,
 } from "@tanstack/react-query";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { RuntimeClient } from "../../client";
 import { isConnectionRequired } from "../../presentation/server-read";
 import { useRuntimeClient } from "../context";
@@ -24,9 +24,10 @@ export interface RuntimeServerCommandOptions<Input, Output> {
 	/** Marks a command pending per row, e.g. per Session id; see `isPendingFor`. */
 	pendingKey?: (input: Input) => string;
 	/**
-	 * After `CONNECTION_REQUIRED`, invalidate once the host reports it is online again. For a
-	 * command whose reply may have been lost after the Server applied it (a Team deletion),
-	 * nothing can be re-read offline; the next online moment re-reads it instead.
+	 * After `CONNECTION_REQUIRED`, still invalidate: for a command whose reply may have been
+	 * lost after the Server applied it (a Team deletion), the reads are marked stale at once,
+	 * so the next mount or retry re-reads them even when only the Server was unreachable, and
+	 * they are invalidated again when the host next reports it is online.
 	 */
 	invalidateAfterReconnect?: boolean;
 }
@@ -54,6 +55,15 @@ export function useRuntimeServerCommand<Input, Output>(
 	// The latest options, so inline callbacks never recreate the command.
 	const latest = useRef(options);
 	latest.current = options;
+	// Reconnect re-reads are the caller's own pending work: released when it unmounts.
+	const reconnects = useRef(new Set<() => void>());
+	useEffect(() => {
+		const pendingReconnects = reconnects.current;
+		return () => {
+			for (const release of pendingReconnects) release();
+			pendingReconnects.clear();
+		};
+	}, []);
 
 	const owner = useCallback(() => accountId, [accountId]);
 	const mutationFn = useCallback(
@@ -80,11 +90,14 @@ export function useRuntimeServerCommand<Input, Output>(
 				const keys = invalidates(input);
 				if (!offline) invalidateAll(queryClient, keys);
 				else if (invalidateAfterReconnect) {
+					invalidateAll(queryClient, keys);
 					const release = onlineManager.subscribe((online) => {
 						if (!online) return;
 						release();
+						reconnects.current.delete(release);
 						invalidateAll(queryClient, keys);
 					});
+					reconnects.current.add(release);
 				}
 			}
 		},
