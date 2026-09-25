@@ -2,6 +2,7 @@ import { currentUserQuery } from "@bittery/client-runtime/presentation";
 import type { QueryClient } from "@tanstack/react-query";
 import { redirect } from "@tanstack/react-router";
 import { runtimeClient } from "@/lib/crypto";
+import { requireServerRead, settleServerRead } from "@/lib/server-read-guard";
 
 /**
  * Admin and Billing belong to Team owners and admins. The role is Server-only, so it is read
@@ -18,9 +19,12 @@ export async function requireTeamManagerRole(
 	const session = runtimeClient.session().getSnapshot();
 	if (session.state !== "unlocked" || session.accountId === null)
 		throw redirect({ to: "/home" });
-	const user = await queryClient.ensureQueryData(
+	const read = await settleServerRead(
+		queryClient,
 		currentUserQuery(runtimeClient, session.accountId),
+		session.accountId,
 	);
+	const user = requireServerRead(read);
 	if (user.role !== "owner" && user.role !== "admin")
 		throw redirect({ to: "/team" });
 }

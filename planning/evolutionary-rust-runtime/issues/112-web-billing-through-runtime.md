@@ -26,3 +26,16 @@ Checkout and portal return a URL the page navigates to, verified against a stubb
 Core tests cover the `https`-only check, typed problems, offline-unavailable gating and fences.
 `tests/e2e/admin.spec.ts` → `an unentitled account is redirected off /admin to /billing` still
 passes. Then the spec's full checks.
+
+## Comments
+
+2026-09-25 implementation integrated on `web-residual/integration` after independent static review
+(two rounds, rebased onto 110). Entitlements, billing status and Attachment usage are closed
+online-only reads; checkout/portal return a Core-validated absolute `https` URL (no allowlist; no
+userinfo). Every non-`ready` entitlement state makes the gated feature unavailable: route guards
+reject into the shared `ServerReadRouteError` (offline or failed), never allowed or redirected as
+unentitled, and a guard retry refetches a failed read. Core de-duplication: one single-renewal helper
+(`settle_with_one_renewal`) and `ForegroundServerFlow` now back 110's and 112's commands; 107-owned
+modules are untouched. No check has been run yet: per the maintainer's request (disk space) every
+build, test and CI gate runs once on the integrated `pivot/rust-client-core` after 114. Status stays
+`claimed` until then.
