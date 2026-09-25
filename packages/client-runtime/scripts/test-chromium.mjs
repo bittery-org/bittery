@@ -51,6 +51,8 @@ if (suites === undefined) {
 	process.exit(2);
 }
 
+// Linux runners have no display, so headed Chromium runs under Xvfb; macOS has its own.
+const needsXvfb = process.platform !== "darwin";
 const xvfbAvailable = (process.env.PATH ?? "")
 	.split(delimiter)
 	.filter((directory) => directory.length > 0)
@@ -62,7 +64,7 @@ const xvfbAvailable = (process.env.PATH ?? "")
 			return false;
 		}
 	});
-if (!xvfbAvailable) {
+if (needsXvfb && !xvfbAvailable) {
 	console.error(
 		"xvfb-run is required for the client Runtime Chromium acceptance gate; install Xvfb and retry.",
 	);
@@ -100,27 +102,25 @@ if (
 }
 
 for (const suite of suites) {
-	const result = spawnSync(
-		"xvfb-run",
-		[
-			"--auto-servernum",
-			"--server-args=-screen 0 1280x1024x24",
-			"bun",
-			"test",
-			suite,
-		],
-		{
-			stdio: "inherit",
-			env: {
-				...process.env,
-				...(joinedUploadBindingsRoot === undefined
-					? {}
-					: {
-							BITTERY_JOINED_UPLOAD_BINDINGS_ROOT: joinedUploadBindingsRoot,
-						}),
-			},
+	const [command, ...args] = [
+		...(needsXvfb
+			? ["xvfb-run", "--auto-servernum", "--server-args=-screen 0 1280x1024x24"]
+			: []),
+		"bun",
+		"test",
+		suite,
+	];
+	const result = spawnSync(command, args, {
+		stdio: "inherit",
+		env: {
+			...process.env,
+			...(joinedUploadBindingsRoot === undefined
+				? {}
+				: {
+						BITTERY_JOINED_UPLOAD_BINDINGS_ROOT: joinedUploadBindingsRoot,
+					}),
 		},
-	);
+	});
 	if (result.error?.code === "ENOENT") {
 		console.error(
 			"xvfb-run is required for the client Runtime Chromium acceptance gate; install Xvfb and retry.",
