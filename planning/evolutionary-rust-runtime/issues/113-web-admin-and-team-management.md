@@ -1,7 +1,7 @@
 # 113 — Web Admin and Team management through the Runtime
 
 Type: task
-Status: ready-for-agent
+Status: claimed
 Blocked by: 109, 110
 Spec: ../web-residual-runtime.md
 

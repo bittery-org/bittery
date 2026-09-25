@@ -24,3 +24,16 @@ GREEN: `tests/e2e/settings.spec.ts` → `the devices tab lists every session, re
 revokes another` passes with no 401. A Dashboard browser case shows the correct Vault and Item
 counts, and still shows them offline. Core tests cover session routes, current-Session revoke
 refusal, connection-required mutation outcomes and fences. Then the spec's full checks.
+
+## Comments
+
+2026-09-25 implementation integrated on `web-residual/integration` after independent static review
+(two rounds, rebuilt on 110/112). Dashboard Vaults and Item counts derive from the Runtime Replica
+(`useRuntimeItemsView`, `deriveDashboardStats`, per-Vault `deriveDashboardVaults`) and render
+offline; Device Sessions are a closed online-only read, and rename/revoke are online-only commands
+built on the shared `ForegroundServerFlow`. Core refuses to revoke its own Session without any HTTP
+and refuses a Server-marked current Session; renaming the current Session stays allowed. A lost
+command reply is safe to repeat and every answered outcome re-reads the list. Known gap: on the
+Dashboard an offline or failed device count both show "—"; Settings distinguishes them. No check
+has been run yet: per the maintainer's request (disk space) every build, test and CI gate runs once
+on the integrated `pivot/rust-client-core` after 114. Status stays `claimed` until then.
