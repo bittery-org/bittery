@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { type QueryKey, useQuery } from "@tanstack/react-query";
 import type { RuntimeClient } from "../../client";
 import {
 	deriveServerReadState,
@@ -43,37 +43,23 @@ export function useRuntimeServerRead<T>(
 	const runtime = useRuntimeClient();
 	const session = useRuntimeSession();
 	const accountId = session.state === "unlocked" ? session.accountId : null;
-	const query = useQuery(
-		accountId
-			? {
-					...serverReadQuery(
-						resource,
-						runtime,
-						accountId,
-						read,
-						options.variables,
-					),
-					enabled: options.enabled ?? true,
-					...(options.keepPreviousOfAccount
-						? {
-								// The Account id is the key's third segment.
-								placeholderData: (
-									previous: T | undefined,
-									previousQuery?: { queryKey: readonly unknown[] },
-								) =>
-									previousQuery?.queryKey[2] === accountId
-										? previous
-										: undefined,
-							}
-						: {}),
-				}
-			: {
-					queryKey: serverReadKey(resource, null),
-					queryFn: (): Promise<T> =>
-						Promise.reject(new Error("No unlocked Account")),
-					enabled: false,
-				},
-	);
+	const definition = accountId
+		? serverReadQuery(resource, runtime, accountId, read, options.variables)
+		: null;
+	const query = useQuery<T, Error, T, QueryKey>({
+		queryKey: definition?.queryKey ?? serverReadKey(resource, null),
+		queryFn:
+			definition?.queryFn ??
+			(() => Promise.reject(new Error("No unlocked Account"))),
+		retry: definition?.retry ?? false,
+		networkMode: "always",
+		enabled: definition !== null && (options.enabled ?? true),
+		// The Account id is the key's third segment: a kept answer never crosses Accounts.
+		placeholderData: options.keepPreviousOfAccount
+			? (previous, previousQuery) =>
+					previousQuery?.queryKey[2] === accountId ? previous : undefined
+			: undefined,
+	});
 	return {
 		...deriveServerReadState({
 			accountId,

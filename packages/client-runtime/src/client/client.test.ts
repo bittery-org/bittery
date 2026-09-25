@@ -3,6 +3,9 @@ import { createFakeRuntimeTransport } from "../testing";
 import {
 	createRuntimeClient,
 	decodeOutcome,
+	type RuntimeAttachmentUsage,
+	type RuntimeBillingEntitlements,
+	type RuntimeBillingStatus,
 	RuntimeRequestError,
 } from "./index";
 
@@ -445,7 +448,7 @@ describe("Runtime client requests", () => {
 			{ type: "readBillingStatus", accountId: "account-2" },
 			{ type: "readAttachmentUsage", accountId: "account-2" },
 		]);
-		const entitlementData = {
+		const entitlementData: RuntimeBillingEntitlements = {
 			mode: "cloud",
 			billingEnabled: true,
 			plan: "team",
@@ -471,7 +474,7 @@ describe("Runtime client requests", () => {
 			value: { type: "billingEntitlements", entitlements: entitlementData },
 		});
 		expect(await entitlements).toEqual(entitlementData);
-		const statusData = {
+		const statusData: RuntimeBillingStatus = {
 			enabled: true,
 			providerConfigured: true,
 			plan: "family",
@@ -488,7 +491,7 @@ describe("Runtime client requests", () => {
 			value: { type: "billingStatus", status: statusData },
 		});
 		expect(await status).toEqual(statusData);
-		const usageData = {
+		const usageData: RuntimeAttachmentUsage = {
 			mode: "cloud",
 			attachmentsEnabled: true,
 			committedStorageBytes: "2048",
