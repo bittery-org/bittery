@@ -43,6 +43,24 @@ impl AuthHttpClient<'_> {
         route: TeamPageHttpRoute<'_>,
         cancellation: RequestCancellation,
     ) -> Result<TeamPageHttpAnswer<T>, RuntimeError> {
+        self.read_server_resource(
+            token,
+            route,
+            cancellation,
+            RuntimeErrorCode::RetryableTransport,
+        )
+        .await
+    }
+
+    /// `unreachable` is the code for a Server that could not be reached: online-only
+    /// foreground reads report `ConnectionRequired`, distinct from a failed answer.
+    pub(crate) async fn read_server_resource<T: DeserializeOwned>(
+        &self,
+        token: &str,
+        route: TeamPageHttpRoute<'_>,
+        cancellation: RequestCancellation,
+        unreachable: RuntimeErrorCode,
+    ) -> Result<TeamPageHttpAnswer<T>, RuntimeError> {
         let (mut url, absent_allowed, cursor) = match route {
             TeamPageHttpRoute::User => (self.endpoint(&["api", "v1", "users", "me"])?, false, None),
             TeamPageHttpRoute::CurrentTeam => (
@@ -194,12 +212,14 @@ impl AuthHttpClient<'_> {
                 RuntimeErrorCode::Cancelled,
                 "Team page read cancelled",
             )),
-            HttpResponse::NetworkFailure | HttpResponse::ResponseTooLarge => {
-                Err(RuntimeError::new(
-                    RuntimeErrorCode::RetryableTransport,
-                    "Team page read is unavailable",
-                ))
-            }
+            HttpResponse::NetworkFailure => Err(RuntimeError::new(
+                unreachable,
+                "Team page read is unavailable",
+            )),
+            HttpResponse::ResponseTooLarge => Err(RuntimeError::new(
+                RuntimeErrorCode::RetryableTransport,
+                "Team page read is unavailable",
+            )),
         }
     }
 }

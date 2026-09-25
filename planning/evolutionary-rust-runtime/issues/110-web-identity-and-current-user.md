@@ -1,7 +1,7 @@
 # 110 — Web identity from local data and ReadCurrentUser
 
 Type: task
-Status: ready-for-agent
+Status: claimed
 Blocked by: 109
 Spec: ../web-residual-runtime.md
 

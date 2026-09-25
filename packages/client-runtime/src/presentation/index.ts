@@ -6,5 +6,11 @@
 export { observeAccountDeparture } from "./account-departure";
 export { type DashboardStats, deriveDashboardStats } from "./dashboard-stats";
 export * from "./items";
+export {
+	deriveServerReadState,
+	isConnectionRequired,
+	type ServerReadState,
+	serverReadKey,
+} from "./server-read";
 export { settledRuntimeSession } from "./session";
 export type { VaultOption } from "./vault-option";

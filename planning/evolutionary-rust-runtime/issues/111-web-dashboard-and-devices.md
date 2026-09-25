@@ -1,7 +1,7 @@
 # 111 — Web Dashboard from local data, and Devices through the Runtime
 
 Type: task
-Status: ready-for-agent
+Status: claimed
 Blocked by: 109
 Spec: ../web-residual-runtime.md
 

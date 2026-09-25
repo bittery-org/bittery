@@ -1,7 +1,7 @@
 # 112 — Web Billing and entitlement gating through the Runtime
 
 Type: task
-Status: ready-for-agent
+Status: claimed
 Blocked by: 109
 Spec: ../web-residual-runtime.md
 

@@ -3645,6 +3645,9 @@ pub enum RuntimeErrorCode {
     CredentialUnavailable,
     StorageUnavailable,
     RetryableTransport,
+    /// An online-only foreground read or command could not reach the Server. Nothing is queued;
+    /// the host shows it as unavailable offline, distinct from a failed or absent answer.
+    ConnectionRequired,
     VersionEvidenceUnavailable,
     AuthorityMissing,
     AccessDenied,

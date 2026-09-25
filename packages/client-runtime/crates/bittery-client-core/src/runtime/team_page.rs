@@ -235,11 +235,56 @@ impl Runtime {
         route: TeamPageHttpRoute<'_>,
         lifetime: &mut TeamReadLifetime<'_>,
     ) -> Result<Option<T>, RuntimeError> {
+        self.team_read_with(
+            http,
+            expected,
+            session,
+            route,
+            lifetime,
+            RuntimeErrorCode::RetryableTransport,
+        )
+        .await
+    }
+
+    /// An online-only foreground Server read: an unreachable Server is `ConnectionRequired`.
+    pub(super) async fn server_read<T: DeserializeOwned>(
+        &self,
+        http: &AuthHttpClient<'_>,
+        expected: &ReplicaSnapshot,
+        session: &mut CurrentSessionDocument,
+        route: TeamPageHttpRoute<'_>,
+        lifetime: &mut TeamReadLifetime<'_>,
+    ) -> Result<Option<T>, RuntimeError> {
+        self.team_read_with(
+            http,
+            expected,
+            session,
+            route,
+            lifetime,
+            RuntimeErrorCode::ConnectionRequired,
+        )
+        .await
+    }
+
+    async fn team_read_with<T: DeserializeOwned>(
+        &self,
+        http: &AuthHttpClient<'_>,
+        expected: &ReplicaSnapshot,
+        session: &mut CurrentSessionDocument,
+        route: TeamPageHttpRoute<'_>,
+        lifetime: &mut TeamReadLifetime<'_>,
+        unreachable: RuntimeErrorCode,
+    ) -> Result<Option<T>, RuntimeError> {
         loop {
             self.require_team_page_session(expected, session, lifetime.cancellation)
                 .await?;
             let answer = http
-                .read_team_page(session.token.as_ref(), route, lifetime.cancellation.clone())
+                .read_server_resource(
+                    session.token.as_ref(),
+                    route,
+                    lifetime.cancellation.clone(),
+                    unreachable,
+                )
                 .await?;
             self.require_team_page_session(expected, session, lifetime.cancellation)
                 .await?;
@@ -279,6 +324,51 @@ impl Runtime {
         kind: TeamPageListKind,
         lifetime: &mut TeamReadLifetime<'_>,
     ) -> Result<Vec<T>, RuntimeError> {
+        self.team_pages_with(
+            http,
+            expected,
+            session,
+            team_id,
+            kind,
+            lifetime,
+            RuntimeErrorCode::RetryableTransport,
+        )
+        .await
+    }
+
+    /// `team_pages` for an online-only foreground Server read (see `server_read`).
+    pub(super) async fn server_pages<T: DeserializeOwned>(
+        &self,
+        http: &AuthHttpClient<'_>,
+        expected: &ReplicaSnapshot,
+        session: &mut CurrentSessionDocument,
+        team_id: &str,
+        kind: TeamPageListKind,
+        lifetime: &mut TeamReadLifetime<'_>,
+    ) -> Result<Vec<T>, RuntimeError> {
+        self.team_pages_with(
+            http,
+            expected,
+            session,
+            team_id,
+            kind,
+            lifetime,
+            RuntimeErrorCode::ConnectionRequired,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn team_pages_with<T: DeserializeOwned>(
+        &self,
+        http: &AuthHttpClient<'_>,
+        expected: &ReplicaSnapshot,
+        session: &mut CurrentSessionDocument,
+        team_id: &str,
+        kind: TeamPageListKind,
+        lifetime: &mut TeamReadLifetime<'_>,
+        unreachable: RuntimeErrorCode,
+    ) -> Result<Vec<T>, RuntimeError> {
         let mut items = Vec::new();
         let mut cursor: Option<String> = None;
         let mut seen = HashSet::new();
@@ -300,7 +390,7 @@ impl Runtime {
                 }
             };
             let page: TeamPageHttpPage<T> = self
-                .team_read(http, expected, session, route, lifetime)
+                .team_read_with(http, expected, session, route, lifetime, unreachable)
                 .await?
                 .ok_or_else(|| {
                     RuntimeError::new(
