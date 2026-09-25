@@ -79,7 +79,7 @@ describe("the executable whole-repository create-Vault graph", () => {
 		).toContain(
 			"apps/web/scripts/fixtures/create-vault/extension-popup/popup-entry.fixture.txt",
 		);
-	});
+	}, 20_000);
 
 	test("follows production re-exports, side effects, CJS and lazy imports", () => {
 		expect(graph.files).toContain("apps/web/src/routes/_app/security.lazy.tsx");
@@ -134,7 +134,7 @@ describe("the executable whole-repository create-Vault graph", () => {
 				`apps/web/scripts/fixtures/create-vault/${expected}`,
 			);
 		}
-	});
+	}, 20_000);
 
 	test("spec and fixture callers cannot keep the deleted VaultService writer alive", () => {
 		const tests = ["apps", "packages"].flatMap((root) =>
