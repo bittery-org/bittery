@@ -1,7 +1,4 @@
-import type {
-	RuntimeSessionSnapshot,
-	Subscribable,
-} from "@bittery/client-runtime/client";
+import type { RuntimeSessionSnapshot, Subscribable } from "../client";
 
 /**
  * Waits for the Device to answer.

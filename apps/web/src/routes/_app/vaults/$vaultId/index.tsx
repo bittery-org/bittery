@@ -1,4 +1,11 @@
-import { useRuntimeClient } from "@bittery/client-runtime/react";
+import {
+	creatableVaults,
+	findRuntimeVault,
+} from "@bittery/client-runtime/presentation";
+import {
+	useRuntimeClient,
+	useRuntimeItemsView,
+} from "@bittery/client-runtime/react";
 import { useAvailableTags, useConvertVaultType } from "@bittery/core/hooks";
 import { m as messages } from "@bittery/i18n/paraglide/messages";
 import type {
@@ -33,10 +40,6 @@ import {
 	IconPlus as Plus,
 	IconUsers as Users,
 } from "@bittery/ui/icons";
-import {
-	creatableVaults,
-	findRuntimeVault,
-} from "@bittery/ui/runtime-presentation";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
@@ -51,7 +54,6 @@ import {
 	useDeleteItem,
 	useUpdateItem,
 } from "@/hooks/use-runtime-item-mutations";
-import { useRuntimeItems } from "@/hooks/use-runtime-items";
 import { useI18n } from "@/providers/i18n-provider";
 
 export const Route = createFileRoute("/_app/vaults/$vaultId/")({
@@ -83,7 +85,7 @@ function VaultDetailPage() {
 		accountId,
 		vaults,
 		state: itemsState,
-	} = useRuntimeItems();
+	} = useRuntimeItemsView();
 	// The Runtime names this Vault in the same projection as its Items, so the header,
 	// the role and the member affordances all read one source.
 	const vault = findRuntimeVault(vaults, vaultId);

@@ -1,3 +1,4 @@
+import type { VaultNavEntry } from "@bittery/client-runtime/presentation";
 import type { VaultItemCounts } from "@bittery/core/hooks";
 import {
 	ActiveRail,
@@ -23,7 +24,6 @@ import {
 	IconStar as Star,
 	IconTrash as Trash,
 } from "@bittery/ui/icons";
-import type { VaultNavEntry } from "@bittery/ui/runtime-presentation";
 import { useDroppable } from "@dnd-kit/core";
 import { Link, useLocation, useParams } from "@tanstack/react-router";
 import { useRef } from "react";

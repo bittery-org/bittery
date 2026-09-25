@@ -1,6 +1,6 @@
-import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { observeAccountDeparture } from "./account-departure";
+import { observeAccountDeparture } from "../../presentation/account-departure";
+import { useRuntimeClient } from "../context";
 
 interface Callbacks<Input, Output> {
 	onSuccess?: (output: Output, input: Input) => unknown;

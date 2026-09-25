@@ -1,21 +1,17 @@
+import type { ItemCategory, VaultRole } from "@bittery/api-contract";
 import type {
-	RuntimeSessionSnapshot,
-	RuntimeSnapshot,
-} from "@bittery/client-runtime/client";
+	DecryptedItemData,
+	ItemContextMetadata,
+	PublicDecryptedItemData,
+} from "@bittery/types/item-data";
 import type {
 	EditableItemDraft,
 	ItemsProjection,
 	PublicItemDraft,
 	RuntimeErrorCode,
-} from "@bittery/client-runtime/protocol";
-import type {
-	DecryptedItemData,
-	ItemCategory,
-	ItemContextMetadata,
-	PublicDecryptedItemData,
-} from "@bittery/shared/types";
-import type { VaultRole } from "@bittery/shared/vault-mapping";
-import type { VaultOption } from "../components/vault/types";
+} from "../../generated/runtime-protocol/contract";
+import type { RuntimeSessionSnapshot, RuntimeSnapshot } from "../client";
+import type { VaultOption } from "./vault-option";
 
 /** The existing Item presentation shape, derived from the generated projection's mapper. */
 export type RuntimeListItem = ReturnType<

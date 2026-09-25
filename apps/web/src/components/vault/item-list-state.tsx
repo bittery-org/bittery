@@ -1,9 +1,9 @@
+import type { RuntimeItemsState } from "@bittery/client-runtime/presentation";
 import { Button, Skeleton } from "@bittery/ui";
 import {
 	IconLock as Lock,
 	IconTriangleAlert as TriangleAlert,
 } from "@bittery/ui/icons";
-import type { RuntimeItemsState } from "@bittery/ui/runtime-presentation";
 import { useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { useI18n } from "@/providers/i18n-provider";

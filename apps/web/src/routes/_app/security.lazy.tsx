@@ -1,15 +1,15 @@
+import { useRuntimeItemsView } from "@bittery/client-runtime/react";
 import { usePasswordSecurity } from "@bittery/core/hooks/use-password-security";
 import { createLazyFileRoute } from "@tanstack/react-router";
 import { useDeferredValue, useMemo } from "react";
 import { SecurityDashboard } from "@/components/dashboard/security-dashboard";
-import { useRuntimeItems } from "@/hooks/use-runtime-items";
 
 export const Route = createLazyFileRoute("/_app/security")({
 	component: SecurityPage,
 });
 
 function SecurityPage() {
-	const { items, state } = useRuntimeItems();
+	const { items, state } = useRuntimeItemsView();
 	// Anything short of a ready projection is still loading as far as this report is
 	// concerned: a score computed over an empty list would read as "nothing at risk".
 	const isLoading = state !== "ready";

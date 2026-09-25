@@ -330,15 +330,45 @@ describe("Device session", () => {
 });
 
 describe("React entrypoint", () => {
+	/** Every non-test source below `directory`, minus the subdirectories named in `exempt`. */
+	function sources(directory: URL, exempt: readonly string[] = []): string {
+		const parts: string[] = [];
+		for (const entry of readdirSync(directory, { withFileTypes: true })) {
+			if (entry.isDirectory()) {
+				if (!exempt.includes(entry.name))
+					parts.push(sources(new URL(`${entry.name}/`, directory)));
+			} else if (!entry.name.includes(".test.")) {
+				parts.push(readFileSync(new URL(entry.name, directory), "utf8"));
+			}
+		}
+		// Prose may name what the code must not do.
+		return parts.join("\n").replaceAll(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, "");
+	}
+
 	test("has no useEffect and exactly one useSyncExternalStore", () => {
-		const joined = readdirSync(new URL(".", import.meta.url))
-			.filter((name) => !name.includes(".test."))
-			.map((name) => readFileSync(new URL(name, import.meta.url), "utf8"))
-			.join("\n")
-			// Prose may name what the code must not do.
-			.replaceAll(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, "");
+		// Only the presentation hooks may retire a selection or abort their own request.
+		const joined = sources(new URL("./", import.meta.url), ["presentation"]);
 		expect(joined).not.toMatch(/\buseEffect\b/);
 		expect(joined.match(/\buseSyncExternalStore\(/g)).toHaveLength(1);
+	});
+
+	test("presentation hooks compose the bindings instead of subscribing", () => {
+		expect(sources(new URL("./presentation/", import.meta.url))).not.toMatch(
+			/\buseSyncExternalStore\b|\buseRuntimeStore\b/,
+		);
+	});
+
+	test("the Items view only maps: the registry owns identity and lifetime", () => {
+		const hook = readFileSync(
+			new URL("./presentation/use-runtime-items-view.ts", import.meta.url),
+			"utf8",
+		);
+		expect(hook).toContain("deriveRuntimeItemsView");
+		expect(hook).not.toMatch(/\buseSyncExternalStore\b/);
+		expect(hook).not.toMatch(/\buseEffect\b/);
+		expect(hook).not.toMatch(/\buseState\b/);
+		expect(hook).not.toMatch(/\buseItems\b/);
+		expect(hook).not.toContain("useAccountSwitcher");
 	});
 
 	test("requires a provider", () => {

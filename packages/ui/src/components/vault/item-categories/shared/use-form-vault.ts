@@ -1,5 +1,5 @@
+import type { VaultOption } from "@bittery/client-runtime/presentation";
 import { useState } from "react";
-import type { VaultOption } from "../../types";
 
 export function useFormVault(
 	vaults: VaultOption[] = [],

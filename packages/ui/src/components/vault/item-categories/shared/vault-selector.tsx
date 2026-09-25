@@ -1,3 +1,4 @@
+import type { VaultOption } from "@bittery/client-runtime/presentation";
 import {
 	Select,
 	SelectContent,
@@ -5,7 +6,6 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "../../../select";
-import type { VaultOption } from "../../types";
 import { VaultAvatar } from "../../../vault-avatar";
 
 interface VaultSelectorProps {

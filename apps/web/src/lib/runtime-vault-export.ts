@@ -2,10 +2,10 @@ import type {
 	RuntimeClient,
 	RuntimeVaultExportHandle,
 } from "@bittery/client-runtime/client";
+import { observeAccountDeparture } from "@bittery/client-runtime/presentation";
 import type { VaultExportProjection } from "@bittery/client-runtime/protocol";
 import type { AttachmentDownloadSinkGrants } from "@bittery/client-runtime/web";
 import type { DecryptedItemData } from "@bittery/shared/types";
-import { observeAccountDeparture } from "@bittery/ui/runtime-presentation";
 import JSZip from "jszip";
 import { createAttachmentDownloadBuffer } from "./attachment-download-buffer";
 import type {

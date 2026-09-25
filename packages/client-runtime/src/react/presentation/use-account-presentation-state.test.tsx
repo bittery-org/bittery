@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
-import { createRuntimeClient } from "@bittery/client-runtime/client";
-import { RuntimeProvider } from "@bittery/client-runtime/react";
-import { createFakeRuntimeTransport } from "@bittery/client-runtime/testing";
-import { useAccountPresentationState } from "@bittery/ui/runtime-presentation";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { createRuntimeClient } from "../../client";
+import { createFakeRuntimeTransport } from "../../testing";
+import { RuntimeProvider } from "../context";
+import { useAccountPresentationState } from "./use-account-presentation-state";
 
 for (const departure of ["lock", "account"] as const)
 	test(`dialog and drag selections retire during transient ${departure}`, async () => {

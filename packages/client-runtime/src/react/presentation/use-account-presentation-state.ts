@@ -1,5 +1,5 @@
-import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useRuntimeClient } from "../context";
 
 /** Transient UI selection: any observed Account departure retires it permanently. */
 export function useAccountPresentationState<T>(accountId: string | null) {

@@ -44,10 +44,22 @@ The host binding above the transport is three layers. `src/client/` is platform-
 `RuntimeTransport` seam, a `RuntimeClient` of typed calls over the generated protocol, and the
 observation registry. The registry mints observation ids, reference counts them by logical
 observation, defers and cancels teardown, and serializes per-key work, so observation identity and
-lifetime never depend on a component's lifecycle. `src/react/` holds one `useSyncExternalStore` and
-no effect at all; every feature hook is a derivation of it. `src/testing/` holds the fake transport
+lifetime never depend on a component's lifecycle. The Runtime bindings in
+`src/react/`, everything outside `src/react/presentation/`, hold one `useSyncExternalStore` and no
+effect at all; every feature hook is a derivation of it. `src/testing/` holds the fake transport
 those tests run against. A host supplies a transport and nothing else; only `src/react/` imports
 React, and both React and TanStack Query are optional peers.
+
+Host presentation shared by every app sits on top. `src/presentation/` (`./presentation`) holds
+pure derivations from Runtime data to UI state, such as the Items view and Dashboard counts, with
+no React. `src/react/presentation/` composes the bindings into presentation hooks exported from
+`./react`. Those hooks never subscribe on their own, and their effects only retire a UI selection
+or abort the caller's own pending request.
+
+Presentation reads the decrypted Item payload types from the leaf `@bittery/types` and the closed
+server sets from `@bittery/api-contract`, never from `@bittery/shared`. `shared` depends on
+`crypto-port`, which depends on this package, so a `shared` import would close a cycle that turbo
+rejects. `@bittery/shared/types` re-exports the same payload types unchanged.
 
 Generated Server types are a recursively closed allowlist sourced from the checked-in OpenAPI
 document. The generator is deterministic, committed output is compiled into the Core, and `--check`

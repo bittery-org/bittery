@@ -1,5 +1,5 @@
+import type { VaultOption } from "@bittery/client-runtime/presentation";
 import type { ReactNode } from "react";
-import type { VaultOption } from "../../types";
 import { FormActions } from "./form-actions";
 import { VaultSelector } from "./vault-selector";
 

@@ -1,3 +1,8 @@
+import {
+	canWriteVault,
+	creatableVaults,
+} from "@bittery/client-runtime/presentation";
+import { useRuntimeItemsView } from "@bittery/client-runtime/react";
 import { useAvailableTags } from "@bittery/core/hooks";
 import type {
 	DecryptedItemData,
@@ -20,10 +25,6 @@ import {
 	toast,
 } from "@bittery/ui";
 import { IconTag as TagIcon } from "@bittery/ui/icons";
-import {
-	canWriteVault,
-	creatableVaults,
-} from "@bittery/ui/runtime-presentation";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { z } from "zod";
@@ -35,7 +36,6 @@ import {
 	useDeleteItem,
 	useUpdateItem,
 } from "@/hooks/use-runtime-item-mutations";
-import { useRuntimeItems } from "@/hooks/use-runtime-items";
 import { useI18n } from "@/providers/i18n-provider";
 
 export const Route = createFileRoute("/_app/vaults/tag/$tagName")({
@@ -62,7 +62,7 @@ function TagPage() {
 		accountId,
 		vaults,
 		state: itemsState,
-	} = useRuntimeItems();
+	} = useRuntimeItemsView();
 
 	const taggedItems = useMemo(
 		() => allItems.filter((item) => item.tags?.includes(tagName)),

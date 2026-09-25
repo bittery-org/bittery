@@ -1,9 +1,9 @@
+import { observeAccountDeparture } from "@bittery/client-runtime/presentation";
 import {
 	useRuntimeClient,
 	useRuntimeItems,
 	useRuntimeSession,
 } from "@bittery/client-runtime/react";
-import { observeAccountDeparture } from "@bittery/ui/runtime-presentation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { attachmentDownloadSinks } from "@/lib/crypto";
 import {

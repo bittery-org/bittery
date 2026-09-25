@@ -1,4 +1,4 @@
-import type { RuntimeClient } from "@bittery/client-runtime/client";
+import type { RuntimeClient } from "../client";
 
 /** Subscribe directly so React batching cannot hide a transient Lock or Account switch. */
 export function observeAccountDeparture(

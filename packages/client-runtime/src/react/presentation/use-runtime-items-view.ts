@@ -1,12 +1,9 @@
-import {
-	useRuntimeItems as useRuntimeItemsSnapshot,
-	useRuntimeSession,
-} from "@bittery/client-runtime/react";
+import { useMemo } from "react";
 import {
 	deriveRuntimeItemsView,
 	type RuntimeItemsView,
-} from "@bittery/ui/runtime-presentation";
-import { useMemo } from "react";
+} from "../../presentation/items";
+import { useRuntimeItems, useRuntimeSession } from "../hooks";
 
 /**
  * Observe Runtime Items for the Account the Device session points at, in the shape the
@@ -16,9 +13,9 @@ import { useMemo } from "react";
  * package's hooks, their identity and lifetime belong to the Runtime client's registry, and
  * this hook only folds the two into one answer.
  */
-export function useRuntimeItems(): RuntimeItemsView {
+export function useRuntimeItemsView(): RuntimeItemsView {
 	const session = useRuntimeSession();
-	const snapshot = useRuntimeItemsSnapshot(
+	const snapshot = useRuntimeItems(
 		session.state === "unlocked" ? session.accountId : null,
 	);
 	return useMemo(

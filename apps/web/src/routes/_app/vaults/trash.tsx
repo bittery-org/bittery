@@ -1,3 +1,7 @@
+import {
+	useAccountPresentationState,
+	useRuntimeItemsView,
+} from "@bittery/client-runtime/react";
 import { formatDate } from "@bittery/i18n/format/browser";
 import { m as messages } from "@bittery/i18n/paraglide/messages";
 import { maskCardNumber } from "@bittery/shared/credit-card";
@@ -19,7 +23,6 @@ import {
 	IconArchiveRestore as Restore,
 	IconTrash as Trash,
 } from "@bittery/ui/icons";
-import { useAccountPresentationState } from "@bittery/ui/runtime-presentation";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo } from "react";
 import { Favicon } from "@/components/vault/favicon";
@@ -27,7 +30,6 @@ import {
 	usePermanentDeleteItem,
 	useRestoreItem,
 } from "@/hooks/use-runtime-item-mutations";
-import { useRuntimeItems } from "@/hooks/use-runtime-items";
 import { useI18n } from "@/providers/i18n-provider";
 
 export const Route = createFileRoute("/_app/vaults/trash")({
@@ -53,7 +55,7 @@ function formatDeletedDate(
 
 function VaultTrashPage() {
 	const { m } = useI18n();
-	const runtimeItems = useRuntimeItems();
+	const runtimeItems = useRuntimeItemsView();
 	const deletedItems = runtimeItems.trashedItems;
 	const isLoading = runtimeItems.state === "loading";
 	const restoreItem = useRestoreItem();

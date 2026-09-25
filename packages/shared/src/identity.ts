@@ -2,20 +2,10 @@
  * Identity utilities for formatting and masking personal information
  */
 
-export interface Address {
-	id: string;
-	street: string;
-	city: string;
-	state: string;
-	zip: string;
-	country: string;
-}
+import type { Address } from "@bittery/types/item-data";
 
-export interface PhoneNumber {
-	id: string;
-	label: string;
-	number: string;
-}
+/** Owned by the leaf `@bittery/types` with the Item payload; re-exported unchanged. */
+export type { Address, PhoneNumber } from "@bittery/types/item-data";
 
 /**
  * Mask SSN for display (shows last 4 digits)

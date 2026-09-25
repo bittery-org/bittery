@@ -3,7 +3,17 @@
  */
 
 import type { ItemCategory } from "@bittery/api-contract";
-import type { Address, PhoneNumber } from "./identity";
+import type {
+	Address,
+	CustomField,
+	DecryptedItemData,
+	ItemContextMetadata,
+	PasswordHistoryEntry,
+	PhoneNumber,
+	PublicPasskey,
+	TotpAlgorithm,
+	TotpDigits,
+} from "@bittery/types/item-data";
 
 /**
  * Item categories for vault items. A closed set owned by the `item_category` PostgreSQL
@@ -13,114 +23,22 @@ import type { Address, PhoneNumber } from "./identity";
 export type { ItemCategory };
 
 /**
- * TOTP algorithm options (RFC 6238)
+ * The decrypted Item payload family lives in the leaf `@bittery/types` so
+ * `@bittery/client-runtime` can read it without a package cycle. Re-exported unchanged.
  */
-export type TotpAlgorithm = "SHA1" | "SHA256" | "SHA512";
-
-/**
- * TOTP digits options (typically 6 or 8)
- */
-export type TotpDigits = 6 | 7 | 8;
-
-/**
- * Custom field definition for vault items
- */
-export interface CustomField {
-	id: string;
-	label: string;
-	value: string;
-	type: "text" | "password" | "email" | "url";
-}
-
-export interface PasswordHistoryEntry {
-	password: string;
-	changedAt: string;
-}
-
-/**
- * Stored passkey metadata for login items.
- * All fields are encrypted as part of the item data blob.
- */
-export type PasskeyStatus = "active" | "suspect";
-export type PasskeyStatusReason =
-	| "manual"
-	| "unknown-credential"
-	| "signing-error"
-	| "other";
-
-export interface Passkey {
-	credentialId: string;
-	rpId: string;
-	rpName: string;
-	userHandle: string;
-	userName: string;
-	userDisplayName: string;
-	privateKey: string;
-	publicKey: string;
-	algorithm: number;
-	signCount: number;
-	transports: string[];
-	createdAt: string;
-	lastUsedAt?: string;
-	status?: PasskeyStatus;
-	statusReason?: PasskeyStatusReason;
-	statusUpdatedAt?: string;
-}
-
-/** Credential metadata on ordinary Item reads. Signing material remains in private transfers. */
-export type PublicPasskey = Omit<Passkey, "privateKey"> & {
-	/** Core-issued stale-selection evidence when this metadata came from a Runtime projection. */
-	publicKeyFingerprint?: string;
-};
-
-/**
- * Decrypted data payload for vault items (without metadata)
- * Contains all the actual sensitive data that gets encrypted/decrypted
- */
-export interface DecryptedItemData {
-	title: string;
-	url?: string;
-	urls?: string[];
-	username?: string;
-	password?: string;
-	passwordHistory?: PasswordHistoryEntry[];
-	passkeys?: Passkey[];
-	notes?: string;
-	note?: string;
-	customFields?: CustomField[];
-	// Tags - stored as part of encrypted data
-	tags?: string[];
-	// Credit card fields
-	cardholderName?: string;
-	cardNumber?: string;
-	cvv?: string;
-	expiryDate?: string;
-	billingAddress?: string;
-	// Identity fields
-	firstName?: string;
-	middleName?: string;
-	lastName?: string;
-	email?: string;
-	addresses?: Address[];
-	phoneNumbers?: PhoneNumber[];
-	ssn?: string;
-	passportNumber?: string;
-	driversLicense?: string;
-	dateOfBirth?: string;
-	// TOTP fields
-	totpSecret?: string;
-	totpIssuer?: string;
-	totpAccountName?: string;
-	totpAlgorithm?: TotpAlgorithm;
-	totpDigits?: TotpDigits;
-	totpPeriod?: number;
-	linkedItemId?: string; // Optional link to a login item
-}
-
-/** Existing host presentation fields backed by a public Runtime Item projection. */
-export type PublicDecryptedItemData = Omit<DecryptedItemData, "passkeys"> & {
-	passkeys?: PublicPasskey[];
-};
+export type {
+	CustomField,
+	DecryptedItemData,
+	ItemContextMetadata,
+	Passkey,
+	PasskeyStatus,
+	PasskeyStatusReason,
+	PasswordHistoryEntry,
+	PublicDecryptedItemData,
+	PublicPasskey,
+	TotpAlgorithm,
+	TotpDigits,
+} from "@bittery/types/item-data";
 
 /**
  * Complete decrypted vault item with metadata and decrypted data
@@ -177,25 +95,6 @@ export interface SharedItemPayload
 		| "totpPeriod"
 	> {
 	category: ItemCategory;
-}
-
-/** The account an item was read from, as the UI shows it. Only reachable via
- * {@link ItemContextMetadata}. */
-interface ItemAccountContext {
-	accountId?: string;
-	email?: string;
-	userId?: string;
-	name?: string;
-	serverUrl?: string;
-	teamName?: string;
-	teamAvatarUrl?: string | null;
-}
-
-export interface ItemContextMetadata {
-	accountId?: string;
-	accountEmail?: string;
-	serverUrl?: string;
-	account?: ItemAccountContext | null;
 }
 
 export type DecryptedItemWithContext = DecryptedItem & ItemContextMetadata;

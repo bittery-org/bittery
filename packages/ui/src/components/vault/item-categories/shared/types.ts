@@ -1,4 +1,4 @@
-import type { VaultOption } from "../../types";
+import type { VaultOption } from "@bittery/client-runtime/presentation";
 
 export interface BaseFormProps {
 	onCancel: () => void;

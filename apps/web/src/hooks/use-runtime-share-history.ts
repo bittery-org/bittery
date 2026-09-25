@@ -1,6 +1,6 @@
+import { observeAccountDeparture } from "@bittery/client-runtime/presentation";
 import type { ShareLinkSummary } from "@bittery/client-runtime/protocol";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
-import { observeAccountDeparture } from "@bittery/ui/runtime-presentation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 interface HistoryScope {

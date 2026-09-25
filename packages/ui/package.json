@@ -9,8 +9,7 @@
 		"./lib/utils": "./src/lib/utils.ts",
 		"./components/*": "./src/components/*.tsx",
 		"./icons": "./src/icons/index.ts",
-		"./hooks/*": "./src/hooks/*.ts",
-		"./runtime-presentation": "./src/runtime-presentation/index.ts"
+		"./hooks/*": "./src/hooks/*.ts"
 	},
 	"scripts": {
 		"shadcn": "pnpm dlx shadcn@latest",

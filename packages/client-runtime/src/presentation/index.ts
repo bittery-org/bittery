@@ -1,0 +1,10 @@
+/**
+ * Host presentation derived from Runtime data. Pure: no React, no subscription of its own.
+ * RuntimeClient and generated projections retain all Account authority.
+ */
+
+export { observeAccountDeparture } from "./account-departure";
+export { type DashboardStats, deriveDashboardStats } from "./dashboard-stats";
+export * from "./items";
+export { settledRuntimeSession } from "./session";
+export type { VaultOption } from "./vault-option";

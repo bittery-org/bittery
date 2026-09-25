@@ -18,8 +18,11 @@ the same offline behaviour. Key-material ceremonies and Signup/Recovery are sepa
    `@bittery/client-runtime/presentation` export with no React dependency. Composed hooks move to
    the existing `@bittery/client-runtime/react`. `@bittery/ui/runtime-presentation` is deleted and
    `ui` keeps visual components only. `VaultOption` moves to `client-runtime` and `ui` imports it
-   from there. `client-runtime` gains a type-only dependency on `@bittery/shared`; `shared` does not
-   depend on `client-runtime`, so no cycle forms. Any hook or derivation that turns Runtime data into
+   from there. The item-payload types the presentation needs (`DecryptedItemData` and its field types) move
+   into the leaf `@bittery/types`, which `@bittery/shared` re-exports; `client-runtime` depends on
+   `@bittery/types` and `@bittery/api-contract`, never on `shared` (amended 2026-09-25, see 109:
+   `shared` → `crypto-port` → `client-runtime` already exists, so a `shared` edge would close a
+   cycle turbo rejects). Any hook or derivation that turns Runtime data into
    UI state belongs there; apps render and route only.
 2. **Local data first.** Dashboard Vaults and stats derive from the Runtime Replica
    (`useRuntimeItemsView`), not `GET /api/v1/vaults` or `/api/v1/vault-stats`. Vault and non-deleted

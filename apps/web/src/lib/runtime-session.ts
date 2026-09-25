@@ -1,6 +1,6 @@
 import type { RuntimeSessionSnapshot } from "@bittery/client-runtime/client";
 
-export { settledRuntimeSession } from "@bittery/ui/runtime-presentation";
+export { settledRuntimeSession } from "@bittery/client-runtime/presentation";
 
 /**
  * The `_app` route guard, as a decision rather than a side effect.

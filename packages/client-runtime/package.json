@@ -43,6 +43,9 @@
 		"./client": {
 			"default": "./src/client/index.ts"
 		},
+		"./presentation": {
+			"default": "./src/presentation/index.ts"
+		},
 		"./react": {
 			"default": "./src/react/index.ts"
 		},
@@ -92,6 +95,10 @@
 		"test": "bun test src",
 		"generate:recovery-control": "node scripts/generate-recovery-control-contract.mjs",
 		"check:recovery-control": "node scripts/generate-recovery-control-contract.mjs --check"
+	},
+	"dependencies": {
+		"@bittery/api-contract": "workspace:*",
+		"@bittery/types": "workspace:*"
 	},
 	"devDependencies": {
 		"@bittery/config": "workspace:*",

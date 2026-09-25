@@ -1,7 +1,10 @@
 import { expect, mock, test } from "bun:test";
 import { createRuntimeClient } from "@bittery/client-runtime/client";
 import type { ItemsProjection } from "@bittery/client-runtime/protocol";
-import { RuntimeProvider } from "@bittery/client-runtime/react";
+import {
+	RuntimeProvider,
+	useRuntimeItemsView,
+} from "@bittery/client-runtime/react";
 import { createFakeRuntimeTransport } from "@bittery/client-runtime/testing";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -86,7 +89,6 @@ mock.module("@bittery/ui", () => ({
 	VaultAvatar: () => null,
 }));
 const { ItemDetailPane } = await import("./item-detail-pane");
-const { useRuntimeItems } = await import("@/hooks/use-runtime-items");
 
 for (const departure of ["projection", "lock", "account", "unmount"] as const)
 	test(`Move presentation handles ${departure} before the acceptance response`, async () => {
@@ -158,7 +160,7 @@ for (const departure of ["projection", "lock", "account", "unmount"] as const)
 		});
 		transport.publish({ type: "items", value: projection("source") });
 		function Host() {
-			const { items } = useRuntimeItems();
+			const { items } = useRuntimeItemsView();
 			return (
 				<ItemDetailPane
 					selectedItem={items.find((item) => item.vaultId === "source") ?? null}

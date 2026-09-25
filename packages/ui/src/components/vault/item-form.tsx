@@ -1,3 +1,4 @@
+import type { VaultOption } from "@bittery/client-runtime/presentation";
 import type { ItemCategory } from "@bittery/shared/types";
 import {
 	CreditCardForm,
@@ -13,7 +14,6 @@ import {
 	type SecureNoteFormData,
 } from "./item-categories/secure-note-form";
 import { TotpForm, type TotpFormData } from "./item-categories/totp-form";
-import type { VaultOption } from "./types";
 
 export type {
 	CreditCardFormData,
@@ -22,7 +22,9 @@ export type {
 	SecureNoteFormData,
 	TotpFormData,
 };
-export type { CustomField, VaultOption } from "./types";
+export type { CustomField } from "./types";
+/** ItemForm's Vault prop, owned by `client-runtime`; kept here for hosts like Mobile without it. */
+export type { VaultOption };
 
 interface ItemFormProps {
 	mode?: "create" | "edit";

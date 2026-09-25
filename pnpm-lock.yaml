@@ -675,6 +675,12 @@ importers:
 
   packages/client-runtime:
     dependencies:
+      '@bittery/api-contract':
+        specifier: workspace:*
+        version: link:../api-contract
+      '@bittery/types':
+        specifier: workspace:*
+        version: link:../types
       typescript:
         specifier: ^5
         version: 5.8.3

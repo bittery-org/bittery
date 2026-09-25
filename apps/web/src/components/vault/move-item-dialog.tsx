@@ -1,3 +1,5 @@
+import type { RuntimeVaultOption } from "@bittery/client-runtime/presentation";
+import { useRuntimeItemsView } from "@bittery/client-runtime/react";
 import {
 	Button,
 	Command,
@@ -18,9 +20,7 @@ import {
 	IconCheck as Check,
 	IconLoaderCircle as LoaderCircle,
 } from "@bittery/ui/icons";
-import type { RuntimeVaultOption } from "@bittery/ui/runtime-presentation";
 import { useMemo, useState } from "react";
-import { useRuntimeItems } from "@/hooks/use-runtime-items";
 import { useI18n } from "@/providers/i18n-provider";
 
 export function MoveItemDialog({
@@ -38,7 +38,7 @@ export function MoveItemDialog({
 	const [selectedVaultId, setSelectedVaultId] = useState<string>("");
 	const [searchQuery, setSearchQuery] = useState("");
 	// Runtime projections are already scoped to the explicit active Account.
-	const runtimeItems = useRuntimeItems();
+	const runtimeItems = useRuntimeItemsView();
 	const vaults = runtimeItems.vaults;
 	const isLoading = open && runtimeItems.state === "loading";
 	const filteredVaults = useMemo(() => {

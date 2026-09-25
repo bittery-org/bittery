@@ -1,7 +1,11 @@
 /**
- * The React entrypoint. It holds one subscription primitive and no lifecycle of its own:
- * no `useEffect`, no timers, no ownership of durable work. Component lifetime decides what
- * is rendered, never what the Runtime is doing.
+ * The React entrypoint. Its Runtime bindings hold one subscription primitive and no
+ * lifecycle of their own: no `useEffect`, no timers, no ownership of durable work. Component
+ * lifetime decides what is rendered, never what the Runtime is doing.
+ *
+ * `./presentation` composes those bindings into host presentation state. An effect there
+ * may retire a UI selection or abort the caller's own pending request when the component
+ * or the Account goes away; it never starts, keeps or owns Runtime work.
  */
 
 export {
@@ -23,4 +27,7 @@ export {
 	useRuntimeStatus,
 	useRuntimeWritableVaults,
 } from "./hooks";
+export { useAccountPresentationState } from "./presentation/use-account-presentation-state";
+export { useRuntimeItemsView } from "./presentation/use-runtime-items-view";
+export { useRuntimeMutation } from "./presentation/use-runtime-mutation";
 export { useRuntimeStore } from "./use-runtime-store";
