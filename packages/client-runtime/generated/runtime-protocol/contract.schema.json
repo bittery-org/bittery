@@ -267,6 +267,300 @@
         "createdAt"
       ]
     },
+    "AttachmentUsageData": {
+      "type": "object",
+      "properties": {
+        "attachmentsEnabled": {
+          "type": "boolean"
+        },
+        "committedStorageBytes": {
+          "type": "string",
+          "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$"
+        },
+        "mode": {
+          "$ref": "#/$defs/BillingDeploymentMode"
+        },
+        "quotaBytes": {
+          "description": "`None` is unlimited.",
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "attachmentsEnabled",
+        "committedStorageBytes",
+        "quotaBytes"
+      ]
+    },
+    "AuditActionGroup": {
+      "type": "string",
+      "enum": [
+        "auth",
+        "team",
+        "vault",
+        "item",
+        "share",
+        "other"
+      ]
+    },
+    "AuditActionGroupFilter": {
+      "type": "string",
+      "enum": [
+        "all",
+        "auth",
+        "team",
+        "vault",
+        "item",
+        "share",
+        "other"
+      ]
+    },
+    "AuditEventActor": {
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "userId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "userId",
+        "name",
+        "email"
+      ]
+    },
+    "AuditEventEntity": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "type": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "id"
+      ]
+    },
+    "AuditEventNetwork": {
+      "type": "object",
+      "properties": {
+        "fullIp": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fullUserAgent": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "maskedIp": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "maskedUserAgent": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "maskedIp",
+        "maskedUserAgent",
+        "fullIp",
+        "fullUserAgent"
+      ]
+    },
+    "AuditEventResult": {
+      "type": "string",
+      "enum": [
+        "success",
+        "failure"
+      ]
+    },
+    "AuditEventSource": {
+      "type": "string",
+      "enum": [
+        "audit_log",
+        "share_access_log"
+      ]
+    },
+    "AuditLogData": {
+      "type": "object",
+      "properties": {
+        "events": {
+          "description": "Newest first, at most the query's `limit`.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AuditLogEvent"
+          }
+        },
+        "hasMore": {
+          "description": "More matching events exist beyond `limit`.",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "events",
+        "hasMore"
+      ]
+    },
+    "AuditLogEvent": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "actionGroup": {
+          "$ref": "#/$defs/AuditActionGroup"
+        },
+        "actor": {
+          "$ref": "#/$defs/AuditEventActor"
+        },
+        "entity": {
+          "$ref": "#/$defs/AuditEventEntity"
+        },
+        "id": {
+          "type": "string"
+        },
+        "metadataJson": {
+          "description": "The event's metadata as indented JSON text for display, or `None` when it has none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "network": {
+          "$ref": "#/$defs/AuditEventNetwork"
+        },
+        "result": {
+          "$ref": "#/$defs/AuditEventResult"
+        },
+        "source": {
+          "$ref": "#/$defs/AuditEventSource"
+        },
+        "timestamp": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "timestamp",
+        "source",
+        "action",
+        "actionGroup",
+        "actor",
+        "entity",
+        "result",
+        "network",
+        "metadataJson"
+      ]
+    },
+    "AuditLogQuery": {
+      "description": "The admin console's filters as typed fields. Core validates every one of them and builds\nthe Server query itself; a host never supplies a URL, query string or cursor.",
+      "type": "object",
+      "properties": {
+        "actionGroup": {
+          "$ref": "#/$defs/AuditActionGroupFilter"
+        },
+        "actorUserId": {
+          "description": "A member's User id, or `None` for every actor.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "from": {
+          "description": "RFC 3339 instants; `from` must not be after `to`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "limit": {
+          "description": "How many of the newest matching events to return, `1..=MAX_AUDIT_LOG_EVENTS`.",
+          "type": "integer",
+          "maximum": 500,
+          "minimum": 1
+        },
+        "result": {
+          "$ref": "#/$defs/AuditResultFilter"
+        },
+        "search": {
+          "description": "Free text over action, entity id and metadata; blank is no filter.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "to": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "actionGroup",
+        "result",
+        "actorUserId",
+        "search",
+        "from",
+        "to",
+        "limit"
+      ]
+    },
+    "AuditResultFilter": {
+      "type": "string",
+      "enum": [
+        "all",
+        "success",
+        "failure"
+      ]
+    },
     "AuthenticatorItemData": {
       "type": "object",
       "properties": {
@@ -369,6 +663,224 @@
         "name",
         "email",
         "publicKey"
+      ]
+    },
+    "BillingCheckoutPlan": {
+      "description": "The paid plans a checkout may target; the free plan never needs one.",
+      "type": "string",
+      "enum": [
+        "personal",
+        "family",
+        "team"
+      ]
+    },
+    "BillingDeploymentMode": {
+      "type": "string",
+      "enum": [
+        "cloud",
+        "self-hosted"
+      ]
+    },
+    "BillingEntitlementFlags": {
+      "type": "object",
+      "properties": {
+        "attachments": {
+          "type": "boolean"
+        },
+        "billingPortal": {
+          "type": "boolean"
+        },
+        "sentinel": {
+          "type": "boolean"
+        },
+        "shareLinks": {
+          "type": "boolean"
+        },
+        "teamManagement": {
+          "type": "boolean"
+        },
+        "vaultSharing": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "sentinel",
+        "teamManagement",
+        "vaultSharing",
+        "shareLinks",
+        "billingPortal",
+        "attachments"
+      ]
+    },
+    "BillingEntitlementLimits": {
+      "description": "`None` is unlimited. Byte and count limits are canonical decimal strings on the wire.",
+      "type": "object",
+      "properties": {
+        "attachmentMaxFileSizeBytes": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "attachmentStorageBytes": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "shareLinks": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sharedVaults": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "attachmentMaxFileSizeBytes",
+        "attachmentStorageBytes",
+        "shareLinks",
+        "sharedVaults"
+      ]
+    },
+    "BillingEntitlementsData": {
+      "type": "object",
+      "properties": {
+        "billingEnabled": {
+          "type": "boolean"
+        },
+        "entitlements": {
+          "$ref": "#/$defs/BillingEntitlementFlags"
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "limits": {
+          "$ref": "#/$defs/BillingEntitlementLimits"
+        },
+        "mode": {
+          "$ref": "#/$defs/BillingDeploymentMode"
+        },
+        "plan": {
+          "$ref": "#/$defs/BillingPlanId"
+        },
+        "status": {
+          "$ref": "#/$defs/BillingSubscriptionStatus"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "billingEnabled",
+        "plan",
+        "status",
+        "isActive",
+        "entitlements",
+        "limits"
+      ]
+    },
+    "BillingPlanId": {
+      "type": "string",
+      "enum": [
+        "free",
+        "personal",
+        "family",
+        "team"
+      ]
+    },
+    "BillingStatusData": {
+      "description": "The subscription as the owner or an admin sees it. Payment-provider customer, price and\nsubscription identifiers stay on the Server; only whether a customer exists is exposed.",
+      "type": "object",
+      "properties": {
+        "cancelAtPeriodEnd": {
+          "type": "boolean"
+        },
+        "currentPeriodEnd": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "hasBillingCustomer": {
+          "type": "boolean"
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "plan": {
+          "$ref": "#/$defs/BillingPlanId"
+        },
+        "providerConfigured": {
+          "type": "boolean"
+        },
+        "requiresPayment": {
+          "type": "boolean"
+        },
+        "seatsPurchased": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "status": {
+          "$ref": "#/$defs/BillingSubscriptionStatus"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "providerConfigured",
+        "plan",
+        "status",
+        "isActive",
+        "requiresPayment",
+        "cancelAtPeriodEnd",
+        "currentPeriodEnd",
+        "seatsPurchased",
+        "hasBillingCustomer"
+      ]
+    },
+    "BillingSubscriptionStatus": {
+      "type": "string",
+      "enum": [
+        "none",
+        "incomplete",
+        "trialing",
+        "active",
+        "past_due",
+        "canceled",
+        "unpaid"
       ]
     },
     "BiometricAccountAvailability": {
@@ -887,6 +1399,23 @@
         "attachmentSizeRejected"
       ]
     },
+    "CurrentUserData": {
+      "description": "The fields of the signed-in User that only the Server holds. Name, email, Team and Secret\nKey hint are local (`AccountStatus.display_identity`); no key material ever crosses here.",
+      "type": "object",
+      "properties": {
+        "hasRecoveryKey": {
+          "type": "boolean"
+        },
+        "role": {
+          "$ref": "#/$defs/TeamPageRole"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "role",
+        "hasRecoveryKey"
+      ]
+    },
     "CurrentVaultMember": {
       "type": "object",
       "properties": {
@@ -942,6 +1471,78 @@
         "password",
         "email",
         "url"
+      ]
+    },
+    "DeviceSession": {
+      "description": "One signed-in Session of this User, as the Server lists it. Never carries a credential.",
+      "type": "object",
+      "properties": {
+        "browserName": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "browserVersion": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "createdAt": {
+          "type": "string"
+        },
+        "deviceName": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "ipAddress": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "isCurrentSession": {
+          "description": "This Device's own Session: the Server's mark, or the Session Core holds for the Account.",
+          "type": "boolean"
+        },
+        "lastActiveAt": {
+          "type": "string"
+        },
+        "osName": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "osVersion": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "platform": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "deviceName",
+        "platform",
+        "browserName",
+        "browserVersion",
+        "osName",
+        "osVersion",
+        "ipAddress",
+        "lastActiveAt",
+        "createdAt",
+        "isCurrentSession"
       ]
     },
     "DeviceSetupDisclosure": {
@@ -3205,30 +3806,39 @@
       ]
     },
     "RuntimeErrorCode": {
-      "type": "string",
-      "enum": [
-        "RECIPIENT_KEY_UNVERIFIED",
-        "RECIPIENT_KEY_CHANGED",
-        "RECIPIENT_FINGERPRINT_MISMATCH",
-        "RUNTIME_CLOSED",
-        "CANCELLED",
-        "ACCOUNT_MISSING",
-        "ACCOUNT_ALREADY_INSTALLED",
-        "ACCOUNT_FAILED",
-        "AUTHENTICATION_REQUIRED",
-        "AUTHENTICATION_UNAVAILABLE",
-        "CREDENTIAL_UNAVAILABLE",
-        "STORAGE_UNAVAILABLE",
-        "RETRYABLE_TRANSPORT",
-        "VERSION_EVIDENCE_UNAVAILABLE",
-        "AUTHORITY_MISSING",
-        "ACCESS_DENIED",
-        "READ_ONLY",
-        "QUOTA_EXCEEDED",
-        "SIZE_REJECTED",
-        "SOURCE_FAILURE",
-        "SINK_FAILURE",
-        "INVARIANT_VIOLATION"
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "RECIPIENT_KEY_UNVERIFIED",
+            "RECIPIENT_KEY_CHANGED",
+            "RECIPIENT_FINGERPRINT_MISMATCH",
+            "RUNTIME_CLOSED",
+            "CANCELLED",
+            "ACCOUNT_MISSING",
+            "ACCOUNT_ALREADY_INSTALLED",
+            "ACCOUNT_FAILED",
+            "AUTHENTICATION_REQUIRED",
+            "AUTHENTICATION_UNAVAILABLE",
+            "CREDENTIAL_UNAVAILABLE",
+            "STORAGE_UNAVAILABLE",
+            "RETRYABLE_TRANSPORT",
+            "VERSION_EVIDENCE_UNAVAILABLE",
+            "AUTHORITY_MISSING",
+            "ACCESS_DENIED",
+            "READ_ONLY",
+            "QUOTA_EXCEEDED",
+            "SIZE_REJECTED",
+            "SOURCE_FAILURE",
+            "SINK_FAILURE",
+            "INVARIANT_VIOLATION"
+          ]
+        },
+        {
+          "description": "An online-only foreground read or command could not reach the Server. Nothing is queued;\nthe host shows it as unavailable offline, distinct from a failed or absent answer.",
+          "type": "string",
+          "const": "CONNECTION_REQUIRED"
+        }
       ]
     },
     "RuntimeOutcome": {
@@ -3780,6 +4390,311 @@
           "required": [
             "type",
             "accountId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "readCurrentUser"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "readEntitlements"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "readBillingStatus"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "readAttachmentUsage"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "plan": {
+              "$ref": "#/$defs/BillingCheckoutPlan"
+            },
+            "type": {
+              "type": "string",
+              "const": "startBillingCheckout"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "plan"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "openBillingPortal"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "readDeviceSessions"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "deviceName": {
+              "type": "string"
+            },
+            "sessionId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "renameDeviceSession"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "sessionId",
+            "deviceName"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "sessionId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "revokeDeviceSession"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "sessionId"
+          ]
+        },
+        {
+          "description": "The current Team and its members.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "readTeamAdmin"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId"
+          ]
+        },
+        {
+          "description": "One member of the current Team's access inventory.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "readTeamMemberAccess"
+            },
+            "userId": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "userId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "query": {
+              "$ref": "#/$defs/AuditLogQuery"
+            },
+            "type": {
+              "type": "string",
+              "const": "readAuditLog"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "query"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "teamId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "updateTeam"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "teamId",
+            "name"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "teamId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "deleteTeam"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "teamId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "role": {
+              "$ref": "#/$defs/VaultRole"
+            },
+            "type": {
+              "type": "string",
+              "const": "updateVaultMemberRole"
+            },
+            "userId": {
+              "type": "string"
+            },
+            "vaultId": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "vaultId",
+            "userId",
+            "role"
           ]
         },
         {
@@ -5705,6 +6620,280 @@
         {
           "type": "object",
           "properties": {
+            "type": {
+              "type": "string",
+              "const": "currentUser"
+            },
+            "user": {
+              "$ref": "#/$defs/CurrentUserData"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "user"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "entitlements": {
+              "$ref": "#/$defs/BillingEntitlementsData"
+            },
+            "type": {
+              "type": "string",
+              "const": "billingEntitlements"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "entitlements"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "$ref": "#/$defs/BillingStatusData"
+            },
+            "type": {
+              "type": "string",
+              "const": "billingStatus"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "status"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "attachmentUsage"
+            },
+            "usage": {
+              "$ref": "#/$defs/AttachmentUsageData"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "usage"
+          ]
+        },
+        {
+          "description": "An absolute `https` payment-provider URL the host navigates to at top level.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "billingRedirect"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "url"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "sessions": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/DeviceSession"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "deviceSessions"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "sessions"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "deviceName": {
+              "type": "string"
+            },
+            "sessionId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "deviceSessionRenamed"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "sessionId",
+            "deviceName"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "sessionId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "deviceSessionRevoked"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "sessionId"
+          ]
+        },
+        {
+          "description": "Core never revokes the Session it holds for this Account: `SignOut` is its only path.",
+          "type": "object",
+          "properties": {
+            "sessionId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "currentDeviceSessionRevokeRefused"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "sessionId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "admin": {
+              "$ref": "#/$defs/TeamAdminData"
+            },
+            "type": {
+              "type": "string",
+              "const": "teamAdmin"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "admin"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "access": {
+              "$ref": "#/$defs/TeamMemberAccess"
+            },
+            "type": {
+              "type": "string",
+              "const": "teamMemberAccess"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "access"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "log": {
+              "$ref": "#/$defs/AuditLogData"
+            },
+            "type": {
+              "type": "string",
+              "const": "auditLog"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "log"
+          ]
+        },
+        {
+          "description": "The Server confirmed the change; the host invalidates its Team reads.",
+          "type": "object",
+          "properties": {
+            "teamId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "teamUpdated"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "teamId"
+          ]
+        },
+        {
+          "description": "The Server deleted the Team. The Account's new Team and any lost access arrive through\nSync and fresh reads, never through a local write.",
+          "type": "object",
+          "properties": {
+            "teamId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "teamDeleted"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "teamId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "role": {
+              "$ref": "#/$defs/VaultRole"
+            },
+            "type": {
+              "type": "string",
+              "const": "vaultMemberRoleUpdated"
+            },
+            "userId": {
+              "type": "string"
+            },
+            "vaultId": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "vaultId",
+            "userId",
+            "role"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
             "admissionId": {
               "type": "string"
             },
@@ -6842,6 +8031,33 @@
         "accounts"
       ]
     },
+    "TeamAdminData": {
+      "type": "object",
+      "properties": {
+        "members": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TeamPageMember"
+          }
+        },
+        "team": {
+          "description": "`None` when the User has no current Team; `members` is then empty.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TeamPageDetails"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "team",
+        "members"
+      ]
+    },
     "TeamLeaveAttempt": {
       "description": "A nonterminal Team-leave attempt already owned by this Account's Replica journal.",
       "type": "object",
@@ -6857,6 +8073,160 @@
       "required": [
         "teamId",
         "startOperationId"
+      ]
+    },
+    "TeamMemberAccess": {
+      "type": "object",
+      "properties": {
+        "activeShareLinkCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "devices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TeamMemberDevice"
+          }
+        },
+        "shareLinkTotal": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "shareLinks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TeamMemberShareLink"
+          }
+        },
+        "userId": {
+          "type": "string"
+        },
+        "vaults": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TeamMemberVaultAccess"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "userId",
+        "vaults",
+        "devices",
+        "shareLinks",
+        "shareLinkTotal",
+        "activeShareLinkCount"
+      ]
+    },
+    "TeamMemberDevice": {
+      "type": "object",
+      "properties": {
+        "browserName": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "deviceName": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "lastActiveAt": {
+          "type": "string"
+        },
+        "maskedIp": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "osName": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "deviceName",
+        "browserName",
+        "osName",
+        "maskedIp",
+        "lastActiveAt"
+      ]
+    },
+    "TeamMemberShareLink": {
+      "type": "object",
+      "properties": {
+        "accessCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "expiresAt": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "isExpired": {
+          "type": "boolean"
+        },
+        "status": {
+          "$ref": "#/$defs/TeamMemberShareLinkStatus"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "status",
+        "isExpired",
+        "accessCount",
+        "expiresAt"
+      ]
+    },
+    "TeamMemberShareLinkStatus": {
+      "type": "string",
+      "enum": [
+        "active",
+        "expired",
+        "exhausted",
+        "revoked"
+      ]
+    },
+    "TeamMemberVaultAccess": {
+      "type": "object",
+      "properties": {
+        "grantedAt": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "itemCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "name": {
+          "type": "string"
+        },
+        "role": {
+          "$ref": "#/$defs/VaultRole"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "role",
+        "grantedAt",
+        "itemCount"
       ]
     },
     "TeamPageData": {

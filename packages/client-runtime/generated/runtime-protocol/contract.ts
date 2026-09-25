@@ -152,6 +152,54 @@ type: "teamInvitationAdminUncertain"
 page: TeamPageData
 type: "teamPage"
 } | {
+type: "currentUser"
+user: CurrentUserData
+} | {
+entitlements: BillingEntitlementsData
+type: "billingEntitlements"
+} | {
+status: BillingStatusData
+type: "billingStatus"
+} | {
+type: "attachmentUsage"
+usage: AttachmentUsageData
+} | {
+type: "billingRedirect"
+url: string
+} | {
+sessions: DeviceSession[]
+type: "deviceSessions"
+} | {
+deviceName: string
+sessionId: string
+type: "deviceSessionRenamed"
+} | {
+sessionId: string
+type: "deviceSessionRevoked"
+} | {
+sessionId: string
+type: "currentDeviceSessionRevokeRefused"
+} | {
+admin: TeamAdminData
+type: "teamAdmin"
+} | {
+access: TeamMemberAccess
+type: "teamMemberAccess"
+} | {
+log: AuditLogData
+type: "auditLog"
+} | {
+teamId: string
+type: "teamUpdated"
+} | {
+teamId: string
+type: "teamDeleted"
+} | {
+role: VaultRole
+type: "vaultMemberRoleUpdated"
+userId: string
+vaultId: string
+} | {
 admissionId: string
 type: "profileAdmissionAborted"
 } | {
@@ -327,6 +375,13 @@ export type InvitationUncertainPhase = ("firstSend" | "cancelOriginal" | "replac
 export type InvitationAdminAction = ("cancel" | "resend")
 export type TeamPageRole = ("owner" | "admin" | "member")
 export type InvitationStatus = ("pending" | "accepted" | "declined" | "expired")
+export type BillingDeploymentMode = ("cloud" | "self-hosted")
+export type BillingPlanId = ("free" | "personal" | "family" | "team")
+export type BillingSubscriptionStatus = ("none" | "incomplete" | "trialing" | "active" | "past_due" | "canceled" | "unpaid")
+export type TeamMemberShareLinkStatus = ("active" | "expired" | "exhausted" | "revoked")
+export type AuditActionGroup = ("auth" | "team" | "vault" | "item" | "share" | "other")
+export type AuditEventResult = ("success" | "failure")
+export type AuditEventSource = ("audit_log" | "share_access_log")
 export type ProfileAdmissionInspectionState = ({
 type: "notStarted"
 } | {
@@ -352,7 +407,7 @@ lastVerifiedPolicy: (TravelModePolicy | null)
 type: "uncertain"
 })
 export type TravelModeEnforcement = ("unverified" | "retiring" | "ready" | "refreshing")
-export type RuntimeErrorCode = ("RECIPIENT_KEY_UNVERIFIED" | "RECIPIENT_KEY_CHANGED" | "RECIPIENT_FINGERPRINT_MISMATCH" | "RUNTIME_CLOSED" | "CANCELLED" | "ACCOUNT_MISSING" | "ACCOUNT_ALREADY_INSTALLED" | "ACCOUNT_FAILED" | "AUTHENTICATION_REQUIRED" | "AUTHENTICATION_UNAVAILABLE" | "CREDENTIAL_UNAVAILABLE" | "STORAGE_UNAVAILABLE" | "RETRYABLE_TRANSPORT" | "VERSION_EVIDENCE_UNAVAILABLE" | "AUTHORITY_MISSING" | "ACCESS_DENIED" | "READ_ONLY" | "QUOTA_EXCEEDED" | "SIZE_REJECTED" | "SOURCE_FAILURE" | "SINK_FAILURE" | "INVARIANT_VIOLATION")
+export type RuntimeErrorCode = (("RECIPIENT_KEY_UNVERIFIED" | "RECIPIENT_KEY_CHANGED" | "RECIPIENT_FINGERPRINT_MISMATCH" | "RUNTIME_CLOSED" | "CANCELLED" | "ACCOUNT_MISSING" | "ACCOUNT_ALREADY_INSTALLED" | "ACCOUNT_FAILED" | "AUTHENTICATION_REQUIRED" | "AUTHENTICATION_UNAVAILABLE" | "CREDENTIAL_UNAVAILABLE" | "STORAGE_UNAVAILABLE" | "RETRYABLE_TRANSPORT" | "VERSION_EVIDENCE_UNAVAILABLE" | "AUTHORITY_MISSING" | "ACCESS_DENIED" | "READ_ONLY" | "QUOTA_EXCEEDED" | "SIZE_REJECTED" | "SOURCE_FAILURE" | "SINK_FAILURE" | "INVARIANT_VIOLATION") | "CONNECTION_REQUIRED")
 export type BiometricFailure = ("unavailable" | "notEnrolled" | "notEnabled" | "passwordRequired" | "cancelled" | "failed" | "lockedOut" | "accountChanged" | "travelUnverified" | "storageUnavailable")
 export type BiometricKind = ("touchId" | "faceId" | "windowsHello" | "fingerprint" | "face" | "other")
 export type RecoveryStorageState = ("ready" | "corrupt" | "missing" | "unknown" | "unreadable")
@@ -572,6 +627,63 @@ type: "resendTeamInvitation"
 } | {
 accountId: string
 type: "readTeamPage"
+} | {
+accountId: string
+type: "readCurrentUser"
+} | {
+accountId: string
+type: "readEntitlements"
+} | {
+accountId: string
+type: "readBillingStatus"
+} | {
+accountId: string
+type: "readAttachmentUsage"
+} | {
+accountId: string
+plan: BillingCheckoutPlan
+type: "startBillingCheckout"
+} | {
+accountId: string
+type: "openBillingPortal"
+} | {
+accountId: string
+type: "readDeviceSessions"
+} | {
+accountId: string
+deviceName: string
+sessionId: string
+type: "renameDeviceSession"
+} | {
+accountId: string
+sessionId: string
+type: "revokeDeviceSession"
+} | {
+accountId: string
+type: "readTeamAdmin"
+} | {
+accountId: string
+type: "readTeamMemberAccess"
+userId: string
+} | {
+accountId: string
+query: AuditLogQuery
+type: "readAuditLog"
+} | {
+accountId: string
+name: string
+teamId: string
+type: "updateTeam"
+} | {
+accountId: string
+teamId: string
+type: "deleteTeam"
+} | {
+accountId: string
+role: VaultRole
+type: "updateVaultMemberRole"
+userId: string
+vaultId: string
 } | {
 type: "inspectProfileAdmission"
 } | {
@@ -819,6 +931,12 @@ name: string
 sourceCapabilityId: string
 type: "uploadAttachment"
 })
+/**
+ * The paid plans a checkout may target; the free plan never needs one.
+ */
+export type BillingCheckoutPlan = ("personal" | "family" | "team")
+export type AuditActionGroupFilter = ("all" | "auth" | "team" | "vault" | "item" | "share" | "other")
+export type AuditResultFilter = ("all" | "success" | "failure")
 export type ActivityKind = ("interaction" | "focus" | "blur")
 export type VaultIconPatch = ({
 type: "unchanged"
@@ -989,6 +1107,161 @@ export interface TeamPageUser {
 email: string
 id: string
 name: string
+}
+/**
+ * The fields of the signed-in User that only the Server holds. Name, email, Team and Secret
+ * Key hint are local (`AccountStatus.display_identity`); no key material ever crosses here.
+ */
+export interface CurrentUserData {
+hasRecoveryKey: boolean
+role: TeamPageRole
+}
+export interface BillingEntitlementsData {
+billingEnabled: boolean
+entitlements: BillingEntitlementFlags
+isActive: boolean
+limits: BillingEntitlementLimits
+mode: BillingDeploymentMode
+plan: BillingPlanId
+status: BillingSubscriptionStatus
+}
+export interface BillingEntitlementFlags {
+attachments: boolean
+billingPortal: boolean
+sentinel: boolean
+shareLinks: boolean
+teamManagement: boolean
+vaultSharing: boolean
+}
+/**
+ * `None` is unlimited. Byte and count limits are canonical decimal strings on the wire.
+ */
+export interface BillingEntitlementLimits {
+attachmentMaxFileSizeBytes: (string | null)
+attachmentStorageBytes: (string | null)
+shareLinks: (string | null)
+sharedVaults: (string | null)
+}
+/**
+ * The subscription as the owner or an admin sees it. Payment-provider customer, price and
+ * subscription identifiers stay on the Server; only whether a customer exists is exposed.
+ */
+export interface BillingStatusData {
+cancelAtPeriodEnd: boolean
+currentPeriodEnd: (string | null)
+enabled: boolean
+hasBillingCustomer: boolean
+isActive: boolean
+plan: BillingPlanId
+providerConfigured: boolean
+requiresPayment: boolean
+seatsPurchased: (number | null)
+status: BillingSubscriptionStatus
+}
+export interface AttachmentUsageData {
+attachmentsEnabled: boolean
+committedStorageBytes: string
+mode: BillingDeploymentMode
+/**
+ * `None` is unlimited.
+ */
+quotaBytes: (string | null)
+}
+/**
+ * One signed-in Session of this User, as the Server lists it. Never carries a credential.
+ */
+export interface DeviceSession {
+browserName: (string | null)
+browserVersion: (string | null)
+createdAt: string
+deviceName: (string | null)
+id: string
+ipAddress: (string | null)
+/**
+ * This Device's own Session: the Server's mark, or the Session Core holds for the Account.
+ */
+isCurrentSession: boolean
+lastActiveAt: string
+osName: (string | null)
+osVersion: (string | null)
+platform: string
+}
+export interface TeamAdminData {
+members: TeamPageMember[]
+/**
+ * `None` when the User has no current Team; `members` is then empty.
+ */
+team: (TeamPageDetails | null)
+}
+export interface TeamMemberAccess {
+activeShareLinkCount: number
+devices: TeamMemberDevice[]
+shareLinkTotal: number
+shareLinks: TeamMemberShareLink[]
+userId: string
+vaults: TeamMemberVaultAccess[]
+}
+export interface TeamMemberDevice {
+browserName: (string | null)
+deviceName: (string | null)
+id: string
+lastActiveAt: string
+maskedIp: (string | null)
+osName: (string | null)
+}
+export interface TeamMemberShareLink {
+accessCount: number
+expiresAt: string
+id: string
+isExpired: boolean
+status: TeamMemberShareLinkStatus
+}
+export interface TeamMemberVaultAccess {
+grantedAt: string
+id: string
+itemCount: number
+name: string
+role: VaultRole
+}
+export interface AuditLogData {
+/**
+ * Newest first, at most the query's `limit`.
+ */
+events: AuditLogEvent[]
+/**
+ * More matching events exist beyond `limit`.
+ */
+hasMore: boolean
+}
+export interface AuditLogEvent {
+action: string
+actionGroup: AuditActionGroup
+actor: AuditEventActor
+entity: AuditEventEntity
+id: string
+/**
+ * The event's metadata as indented JSON text for display, or `None` when it has none.
+ */
+metadataJson: (string | null)
+network: AuditEventNetwork
+result: AuditEventResult
+source: AuditEventSource
+timestamp: string
+}
+export interface AuditEventActor {
+email: (string | null)
+name: (string | null)
+userId: (string | null)
+}
+export interface AuditEventEntity {
+id: (string | null)
+type: (string | null)
+}
+export interface AuditEventNetwork {
+fullIp: (string | null)
+fullUserAgent: (string | null)
+maskedIp: (string | null)
+maskedUserAgent: (string | null)
 }
 /**
  * Stateless stale-input evidence. Both Accounts and current Server authority are still checked.
@@ -1470,6 +1743,31 @@ export interface AccountUnlockCapabilities {
 desktop: boolean
 password: boolean
 signIn: boolean
+}
+/**
+ * The admin console's filters as typed fields. Core validates every one of them and builds
+ * the Server query itself; a host never supplies a URL, query string or cursor.
+ */
+export interface AuditLogQuery {
+actionGroup: AuditActionGroupFilter
+/**
+ * A member's User id, or `None` for every actor.
+ */
+actorUserId: (string | null)
+/**
+ * RFC 3339 instants; `from` must not be after `to`.
+ */
+from: (string | null)
+/**
+ * How many of the newest matching events to return, `1..=MAX_AUDIT_LOG_EVENTS`.
+ */
+limit: number
+result: AuditResultFilter
+/**
+ * Free text over action, entity id and metadata; blank is no filter.
+ */
+search: (string | null)
+to: (string | null)
 }
 export interface VaultImageSourceInput {
 byteLength: string

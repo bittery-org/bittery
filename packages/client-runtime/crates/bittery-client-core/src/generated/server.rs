@@ -60,6 +60,42 @@ pub struct AttachmentUploadResponse {
 
 #[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
+pub struct AttachmentUsageResponse {
+    #[serde(rename = "attachmentsEnabled")]
+    pub attachments_enabled: bool,
+    #[serde(rename = "committedStorageBytes")]
+    pub committed_storage_bytes: DecimalString,
+    pub mode: String,
+    #[serde(rename = "quotaBytes")]
+    pub quota_bytes: Option<DecimalString>,
+}
+
+#[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+pub enum AuditActionGroup {
+    #[serde(rename = "auth")]
+    Auth,
+    #[serde(rename = "team")]
+    Team,
+    #[serde(rename = "vault")]
+    Vault,
+    #[serde(rename = "item")]
+    Item,
+    #[serde(rename = "share")]
+    Share,
+    #[serde(rename = "other")]
+    Other,
+}
+
+#[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AuditEventsResponse {
+    pub events: Vec<TeamEvent>,
+    #[serde(rename = "nextCursor")]
+    pub next_cursor: Option<String>,
+}
+
+#[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct AuthVaultKeyResponse {
     #[serde(rename = "encryptedVaultKey")]
     pub encrypted_vault_key: String,
@@ -269,6 +305,30 @@ pub struct BootstrapVaultSummary {
     pub role: VaultRole,
     #[serde(rename = "vaultType")]
     pub vault_type: VaultType,
+}
+
+#[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+pub enum CheckoutPlan {
+    #[serde(rename = "personal")]
+    Personal,
+    #[serde(rename = "family")]
+    Family,
+    #[serde(rename = "team")]
+    Team,
+}
+
+#[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CheckoutSessionRequest {
+    pub plan: Option<CheckoutPlan>,
+}
+
+#[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CheckoutSessionResponse {
+    #[serde(rename = "sessionId")]
+    pub session_id: String,
+    pub url: String,
 }
 
 #[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
@@ -619,6 +679,14 @@ pub enum ErrorCode {
     RotationStaleAttachmentState,
 }
 
+#[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+pub enum EventSource {
+    #[serde(rename = "audit_log")]
+    AuditLog,
+    #[serde(rename = "share_access_log")]
+    ShareAccessLog,
+}
+
 #[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct FavoriteBody {
@@ -965,6 +1033,77 @@ pub struct MeResponse {
 
 #[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
+pub struct MemberAccessResponse {
+    #[serde(rename = "activeShareLinkCount")]
+    pub active_share_link_count: i32,
+    pub devices: Vec<MemberDeviceResponse>,
+    #[serde(rename = "shareLinkTotal")]
+    pub share_link_total: i32,
+    #[serde(rename = "shareLinks")]
+    pub share_links: Vec<MemberShareLinkResponse>,
+    pub vaults: Vec<MemberVaultAccessResponse>,
+}
+
+#[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct MemberDeviceResponse {
+    #[serde(rename = "browserName")]
+    pub browser_name: Option<String>,
+    #[serde(rename = "createdAt")]
+    pub created_at: String,
+    #[serde(rename = "deviceName")]
+    pub device_name: Option<String>,
+    #[serde(rename = "expiresAt")]
+    pub expires_at: String,
+    pub id: String,
+    #[serde(rename = "lastActiveAt")]
+    pub last_active_at: String,
+    #[serde(rename = "maskedIp")]
+    pub masked_ip: Option<String>,
+    #[serde(rename = "osName")]
+    pub os_name: Option<String>,
+    pub platform: Option<String>,
+}
+
+#[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct MemberShareLinkResponse {
+    #[serde(rename = "accessCount")]
+    pub access_count: i32,
+    #[serde(rename = "accessMode")]
+    pub access_mode: ShareLinkAccessMode,
+    #[serde(rename = "createdAt")]
+    pub created_at: String,
+    #[serde(rename = "expiresAt")]
+    pub expires_at: String,
+    pub id: String,
+    #[serde(rename = "isExpired")]
+    pub is_expired: bool,
+    #[serde(rename = "itemId")]
+    pub item_id: String,
+    #[serde(rename = "lastAccessedAt")]
+    pub last_accessed_at: Option<String>,
+    #[serde(rename = "maxAccessCount")]
+    pub max_access_count: Option<i32>,
+    pub status: ShareLinkStatus,
+}
+
+#[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct MemberVaultAccessResponse {
+    #[serde(rename = "grantedAt")]
+    pub granted_at: String,
+    pub id: String,
+    #[serde(rename = "itemCount")]
+    pub item_count: i32,
+    pub name: String,
+    pub role: VaultRole,
+    #[serde(rename = "vaultType")]
+    pub vault_type: VaultType,
+}
+
+#[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct MoveAttachmentBody {
     #[serde(rename = "attachmentId")]
     pub attachment_id: String,
@@ -1193,6 +1332,12 @@ pub struct PendingVaultKeyRequest {
 
 #[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
+pub struct PortalSessionResponse {
+    pub url: String,
+}
+
+#[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct PreparationPage {
     #[serde(rename = "nextCursor")]
     pub next_cursor: Option<String>,
@@ -1238,6 +1383,13 @@ pub struct RefreshSessionResponse {
     #[serde(rename = "sessionId")]
     pub session_id: String,
     pub token: String,
+}
+
+#[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RenameSessionRequest {
+    #[serde(rename = "deviceName")]
+    pub device_name: String,
 }
 
 #[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
@@ -1305,6 +1457,31 @@ pub struct SendInvitationResponse {
     #[serde(rename = "invitationId")]
     pub invitation_id: String,
     pub token: String,
+}
+
+#[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SessionResponse {
+    #[serde(rename = "browserName")]
+    pub browser_name: Option<String>,
+    #[serde(rename = "browserVersion")]
+    pub browser_version: Option<String>,
+    #[serde(rename = "createdAt")]
+    pub created_at: String,
+    #[serde(rename = "deviceName")]
+    pub device_name: Option<String>,
+    pub id: String,
+    #[serde(rename = "ipAddress")]
+    pub ip_address: Option<String>,
+    #[serde(rename = "isCurrentSession")]
+    pub is_current_session: bool,
+    #[serde(rename = "lastActiveAt")]
+    pub last_active_at: String,
+    #[serde(rename = "osName")]
+    pub os_name: Option<String>,
+    #[serde(rename = "osVersion")]
+    pub os_version: Option<String>,
+    pub platform: String,
 }
 
 #[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
@@ -1512,6 +1689,59 @@ pub struct TeamDetailsResponse {
     pub updated_at: String,
     #[serde(rename = "userRole")]
     pub user_role: TeamRole,
+}
+
+#[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TeamEvent {
+    pub action: String,
+    #[serde(rename = "actionGroup")]
+    pub action_group: AuditActionGroup,
+    pub actor: TeamEventActor,
+    pub entity: TeamEventEntity,
+    pub id: String,
+    pub metadata: Option<serde_json::Value>,
+    pub network: TeamEventNetwork,
+    pub result: TeamEventResult,
+    pub source: EventSource,
+    pub timestamp: String,
+}
+
+#[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TeamEventActor {
+    pub email: Option<String>,
+    pub name: Option<String>,
+    #[serde(rename = "userId")]
+    pub user_id: Option<String>,
+}
+
+#[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TeamEventEntity {
+    pub id: Option<String>,
+    pub r#type: Option<String>,
+}
+
+#[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TeamEventNetwork {
+    #[serde(rename = "fullIp")]
+    pub full_ip: Option<String>,
+    #[serde(rename = "fullUserAgent")]
+    pub full_user_agent: Option<String>,
+    #[serde(rename = "maskedIp")]
+    pub masked_ip: Option<String>,
+    #[serde(rename = "maskedUserAgent")]
+    pub masked_user_agent: Option<String>,
+}
+
+#[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+pub enum TeamEventResult {
+    #[serde(rename = "success")]
+    Success,
+    #[serde(rename = "failure")]
+    Failure,
 }
 
 #[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
