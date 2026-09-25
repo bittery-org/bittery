@@ -1,18 +1,17 @@
-import { useApiClient } from "@bittery/shared/api";
-import { apiQueries } from "@bittery/shared/api-query";
-import { Badge, Button, VaultAvatar } from "@bittery/ui";
-import { useQuery } from "@tanstack/react-query";
+import { deriveDashboardVaults } from "@bittery/client-runtime/presentation";
+import { useRuntimeItemsView } from "@bittery/client-runtime/react";
+import { Badge, Button, Skeleton, VaultAvatar } from "@bittery/ui";
 import { Link } from "@tanstack/react-router";
 import { useI18n } from "@/providers/i18n-provider";
 
 export function VaultsCard() {
-	const api = useApiClient();
-	const vaultsQuery = useQuery(apiQueries.vaults.list(api));
+	// The local Replica answers, so the Vaults and their counts hold offline.
+	const itemsView = useRuntimeItemsView();
+	const vaults = deriveDashboardVaults(itemsView);
 	const { m } = useI18n();
-	const vaults = vaultsQuery.data ?? [];
 
 	return (
-		<section className="rounded-lg border bg-card">
+		<section className="rounded-lg border bg-card" data-testid="dashboard-vaults">
 			<div className="flex items-center gap-3 border-b p-4">
 				<h2 className="min-w-0 flex-1 font-medium text-sm">
 					{m.dashboard_stats_card_vaults_title()}
@@ -21,15 +20,22 @@ export function VaultsCard() {
 					<Link to="/vaults">{m.dashboard_home_view_all()}</Link>
 				</Button>
 			</div>
-			{vaults.length > 0 ? (
+			{itemsView.state === "loading" ? (
+				<div className="space-y-2 px-4 py-3">
+					<Skeleton className="h-4 w-40" />
+					<Skeleton className="h-4 w-32" />
+				</div>
+			) : vaults.length > 0 ? (
 				<div className="divide-y">
-					{vaults.slice(0, 5).map((vault) => (
+					{vaults.slice(0, 5).map(({ vault, itemCount }) => (
 						<Link
 							key={vault.id}
 							to="/vaults/$vaultId"
 							params={{ vaultId: vault.id }}
 							search={{}}
 							className="flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-foreground/4"
+							data-testid="dashboard-vault"
+							data-vault-id={vault.id}
 						>
 							<VaultAvatar
 								name={vault.name}
@@ -40,10 +46,10 @@ export function VaultsCard() {
 							<div className="min-w-0 flex-1">
 								<p className="truncate font-medium text-sm">{vault.name}</p>
 								<p className="mt-0.5 text-muted-foreground text-xs">
-									{Number(vault.itemCount) === 1
+									{itemCount === 1
 										? m.dashboard_home_items_count_single({ count: 1 })
 										: m.dashboard_home_items_count_plural({
-												count: Number(vault.itemCount),
+												count: itemCount,
 											})}
 								</p>
 							</div>

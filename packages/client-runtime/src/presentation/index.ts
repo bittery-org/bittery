@@ -19,7 +19,13 @@ export {
 	currentUserQuery,
 	readCurrentUser,
 } from "./current-user";
-export { type DashboardStats, deriveDashboardStats } from "./dashboard-stats";
+export {
+	type DashboardStats,
+	type DashboardVault,
+	dashboardTeamCount,
+	deriveDashboardStats,
+	deriveDashboardVaults,
+} from "./dashboard-stats";
 export * from "./items";
 export {
 	deriveServerReadState,

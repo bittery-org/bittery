@@ -35,6 +35,11 @@ export {
 	useRuntimeEntitlements,
 } from "./presentation/use-runtime-billing";
 export { useRuntimeCurrentUser } from "./presentation/use-runtime-current-user";
+export {
+	DEVICE_SESSIONS_RESOURCE,
+	useRuntimeDeviceSessionCommands,
+	useRuntimeDeviceSessions,
+} from "./presentation/use-runtime-device-sessions";
 export { useRuntimeItemsView } from "./presentation/use-runtime-items-view";
 export { useRuntimeMutation } from "./presentation/use-runtime-mutation";
 export { useRuntimeServerRead } from "./presentation/use-runtime-server-read";

@@ -21,6 +21,7 @@ pub(crate) enum TeamPageHttpRoute<'a> {
     AvailableVaultMembers(&'a str, Option<&'a str>),
     VaultMembers(&'a str, Option<&'a str>),
     AttachmentUsage,
+    DeviceSessions(Option<&'a str>),
 }
 
 pub(crate) enum TeamPageHttpAnswer<T> {
@@ -122,6 +123,9 @@ impl AuthHttpClient<'_> {
                 false,
                 None,
             ),
+            TeamPageHttpRoute::DeviceSessions(cursor) => {
+                (self.endpoint(&["api", "v1", "sessions"])?, false, cursor)
+            }
         };
         if let Some(cursor) = cursor {
             url.query_pairs_mut().append_pair("cursor", cursor);

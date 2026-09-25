@@ -75,6 +75,8 @@ export const ROOT_ALLOWLIST = Object.freeze([
 	"CheckoutSessionRequest",
 	"CheckoutSessionResponse",
 	"PortalSessionResponse",
+	"SessionResponse",
+	"RenameSessionRequest",
 ]);
 
 // These fields are intentionally unconstrained JSON in the Server contract. Every other schema in

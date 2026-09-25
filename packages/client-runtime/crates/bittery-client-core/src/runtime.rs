@@ -65,6 +65,9 @@ mod cross_account_move;
 mod current_user;
 #[cfg(test)]
 mod current_user_tests;
+mod device_sessions;
+#[cfg(test)]
+mod device_sessions_tests;
 mod dispatch;
 #[cfg(test)]
 mod dispatch_tests;
@@ -1928,6 +1931,11 @@ impl Runtime {
             | RuntimeRequest::StartBillingCheckout { .. }
             | RuntimeRequest::OpenBillingPortal { .. }) => {
                 self.request_billing(request, cancellation).await
+            }
+            request @ (RuntimeRequest::ReadDeviceSessions { .. }
+            | RuntimeRequest::RenameDeviceSession { .. }
+            | RuntimeRequest::RevokeDeviceSession { .. }) => {
+                self.request_device_sessions(request, cancellation).await
             }
             request @ (RuntimeRequest::RecipientKeyScope { .. }
             | RuntimeRequest::OwnKeyFingerprint { .. }

@@ -317,6 +317,91 @@ describe("Runtime client requests", () => {
 			});
 		}
 	});
+	test("Device Sessions are one closed read and two closed online-only commands", async () => {
+		const transport = createFakeRuntimeTransport();
+		const client = createRuntimeClient({ transport });
+		const reading = client.readDeviceSessions({ accountId: "account-2" });
+		await transport.settled();
+		expect(transport.pendingRequests().map(({ request }) => request)).toEqual([
+			{ type: "readDeviceSessions", accountId: "account-2" },
+		]);
+		const listed = {
+			id: "session-1",
+			deviceName: null,
+			platform: "web",
+			browserName: "Chrome",
+			browserVersion: null,
+			osName: null,
+			osVersion: null,
+			ipAddress: null,
+			lastActiveAt: "2026-09-25T10:00:00Z",
+			createdAt: "2026-09-01T10:00:00Z",
+			isCurrentSession: true,
+		};
+		transport.answer({
+			type: "succeeded",
+			value: { type: "deviceSessions", sessions: [listed] },
+		});
+		expect(await reading).toEqual([listed]);
+
+		const renaming = client.renameDeviceSession({
+			accountId: "account-2",
+			sessionId: "session-1",
+			deviceName: "Laptop",
+		});
+		await transport.settled();
+		expect(transport.pendingRequests()[0]?.request).toEqual({
+			type: "renameDeviceSession",
+			accountId: "account-2",
+			sessionId: "session-1",
+			deviceName: "Laptop",
+		});
+		transport.answer({
+			type: "succeeded",
+			value: {
+				type: "deviceSessionRenamed",
+				sessionId: "session-1",
+				deviceName: "Laptop",
+			},
+		});
+		expect(await renaming).toMatchObject({ type: "deviceSessionRenamed" });
+
+		const revoking = client.revokeDeviceSession({
+			accountId: "account-2",
+			sessionId: "session-1",
+		});
+		await transport.settled();
+		expect(transport.pendingRequests()[0]?.request).toEqual({
+			type: "revokeDeviceSession",
+			accountId: "account-2",
+			sessionId: "session-1",
+		});
+		transport.answer({
+			type: "succeeded",
+			value: {
+				type: "currentDeviceSessionRevokeRefused",
+				sessionId: "session-1",
+			},
+		});
+		expect(await revoking).toEqual({
+			type: "currentDeviceSessionRevokeRefused",
+			sessionId: "session-1",
+		});
+
+		const offline = client.revokeDeviceSession({
+			accountId: "account-2",
+			sessionId: "session-2",
+		});
+		await transport.settled();
+		transport.answer({
+			type: "failed",
+			value: { code: "CONNECTION_REQUIRED", message: "unreachable" },
+		});
+		await expect(offline).rejects.toMatchObject({
+			code: "CONNECTION_REQUIRED",
+		});
+		await client.close();
+	});
 	test("Current User read is Account scoped and answers only Server-only fields", async () => {
 		const transport = createFakeRuntimeTransport();
 		const client = createRuntimeClient({ transport });

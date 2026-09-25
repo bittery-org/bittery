@@ -1,5 +1,4 @@
-import { useApiClient } from "@bittery/shared/api";
-import { apiQueries } from "@bittery/shared/api-query";
+import { useRuntimeDeviceSessions } from "@bittery/client-runtime/react";
 import { Button } from "@bittery/ui";
 import {
 	IconNetwork as Extension,
@@ -7,7 +6,6 @@ import {
 	IconSquareTerminal as Monitor,
 	IconSmartphone as Smartphone,
 } from "@bittery/ui/icons";
-import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { formatDistanceToNow } from "date-fns";
 import { de as dateFnsDe, enUS as dateFnsEnUS } from "date-fns/locale";
@@ -28,12 +26,13 @@ function getPlatformIcon(platform?: string | null) {
 }
 
 export function DevicesCard() {
-	const api = useApiClient();
-	const devicesQuery = useQuery(apiQueries.auth.sessions(api));
+	const devicesRead = useRuntimeDeviceSessions();
 	const { m, locale } = useI18n();
 	const dateLocale = locale === "de" ? dateFnsDe : dateFnsEnUS;
-	const devices = devicesQuery.data ?? [];
 
+	// The Sessions live on the Server. Offline the card steps aside; the stat strip shows the
+	// device count as unavailable and Settings shows the offline state.
+	const devices = devicesRead.status === "ready" ? devicesRead.data : [];
 	if (devices.length === 0) {
 		return null;
 	}

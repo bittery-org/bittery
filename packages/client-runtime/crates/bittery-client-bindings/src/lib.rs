@@ -4456,6 +4456,14 @@ impl From<core::RuntimeResponse> for RuntimeResponse {
             | core::RuntimeResponse::BillingRedirect { .. } => {
                 unreachable!("native binding cannot issue a Billing request")
             }
+            // Ticket 111 exposes the Device Session read and commands through the Web JSON
+            // protocol only; this native request enum cannot issue them.
+            core::RuntimeResponse::DeviceSessions { .. }
+            | core::RuntimeResponse::DeviceSessionRenamed { .. }
+            | core::RuntimeResponse::DeviceSessionRevoked { .. }
+            | core::RuntimeResponse::CurrentDeviceSessionRevokeRefused { .. } => {
+                unreachable!("native binding cannot issue Device Session requests")
+            }
             core::RuntimeResponse::ProfileAdmissionAborted { admission_id } => {
                 Self::ProfileAdmissionAborted { admission_id }
             }

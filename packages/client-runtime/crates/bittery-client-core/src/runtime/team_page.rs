@@ -36,6 +36,7 @@ pub(super) enum TeamPageListKind {
     Vaults,
     AvailableVaultMembers,
     VaultMembers,
+    DeviceSessions,
 }
 
 impl Runtime {
@@ -416,6 +417,9 @@ impl Runtime {
                 }
                 TeamPageListKind::VaultMembers => {
                     TeamPageHttpRoute::VaultMembers(team_id, cursor.as_deref())
+                }
+                TeamPageListKind::DeviceSessions => {
+                    TeamPageHttpRoute::DeviceSessions(cursor.as_deref())
                 }
             };
             let page: TeamPageHttpPage<T> = self

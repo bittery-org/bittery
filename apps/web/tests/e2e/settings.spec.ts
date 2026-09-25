@@ -253,6 +253,16 @@ test("the devices tab lists every session, renames this one and revokes another"
 	// Two SRP handshakes: this device, plus the session to revoke.
 	test.setTimeout(CREDENTIAL_CHANGE_BUDGET_MS);
 	await signIn(page, user);
+	// The list, rename and revoke go through the Runtime's own Session: after a Runtime
+	// Sign-in there is no legacy token, so a legacy caller would answer 401 here.
+	const sessionResponses: string[] = [];
+	page.context().on("response", (response) => {
+		const { pathname } = new URL(response.url());
+		if (pathname.startsWith("/api/v1/sessions"))
+			sessionResponses.push(
+				`${response.status()} ${response.request().method()} ${pathname}`,
+			);
+	});
 
 	const second = await browser.newContext();
 	try {
@@ -339,6 +349,16 @@ test("the devices tab lists every session, renames this one and revokes another"
 		await expect(
 			page.locator(`[data-testid="device-row"][data-device-id="${revokedId}"]`),
 		).toHaveCount(0);
+
+		expect(sessionResponses).toContain("200 GET /api/v1/sessions");
+		const currentId = await current.getAttribute("data-device-id");
+		expect(sessionResponses).toContain(
+			`200 PATCH /api/v1/sessions/${currentId}`,
+		);
+		expect(sessionResponses).toContain(`200 DELETE /api/v1/sessions/${revokedId}`);
+		expect(
+			sessionResponses.filter((response) => response.startsWith("401 ")),
+		).toEqual([]);
 	} finally {
 		await second.close();
 	}

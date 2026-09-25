@@ -10,6 +10,7 @@ use tokio::sync::watch;
 use zeroize::{Zeroize, ZeroizeOnDrop};
 mod billing;
 mod current_user;
+mod device_sessions;
 mod invitations;
 mod my_invitations;
 mod rotation;
@@ -21,6 +22,7 @@ pub use billing::{
     BillingSubscriptionStatus,
 };
 pub use current_user::CurrentUserData;
+pub use device_sessions::DeviceSession;
 pub use invitations::{
     InvitationAdminAction, InvitationCandidate, InvitationComposerData, InvitationComposerVault,
     InvitationSeatPreview, InvitationSeatPreviewLine, InvitationToken, InvitationUncertainPhase,
@@ -322,6 +324,30 @@ pub enum RuntimeRequest {
             schemars(with = "String")
         )]
         account_id: AccountId,
+    },
+    ReadDeviceSessions {
+        #[cfg_attr(
+            feature = "runtime-protocol-contract-schema",
+            schemars(with = "String")
+        )]
+        account_id: AccountId,
+    },
+    RenameDeviceSession {
+        #[cfg_attr(
+            feature = "runtime-protocol-contract-schema",
+            schemars(with = "String")
+        )]
+        account_id: AccountId,
+        session_id: String,
+        device_name: String,
+    },
+    RevokeDeviceSession {
+        #[cfg_attr(
+            feature = "runtime-protocol-contract-schema",
+            schemars(with = "String")
+        )]
+        account_id: AccountId,
+        session_id: String,
     },
     InspectProfileAdmission {},
     AbortProfileAdmission {
@@ -943,6 +969,12 @@ impl fmt::Debug for RuntimeRequest {
                 .field("account_id", account_id)
                 .field("plan", plan)
                 .finish(),
+            Self::ReadDeviceSessions { account_id }
+            | Self::RenameDeviceSession { account_id, .. }
+            | Self::RevokeDeviceSession { account_id, .. } => formatter
+                .debug_struct("DeviceSession")
+                .field("account_id", account_id)
+                .finish_non_exhaustive(),
             Self::RecipientKeyScope { account_id }
             | Self::OwnKeyFingerprint { account_id }
             | Self::VerifyRecipientKey { account_id, .. }
@@ -1305,6 +1337,9 @@ impl RuntimeRequest {
             | Self::ReadAttachmentUsage { account_id }
             | Self::StartBillingCheckout { account_id, .. }
             | Self::OpenBillingPortal { account_id } => Some(account_id),
+            Self::ReadDeviceSessions { account_id }
+            | Self::RenameDeviceSession { account_id, .. }
+            | Self::RevokeDeviceSession { account_id, .. } => Some(account_id),
             Self::RecipientKeyScope { account_id }
             | Self::OwnKeyFingerprint { account_id }
             | Self::VerifyRecipientKey { account_id, .. }
@@ -2453,6 +2488,20 @@ pub enum RuntimeResponse {
     /// An absolute `https` payment-provider URL the host navigates to at top level.
     BillingRedirect {
         url: String,
+    },
+    DeviceSessions {
+        sessions: Vec<DeviceSession>,
+    },
+    DeviceSessionRenamed {
+        session_id: String,
+        device_name: String,
+    },
+    DeviceSessionRevoked {
+        session_id: String,
+    },
+    /// Core never revokes the Session it holds for this Account: `SignOut` is its only path.
+    CurrentDeviceSessionRevokeRefused {
+        session_id: String,
     },
     ProfileAdmissionAborted {
         admission_id: String,

@@ -1,6 +1,13 @@
-import type { Session } from "@bittery/api-contract";
-import { useApiClient } from "@bittery/shared/api";
-import { apiQueries } from "@bittery/shared/api-query";
+import type { RuntimeDeviceSession } from "@bittery/client-runtime/client";
+import {
+	isConnectionRequired,
+	serverReadKey,
+} from "@bittery/client-runtime/presentation";
+import {
+	DEVICE_SESSIONS_RESOURCE,
+	useRuntimeDeviceSessionCommands,
+	useRuntimeDeviceSessions,
+} from "@bittery/client-runtime/react";
 import {
 	AlertDialog,
 	AlertDialogCancel,
@@ -32,11 +39,26 @@ import {
 	IconSquareTerminal as Monitor,
 	IconSmartphone as Smartphone,
 } from "@bittery/ui/icons";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { ServerReadUnavailable } from "@/components/server-read-route-error";
 import { useI18n } from "@/providers/i18n-provider";
 
 type Messages = ReturnType<typeof useI18n>["m"];
+type Session = RuntimeDeviceSession;
+type SessionCommands = ReturnType<typeof useRuntimeDeviceSessionCommands>;
+
+/**
+ * Offline is its own answer: nothing was queued, and a command whose reply was lost may or
+ * may not have applied. Both are idempotent, so the user simply repeats it once online.
+ */
+function commandFailed(error: unknown, failed: string, m: Messages) {
+	toast.error(
+		isConnectionRequired(error)
+			? m.settings_devices_toast_connection_required()
+			: failed,
+	);
+}
 
 // Platform icons
 function getPlatformIcon(platform?: string | null) {
@@ -132,30 +154,15 @@ function formatLastActiveLocalized(
 
 function RenameDeviceDialog({
 	session,
-	onSuccess,
+	commands,
 }: {
 	session: Session;
-	onSuccess: () => void;
+	commands: SessionCommands;
 }) {
 	const { m } = useI18n();
 	const [open, setOpen] = useState(false);
 	const [deviceName, setDeviceName] = useState(session.deviceName || "");
-	const api = useApiClient();
-
-	const renameMutation = useMutation({
-		mutationFn: (input: { sessionId: string; deviceName: string }) =>
-			api.auth.sessions.rename(input.sessionId, {
-				deviceName: input.deviceName,
-			}),
-		onSuccess: () => {
-			toast.success(m.settings_devices_toast_rename_success());
-			setOpen(false);
-			onSuccess();
-		},
-		onError: () => {
-			toast.error(m.settings_devices_toast_rename_failed());
-		},
-	});
+	const renameMutation = commands.rename;
 
 	const handleSubmit = (e: React.FormEvent) => {
 		e.preventDefault();
@@ -163,10 +170,17 @@ function RenameDeviceDialog({
 			toast.error(m.settings_devices_toast_device_name_required());
 			return;
 		}
-		renameMutation.mutate({
-			sessionId: session.id,
-			deviceName: deviceName.trim(),
-		});
+		renameMutation.mutate(
+			{ sessionId: session.id, deviceName: deviceName.trim() },
+			{
+				onSuccess: () => {
+					toast.success(m.settings_devices_toast_rename_success());
+					setOpen(false);
+				},
+				onError: (error) =>
+					commandFailed(error, m.settings_devices_toast_rename_failed(), m),
+			},
+		);
 	};
 
 	return (
@@ -207,8 +221,8 @@ function RenameDeviceDialog({
 						>
 							{m.settings_common_action_cancel()}
 						</Button>
-						<Button type="submit" disabled={renameMutation.isPending}>
-							{renameMutation.isPending
+						<Button type="submit" disabled={commands.isPending(session.id)}>
+							{commands.isPending(session.id)
 								? m.settings_devices_rename_dialog_action_saving()
 								: m.settings_devices_rename_dialog_action_submit()}
 						</Button>
@@ -221,26 +235,29 @@ function RenameDeviceDialog({
 
 function RevokeDeviceDialog({
 	session,
-	onSuccess,
+	commands,
 }: {
 	session: Session;
-	onSuccess: () => void;
+	commands: SessionCommands;
 }) {
 	const { m } = useI18n();
 	const [open, setOpen] = useState(false);
-	const api = useApiClient();
-
-	const revokeMutation = useMutation({
-		mutationFn: (sessionId: string) => api.auth.sessions.revoke(sessionId),
-		onSuccess: () => {
-			toast.success(m.settings_devices_toast_revoke_success());
-			setOpen(false);
-			onSuccess();
-		},
-		onError: () => {
-			toast.error(m.settings_devices_toast_revoke_failed());
-		},
-	});
+	const revokeMutation = commands.revoke;
+	const revoke = () =>
+		revokeMutation.mutate(
+			{ sessionId: session.id },
+			{
+				onSuccess: (answer) => {
+					// Core never revokes the Session this Device runs on; SignOut is its path.
+					if (answer.type === "currentDeviceSessionRevokeRefused")
+						toast.error(m.settings_devices_toast_revoke_current_refused());
+					else toast.success(m.settings_devices_toast_revoke_success());
+					setOpen(false);
+				},
+				onError: (error) =>
+					commandFailed(error, m.settings_devices_toast_revoke_failed(), m),
+			},
+		);
 
 	const { title } = formatDeviceDisplayLocalized(session, m);
 
@@ -274,10 +291,10 @@ function RevokeDeviceDialog({
 					</AlertDialogCancel>
 					<Button
 						variant="destructive"
-						onClick={() => revokeMutation.mutate(session.id)}
-						disabled={revokeMutation.isPending}
+						onClick={revoke}
+						disabled={commands.isPending(session.id)}
 					>
-						{revokeMutation.isPending
+						{commands.isPending(session.id)
 							? m.settings_devices_revoke_dialog_action_revoking()
 							: m.settings_devices_revoke_dialog_action_submit()}
 					</Button>
@@ -289,14 +306,18 @@ function RevokeDeviceDialog({
 
 function DeviceCard({
 	session,
-	onUpdate,
+	commands,
 }: {
 	session: Session;
-	onUpdate: () => void;
+	commands: SessionCommands;
 }) {
 	const { m, locale } = useI18n();
 	const { title, subtitle } = formatDeviceDisplayLocalized(session, m);
-	const lastActive = formatLastActiveLocalized(session.lastActiveAt, locale, m);
+	const lastActive = formatLastActiveLocalized(
+		new Date(session.lastActiveAt),
+		locale,
+		m,
+	);
 
 	return (
 		<div
@@ -329,9 +350,9 @@ function DeviceCard({
 				</div>
 			</div>
 			<div className="flex shrink-0 items-center gap-0.5">
-				<RenameDeviceDialog session={session} onSuccess={onUpdate} />
+				<RenameDeviceDialog session={session} commands={commands} />
 				{!session.isCurrentSession && (
-					<RevokeDeviceDialog session={session} onSuccess={onUpdate} />
+					<RevokeDeviceDialog session={session} commands={commands} />
 				)}
 			</div>
 		</div>
@@ -360,27 +381,29 @@ function DeviceListSkeleton() {
 
 export function DeviceManagement() {
 	const { m } = useI18n();
-	const api = useApiClient();
+	const queryClient = useQueryClient();
+	const devicesRead = useRuntimeDeviceSessions();
+	// One command owner for every row: a revoked row unmounting cannot abort its own command.
+	const commands = useRuntimeDeviceSessionCommands();
 
-	const devicesQuery = useQuery(apiQueries.auth.sessions(api));
-
-	const handleUpdate = () => {
-		devicesQuery.refetch();
-	};
-
-	if (devicesQuery.isLoading) {
+	if (devicesRead.status === "loading" || devicesRead.status === "locked") {
 		return <DeviceListSkeleton />;
 	}
 
-	if (devicesQuery.error) {
+	if (devicesRead.status === "offline" || devicesRead.status === "failed") {
 		return (
-			<div className="py-8 text-center text-muted-foreground">
-				{m.settings_devices_list_error()}
-			</div>
+			<ServerReadUnavailable
+				offline={devicesRead.status === "offline"}
+				onRetry={() =>
+					void queryClient.invalidateQueries({
+						queryKey: serverReadKey(DEVICE_SESSIONS_RESOURCE),
+					})
+				}
+			/>
 		);
 	}
 
-	const devices = devicesQuery.data || [];
+	const devices = devicesRead.data;
 
 	if (devices.length === 0) {
 		return (
@@ -394,17 +417,13 @@ export function DeviceManagement() {
 	const sortedDevices = [...devices].sort((a, b) => {
 		if (a.isCurrentSession) return -1;
 		if (b.isCurrentSession) return 1;
-		return b.lastActiveAt.getTime() - a.lastActiveAt.getTime();
+		return Date.parse(b.lastActiveAt) - Date.parse(a.lastActiveAt);
 	});
 
 	return (
 		<div className="space-y-2">
 			{sortedDevices.map((session) => (
-				<DeviceCard
-					key={session.id}
-					session={session}
-					onUpdate={handleUpdate}
-				/>
+				<DeviceCard key={session.id} session={session} commands={commands} />
 			))}
 		</div>
 	);

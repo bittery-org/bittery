@@ -214,6 +214,19 @@ export type RuntimeTeamPage = Extract<
 	RuntimeResponse,
 	{ type: "teamPage" }
 >["page"];
+export type RuntimeDeviceSessions = Extract<
+	RuntimeResponse,
+	{ type: "deviceSessions" }
+>["sessions"];
+export type RuntimeDeviceSession = RuntimeDeviceSessions[number];
+export type RuntimeDeviceSessionRename = Extract<
+	RuntimeResponse,
+	{ type: "deviceSessionRenamed" }
+>;
+export type RuntimeDeviceSessionRevoke = Extract<
+	RuntimeResponse,
+	{ type: "deviceSessionRevoked" | "currentDeviceSessionRevokeRefused" }
+>;
 /** The Server-only fields of the signed-in User; identity itself is `displayIdentity`. */
 export type RuntimeCurrentUser = Extract<
 	RuntimeResponse,
@@ -559,6 +572,27 @@ export interface RuntimeClient {
 		input: Omit<Extract<RuntimeRequest, { type: "openBillingPortal" }>, "type">,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeBillingRedirect>;
+	readDeviceSessions(
+		input: Omit<
+			Extract<RuntimeRequest, { type: "readDeviceSessions" }>,
+			"type"
+		>,
+		options?: RuntimeCallOptions,
+	): Promise<RuntimeDeviceSessions>;
+	renameDeviceSession(
+		input: Omit<
+			Extract<RuntimeRequest, { type: "renameDeviceSession" }>,
+			"type"
+		>,
+		options?: RuntimeCallOptions,
+	): Promise<RuntimeDeviceSessionRename>;
+	revokeDeviceSession(
+		input: Omit<
+			Extract<RuntimeRequest, { type: "revokeDeviceSession" }>,
+			"type"
+		>,
+		options?: RuntimeCallOptions,
+	): Promise<RuntimeDeviceSessionRevoke>;
 	recipientKeyScope(
 		input: Omit<Extract<RuntimeRequest, { type: "recipientKeyScope" }>, "type">,
 		options?: RuntimeCallOptions,
@@ -1017,6 +1051,29 @@ export function createRuntimeClient(
 			);
 			return { url };
 		},
+		readDeviceSessions: async (input, options) =>
+			(
+				await call(
+					{ type: "readDeviceSessions", ...input },
+					"deviceSessions",
+					options,
+				)
+			).sessions,
+		renameDeviceSession: (input, options) =>
+			call(
+				{ type: "renameDeviceSession", ...input },
+				"deviceSessionRenamed",
+				options,
+			),
+		revokeDeviceSession: (input, options) =>
+			call(
+				{ type: "revokeDeviceSession", ...input },
+				[
+					"deviceSessionRevoked",
+					"currentDeviceSessionRevokeRefused",
+				] as const,
+				options,
+			),
 		ownKeyFingerprint: (input, options) =>
 			call(
 				{ type: "ownKeyFingerprint", ...input },
