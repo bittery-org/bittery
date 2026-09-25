@@ -73,13 +73,14 @@ type CommandInput<Name extends keyof RuntimeClient> = Omit<
  * Team administration reads after every answered outcome.
  */
 export function useRuntimeUpdateTeam(hostKeys: readonly QueryKey[] = []) {
-	return useRuntimeServerCommand<CommandInput<"updateTeam">, RuntimeTeamUpdated>(
-		{
-			send: (runtime, accountId, input, signal) =>
-				runtime.updateTeam({ accountId, ...input }, { signal }),
-			invalidates: () => [...teamAdminServerReadKeys(), ...hostKeys],
-		},
-	);
+	return useRuntimeServerCommand<
+		CommandInput<"updateTeam">,
+		RuntimeTeamUpdated
+	>({
+		send: (runtime, accountId, input, signal) =>
+			runtime.updateTeam({ accountId, ...input }, { signal }),
+		invalidates: () => [...teamAdminServerReadKeys(), ...hostKeys],
+	});
 }
 
 /**
@@ -89,19 +90,20 @@ export function useRuntimeUpdateTeam(hostKeys: readonly QueryKey[] = []) {
  * after `CONNECTION_REQUIRED` the same reads refresh once the host is online again.
  */
 export function useRuntimeDeleteTeam(hostKeys: readonly QueryKey[] = []) {
-	return useRuntimeServerCommand<CommandInput<"deleteTeam">, RuntimeTeamDeleted>(
-		{
-			send: (runtime, accountId, input, signal) =>
-				runtime.deleteTeam({ accountId, ...input }, { signal }),
-			invalidates: () => [
-				...teamAdminServerReadKeys(),
-				...billingServerReadKeys(),
-				serverReadKey(CURRENT_USER_RESOURCE),
-				...hostKeys,
-			],
-			invalidateAfterReconnect: true,
-		},
-	);
+	return useRuntimeServerCommand<
+		CommandInput<"deleteTeam">,
+		RuntimeTeamDeleted
+	>({
+		send: (runtime, accountId, input, signal) =>
+			runtime.deleteTeam({ accountId, ...input }, { signal }),
+		invalidates: () => [
+			...teamAdminServerReadKeys(),
+			...billingServerReadKeys(),
+			serverReadKey(CURRENT_USER_RESOURCE),
+			...hostKeys,
+		],
+		invalidateAfterReconnect: true,
+	});
 }
 
 /** Changes one Vault member's role. Online-only; their access changes through Sync. */

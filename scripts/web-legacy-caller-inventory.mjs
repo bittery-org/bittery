@@ -49,7 +49,10 @@ export const OWNERS = new Map([
 	// `vaults.list` (ticket 114) queries only while open, so a closed dialog sends nothing.
 	["apps/web/src/components/settings/change-email-dialog.tsx", "115"],
 	["apps/web/src/components/settings/change-password-dialog.tsx", "115"],
-	["apps/web/src/components/settings/regenerate-recovery-key-dialog.tsx", "115"],
+	[
+		"apps/web/src/components/settings/regenerate-recovery-key-dialog.tsx",
+		"115",
+	],
 	["apps/web/src/components/settings/regenerate-secret-key-dialog.tsx", "115"],
 	["apps/web/src/components/settings/setup-recovery-key-dialog.tsx", "115"],
 	// 116: Signup (including its checkout) and Recovery.
@@ -138,7 +141,8 @@ const IGNORED_DIRECTORIES = new Set([
 	"__tests__",
 	"testing",
 ]);
-const IGNORED_FILE = /\.(?:test|spec|typecheck)\.[cm]?[jt]sx?$|\.gen\.ts$|\.d\.ts$/;
+const IGNORED_FILE =
+	/\.(?:test|spec|typecheck)\.[cm]?[jt]sx?$|\.gen\.ts$|\.d\.ts$/;
 
 /** Removes comments while keeping string and template contents, so specifiers survive. */
 export function stripComments(source) {
@@ -262,7 +266,8 @@ export function parseModule(source) {
 	}
 	if (/\bexport\s+default\b/.test(code)) localExports.add("default");
 	for (const match of code.matchAll(/\bexport\s+\{([^}]*)\}(?!\s*from)/g)) {
-		for (const name of parseSpecifierList(match[1])) localExports.add(name.local);
+		for (const name of parseSpecifierList(match[1]))
+			localExports.add(name.local);
 	}
 	const importBindings = new Map();
 	for (const { specifier, names } of imports) {
@@ -310,7 +315,8 @@ function depthMap(code) {
 				if (code[end] === character && templateDepth === 0) break;
 				end++;
 			}
-			for (let at = index; at <= end && at < code.length; at++) depth[at] = level;
+			for (let at = index; at <= end && at < code.length; at++)
+				depth[at] = level;
 			index = end + 1;
 			continue;
 		}
@@ -348,7 +354,12 @@ export function topLevelDeclarations(code) {
 		const end = starts[position + 1] ?? code.length;
 		const text = code.slice(start, end);
 		// A line at depth 0 that continues a statement (`.then(...)`, `}`) belongs to it.
-		if (statements.length && !/^(?:export|import|const|let|var|function|async|class|abstract|enum|interface|type|declare|default)\b/.test(text)) {
+		if (
+			statements.length &&
+			!/^(?:export|import|const|let|var|function|async|class|abstract|enum|interface|type|declare|default)\b/.test(
+				text,
+			)
+		) {
 			statements[statements.length - 1] += text;
 			continue;
 		}
@@ -361,9 +372,11 @@ export function topLevelDeclarations(code) {
 		const exported = Boolean(match[1]);
 		const binding = match[2];
 		const names = /^[{[]/.test(binding)
-			? [...binding.matchAll(/(?:^|[,{[]|:)\s*(?:\.\.\.)?([\w$]+)\s*(?==|,|[}\]]|$)/g)].map(
-					(entry) => entry[1],
-				)
+			? [
+					...binding.matchAll(
+						/(?:^|[,{[]|:)\s*(?:\.\.\.)?([\w$]+)\s*(?==|,|[}\]]|$)/g,
+					),
+				].map((entry) => entry[1])
 			: [binding];
 		for (const name of names) {
 			const previous = declarations.get(name);
@@ -456,7 +469,9 @@ export function findSites(code) {
 			operations: [],
 		});
 	}
-	for (const match of code.matchAll(/\bcore\s*\.\s*vaults\s*\.\s*([\w$]+)\s*\(/g)) {
+	for (const match of code.matchAll(
+		/\bcore\s*\.\s*vaults\s*\.\s*([\w$]+)\s*\(/g,
+	)) {
 		sites.push({
 			kind: "service",
 			label: `VaultService.${match[1]} (stored legacy token)`,
@@ -536,7 +551,10 @@ function resolveFile(candidate) {
 		),
 	];
 	if (/\.js$/.test(candidate)) {
-		attempts.push(candidate.replace(/\.js$/, ".ts"), candidate.replace(/\.js$/, ".tsx"));
+		attempts.push(
+			candidate.replace(/\.js$/, ".ts"),
+			candidate.replace(/\.js$/, ".tsx"),
+		);
 	}
 	return (
 		attempts.find(
@@ -573,7 +591,9 @@ function createResolver(repoRoot, webRoot) {
 				const target = exportTarget(value);
 				const wildcard = key.slice(prefix.length, key.length - suffix.length);
 				if (target)
-					return resolveFile(path.join(workspace.root, target.replace("*", wildcard)));
+					return resolveFile(
+						path.join(workspace.root, target.replace("*", wildcard)),
+					);
 			}
 		}
 		return null;
@@ -587,11 +607,13 @@ export function buildInventory({
 	owners = OWNERS,
 } = {}) {
 	const webRoot = path.join(repoRoot, webDirectory);
-	const relative = (file) => path.relative(repoRoot, file).split(path.sep).join("/");
+	const relative = (file) =>
+		path.relative(repoRoot, file).split(path.sep).join("/");
 	const resolve = createResolver(repoRoot, webRoot);
 	const modules = new Map();
 	const load = (file) => {
-		if (!modules.has(file)) modules.set(file, parseModule(readFileSync(file, "utf8")));
+		if (!modules.has(file))
+			modules.set(file, parseModule(readFileSync(file, "utf8")));
 		return modules.get(file);
 	};
 	const skipped = (file) =>
@@ -644,7 +666,9 @@ export function buildInventory({
 		const next = [];
 		let sites = [];
 		const imported =
-			name !== "*" && !declaration ? module.importBindings.get(name) : undefined;
+			name !== "*" && !declaration
+				? module.importBindings.get(name)
+				: undefined;
 		if (imported) {
 			// `export { x }` of an imported binding.
 			next.push(...importTargets(file, imported));
@@ -666,7 +690,9 @@ export function buildInventory({
 				if (module.declarations.has(identifier)) {
 					next.push({ file, name: identifier });
 				} else if (module.importBindings.has(identifier)) {
-					next.push(...importTargets(file, module.importBindings.get(identifier)));
+					next.push(
+						...importTargets(file, module.importBindings.get(identifier)),
+					);
 				}
 			}
 		}
@@ -689,7 +715,8 @@ export function buildInventory({
 		while (queue.length) {
 			const current = queue.shift();
 			const { sites, next } = node(current.file, current.name);
-			for (const site of sites) found.set(`${site.module}\0${site.label}`, site);
+			for (const site of sites)
+				found.set(`${site.module}\0${site.label}`, site);
 			for (const target of next) {
 				const key = `${target.file}\0${target.name}`;
 				if (seen.has(key)) continue;
@@ -721,11 +748,16 @@ export function buildInventory({
 			const target = resolve(file, binding.specifier);
 			if (!target || target.startsWith(webRoot)) continue;
 			for (const site of reachImport(file, binding)) {
-				sites.push({ ...site, via: `${binding.imported} (${binding.specifier})` });
+				sites.push({
+					...site,
+					via: `${binding.imported} (${binding.specifier})`,
+				});
 			}
 		}
 		for (const { specifier, names } of module.imports) {
-			if (names.some((entry) => entry.local === "*" && entry.imported === "*")) {
+			if (
+				names.some((entry) => entry.local === "*" && entry.imported === "*")
+			) {
 				const target = resolve(file, specifier);
 				if (!target || target.startsWith(webRoot) || skipped(target)) continue;
 				for (const site of reach(target, "*"))
@@ -741,7 +773,9 @@ export function buildInventory({
 
 	// Web modules importing each caller, so an owner can be checked against its screens.
 	for (const entry of callers) entry.importers = [];
-	const byFile = new Map(callers.map((entry) => [path.join(repoRoot, entry.caller), entry]));
+	const byFile = new Map(
+		callers.map((entry) => [path.join(repoRoot, entry.caller), entry]),
+	);
 	for (const file of webFiles) {
 		for (const { specifier, names } of load(file).imports) {
 			if (names.every((name) => name.typeOnly)) continue;
@@ -763,7 +797,9 @@ export function buildInventory({
 			.filter(
 				([file, owner]) =>
 					owner !== "wiring" &&
-					!callers.some((entry) => entry.caller === file && entry.authenticated),
+					!callers.some(
+						(entry) => entry.caller === file && entry.authenticated,
+					),
 			)
 			.map(([file]) => file)
 			.sort(),
@@ -783,9 +819,7 @@ export function formatInventory({ callers }) {
 	for (const entry of callers) {
 		lines.push(`${entry.caller} → ${entry.owner}`);
 		for (const site of entry.sites) {
-			const where = site.via
-				? `via ${site.via} → ${site.module}: `
-				: "";
+			const where = site.via ? `via ${site.via} → ${site.module}: ` : "";
 			lines.push(
 				`    ${site.authenticated ? "auth  " : "public"} ${where}${site.label}`,
 			);
@@ -797,16 +831,23 @@ export function formatInventory({ callers }) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-	const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+	const repoRoot = path.resolve(
+		path.dirname(fileURLToPath(import.meta.url)),
+		"..",
+	);
 	const inventory = buildInventory({ repoRoot });
 	if (process.argv.includes("--json")) {
 		console.log(JSON.stringify(inventory, null, 2));
 	} else {
 		console.log(formatInventory(inventory));
 		if (inventory.unowned.length)
-			console.log(`\nUNOWNED authenticated callers:\n  ${inventory.unowned.join("\n  ")}`);
+			console.log(
+				`\nUNOWNED authenticated callers:\n  ${inventory.unowned.join("\n  ")}`,
+			);
 		if (inventory.stale.length)
-			console.log(`\nSTALE OWNERS entries (no longer callers):\n  ${inventory.stale.join("\n  ")}`);
+			console.log(
+				`\nSTALE OWNERS entries (no longer callers):\n  ${inventory.stale.join("\n  ")}`,
+			);
 	}
 	if (
 		process.argv.includes("--check") &&

@@ -11,7 +11,10 @@ export function VaultsCard() {
 	const { m } = useI18n();
 
 	return (
-		<section className="rounded-lg border bg-card" data-testid="dashboard-vaults">
+		<section
+			className="rounded-lg border bg-card"
+			data-testid="dashboard-vaults"
+		>
 			<div className="flex items-center gap-3 border-b p-4">
 				<h2 className="min-w-0 flex-1 font-medium text-sm">
 					{m.dashboard_stats_card_vaults_title()}

@@ -276,7 +276,11 @@ test("offline entitlements leave Attachment upload unavailable, never unlimited"
 					access: "unlocked",
 					failure: null,
 					replicaRevision: "1",
-					unlockCapabilities: { password: false, desktop: false, signIn: false },
+					unlockCapabilities: {
+						password: false,
+						desktop: false,
+						signIn: false,
+					},
 					displayIdentity: {
 						email: "a@example.test",
 						name: "Test Account",

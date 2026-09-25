@@ -1,9 +1,4 @@
-import type {
-	BrowserContext,
-	Locator,
-	Page,
-	Request,
-} from "@playwright/test";
+import type { BrowserContext, Locator, Page, Request } from "@playwright/test";
 import {
 	expect,
 	generateTestUser,

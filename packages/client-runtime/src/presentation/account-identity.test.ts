@@ -59,7 +59,9 @@ test("the active Account's identity is named whatever its access", () => {
 	expect(
 		deriveActiveAccountDisplayIdentity(session("signedOut", "account-b")),
 	).toEqual({ ...identity, email: "account-b@example.test" });
-	expect(deriveActiveAccountDisplayIdentity(session("locked", null))).toBeNull();
+	expect(
+		deriveActiveAccountDisplayIdentity(session("locked", null)),
+	).toBeNull();
 	expect(
 		deriveActiveAccountDisplayIdentity(session("unlocked", "account-c")),
 	).toBeNull();

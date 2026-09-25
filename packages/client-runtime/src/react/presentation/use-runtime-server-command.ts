@@ -71,8 +71,7 @@ export function useRuntimeServerCommand<Input, Output>(
 			const { send, invalidates, pendingKey, invalidateAfterReconnect } =
 				latest.current;
 			const key = pendingKey?.(input);
-			if (key !== undefined)
-				setPending((current) => new Set(current).add(key));
+			if (key !== undefined) setPending((current) => new Set(current).add(key));
 			let offline = false;
 			try {
 				if (!accountId) throw new Error("No unlocked Account");

@@ -1133,10 +1133,7 @@ export function createRuntimeClient(
 		revokeDeviceSession: (input, options) =>
 			call(
 				{ type: "revokeDeviceSession", ...input },
-				[
-					"deviceSessionRevoked",
-					"currentDeviceSessionRevokeRefused",
-				] as const,
+				["deviceSessionRevoked", "currentDeviceSessionRevokeRefused"] as const,
 				options,
 			),
 		readTeamAdmin: async (input, options) =>

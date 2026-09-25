@@ -44,7 +44,8 @@ export function serverReadKey(
 	accountId?: string | null,
 	variables?: unknown,
 ) {
-	if (accountId === undefined) return ["runtime-server-read", resource] as const;
+	if (accountId === undefined)
+		return ["runtime-server-read", resource] as const;
 	return variables === undefined
 		? (["runtime-server-read", resource, accountId] as const)
 		: (["runtime-server-read", resource, accountId, variables] as const);

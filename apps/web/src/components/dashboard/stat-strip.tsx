@@ -76,7 +76,11 @@ export function StatStrip() {
 							className="font-semibold text-lg tabular-nums leading-6"
 							data-testid={`stat-${cell.id}-value`}
 						>
-							{cell.loading ? <Skeleton className="mt-1 h-5 w-10" /> : cell.value}
+							{cell.loading ? (
+								<Skeleton className="mt-1 h-5 w-10" />
+							) : (
+								cell.value
+							)}
 						</p>
 					</div>
 				</div>

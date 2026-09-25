@@ -18,7 +18,11 @@ describe("deriveServerReadState", () => {
 
 	test("an unreachable Server is offline, not failed", () => {
 		expect(
-			deriveServerReadState({ accountId: "a", data: undefined, error: offline }),
+			deriveServerReadState({
+				accountId: "a",
+				data: undefined,
+				error: offline,
+			}),
 		).toEqual({ status: "offline" });
 		expect(
 			deriveServerReadState({ accountId: "a", data: undefined, error: failed }),

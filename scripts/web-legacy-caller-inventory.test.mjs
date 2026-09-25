@@ -13,7 +13,10 @@ import {
 	topLevelDeclarations,
 } from "./web-legacy-caller-inventory.mjs";
 
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const repoRoot = path.resolve(
+	path.dirname(fileURLToPath(import.meta.url)),
+	"..",
+);
 
 function writeTree(root, files) {
 	for (const [file, content] of Object.entries(files)) {
@@ -46,13 +49,26 @@ test("finds legacy sites, ignoring comments and injected callbacks", () => {
 		"createApiClientForServer() as ceremony: auth.signUp",
 		"useApiClient() as api: share.public, teams.current",
 	]);
-	assert.equal(byLabel.get("useApiClient() as api: share.public, teams.current").authenticated, true);
-	assert.equal(byLabel.get("createApiClientForServer() as ceremony: auth.signUp").authenticated, false);
-	assert.equal(byLabel.get("apiQueries.auth.registrationStatus").authenticated, false);
+	assert.equal(
+		byLabel.get("useApiClient() as api: share.public, teams.current")
+			.authenticated,
+		true,
+	);
+	assert.equal(
+		byLabel.get("createApiClientForServer() as ceremony: auth.signUp")
+			.authenticated,
+		false,
+	);
+	assert.equal(
+		byLabel.get("apiQueries.auth.registrationStatus").authenticated,
+		false,
+	);
 });
 
 test("an app client calling only public operations is public; a /public accept is not", () => {
-	const [publicSite] = findSites("const api = useApiClient(); api.share.public(t);");
+	const [publicSite] = findSites(
+		"const api = useApiClient(); api.share.public(t);",
+	);
 	assert.equal(publicSite.authenticated, false);
 	// The Server's `/public/team-invitations/{token}/accept` handler requires a Session.
 	const [acceptSite] = findSites(
@@ -136,11 +152,11 @@ test("follows named imports through barrels and classifies callers", () => {
 			"apps/web/src/starred.tsx":
 				'import { useStarred } from "@bittery/lib/hooks";\nexport const D = () => useStarred();\n',
 			"apps/web/src/share.tsx":
-				'const api = useApiClient();\nexport const E = (t) => api.share.public(t);\n',
+				"const api = useApiClient();\nexport const E = (t) => api.share.public(t);\n",
 			"apps/web/src/screen.tsx":
 				'import { C } from "@/owned";\nexport const F = () => C();\n',
 			"apps/web/src/formerly-owned.tsx":
-				'const api = useApiClient();\nexport const G = (t) => api.share.public(t);\n',
+				"const api = useApiClient();\nexport const G = (t) => api.share.public(t);\n",
 		});
 		const inventory = buildInventory({
 			repoRoot: root,
@@ -155,12 +171,15 @@ test("follows named imports through barrels and classifies callers", () => {
 		const byCaller = new Map(
 			inventory.callers.map((entry) => [entry.caller, entry]),
 		);
-		assert.deepEqual([...byCaller.keys()], [
-			"apps/web/src/formerly-owned.tsx",
-			"apps/web/src/owned.tsx",
-			"apps/web/src/share.tsx",
-			"apps/web/src/starred.tsx",
-		]);
+		assert.deepEqual(
+			[...byCaller.keys()],
+			[
+				"apps/web/src/formerly-owned.tsx",
+				"apps/web/src/owned.tsx",
+				"apps/web/src/share.tsx",
+				"apps/web/src/starred.tsx",
+			],
+		);
 		assert.equal(byCaller.get("apps/web/src/owned.tsx").owner, "107");
 		assert.deepEqual(byCaller.get("apps/web/src/owned.tsx").importers, [
 			"apps/web/src/screen.tsx",
@@ -197,14 +216,20 @@ test("every authenticated Web legacy caller has an accepted owner", () => {
 	const owners = new Map(
 		inventory.callers.map((entry) => [entry.caller, entry.owner]),
 	);
-	assert.equal(owners.get("apps/web/src/components/teams/team-settings.tsx"), "117");
+	assert.equal(
+		owners.get("apps/web/src/components/teams/team-settings.tsx"),
+		"117",
+	);
 	assert.equal(owners.get("apps/web/src/router.tsx"), "wiring");
 	assert.equal(owners.get("apps/web/src/routes/_app/vaults/route.tsx"), "118");
 	assert.equal(
 		owners.get("apps/web/src/routes/_app/vaults/$vaultId/index.tsx"),
 		"118",
 	);
-	assert.equal(owners.get("apps/web/src/routes/_auth/invite.$token.tsx"), "119");
+	assert.equal(
+		owners.get("apps/web/src/routes/_auth/invite.$token.tsx"),
+		"119",
+	);
 	assert.equal(
 		owners.get("apps/web/src/providers/account-runtime-provider.tsx"),
 		"120",

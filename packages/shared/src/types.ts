@@ -16,13 +16,6 @@ import type {
 } from "@bittery/types/item-data";
 
 /**
- * Item categories for vault items. A closed set owned by the `item_category` PostgreSQL
- * enum and generated into the contract, re-exported here because this module is where
- * the decrypted-item vocabulary lives (ADR 0012).
- */
-export type { ItemCategory };
-
-/**
  * The decrypted Item payload family lives in the leaf `@bittery/types` so
  * `@bittery/client-runtime` can read it without a package cycle. Re-exported unchanged.
  */
@@ -39,6 +32,12 @@ export type {
 	TotpAlgorithm,
 	TotpDigits,
 } from "@bittery/types/item-data";
+/**
+ * Item categories for vault items. A closed set owned by the `item_category` PostgreSQL
+ * enum and generated into the contract, re-exported here because this module is where
+ * the decrypted-item vocabulary lives (ADR 0012).
+ */
+export type { ItemCategory };
 
 /**
  * Complete decrypted vault item with metadata and decrypted data

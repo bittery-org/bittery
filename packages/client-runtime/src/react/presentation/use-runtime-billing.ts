@@ -11,7 +11,10 @@ import { useRuntimeServerRead } from "./use-runtime-server-read";
  * a gated feature is unavailable, never assumed allowed or denied.
  */
 export function useRuntimeEntitlements() {
-	return useRuntimeServerRead(BILLING_SERVER_READS.entitlements, readEntitlements);
+	return useRuntimeServerRead(
+		BILLING_SERVER_READS.entitlements,
+		readEntitlements,
+	);
 }
 
 /** The subscription shown on the Billing page. Online-only. */

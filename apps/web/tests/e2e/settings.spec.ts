@@ -355,7 +355,9 @@ test("the devices tab lists every session, renames this one and revokes another"
 		expect(sessionResponses).toContain(
 			`200 PATCH /api/v1/sessions/${currentId}`,
 		);
-		expect(sessionResponses).toContain(`200 DELETE /api/v1/sessions/${revokedId}`);
+		expect(sessionResponses).toContain(
+			`200 DELETE /api/v1/sessions/${revokedId}`,
+		);
 		expect(
 			sessionResponses.filter((response) => response.startsWith("401 ")),
 		).toEqual([]);

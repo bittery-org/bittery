@@ -416,9 +416,7 @@ function PeopleTab({
 		visibleMembers.find((member) => member.userId === selectedUserId) ??
 		visibleMembers[0];
 
-	const accessRead = useRuntimeTeamMemberAccess(
-		selectedMember?.userId ?? null,
-	);
+	const accessRead = useRuntimeTeamMemberAccess(selectedMember?.userId ?? null);
 	const access = accessRead.status === "ready" ? accessRead.data : undefined;
 	// Offline or failed shows the unavailable state, never a wrong zero or endless skeletons.
 	const accessUnavailable = unavailable(accessRead);
@@ -522,122 +520,125 @@ function PeopleTab({
 							onRetry={retryAccess}
 						/>
 					) : (
-					<>
-					<div className="grid gap-4 lg:grid-cols-2">
-						<InventoryCard
-							description={m.admin_console_vault_access_hint()}
-							footnote={m.admin_console_vault_access_personal_note()}
-							title={m.admin_console_vault_access()}
-						>
-							{accessPending ? (
-								<LoadingRows />
-							) : access?.vaults.length ? (
-								<div className="space-y-2">
-									{access.vaults.map((vault) => (
-										<InventoryRow
-											icon={Vault}
-											key={vault.id}
-											meta={
-												vault.itemCount === 1
-													? m.admin_console_vault_item_count_single({
-															count: vault.itemCount,
-														})
-													: m.admin_console_vault_item_count_plural({
-															count: vault.itemCount,
-														})
-											}
-											subtitle={m.admin_console_vault_granted({
-												date: formatDate(vault.grantedAt),
-											})}
-											title={vault.name}
-											trailing={
-												<Badge className="capitalize" variant="outline">
-													{vault.role}
-												</Badge>
-											}
+						<>
+							<div className="grid gap-4 lg:grid-cols-2">
+								<InventoryCard
+									description={m.admin_console_vault_access_hint()}
+									footnote={m.admin_console_vault_access_personal_note()}
+									title={m.admin_console_vault_access()}
+								>
+									{accessPending ? (
+										<LoadingRows />
+									) : access?.vaults.length ? (
+										<div className="space-y-2">
+											{access.vaults.map((vault) => (
+												<InventoryRow
+													icon={Vault}
+													key={vault.id}
+													meta={
+														vault.itemCount === 1
+															? m.admin_console_vault_item_count_single({
+																	count: vault.itemCount,
+																})
+															: m.admin_console_vault_item_count_plural({
+																	count: vault.itemCount,
+																})
+													}
+													subtitle={m.admin_console_vault_granted({
+														date: formatDate(vault.grantedAt),
+													})}
+													title={vault.name}
+													trailing={
+														<Badge className="capitalize" variant="outline">
+															{vault.role}
+														</Badge>
+													}
+												/>
+											))}
+										</div>
+									) : (
+										<InventoryEmpty
+											label={m.admin_console_vault_access_empty()}
 										/>
-									))}
-								</div>
-							) : (
-								<InventoryEmpty label={m.admin_console_vault_access_empty()} />
-							)}
-						</InventoryCard>
+									)}
+								</InventoryCard>
 
-						<InventoryCard
-							description={m.admin_console_sessions_hint()}
-							title={m.admin_console_sessions()}
-						>
-							{accessPending ? (
-								<LoadingRows />
-							) : access?.devices.length ? (
-								<div className="space-y-2">
-									{access.devices.map((device) => (
-										<InventoryRow
-											icon={Laptop}
-											key={device.id}
-											meta={device.maskedIp ?? m.admin_page_fallback_empty()}
-											subtitle={m.admin_console_session_last_active({
-												time: formatTimestamp(device.lastActiveAt),
-											})}
-											title={
-												device.deviceName ||
-												[device.browserName, device.osName]
-													.filter(Boolean)
-													.join(" · ") ||
-												m.admin_console_session_unnamed()
-											}
-										/>
-									))}
-								</div>
-							) : (
-								<InventoryEmpty label={m.admin_console_sessions_empty()} />
-							)}
-						</InventoryCard>
-					</div>
-
-					<InventoryCard
-						description={m.admin_console_share_links_hint()}
-						footnote={
-							access && access.shareLinkTotal > access.shareLinks.length
-								? m.admin_console_share_links_capped({
-										shown: access.shareLinks.length,
-										total: access.shareLinkTotal,
-									})
-								: undefined
-						}
-						title={m.admin_console_share_links()}
-					>
-						{accessPending ? (
-							<LoadingRows />
-						) : access?.shareLinks.length ? (
-							<div className="space-y-2">
-								{access.shareLinks.map((link) => (
-									<InventoryRow
-										icon={Share}
-										key={link.id}
-										meta={
-											link.accessCount === 1
-												? m.admin_console_share_access_count_single({
-														count: link.accessCount,
-													})
-												: m.admin_console_share_access_count_plural({
-														count: link.accessCount,
-													})
-										}
-										subtitle={m.admin_console_share_expires({
-											date: formatDate(link.expiresAt),
-										})}
-										title={m.admin_page_event_entity_type_item()}
-										trailing={<ShareStatusBadge link={link} m={m} />}
-									/>
-								))}
+								<InventoryCard
+									description={m.admin_console_sessions_hint()}
+									title={m.admin_console_sessions()}
+								>
+									{accessPending ? (
+										<LoadingRows />
+									) : access?.devices.length ? (
+										<div className="space-y-2">
+											{access.devices.map((device) => (
+												<InventoryRow
+													icon={Laptop}
+													key={device.id}
+													meta={
+														device.maskedIp ?? m.admin_page_fallback_empty()
+													}
+													subtitle={m.admin_console_session_last_active({
+														time: formatTimestamp(device.lastActiveAt),
+													})}
+													title={
+														device.deviceName ||
+														[device.browserName, device.osName]
+															.filter(Boolean)
+															.join(" · ") ||
+														m.admin_console_session_unnamed()
+													}
+												/>
+											))}
+										</div>
+									) : (
+										<InventoryEmpty label={m.admin_console_sessions_empty()} />
+									)}
+								</InventoryCard>
 							</div>
-						) : (
-							<InventoryEmpty label={m.admin_console_share_links_empty()} />
-						)}
-					</InventoryCard>
 
-					</>
+							<InventoryCard
+								description={m.admin_console_share_links_hint()}
+								footnote={
+									access && access.shareLinkTotal > access.shareLinks.length
+										? m.admin_console_share_links_capped({
+												shown: access.shareLinks.length,
+												total: access.shareLinkTotal,
+											})
+										: undefined
+								}
+								title={m.admin_console_share_links()}
+							>
+								{accessPending ? (
+									<LoadingRows />
+								) : access?.shareLinks.length ? (
+									<div className="space-y-2">
+										{access.shareLinks.map((link) => (
+											<InventoryRow
+												icon={Share}
+												key={link.id}
+												meta={
+													link.accessCount === 1
+														? m.admin_console_share_access_count_single({
+																count: link.accessCount,
+															})
+														: m.admin_console_share_access_count_plural({
+																count: link.accessCount,
+															})
+												}
+												subtitle={m.admin_console_share_expires({
+													date: formatDate(link.expiresAt),
+												})}
+												title={m.admin_page_event_entity_type_item()}
+												trailing={<ShareStatusBadge link={link} m={m} />}
+											/>
+										))}
+									</div>
+								) : (
+									<InventoryEmpty label={m.admin_console_share_links_empty()} />
+								)}
+							</InventoryCard>
+						</>
 					)}
 
 					<section className="overflow-hidden rounded-lg border bg-card">
@@ -1003,85 +1004,85 @@ function ActivityTab({
 					onRetry={onRetry}
 				/>
 			) : (
-			<div className="grid min-h-[620px] overflow-hidden rounded-lg border bg-card xl:grid-cols-[200px_minmax(0,1fr)_340px]">
-				<aside className="border-b p-3 xl:border-r xl:border-b-0">
-					<p className="px-2 font-semibold text-[10.5px] text-muted-foreground uppercase tracking-[0.06em]">
-						{m.admin_console_views()}
-					</p>
-					<div className="mt-2 space-y-1">
-						{VIEWS.map((view) => (
-							<ViewButton
-								active={activeView?.key === view.key}
-								icon={view.icon}
-								key={view.key}
-								label={view.label(m)}
-								onClick={() => onUpdateFilters(view.filters)}
-							/>
-						))}
-					</div>
-				</aside>
-
-				<section className="min-w-0 border-b xl:border-r xl:border-b-0">
-					<div className="grid grid-cols-[95px_minmax(160px,1fr)_minmax(120px,.7fr)_72px] border-b bg-foreground/3 px-3 py-2 font-semibold text-[10.5px] text-muted-foreground uppercase tracking-[0.06em]">
-						<span>{m.admin_page_table_header_time()}</span>
-						<span>{m.admin_page_table_header_action()}</span>
-						<span>{m.admin_page_table_header_actor()}</span>
-						<span>{m.admin_page_table_header_result()}</span>
-					</div>
-					<div className="divide-y">
-						{isLoading ? (
-							<LoadingRows />
-						) : events.length ? (
-							events.map((event) => (
-								<EventLine
-									active={focused?.id === event.id}
-									event={event}
-									key={`${event.source}-${event.id}`}
-									m={m}
-									onClick={() => setFocusedEventId(event.id)}
+				<div className="grid min-h-[620px] overflow-hidden rounded-lg border bg-card xl:grid-cols-[200px_minmax(0,1fr)_340px]">
+					<aside className="border-b p-3 xl:border-r xl:border-b-0">
+						<p className="px-2 font-semibold text-[10.5px] text-muted-foreground uppercase tracking-[0.06em]">
+							{m.admin_console_views()}
+						</p>
+						<div className="mt-2 space-y-1">
+							{VIEWS.map((view) => (
+								<ViewButton
+									active={activeView?.key === view.key}
+									icon={view.icon}
+									key={view.key}
+									label={view.label(m)}
+									onClick={() => onUpdateFilters(view.filters)}
 								/>
-							))
-						) : (
-							<EmptyState m={m} />
-						)}
-					</div>
-					{hasNextPage && (
-						<div className="border-t p-3 text-center">
-							<Button
-								disabled={isFetchingNextPage}
-								onClick={onLoadMore}
-								size="sm"
-								variant="outline"
-							>
-								{isFetchingNextPage && (
-									<Loader2 className="size-3.5 animate-spin" />
-								)}
-								{m.admin_page_pagination_load_more()}
-							</Button>
+							))}
 						</div>
-					)}
-				</section>
+					</aside>
 
-				<aside className="bg-background/40 p-4">
-					{focused ? (
-						<EvidencePanel
-							event={focused}
-							m={m}
-							onOpen={() => onSelectEvent(focused)}
-						/>
-					) : (
-						<div className="flex h-full flex-col items-center justify-center gap-2 text-center">
-							<Eye className="size-5 text-muted-foreground" />
-							<p className="font-medium text-sm">
-								{m.admin_console_evidence_empty_title()}
-							</p>
-							<p className="text-muted-foreground text-xs">
-								{m.admin_console_evidence_empty_description()}
-							</p>
+					<section className="min-w-0 border-b xl:border-r xl:border-b-0">
+						<div className="grid grid-cols-[95px_minmax(160px,1fr)_minmax(120px,.7fr)_72px] border-b bg-foreground/3 px-3 py-2 font-semibold text-[10.5px] text-muted-foreground uppercase tracking-[0.06em]">
+							<span>{m.admin_page_table_header_time()}</span>
+							<span>{m.admin_page_table_header_action()}</span>
+							<span>{m.admin_page_table_header_actor()}</span>
+							<span>{m.admin_page_table_header_result()}</span>
 						</div>
-					)}
-				</aside>
-			</div>
+						<div className="divide-y">
+							{isLoading ? (
+								<LoadingRows />
+							) : events.length ? (
+								events.map((event) => (
+									<EventLine
+										active={focused?.id === event.id}
+										event={event}
+										key={`${event.source}-${event.id}`}
+										m={m}
+										onClick={() => setFocusedEventId(event.id)}
+									/>
+								))
+							) : (
+								<EmptyState m={m} />
+							)}
+						</div>
+						{hasNextPage && (
+							<div className="border-t p-3 text-center">
+								<Button
+									disabled={isFetchingNextPage}
+									onClick={onLoadMore}
+									size="sm"
+									variant="outline"
+								>
+									{isFetchingNextPage && (
+										<Loader2 className="size-3.5 animate-spin" />
+									)}
+									{m.admin_page_pagination_load_more()}
+								</Button>
+							</div>
+						)}
+					</section>
+
+					<aside className="bg-background/40 p-4">
+						{focused ? (
+							<EvidencePanel
+								event={focused}
+								m={m}
+								onOpen={() => onSelectEvent(focused)}
+							/>
+						) : (
+							<div className="flex h-full flex-col items-center justify-center gap-2 text-center">
+								<Eye className="size-5 text-muted-foreground" />
+								<p className="font-medium text-sm">
+									{m.admin_console_evidence_empty_title()}
+								</p>
+								<p className="text-muted-foreground text-xs">
+									{m.admin_console_evidence_empty_description()}
+								</p>
+							</div>
+						)}
+					</aside>
+				</div>
 			)}
 		</div>
 	);

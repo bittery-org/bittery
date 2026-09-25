@@ -26,7 +26,9 @@ function recordDashboardResponses(page: Page): string[] {
 			DASHBOARD_PATHS.includes(pathname) ||
 			pathname.startsWith("/api/v1/sessions")
 		)
-			seen.push(`${response.status()} ${response.request().method()} ${pathname}`);
+			seen.push(
+				`${response.status()} ${response.request().method()} ${pathname}`,
+			);
 	});
 	return seen;
 }
