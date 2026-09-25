@@ -1,7 +1,7 @@
 # 114 — Remove the Web legacy authenticated client
 
 Type: task
-Status: ready-for-agent
+Status: claimed
 Blocked by: 110, 111, 112, 113
 Spec: ../web-residual-runtime.md
 
@@ -19,3 +19,9 @@ another host still executes.
 Inventory output is attached to this ticket and lists only 107/115/116 owners. A signed-in browser
 session across Dashboard, Settings, Devices, Billing, Admin and Team produces no 401. Then
 `pnpm check:ci` and `pnpm check:ci:rust`.
+
+## Comments
+
+2026-09-25 maintainer decision: the regenerated inventory found Team avatar upload/removal
+(`useTeamAvatar`) outside 107, 115 and 116. It is owned by the new
+[117](117-runtime-team-avatar.md), so this ticket's remaining owners are 107, 115, 116 and 117.

@@ -54,7 +54,8 @@ the same offline behaviour. Key-material ceremonies and Signup/Recovery are sepa
    [115](issues/115-runtime-key-material-ceremonies.md). Signup and Recovery, including Signup's
    checkout, go to [116](issues/116-runtime-owned-signup-and-recovery.md). Public callers stay on the
    public client. [107](issues/107-runtime-recipient-provisioning-and-rotation.md) keeps
-   `InviteDialog`, `AddMemberDialog` and `useVaultKeyRotation`. Same-profile cross-tab Session
+   `InviteDialog`, `AddMemberDialog` and `useVaultKeyRotation`. Team avatar upload and removal go to
+   [117](issues/117-runtime-team-avatar.md) (added 2026-09-25, found by 114's inventory). Same-profile cross-tab Session
    arbitration stays with [78](issues/78-cross-host-runtime-cleanup-and-conformance.md).
 
 ## Caller inventory
