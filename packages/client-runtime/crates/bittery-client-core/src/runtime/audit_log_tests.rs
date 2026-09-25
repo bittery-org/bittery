@@ -89,7 +89,7 @@ fn event(n: usize) -> Value {
         "result": "success",
         "network": {"maskedIp": "192.0.2.x", "fullIp": "192.0.2.10"}
     });
-    if n % 2 == 0 {
+    if n.is_multiple_of(2) {
         event["metadata"] = json!({"vaultId": "vault-1", "position": n});
     }
     event
@@ -272,15 +272,16 @@ async fn typed_filters_become_the_servers_query_parameters() {
     .map(|(key, value)| (key.to_owned(), value.to_owned()))
     .collect();
     assert_eq!(pages[0], expected);
-    let requests = server.requests.lock().unwrap();
-    assert_eq!(requests[0]["method"], "GET");
-    assert!(requests[0]["headers"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|header| header["name"] == "Authorization"
-            && header["value"] == format!("Bearer {FIRST_TOKEN}")));
-    drop(requests);
+    {
+        let requests = server.requests.lock().unwrap();
+        assert_eq!(requests[0]["method"], "GET");
+        assert!(requests[0]["headers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|header| header["name"] == "Authorization"
+                && header["value"] == format!("Bearer {FIRST_TOKEN}")));
+    }
     runtime.close().await;
 
     // The unfiltered read sends only the closed filters; blank search is no filter.

@@ -722,12 +722,13 @@ async fn a_rejected_session_is_renewed_at_most_once_per_request() {
             format!("PATCH {VAULT_MEMBER}"),
         ]
     );
-    let requests = server.requests.lock().unwrap();
-    assert_eq!(
-        header(&requests[2], "Authorization"),
-        Some(format!("Bearer {SECOND_TOKEN}").as_str())
-    );
-    drop(requests);
+    {
+        let requests = server.requests.lock().unwrap();
+        assert_eq!(
+            header(&requests[2], "Authorization"),
+            Some(format!("Bearer {SECOND_TOKEN}").as_str())
+        );
+    }
     runtime.close().await;
 }
 

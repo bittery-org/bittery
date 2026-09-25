@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { resolve } from "node:path";
 import {
 	auditTransitionalReachability,
@@ -7,6 +7,10 @@ import {
 	TRANSITIONAL_SURFACE,
 } from "./transitional-reachability";
 import { buildWebImportGraph, WEB_ENTRIES } from "./web-import-graph";
+
+// Each case scans the whole repository's executable graph; under a parallel `check:ci` that
+// takes far longer than Bun's 5s default.
+setDefaultTimeout(60_000);
 
 const graph = buildWebImportGraph();
 const audit = auditTransitionalReachability(graph);

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import * as ts from "typescript";
@@ -7,6 +7,10 @@ import {
 	calledMemberFiles,
 	repositoryProductionEntries,
 } from "./web-import-graph";
+
+// Each case scans the whole repository's executable graph; under a parallel `check:ci` that
+// takes far longer than Bun's 5s default.
+setDefaultTimeout(60_000);
 
 const root = resolve(import.meta.dirname, "../../..");
 const graph = buildRepositoryImportGraph();

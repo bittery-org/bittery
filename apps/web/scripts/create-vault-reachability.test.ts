@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, statSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import {
@@ -9,6 +9,10 @@ import {
 	extensionProductionEntries,
 	repositoryProductionEntries,
 } from "./web-import-graph";
+
+// Each case scans the whole repository's executable graph; under a parallel `check:ci` that
+// takes far longer than Bun's 5s default.
+setDefaultTimeout(60_000);
 
 const repository = resolve(import.meta.dirname, "../../..");
 const graph = buildRepositoryImportGraph();
@@ -79,7 +83,7 @@ describe("the executable whole-repository create-Vault graph", () => {
 		).toContain(
 			"apps/web/scripts/fixtures/create-vault/extension-popup/popup-entry.fixture.txt",
 		);
-	}, 20_000);
+	});
 
 	test("follows production re-exports, side effects, CJS and lazy imports", () => {
 		expect(graph.files).toContain("apps/web/src/routes/_app/security.lazy.tsx");
@@ -116,7 +120,7 @@ describe("the executable whole-repository create-Vault graph", () => {
 		expect(hostCallers.sort()).toEqual([
 			"apps/web/src/hooks/use-vault-import.ts",
 		]);
-	}, 20_000);
+	});
 
 	test("symbol-aware audit rejects native hook, aliased writer, destructuring, and nested multiline re-exports", () => {
 		const fixture = (name: string) =>
@@ -134,7 +138,7 @@ describe("the executable whole-repository create-Vault graph", () => {
 				`apps/web/scripts/fixtures/create-vault/${expected}`,
 			);
 		}
-	}, 20_000);
+	});
 
 	test("spec and fixture callers cannot keep the deleted VaultService writer alive", () => {
 		const tests = ["apps", "packages"].flatMap((root) =>
@@ -150,5 +154,5 @@ describe("the executable whole-repository create-Vault graph", () => {
 				(file) => file === "apps/web/tests/e2e/runtime-attachment-move.spec.ts",
 			),
 		).toBe(true);
-	}, 20_000);
+	});
 });
