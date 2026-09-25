@@ -43,6 +43,59 @@ pub(crate) struct KeychainVault {
     namespace_identity: String,
 }
 
+/// The shared vault's OS entry.
+#[cfg(not(all(test, not(target_os = "linux"))))]
+fn default_vault_entry() -> keyring::Result<Entry> {
+    Entry::new(SERVICE, VAULT_KEY)
+}
+
+/// Test builds off Linux never select the user's real credential store for the shared vault.
+///
+/// Linux tests resolve it to the session's kernel keyutils store (or to the mock that the keychain
+/// tests install). On macOS the same service and key name the installed Desktop's login-Keychain
+/// item: an unmocked test could read or delete it, and reading another binary's item prompts. Any
+/// test reaching the shared vault before the keychain tests install their mock therefore gets an
+/// isolated mock credential here, without changing the process-wide default builder.
+#[cfg(all(test, not(target_os = "linux")))]
+fn default_vault_entry() -> keyring::Result<Entry> {
+    keyring::mock::default_credential_builder()
+        .build(None, SERVICE, VAULT_KEY)
+        .map(Entry::new_with_credential)
+}
+
+/// Why the ignored actual-OS-keychain acceptances run only on Linux.
+///
+/// Linux resolves `keyring` to the kernel keyutils store: headless, per-session, no prompts.
+/// Elsewhere the same entry is the user's real credential store (the macOS login Keychain can show
+/// authorization dialogs), and test builds give the shared vault a mock (`default_vault_entry`),
+/// so an "actual keychain" run there would either prompt or prove nothing.
+#[cfg(test)]
+pub(crate) const LINUX_ONLY_KEYCHAIN_ACCEPTANCE: &str =
+    "Actual OS keychain acceptance runs only on Linux (headless kernel keyutils); elsewhere it \
+     would use the user's real, prompting credential store or the test-build mock";
+
+/// Refuses an actual-OS-keychain acceptance off Linux before it touches any store.
+#[cfg(test)]
+pub(crate) fn require_linux_os_keychain_acceptance() -> Result<(), String> {
+    if cfg!(target_os = "linux") {
+        Ok(())
+    } else {
+        Err(LINUX_ONLY_KEYCHAIN_ACCEPTANCE.into())
+    }
+}
+
+/// An actual OS keychain entry for acceptance fixtures, refused off Linux.
+#[cfg(test)]
+pub(crate) fn linux_os_keychain_entry(service: &str, identity: &str) -> keyring::Result<Entry> {
+    if cfg!(target_os = "linux") {
+        Entry::new(service, identity)
+    } else {
+        Err(keyring::Error::NoStorageAccess(
+            LINUX_ONLY_KEYCHAIN_ACCEPTANCE.to_owned().into(),
+        ))
+    }
+}
+
 static DEFAULT_VAULT: LazyLock<Arc<KeychainVault>> = LazyLock::new(|| {
     Arc::new(KeychainVault {
         entry: Mutex::new(None),
@@ -480,7 +533,7 @@ impl KeychainVault {
             .map_err(|e| format!("Vault keychain entry lock poisoned: {}", e))?;
         if stored_entry.is_none() {
             *stored_entry = Some(
-                Entry::new(SERVICE, VAULT_KEY)
+                default_vault_entry()
                     .map_err(|e| format!("Failed to create vault keychain entry: {}", e))?,
             );
         }

@@ -1460,6 +1460,7 @@ mod tests {
     #[tokio::test]
     #[ignore = "Requires a real Server, uniquely provisioned Account, protected credentials file, and real OS keychain; run alone"]
     async fn real_server_sign_in_and_authenticated_reopen() -> Result<(), String> {
+        crate::keychain::require_linux_os_keychain_acceptance()?;
         const PHASE: &str = "BITTERY_NATIVE_ACCEPTANCE_CHILD_PHASE";
         const DIRECTORY: &str = "BITTERY_NATIVE_ACCEPTANCE_RUNTIME_DIRECTORY";
         let Some(phase) = std::env::var_os(PHASE) else {
@@ -1680,6 +1681,8 @@ mod tests {
     #[tokio::test]
     #[ignore = "Requires the real OS keychain; run this exact test alone with --ignored"]
     async fn real_os_keychain_roundtrip_and_scoped_cleanup() -> Result<(), RuntimeError> {
+        crate::keychain::require_linux_os_keychain_acceptance()
+            .unwrap_or_else(|reason| panic!("{reason}"));
         let directory = tempfile::tempdir().unwrap();
         let platform = NativePlatformStorage::open(directory.path().join("platform.sqlite"))?;
         let key = format!(

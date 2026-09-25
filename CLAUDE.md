@@ -30,6 +30,17 @@ last step of `pnpm check:ci`) run on macOS and Linux without a display server. E
 through `packages/client-runtime/tests/support/chromium.ts`, which forces Chromium's new headless
 mode; never launch Playwright directly or headed there. The Web Playwright suites are headless.
 
+The Desktop `cargo test` steps of `pnpm check:ci:rust` compile and run on macOS and Linux. Test
+builds give the shared keychain vault a mock credential off Linux, so they never read the macOS
+Keychain. Every `#[ignore]`d actual-OS-keychain acceptance is Linux-only and refuses to start
+elsewhere through `keychain::require_linux_os_keychain_acceptance`: on Linux `keyring` is headless
+kernel keyutils, while elsewhere it is the user's real, prompting credential store (or the test-build
+mock, which proves nothing). That covers `runtime_host/profile_source_tests.rs`,
+`storage_keychain_tests.rs`, `native_legacy_acceptance.rs`, `native_cross_account_move_acceptance.rs`
+and the two real-keychain acceptances in `native.rs`. `real_native_binary_source_ports` in
+`native_source_process_tests.rs` is Linux-only as well, because it isolates the IPC socket with
+`XDG_RUNTIME_DIR`, which only Linux honours.
+
 Run Extension test files in separate Bun processes. Server tests require the development database.
 End-to-end tests rebuild the Server and boot Vite, so reserve them for acceptance paths.
 Run `pnpm exec biome check --write <changed files>` on changed

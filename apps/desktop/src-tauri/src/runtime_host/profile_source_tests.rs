@@ -41,7 +41,9 @@ use super::super::device_lease::DeviceLeaseMode;
 use super::super::files::NativeFiles;
 use super::super::http::NativeHttpExecutor;
 use super::super::storage::NativePlatformStorage;
+use super::super::test_open_files::{comparable_path, open_file_paths};
 use super::*;
+use crate::keychain::{linux_os_keychain_entry, require_linux_os_keychain_acceptance};
 use bittery_client_core::{
     AccountAccessState, AccountId, AttachmentMoveAccountLease, AttachmentMoveAccountLeasePort,
     AttachmentMoveDownload, AttachmentMoveDownloadRequest, AttachmentMovePreparationFacade,
@@ -2862,10 +2864,14 @@ async fn reset_family(
     Ok(result)
 }
 
+// The actual-keychain acceptance below is Linux-only: `require_linux_os_keychain_acceptance`.
+// The Desktop profile source itself also reports `unavailable` off Linux
+// (`current_profile_identity`, `open_source_file`).
 fn unique_entry() -> Result<(String, Entry), String> {
+    require_linux_os_keychain_acceptance()?;
     let identity = format!("bittery91-source-{}", bittery_crypto_core::generate_uuid());
-    let physical =
-        Entry::new(SERVICE, &identity).map_err(|_| "Cannot select actual fixture entry")?;
+    let physical = linux_os_keychain_entry(SERVICE, &identity)
+        .map_err(|_| "Cannot select actual fixture entry")?;
     match physical.get_password() {
         Err(keyring::Error::NoEntry) => {}
         Ok(value) => {
@@ -2973,18 +2979,20 @@ async fn require_capability_released(directory: &Path) -> Result<(), String> {
 }
 
 fn has_open_source_handle(path: &Path) -> Result<bool, String> {
-    Ok(std::fs::read_dir("/proc/self/fd")
+    let path = comparable_path(path);
+    Ok(open_file_paths()
         .map_err(|_| "Cannot inspect actual source file descriptors")?
-        .filter_map(|entry| std::fs::read_link(entry.ok()?.path()).ok())
-        .any(|open| open == path))
+        .contains(&path))
 }
 
 fn has_open_or_deleted_source_handle(path: &Path) -> Result<bool, String> {
+    let path = comparable_path(path);
+    // Linux marks an unlinked file's link " (deleted)"; macOS keeps reporting the bare path.
     let deleted = format!("{} (deleted)", path.display());
-    Ok(std::fs::read_dir("/proc/self/fd")
+    Ok(open_file_paths()
         .map_err(|_| "Cannot inspect actual source file descriptors")?
-        .filter_map(|entry| std::fs::read_link(entry.ok()?.path()).ok())
-        .any(|open| open == path || open.to_string_lossy() == deleted))
+        .iter()
+        .any(|open| *open == path || open.to_string_lossy() == deleted))
 }
 
 async fn require_source_handle_closed(path: &Path) -> Result<(), String> {
@@ -3002,8 +3010,8 @@ async fn actual_case() -> Result<(), String> {
     let (identity, physical) = unique_entry()?;
 
     let result = async {
-        let entry =
-            Entry::new(SERVICE, &identity).map_err(|_| "Cannot create actual source owner")?;
+        let entry = linux_os_keychain_entry(SERVICE, &identity)
+            .map_err(|_| "Cannot create actual source owner")?;
         let vault = Arc::new(KeychainVault::from_entry(
             entry,
             format!("desktop-keyring-test-v1:{identity}"),
@@ -3213,6 +3221,7 @@ async fn actual_case() -> Result<(), String> {
 }
 
 fn isolated_child(exact_test: &str) -> Result<bool, String> {
+    require_linux_os_keychain_acceptance()?;
     match std::env::var_os(CHILD) {
         None => {
             let executable =
@@ -3255,7 +3264,7 @@ async fn actual_file_pages_preserve_split_utf8_and_release_snapshot() -> Result<
 async fn credential_case() -> Result<(), String> {
     let (identity, physical) = unique_entry()?;
     let result = async {
-        let entry = Entry::new(SERVICE, &identity).map_err(|_| "Cannot create actual source owner")?;
+        let entry = linux_os_keychain_entry(SERVICE, &identity).map_err(|_| "Cannot create actual source owner")?;
         let vault = Arc::new(KeychainVault::from_entry(entry, format!("desktop-keyring-test-v1:{identity}")));
         // Linux's protected-entry quota is smaller than the protocol page bound. This actual OS
         // fixture uses the same reader with a smaller page to exercise its continuation wire.
@@ -3423,8 +3432,8 @@ async fn actual_credential_selectors_preserve_original_strings_and_missing_refer
 async fn malformed_credential_case(raw: &str) -> Result<(), String> {
     let (identity, physical) = unique_entry()?;
     let result = async {
-        let entry =
-            Entry::new(SERVICE, &identity).map_err(|_| "Cannot create actual source owner")?;
+        let entry = linux_os_keychain_entry(SERVICE, &identity)
+            .map_err(|_| "Cannot create actual source owner")?;
         let vault = Arc::new(KeychainVault::from_entry(
             entry,
             format!("desktop-keyring-test-v1:{identity}"),
@@ -3518,8 +3527,8 @@ async fn actual_malformed_credential_maps_are_refused_and_preserved() -> Result<
 async fn verification_case() -> Result<(), String> {
     let (identity, physical) = unique_entry()?;
     let result = async {
-        let entry =
-            Entry::new(SERVICE, &identity).map_err(|_| "Cannot create verification owner")?;
+        let entry = linux_os_keychain_entry(SERVICE, &identity)
+            .map_err(|_| "Cannot create verification owner")?;
         let vault = Arc::new(KeychainVault::from_entry(
             entry,
             format!("desktop-keyring-test-v1:{identity}"),
@@ -3681,8 +3690,8 @@ async fn actual_manifest_verification_detects_only_selected_physical_changes() -
 async fn profile_identity_case() -> Result<(), String> {
     let (identity, physical) = unique_entry()?;
     let result = async {
-        let entry =
-            Entry::new(SERVICE, &identity).map_err(|_| "Cannot create profile-identity owner")?;
+        let entry = linux_os_keychain_entry(SERVICE, &identity)
+            .map_err(|_| "Cannot create profile-identity owner")?;
         let vault = Arc::new(KeychainVault::from_entry(
             entry,
             format!("desktop-keyring-test-v1:{identity}"),
@@ -3782,7 +3791,8 @@ async fn actual_profile_directory_replacement_is_changed_with_same_file_objects(
 async fn reopen_case() -> Result<(), String> {
     let (identity, physical) = unique_entry()?;
     let result = async {
-        let entry = Entry::new(SERVICE, &identity).map_err(|_| "Cannot create reopen owner")?;
+        let entry = linux_os_keychain_entry(SERVICE, &identity)
+            .map_err(|_| "Cannot create reopen owner")?;
         let vault = Arc::new(KeychainVault::from_entry(
             entry,
             format!("desktop-keyring-test-v1:{identity}"),
@@ -4112,7 +4122,7 @@ async fn actual_reopen_streams_large_manifest_and_replays_only_completed_steps(
 async fn cleanup_case() -> Result<(), String> {
     let (identity, physical) = unique_entry()?;
     let result = async {
-        let entry = Entry::new(SERVICE, &identity).map_err(|_| "Cannot create cleanup owner")?;
+        let entry = linux_os_keychain_entry(SERVICE, &identity).map_err(|_| "Cannot create cleanup owner")?;
         let vault = Arc::new(KeychainVault::from_entry(entry, format!("desktop-keyring-test-v1:{identity}")));
         let (directory, source) = NativeProfileSource::isolated_fixture(vault.clone())
             .map_err(|_| "Cannot create cleanup fixture")?;
@@ -4301,7 +4311,7 @@ async fn actual_cleanup_reopens_exact_manifest_and_deletes_only_matching_source(
 async fn cancelled_cleanup_case() -> Result<(), String> {
     let (identity, physical) = unique_entry()?;
     let result = async {
-        let entry = Entry::new(SERVICE, &identity)
+        let entry = linux_os_keychain_entry(SERVICE, &identity)
             .map_err(|_| "Cannot create cleanup cancellation owner")?;
         let vault = Arc::new(KeychainVault::from_entry(entry, format!("desktop-keyring-test-v1:{identity}")));
         let barrier = TestPageBarrier::new();
@@ -4446,7 +4456,7 @@ async fn cancelled_actual_cleanup_delete_is_drained_before_close_acknowledges() 
 async fn reset_case() -> Result<(), String> {
     let (identity, physical) = unique_entry()?;
     let result = async {
-        let entry = Entry::new(SERVICE, &identity).map_err(|_| "Cannot create reset owner")?;
+        let entry = linux_os_keychain_entry(SERVICE, &identity).map_err(|_| "Cannot create reset owner")?;
         let vault = Arc::new(KeychainVault::from_entry(entry, format!("desktop-keyring-test-v1:{identity}")));
         let barrier = TestPageBarrier::new();
         let release = ReleasePageBarrier(barrier.clone());
@@ -4548,7 +4558,7 @@ async fn reset_case() -> Result<(), String> {
 
         let (foreign_identity, foreign_physical) = unique_entry()?;
         let foreign_result = async {
-            let foreign_entry = Entry::new(SERVICE, &foreign_identity)
+            let foreign_entry = linux_os_keychain_entry(SERVICE, &foreign_identity)
                 .map_err(|_| "Cannot create foreign reset credential owner")?;
             let foreign_vault = Arc::new(KeychainVault::from_entry(
                 foreign_entry,
@@ -4698,8 +4708,8 @@ async fn reset_case() -> Result<(), String> {
 async fn reset_absent_replacement_case() -> Result<(), String> {
     let (identity, physical) = unique_entry()?;
     let result = async {
-        let entry =
-            Entry::new(SERVICE, &identity).map_err(|_| "Cannot create absent reset owner")?;
+        let entry = linux_os_keychain_entry(SERVICE, &identity)
+            .map_err(|_| "Cannot create absent reset owner")?;
         let vault = Arc::new(KeychainVault::from_entry(
             entry,
             format!("desktop-keyring-test-v1:{identity}"),
@@ -4770,7 +4780,7 @@ async fn actual_profile_reset_uses_durable_scope_and_preserves_foreign_data() ->
 async fn runtime_wipe_case() -> Result<(), String> {
     let (identity, physical) = unique_entry()?;
     let result = async {
-        let entry = Entry::new(SERVICE, &identity)
+        let entry = linux_os_keychain_entry(SERVICE, &identity)
             .map_err(|_| "Cannot create end-to-end reset owner")?;
         let vault = Arc::new(KeychainVault::from_entry(
             entry,
@@ -4897,8 +4907,8 @@ async fn actual_runtime_wipe_resets_native_legacy_sources() -> Result<(), String
 async fn provisional_close_case() -> Result<(), String> {
     let (identity, physical) = unique_entry()?;
     let result = async {
-        let entry =
-            Entry::new(SERVICE, &identity).map_err(|_| "Cannot create provisional owner")?;
+        let entry = linux_os_keychain_entry(SERVICE, &identity)
+            .map_err(|_| "Cannot create provisional owner")?;
         let vault = Arc::new(KeychainVault::from_entry(
             entry,
             format!("desktop-keyring-test-v1:{identity}"),
@@ -5013,8 +5023,8 @@ async fn close_releases_provisional_reopen_readers() -> Result<(), String> {
 async fn populated_admission_case() -> Result<(), String> {
     let (identity, physical) = unique_entry()?;
     let result = async {
-        let entry =
-            Entry::new(SERVICE, &identity).map_err(|_| "Cannot create populated source owner")?;
+        let entry = linux_os_keychain_entry(SERVICE, &identity)
+            .map_err(|_| "Cannot create populated source owner")?;
         let vault = Arc::new(KeychainVault::from_entry(
             entry,
             format!("desktop-keyring-test-v1:{identity}"),
@@ -6242,7 +6252,8 @@ async fn physical_wipe_crash_child_case(
     cut: CrashWriteCut,
 ) -> Result<(), String> {
     require(cut.is_wipe(), "Wipe child received a non-Wipe cut")?;
-    let entry = Entry::new(SERVICE, &identity).map_err(|_| "Cannot select Wipe child keychain")?;
+    let entry = linux_os_keychain_entry(SERVICE, &identity)
+        .map_err(|_| "Cannot select Wipe child keychain")?;
     let vault = Arc::new(crate::keychain::KeychainVault::from_entry(
         entry,
         format!("desktop-keyring-test-v1:{identity}"),
@@ -6471,8 +6482,8 @@ async fn physical_wipe_crash_parent_case(cut: CrashWriteCut) -> Result<(), Strin
         cleaned: false,
     };
     let result = async {
-        let entry =
-            Entry::new(SERVICE, &identity).map_err(|_| "Cannot create Wipe source owner")?;
+        let entry = linux_os_keychain_entry(SERVICE, &identity)
+            .map_err(|_| "Cannot create Wipe source owner")?;
         let vault = Arc::new(crate::keychain::KeychainVault::from_entry(
             entry,
             format!("desktop-keyring-test-v1:{identity}"),
@@ -6515,7 +6526,7 @@ async fn physical_wipe_crash_parent_case(cut: CrashWriteCut) -> Result<(), Strin
         let (vault, source) = if populated_account_id.is_some() {
             drop(source);
             drop(vault);
-            let entry = Entry::new(SERVICE, &identity)
+            let entry = linux_os_keychain_entry(SERVICE, &identity)
                 .map_err(|_| "Cannot reopen populated Wipe keychain owner")?;
             let vault = Arc::new(crate::keychain::KeychainVault::from_entry(
                 entry,
@@ -6728,7 +6739,7 @@ async fn physical_wipe_crash_parent_case(cut: CrashWriteCut) -> Result<(), Strin
             runtime_secret_present,
         )?;
 
-        let checkpoint_entry = Entry::new(SERVICE, &identity)
+        let checkpoint_entry = linux_os_keychain_entry(SERVICE, &identity)
             .map_err(|_| "Cannot reopen Wipe checkpoint keychain entry")?;
         let checkpoint_vault = Arc::new(crate::keychain::KeychainVault::from_entry(
             checkpoint_entry,
@@ -6829,7 +6840,7 @@ async fn physical_wipe_crash_parent_case(cut: CrashWriteCut) -> Result<(), Strin
         )?;
         require_capability_released(directory.path()).await?;
 
-        let reopened_entry = Entry::new(SERVICE, &identity)
+        let reopened_entry = linux_os_keychain_entry(SERVICE, &identity)
             .map_err(|_| "Cannot reopen post-crash Wipe keychain entry")?;
         let reopened_vault = Arc::new(crate::keychain::KeychainVault::from_entry(
             reopened_entry,
@@ -7169,7 +7180,8 @@ async fn physical_crash_child_case(expected_cut: CrashWriteCut) -> Result<(), St
     }
     let account_id = std::env::var(CRASH_ACCOUNT_ID)
         .map_err(|_| "Crash child has no fixture Account identity")?;
-    let entry = Entry::new(SERVICE, &identity).map_err(|_| "Cannot select child keychain entry")?;
+    let entry = linux_os_keychain_entry(SERVICE, &identity)
+        .map_err(|_| "Cannot select child keychain entry")?;
     let vault = Arc::new(crate::keychain::KeychainVault::from_entry(
         entry,
         format!("desktop-keyring-test-v1:{identity}"),
@@ -7317,7 +7329,7 @@ async fn physical_crash_parent_case(cut: CrashWriteCut) -> Result<(), String> {
             )?;
         }
 
-        let checkpoint_entry = Entry::new(SERVICE, &identity)
+        let checkpoint_entry = linux_os_keychain_entry(SERVICE, &identity)
             .map_err(|_| "Cannot reopen checkpoint keychain entry")?;
         let checkpoint_vault = Arc::new(crate::keychain::KeychainVault::from_entry(
             checkpoint_entry,
@@ -7479,7 +7491,7 @@ async fn physical_crash_parent_case(cut: CrashWriteCut) -> Result<(), String> {
         )?;
         require_capability_released(directory.path()).await?;
 
-        let reopened_entry = Entry::new(SERVICE, &identity)
+        let reopened_entry = linux_os_keychain_entry(SERVICE, &identity)
             .map_err(|_| "Cannot reopen post-crash keychain entry")?;
         let reopened_vault = Arc::new(crate::keychain::KeychainVault::from_entry(
             reopened_entry,
@@ -7816,6 +7828,7 @@ async fn actual_crash_after_populated_replica_wipe_reopens_and_completes() -> Re
 }
 
 async fn physical_crash_test_case(cut: CrashWriteCut) -> Result<(), String> {
+    require_linux_os_keychain_acceptance()?;
     match std::env::var(CRASH_CHILD).as_deref() {
         Ok("1") => physical_crash_child_case(cut).await,
         Ok(_) => Err("Unexpected physical crash child marker".into()),
@@ -8073,7 +8086,7 @@ async fn populated_cache_case() -> Result<(), String> {
     let (identity, physical) = unique_entry()?;
     let result = async {
         let entry =
-            Entry::new(SERVICE, &identity).map_err(|_| "Cannot create cache source owner")?;
+            linux_os_keychain_entry(SERVICE, &identity).map_err(|_| "Cannot create cache source owner")?;
         let vault = Arc::new(KeychainVault::from_entry(
             entry,
             format!("desktop-keyring-test-v1:{identity}"),
@@ -8319,7 +8332,7 @@ async fn lost_create_case() -> Result<(), String> {
     let credentials = lost_create_credentials()?;
     let (identity, physical) = unique_entry()?;
     let result = async {
-        let entry = Entry::new(SERVICE, &identity)
+        let entry = linux_os_keychain_entry(SERVICE, &identity)
             .map_err(|_| "Cannot create lost-Create source owner")?;
         let vault = Arc::new(KeychainVault::from_entry(
             entry,
@@ -8566,8 +8579,8 @@ impl Drop for ReleasePageBarrier {
 async fn cancelled_verification_case() -> Result<(), String> {
     let (identity, physical) = unique_entry()?;
     let result = async {
-        let entry =
-            Entry::new(SERVICE, &identity).map_err(|_| "Cannot create cancellation owner")?;
+        let entry = linux_os_keychain_entry(SERVICE, &identity)
+            .map_err(|_| "Cannot create cancellation owner")?;
         let vault = Arc::new(KeychainVault::from_entry(
             entry,
             format!("desktop-keyring-test-v1:{identity}"),
@@ -8717,8 +8730,8 @@ async fn cancelled_actual_verification_entry_is_drained_before_close_acknowledge
 async fn cancelled_page_case() -> Result<(), String> {
     let (identity, physical) = unique_entry()?;
     let result = async {
-        let entry =
-            Entry::new(SERVICE, &identity).map_err(|_| "Cannot create actual source owner")?;
+        let entry = linux_os_keychain_entry(SERVICE, &identity)
+            .map_err(|_| "Cannot create actual source owner")?;
         let vault = Arc::new(KeychainVault::from_entry(
             entry,
             format!("desktop-keyring-test-v1:{identity}"),

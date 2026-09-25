@@ -265,6 +265,7 @@ impl BiometricPort for ControlledBiometricPrimitive {
 #[ignore = "Requires one freshly provisioned real Server Account and the actual native host binary"]
 async fn actual_protocol1_snapshot_reads_populated_native_core(
 ) -> Result<(), Box<dyn std::error::Error>> {
+    crate::keychain::require_linux_os_keychain_acceptance()?;
     if let Some(directory) = std::env::var_os(CHILD_DIRECTORY) {
         return runtime_helper(Path::new(&directory)).await;
     }
@@ -277,6 +278,7 @@ async fn actual_protocol1_snapshot_reads_populated_native_core(
 #[ignore = "Requires a fresh public Team/Member fixture and the actual feature-enabled native host"]
 async fn actual_protocol1_shared_read_only_member_reaches_old_extension(
 ) -> Result<(), Box<dyn std::error::Error>> {
+    crate::keychain::require_linux_os_keychain_acceptance()?;
     if let Some(directory) = std::env::var_os(CHILD_DIRECTORY) {
         return runtime_helper(Path::new(&directory)).await;
     }
@@ -287,6 +289,7 @@ async fn actual_protocol1_shared_read_only_member_reaches_old_extension(
 #[ignore = "Requires one freshly provisioned real Server Account and the actual native host binary"]
 async fn actual_protocol1_vault_keys_reach_old_extension() -> Result<(), Box<dyn std::error::Error>>
 {
+    crate::keychain::require_linux_os_keychain_acceptance()?;
     if let Some(directory) = std::env::var_os(CHILD_DIRECTORY) {
         return runtime_helper(Path::new(&directory)).await;
     }
@@ -297,6 +300,7 @@ async fn actual_protocol1_vault_keys_reach_old_extension() -> Result<(), Box<dyn
 #[ignore = "Requires one freshly provisioned real Server Account and the actual native host binary"]
 async fn actual_protocol1_auth_token_reaches_old_hydration_consumer(
 ) -> Result<(), Box<dyn std::error::Error>> {
+    crate::keychain::require_linux_os_keychain_acceptance()?;
     if let Some(directory) = std::env::var_os(CHILD_DIRECTORY) {
         return runtime_helper(Path::new(&directory)).await;
     }
@@ -307,6 +311,7 @@ async fn actual_protocol1_auth_token_reaches_old_hydration_consumer(
 #[ignore = "Requires a populated real Account and a controlled biometric primitive; not OS hardware acceptance"]
 async fn actual_protocol1_biometric_reaches_old_decoder() -> Result<(), Box<dyn std::error::Error>>
 {
+    crate::keychain::require_linux_os_keychain_acceptance()?;
     if let Some(directory) = std::env::var_os(CHILD_DIRECTORY) {
         return runtime_helper(Path::new(&directory)).await;
     }
@@ -317,6 +322,7 @@ async fn actual_protocol1_biometric_reaches_old_decoder() -> Result<(), Box<dyn 
 #[ignore = "Requires a populated real Account and a controlled biometric primitive; not OS hardware acceptance"]
 async fn actual_protocol1_biometric_all_reaches_old_decoder(
 ) -> Result<(), Box<dyn std::error::Error>> {
+    crate::keychain::require_linux_os_keychain_acceptance()?;
     if let Some(directory) = std::env::var_os(CHILD_DIRECTORY) {
         return runtime_helper(Path::new(&directory)).await;
     }
@@ -327,6 +333,7 @@ async fn actual_protocol1_biometric_all_reaches_old_decoder(
 #[ignore = "Requires a populated real Account and a controlled biometric primitive; not OS hardware acceptance"]
 async fn actual_protocol1_biometric_status_reaches_old_client(
 ) -> Result<(), Box<dyn std::error::Error>> {
+    crate::keychain::require_linux_os_keychain_acceptance()?;
     if let Some(directory) = std::env::var_os(CHILD_DIRECTORY) {
         return runtime_helper(Path::new(&directory)).await;
     }
@@ -337,6 +344,7 @@ async fn actual_protocol1_biometric_status_reaches_old_client(
 #[ignore = "Requires a populated real Account, actual host and controlled held primitive; not OS hardware acceptance"]
 async fn actual_host_cancels_held_biometric_prompt_on_browser_eof(
 ) -> Result<(), Box<dyn std::error::Error>> {
+    crate::keychain::require_linux_os_keychain_acceptance()?;
     if let Some(directory) = std::env::var_os(CHILD_DIRECTORY) {
         return runtime_helper(Path::new(&directory)).await;
     }
@@ -347,6 +355,7 @@ async fn actual_host_cancels_held_biometric_prompt_on_browser_eof(
 #[ignore = "Requires one freshly provisioned real Server Account and the actual native host binary"]
 async fn actual_protocol1_vault_keys_refuse_unknown_account(
 ) -> Result<(), Box<dyn std::error::Error>> {
+    crate::keychain::require_linux_os_keychain_acceptance()?;
     if let Some(directory) = std::env::var_os(CHILD_DIRECTORY) {
         return runtime_helper(Path::new(&directory)).await;
     }
@@ -357,6 +366,7 @@ async fn actual_protocol1_vault_keys_refuse_unknown_account(
 #[ignore = "Requires one freshly provisioned real Server Account and the actual native host binary"]
 async fn actual_protocol1_accounts_reach_old_desktop_sync_consumer(
 ) -> Result<(), Box<dyn std::error::Error>> {
+    crate::keychain::require_linux_os_keychain_acceptance()?;
     if let Some(directory) = std::env::var_os(CHILD_DIRECTORY) {
         return runtime_helper(Path::new(&directory)).await;
     }
@@ -367,6 +377,7 @@ async fn actual_protocol1_accounts_reach_old_desktop_sync_consumer(
 #[ignore = "Requires one freshly provisioned real Server Account and the actual native host binary"]
 async fn actual_protocol1_status_reaches_old_desktop_client(
 ) -> Result<(), Box<dyn std::error::Error>> {
+    crate::keychain::require_linux_os_keychain_acceptance()?;
     if let Some(directory) = std::env::var_os(CHILD_DIRECTORY) {
         return runtime_helper(Path::new(&directory)).await;
     }
@@ -377,6 +388,7 @@ async fn actual_protocol1_status_reaches_old_desktop_client(
 #[ignore = "Requires a populated real Account and the actual feature-enabled native host"]
 async fn actual_protocol1_core_lock_retires_old_extension_transport(
 ) -> Result<(), Box<dyn std::error::Error>> {
+    crate::keychain::require_linux_os_keychain_acceptance()?;
     if let Some(directory) = std::env::var_os(CHILD_DIRECTORY) {
         return runtime_helper(Path::new(&directory)).await;
     }
@@ -389,6 +401,7 @@ async fn actual_protocol1_core_lock_retires_old_extension_transport(
 #[tokio::test]
 #[ignore = "Requires a disposable packaged Chromium profile and the real native host"]
 async fn packaged_chromium_source_helper() -> Result<(), Box<dyn std::error::Error>> {
+    crate::keychain::require_linux_os_keychain_acceptance()?;
     let directory = std::env::var_os(CHILD_DIRECTORY)
         .ok_or("BITTERY_NATIVE_LEGACY_CHILD_DIRECTORY must name the private browser fixture")?;
     packaged_browser_source(Path::new(&directory)).await
@@ -512,6 +525,7 @@ async fn packaged_browser_source(directory: &Path) -> Result<(), Box<dyn std::er
 #[ignore = "Requires the actual feature-enabled native host binary"]
 async fn actual_host_retires_held_source_on_browser_eof() -> Result<(), Box<dyn std::error::Error>>
 {
+    crate::keychain::require_linux_os_keychain_acceptance()?;
     if let Some(directory) = std::env::var_os(CHILD_DIRECTORY) {
         return held_socket_helper(Path::new(&directory)).await;
     }
@@ -523,6 +537,7 @@ async fn actual_host_retires_held_source_on_browser_eof() -> Result<(), Box<dyn 
 #[ignore = "Requires the actual feature-enabled native host binary"]
 async fn actual_host_retires_held_source_on_stdout_failure(
 ) -> Result<(), Box<dyn std::error::Error>> {
+    crate::keychain::require_linux_os_keychain_acceptance()?;
     if let Some(directory) = std::env::var_os(CHILD_DIRECTORY) {
         return held_socket_helper(Path::new(&directory)).await;
     }

@@ -339,7 +339,9 @@ mod tests {
         );
         let app = tauri::test::mock_builder()
             .plugin(plugin(owner.clone()))
-            .build(tauri::generate_context!())
+            // `test = true` skips the macOS Info.plist embed: the library's own
+            // `generate_context!` already defines that symbol, so a second one fails to link.
+            .build(tauri::generate_context!(test = true))
             .unwrap();
         let webview = tauri::WebviewWindowBuilder::new(
             &app,

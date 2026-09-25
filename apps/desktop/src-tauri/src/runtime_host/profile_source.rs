@@ -329,14 +329,14 @@ pub(super) struct NativeProfileSource {
 }
 
 impl NativeProfileSource {
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(all(test, unix))]
     fn isolated_fixture(
         vault: Arc<KeychainVault>,
     ) -> Result<(tempfile::TempDir, Arc<Self>), RuntimeError> {
         Self::isolated_fixture_config(vault, PROFILE_SOURCE_BINARY_BYTES, None)
     }
 
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(all(test, unix))]
     fn isolated_fixture_with_page_bytes(
         vault: Arc<KeychainVault>,
         page_bytes: usize,
@@ -344,7 +344,7 @@ impl NativeProfileSource {
         Self::isolated_fixture_config(vault, page_bytes, None)
     }
 
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(all(test, unix))]
     fn isolated_fixture_with_page_barrier(
         vault: Arc<KeychainVault>,
         barrier: Arc<TestPageBarrier>,
@@ -352,7 +352,7 @@ impl NativeProfileSource {
         Self::isolated_fixture_config(vault, PROFILE_SOURCE_BINARY_BYTES, Some(barrier))
     }
 
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(all(test, unix))]
     fn isolated_existing_fixture(
         directory: &Path,
         vault: Arc<KeychainVault>,
@@ -375,7 +375,7 @@ impl NativeProfileSource {
         }))
     }
 
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(all(test, unix))]
     fn isolated_fixture_config(
         vault: Arc<KeychainVault>,
         page_bytes: usize,
@@ -2839,6 +2839,8 @@ impl SerializedProfileAdmissionExecutor for NativeProfileSource {
     }
 }
 
-#[cfg(all(test, target_os = "linux"))]
+// Unix fixtures (dev/ino identities, symlinks). The actual-keychain acceptance inside stays
+// `#[ignore]`d and refuses to run off Linux (`keychain::require_linux_os_keychain_acceptance`).
+#[cfg(all(test, unix))]
 #[path = "profile_source_tests.rs"]
 mod tests;

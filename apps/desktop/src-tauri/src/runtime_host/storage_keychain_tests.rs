@@ -1,4 +1,4 @@
-//! Actual OS acceptance; the child selects this test alone so global mock setup cannot run.
+//! Actual OS acceptance, Linux only (`crate::keychain::require_linux_os_keychain_acceptance`); the child selects this test alone so global mock setup cannot run.
 //! Run from apps/desktop/src-tauri:
 //! cargo test --lib runtime_host::storage::keychain_tests::real_os_device_secret_inventory_reads_fresh_keys_without_changing_cache -- --ignored --exact --nocapture --test-threads=1
 //! cargo test --lib runtime_host::storage::keychain_tests::real_os_device_secret_inventory_refuses_malformed_entries_without_changes -- --ignored --exact --nocapture --test-threads=1
@@ -35,12 +35,13 @@ async fn invoke(platform: &NativePlatformStorage, request: Value) -> Result<Valu
 }
 
 fn unique_entry() -> Result<(String, Entry), String> {
+    crate::keychain::require_linux_os_keychain_acceptance()?;
     let identity = format!(
         "bittery91-inventory-{}",
         bittery_crypto_core::generate_uuid()
     );
-    let physical =
-        Entry::new(SERVICE, &identity).map_err(|_| "Cannot select the actual OS fixture entry")?;
+    let physical = crate::keychain::linux_os_keychain_entry(SERVICE, &identity)
+        .map_err(|_| "Cannot select the actual OS fixture entry")?;
     match physical.get_password() {
         Err(keyring::Error::NoEntry) => {}
         Ok(value) => {
@@ -89,7 +90,7 @@ async fn actual_entry_case() -> Result<(), String> {
     // Once absence is proved, every outcome below runs exact-entry cleanup before it is returned.
     let result =
         async {
-            let entry = Entry::new(SERVICE, &identity)
+            let entry = crate::keychain::linux_os_keychain_entry(SERVICE, &identity)
                 .map_err(|_| "Cannot construct the isolated actual OS owner")?;
             let vault = Arc::new(KeychainVault::from_entry(
                 entry,
@@ -257,6 +258,7 @@ async fn actual_entry_case() -> Result<(), String> {
 }
 
 fn isolated_child(exact_test: &str) -> Result<bool, String> {
+    crate::keychain::require_linux_os_keychain_acceptance()?;
     match std::env::var_os(CHILD_MARKER) {
         None => {
             let executable =
@@ -290,6 +292,7 @@ fn isolated_child(exact_test: &str) -> Result<bool, String> {
 #[ignore = "Requires the actual OS keychain; spawns an isolated exact-test child, never a mock"]
 async fn real_os_device_secret_inventory_reads_fresh_keys_without_changing_cache(
 ) -> Result<(), String> {
+    crate::keychain::require_linux_os_keychain_acceptance()?;
     if isolated_child(EXACT_TEST)? {
         actual_entry_case().await
     } else {
@@ -300,7 +303,7 @@ async fn real_os_device_secret_inventory_reads_fresh_keys_without_changing_cache
 async fn malformed_entry_case() -> Result<(), String> {
     let (identity, physical) = unique_entry()?;
     let result = async {
-        let entry = Entry::new(SERVICE, &identity)
+        let entry = crate::keychain::linux_os_keychain_entry(SERVICE, &identity)
             .map_err(|_| "Cannot construct the isolated actual OS owner")?;
         let directory = tempfile::tempdir().map_err(|_| "Cannot create native fixture directory")?;
         let platform = NativePlatformStorage::with_secrets(
@@ -383,6 +386,7 @@ async fn malformed_entry_case() -> Result<(), String> {
 #[ignore = "Requires the actual OS keychain; spawns an isolated exact-test child, never a mock"]
 async fn real_os_device_secret_inventory_refuses_malformed_entries_without_changes(
 ) -> Result<(), String> {
+    crate::keychain::require_linux_os_keychain_acceptance()?;
     if isolated_child(MALFORMED_TEST)? {
         malformed_entry_case().await
     } else {
@@ -393,7 +397,7 @@ async fn real_os_device_secret_inventory_refuses_malformed_entries_without_chang
 async fn paging_entry_case() -> Result<(), String> {
     let (identity, physical) = unique_entry()?;
     let result = async {
-        let entry = Entry::new(SERVICE, &identity)
+        let entry = crate::keychain::linux_os_keychain_entry(SERVICE, &identity)
             .map_err(|_| "Cannot construct the isolated actual OS owner")?;
         let secrets = Arc::new(OsKeychain {
             vault: Arc::new(KeychainVault::from_entry(entry, format!("desktop-keyring-test-v1:{identity}"))),
@@ -506,6 +510,7 @@ async fn paging_entry_case() -> Result<(), String> {
 #[ignore = "Requires the actual OS keychain; spawns an isolated exact-test child, never a mock"]
 async fn real_os_device_secret_inventory_pages_without_changes_and_refuses_old_owner_cursor(
 ) -> Result<(), String> {
+    crate::keychain::require_linux_os_keychain_acceptance()?;
     if isolated_child(PAGING_TEST)? {
         paging_entry_case().await
     } else {

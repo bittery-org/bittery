@@ -584,6 +584,7 @@ async fn restore(
 #[tokio::test]
 #[ignore = "Requires two isolated real Server Users, native keychain and loopback object store; run alone"]
 async fn real_server_attachment_move_survives_process_loss() -> Result<(), String> {
+    crate::keychain::require_linux_os_keychain_acceptance()?;
     let credentials_path = PathBuf::from(
         std::env::var_os("BITTERY_NATIVE_CROSS_MOVE_CREDENTIALS")
             .ok_or("Missing protected cross-Account credentials")?,

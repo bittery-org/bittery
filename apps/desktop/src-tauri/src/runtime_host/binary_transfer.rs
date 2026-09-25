@@ -676,14 +676,17 @@ mod tests {
             .count()
     }
 
-    #[cfg(target_os = "linux")]
+    // Descriptor inspection exists only for Linux and macOS; see `test_open_files`.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     async fn assert_spool_handles_closed(directory: &std::path::Path) {
+        use super::super::test_open_files::{comparable_path, open_file_paths};
+        let directory = comparable_path(directory);
         tokio::time::timeout(std::time::Duration::from_secs(2), async {
             loop {
-                let still_open = std::fs::read_dir("/proc/self/fd")
+                let still_open = open_file_paths()
                     .unwrap()
-                    .filter_map(|entry| std::fs::read_link(entry.ok()?.path()).ok())
-                    .any(|path| path.starts_with(directory));
+                    .iter()
+                    .any(|path| path.starts_with(&directory));
                 if !still_open {
                     return;
                 }
@@ -818,7 +821,7 @@ mod tests {
             upload.abort().await.unwrap();
             assert_eq!(spool_file_count(directory.path()), 0);
             server.await.unwrap();
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
             assert_spool_handles_closed(directory.path()).await;
         }
     }
@@ -876,7 +879,7 @@ mod tests {
         assert_eq!(spool_file_count(directory.path()), 0);
         drop(upload);
         assert_eq!(spool_file_count(directory.path()), 0);
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         assert_spool_handles_closed(directory.path()).await;
     }
 
@@ -942,7 +945,7 @@ mod tests {
             }
         );
         server.await.unwrap();
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         assert_spool_handles_closed(directory.path()).await;
     }
 
@@ -1000,7 +1003,7 @@ mod tests {
             }
         }
         server.await.unwrap();
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         assert_spool_handles_closed(directory.path()).await;
         assert_eq!(spool_file_count(directory.path()), 0);
     }

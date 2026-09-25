@@ -229,6 +229,16 @@ fn launch(path: &Path, directory: &Path, origin: &str) -> io::Result<Child> {
 #[tokio::test]
 #[ignore = "Requires an explicitly built real native host binary; launches isolated actual OS peer-checked processes"]
 async fn real_native_binary_source_ports() -> Result<(), Box<dyn std::error::Error>> {
+    // Linux only: isolation rests on XDG_RUNTIME_DIR, which only Linux honours for the IPC socket,
+    // so elsewhere the helper would bind the user's real Desktop socket directory. (Its vault is
+    // Linux keyutils; off Linux test builds would only reach the shared-vault mock.)
+    if !cfg!(target_os = "linux") {
+        return Err(
+            "Native source process acceptance runs only on Linux: it isolates its IPC socket \
+             with XDG_RUNTIME_DIR"
+                .into(),
+        );
+    }
     if let Some(directory) = std::env::var_os(CHILD_DIRECTORY) {
         return helper(Path::new(&directory)).await;
     }

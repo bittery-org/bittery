@@ -1403,6 +1403,7 @@ mod tests {
     }
 }
 
-#[cfg(all(test, target_os = "linux"))]
+// Compiled on every Unix; the single ignored process acceptance refuses to run off Linux.
+#[cfg(all(test, unix))]
 #[path = "native_source_process_tests.rs"]
 mod process_tests;
