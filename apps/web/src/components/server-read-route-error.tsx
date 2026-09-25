@@ -5,14 +5,17 @@ import { type ErrorComponentProps, useRouter } from "@tanstack/react-router";
 import { useI18n } from "@/providers/i18n-provider";
 
 /**
- * The error surface of a route whose guard needs an online-only Server read. An unreachable
- * Server is an explicit offline-unavailable state, distinct from a failed answer; neither
- * lets the route render on an assumed answer. Retry re-runs the guard.
+ * An online-only Server read that is not available: offline (the Server could not be reached)
+ * or failed. Neither lets the page render on an assumed answer.
  */
-export function ServerReadRouteError({ error }: ErrorComponentProps) {
+export function ServerReadUnavailable({
+	offline,
+	onRetry,
+}: {
+	offline: boolean;
+	onRetry: () => void;
+}) {
 	const { m } = useI18n();
-	const router = useRouter();
-	const offline = isConnectionRequired(error);
 	return (
 		<div className="mx-auto w-full max-w-6xl">
 			<div
@@ -30,15 +33,26 @@ export function ServerReadRouteError({ error }: ErrorComponentProps) {
 						? m.server_read_offline_description()
 						: m.server_read_failed_description()}
 				</p>
-				<Button
-					variant="outline"
-					size="sm"
-					className="mt-4"
-					onClick={() => void router.invalidate()}
-				>
+				<Button variant="outline" size="sm" className="mt-4" onClick={onRetry}>
 					{m.server_read_retry()}
 				</Button>
 			</div>
 		</div>
+	);
+}
+
+/**
+ * The error surface of a route whose guard needs an online-only Server read (the current
+ * User's role, or entitlements). Guards reject with the Runtime's error: an unreachable
+ * Server (`CONNECTION_REQUIRED`) is an explicit offline-unavailable state, distinct from a
+ * failed answer. Retry re-runs the guard.
+ */
+export function ServerReadRouteError({ error }: ErrorComponentProps) {
+	const router = useRouter();
+	return (
+		<ServerReadUnavailable
+			offline={isConnectionRequired(error)}
+			onRetry={() => void router.invalidate()}
+		/>
 	);
 }

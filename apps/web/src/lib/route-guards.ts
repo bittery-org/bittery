@@ -1,11 +1,5 @@
-import { apiQueries } from "@bittery/shared/api-query";
+import type { ServerReadState } from "@bittery/client-runtime/presentation";
 import type { EntitlementKey } from "@bittery/shared/billing";
-import { redirect } from "@tanstack/react-router";
-import {
-	normalizeDeploymentMode,
-	normalizeEntitlements,
-} from "@/lib/api-normalizers";
-import type { RouterAppContext } from "../routes/__root";
 
 export type DeploymentMode = "cloud" | "self-hosted";
 export type GuardRedirectPath = "/billing" | "/home";
@@ -58,30 +52,38 @@ export function evaluateRouteAccess({
 	return null;
 }
 
-interface GuardBeforeLoadInput {
-	context: RouterAppContext;
-	location: {
-		pathname: string;
-	};
+/**
+ * What a guarded route does. `unavailable` is its own outcome: entitlements are online-only,
+ * and a route whose entitlements could not be read is neither entered nor redirected as if
+ * the Account were unentitled.
+ */
+export type RouteAccess =
+	| { outcome: "allowed" }
+	| { outcome: "redirect"; to: GuardRedirectPath }
+	| { outcome: "unavailable" };
+
+export function routeNeedsEntitlements(rules: RouteGuardRules): boolean {
+	return (
+		rules.requiresMode !== undefined ||
+		(rules.requiresEntitlements?.length ?? 0) > 0
+	);
 }
 
-export function createRouteGuard(rules: RouteGuardRules) {
-	return async ({ context, location }: GuardBeforeLoadInput) => {
-		const access = await context.queryClient.ensureQueryData(
-			apiQueries.billing.entitlements(context.api),
-		);
-
-		const redirectPath = evaluateRouteAccess({
-			routePath: location.pathname,
-			snapshot: {
-				mode: normalizeDeploymentMode(access.mode),
-				entitlements: normalizeEntitlements(access.entitlements),
-			},
-			rules,
-		});
-
-		if (redirectPath && location.pathname !== redirectPath) {
-			throw redirect({ to: redirectPath });
-		}
-	};
+export function resolveRouteAccess({
+	routePath,
+	entitlements,
+	rules,
+}: {
+	routePath: string;
+	entitlements: ServerReadState<EntitlementSnapshot>;
+	rules: RouteGuardRules;
+}): RouteAccess {
+	if (!routeNeedsEntitlements(rules)) return { outcome: "allowed" };
+	if (entitlements.status !== "ready") return { outcome: "unavailable" };
+	const to = evaluateRouteAccess({
+		routePath,
+		snapshot: entitlements.data,
+		rules,
+	});
+	return to === null ? { outcome: "allowed" } : { outcome: "redirect", to };
 }

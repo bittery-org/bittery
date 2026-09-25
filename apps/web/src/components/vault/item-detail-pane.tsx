@@ -401,6 +401,7 @@ export function ItemDetailPane({
 							}
 							getUploadErrorCode={getRuntimeAttachmentUploadErrorCode}
 							canEdit={canWriteItems}
+							canUpload={itemAttachments.attachmentUploadAvailable}
 							handleDownloadedFile={handleDownloadedFile}
 						/>
 					</div>

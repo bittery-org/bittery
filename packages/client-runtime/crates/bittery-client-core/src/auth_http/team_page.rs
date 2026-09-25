@@ -20,6 +20,7 @@ pub(crate) enum TeamPageHttpRoute<'a> {
     SeatPreview,
     AvailableVaultMembers(&'a str, Option<&'a str>),
     VaultMembers(&'a str, Option<&'a str>),
+    AttachmentUsage,
 }
 
 pub(crate) enum TeamPageHttpAnswer<T> {
@@ -116,6 +117,11 @@ impl AuthHttpClient<'_> {
                 false,
                 cursor,
             ),
+            TeamPageHttpRoute::AttachmentUsage => (
+                self.endpoint(&["api", "v1", "billing", "attachment-usage"])?,
+                false,
+                None,
+            ),
         };
         if let Some(cursor) = cursor {
             url.query_pairs_mut().append_pair("cursor", cursor);
@@ -156,70 +162,80 @@ impl AuthHttpClient<'_> {
                 headers,
                 body,
             } => {
-                let problem = if require_problem_json_content_type(&headers).is_ok() {
-                    serde_json::from_slice::<server_contract::ProblemDetails>(&body)
-                        .ok()
-                        .map(|problem| {
-                            let retry_after_seconds = headers
-                                .iter()
-                                .find(|header| header.name.eq_ignore_ascii_case("retry-after"))
-                                .and_then(|header| header.value.parse::<u32>().ok());
-                            TeamPageProblem {
-                                status: problem.status,
-                                code: problem.code,
-                                message: problem.detail,
-                                request_id: problem.request_id,
-                                retryable: problem.retryable,
-                                retry_after_seconds,
-                                field_errors: problem
-                                    .errors
-                                    .unwrap_or_default()
-                                    .into_iter()
-                                    .map(|field| TeamPageFieldError {
-                                        pointer: field.pointer,
-                                        code: field.code,
-                                    })
-                                    .collect(),
-                            }
-                        })
-                } else {
-                    None
-                };
+                let problem = server_problem(&headers, &body);
                 if status == 401 {
                     return Ok(TeamPageHttpAnswer::ReauthenticationRequired(problem));
                 }
-                let code = if status == 403 {
-                    RuntimeErrorCode::AccessDenied
-                } else if status == 404 {
-                    RuntimeErrorCode::AuthorityMissing
-                } else if status >= 500 || problem.as_ref().is_some_and(|problem| problem.retryable)
-                {
-                    RuntimeErrorCode::RetryableTransport
-                } else {
-                    RuntimeErrorCode::AuthenticationUnavailable
-                };
-                let mut error = RuntimeError::new(
-                    code,
-                    problem
-                        .as_ref()
-                        .map(|problem| problem.message.as_str())
-                        .unwrap_or("Team page read failed"),
-                );
-                error.team_page_problem = problem.map(Box::new);
-                Err(error)
+                Err(refused_server_answer(
+                    status,
+                    problem,
+                    "Team page read failed",
+                ))
             }
             HttpResponse::Cancelled => Err(RuntimeError::new(
                 RuntimeErrorCode::Cancelled,
                 "Team page read cancelled",
             )),
-            HttpResponse::NetworkFailure => Err(RuntimeError::new(
-                unreachable,
-                "Server is unreachable",
-            )),
+            HttpResponse::NetworkFailure => {
+                Err(RuntimeError::new(unreachable, "Server is unreachable"))
+            }
             HttpResponse::ResponseTooLarge => Err(RuntimeError::new(
                 RuntimeErrorCode::RetryableTransport,
                 "Server answer was too large",
             )),
         }
     }
+}
+
+/// The typed problem a refused authenticated Server request carried, when it carried one.
+pub(crate) fn server_problem(headers: &[HttpHeader], body: &[u8]) -> Option<TeamPageProblem> {
+    require_problem_json_content_type(headers).ok()?;
+    let problem = serde_json::from_slice::<server_contract::ProblemDetails>(body).ok()?;
+    let retry_after_seconds = headers
+        .iter()
+        .find(|header| header.name.eq_ignore_ascii_case("retry-after"))
+        .and_then(|header| header.value.parse::<u32>().ok());
+    Some(TeamPageProblem {
+        status: problem.status,
+        code: problem.code,
+        message: problem.detail,
+        request_id: problem.request_id,
+        retryable: problem.retryable,
+        retry_after_seconds,
+        field_errors: problem
+            .errors
+            .unwrap_or_default()
+            .into_iter()
+            .map(|field| TeamPageFieldError {
+                pointer: field.pointer,
+                code: field.code,
+            })
+            .collect(),
+    })
+}
+
+/// Maps a completed non-success, non-401 answer onto its Runtime code, keeping the problem.
+pub(crate) fn refused_server_answer(
+    status: u16,
+    problem: Option<TeamPageProblem>,
+    fallback: &str,
+) -> RuntimeError {
+    let code = if status == 403 {
+        RuntimeErrorCode::AccessDenied
+    } else if status == 404 {
+        RuntimeErrorCode::AuthorityMissing
+    } else if status >= 500 || problem.as_ref().is_some_and(|problem| problem.retryable) {
+        RuntimeErrorCode::RetryableTransport
+    } else {
+        RuntimeErrorCode::AuthenticationUnavailable
+    };
+    let mut error = RuntimeError::new(
+        code,
+        problem
+            .as_ref()
+            .map(|problem| problem.message.as_str())
+            .unwrap_or(fallback),
+    );
+    error.team_page_problem = problem.map(Box::new);
+    error
 }

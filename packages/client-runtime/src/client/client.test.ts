@@ -348,6 +348,111 @@ describe("Runtime client requests", () => {
 		});
 		await client.close();
 	});
+	test("Billing reads are closed Account-scoped requests that unwrap their data", async () => {
+		const transport = createFakeRuntimeTransport();
+		const client = createRuntimeClient({ transport });
+		const entitlements = client.readEntitlements({ accountId: "account-2" });
+		const status = client.readBillingStatus({ accountId: "account-2" });
+		const usage = client.readAttachmentUsage({ accountId: "account-2" });
+		await transport.settled();
+		expect(transport.pendingRequests().map(({ request }) => request)).toEqual([
+			{ type: "readEntitlements", accountId: "account-2" },
+			{ type: "readBillingStatus", accountId: "account-2" },
+			{ type: "readAttachmentUsage", accountId: "account-2" },
+		]);
+		const entitlementData = {
+			mode: "cloud",
+			billingEnabled: true,
+			plan: "team",
+			status: "active",
+			isActive: true,
+			entitlements: {
+				sentinel: true,
+				teamManagement: true,
+				vaultSharing: true,
+				shareLinks: true,
+				billingPortal: true,
+				attachments: true,
+			},
+			limits: {
+				attachmentMaxFileSizeBytes: "104857600",
+				attachmentStorageBytes: null,
+				shareLinks: null,
+				sharedVaults: null,
+			},
+		};
+		transport.answer({
+			type: "succeeded",
+			value: { type: "billingEntitlements", entitlements: entitlementData },
+		});
+		expect(await entitlements).toEqual(entitlementData);
+		const statusData = {
+			enabled: true,
+			providerConfigured: true,
+			plan: "family",
+			status: "past_due",
+			isActive: false,
+			requiresPayment: true,
+			cancelAtPeriodEnd: false,
+			currentPeriodEnd: null,
+			seatsPurchased: null,
+			hasBillingCustomer: true,
+		};
+		transport.answer({
+			type: "succeeded",
+			value: { type: "billingStatus", status: statusData },
+		});
+		expect(await status).toEqual(statusData);
+		const usageData = {
+			mode: "cloud",
+			attachmentsEnabled: true,
+			committedStorageBytes: "2048",
+			quotaBytes: null,
+		};
+		transport.answer({
+			type: "succeeded",
+			value: { type: "attachmentUsage", usage: usageData },
+		});
+		expect(await usage).toEqual(usageData);
+		await client.close();
+	});
+
+	test("Billing redirects send only the Account and a closed plan and return the URL", async () => {
+		const transport = createFakeRuntimeTransport();
+		const client = createRuntimeClient({ transport });
+		const checkout = client.startBillingCheckout({
+			accountId: "account-2",
+			plan: "team",
+		});
+		const portal = client.openBillingPortal({ accountId: "account-2" });
+		await transport.settled();
+		expect(transport.pendingRequests().map(({ request }) => request)).toEqual([
+			{ type: "startBillingCheckout", accountId: "account-2", plan: "team" },
+			{ type: "openBillingPortal", accountId: "account-2" },
+		]);
+		transport.answer({
+			type: "succeeded",
+			value: {
+				type: "billingRedirect",
+				url: "https://checkout.provider.example/c/pay/cs_1",
+			},
+		});
+		expect(await checkout).toEqual({
+			url: "https://checkout.provider.example/c/pay/cs_1",
+		});
+		transport.answer({
+			type: "failed",
+			value: {
+				code: "CONNECTION_REQUIRED",
+				message: "Billing redirect needs a connection to the Server",
+			},
+		});
+		await expect(portal).rejects.toMatchObject({
+			code: "CONNECTION_REQUIRED",
+		});
+		await client.close();
+	});
+
 	test("Share management uses only closed Account-scoped requests and returns foreground results", async () => {
 		const transport = createFakeRuntimeTransport();
 		const client = createRuntimeClient({ transport });

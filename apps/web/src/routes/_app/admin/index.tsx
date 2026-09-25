@@ -46,11 +46,8 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { ServerReadRouteError } from "@/components/server-read-route-error";
-import {
-	normalizeDeploymentMode,
-	normalizeEntitlements,
-} from "@/lib/api-normalizers";
 import { requireTeamManagerRole } from "@/lib/current-user-guard";
+import { requireRouteEntitlements } from "@/lib/runtime-route-guard";
 import { useI18n } from "@/providers/i18n-provider";
 
 type ActionGroup =
@@ -206,12 +203,10 @@ export const Route = createFileRoute("/_app/admin/")({
 		tab: search.tab === "activity" ? "activity" : "people",
 	}),
 	beforeLoad: async ({ context }) => {
-		const access = await context.queryClient.ensureQueryData(
-			apiQueries.billing.entitlements(context.api),
-		);
-		const mode = normalizeDeploymentMode(access.mode);
-		const entitlements = normalizeEntitlements(access.entitlements);
-		if (!entitlements.teamManagement) {
+		// Online-only: unreadable entitlements render the unavailable state, never a redirect.
+		const access = await requireRouteEntitlements(context.queryClient);
+		const mode = access.mode;
+		if (!access.entitlements.teamManagement) {
 			throw redirect({ to: mode === "cloud" ? "/billing" : "/home" });
 		}
 		if (mode === "cloud" && access.plan !== "team") {

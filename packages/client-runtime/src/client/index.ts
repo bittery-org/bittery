@@ -219,6 +219,27 @@ export type RuntimeCurrentUser = Extract<
 	RuntimeResponse,
 	{ type: "currentUser" }
 >["user"];
+export type RuntimeBillingEntitlements = Extract<
+	RuntimeResponse,
+	{ type: "billingEntitlements" }
+>["entitlements"];
+export type RuntimeBillingStatus = Extract<
+	RuntimeResponse,
+	{ type: "billingStatus" }
+>["status"];
+export type RuntimeAttachmentUsage = Extract<
+	RuntimeResponse,
+	{ type: "attachmentUsage" }
+>["usage"];
+export type RuntimeBillingCheckoutPlan = Extract<
+	RuntimeRequest,
+	{ type: "startBillingCheckout" }
+>["plan"];
+/** An absolute `https` payment-provider URL; Core refused every other scheme. */
+export type RuntimeBillingRedirect = Omit<
+	Extract<RuntimeResponse, { type: "billingRedirect" }>,
+	"type"
+>;
 export type RuntimeAvailableVaultMembers = Extract<
 	RuntimeResponse,
 	{ type: "availableVaultMembers" }
@@ -512,6 +533,32 @@ export interface RuntimeClient {
 		input: Omit<Extract<RuntimeRequest, { type: "readCurrentUser" }>, "type">,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeCurrentUser>;
+	readEntitlements(
+		input: Omit<Extract<RuntimeRequest, { type: "readEntitlements" }>, "type">,
+		options?: RuntimeCallOptions,
+	): Promise<RuntimeBillingEntitlements>;
+	readBillingStatus(
+		input: Omit<Extract<RuntimeRequest, { type: "readBillingStatus" }>, "type">,
+		options?: RuntimeCallOptions,
+	): Promise<RuntimeBillingStatus>;
+	readAttachmentUsage(
+		input: Omit<
+			Extract<RuntimeRequest, { type: "readAttachmentUsage" }>,
+			"type"
+		>,
+		options?: RuntimeCallOptions,
+	): Promise<RuntimeAttachmentUsage>;
+	startBillingCheckout(
+		input: Omit<
+			Extract<RuntimeRequest, { type: "startBillingCheckout" }>,
+			"type"
+		>,
+		options?: RuntimeCallOptions,
+	): Promise<RuntimeBillingRedirect>;
+	openBillingPortal(
+		input: Omit<Extract<RuntimeRequest, { type: "openBillingPortal" }>, "type">,
+		options?: RuntimeCallOptions,
+	): Promise<RuntimeBillingRedirect>;
 	recipientKeyScope(
 		input: Omit<Extract<RuntimeRequest, { type: "recipientKeyScope" }>, "type">,
 		options?: RuntimeCallOptions,
@@ -930,6 +977,46 @@ export function createRuntimeClient(
 					options,
 				)
 			).user,
+		readEntitlements: async (input, options) =>
+			(
+				await call(
+					{ type: "readEntitlements", ...input },
+					"billingEntitlements",
+					options,
+				)
+			).entitlements,
+		readBillingStatus: async (input, options) =>
+			(
+				await call(
+					{ type: "readBillingStatus", ...input },
+					"billingStatus",
+					options,
+				)
+			).status,
+		readAttachmentUsage: async (input, options) =>
+			(
+				await call(
+					{ type: "readAttachmentUsage", ...input },
+					"attachmentUsage",
+					options,
+				)
+			).usage,
+		async startBillingCheckout(input, callOptions) {
+			const { url } = await call(
+				{ type: "startBillingCheckout", ...input },
+				"billingRedirect",
+				callOptions,
+			);
+			return { url };
+		},
+		async openBillingPortal(input, callOptions) {
+			const { url } = await call(
+				{ type: "openBillingPortal", ...input },
+				"billingRedirect",
+				callOptions,
+			);
+			return { url };
+		},
 		ownKeyFingerprint: (input, options) =>
 			call(
 				{ type: "ownKeyFingerprint", ...input },

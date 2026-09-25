@@ -20,6 +20,14 @@ pub(super) struct TeamReadLifetime<'a> {
     pub(super) renewed: bool,
 }
 
+/// The outcome of one authenticated attempt under `settle_with_one_renewal`.
+pub(super) enum Renewal<T> {
+    /// The Server answered; `None` is an allowed absence.
+    Settled(Option<T>),
+    /// The Session was renewed once; the caller attempts again.
+    Renewed,
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum TeamPageListKind {
     Members,
@@ -286,31 +294,52 @@ impl Runtime {
                     unreachable,
                 )
                 .await?;
-            self.require_team_page_session(expected, session, lifetime.cancellation)
-                .await?;
-            match answer {
-                TeamPageHttpAnswer::Present(value) => return Ok(Some(value)),
-                TeamPageHttpAnswer::Absent => return Ok(None),
-                TeamPageHttpAnswer::ReauthenticationRequired(problem) if !lifetime.renewed => {
-                    let refresh = self
-                        .request_session_refresh(session, http, lifetime.cancellation.clone())
-                        .await
-                        .map_err(|mut error| {
-                            error.team_page_problem = problem.map(Box::new);
-                            error
-                        })?;
-                    self.require_team_page_session(expected, session, lifetime.cancellation)
-                        .await?;
-                    *session = self
-                        .publish_session_refresh(&expected.account_id, session, refresh)
-                        .await?;
-                    lifetime.renewed = true;
-                }
-                TeamPageHttpAnswer::ReauthenticationRequired(problem) => {
-                    let mut error = authentication_required();
-                    error.team_page_problem = problem.map(Box::new);
-                    return Err(error);
-                }
+            if let Renewal::Settled(value) = self
+                .settle_with_one_renewal(http, expected, session, lifetime, answer)
+                .await?
+            {
+                return Ok(value);
+            }
+        }
+    }
+
+    /// Settles one authenticated attempt, renewing the Account Session at most once per
+    /// lifetime. The caller checks the Session before each attempt; this checks it after the
+    /// answer and again after the refresh, so a Lock, Account switch or caller loss while a
+    /// response was held is never published. `Renewed` means: attempt again with `session`.
+    pub(super) async fn settle_with_one_renewal<T>(
+        &self,
+        http: &AuthHttpClient<'_>,
+        expected: &ReplicaSnapshot,
+        session: &mut CurrentSessionDocument,
+        lifetime: &mut TeamReadLifetime<'_>,
+        answer: TeamPageHttpAnswer<T>,
+    ) -> Result<Renewal<T>, RuntimeError> {
+        self.require_team_page_session(expected, session, lifetime.cancellation)
+            .await?;
+        match answer {
+            TeamPageHttpAnswer::Present(value) => Ok(Renewal::Settled(Some(value))),
+            TeamPageHttpAnswer::Absent => Ok(Renewal::Settled(None)),
+            TeamPageHttpAnswer::ReauthenticationRequired(problem) if !lifetime.renewed => {
+                let refresh = self
+                    .request_session_refresh(session, http, lifetime.cancellation.clone())
+                    .await
+                    .map_err(|mut error| {
+                        error.team_page_problem = problem.map(Box::new);
+                        error
+                    })?;
+                self.require_team_page_session(expected, session, lifetime.cancellation)
+                    .await?;
+                *session = self
+                    .publish_session_refresh(&expected.account_id, session, refresh)
+                    .await?;
+                lifetime.renewed = true;
+                Ok(Renewal::Renewed)
+            }
+            TeamPageHttpAnswer::ReauthenticationRequired(problem) => {
+                let mut error = authentication_required();
+                error.team_page_problem = problem.map(Box::new);
+                Err(error)
             }
         }
     }

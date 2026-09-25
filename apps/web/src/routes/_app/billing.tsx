@@ -1,7 +1,15 @@
+import type { RuntimeBillingCheckoutPlan } from "@bittery/client-runtime/client";
+import { billingServerReadKeys } from "@bittery/client-runtime/presentation";
+import {
+	useRuntimeAttachmentUsage,
+	useRuntimeBillingStatus,
+	useRuntimeClient,
+	useRuntimeEntitlements,
+	useRuntimeMutation,
+	useRuntimeSession,
+} from "@bittery/client-runtime/react";
 import { formatDate } from "@bittery/i18n/format/browser";
 import { m as messages } from "@bittery/i18n/paraglide/messages";
-import { useApiClient } from "@bittery/shared/api";
-import { apiQueries, apiQueryKeys } from "@bittery/shared/api-query";
 import { type CloudPlanId, planMemberLimits } from "@bittery/shared/billing";
 import {
 	Badge,
@@ -22,10 +30,13 @@ import {
 	IconUser as User,
 	IconUsers as Users,
 } from "@bittery/ui/icons";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { z } from "zod";
-import { ServerReadRouteError } from "@/components/server-read-route-error";
+import {
+	ServerReadRouteError,
+	ServerReadUnavailable,
+} from "@/components/server-read-route-error";
 import {
 	normalizeCloudPlanId,
 	normalizeEntitlementLimits,
@@ -36,13 +47,13 @@ import {
 	getAttachmentUsageSnapshot,
 } from "@/lib/billing-attachment-usage";
 import { requireTeamManagerRole } from "@/lib/current-user-guard";
+import { requireRouteEntitlements } from "@/lib/runtime-route-guard";
 import { useI18n } from "@/providers/i18n-provider";
 
 export const Route = createFileRoute("/_app/billing")({
 	beforeLoad: async ({ context }) => {
-		const access = await context.queryClient.ensureQueryData(
-			apiQueries.billing.entitlements(context.api),
-		);
+		// Online-only: unreadable entitlements render the unavailable state, never a redirect.
+		const access = await requireRouteEntitlements(context.queryClient);
 
 		if (access.mode !== "cloud") {
 			throw redirect({ to: "/home" });
@@ -123,7 +134,7 @@ const plans = [
 ] as const;
 
 type PlanId = (typeof plans)[number]["id"];
-const paidPlanIds = ["personal", "family", "team"] as const;
+type PaidPlanId = RuntimeBillingCheckoutPlan;
 
 type BillingMessageCatalog = ReturnType<typeof useI18n>["m"];
 
@@ -248,63 +259,72 @@ function formatEntitlementLabel(key: string, m: BillingMessageCatalog): string {
 }
 
 function BillingRoute() {
-	const api = useApiClient();
+	const runtime = useRuntimeClient();
+	const session = useRuntimeSession();
+	const accountId = session.state === "unlocked" ? session.accountId : null;
 	const queryClient = useQueryClient();
 	const { checkout } = Route.useSearch();
 	const { locale, m } = useI18n();
 
-	const billingQuery = useQuery(apiQueries.billing.status(api));
-	const entitlementsQuery = useQuery(apiQueries.billing.entitlements(api));
-	const attachmentUsageQuery = useQuery(
-		apiQueries.billing.attachmentUsage(api),
-	);
+	const billingRead = useRuntimeBillingStatus();
+	const entitlementsRead = useRuntimeEntitlements();
+	const attachmentUsageRead = useRuntimeAttachmentUsage();
+	const refreshBilling = () =>
+		Promise.all(
+			billingServerReadKeys().map((queryKey) =>
+				queryClient.invalidateQueries({ queryKey }),
+			),
+		);
 
-	const checkoutMutation = useMutation({
-		mutationFn: (plan: (typeof paidPlanIds)[number]) =>
-			api.billing.checkout({ plan }).then((result) => result.data),
-		onSuccess: (result) => {
-			if (result.url) {
-				window.location.href = result.url;
-				return;
-			}
-			toast.error(m.billing_toast_checkout_url_missing());
-		},
-		onError: () => {
-			toast.error(m.billing_toast_checkout_start_failed());
+	// Core returns only an absolute https provider URL; the page performs the navigation.
+	const checkoutMutation = useRuntimeMutation({
+		accountId: () => accountId,
+		mutationFn: (plan: PaidPlanId, signal) => {
+			if (!accountId)
+				throw new Error("Runtime Account authority is unavailable");
+			return runtime.startBillingCheckout({ accountId, plan }, { signal });
 		},
 	});
+	const startCheckout = (plan: PaidPlanId) =>
+		checkoutMutation.mutate(plan, {
+			onSuccess: ({ url }) => window.location.assign(url),
+			onError: () => toast.error(m.billing_toast_checkout_start_failed()),
+		});
 
-	const portalMutation = useMutation({
-		mutationFn: () => api.billing.portal().then((result) => result.data),
-		onSuccess: (result) => {
-			window.location.href = result.url;
-		},
-		onError: () => {
-			toast.error(m.billing_toast_portal_open_failed());
+	const portalMutation = useRuntimeMutation({
+		accountId: () => accountId,
+		mutationFn: (_: undefined, signal) => {
+			if (!accountId)
+				throw new Error("Runtime Account authority is unavailable");
+			return runtime.openBillingPortal({ accountId }, { signal });
 		},
 	});
+	const openPortal = () =>
+		portalMutation.mutate(undefined, {
+			onSuccess: ({ url }) => window.location.assign(url),
+			onError: () => toast.error(m.billing_toast_portal_open_failed()),
+		});
 
+	// Returning from checkout refreshes all three Billing reads once.
 	const checkoutRefreshQuery = useQuery({
-		queryKey: ["api", "v1", "billing", "checkout-refresh", checkout],
+		queryKey: ["runtime-billing", "checkout-refresh", checkout],
 		enabled: checkout === "success",
 		staleTime: Number.POSITIVE_INFINITY,
 		queryFn: async () => {
-			await queryClient.invalidateQueries({
-				queryKey: apiQueryKeys.billing.status,
-			});
-			queryClient.invalidateQueries({
-				queryKey: apiQueryKeys.billing.entitlements,
-			});
-			queryClient.invalidateQueries({
-				queryKey: apiQueryKeys.billing.attachmentUsage,
-			});
+			await refreshBilling();
 			toast.success(m.billing_toast_checkout_refreshing());
 			return true;
 		},
 	});
 	void checkoutRefreshQuery;
 
-	if (billingQuery.isLoading) {
+	if (billingRead.status === "offline") {
+		return (
+			<ServerReadUnavailable offline onRetry={() => void refreshBilling()} />
+		);
+	}
+
+	if (billingRead.status === "locked" || billingRead.status === "loading") {
 		return (
 			<div className="mx-auto w-full max-w-6xl space-y-6">
 				<Skeleton className="h-48 w-full rounded-lg" />
@@ -318,7 +338,7 @@ function BillingRoute() {
 		);
 	}
 
-	if (billingQuery.error || !billingQuery.data) {
+	if (billingRead.status === "failed") {
 		return (
 			<div className="mx-auto w-full max-w-6xl">
 				<div className="rounded-lg border bg-card p-4 text-center">
@@ -333,7 +353,7 @@ function BillingRoute() {
 						variant="outline"
 						size="sm"
 						className="mt-4"
-						onClick={() => billingQuery.refetch()}
+						onClick={() => void refreshBilling()}
 					>
 						{m.billing_error_load_status_retry()}
 					</Button>
@@ -342,24 +362,21 @@ function BillingRoute() {
 		);
 	}
 
-	const billing = billingQuery.data;
+	const billing = billingRead.data;
 	const statusDisplay = getStatusDisplay(billing.status, m);
 	const isPending = checkoutMutation.isPending || portalMutation.isPending;
-	const attachmentUsage = attachmentUsageQuery.data
+	const usage =
+		attachmentUsageRead.status === "ready" ? attachmentUsageRead.data : null;
+	const attachmentUsage = usage
 		? getAttachmentUsageSnapshot({
-				attachmentsEnabled: attachmentUsageQuery.data.attachmentsEnabled,
-				committedStorageBytes: Number(
-					attachmentUsageQuery.data.committedStorageBytes,
-				),
-				quotaBytes:
-					attachmentUsageQuery.data.quotaBytes === null
-						? null
-						: Number(attachmentUsageQuery.data.quotaBytes),
+				attachmentsEnabled: usage.attachmentsEnabled,
+				committedStorageBytes: Number(usage.committedStorageBytes),
+				quotaBytes: usage.quotaBytes === null ? null : Number(usage.quotaBytes),
 			})
 		: null;
-	const entitlementLimits = normalizeEntitlementLimits(
-		entitlementsQuery.data?.limits,
-	);
+	const entitlements =
+		entitlementsRead.status === "ready" ? entitlementsRead.data : null;
+	const entitlementLimits = normalizeEntitlementLimits(entitlements?.limits);
 
 	const getButtonForPlan = (planId: PlanId) => {
 		const isCurrent = billing.plan === planId;
@@ -396,9 +413,7 @@ function BillingRoute() {
 			return (
 				<Button
 					size="sm"
-					onClick={() =>
-						checkoutMutation.mutate(planId as (typeof paidPlanIds)[number])
-					}
+					onClick={() => startCheckout(planId as PaidPlanId)}
 					disabled={isPending}
 				>
 					{m.billing_plan_complete_checkout()}
@@ -417,9 +432,7 @@ function BillingRoute() {
 			<Button
 				size="sm"
 				variant={isUpgrade ? "default" : "outline"}
-				onClick={() =>
-					checkoutMutation.mutate(planId as (typeof paidPlanIds)[number])
-				}
+				onClick={() => startCheckout(planId as PaidPlanId)}
 				disabled={isPending}
 			>
 				{isUpgrade ? m.billing_plan_upgrade() : m.billing_plan_switch()}
@@ -461,13 +474,13 @@ function BillingRoute() {
 					</p>
 				</div>
 
-				{billing.stripeCustomerId && (
+				{billing.hasBillingCustomer && (
 					<div className="ml-auto shrink-0">
 						<Button
 							variant="outline"
 							size="sm"
 							className="h-8 px-2 sm:px-3"
-							onClick={() => portalMutation.mutate()}
+							onClick={openPortal}
 							disabled={isPending}
 						>
 							<ExternalLink className="mr-1.5 h-3.5 w-3.5" />
@@ -772,7 +785,7 @@ function BillingRoute() {
 			)}
 
 			{/* Entitlements */}
-			{entitlementsQuery.data && (
+			{entitlements && (
 				<section className="space-y-4">
 					<div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
 						<h2 className="font-semibold text-[10.5px] text-muted-foreground uppercase tracking-[0.06em]">
@@ -785,7 +798,7 @@ function BillingRoute() {
 
 					<div className="rounded-lg border bg-card p-4">
 						<div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-							{Object.entries(entitlementsQuery.data.entitlements).map(
+							{Object.entries(entitlements.entitlements).map(
 								([key, enabled]) => (
 									<div key={key} className="flex items-center gap-2.5 text-sm">
 										{enabled ? (
@@ -805,7 +818,7 @@ function BillingRoute() {
 							)}
 						</div>
 
-						{entitlementsQuery.data.limits && (
+						{entitlements.limits && (
 							<>
 								<Separator className="my-4" />
 								<div className="flex flex-wrap gap-4">

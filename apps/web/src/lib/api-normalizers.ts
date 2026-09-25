@@ -13,7 +13,7 @@ import type { ItemCategory } from "@bittery/shared/types";
 type BillingEntitlementsLike = Partial<Entitlements>;
 
 type BillingLimitsLike = Partial<
-	Record<keyof EntitlementLimits, bigint | number | null>
+	Record<keyof EntitlementLimits, bigint | number | string | null>
 >;
 
 export function normalizeDeploymentMode(
@@ -79,7 +79,7 @@ export function normalizeEntitlements(
 }
 
 function normalizeNullableNumber(
-	value: bigint | number | null | undefined,
+	value: bigint | number | string | null | undefined,
 ): number | null {
 	return value == null ? null : Number(value);
 }

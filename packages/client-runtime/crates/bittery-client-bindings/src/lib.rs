@@ -4448,6 +4448,14 @@ impl From<core::RuntimeResponse> for RuntimeResponse {
             core::RuntimeResponse::CurrentUser { .. } => {
                 unreachable!("native binding cannot issue ReadCurrentUser")
             }
+            // Ticket 112 exposes Billing reads and provider redirects through the Web JSON
+            // protocol only; this native request enum has no Billing variant.
+            core::RuntimeResponse::BillingEntitlements { .. }
+            | core::RuntimeResponse::BillingStatus { .. }
+            | core::RuntimeResponse::AttachmentUsage { .. }
+            | core::RuntimeResponse::BillingRedirect { .. } => {
+                unreachable!("native binding cannot issue a Billing request")
+            }
             core::RuntimeResponse::ProfileAdmissionAborted { admission_id } => {
                 Self::ProfileAdmissionAborted { admission_id }
             }

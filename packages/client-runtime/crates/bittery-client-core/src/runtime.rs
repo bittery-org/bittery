@@ -49,6 +49,9 @@ pub use native_authority::{
     NativeRestrictionBatch, NativeRestrictionDisposition, NativeRestrictionEvidence,
     NativeRestrictiveContinuity, NativeSourceAttachment, NativeTransferReply, NativeTravelEvidence,
 };
+mod billing;
+#[cfg(test)]
+mod billing_tests;
 mod create;
 #[cfg(test)]
 mod create_tests;
@@ -66,6 +69,7 @@ mod dispatch;
 #[cfg(test)]
 mod dispatch_tests;
 mod foreground_attachment_lifecycle;
+mod foreground_server;
 mod import;
 #[allow(
     dead_code,
@@ -1917,6 +1921,13 @@ impl Runtime {
             }
             RuntimeRequest::ReadCurrentUser { account_id } => {
                 self.read_current_user(account_id, cancellation).await
+            }
+            request @ (RuntimeRequest::ReadEntitlements { .. }
+            | RuntimeRequest::ReadBillingStatus { .. }
+            | RuntimeRequest::ReadAttachmentUsage { .. }
+            | RuntimeRequest::StartBillingCheckout { .. }
+            | RuntimeRequest::OpenBillingPortal { .. }) => {
+                self.request_billing(request, cancellation).await
             }
             request @ (RuntimeRequest::RecipientKeyScope { .. }
             | RuntimeRequest::OwnKeyFingerprint { .. }

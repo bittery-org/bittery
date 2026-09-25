@@ -1,14 +1,15 @@
 import { RuntimeRequestError } from "@bittery/client-runtime/client";
-import { observeAccountDeparture } from "@bittery/client-runtime/presentation";
+import {
+	billingBytes,
+	observeAccountDeparture,
+} from "@bittery/client-runtime/presentation";
 import {
 	useRuntimeClient,
+	useRuntimeEntitlements,
 	useRuntimeMutation,
 } from "@bittery/client-runtime/react";
 import type { AtomicAttachmentUploadSource } from "@bittery/client-runtime/web";
-import { useApiClient } from "@bittery/shared/api";
-import { apiQueries } from "@bittery/shared/api-query";
 import type { AttachmentItem, AttachmentUploadErrorCode } from "@bittery/ui";
-import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { createAttachmentDownloadBuffer } from "@/lib/attachment-download-buffer";
 import { attachmentDownloadSinks, attachmentUploadSources } from "@/lib/crypto";
@@ -55,11 +56,11 @@ interface RuntimeAttachmentOwner {
 
 export function useRuntimeItemAttachments(item: RuntimeAttachmentOwner | null) {
 	const runtime = useRuntimeClient();
-	const api = useApiClient();
-	const entitlements = useQuery({
-		...apiQueries.billing.entitlements(api),
-		enabled: item !== null,
-	});
+	// Online-only: until the plan's limits are read, uploading is unavailable rather than
+	// offered without its limit (or refused as if the plan forbade it).
+	const entitlements = useRuntimeEntitlements();
+	const uploadLimits =
+		entitlements.status === "ready" ? entitlements.data.limits : null;
 	const accountId = item?.accountId;
 	const itemId = item?.id;
 	const vaultId = item?.vaultId;
@@ -133,6 +134,8 @@ export function useRuntimeItemAttachments(item: RuntimeAttachmentOwner | null) {
 			!vaultId
 		)
 			throw new DOMException("Upload presentation detached", "AbortError");
+		if (uploadLimits === null)
+			throw new Error("Attachment upload limits are unavailable");
 		const scope = attachmentUploadSources.captureScope(accountId, vaultId);
 		return (file: File & { displayName?: string }) => {
 			if (!mounted.current || displayedOwner.current !== owner)
@@ -228,8 +231,10 @@ export function useRuntimeItemAttachments(item: RuntimeAttachmentOwner | null) {
 	return {
 		attachments: item?.attachments ?? [],
 		isLoading: false,
-		attachmentMaxFileSizeBytes:
-			entitlements.data?.limits?.attachmentMaxFileSizeBytes ?? null,
+		attachmentUploadAvailable: uploadLimits !== null,
+		attachmentMaxFileSizeBytes: billingBytes(
+			uploadLimits?.attachmentMaxFileSizeBytes ?? null,
+		),
 		decryptMeta: async (attachment: AttachmentItem) => {
 			if (!attachment.name)
 				throw new Error("Runtime Attachment name is unavailable");

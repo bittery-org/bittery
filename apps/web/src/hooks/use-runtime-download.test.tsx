@@ -30,20 +30,34 @@ mock.module("@/lib/crypto", () => ({
 		},
 	},
 }));
-mock.module("@bittery/shared/api", () => ({ useApiClient: () => ({}) }));
-mock.module("@bittery/shared/api-query", () => ({
-	apiQueries: {
-		billing: {
-			entitlements: () => ({
-				queryKey: ["entitlements"],
-				queryFn: async () => ({ limits: { attachmentMaxFileSizeBytes: 1024 } }),
-			}),
-		},
-	},
-}));
 const { useRuntimeItemAttachments } = await import(
 	"./use-runtime-item-attachments"
 );
+
+const entitlements = {
+	mode: "cloud",
+	billingEnabled: true,
+	plan: "team",
+	status: "active",
+	isActive: true,
+	entitlements: {
+		sentinel: true,
+		teamManagement: true,
+		vaultSharing: true,
+		shareLinks: true,
+		billingPortal: true,
+		attachments: true,
+	},
+	limits: {
+		attachmentMaxFileSizeBytes: "1024",
+		attachmentStorageBytes: null,
+		shareLinks: null,
+		sharedVaults: null,
+	},
+} as const;
+
+const isEntitlementRead = (requestJson: string) =>
+	(JSON.parse(requestJson) as { type: string }).type === "readEntitlements";
 
 for (const departure of [
 	"none",
@@ -130,6 +144,17 @@ for (const departure of [
 					</QueryClientProvider>,
 				),
 			);
+			// The upload limits are an online-only Runtime read; answer it first so the
+			// Attachment request below is the oldest one this transport answers.
+			await act(async () => {
+				await transport.settled();
+				transport.answer({
+					type: "succeeded",
+					value: { type: "billingEntitlements", entitlements },
+				});
+				await transport.settled();
+				await new Promise((resolve) => setTimeout(resolve, 0));
+			});
 			if (departure === "after-unmount") {
 				await act(async () => root.unmount());
 				mounted = false;
@@ -173,7 +198,10 @@ for (const departure of [
 			if (departure === "after-unmount") {
 				expect(sink).toBeUndefined();
 				expect(
-					transport.calls.filter((call) => call.type === "request"),
+					transport.calls.filter(
+						(call) =>
+							call.type === "request" && !isEntitlementRead(call.requestJson),
+					),
 				).toEqual([]);
 			}
 			let value: unknown;
@@ -230,3 +258,83 @@ for (const departure of [
 			await runtime.close();
 		}
 	});
+
+test("offline entitlements leave Attachment upload unavailable, never unlimited", async () => {
+	const transport = createFakeRuntimeTransport();
+	const runtime = createRuntimeClient({ transport });
+	const release = runtime.session().subscribe(() => {});
+	await transport.settled();
+	transport.publish({
+		type: "runtimeStatus",
+		value: {
+			accountId: null,
+			closed: false,
+			revision: "1",
+			accounts: [
+				{
+					accountId: "account",
+					access: "unlocked",
+					failure: null,
+					replicaRevision: "1",
+					unlockCapabilities: { password: false, desktop: false, signIn: false },
+					displayIdentity: {
+						email: "a@example.test",
+						name: "Test Account",
+						teamName: null,
+						teamAvatarUrl: null,
+						serverUrl: "https://vault.example.test",
+						secretKeyHint: "A3-A••••",
+					},
+				},
+			],
+		},
+	});
+	runtime.selectAccount("account");
+	const query = new QueryClient();
+	let attachments: ReturnType<typeof useRuntimeItemAttachments> | undefined;
+	function Host() {
+		attachments = useRuntimeItemAttachments({
+			id: "item",
+			vaultId: "vault",
+			accountId: "account",
+		});
+		return null;
+	}
+	const root = createRoot(document.createElement("div"));
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={query}>
+					<RuntimeProvider client={runtime}>
+						<Host />
+					</RuntimeProvider>
+				</QueryClientProvider>,
+			),
+		);
+		await act(async () => {
+			await transport.settled();
+			transport.answer({
+				type: "failed",
+				value: { code: "CONNECTION_REQUIRED", message: "unreachable" },
+			});
+			await transport.settled();
+			await new Promise((resolve) => setTimeout(resolve, 0));
+		});
+		expect(attachments?.attachmentUploadAvailable).toBe(false);
+		expect(attachments?.attachmentMaxFileSizeBytes).toBeNull();
+		expect(() => attachments?.prepareUpload()).toThrow(
+			"Attachment upload limits are unavailable",
+		);
+		expect(
+			transport.calls.filter(
+				(call) =>
+					call.type === "request" && !isEntitlementRead(call.requestJson),
+			),
+		).toEqual([]);
+	} finally {
+		await act(async () => root.unmount());
+		query.clear();
+		release();
+		await runtime.close();
+	}
+});

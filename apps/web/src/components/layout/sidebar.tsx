@@ -3,9 +3,8 @@ import {
 	useRuntimeAccountIdentity,
 	useRuntimeClient,
 	useRuntimeCurrentUser,
+	useRuntimeEntitlements,
 } from "@bittery/client-runtime/react";
-import { useApiClient } from "@bittery/shared/api";
-import { apiQueries } from "@bittery/shared/api-query";
 import {
 	ActiveRail,
 	AlertDialog,
@@ -41,7 +40,7 @@ import {
 	IconLogOut as LogOut,
 	IconSettings as Settings,
 } from "@bittery/ui/icons";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { ImportOnboardingCard } from "@/components/import/import-onboarding-card";
@@ -433,7 +432,6 @@ function LogOutDialog({
 }
 
 export function AppSidebar() {
-	const api = useApiClient();
 	const { m } = useI18n();
 	const routerState = useRouterState();
 	const currentPath = routerState.location.pathname;
@@ -443,14 +441,17 @@ export function AppSidebar() {
 	const handleMobileLinkClick = () => {
 		if (isMobile) setOpenMobile(false);
 	};
-	const entitlementQuery = useQuery(apiQueries.billing.entitlements(api));
+	// Online-only: until entitlements are read, gated destinations stay hidden, not offered.
+	const entitlementRead = useRuntimeEntitlements();
+	const access =
+		entitlementRead.status === "ready" ? entitlementRead.data : undefined;
 	// Role is Server-only: while it is unavailable, role-gated entries stay hidden.
 	const currentUser = useRuntimeCurrentUser();
 	const navItems = filterNavItems(appNavItems, {
-		mode: normalizeDeploymentMode(entitlementQuery.data?.mode),
-		billingEnabled: entitlementQuery.data?.billingEnabled === true,
-		entitlements: normalizeEntitlements(entitlementQuery.data?.entitlements),
-		plan: normalizeCloudPlanId(entitlementQuery.data?.plan),
+		mode: normalizeDeploymentMode(access?.mode),
+		billingEnabled: access?.billingEnabled === true,
+		entitlements: normalizeEntitlements(access?.entitlements),
+		plan: normalizeCloudPlanId(access?.plan),
 		role: currentUser.status === "ready" ? currentUser.data.role : undefined,
 	});
 

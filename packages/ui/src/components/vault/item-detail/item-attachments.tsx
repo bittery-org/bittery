@@ -46,6 +46,8 @@ export interface ItemAttachmentsProps {
 	onDelete: (attachmentId: string) => Promise<unknown>;
 	getUploadErrorCode: (error: unknown) => AttachmentUploadErrorCode;
 	canEdit?: boolean;
+	/** False while the plan's upload limits are unknown (e.g. offline): uploading is unavailable. */
+	canUpload?: boolean;
 	handleDownloadedFile?: (bytes: Uint8Array, fileName: string) => void;
 }
 
@@ -281,6 +283,7 @@ export function ItemAttachments({
 	onDelete,
 	getUploadErrorCode,
 	canEdit = false,
+	canUpload = true,
 	handleDownloadedFile,
 }: ItemAttachmentsProps) {
 	const { m } = useI18n();
@@ -390,7 +393,7 @@ export function ItemAttachments({
 								try { selectedUpload.current = onPrepareUpload?.() ?? onUpload; fileInputRef.current?.click(); }
 								catch { toast.error(m.vaults_detail_items_attachments_toast_upload_failed()); }
 							}}
-							disabled={isUploading || !!pendingFile}
+							disabled={!canUpload || isUploading || !!pendingFile}
 						>
 							<Upload className="mr-1 h-3 w-3" />
 							{m.vaults_detail_items_attachments_action_attach_file()}

@@ -8,12 +8,18 @@ use std::sync::{
 };
 use tokio::sync::watch;
 use zeroize::{Zeroize, ZeroizeOnDrop};
+mod billing;
 mod current_user;
 mod invitations;
 mod my_invitations;
 mod rotation;
 mod team_page;
 mod vault_members;
+pub use billing::{
+    AttachmentUsageData, BillingCheckoutPlan, BillingDeploymentMode, BillingEntitlementFlags,
+    BillingEntitlementLimits, BillingEntitlementsData, BillingPlanId, BillingStatusData,
+    BillingSubscriptionStatus,
+};
 pub use current_user::CurrentUserData;
 pub use invitations::{
     InvitationAdminAction, InvitationCandidate, InvitationComposerData, InvitationComposerVault,
@@ -275,6 +281,42 @@ pub enum RuntimeRequest {
         account_id: AccountId,
     },
     ReadCurrentUser {
+        #[cfg_attr(
+            feature = "runtime-protocol-contract-schema",
+            schemars(with = "String")
+        )]
+        account_id: AccountId,
+    },
+    ReadEntitlements {
+        #[cfg_attr(
+            feature = "runtime-protocol-contract-schema",
+            schemars(with = "String")
+        )]
+        account_id: AccountId,
+    },
+    ReadBillingStatus {
+        #[cfg_attr(
+            feature = "runtime-protocol-contract-schema",
+            schemars(with = "String")
+        )]
+        account_id: AccountId,
+    },
+    ReadAttachmentUsage {
+        #[cfg_attr(
+            feature = "runtime-protocol-contract-schema",
+            schemars(with = "String")
+        )]
+        account_id: AccountId,
+    },
+    StartBillingCheckout {
+        #[cfg_attr(
+            feature = "runtime-protocol-contract-schema",
+            schemars(with = "String")
+        )]
+        account_id: AccountId,
+        plan: BillingCheckoutPlan,
+    },
+    OpenBillingPortal {
         #[cfg_attr(
             feature = "runtime-protocol-contract-schema",
             schemars(with = "String")
@@ -889,6 +931,18 @@ impl fmt::Debug for RuntimeRequest {
                 .debug_struct("ReadCurrentUser")
                 .field("account_id", account_id)
                 .finish(),
+            Self::ReadEntitlements { account_id }
+            | Self::ReadBillingStatus { account_id }
+            | Self::ReadAttachmentUsage { account_id }
+            | Self::OpenBillingPortal { account_id } => formatter
+                .debug_struct("Billing")
+                .field("account_id", account_id)
+                .finish_non_exhaustive(),
+            Self::StartBillingCheckout { account_id, plan } => formatter
+                .debug_struct("StartBillingCheckout")
+                .field("account_id", account_id)
+                .field("plan", plan)
+                .finish(),
             Self::RecipientKeyScope { account_id }
             | Self::OwnKeyFingerprint { account_id }
             | Self::VerifyRecipientKey { account_id, .. }
@@ -1246,6 +1300,11 @@ impl RuntimeRequest {
             | Self::ResendTeamInvitation { account_id, .. } => Some(account_id),
             Self::ReadTeamPage { account_id } => Some(account_id),
             Self::ReadCurrentUser { account_id } => Some(account_id),
+            Self::ReadEntitlements { account_id }
+            | Self::ReadBillingStatus { account_id }
+            | Self::ReadAttachmentUsage { account_id }
+            | Self::StartBillingCheckout { account_id, .. }
+            | Self::OpenBillingPortal { account_id } => Some(account_id),
             Self::RecipientKeyScope { account_id }
             | Self::OwnKeyFingerprint { account_id }
             | Self::VerifyRecipientKey { account_id, .. }
@@ -2381,6 +2440,19 @@ pub enum RuntimeResponse {
     },
     CurrentUser {
         user: CurrentUserData,
+    },
+    BillingEntitlements {
+        entitlements: Box<BillingEntitlementsData>,
+    },
+    BillingStatus {
+        status: Box<BillingStatusData>,
+    },
+    AttachmentUsage {
+        usage: AttachmentUsageData,
+    },
+    /// An absolute `https` payment-provider URL the host navigates to at top level.
+    BillingRedirect {
+        url: String,
     },
     ProfileAdmissionAborted {
         admission_id: String,
