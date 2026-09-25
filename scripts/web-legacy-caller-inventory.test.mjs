@@ -168,22 +168,11 @@ test("follows named imports through barrels and classifies callers", () => {
 	}
 });
 
-test("every authenticated Web legacy caller has an accepted owner, except the documented set", () => {
+test("every authenticated Web legacy caller has an accepted owner", () => {
 	const inventory = buildInventory({ repoRoot });
-	// Found by ticket 114 and left for the maintainer to assign; do not add to this list to
-	// make the test pass. Remove an entry when its caller moves to the Runtime or gets an owner.
-	// - account-runtime-provider: `ClientRuntime` → `AccountSessionManager.verifyUnlockPolicy`
-	//   builds a stored-legacy-token client for Travel Mode verification. With no legacy token
-	//   (Runtime Sign-in) it sends nothing; a legacy Session (116's Signup/Recovery) sends.
-	// - vaults/route: `useUpdateVault`/`useDeleteVault` → `VaultService` with the legacy token.
-	// - vaults/$vaultId: `useConvertVaultType` → `VaultService.convertVaultType`, same.
-	// - invite.$token: `acceptPublic`/`declinePublic` require a Session on the Server.
-	assert.deepEqual(inventory.unowned, [
-		"apps/web/src/providers/account-runtime-provider.tsx",
-		"apps/web/src/routes/_app/vaults/$vaultId/index.tsx",
-		"apps/web/src/routes/_app/vaults/route.tsx",
-		"apps/web/src/routes/_auth/invite.$token.tsx",
-	]);
+	// A new unowned caller needs an owner decision (a ticket in `OWNERS`); do not add an
+	// exception here to make the test pass.
+	assert.deepEqual(inventory.unowned, []);
 	assert.deepEqual(inventory.misowned, []);
 	for (const entry of inventory.callers) {
 		if (entry.owner === "public") assert.equal(entry.authenticated, false);
@@ -195,6 +184,16 @@ test("every authenticated Web legacy caller has an accepted owner, except the do
 	);
 	assert.equal(owners.get("apps/web/src/components/teams/team-settings.tsx"), "117");
 	assert.equal(owners.get("apps/web/src/router.tsx"), "wiring");
+	assert.equal(owners.get("apps/web/src/routes/_app/vaults/route.tsx"), "118");
+	assert.equal(
+		owners.get("apps/web/src/routes/_app/vaults/$vaultId/index.tsx"),
+		"118",
+	);
+	assert.equal(owners.get("apps/web/src/routes/_auth/invite.$token.tsx"), "119");
+	assert.equal(
+		owners.get("apps/web/src/providers/account-runtime-provider.tsx"),
+		"120",
+	);
 	// Runtime-owned screens from 110–113 reach no legacy client.
 	for (const caller of [
 		"apps/web/src/components/dashboard/vaults-card.tsx",

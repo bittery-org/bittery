@@ -56,11 +56,27 @@ export const OWNERS = new Map([
 	["apps/web/src/lib/recovery-session.ts", "116"],
 	// 117: Team avatar upload and removal (`useTeamAvatar`, `image-uploads`).
 	["apps/web/src/components/teams/team-settings.tsx", "117"],
+	// 118: Vault rename, image, deletion and type conversion (`VaultService`).
+	["apps/web/src/routes/_app/vaults/route.tsx", "118"],
+	["apps/web/src/routes/_app/vaults/$vaultId/index.tsx", "118"],
+	// 119: invitation-link accept and decline (their `/public` handlers require a Session).
+	["apps/web/src/routes/_auth/invite.$token.tsx", "119"],
+	// 120: Travel Mode unlock-policy check (`AccountSessionManager.verifyUnlockPolicy`).
+	["apps/web/src/providers/account-runtime-provider.tsx", "120"],
 	// The `ApiProvider` client itself, retained while 107, 115, 116 and public routes use it.
 	["apps/web/src/router.tsx", "wiring"],
 ]);
 
-export const ACCEPTED_OWNERS = new Set(["107", "115", "116", "117", "wiring"]);
+export const ACCEPTED_OWNERS = new Set([
+	"107",
+	"115",
+	"116",
+	"117",
+	"118",
+	"119",
+	"120",
+	"wiring",
+]);
 
 /**
  * `ApiClient` operations the Server serves without a Session. Each was checked against the

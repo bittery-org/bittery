@@ -98,9 +98,10 @@ The regenerated production combined-Web binding regression suite passes11 with1 
 source edits. This validates the refreshed pre70 binding artifact; it is not the final source gate.
 
 2026-09-25 Web residual inventory after [114](114-web-legacy-client-removal.md): regenerate it with
-`node scripts/web-legacy-caller-inventory.mjs` (`--json` for data, `--check` exits 1 on an
-unowned authenticated caller); `scripts/web-legacy-caller-inventory.test.mjs` pins the current
-set. Remaining authenticated Web legacy callers and owners:
+`node scripts/web-legacy-caller-inventory.mjs` (`--json` for data). `pnpm run architecture:check`
+(part of `pnpm check:ci`) runs it with `--check`, which fails on any authenticated caller without an
+owner; `scripts/web-legacy-caller-inventory.test.mjs` expects none. Remaining authenticated Web
+legacy callers and owners:
 
 - [107](107-runtime-recipient-provisioning-and-rotation.md): `hooks/use-vault-key-rotation.ts`
   (`teams.current`, `teams.members.list`, `AccountResolver.resolveAccounts`) and
@@ -112,17 +113,19 @@ set. Remaining authenticated Web legacy callers and owners:
   `storeLoginSessionOwned`), `routes/_auth/recover.tsx` and `lib/recovery-session.ts`.
 - [117](117-runtime-team-avatar.md): `components/teams/team-settings.tsx` through `useTeamAvatar`
   (`teams.createImageUpload`, `teams.update` image key).
+- [118](118-web-vault-writes-through-runtime.md): `routes/_app/vaults/route.tsx`
+  (`useUpdateVault`/`useDeleteVault`) and `routes/_app/vaults/$vaultId/index.tsx`
+  (`useConvertVaultType`), all `VaultService` with the stored legacy token.
+- [119](119-runtime-invitation-link-response.md): `routes/_auth/invite.$token.tsx`
+  (`teams.invitations.acceptPublic`/`declinePublic`, whose `/public/...` Server handlers require a
+  Session).
+- [120](120-runtime-travel-unlock-policy-check.md): `providers/account-runtime-provider.tsx`
+  (`ClientRuntime` → `AccountSessionManager` Travel Mode unlock verification builds a
+  stored-legacy-token client).
 - Retained wiring: `router.tsx`'s `ApiProvider` session-refreshing client, which the callers above
   and the public routes (`share.$token`, the Team page's registration status) still use.
 
-Found without an owner, left for the maintainer: `routes/_app/vaults/route.tsx`
-(`useUpdateVault`/`useDeleteVault` → `VaultService` with the stored legacy token),
-`routes/_app/vaults/$vaultId/index.tsx` (`useConvertVaultType`, the gap already recorded in the
-[Runtime inventory](../desktop-extension/runtime-inventory.md#web-conversion-follow-up-2026-09-09)),
-`routes/_auth/invite.$token.tsx` (`teams.invitations.acceptPublic`/`declinePublic`, whose
-`/public/...` Server handlers require a Session) and `providers/account-runtime-provider.tsx`
-(`ClientRuntime` → `AccountSessionManager` Travel Mode unlock verification builds a
-stored-legacy-token client; it sends nothing without a legacy token).
+No authenticated Web legacy caller is unowned.
 
 Removed as zero-caller across Web, Desktop, Extension, Mobile and packages: the `apiQueries`
 entries `auth.sessions`, `vaults.stats`, `vaults.members`, `vaults.availableMembers`, every

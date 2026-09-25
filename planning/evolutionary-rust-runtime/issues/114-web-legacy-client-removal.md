@@ -31,3 +31,79 @@ tickets: Vault rename/image/delete and conversion → [118](118-web-vault-writes
 invite-link accept/decline (401 today) → [119](119-runtime-invitation-link-response.md), and the
 Travel unlock-policy check → [120](120-runtime-travel-unlock-policy-check.md). Remaining owners are
 107, 115, 116, 117, 118, 119 and 120.
+
+2026-09-25 inventory attachment: output of `node scripts/web-legacy-caller-inventory.mjs` on the
+implementation commit (paths relative to the repository root; `auth`/`public` is per site,
+`wiring` is the retained `ApiProvider` client). Every authenticated caller is owned by 107, 115,
+116, 117, 118, 119 or 120; `--check` exits 0.
+
+```text
+apps/web/src/components/settings/change-email-dialog.tsx → 115
+    auth   useApiClient() as api: auth.changeEmail
+    auth   apiQueries.auth.me
+    auth   apiQueries.vaults.list
+    used by apps/web/src/routes/_app/settings/index.tsx
+apps/web/src/components/settings/change-password-dialog.tsx → 115
+    auth   useApiClient() as api: auth.changePassword
+    auth   apiQueries.auth.me
+    auth   apiQueries.vaults.list
+    used by apps/web/src/routes/_app/settings/index.tsx
+apps/web/src/components/settings/regenerate-recovery-key-dialog.tsx → 115
+    auth   useApiClient() as api: auth.storeRecoveryKey
+    auth   apiQueries.auth.me
+    used by apps/web/src/routes/_app/settings/index.tsx
+apps/web/src/components/settings/regenerate-secret-key-dialog.tsx → 115
+    auth   useApiClient() as api: auth.regenerateSecretKey
+    auth   apiQueries.auth.me
+    auth   apiQueries.vaults.list
+    used by apps/web/src/routes/_app/settings/index.tsx
+apps/web/src/components/settings/setup-recovery-key-dialog.tsx → 115
+    auth   useApiClient() as api: auth.storeRecoveryKey
+    auth   apiQueries.auth.me
+    used by apps/web/src/routes/_app/settings/index.tsx
+apps/web/src/components/sign-in-form.tsx → public
+    public createApiClientForServer() as ceremonyApiClient: auth.checkEmail, auth.registrationStatus
+    used by apps/web/src/routes/_auth/invite.$token.tsx, apps/web/src/routes/_auth/login.tsx
+apps/web/src/components/teams/team-settings.tsx → 117
+    auth   via useTeamAvatar (@bittery/core/hooks) → packages/core/src/hooks/team/use-team-avatar.ts: useApiClient() as apiClient: teams.createImageUpload, teams.update
+    used by apps/web/src/routes/_app/team/index.tsx
+apps/web/src/hooks/use-signup-form.ts → 116
+    auth   useApiClient() as apiClient: billing.checkout
+    public createApiClientForServer() as ceremonyApiClient: auth.registrationStatus, auth.requestSignupVerification, auth.signUp, auth.verifySignupVerification, teams.invitations.public
+    auth   via storeLoginSessionOwned (@bittery/core/services/auth-service) → packages/core/src/services/auth-service.ts: createAccountApiClient()
+    used by apps/web/src/components/self-hosted-sign-up-form.tsx, apps/web/src/components/sign-up-form.tsx
+apps/web/src/hooks/use-vault-key-rotation.ts → 107
+    auth   useApiClient() as api: teams.current, teams.members.list
+    auth   AccountResolver.resolveAccounts (stored legacy token)
+    used by apps/web/src/components/teams/member-list.tsx, apps/web/src/components/vaults/vault-member-list.tsx
+apps/web/src/lib/recovery-session.ts → 116
+    auth   createAccountApiClient() as apiClient: auth.me, vaults.list
+    used by apps/web/src/routes/_auth/recover.tsx
+apps/web/src/lib/vault-key-rotation-adapter.ts → 107
+    auth   ApiClient parameter as api: teams.finalizeLeaveRotation, teams.members.finalizeRemovalRotation, teams.members.startRemovalRotation, teams.startLeaveRotation, vaultKeyRotation.abandon, vaultKeyRotation.preparationPage, vaultKeyRotation.stage, vaults.members.finalizeRemovalRotation, vaults.members.startRemovalRotation
+    used by apps/web/src/hooks/use-vault-key-rotation.ts
+apps/web/src/providers/account-runtime-provider.tsx → 120
+    auth   via ClientRuntime (@bittery/core/services/client-runtime) → packages/core/src/services/account-session-manager.ts: createStoredAccountApiClient() as client
+    used by apps/web/src/components/layout/sidebar.tsx, apps/web/src/components/settings/delete-account-dialog.tsx, apps/web/src/components/sign-in-form.tsx, apps/web/src/hooks/use-signup-form.ts, apps/web/src/providers/platform-provider.tsx, apps/web/src/router.tsx, apps/web/src/routes/_auth/recover.tsx
+apps/web/src/router.tsx → wiring
+    auth   createSessionRefreshingApiClient() as apiClient
+apps/web/src/routes/_app/team/index.tsx → public
+    public useApiClient() as api
+    public apiQueries.auth.registrationStatus
+apps/web/src/routes/_app/vaults/$vaultId/index.tsx → 118
+    auth   via useConvertVaultType (@bittery/core/hooks) → packages/core/src/hooks/vault/use-convert-vault-type.ts: VaultService.convertVaultType (stored legacy token)
+    auth   via useConvertVaultType (@bittery/core/hooks) → packages/core/src/hooks/vault/mutation-utils.ts: VaultService.refreshVaultKeys (stored legacy token)
+apps/web/src/routes/_app/vaults/route.tsx → 118
+    auth   via useDeleteVault (@bittery/core/hooks) → packages/core/src/hooks/vault/use-delete-vault.ts: VaultService.deleteVault (stored legacy token)
+    auth   via useDeleteVault (@bittery/core/hooks) → packages/core/src/hooks/vault/mutation-utils.ts: VaultService.refreshVaultKeys (stored legacy token)
+    auth   via useUpdateVault (@bittery/core/hooks) → packages/core/src/hooks/vault/use-update-vault.ts: VaultService.updateVault (stored legacy token)
+    auth   via useUpdateVault (@bittery/core/hooks) → packages/core/src/hooks/vault/mutation-utils.ts: VaultService.refreshVaultKeys (stored legacy token)
+apps/web/src/routes/_auth/invite.$token.tsx → 119
+    auth   useApiClient() as api: teams.invitations.acceptPublic, teams.invitations.declinePublic, teams.invitations.public
+apps/web/src/routes/_auth/recover.tsx → 116
+    public createApiClientForServer() as ceremonyApiClient: auth.recoveryData, auth.requestRecoveryVerification, auth.resetPassword, auth.verifyRecovery
+    auth   via storeLoginSessionOwned (@bittery/core/services/auth-service) → packages/core/src/services/auth-service.ts: createAccountApiClient()
+apps/web/src/routes/share.$token.tsx → public
+    public useApiClient() as api: share.access, share.emailAccess, share.verifyEmail
+    public apiQueries.shares.public
+```

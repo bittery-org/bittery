@@ -37,7 +37,7 @@
 		"dev:mobile": "turbo -F mobile dev",
 		"dev:marketing": "turbo -F marketing dev",
 		"check:server": "cargo check --manifest-path apps/server/Cargo.toml",
-		"architecture:check": "node ./scripts/check-architecture.mjs",
+		"architecture:check": "node ./scripts/check-architecture.mjs && node ./scripts/web-legacy-caller-inventory.mjs --check",
 		"contracts:check": "cargo run --quiet --manifest-path apps/server/Cargo.toml --bin write-openapi -- --check && pnpm --filter @bittery/api-contract run check:generated && pnpm --filter @bittery/client-runtime run check:server-contract",
 		"build": "turbo build",
 		"build:desktop": "turbo -F desktop build:release",
