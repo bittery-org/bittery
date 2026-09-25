@@ -51,7 +51,10 @@ export function RegenerateSecretKeyDialog({
 	const crypto = usePlatformCrypto();
 
 	const userQuery = useQuery({ ...apiQueries.auth.me(api), enabled: open });
-	const vaultListQuery = useQuery(apiQueries.vaults.list(api));
+	const vaultListQuery = useQuery({
+		...apiQueries.vaults.list(api),
+		enabled: open,
+	});
 
 	const handleGenerateNewKey = async (e: React.FormEvent) => {
 		e.preventDefault();

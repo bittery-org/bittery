@@ -163,16 +163,16 @@ function errorToast(page: Page) {
 		.first();
 }
 
-/** Every 401 the Server answers for the current-user resource, from here on. */
-function recordCurrentUserUnauthorized(page: Page): string[] {
+/**
+ * Every 401 the Server answers on any API path, from here on. The Account tab renders the
+ * key-material ceremony dialogs closed; they read only while open, so none may answer 401.
+ */
+function recordApiUnauthorized(page: Page): string[] {
 	const unauthorized: string[] = [];
 	page.on("response", (response) => {
-		if (
-			response.request().method() === "GET" &&
-			new URL(response.url()).pathname === "/api/v1/users/me" &&
-			response.status() === 401
-		)
-			unauthorized.push(response.url());
+		const { pathname } = new URL(response.url());
+		if (pathname.startsWith("/api/") && response.status() === 401)
+			unauthorized.push(`${response.request().method()} ${pathname}`);
 	});
 	return unauthorized;
 }
@@ -186,7 +186,7 @@ test("the account tab shows the identity signup created, and offers no way to re
 	page,
 }) => {
 	test.setTimeout(TEST_BUDGET_MS);
-	const unauthorized = recordCurrentUserUnauthorized(page);
+	const unauthorized = recordApiUnauthorized(page);
 	await signIn(page, user);
 	await openSettings(page);
 
@@ -212,8 +212,8 @@ test("the account tab shows the identity signup created, and offers no way to re
 		.first();
 	await expect(nameCard.getByRole("button")).toHaveCount(0);
 
-	// Runtime Sign-in leaves no legacy credential; nothing on the page may ask the
-	// Server for the current User without the Runtime's Session.
+	// Runtime Sign-in leaves no legacy credential; nothing on the page may call the
+	// Server without the Runtime's Session.
 	expect(unauthorized).toEqual([]);
 });
 

@@ -2,9 +2,11 @@
  * Single home for building account-scoped API clients from stored credentials.
  *
  * - `createStoredAccountApiClient` — session-refreshing, reading the auth token and
- *   server URL from `storage`. Wires up `getSessionSnapshot`/`storeRefreshedSession`
- *   so the client can silently refresh an expiring session. Used by any long-lived
- *   flow (item/vault operations, account metadata sync, biometric unlock).
+ *   server URL from `storage`. Its `getSessionSnapshot` (the stored token and session
+ *   timing) becomes `createSessionRefreshingApiClient`'s `getAccountSnapshot`, and its
+ *   `storeRefreshedSession` writes a refreshed token and session metadata back to
+ *   `storage`, so the client can silently refresh an expiring session. Used by any
+ *   long-lived flow (item/vault operations, account metadata sync, biometric unlock).
  * - `createStoredAccountUnlockApiClient` — sessionless, for Quick Unlock, which runs
  *   before a session exists, so there is nothing to refresh against.
  */

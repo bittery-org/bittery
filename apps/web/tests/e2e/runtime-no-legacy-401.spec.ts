@@ -1,4 +1,9 @@
-import type { BrowserContext, Locator, Page } from "@playwright/test";
+import type {
+	BrowserContext,
+	Locator,
+	Page,
+	Request,
+} from "@playwright/test";
 import {
 	expect,
 	generateTestUser,
@@ -43,15 +48,31 @@ test.beforeAll(async ({ browser }) => {
 	activateTeamPlan(owner.email);
 });
 
-/** Every 401 from any page or Worker in the context, as `METHOD /path`. */
-function recordUnauthorized(context: BrowserContext): string[] {
+/** The Sync event stream stays open for the whole session; it never "finishes". */
+const LONG_LIVED_API_PATHS = new Set(["/api/v1/sync/events"]);
+
+/**
+ * Every 401 the app API answers to any page or Worker in the context, as `METHOD /path`,
+ * and the API requests still in flight, so the test can wait for the last reads to answer.
+ */
+function recordApiTraffic(context: BrowserContext) {
 	const unauthorized: string[] = [];
+	const pending = new Set<Request>();
+	const isApi = (url: string) => new URL(url).pathname.startsWith("/api/");
+	context.on("request", (request) => {
+		const { pathname } = new URL(request.url());
+		if (isApi(request.url()) && !LONG_LIVED_API_PATHS.has(pathname))
+			pending.add(request);
+	});
+	const settle = (request: Request) => pending.delete(request);
+	context.on("requestfinished", settle);
+	context.on("requestfailed", settle);
 	context.on("response", (response) => {
-		if (response.status() !== 401) return;
+		if (response.status() !== 401 || !isApi(response.url())) return;
 		const { pathname } = new URL(response.url());
 		unauthorized.push(`${response.request().method()} ${pathname}`);
 	});
-	return unauthorized;
+	return { unauthorized, pending };
 }
 
 /**
@@ -86,7 +107,7 @@ test("a Runtime-signed-in session across every signed-in screen answers no reque
 	context,
 }) => {
 	test.setTimeout(TEST_BUDGET_MS);
-	const unauthorized = recordUnauthorized(context);
+	const { unauthorized, pending } = recordApiTraffic(context);
 	await signIn(page, owner);
 
 	// Dashboard: Vault and Item counts from the Replica, device count through the Runtime.
@@ -139,7 +160,10 @@ test("a Runtime-signed-in session across every signed-in screen answers no reque
 		page.getByRole("button", { name: uiText("team_settings_button_edit") }),
 	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 
-	// The Team settings tab's reads have answered once its content renders; a Sync event
-	// stream stays open, so waiting for network idle would never settle.
+	// Let every API request the screens started answer before judging, so a late 401
+	// cannot race past the assertion. The Sync event stream is excluded: it never ends.
+	await expect
+		.poll(() => pending.size, { timeout: VAULT_READY_TIMEOUT_MS })
+		.toBe(0);
 	expect(unauthorized).toEqual([]);
 });

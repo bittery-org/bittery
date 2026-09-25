@@ -142,7 +142,11 @@ test("follows named imports through barrels and classifies callers", () => {
 		});
 		const inventory = buildInventory({
 			repoRoot: root,
-			owners: new Map([["apps/web/src/owned.tsx", "107"]]),
+			owners: new Map([
+				["apps/web/src/owned.tsx", "107"],
+				// Moved to the Runtime: the entry must go, not linger.
+				["apps/web/src/clean.tsx", "117"],
+			]),
 		});
 		const byCaller = new Map(
 			inventory.callers.map((entry) => [entry.caller, entry]),
@@ -163,6 +167,7 @@ test("follows named imports through barrels and classifies callers", () => {
 		assert.equal(byCaller.get("apps/web/src/share.tsx").owner, "public");
 		assert.equal(byCaller.get("apps/web/src/starred.tsx").owner, "unowned");
 		assert.deepEqual(inventory.unowned, ["apps/web/src/starred.tsx"]);
+		assert.deepEqual(inventory.stale, ["apps/web/src/clean.tsx"]);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
@@ -173,6 +178,8 @@ test("every authenticated Web legacy caller has an accepted owner", () => {
 	// A new unowned caller needs an owner decision (a ticket in `OWNERS`); do not add an
 	// exception here to make the test pass.
 	assert.deepEqual(inventory.unowned, []);
+	// A caller that moved to the Runtime leaves `OWNERS` with it.
+	assert.deepEqual(inventory.stale, []);
 	assert.deepEqual(inventory.misowned, []);
 	for (const entry of inventory.callers) {
 		if (entry.owner === "public") assert.equal(entry.authenticated, false);

@@ -33,7 +33,8 @@
  *   a helper's result) is still found through the constructor call in the same module.
  *
  * Usage: `node scripts/web-legacy-caller-inventory.mjs [--json] [--check]`.
- * `--check` exits 1 when an authenticated caller has no owner.
+ * `--check` exits 1 when an authenticated caller has no owner, or when an `OWNERS` entry is
+ * stale (its file is no longer a caller, so the entry must be removed).
  */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
@@ -44,7 +45,8 @@ export const OWNERS = new Map([
 	// 107: recipient provisioning and Vault key rotation.
 	["apps/web/src/hooks/use-vault-key-rotation.ts", "107"],
 	["apps/web/src/lib/vault-key-rotation-adapter.ts", "107"],
-	// 115: key-material ceremonies (each dialog reads only while open, see ticket 110).
+	// 115: key-material ceremonies. Each dialog runs its `auth.me` (ticket 110) and
+	// `vaults.list` (ticket 114) queries only while open, so a closed dialog sends nothing.
 	["apps/web/src/components/settings/change-email-dialog.tsx", "115"],
 	["apps/web/src/components/settings/change-password-dialog.tsx", "115"],
 	["apps/web/src/components/settings/regenerate-recovery-key-dialog.tsx", "115"],
@@ -755,6 +757,10 @@ export function buildInventory({
 		unowned: callers
 			.filter((entry) => entry.owner === "unowned")
 			.map((entry) => entry.caller),
+		// Owned files that no longer reach a legacy client: remove them from `OWNERS`.
+		stale: [...owners.keys()]
+			.filter((file) => !callers.some((entry) => entry.caller === file))
+			.sort(),
 		misowned: callers
 			.filter(
 				(entry) =>
@@ -793,10 +799,14 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 		console.log(formatInventory(inventory));
 		if (inventory.unowned.length)
 			console.log(`\nUNOWNED authenticated callers:\n  ${inventory.unowned.join("\n  ")}`);
+		if (inventory.stale.length)
+			console.log(`\nSTALE OWNERS entries (no longer callers):\n  ${inventory.stale.join("\n  ")}`);
 	}
 	if (
 		process.argv.includes("--check") &&
-		(inventory.unowned.length || inventory.misowned.length)
+		(inventory.unowned.length ||
+			inventory.misowned.length ||
+			inventory.stale.length)
 	) {
 		process.exitCode = 1;
 	}

@@ -100,7 +100,8 @@ source edits. This validates the refreshed pre70 binding artifact; it is not the
 2026-09-25 Web residual inventory after [114](114-web-legacy-client-removal.md): regenerate it with
 `node scripts/web-legacy-caller-inventory.mjs` (`--json` for data). `pnpm run architecture:check`
 (part of `pnpm check:ci`) runs it with `--check`, which fails on any authenticated caller without an
-owner; `scripts/web-legacy-caller-inventory.test.mjs` expects none. Remaining authenticated Web
+owner and on a stale owner entry whose file no longer reaches a legacy client;
+`scripts/web-legacy-caller-inventory.test.mjs` expects neither. Remaining authenticated Web
 legacy callers and owners:
 
 - [107](107-runtime-recipient-provisioning-and-rotation.md): `hooks/use-vault-key-rotation.ts`
@@ -108,7 +109,8 @@ legacy callers and owners:
   `lib/vault-key-rotation-adapter.ts` (rotation plan routes).
 - [115](115-runtime-key-material-ceremonies.md): the change-email, change-password,
   regenerate-secret-key, regenerate-recovery-key and setup-recovery-key dialogs
-  (`apiQueries.auth.me`, `apiQueries.vaults.list` while open, and each ceremony's write).
+  (`apiQueries.auth.me`, gated to an open dialog by 110, `apiQueries.vaults.list`, gated the
+  same way by 114, and each ceremony's write), so a closed dialog sends nothing.
 - [116](116-runtime-owned-signup-and-recovery.md): `hooks/use-signup-form.ts` (`billing.checkout`,
   `storeLoginSessionOwned`), `routes/_auth/recover.tsx` and `lib/recovery-session.ts`.
 - [117](117-runtime-team-avatar.md): `components/teams/team-settings.tsx` through `useTeamAvatar`
