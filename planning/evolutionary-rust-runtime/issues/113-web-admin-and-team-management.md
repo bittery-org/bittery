@@ -24,3 +24,13 @@ detail` and `the People tab profiles a member, and that member is redirected off
 401. A Team rename, a Team delete and a Vault member role change each succeed in the browser, and
 the Replica reflects the access change after Sync. Core tests cover pagination, typed problems,
 connection-required outcomes and fences. Then the spec's full checks.
+
+## Comments
+
+2026-09-25 handoff (session paused): implementation is committed on branch
+`worktree-agent-abbc3e8602f03b9ab` at `a47a01ca` (based on `b14b05c6`, before 111 landed); its
+independent review was in progress and is not recorded. Next: review, then rebase onto
+`web-residual/integration` (111's registry entries will conflict in protocol.rs, runtime.rs,
+bindings, client/index.ts and the React/presentation indexes), integrate, then 114. It added an
+optional `member_user_id` to `ReadTeamAdmin` for per-member access; review must confirm that closed
+extension. No check has been run.
