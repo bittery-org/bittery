@@ -172,7 +172,7 @@ export const getRouter = () => {
 		scrollToTopSelectors: ["#auth-scroll-area", "#app-scroll-area"],
 		defaultPreloadStaleTime: 0,
 		defaultPendingMinMs: 350,
-		context: { api: apiClient, queryClient },
+		context: { queryClient },
 		defaultPendingComponent: PendingLoader,
 		defaultNotFoundComponent: () => <div>Not Found</div>,
 		Wrap: ({ children }) => (

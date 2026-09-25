@@ -96,3 +96,39 @@ failed literal Rust run; the final whole-phase gate remains required.
 The regenerated production combined-Web binding regression suite passes11 with1 explicitly skipped
 (`/tmp/bittery-production-combined-bindings-regressions.log`), without rebuilding against later70
 source edits. This validates the refreshed pre70 binding artifact; it is not the final source gate.
+
+2026-09-25 Web residual inventory after [114](114-web-legacy-client-removal.md): regenerate it with
+`node scripts/web-legacy-caller-inventory.mjs` (`--json` for data, `--check` exits 1 on an
+unowned authenticated caller); `scripts/web-legacy-caller-inventory.test.mjs` pins the current
+set. Remaining authenticated Web legacy callers and owners:
+
+- [107](107-runtime-recipient-provisioning-and-rotation.md): `hooks/use-vault-key-rotation.ts`
+  (`teams.current`, `teams.members.list`, `AccountResolver.resolveAccounts`) and
+  `lib/vault-key-rotation-adapter.ts` (rotation plan routes).
+- [115](115-runtime-key-material-ceremonies.md): the change-email, change-password,
+  regenerate-secret-key, regenerate-recovery-key and setup-recovery-key dialogs
+  (`apiQueries.auth.me`, `apiQueries.vaults.list` while open, and each ceremony's write).
+- [116](116-runtime-owned-signup-and-recovery.md): `hooks/use-signup-form.ts` (`billing.checkout`,
+  `storeLoginSessionOwned`), `routes/_auth/recover.tsx` and `lib/recovery-session.ts`.
+- [117](117-runtime-team-avatar.md): `components/teams/team-settings.tsx` through `useTeamAvatar`
+  (`teams.createImageUpload`, `teams.update` image key).
+- Retained wiring: `router.tsx`'s `ApiProvider` session-refreshing client, which the callers above
+  and the public routes (`share.$token`, the Team page's registration status) still use.
+
+Found without an owner, left for the maintainer: `routes/_app/vaults/route.tsx`
+(`useUpdateVault`/`useDeleteVault` → `VaultService` with the stored legacy token),
+`routes/_app/vaults/$vaultId/index.tsx` (`useConvertVaultType`, the gap already recorded in the
+[Runtime inventory](../desktop-extension/runtime-inventory.md#web-conversion-follow-up-2026-09-09)),
+`routes/_auth/invite.$token.tsx` (`teams.invitations.acceptPublic`/`declinePublic`, whose
+`/public/...` Server handlers require a Session) and `providers/account-runtime-provider.tsx`
+(`ClientRuntime` → `AccountSessionManager` Travel Mode unlock verification builds a
+stored-legacy-token client; it sends nothing without a legacy token).
+
+Removed as zero-caller across Web, Desktop, Extension, Mobile and packages: the `apiQueries`
+entries `auth.sessions`, `vaults.stats`, `vaults.members`, `vaults.availableMembers`, every
+`teams.*` and `billing.*` query and `shares.accessLogs`; their now-unused `apiQueryKeys`
+(`auth.sessions`, `vaults.stats`, `vaults.availableMembers`, `teams.details`, `teams.members`,
+`teams.invitations`, `teams.vaults`, `teams.memberAccess`, `billing.*`, `audit.all`); the Web router
+context's unused `api` client; `createAllAccountApiClients` (`@bittery/shared/api-client-factory`)
+and `createStaticStoredAccountApiClient` (`@bittery/core` stored-client factory). Desktop
+(`shares.list`), Mobile (`shares.list`/`accessLogs` keys) and Sync invalidation keys are kept.

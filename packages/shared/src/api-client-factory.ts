@@ -8,15 +8,6 @@ import { resolveInsecureTransportPolicy } from "./server-transport-policy";
 import { normalizeServerUrl } from "./server-url";
 import type { RefreshResult, SessionSnapshot } from "./session-refresh";
 
-interface AccountStoreLike {
-	getUnlockedAccounts(): Promise<string[]>;
-	getAuthToken(accountId: string): Promise<string | null>;
-	getServerUrl(accountId: string): Promise<string | null>;
-	getAccountMetadata(accountId: string): Promise<{
-		insecureTransportConfirmed?: boolean;
-	} | null>;
-}
-
 export interface AccountApiClientMetadataOptions {
 	clientPlatform?: string;
 	clientVersion?: string;
@@ -195,35 +186,4 @@ export function createApiClientForServer(
 			version: getClientVersion(metadata?.clientVersion),
 		}),
 	});
-}
-
-export async function createAllAccountApiClients(
-	storage: AccountStoreLike,
-	clientId?: string,
-): Promise<Map<string, ApiClient>> {
-	const accountIds = await storage.getUnlockedAccounts();
-	const clients = new Map<string, ApiClient>();
-
-	for (const accountId of accountIds) {
-		const [authToken, account] = await Promise.all([
-			storage.getAuthToken(accountId),
-			storage.getAccountMetadata(accountId),
-		]);
-		if (!authToken) continue;
-		clients.set(
-			accountId,
-			createAccountApiClient(
-				authToken,
-				await storage.getServerUrl(accountId),
-				clientId,
-				undefined,
-				{
-					insecureTransportConfirmed:
-						account?.insecureTransportConfirmed === true,
-				},
-			),
-		);
-	}
-
-	return clients;
 }
