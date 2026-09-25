@@ -36,12 +36,18 @@ export function deriveServerReadState<T>(read: {
 
 /**
  * Query-key prefix for one Server read resource. Hosts invalidate a resource with
- * `serverReadKey(resource)`; the Account id is the next key segment.
+ * `serverReadKey(resource)`; the Account id is the next key segment, and a parameterised
+ * read (a member, audit filters) appends its typed variables last.
  */
-export function serverReadKey(resource: string, accountId?: string | null) {
-	return accountId === undefined
-		? (["runtime-server-read", resource] as const)
-		: (["runtime-server-read", resource, accountId] as const);
+export function serverReadKey(
+	resource: string,
+	accountId?: string | null,
+	variables?: unknown,
+) {
+	if (accountId === undefined) return ["runtime-server-read", resource] as const;
+	return variables === undefined
+		? (["runtime-server-read", resource, accountId] as const)
+		: (["runtime-server-read", resource, accountId, variables] as const);
 }
 
 /**
@@ -60,9 +66,10 @@ export function serverReadQuery<T>(
 		accountId: string,
 		signal: AbortSignal,
 	) => Promise<T>,
+	variables?: unknown,
 ) {
 	return {
-		queryKey: serverReadKey(resource, accountId),
+		queryKey: serverReadKey(resource, accountId, variables),
 		queryFn: ({ signal }: { signal: AbortSignal }) =>
 			read(runtime, accountId, signal),
 		retry: (failures: number, error: unknown) =>

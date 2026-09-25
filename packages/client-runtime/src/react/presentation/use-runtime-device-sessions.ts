@@ -1,18 +1,13 @@
-import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
 import type {
 	RuntimeDeviceSessionRename,
 	RuntimeDeviceSessionRevoke,
 	RuntimeDeviceSessions,
 } from "../../client";
 import {
-	isConnectionRequired,
 	type ServerReadState,
 	serverReadKey,
 } from "../../presentation/server-read";
-import { useRuntimeClient } from "../context";
-import { useRuntimeSession } from "../hooks";
-import { useRuntimeMutation } from "./use-runtime-mutation";
+import { useRuntimeServerCommand } from "./use-runtime-server-command";
 import { useRuntimeServerRead } from "./use-runtime-server-read";
 
 /** The Server read resource behind every Device Session caller. */
@@ -38,65 +33,30 @@ export function useRuntimeDeviceSessions(): ServerReadState<RuntimeDeviceSession
  * `isPending` is per Session, so only the row acted on shows a pending command.
  */
 export function useRuntimeDeviceSessionCommands() {
-	const runtime = useRuntimeClient();
-	const queryClient = useQueryClient();
-	const session = useRuntimeSession();
-	const accountId = session.state === "unlocked" ? session.accountId : null;
-	const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
-
-	async function settle<T>(sessionId: string, command: () => Promise<T>) {
-		setPending((current) => new Set(current).add(sessionId));
-		let offline = false;
-		try {
-			return await command();
-		} catch (error) {
-			offline = isConnectionRequired(error);
-			throw error;
-		} finally {
-			setPending((current) => {
-				const next = new Set(current);
-				next.delete(sessionId);
-				return next;
-			});
-			// Not awaited: a slow or failing refetch never holds the command's answer.
-			if (!offline)
-				void queryClient.invalidateQueries({
-					queryKey: serverReadKey(DEVICE_SESSIONS_RESOURCE),
-				});
-		}
-	}
-
-	const rename = useRuntimeMutation<
+	const invalidates = () => [serverReadKey(DEVICE_SESSIONS_RESOURCE)];
+	const pendingKey = (input: { sessionId: string }) => input.sessionId;
+	const rename = useRuntimeServerCommand<
 		{ sessionId: string; deviceName: string },
 		RuntimeDeviceSessionRename
 	>({
-		accountId: () => accountId,
-		mutationFn: (input, signal) =>
-			settle(input.sessionId, () => {
-				if (!accountId) throw new Error("No unlocked Account");
-				return runtime.renameDeviceSession(
-					{ accountId, ...input },
-					{ signal },
-				);
-			}),
+		send: (runtime, accountId, input, signal) =>
+			runtime.renameDeviceSession({ accountId, ...input }, { signal }),
+		invalidates,
+		pendingKey,
 	});
-	const revoke = useRuntimeMutation<
+	const revoke = useRuntimeServerCommand<
 		{ sessionId: string },
 		RuntimeDeviceSessionRevoke
 	>({
-		accountId: () => accountId,
-		mutationFn: (input, signal) =>
-			settle(input.sessionId, () => {
-				if (!accountId) throw new Error("No unlocked Account");
-				return runtime.revokeDeviceSession(
-					{ accountId, ...input },
-					{ signal },
-				);
-			}),
+		send: (runtime, accountId, input, signal) =>
+			runtime.revokeDeviceSession({ accountId, ...input }, { signal }),
+		invalidates,
+		pendingKey,
 	});
 	return {
 		rename,
 		revoke,
-		isPending: (sessionId: string) => pending.has(sessionId),
+		isPending: (sessionId: string) =>
+			rename.isPendingFor(sessionId) || revoke.isPendingFor(sessionId),
 	};
 }

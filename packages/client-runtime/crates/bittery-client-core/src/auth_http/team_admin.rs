@@ -1,0 +1,123 @@
+//! Fixed Team administration routes: the audit-log query Core builds from typed filters, and
+//! three closed mutations. Each mutation sets one value (a name, a role) or removes one Team, so
+//! a request refused with 401 was never executed and may be sent again after one renewal.
+use super::success_command::{SuccessCommand, SuccessCommandWording};
+use super::*;
+use crate::server_contract::VaultRole;
+
+const TEAM_ADMIN_MUTATION_RESPONSE_BYTES: u32 = 64 * 1024;
+
+const TEAM_ADMIN_WORDING: SuccessCommandWording = SuccessCommandWording {
+    invalid: "Team administration response is invalid",
+    not_applied: "Team administration change was not applied",
+    refused: "Team administration request was refused",
+    cancelled: "Team administration request was cancelled",
+    unreachable: "Team administration needs a connection to the Server",
+    too_large: "Team administration answer was too large",
+};
+
+/// Validated audit filters. Every value was checked by Core; `None` sends no parameter.
+#[derive(Clone, Copy)]
+pub(crate) struct AuditEventsFilter<'a> {
+    pub action_group: &'static str,
+    pub result: &'static str,
+    pub actor_user_id: Option<&'a str>,
+    pub search: Option<&'a str>,
+    pub from: Option<&'a str>,
+    pub to: Option<&'a str>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum TeamAdminMutationRoute<'a> {
+    UpdateTeam {
+        team_id: &'a str,
+        name: &'a str,
+    },
+    DeleteTeam {
+        team_id: &'a str,
+    },
+    UpdateVaultMemberRole {
+        vault_id: &'a str,
+        user_id: &'a str,
+        role: &'a VaultRole,
+    },
+}
+
+impl AuthHttpClient<'_> {
+    /// `GET /api/v1/audit-events` with the page size and filters as query parameters; the
+    /// caller appends the Server-minted cursor.
+    pub(crate) fn audit_events_url(
+        &self,
+        filter: AuditEventsFilter<'_>,
+        limit: u32,
+    ) -> Result<Url, RuntimeError> {
+        let mut url = self.endpoint(&["api", "v1", "audit-events"])?;
+        {
+            let mut query = url.query_pairs_mut();
+            query.append_pair("limit", &limit.to_string());
+            query.append_pair("actionGroup", filter.action_group);
+            query.append_pair("result", filter.result);
+            for (name, value) in [
+                ("actorUserId", filter.actor_user_id),
+                ("search", filter.search),
+                ("from", filter.from),
+                ("to", filter.to),
+            ] {
+                if let Some(value) = value {
+                    query.append_pair(name, value);
+                }
+            }
+        }
+        Ok(url)
+    }
+
+    /// Sends one closed Team administration command over the shared success-command
+    /// transport. An unreachable Server is `ConnectionRequired`: the command is never queued.
+    pub(crate) async fn team_admin_mutation(
+        &self,
+        token: &str,
+        route: TeamAdminMutationRoute<'_>,
+        cancellation: RequestCancellation,
+    ) -> Result<TeamPageHttpAnswer<()>, RuntimeError> {
+        let (method, url, merge_patch) = match route {
+            TeamAdminMutationRoute::UpdateTeam { team_id, name } => (
+                HttpMethod::Patch,
+                self.endpoint(&["api", "v1", "teams", team_id])?,
+                // Only `name`: in a merge patch an explicit `imageKey: null` would clear the
+                // Team avatar.
+                Some(json_body(&serde_json::json!({ "name": name }))?),
+            ),
+            TeamAdminMutationRoute::DeleteTeam { team_id } => (
+                HttpMethod::Delete,
+                self.endpoint(&["api", "v1", "teams", team_id])?,
+                None,
+            ),
+            TeamAdminMutationRoute::UpdateVaultMemberRole {
+                vault_id,
+                user_id,
+                role,
+            } => (
+                HttpMethod::Patch,
+                self.endpoint(&["api", "v1", "vaults", vault_id, "members", user_id])?,
+                Some(json_body(&serde_json::json!({ "role": role }))?),
+            ),
+        };
+        let command = SuccessCommand {
+            method,
+            url,
+            merge_patch,
+            response_bytes: TEAM_ADMIN_MUTATION_RESPONSE_BYTES,
+            wording: &TEAM_ADMIN_WORDING,
+        };
+        self.success_command(token, &command, cancellation).await
+    }
+}
+
+fn json_body(value: &serde_json::Value) -> Result<Vec<u8>, RuntimeError> {
+    serde_json::to_vec(value).map_err(|_| {
+        RuntimeError::new(
+            RuntimeErrorCode::InvariantViolation,
+            "Team administration body is invalid",
+        )
+    })
+}

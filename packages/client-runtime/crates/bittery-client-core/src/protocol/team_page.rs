@@ -128,7 +128,7 @@ pub struct TeamPageProblem {
 }
 
 #[cfg(feature = "runtime-protocol-contract-schema")]
-fn integer_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+pub(super) fn integer_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
     schemars::json_schema!({ "type": "integer", "minimum": 0 })
 }
 

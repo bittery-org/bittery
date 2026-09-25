@@ -1,9 +1,18 @@
 //! Fixed Session-management mutations. They are online-only foreground commands, never queued.
-use super::team_page::{refused_server_answer, server_problem};
+use super::success_command::{SuccessCommand, SuccessCommandWording};
 use super::*;
 use crate::server_contract;
 
 const DEVICE_SESSION_RESPONSE_BYTES: u32 = 64 * 1024;
+
+const DEVICE_SESSION_WORDING: SuccessCommandWording = SuccessCommandWording {
+    invalid: "Session response is invalid",
+    not_applied: "Session change was not applied",
+    refused: "Session change failed",
+    cancelled: "Session change cancelled",
+    unreachable: "Server is unreachable",
+    too_large: "Session change answer is unavailable",
+};
 
 #[derive(Clone, Copy)]
 pub(crate) enum DeviceSessionMutation<'a> {
@@ -45,80 +54,13 @@ impl AuthHttpClient<'_> {
         if session_id.is_empty() {
             return Err(invariant("Session identity is empty"));
         }
-        let mut headers = self.headers(Some(token))?;
-        if !body.is_empty() {
-            headers.insert(
-                0,
-                HttpHeader {
-                    name: "Content-Type".to_owned(),
-                    value: "application/merge-patch+json".to_owned(),
-                },
-            );
-        }
-        let answer = self
-            .transport
-            .execute(
-                HttpDispatch::new(
-                    method,
-                    self.endpoint(&["api", "v1", "sessions", session_id])?
-                        .into(),
-                    headers,
-                    body,
-                    DEVICE_SESSION_RESPONSE_BYTES,
-                ),
-                cancellation,
-            )
-            .await?;
-        match answer {
-            HttpResponse::Completed {
-                status: 200,
-                headers,
-                body,
-            } => {
-                require_json_content_type(&headers)?;
-                let response: server_contract::SuccessResponse = serde_json::from_slice(&body)
-                    .map_err(|_| {
-                        RuntimeError::new(
-                            RuntimeErrorCode::AuthenticationUnavailable,
-                            "Session response is invalid",
-                        )
-                    })?;
-                if response.success {
-                    Ok(TeamPageHttpAnswer::Present(()))
-                } else {
-                    Err(RuntimeError::new(
-                        RuntimeErrorCode::AuthorityMissing,
-                        "Session change was not applied",
-                    ))
-                }
-            }
-            HttpResponse::Completed {
-                status,
-                headers,
-                body,
-            } => {
-                let problem = server_problem(&headers, &body);
-                if status == 401 {
-                    return Ok(TeamPageHttpAnswer::ReauthenticationRequired(problem));
-                }
-                Err(refused_server_answer(
-                    status,
-                    problem,
-                    "Session change failed",
-                ))
-            }
-            HttpResponse::Cancelled => Err(RuntimeError::new(
-                RuntimeErrorCode::Cancelled,
-                "Session change cancelled",
-            )),
-            HttpResponse::NetworkFailure => Err(RuntimeError::new(
-                RuntimeErrorCode::ConnectionRequired,
-                "Server is unreachable",
-            )),
-            HttpResponse::ResponseTooLarge => Err(RuntimeError::new(
-                RuntimeErrorCode::RetryableTransport,
-                "Session change answer is unavailable",
-            )),
-        }
+        let command = SuccessCommand {
+            method,
+            url: self.endpoint(&["api", "v1", "sessions", session_id])?,
+            merge_patch: (!body.is_empty()).then_some(body),
+            response_bytes: DEVICE_SESSION_RESPONSE_BYTES,
+            wording: &DEVICE_SESSION_WORDING,
+        };
+        self.success_command(token, &command, cancellation).await
     }
 }

@@ -4464,6 +4464,15 @@ impl From<core::RuntimeResponse> for RuntimeResponse {
             | core::RuntimeResponse::CurrentDeviceSessionRevokeRefused { .. } => {
                 unreachable!("native binding cannot issue Device Session requests")
             }
+            // Ticket 113 exposes Team administration through the Web JSON protocol only.
+            core::RuntimeResponse::TeamAdmin { .. }
+            | core::RuntimeResponse::TeamMemberAccess { .. }
+            | core::RuntimeResponse::AuditLog { .. }
+            | core::RuntimeResponse::TeamUpdated { .. }
+            | core::RuntimeResponse::TeamDeleted { .. }
+            | core::RuntimeResponse::VaultMemberRoleUpdated { .. } => {
+                unreachable!("native binding cannot issue a Team administration request")
+            }
             core::RuntimeResponse::ProfileAdmissionAborted { admission_id } => {
                 Self::ProfileAdmissionAborted { admission_id }
             }

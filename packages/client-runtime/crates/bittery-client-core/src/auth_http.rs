@@ -20,12 +20,15 @@ mod device_sessions;
 mod invitations;
 mod my_invitations;
 mod rotation;
+mod success_command;
+mod team_admin;
 mod team_page;
 mod vault_members;
 pub(crate) use billing::{billing_redirect_url, BillingRedirectRoute};
 pub(crate) use device_sessions::DeviceSessionMutation;
 pub(crate) use invitations::InvitationMutationAnswer;
 pub(crate) use my_invitations::MyInvitationMutationAnswer;
+pub(crate) use team_admin::{AuditEventsFilter, TeamAdminMutationRoute};
 pub(crate) use team_page::{TeamPageHttpAnswer, TeamPageHttpPage, TeamPageHttpRoute};
 
 const SMALL_AUTH_RESPONSE_BYTES: u32 = 64 * 1024;

@@ -1,0 +1,334 @@
+//! Closed, online-only Team administration for one unlocked Account: the admin console's
+//! Team and member reads, one member's access, its audit log, and three simple commands.
+//!
+//! Every request is Account-scoped and carries only typed fields; the host never supplies a
+//! URL, method, header, body, cursor or credential. An unreachable Server is
+//! `ConnectionRequired`, and a command is never queued. A command's effect on Vault access
+//! reaches the Replica through normal Sync; nothing here writes the Replica.
+use super::audit_log::{audit_log_request, read_audit_log};
+use super::foreground_server::{
+    AttemptFuture, ForegroundServerErrors, ForegroundServerFlow, ServerCommandAttempt,
+};
+use super::team_page::{team_details, team_member, TeamPageListKind};
+use super::*;
+use crate::{
+    auth_http::{TeamAdminMutationRoute, TeamPageHttpRoute},
+    protocol::{
+        TeamAdminData, TeamMemberAccess, TeamMemberDevice, TeamMemberShareLink,
+        TeamMemberShareLinkStatus, TeamMemberVaultAccess,
+    },
+    server_contract,
+};
+
+const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
+    cancelled,
+    authentication_required,
+};
+
+const MAX_IDENTIFIER_BYTES: usize = 128;
+/// The Server sets no Team name bound (`UpdateTeamRequest.name` has no `maxLength` and the
+/// teams domain only trims), so Core keeps its own; the Web input uses the same 200.
+const MAX_TEAM_NAME_CHARS: usize = 200;
+
+impl Runtime {
+    pub(super) async fn request_team_admin(
+        &self,
+        request: RuntimeRequest,
+        cancellation: RequestCancellation,
+    ) -> Result<RuntimeResponse, RuntimeError> {
+        let account_id = request
+            .account_id()
+            .expect("Team administration requests are Account scoped")
+            .clone();
+        let mut flow = ForegroundServerFlow::open(self, &account_id, &cancellation, ERRORS).await?;
+        // Every input is validated before the first request: refused input never reaches
+        // the Server.
+        match request {
+            RuntimeRequest::ReadTeamAdmin { .. } => {
+                let admin = Box::new(read_team_admin(&mut flow).await?);
+                flow.publish(RuntimeResponse::TeamAdmin { admin }, false)
+                    .await
+            }
+            RuntimeRequest::ReadTeamMemberAccess { user_id, .. } => {
+                require_identifier(&user_id)?;
+                let access = Box::new(read_member_access(&mut flow, &user_id).await?);
+                flow.publish(RuntimeResponse::TeamMemberAccess { access }, false)
+                    .await
+            }
+            RuntimeRequest::ReadAuditLog { query, .. } => {
+                let audit = audit_log_request(&query)?;
+                let log = Box::new(read_audit_log(&mut flow, &audit).await?);
+                flow.publish(RuntimeResponse::AuditLog { log }, false).await
+            }
+            RuntimeRequest::UpdateTeam { team_id, name, .. } => {
+                require_identifier(&team_id)?;
+                let name = team_name(&name)?;
+                require_current_team(&mut flow, &team_id).await?;
+                flow.send_with_one_renewal(&TeamAdminMutationRoute::UpdateTeam {
+                    team_id: &team_id,
+                    name,
+                })
+                .await?;
+                flow.publish(RuntimeResponse::TeamUpdated { team_id }, true)
+                    .await
+            }
+            RuntimeRequest::DeleteTeam { team_id, .. } => {
+                require_identifier(&team_id)?;
+                require_current_team(&mut flow, &team_id).await?;
+                flow.send_with_one_renewal(&TeamAdminMutationRoute::DeleteTeam {
+                    team_id: &team_id,
+                })
+                .await?;
+                flow.publish(RuntimeResponse::TeamDeleted { team_id }, true)
+                    .await
+            }
+            RuntimeRequest::UpdateVaultMemberRole {
+                vault_id,
+                user_id,
+                role,
+                ..
+            } => {
+                require_identifier(&vault_id)?;
+                require_identifier(&user_id)?;
+                if matches!(role, server_contract::VaultRole::Owner) {
+                    return Err(invalid_input("A Vault member cannot be made its owner"));
+                }
+                // The Server refuses it too; Core never sends a change to the caller's own role.
+                if user_id == flow.expected.user_id {
+                    return Err(RuntimeError::new(
+                        RuntimeErrorCode::AccessDenied,
+                        "A Vault member cannot change their own role",
+                    ));
+                }
+                flow.send_with_one_renewal(&TeamAdminMutationRoute::UpdateVaultMemberRole {
+                    vault_id: &vault_id,
+                    user_id: &user_id,
+                    role: &role,
+                })
+                .await?;
+                flow.publish(
+                    RuntimeResponse::VaultMemberRoleUpdated {
+                        vault_id,
+                        user_id,
+                        role,
+                    },
+                    true,
+                )
+                .await
+            }
+            _ => unreachable!("only Team administration requests enter this module"),
+        }
+    }
+}
+
+/// The current Team with its members, reusing the Team page's routes and bounded pagination.
+async fn read_team_admin(
+    flow: &mut ForegroundServerFlow<'_>,
+) -> Result<TeamAdminData, RuntimeError> {
+    let team: Option<server_contract::TeamSummaryResponse> =
+        flow.read(TeamPageHttpRoute::CurrentTeam).await?;
+    let Some(team) = team else {
+        return Ok(TeamAdminData {
+            team: None,
+            members: Vec::new(),
+        });
+    };
+    let details: server_contract::TeamDetailsResponse = flow
+        .read(TeamPageHttpRoute::Details(&team.id))
+        .await?
+        .ok_or_else(|| {
+            RuntimeError::new(
+                RuntimeErrorCode::AuthorityMissing,
+                "Team details are missing",
+            )
+        })?;
+    if details.id != team.id || details.owner_id != team.owner_id {
+        return Err(invalid_answer(
+            "Team administration returned inconsistent Team authority",
+        ));
+    }
+    let members: Vec<server_contract::TeamMemberResponse> = flow
+        .runtime
+        .server_pages(
+            &flow.http,
+            &flow.expected,
+            &mut flow.session,
+            &team.id,
+            TeamPageListKind::Members,
+            &mut flow.lifetime,
+        )
+        .await?;
+    Ok(TeamAdminData {
+        team: Some(team_details(details)),
+        members: members.into_iter().map(team_member).collect(),
+    })
+}
+
+/// One member's access on the current Team. The Server answers 404 for a User who is not on
+/// the Team, which is `AuthorityMissing` like a missing Team.
+async fn read_member_access(
+    flow: &mut ForegroundServerFlow<'_>,
+    user_id: &str,
+) -> Result<TeamMemberAccess, RuntimeError> {
+    let team: server_contract::TeamSummaryResponse = flow
+        .read(TeamPageHttpRoute::CurrentTeam)
+        .await?
+        .ok_or_else(member_missing)?;
+    let access: server_contract::MemberAccessResponse = flow
+        .read(TeamPageHttpRoute::MemberAccess(&team.id, user_id))
+        .await?
+        .ok_or_else(member_missing)?;
+    member_access(user_id, access)
+}
+
+fn member_access(
+    user_id: &str,
+    access: server_contract::MemberAccessResponse,
+) -> Result<TeamMemberAccess, RuntimeError> {
+    Ok(TeamMemberAccess {
+        user_id: user_id.to_owned(),
+        vaults: access
+            .vaults
+            .into_iter()
+            .map(|vault| {
+                Ok(TeamMemberVaultAccess {
+                    id: vault.id,
+                    name: vault.name,
+                    role: vault.role,
+                    granted_at: vault.granted_at,
+                    item_count: count(vault.item_count)?,
+                })
+            })
+            .collect::<Result<_, RuntimeError>>()?,
+        devices: access
+            .devices
+            .into_iter()
+            .map(|device| TeamMemberDevice {
+                id: device.id,
+                device_name: device.device_name,
+                browser_name: device.browser_name,
+                os_name: device.os_name,
+                masked_ip: device.masked_ip,
+                last_active_at: device.last_active_at,
+            })
+            .collect(),
+        share_links: access
+            .share_links
+            .into_iter()
+            .map(|link| {
+                Ok(TeamMemberShareLink {
+                    id: link.id,
+                    status: match link.status {
+                        server_contract::ShareLinkStatus::Active => {
+                            TeamMemberShareLinkStatus::Active
+                        }
+                        server_contract::ShareLinkStatus::Expired => {
+                            TeamMemberShareLinkStatus::Expired
+                        }
+                        server_contract::ShareLinkStatus::Exhausted => {
+                            TeamMemberShareLinkStatus::Exhausted
+                        }
+                        server_contract::ShareLinkStatus::Revoked => {
+                            TeamMemberShareLinkStatus::Revoked
+                        }
+                    },
+                    is_expired: link.is_expired,
+                    access_count: count(link.access_count)?,
+                    expires_at: link.expires_at,
+                })
+            })
+            .collect::<Result<_, RuntimeError>>()?,
+        share_link_total: count(access.share_link_total)?,
+        active_share_link_count: count(access.active_share_link_count)?,
+    })
+}
+
+/// Commands name the Team the host showed; Core refuses one that is no longer current.
+async fn require_current_team(
+    flow: &mut ForegroundServerFlow<'_>,
+    team_id: &str,
+) -> Result<(), RuntimeError> {
+    let current: Option<server_contract::TeamSummaryResponse> =
+        flow.read(TeamPageHttpRoute::CurrentTeam).await?;
+    if current.is_some_and(|team| team.id == team_id) {
+        Ok(())
+    } else {
+        Err(RuntimeError::new(
+            RuntimeErrorCode::AuthorityMissing,
+            "The Team is not the Account's current Team",
+        ))
+    }
+}
+
+impl ServerCommandAttempt for TeamAdminMutationRoute<'_> {
+    type Output = ();
+    fn attempt<'s>(
+        &'s self,
+        http: &'s AuthHttpClient<'s>,
+        token: &'s str,
+        cancellation: RequestCancellation,
+    ) -> AttemptFuture<'s, ()> {
+        Box::pin(http.team_admin_mutation(token, *self, cancellation))
+    }
+}
+
+/// A Server identifier Core places in a path or query: 1 to 128 ASCII letters, digits, `-`
+/// or `_`, so it can never add a segment, a parameter or a dot-segment.
+pub(super) fn require_identifier(value: &str) -> Result<(), RuntimeError> {
+    if value.is_empty()
+        || value.len() > MAX_IDENTIFIER_BYTES
+        || !value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+    {
+        return Err(invalid_input("Team administration identifier is invalid"));
+    }
+    Ok(())
+}
+
+/// The name as sent: surrounding whitespace removed, never blank, at most
+/// `MAX_TEAM_NAME_CHARS` characters and free of control characters.
+fn team_name(name: &str) -> Result<&str, RuntimeError> {
+    let name = name.trim();
+    if name.is_empty()
+        || name.chars().count() > MAX_TEAM_NAME_CHARS
+        || name.chars().any(char::is_control)
+    {
+        return Err(invalid_input("Team name is invalid"));
+    }
+    Ok(name)
+}
+
+fn count(value: i32) -> Result<u32, RuntimeError> {
+    u32::try_from(value)
+        .map_err(|_| invalid_answer("Team administration response has a negative count"))
+}
+
+pub(super) fn invalid_input(message: &'static str) -> RuntimeError {
+    RuntimeError::new(RuntimeErrorCode::InvariantViolation, message)
+}
+
+pub(super) fn invalid_answer(message: &'static str) -> RuntimeError {
+    RuntimeError::new(RuntimeErrorCode::AuthenticationUnavailable, message)
+}
+
+fn member_missing() -> RuntimeError {
+    RuntimeError::new(
+        RuntimeErrorCode::AuthorityMissing,
+        "The member is not on the current Team",
+    )
+}
+
+fn cancelled() -> RuntimeError {
+    RuntimeError::new(
+        RuntimeErrorCode::Cancelled,
+        "Team administration request was cancelled",
+    )
+}
+
+fn authentication_required() -> RuntimeError {
+    RuntimeError::new(
+        RuntimeErrorCode::AuthenticationRequired,
+        "Team administration requires an unlocked Account and Session",
+    )
+}

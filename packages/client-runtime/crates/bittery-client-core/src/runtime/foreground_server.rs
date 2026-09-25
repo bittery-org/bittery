@@ -11,6 +11,28 @@ use crate::{
     platform_storage::CurrentSessionDocument,
 };
 use serde::de::DeserializeOwned;
+use std::{future::Future, pin::Pin};
+
+/// One attempt's pending answer, borrowing the attempt, the client and the Session token.
+/// `Send` wherever the host executor is (the Web executor is single-threaded).
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) type AttemptFuture<'s, T> =
+    Pin<Box<dyn Future<Output = Result<TeamPageHttpAnswer<T>, RuntimeError>> + Send + 's>>;
+#[cfg(target_arch = "wasm32")]
+pub(super) type AttemptFuture<'s, T> =
+    Pin<Box<dyn Future<Output = Result<TeamPageHttpAnswer<T>, RuntimeError>> + 's>>;
+
+/// One authenticated Server command a flow may send again after a single renewal: a 401
+/// answer must mean the Server applied nothing.
+pub(super) trait ServerCommandAttempt: Sync {
+    type Output: Send;
+    fn attempt<'s>(
+        &'s self,
+        http: &'s AuthHttpClient<'s>,
+        token: &'s str,
+        cancellation: RequestCancellation,
+    ) -> AttemptFuture<'s, Self::Output>;
+}
 
 /// The module-specific errors a flow reports, so each request keeps its own wording.
 #[derive(Clone, Copy)]
@@ -115,6 +137,30 @@ impl<'a> ForegroundServerFlow<'a> {
                 answer,
             )
             .await
+    }
+
+    /// Sends one command under the shared single-renewal rule. The Account and caller are
+    /// checked before every attempt and again once its answer arrives, so a held answer - even
+    /// a failure - from a retired Account or caller is never reported.
+    pub(super) async fn send_with_one_renewal<C: ServerCommandAttempt>(
+        &mut self,
+        command: &C,
+    ) -> Result<Option<C::Output>, RuntimeError> {
+        loop {
+            self.require_current().await?;
+            let answer = command
+                .attempt(
+                    &self.http,
+                    self.session.token.as_ref(),
+                    self.lifetime.cancellation.clone(),
+                )
+                .await;
+            self.require_current().await?;
+            match self.settle_with_one_renewal(answer?).await? {
+                Renewal::Settled(value) => return Ok(value),
+                Renewal::Renewed => {}
+            }
+        }
     }
 
     pub(super) async fn require_current(&self) -> Result<(), RuntimeError> {

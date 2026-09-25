@@ -55,7 +55,7 @@ type SessionCommands = ReturnType<typeof useRuntimeDeviceSessionCommands>;
 function commandFailed(error: unknown, failed: string, m: Messages) {
 	toast.error(
 		isConnectionRequired(error)
-			? m.settings_devices_toast_connection_required()
+			? m.server_command_offline()
 			: failed,
 	);
 }

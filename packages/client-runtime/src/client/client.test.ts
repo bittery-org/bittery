@@ -538,6 +538,129 @@ describe("Runtime client requests", () => {
 		await client.close();
 	});
 
+	test("Team administration reads send only the Account, a member and typed filters", async () => {
+		const transport = createFakeRuntimeTransport();
+		const client = createRuntimeClient({ transport });
+		const admin = client.readTeamAdmin({ accountId: "account-2" });
+		const access = client.readTeamMemberAccess({
+			accountId: "account-2",
+			userId: "member-2",
+		});
+		const query = {
+			actionGroup: "vault",
+			result: "all",
+			actorUserId: null,
+			search: "item-7",
+			from: "2026-01-01T00:00:00.000Z",
+			to: null,
+			limit: 50,
+		} as const;
+		const log = client.readAuditLog({ accountId: "account-2", query });
+		await transport.settled();
+		expect(transport.pendingRequests().map(({ request }) => request)).toEqual([
+			{ type: "readTeamAdmin", accountId: "account-2" },
+			{
+				type: "readTeamMemberAccess",
+				accountId: "account-2",
+				userId: "member-2",
+			},
+			{ type: "readAuditLog", accountId: "account-2", query },
+		]);
+		const adminData = { team: null, members: [] };
+		transport.answer({
+			type: "succeeded",
+			value: { type: "teamAdmin", admin: adminData },
+		});
+		expect(await admin).toEqual(adminData);
+		const accessData = {
+			userId: "member-2",
+			vaults: [],
+			devices: [],
+			shareLinks: [],
+			shareLinkTotal: 0,
+			activeShareLinkCount: 0,
+		};
+		transport.answer({
+			type: "succeeded",
+			value: { type: "teamMemberAccess", access: accessData },
+		});
+		expect(await access).toEqual(accessData);
+		const logData = { events: [], hasMore: false };
+		transport.answer({
+			type: "succeeded",
+			value: { type: "auditLog", log: logData },
+		});
+		expect(await log).toEqual(logData);
+		await client.close();
+	});
+
+	test("Team administration commands are closed and answer their confirmed effect", async () => {
+		const transport = createFakeRuntimeTransport();
+		const client = createRuntimeClient({ transport });
+		const rename = client.updateTeam({
+			accountId: "account-2",
+			teamId: "team-1",
+			name: "Renamed",
+		});
+		const removal = client.deleteTeam({
+			accountId: "account-2",
+			teamId: "team-1",
+		});
+		const role = client.updateVaultMemberRole({
+			accountId: "account-2",
+			vaultId: "vault-1",
+			userId: "member-2",
+			role: "read-only",
+		});
+		await transport.settled();
+		expect(transport.pendingRequests().map(({ request }) => request)).toEqual([
+			{
+				type: "updateTeam",
+				accountId: "account-2",
+				teamId: "team-1",
+				name: "Renamed",
+			},
+			{ type: "deleteTeam", accountId: "account-2", teamId: "team-1" },
+			{
+				type: "updateVaultMemberRole",
+				accountId: "account-2",
+				vaultId: "vault-1",
+				userId: "member-2",
+				role: "read-only",
+			},
+		]);
+		transport.answer({
+			type: "succeeded",
+			value: { type: "teamUpdated", teamId: "team-1" },
+		});
+		expect(await rename).toEqual({ teamId: "team-1" });
+		transport.answer({
+			type: "failed",
+			value: {
+				code: "CONNECTION_REQUIRED",
+				message: "Team administration needs a connection to the Server",
+			},
+		});
+		await expect(removal).rejects.toMatchObject({
+			code: "CONNECTION_REQUIRED",
+		});
+		transport.answer({
+			type: "succeeded",
+			value: {
+				type: "vaultMemberRoleUpdated",
+				vaultId: "vault-1",
+				userId: "member-2",
+				role: "read-only",
+			},
+		});
+		expect(await role).toEqual({
+			vaultId: "vault-1",
+			userId: "member-2",
+			role: "read-only",
+		});
+		await client.close();
+	});
+
 	test("Share management uses only closed Account-scoped requests and returns foreground results", async () => {
 		const transport = createFakeRuntimeTransport();
 		const client = createRuntimeClient({ transport });

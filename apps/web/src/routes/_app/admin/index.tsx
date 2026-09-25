@@ -1,8 +1,23 @@
-import type { AuditEvent, TeamMember } from "@bittery/api-contract";
+import type {
+	RuntimeAuditLogEvent,
+	RuntimeTeamAdmin,
+} from "@bittery/client-runtime/client";
+import {
+	AUDIT_LOG_PAGE_SIZE,
+	type AuditLogFilters,
+	canLoadMoreAuditEvents,
+	deriveAuditLogQuery,
+	type ServerReadState,
+	serverReadKey,
+	TEAM_ADMIN_SERVER_READS,
+} from "@bittery/client-runtime/presentation";
+import {
+	useRuntimeAuditLog,
+	useRuntimeTeamAdmin,
+	useRuntimeTeamMemberAccess,
+} from "@bittery/client-runtime/react";
 import { formatDate, formatDateTime } from "@bittery/i18n/format/browser";
 import { m as messages } from "@bittery/i18n/paraglide/messages";
-import { useApiClient } from "@bittery/shared/api";
-import { apiQueries } from "@bittery/shared/api-query";
 import {
 	Avatar,
 	AvatarFallback,
@@ -42,10 +57,13 @@ import {
 	IconUsers as Users,
 	IconVault as Vault,
 } from "@bittery/ui/icons";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
-import { ServerReadRouteError } from "@/components/server-read-route-error";
+import { useState } from "react";
+import {
+	ServerReadRouteError,
+	ServerReadUnavailable,
+} from "@/components/server-read-route-error";
 import { requireTeamManagerRole } from "@/lib/current-user-guard";
 import { requireRouteEntitlements } from "@/lib/runtime-route-guard";
 import { useI18n } from "@/providers/i18n-provider";
@@ -62,8 +80,9 @@ type ResultFilter = "all" | "success" | "failure";
 type AdminTab = "people" | "activity";
 type AdminMessageCatalog = ReturnType<typeof useI18n>["m"];
 
-/** The server's audit-event shape, under the name this console has always used for it. */
-type TeamEvent = AuditEvent;
+/** The Runtime's audit event, under the name this console has always used for it. */
+type TeamEvent = RuntimeAuditLogEvent;
+type TeamMember = RuntimeTeamAdmin["members"][number];
 
 interface Filters {
 	actionGroup: ActionGroup;
@@ -73,8 +92,6 @@ interface Filters {
 	from: string;
 	to: string;
 }
-
-const DEFAULT_LIMIT = 50;
 
 function toLocalDateTimeValue(date: Date) {
 	const localDate = new Date(
@@ -99,6 +116,34 @@ function toIso(value: string) {
 	if (!value) return null;
 	const date = new Date(value);
 	return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
+/** The console's local date inputs as the typed filters Core validates. */
+function toAuditLogFilters(filters: Filters): AuditLogFilters {
+	return {
+		actionGroup: filters.actionGroup,
+		result: filters.result,
+		actorUserId: filters.actorUserId,
+		search: filters.search,
+		from: toIso(filters.from),
+		to: toIso(filters.to),
+	};
+}
+
+/** Offline and failed reads render the shared unavailable card; neither shows stale data. */
+function unavailable(read: ServerReadState<unknown>) {
+	return read.status === "offline" || read.status === "failed" ? read : null;
+}
+
+type UnavailableRead = NonNullable<ReturnType<typeof unavailable>>;
+
+/** Re-reads one Team administration resource, for every Account. */
+function useRetryRead(
+	resource: (typeof TEAM_ADMIN_SERVER_READS)[keyof typeof TEAM_ADMIN_SERVER_READS],
+) {
+	const queryClient = useQueryClient();
+	return () =>
+		void queryClient.invalidateQueries({ queryKey: serverReadKey(resource) });
 }
 
 function humanizeIdentifier(value: string) {
@@ -220,44 +265,40 @@ export const Route = createFileRoute("/_app/admin/")({
 });
 
 function TeamAdminConsolePage() {
-	const api = useApiClient();
 	const { m } = useI18n();
 	const navigate = useNavigate({ from: Route.fullPath });
 	const { tab } = Route.useSearch();
 	const [filters, setFilters] = useState<Filters>(defaultFilters);
+	// How many of the newest matching events to show; "Load more" asks Core for more.
+	const [limit, setLimit] = useState(AUDIT_LOG_PAGE_SIZE);
 	const [selectedEvent, setSelectedEvent] = useState<TeamEvent | null>(null);
 
-	const teamQuery = useQuery(apiQueries.teams.current(api));
-	const teamId = teamQuery.data?.id;
-	const membersQuery = useQuery({
-		...apiQueries.teams.members(api, teamId || ""),
-		enabled: !!teamId,
-	});
-	const eventsQuery = useInfiniteQuery({
-		queryKey: ["admin-team-events", filters],
-		initialPageParam: undefined as string | undefined,
-		queryFn: async ({ pageParam }) =>
-			(
-				await api.audit.list({
-					limit: DEFAULT_LIMIT,
-					cursor: pageParam,
-					actionGroup: filters.actionGroup,
-					result: filters.result,
-					actorUserId:
-						filters.actorUserId !== "all" ? filters.actorUserId : undefined,
-					search: filters.search.trim() || undefined,
-					from: toIso(filters.from) ?? undefined,
-					to: toIso(filters.to) ?? undefined,
-				})
-			).data,
-		getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
-	});
+	// Online-only Runtime reads: the Team with its members, and the bounded audit log.
+	const teamRead = useRuntimeTeamAdmin();
+	const auditQuery = deriveAuditLogQuery(toAuditLogFilters(filters), limit);
+	const auditRead = useRuntimeAuditLog(auditQuery);
+	const updateFilters = (next: Partial<Filters>) => {
+		setFilters((current) => ({ ...current, ...next }));
+		setLimit(AUDIT_LOG_PAGE_SIZE);
+	};
 
-	const events = useMemo(
-		() => eventsQuery.data?.pages.flatMap((page) => page.events) ?? [],
-		[eventsQuery.data],
-	);
-	const members = membersQuery.data ?? [];
+	const retryTeam = useRetryRead(TEAM_ADMIN_SERVER_READS.team);
+	const retryAudit = useRetryRead(TEAM_ADMIN_SERVER_READS.auditLog);
+
+	// Only the Team read may replace the page. An unavailable audit read stays inside the
+	// Activity tab, below its filters, so a filter can always be changed back.
+	const teamUnavailable = unavailable(teamRead);
+	if (teamUnavailable) {
+		return (
+			<ServerReadUnavailable
+				offline={teamUnavailable.status === "offline"}
+				onRetry={retryTeam}
+			/>
+		);
+	}
+
+	const events = auditRead.status === "ready" ? auditRead.data.events : [];
+	const members = teamRead.status === "ready" ? teamRead.data.members : [];
 
 	return (
 		<div className="mx-auto flex w-full max-w-[1500px] flex-col gap-4 pb-10">
@@ -295,10 +336,9 @@ function TeamAdminConsolePage() {
 				<TabsContent value="people" className="mt-4">
 					<PeopleTab
 						events={events}
-						isLoadingMembers={membersQuery.isLoading || teamQuery.isLoading}
+						isLoadingMembers={teamRead.status !== "ready"}
 						m={m}
 						members={members}
-						teamId={teamId ?? ""}
 						onSelectEvent={setSelectedEvent}
 					/>
 				</TabsContent>
@@ -307,17 +347,25 @@ function TeamAdminConsolePage() {
 					<ActivityTab
 						events={events}
 						filters={filters}
-						hasNextPage={eventsQuery.hasNextPage}
-						isFetchingNextPage={eventsQuery.isFetchingNextPage}
-						isLoading={eventsQuery.isLoading}
+						hasNextPage={
+							auditRead.status === "ready" &&
+							canLoadMoreAuditEvents(auditRead.data, limit)
+						}
+						isFetchingNextPage={auditRead.fetching}
+						isLoading={auditRead.status !== "ready"}
 						m={m}
 						members={members}
-						onLoadMore={() => eventsQuery.fetchNextPage()}
-						onResetFilters={() => setFilters(defaultFilters())}
-						onSelectEvent={setSelectedEvent}
-						onUpdateFilters={(next) =>
-							setFilters((current) => ({ ...current, ...next }))
+						onLoadMore={() =>
+							setLimit((current) => current + AUDIT_LOG_PAGE_SIZE)
 						}
+						onResetFilters={() => {
+							setFilters(defaultFilters());
+							setLimit(AUDIT_LOG_PAGE_SIZE);
+						}}
+						onSelectEvent={setSelectedEvent}
+						onUpdateFilters={updateFilters}
+						onRetry={retryAudit}
+						unavailableRead={unavailable(auditRead)}
 					/>
 				</TabsContent>
 			</Tabs>
@@ -340,7 +388,6 @@ interface PeopleTabProps {
 	isLoadingMembers: boolean;
 	m: AdminMessageCatalog;
 	members: readonly TeamMember[];
-	teamId: string;
 	onSelectEvent: (event: TeamEvent) => void;
 }
 
@@ -349,10 +396,8 @@ function PeopleTab({
 	isLoadingMembers,
 	m,
 	members,
-	teamId,
 	onSelectEvent,
 }: PeopleTabProps) {
-	const api = useApiClient();
 	const [search, setSearch] = useState("");
 	const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
 
@@ -371,11 +416,17 @@ function PeopleTab({
 		visibleMembers.find((member) => member.userId === selectedUserId) ??
 		visibleMembers[0];
 
-	const accessQuery = useQuery({
-		...apiQueries.teams.memberAccess(api, teamId, selectedMember?.userId ?? ""),
-		enabled: !!selectedMember?.userId,
-	});
-	const access = accessQuery.data;
+	const accessRead = useRuntimeTeamMemberAccess(
+		selectedMember?.userId ?? null,
+	);
+	const access = accessRead.status === "ready" ? accessRead.data : undefined;
+	// Offline or failed shows the unavailable state, never a wrong zero or endless skeletons.
+	const accessUnavailable = unavailable(accessRead);
+	const accessPending =
+		accessRead.status === "loading" || accessRead.status === "locked";
+	const retryAccess = useRetryRead(TEAM_ADMIN_SERVER_READS.memberAccess);
+	const accessCount = (count: number | undefined) =>
+		count === undefined ? m.admin_page_fallback_empty() : String(count);
 	const memberEvents = selectedMember
 		? events.filter((event) => event.actor.userId === selectedMember.userId)
 		: [];
@@ -449,29 +500,36 @@ function PeopleTab({
 							/>
 							<AccessFact
 								label={m.admin_console_stat_vaults()}
-								pending={accessQuery.isPending}
-								value={String(access?.vaults.length ?? 0)}
+								pending={accessPending}
+								value={accessCount(access?.vaults.length)}
 							/>
 							<AccessFact
 								label={m.admin_console_stat_sessions()}
-								pending={accessQuery.isPending}
-								value={String(access?.devices.length ?? 0)}
+								pending={accessPending}
+								value={accessCount(access?.devices.length)}
 							/>
 							<AccessFact
 								label={m.admin_console_stat_shares()}
-								pending={accessQuery.isPending}
-								value={String(access?.activeShareLinkCount ?? 0)}
+								pending={accessPending}
+								value={accessCount(access?.activeShareLinkCount)}
 							/>
 						</div>
 					</section>
 
+					{accessUnavailable ? (
+						<ServerReadUnavailable
+							offline={accessUnavailable.status === "offline"}
+							onRetry={retryAccess}
+						/>
+					) : (
+					<>
 					<div className="grid gap-4 lg:grid-cols-2">
 						<InventoryCard
 							description={m.admin_console_vault_access_hint()}
 							footnote={m.admin_console_vault_access_personal_note()}
 							title={m.admin_console_vault_access()}
 						>
-							{accessQuery.isPending ? (
+							{accessPending ? (
 								<LoadingRows />
 							) : access?.vaults.length ? (
 								<div className="space-y-2">
@@ -509,7 +567,7 @@ function PeopleTab({
 							description={m.admin_console_sessions_hint()}
 							title={m.admin_console_sessions()}
 						>
-							{accessQuery.isPending ? (
+							{accessPending ? (
 								<LoadingRows />
 							) : access?.devices.length ? (
 								<div className="space-y-2">
@@ -549,7 +607,7 @@ function PeopleTab({
 						}
 						title={m.admin_console_share_links()}
 					>
-						{accessQuery.isPending ? (
+						{accessPending ? (
 							<LoadingRows />
 						) : access?.shareLinks.length ? (
 							<div className="space-y-2">
@@ -578,6 +636,9 @@ function PeopleTab({
 							<InventoryEmpty label={m.admin_console_share_links_empty()} />
 						)}
 					</InventoryCard>
+
+					</>
+					)}
 
 					<section className="overflow-hidden rounded-lg border bg-card">
 						<div className="border-b px-4 py-3">
@@ -865,6 +926,8 @@ interface ActivityTabProps {
 	onResetFilters: () => void;
 	onSelectEvent: (event: TeamEvent) => void;
 	onUpdateFilters: (next: Partial<Filters>) => void;
+	onRetry: () => void;
+	unavailableRead: UnavailableRead | null;
 }
 
 /// Presets over filters the server already supports — not persisted "saved views".
@@ -912,6 +975,8 @@ function ActivityTab({
 	onResetFilters,
 	onSelectEvent,
 	onUpdateFilters,
+	onRetry,
+	unavailableRead,
 }: ActivityTabProps) {
 	const [focusedEventId, setFocusedEventId] = useState<string | null>(null);
 	// Derived, so the inspector fills in as soon as the first page arrives.
@@ -932,6 +997,12 @@ function ActivityTab({
 				onReset={onResetFilters}
 				onUpdate={onUpdateFilters}
 			/>
+			{unavailableRead ? (
+				<ServerReadUnavailable
+					offline={unavailableRead.status === "offline"}
+					onRetry={onRetry}
+				/>
+			) : (
 			<div className="grid min-h-[620px] overflow-hidden rounded-lg border bg-card xl:grid-cols-[200px_minmax(0,1fr)_340px]">
 				<aside className="border-b p-3 xl:border-r xl:border-b-0">
 					<p className="px-2 font-semibold text-[10.5px] text-muted-foreground uppercase tracking-[0.06em]">
@@ -1011,6 +1082,7 @@ function ActivityTab({
 					)}
 				</aside>
 			</div>
+			)}
 		</div>
 	);
 }
@@ -1352,7 +1424,7 @@ function EventDialog({
 									{m.admin_page_section_metadata()}
 								</h3>
 								<pre className="overflow-x-auto rounded-md border bg-foreground/3 p-3 text-xs">
-									{JSON.stringify(event.metadata, null, 2)}
+									{event.metadataJson ?? m.admin_page_fallback_empty()}
 								</pre>
 							</div>
 						</div>

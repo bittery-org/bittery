@@ -1,0 +1,119 @@
+import type { QueryKey } from "@tanstack/react-query";
+import type {
+	RuntimeAuditLog,
+	RuntimeAuditLogQuery,
+	RuntimeClient,
+	RuntimeTeamAdmin,
+	RuntimeTeamDeleted,
+	RuntimeTeamMemberAccess,
+	RuntimeTeamUpdated,
+	RuntimeVaultMemberRoleUpdated,
+} from "../../client";
+import { billingServerReadKeys } from "../../presentation/billing";
+import { CURRENT_USER_RESOURCE } from "../../presentation/current-user";
+import {
+	type ServerReadState,
+	serverReadKey,
+} from "../../presentation/server-read";
+import {
+	readAuditLog,
+	readTeamAdmin,
+	readTeamMemberAccess,
+	TEAM_ADMIN_SERVER_READS,
+	teamAdminServerReadKeys,
+} from "../../presentation/team-admin";
+import { useRuntimeServerCommand } from "./use-runtime-server-command";
+import {
+	type ServerReadResult,
+	useRuntimeServerRead,
+} from "./use-runtime-server-read";
+
+/** The current Team and its members, for the admin console. Online-only. */
+export function useRuntimeTeamAdmin(): ServerReadState<RuntimeTeamAdmin> {
+	return useRuntimeServerRead(TEAM_ADMIN_SERVER_READS.team, readTeamAdmin);
+}
+
+/**
+ * One member's access inventory. `null` reads nothing and stays `loading` until a member is
+ * chosen. Online-only.
+ */
+export function useRuntimeTeamMemberAccess(
+	userId: string | null,
+): ServerReadState<RuntimeTeamMemberAccess> {
+	return useRuntimeServerRead(
+		TEAM_ADMIN_SERVER_READS.memberAccess,
+		readTeamMemberAccess(userId ?? ""),
+		{ variables: userId, enabled: userId !== null },
+	);
+}
+
+/**
+ * The newest audit events for typed filters; Core owns the Server's cursors. A new query
+ * (filters or a larger count) keeps the Account's previous answer on screen while `fetching`,
+ * so "Load more" extends the list instead of blanking it.
+ */
+export function useRuntimeAuditLog(
+	query: RuntimeAuditLogQuery,
+): ServerReadResult<RuntimeAuditLog> {
+	return useRuntimeServerRead(
+		TEAM_ADMIN_SERVER_READS.auditLog,
+		readAuditLog(query),
+		{ variables: query, keepPreviousOfAccount: true },
+	);
+}
+
+type CommandInput<Name extends keyof RuntimeClient> = Omit<
+	Parameters<RuntimeClient[Name]>[0],
+	"accountId"
+>;
+
+/**
+ * Renames the current Team. Online-only; offline rejects with `CONNECTION_REQUIRED`.
+ * `hostKeys` are the host's own reads of the Team (e.g. its Team page), refreshed with the
+ * Team administration reads after every answered outcome.
+ */
+export function useRuntimeUpdateTeam(hostKeys: readonly QueryKey[] = []) {
+	return useRuntimeServerCommand<CommandInput<"updateTeam">, RuntimeTeamUpdated>(
+		{
+			send: (runtime, accountId, input, signal) =>
+				runtime.updateTeam({ accountId, ...input }, { signal }),
+			invalidates: () => [...teamAdminServerReadKeys(), ...hostKeys],
+		},
+	);
+}
+
+/**
+ * Deletes the current Team. Online-only. The Account's new personal Team changes its plan,
+ * entitlements and role, so those reads refresh too; its access changes arrive through
+ * Sync. A lost reply leaves the deletion unknown and nothing can be re-read offline, so
+ * after `CONNECTION_REQUIRED` the same reads refresh once the host is online again.
+ */
+export function useRuntimeDeleteTeam(hostKeys: readonly QueryKey[] = []) {
+	return useRuntimeServerCommand<CommandInput<"deleteTeam">, RuntimeTeamDeleted>(
+		{
+			send: (runtime, accountId, input, signal) =>
+				runtime.deleteTeam({ accountId, ...input }, { signal }),
+			invalidates: () => [
+				...teamAdminServerReadKeys(),
+				...billingServerReadKeys(),
+				serverReadKey(CURRENT_USER_RESOURCE),
+				...hostKeys,
+			],
+			invalidateAfterReconnect: true,
+		},
+	);
+}
+
+/** Changes one Vault member's role. Online-only; their access changes through Sync. */
+export function useRuntimeUpdateVaultMemberRole(
+	hostKeys: readonly QueryKey[] = [],
+) {
+	return useRuntimeServerCommand<
+		CommandInput<"updateVaultMemberRole">,
+		RuntimeVaultMemberRoleUpdated
+	>({
+		send: (runtime, accountId, input, signal) =>
+			runtime.updateVaultMemberRole({ accountId, ...input }, { signal }),
+		invalidates: () => [...teamAdminServerReadKeys(), ...hostKeys],
+	});
+}

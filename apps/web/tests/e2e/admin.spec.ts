@@ -88,6 +88,21 @@ function filterSelect(page: Page, currentLabel: string): Locator {
 }
 
 /**
+ * Every 401 the page receives from the Server, including the Runtime Worker's requests.
+ * After Runtime Sign-in the console reads only through the Runtime, which owns the Session,
+ * so there must be none (ticket 113).
+ */
+function recordUnauthorized(page: Page): string[] {
+	const unauthorized: string[] = [];
+	page.on("response", (response) => {
+		const path = new URL(response.url()).pathname;
+		if (response.status() === 401 && path.startsWith("/api/"))
+			unauthorized.push(`${response.request().method()} ${path}`);
+	});
+	return unauthorized;
+}
+
+/**
  * An event row in the activity table, addressed by the action it renders.
  *
  * Scoped to the open tab panel: the People tab renders the same events, so an
@@ -154,6 +169,7 @@ test.describe("with an active Team plan", () => {
 			);
 		}
 
+		const unauthorized = recordUnauthorized(page);
 		await openAdmin(page);
 		await openAdminTab(page, "admin_console_tab_activity");
 
@@ -234,6 +250,7 @@ test.describe("with an active Team plan", () => {
 		);
 		// The metadata block is the created item's own payload reference.
 		await expect(dialog.locator("pre")).toContainText(vaultId);
+		expect(unauthorized).toEqual([]);
 	});
 
 	test("the People tab profiles a member, and that member is redirected off /admin", async ({
@@ -254,6 +271,7 @@ test.describe("with an active Team plan", () => {
 			const memberPage = await memberContext.newPage();
 			await signUpFromInvite(memberPage, inviteUrl, invitee);
 
+			const unauthorized = recordUnauthorized(page);
 			await openAdmin(page);
 			const people = page.getByRole("tabpanel");
 			// The console renders no testids; the member search input is the only
@@ -286,6 +304,7 @@ test.describe("with an active Team plan", () => {
 			await expect(
 				people.getByText(uiText("admin_console_share_links_empty")),
 			).toBeVisible();
+			expect(unauthorized).toEqual([]);
 
 			// The role guard is the last of the three, so it redirects to /team
 			// rather than to /billing: this account's team is on the Team plan and

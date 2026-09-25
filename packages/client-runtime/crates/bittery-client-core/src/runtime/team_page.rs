@@ -186,28 +186,8 @@ impl Runtime {
                     name: user.name,
                     email: user.email,
                 },
-                team: Some(TeamPageDetails {
-                    id: details.id,
-                    name: details.name,
-                    image_url: details.image_url,
-                    owner_id: details.owner_id,
-                    owner_name: details.owner_name,
-                    user_role: role(details.user_role),
-                    member_count: details.member_count,
-                    member_limit: details.member_limit,
-                    created_at: details.created_at,
-                    updated_at: details.updated_at,
-                }),
-                members: members
-                    .into_iter()
-                    .map(|item| TeamPageMember {
-                        user_id: item.user_id,
-                        name: item.name,
-                        email: item.email,
-                        role: role(item.role),
-                        joined_at: item.joined_at,
-                    })
-                    .collect(),
+                team: Some(team_details(details)),
+                members: members.into_iter().map(team_member).collect(),
                 invitations,
                 team_management_enabled: billing.entitlements.team_management,
             }
@@ -502,6 +482,31 @@ impl Runtime {
             return Err(cancelled());
         }
         Ok(())
+    }
+}
+
+pub(super) fn team_details(details: server_contract::TeamDetailsResponse) -> TeamPageDetails {
+    TeamPageDetails {
+        id: details.id,
+        name: details.name,
+        image_url: details.image_url,
+        owner_id: details.owner_id,
+        owner_name: details.owner_name,
+        user_role: role(details.user_role),
+        member_count: details.member_count,
+        member_limit: details.member_limit,
+        created_at: details.created_at,
+        updated_at: details.updated_at,
+    }
+}
+
+pub(super) fn team_member(item: server_contract::TeamMemberResponse) -> TeamPageMember {
+    TeamPageMember {
+        user_id: item.user_id,
+        name: item.name,
+        email: item.email,
+        role: role(item.role),
+        joined_at: item.joined_at,
     }
 }
 

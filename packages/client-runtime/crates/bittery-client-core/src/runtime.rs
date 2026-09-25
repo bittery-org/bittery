@@ -49,6 +49,9 @@ pub use native_authority::{
     NativeRestrictionBatch, NativeRestrictionDisposition, NativeRestrictionEvidence,
     NativeRestrictiveContinuity, NativeSourceAttachment, NativeTransferReply, NativeTravelEvidence,
 };
+mod audit_log;
+#[cfg(test)]
+mod audit_log_tests;
 mod billing;
 #[cfg(test)]
 mod billing_tests;
@@ -111,6 +114,9 @@ mod share_management;
 mod share_management_tests;
 #[cfg(test)]
 mod share_outcome_tests;
+mod team_admin;
+#[cfg(test)]
+mod team_admin_tests;
 mod team_page;
 #[cfg(test)]
 mod team_page_tests;
@@ -1936,6 +1942,14 @@ impl Runtime {
             | RuntimeRequest::RenameDeviceSession { .. }
             | RuntimeRequest::RevokeDeviceSession { .. }) => {
                 self.request_device_sessions(request, cancellation).await
+            }
+            request @ (RuntimeRequest::ReadTeamAdmin { .. }
+            | RuntimeRequest::ReadTeamMemberAccess { .. }
+            | RuntimeRequest::ReadAuditLog { .. }
+            | RuntimeRequest::UpdateTeam { .. }
+            | RuntimeRequest::DeleteTeam { .. }
+            | RuntimeRequest::UpdateVaultMemberRole { .. }) => {
+                self.request_team_admin(request, cancellation).await
             }
             request @ (RuntimeRequest::RecipientKeyScope { .. }
             | RuntimeRequest::OwnKeyFingerprint { .. }

@@ -22,6 +22,8 @@ pub(crate) enum TeamPageHttpRoute<'a> {
     VaultMembers(&'a str, Option<&'a str>),
     AttachmentUsage,
     DeviceSessions(Option<&'a str>),
+    MemberAccess(&'a str, &'a str),
+    AuditEvents(AuditEventsFilter<'a>, Option<&'a str>, u32),
 }
 
 pub(crate) enum TeamPageHttpAnswer<T> {
@@ -125,6 +127,14 @@ impl AuthHttpClient<'_> {
             ),
             TeamPageHttpRoute::DeviceSessions(cursor) => {
                 (self.endpoint(&["api", "v1", "sessions"])?, false, cursor)
+            }
+            TeamPageHttpRoute::MemberAccess(team_id, user_id) => (
+                self.endpoint(&["api", "v1", "teams", team_id, "members", user_id, "access"])?,
+                false,
+                None,
+            ),
+            TeamPageHttpRoute::AuditEvents(filter, cursor, limit) => {
+                (self.audit_events_url(filter, limit)?, false, cursor)
             }
         };
         if let Some(cursor) = cursor {

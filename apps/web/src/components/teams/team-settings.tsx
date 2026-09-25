@@ -1,6 +1,8 @@
+import { isConnectionRequired } from "@bittery/client-runtime/presentation";
+import { useRuntimeUpdateTeam } from "@bittery/client-runtime/react";
 import { TeamAvatarError, useTeamAvatar } from "@bittery/core/hooks";
 import { formatDate } from "@bittery/i18n/format/browser";
-import { useApiClient } from "@bittery/shared/api";
+import { apiQueryKeys } from "@bittery/shared/api-query";
 import {
 	Avatar,
 	AvatarFallback,
@@ -20,12 +22,16 @@ import {
 	IconUpload as Upload,
 	IconX as X,
 } from "@bittery/ui/icons";
-import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { useI18n } from "@/providers/i18n-provider";
-import { useQueryInvalidator } from "../../providers/transitional-sync-provider";
 import { DeleteTeamDialog } from "./delete-team-dialog";
 import { LeaveTeamDialog } from "./leave-team-dialog";
+
+/** The Team page's own reads, refreshed with the Runtime's Team reads after a rename. */
+const TEAM_PAGE_KEYS = [apiQueryKeys.teams.all];
+
+/** Core's Team name bound (`MAX_TEAM_NAME_CHARS`); the Server sets none of its own. */
+const TEAM_NAME_MAX_LENGTH = 200;
 
 interface TeamSettingsProps {
 	teamId: string;
@@ -49,8 +55,6 @@ export function TeamSettings({
 	const [isEditing, setIsEditing] = useState(false);
 	const [name, setName] = useState(teamName);
 	const fileInputRef = useRef<HTMLInputElement>(null);
-	const api = useApiClient();
-	const invalidator = useQueryInvalidator();
 	const { uploadAvatar, removeAvatar, isUploading, isRemoving } =
 		useTeamAvatar();
 	const { m } = useI18n();
@@ -58,18 +62,10 @@ export function TeamSettings({
 	const isOwner = userRole === "owner";
 	const canEdit = isOwner || userRole === "admin";
 
-	const updateMutation = useMutation({
-		mutationFn: (input: { teamId: string; name: string }) =>
-			api.teams.update(input.teamId, { name: input.name }),
-		onSuccess: async () => {
-			toast.success(m.team_settings_toast_name_updated());
-			await invalidator.invalidateTeam();
-			setIsEditing(false);
-		},
-		onError: (error: Error) => {
-			toast.error(error.message);
-		},
-	});
+	// A closed, online-only Runtime command. After every answered outcome it refreshes the
+	// Team administration reads and the Team page (`teams.all`), since a lost or refused reply
+	// leaves the name unknown.
+	const updateMutation = useRuntimeUpdateTeam(TEAM_PAGE_KEYS);
 
 	const handleStartEdit = () => {
 		setName(teamName);
@@ -78,7 +74,24 @@ export function TeamSettings({
 
 	const handleSave = () => {
 		if (!name.trim()) return;
-		updateMutation.mutate({ teamId, name: name.trim() });
+		updateMutation.mutate(
+			{ teamId, name: name.trim() },
+			{
+				onSuccess: async () => {
+					toast.success(m.team_settings_toast_name_updated());
+					setIsEditing(false);
+				},
+				onError: (error) => {
+					toast.error(
+						isConnectionRequired(error)
+							? m.server_command_offline()
+							: error instanceof Error
+								? error.message
+								: m.server_read_failed_description(),
+					);
+				},
+			},
+		);
 	};
 
 	const handleCancel = () => {
@@ -229,6 +242,7 @@ export function TeamSettings({
 										<div className="flex gap-2">
 											<Input
 												id="teamName"
+												maxLength={TEAM_NAME_MAX_LENGTH}
 												value={name}
 												onChange={(e) => setName(e.target.value)}
 												placeholder={m.team_settings_placeholder_team_name()}

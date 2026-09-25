@@ -2,8 +2,10 @@
 //!
 //! Nothing here is queued. An unreachable Server is `ConnectionRequired`, and Core never
 //! revokes the Session it holds for the Account: `SignOut` stays that Session's only exit.
-use super::foreground_server::{ForegroundServerErrors, ForegroundServerFlow};
-use super::team_page::{Renewal, TeamPageListKind};
+use super::foreground_server::{
+    AttemptFuture, ForegroundServerErrors, ForegroundServerFlow, ServerCommandAttempt,
+};
+use super::team_page::TeamPageListKind;
 use super::*;
 use crate::{auth_http::DeviceSessionMutation, protocol::DeviceSession, server_contract};
 use std::collections::HashSet;
@@ -170,22 +172,19 @@ async fn mutate(
     flow: &mut ForegroundServerFlow<'_>,
     mutation: DeviceSessionMutation<'_>,
 ) -> Result<(), RuntimeError> {
-    loop {
-        flow.require_current().await?;
-        let answer = flow
-            .http
-            .device_session_mutation(
-                flow.session.token.as_ref(),
-                mutation,
-                flow.lifetime.cancellation.clone(),
-            )
-            .await;
-        // A held answer from a retired Account or caller is never reported, even a failure.
-        flow.require_current().await?;
-        match flow.settle_with_one_renewal(answer?).await? {
-            Renewal::Settled(_) => return Ok(()),
-            Renewal::Renewed => {}
-        }
+    flow.send_with_one_renewal(&mutation).await?;
+    Ok(())
+}
+
+impl ServerCommandAttempt for DeviceSessionMutation<'_> {
+    type Output = ();
+    fn attempt<'s>(
+        &'s self,
+        http: &'s AuthHttpClient<'s>,
+        token: &'s str,
+        cancellation: RequestCancellation,
+    ) -> AttemptFuture<'s, ()> {
+        Box::pin(http.device_session_mutation(token, *self, cancellation))
     }
 }
 

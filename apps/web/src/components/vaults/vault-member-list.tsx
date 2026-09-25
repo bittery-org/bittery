@@ -1,5 +1,6 @@
 import type { VaultMember } from "@bittery/api-contract";
-import { useApiClient } from "@bittery/shared/api";
+import { isConnectionRequired } from "@bittery/client-runtime/presentation";
+import { useRuntimeUpdateVaultMemberRole } from "@bittery/client-runtime/react";
 import {
 	Avatar,
 	AvatarFallback,
@@ -19,12 +20,14 @@ import {
 	IconTrash as Trash2,
 	IconUsers as Users,
 } from "@bittery/ui/icons";
-import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { useVaultKeyRotation } from "@/hooks/use-vault-key-rotation";
 import { storage } from "@/lib/storage";
 import { useI18n } from "@/providers/i18n-provider";
 import { useQueryInvalidator } from "../../providers/transitional-sync-provider";
+
+/** The vault page lists members under `["runtime", "vaultMembers", accountId, vaultId]`. */
+const VAULT_MEMBER_KEYS = [["runtime", "vaultMembers"]];
 
 interface VaultMemberListProps {
 	vaultId: string;
@@ -37,7 +40,6 @@ export function VaultMemberList({
 	members,
 	userRole,
 }: VaultMemberListProps) {
-	const api = useApiClient();
 	const rotation = useVaultKeyRotation();
 	const invalidator = useQueryInvalidator();
 	const { m } = useI18n();
@@ -45,34 +47,29 @@ export function VaultMemberList({
 	const [isRotating, setIsRotating] = useState(false);
 	const [rotatingUserId, setRotatingUserId] = useState<string | null>(null);
 
-	const updateRoleMutation = useMutation({
-		mutationFn: (input: {
-			vaultId: string;
-			userId: string;
-			role: "admin" | "member" | "read-only";
-		}) =>
-			api.vaults.members.updateRole(
-				input.vaultId,
-				input.userId,
-				{
-					role: input.role,
-				},
-				{},
-			),
-		onSuccess: async () => {
-			toast.success(m.vaults_member_list_toast_role_updated());
-			await invalidator.invalidateVaultMembers(vaultId);
-		},
-		onError: () => {
-			toast.error(m.vaults_member_list_toast_role_update_failed());
-		},
-	});
+	// A closed, online-only Runtime command. The member's changed access reaches their
+	// Replica through Sync; this list only re-reads its Server members.
+	const updateRoleMutation = useRuntimeUpdateVaultMemberRole(VAULT_MEMBER_KEYS);
 
 	const handleRoleChange = (
 		userId: string,
 		newRole: "admin" | "member" | "read-only",
 	) => {
-		updateRoleMutation.mutate({ vaultId, userId, role: newRole });
+		updateRoleMutation.mutate(
+			{ vaultId, userId, role: newRole },
+			{
+				onSuccess: () => {
+					toast.success(m.vaults_member_list_toast_role_updated());
+				},
+				onError: (error) => {
+					toast.error(
+						isConnectionRequired(error)
+							? m.server_command_offline()
+							: m.vaults_member_list_toast_role_update_failed(),
+					);
+				},
+			},
+		);
 	};
 
 	const handleRemove = async (userId: string) => {

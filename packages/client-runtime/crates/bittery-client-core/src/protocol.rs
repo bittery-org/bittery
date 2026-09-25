@@ -14,6 +14,7 @@ mod device_sessions;
 mod invitations;
 mod my_invitations;
 mod rotation;
+mod team_admin;
 mod team_page;
 mod vault_members;
 pub use billing::{
@@ -31,6 +32,12 @@ pub use my_invitations::{MyInvitationAction, MyTeamInvitation};
 pub use rotation::{
     RotationCandidate, RotationFinalizeRejectionCode, RotationIntent, RotationPlanSelection,
     RotationSelection, RotationStartRejectionCode, RotationTerminalOutcome, TeamLeaveAttempt,
+};
+pub use team_admin::{
+    AuditActionGroup, AuditActionGroupFilter, AuditEventActor, AuditEventEntity, AuditEventNetwork,
+    AuditEventResult, AuditEventSource, AuditLogData, AuditLogEvent, AuditLogQuery,
+    AuditResultFilter, TeamAdminData, TeamMemberAccess, TeamMemberDevice, TeamMemberShareLink,
+    TeamMemberShareLinkStatus, TeamMemberVaultAccess, MAX_AUDIT_LOG_EVENTS,
 };
 pub use team_page::{
     TeamPageData, TeamPageDetails, TeamPageFieldError, TeamPageInvitation, TeamPageMember,
@@ -348,6 +355,58 @@ pub enum RuntimeRequest {
         )]
         account_id: AccountId,
         session_id: String,
+    },
+    /// The current Team and its members.
+    ReadTeamAdmin {
+        #[cfg_attr(
+            feature = "runtime-protocol-contract-schema",
+            schemars(with = "String")
+        )]
+        account_id: AccountId,
+    },
+    /// One member of the current Team's access inventory.
+    ReadTeamMemberAccess {
+        #[cfg_attr(
+            feature = "runtime-protocol-contract-schema",
+            schemars(with = "String")
+        )]
+        account_id: AccountId,
+        user_id: String,
+    },
+    ReadAuditLog {
+        #[cfg_attr(
+            feature = "runtime-protocol-contract-schema",
+            schemars(with = "String")
+        )]
+        account_id: AccountId,
+        query: AuditLogQuery,
+    },
+    UpdateTeam {
+        #[cfg_attr(
+            feature = "runtime-protocol-contract-schema",
+            schemars(with = "String")
+        )]
+        account_id: AccountId,
+        team_id: String,
+        name: String,
+    },
+    DeleteTeam {
+        #[cfg_attr(
+            feature = "runtime-protocol-contract-schema",
+            schemars(with = "String")
+        )]
+        account_id: AccountId,
+        team_id: String,
+    },
+    UpdateVaultMemberRole {
+        #[cfg_attr(
+            feature = "runtime-protocol-contract-schema",
+            schemars(with = "String")
+        )]
+        account_id: AccountId,
+        vault_id: String,
+        user_id: String,
+        role: crate::server_contract::VaultRole,
     },
     InspectProfileAdmission {},
     AbortProfileAdmission {
@@ -975,6 +1034,15 @@ impl fmt::Debug for RuntimeRequest {
                 .debug_struct("DeviceSession")
                 .field("account_id", account_id)
                 .finish_non_exhaustive(),
+            Self::ReadTeamAdmin { account_id }
+            | Self::ReadTeamMemberAccess { account_id, .. }
+            | Self::ReadAuditLog { account_id, .. }
+            | Self::UpdateTeam { account_id, .. }
+            | Self::DeleteTeam { account_id, .. }
+            | Self::UpdateVaultMemberRole { account_id, .. } => formatter
+                .debug_struct("TeamAdmin")
+                .field("account_id", account_id)
+                .finish_non_exhaustive(),
             Self::RecipientKeyScope { account_id }
             | Self::OwnKeyFingerprint { account_id }
             | Self::VerifyRecipientKey { account_id, .. }
@@ -1340,6 +1408,12 @@ impl RuntimeRequest {
             Self::ReadDeviceSessions { account_id }
             | Self::RenameDeviceSession { account_id, .. }
             | Self::RevokeDeviceSession { account_id, .. } => Some(account_id),
+            Self::ReadTeamAdmin { account_id }
+            | Self::ReadTeamMemberAccess { account_id, .. }
+            | Self::ReadAuditLog { account_id, .. }
+            | Self::UpdateTeam { account_id, .. }
+            | Self::DeleteTeam { account_id, .. }
+            | Self::UpdateVaultMemberRole { account_id, .. } => Some(account_id),
             Self::RecipientKeyScope { account_id }
             | Self::OwnKeyFingerprint { account_id }
             | Self::VerifyRecipientKey { account_id, .. }
@@ -2502,6 +2576,29 @@ pub enum RuntimeResponse {
     /// Core never revokes the Session it holds for this Account: `SignOut` is its only path.
     CurrentDeviceSessionRevokeRefused {
         session_id: String,
+    },
+    TeamAdmin {
+        admin: Box<TeamAdminData>,
+    },
+    TeamMemberAccess {
+        access: Box<TeamMemberAccess>,
+    },
+    AuditLog {
+        log: Box<AuditLogData>,
+    },
+    /// The Server confirmed the change; the host invalidates its Team reads.
+    TeamUpdated {
+        team_id: String,
+    },
+    /// The Server deleted the Team. The Account's new Team and any lost access arrive through
+    /// Sync and fresh reads, never through a local write.
+    TeamDeleted {
+        team_id: String,
+    },
+    VaultMemberRoleUpdated {
+        vault_id: String,
+        user_id: String,
+        role: crate::server_contract::VaultRole,
     },
     ProfileAdmissionAborted {
         admission_id: String,

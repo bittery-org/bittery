@@ -227,6 +227,38 @@ export type RuntimeDeviceSessionRevoke = Extract<
 	RuntimeResponse,
 	{ type: "deviceSessionRevoked" | "currentDeviceSessionRevokeRefused" }
 >;
+/** The current Team and its members. */
+export type RuntimeTeamAdmin = Extract<
+	RuntimeResponse,
+	{ type: "teamAdmin" }
+>["admin"];
+/** One member of the current Team's access inventory. */
+export type RuntimeTeamMemberAccess = Extract<
+	RuntimeResponse,
+	{ type: "teamMemberAccess" }
+>["access"];
+/** Typed audit filters; Core validates them and owns the Server query and its cursors. */
+export type RuntimeAuditLogQuery = Extract<
+	RuntimeRequest,
+	{ type: "readAuditLog" }
+>["query"];
+export type RuntimeAuditLog = Extract<
+	RuntimeResponse,
+	{ type: "auditLog" }
+>["log"];
+export type RuntimeAuditLogEvent = RuntimeAuditLog["events"][number];
+export type RuntimeTeamUpdated = Omit<
+	Extract<RuntimeResponse, { type: "teamUpdated" }>,
+	"type"
+>;
+export type RuntimeTeamDeleted = Omit<
+	Extract<RuntimeResponse, { type: "teamDeleted" }>,
+	"type"
+>;
+export type RuntimeVaultMemberRoleUpdated = Omit<
+	Extract<RuntimeResponse, { type: "vaultMemberRoleUpdated" }>,
+	"type"
+>;
 /** The Server-only fields of the signed-in User; identity itself is `displayIdentity`. */
 export type RuntimeCurrentUser = Extract<
 	RuntimeResponse,
@@ -593,6 +625,39 @@ export interface RuntimeClient {
 		>,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeDeviceSessionRevoke>;
+	readTeamAdmin(
+		input: Omit<Extract<RuntimeRequest, { type: "readTeamAdmin" }>, "type">,
+		options?: RuntimeCallOptions,
+	): Promise<RuntimeTeamAdmin>;
+	readTeamMemberAccess(
+		input: Omit<
+			Extract<RuntimeRequest, { type: "readTeamMemberAccess" }>,
+			"type"
+		>,
+		options?: RuntimeCallOptions,
+	): Promise<RuntimeTeamMemberAccess>;
+	readAuditLog(
+		input: Omit<Extract<RuntimeRequest, { type: "readAuditLog" }>, "type">,
+		options?: RuntimeCallOptions,
+	): Promise<RuntimeAuditLog>;
+	/** Online-only and never queued; offline rejects with `CONNECTION_REQUIRED`. */
+	updateTeam(
+		input: Omit<Extract<RuntimeRequest, { type: "updateTeam" }>, "type">,
+		options?: RuntimeCallOptions,
+	): Promise<RuntimeTeamUpdated>;
+	/** Online-only; the Account's new Team and any lost access arrive through Sync. */
+	deleteTeam(
+		input: Omit<Extract<RuntimeRequest, { type: "deleteTeam" }>, "type">,
+		options?: RuntimeCallOptions,
+	): Promise<RuntimeTeamDeleted>;
+	/** Online-only; the member's changed access reaches their Replica through Sync. */
+	updateVaultMemberRole(
+		input: Omit<
+			Extract<RuntimeRequest, { type: "updateVaultMemberRole" }>,
+			"type"
+		>,
+		options?: RuntimeCallOptions,
+	): Promise<RuntimeVaultMemberRoleUpdated>;
 	recipientKeyScope(
 		input: Omit<Extract<RuntimeRequest, { type: "recipientKeyScope" }>, "type">,
 		options?: RuntimeCallOptions,
@@ -1074,6 +1139,43 @@ export function createRuntimeClient(
 				] as const,
 				options,
 			),
+		readTeamAdmin: async (input, options) =>
+			(await call({ type: "readTeamAdmin", ...input }, "teamAdmin", options))
+				.admin,
+		readTeamMemberAccess: async (input, options) =>
+			(
+				await call(
+					{ type: "readTeamMemberAccess", ...input },
+					"teamMemberAccess",
+					options,
+				)
+			).access,
+		readAuditLog: async (input, options) =>
+			(await call({ type: "readAuditLog", ...input }, "auditLog", options)).log,
+		async updateTeam(input, callOptions) {
+			const { teamId } = await call(
+				{ type: "updateTeam", ...input },
+				"teamUpdated",
+				callOptions,
+			);
+			return { teamId };
+		},
+		async deleteTeam(input, callOptions) {
+			const { teamId } = await call(
+				{ type: "deleteTeam", ...input },
+				"teamDeleted",
+				callOptions,
+			);
+			return { teamId };
+		},
+		async updateVaultMemberRole(input, callOptions) {
+			const { vaultId, userId, role } = await call(
+				{ type: "updateVaultMemberRole", ...input },
+				"vaultMemberRoleUpdated",
+				callOptions,
+			);
+			return { vaultId, userId, role };
+		},
 		ownKeyFingerprint: (input, options) =>
 			call(
 				{ type: "ownKeyFingerprint", ...input },

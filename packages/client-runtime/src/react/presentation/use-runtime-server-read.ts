@@ -10,6 +10,22 @@ import { useRuntimeClient } from "../context";
 import { useRuntimeSession } from "../hooks";
 
 /**
+ * `variables` are the read's typed inputs (a member id, audit filters): part of the cache key
+ * and captured by `read`. `enabled: false` holds a read whose input is not chosen yet; it
+ * stays `loading`. `keepPreviousOfAccount` keeps showing the last answer while new variables
+ * are read (so "Load more" extends a list instead of blanking it) - but only an answer of the
+ * same Account, never another Account's, even for a moment.
+ */
+export interface ServerReadOptions {
+	variables?: unknown;
+	enabled?: boolean;
+	keepPreviousOfAccount?: boolean;
+}
+
+/** Whether a newer attempt of the read is in flight, e.g. behind a kept previous answer. */
+export type ServerReadResult<T> = ServerReadState<T> & { fetching: boolean };
+
+/**
  * The one binding every closed online-only Server read goes through. Each resource gets one
  * hook built on this, shared by all of its callers. Data is served only while the Account is
  * unlocked; an unreachable Server is `offline`, never retried in a loop, and refetched when
@@ -22,13 +38,35 @@ export function useRuntimeServerRead<T>(
 		accountId: string,
 		signal: AbortSignal,
 	) => Promise<T>,
-): ServerReadState<T> {
+	options: ServerReadOptions = {},
+): ServerReadResult<T> {
 	const runtime = useRuntimeClient();
 	const session = useRuntimeSession();
 	const accountId = session.state === "unlocked" ? session.accountId : null;
 	const query = useQuery(
 		accountId
-			? serverReadQuery(resource, runtime, accountId, read)
+			? {
+					...serverReadQuery(
+						resource,
+						runtime,
+						accountId,
+						read,
+						options.variables,
+					),
+					enabled: options.enabled ?? true,
+					...(options.keepPreviousOfAccount
+						? {
+								// The Account id is the key's third segment.
+								placeholderData: (
+									previous: T | undefined,
+									previousQuery?: { queryKey: readonly unknown[] },
+								) =>
+									previousQuery?.queryKey[2] === accountId
+										? previous
+										: undefined,
+							}
+						: {}),
+				}
 			: {
 					queryKey: serverReadKey(resource, null),
 					queryFn: (): Promise<T> =>
@@ -36,9 +74,12 @@ export function useRuntimeServerRead<T>(
 					enabled: false,
 				},
 	);
-	return deriveServerReadState({
-		accountId,
-		data: query.data,
-		error: query.error,
-	});
+	return {
+		...deriveServerReadState({
+			accountId,
+			data: query.data,
+			error: query.error,
+		}),
+		fetching: query.isFetching,
+	};
 }

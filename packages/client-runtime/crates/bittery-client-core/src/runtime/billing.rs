@@ -4,8 +4,9 @@
 //! for checkout); the host never supplies a URL, method, header, body or credential. An
 //! unreachable Server is `ConnectionRequired`, so a host can show entitlements as unavailable
 //! offline instead of assuming them allowed or denied.
-use super::foreground_server::{ForegroundServerErrors, ForegroundServerFlow};
-use super::team_page::Renewal;
+use super::foreground_server::{
+    AttemptFuture, ForegroundServerErrors, ForegroundServerFlow, ServerCommandAttempt,
+};
 use super::*;
 use crate::{
     auth_http::{billing_redirect_url, BillingRedirectRoute, TeamPageHttpRoute},
@@ -89,21 +90,21 @@ async fn redirect(
     flow: &mut ForegroundServerFlow<'_>,
     route: BillingRedirectRoute,
 ) -> Result<String, RuntimeError> {
-    loop {
-        flow.require_current().await?;
-        let answer = flow
-            .http
-            .billing_redirect(
-                flow.session.token.as_ref(),
-                route,
-                flow.lifetime.cancellation.clone(),
-            )
-            .await?;
-        match flow.settle_with_one_renewal(answer).await? {
-            Renewal::Settled(Some(url)) => return billing_redirect_url(&url),
-            Renewal::Settled(None) => unreachable!("a Billing redirect never answers absent"),
-            Renewal::Renewed => {}
-        }
+    match flow.send_with_one_renewal(&route).await? {
+        Some(url) => billing_redirect_url(&url),
+        None => unreachable!("a Billing redirect never answers absent"),
+    }
+}
+
+impl ServerCommandAttempt for BillingRedirectRoute {
+    type Output = String;
+    fn attempt<'s>(
+        &'s self,
+        http: &'s AuthHttpClient<'s>,
+        token: &'s str,
+        cancellation: RequestCancellation,
+    ) -> AttemptFuture<'s, String> {
+        Box::pin(http.billing_redirect(token, *self, cancellation))
     }
 }
 

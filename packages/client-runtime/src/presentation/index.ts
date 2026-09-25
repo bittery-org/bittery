@@ -35,4 +35,17 @@ export {
 	serverReadQuery,
 } from "./server-read";
 export { settledRuntimeSession } from "./session";
+export {
+	AUDIT_LOG_MAX_EVENTS,
+	AUDIT_LOG_MAX_SEARCH_BYTES,
+	AUDIT_LOG_PAGE_SIZE,
+	type AuditLogFilters,
+	canLoadMoreAuditEvents,
+	deriveAuditLogQuery,
+	readAuditLog,
+	readTeamAdmin,
+	readTeamMemberAccess,
+	TEAM_ADMIN_SERVER_READS,
+	teamAdminServerReadKeys,
+} from "./team-admin";
 export type { VaultOption } from "./vault-option";

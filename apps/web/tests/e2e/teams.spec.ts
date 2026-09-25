@@ -692,6 +692,24 @@ test("member departure rotates multiple shared vaults and an attachment", async 
 			joined.memberPage.locator(`a[href="/vaults/${secondVaultId}"]`),
 		).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 
+		// Ticket 113: the role change went through the Runtime's closed command and
+		// reached the member's Replica through Sync. The read-only Vault offers no
+		// new Item; the Vault they still hold as a member does.
+		await joined.memberPage
+			.locator(`a[href="/vaults/${firstVaultId}"]`)
+			.first()
+			.click();
+		await expect(
+			joined.memberPage.getByTestId("vault-detail-list"),
+		).toHaveAttribute("data-vault-id", firstVaultId, {
+			timeout: VAULT_READY_TIMEOUT_MS,
+		});
+		await expect(joined.memberPage.getByTestId("new-item-button")).toHaveCount(
+			0,
+			{ timeout: VAULT_READY_TIMEOUT_MS },
+		);
+		await openVault(joined.memberPage, secondVaultId);
+
 		// Let finalization commit, then lose only its response. Replaying the exact
 		// request proves recovery returns the stored result instead of rotating a
 		// second time or treating the already-removed member as a new operation.

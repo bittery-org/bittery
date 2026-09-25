@@ -77,6 +77,8 @@ export const ROOT_ALLOWLIST = Object.freeze([
 	"PortalSessionResponse",
 	"SessionResponse",
 	"RenameSessionRequest",
+	"AuditEventsResponse",
+	"MemberAccessResponse",
 ]);
 
 // These fields are intentionally unconstrained JSON in the Server contract. Every other schema in
@@ -85,6 +87,8 @@ export const ROOT_ALLOWLIST = Object.freeze([
 const FREE_JSON_FIELDS = new Set([
 	"ItemOperationResult.details",
 	"SyncEventResponse.metadata",
+	// Displayed as text only: Core pretty-prints it into `AuditLogEvent.metadataJson`.
+	"TeamEvent.metadata",
 ]);
 
 // Authentication request bytes are part of the established SRP protocol evidence. OpenAPI object
