@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chromium } from "../../../apps/extension/node_modules/playwright/index.mjs";
+import { launchHeadlessChromium } from "./support/chromium";
 
 const servers: Array<ReturnType<typeof Bun.serve>> = [];
 afterAll(() => {
@@ -32,7 +32,7 @@ describe("Vault-image artifact in actual Chromium IndexedDB", () => {
 			},
 		});
 		servers.push(server);
-		const browser = await chromium.launch({ headless: true });
+		const browser = await launchHeadlessChromium();
 		try {
 			const page = await browser.newPage();
 			await page.goto(`http://127.0.0.1:${server.port}/`);
@@ -84,7 +84,7 @@ describe("Vault-image artifact in actual Chromium IndexedDB", () => {
 			},
 		});
 		servers.push(server);
-		const browser = await chromium.launch({ headless: true });
+		const browser = await launchHeadlessChromium();
 		try {
 			const page = await browser.newPage();
 			await page.goto(`http://127.0.0.1:${server.port}/`);
@@ -132,7 +132,7 @@ describe("Vault-image artifact in actual Chromium IndexedDB", () => {
 			},
 		});
 		servers.push(server);
-		const browser = await chromium.launch({ headless: true });
+		const browser = await launchHeadlessChromium();
 		try {
 			const page = await browser.newPage();
 			await page.goto(`http://127.0.0.1:${server.port}/`);
@@ -181,7 +181,7 @@ describe("Vault-image artifact in actual Chromium IndexedDB", () => {
 			},
 		});
 		servers.push(server);
-		const browser = await chromium.launch({ headless: true });
+		const browser = await launchHeadlessChromium();
 		try {
 			const page = await browser.newPage();
 			await page.goto(`http://127.0.0.1:${server.port}/`);

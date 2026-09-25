@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { chromium } from "@playwright/test";
+import { launchHeadlessChromium } from "../../../../packages/client-runtime/tests/support/chromium";
 
 const modules: Record<string, string> = {
 	"@bittery/client-runtime/react": `
@@ -72,7 +72,7 @@ test("Import hook uses durable projection outcomes for categories, mappings, bat
 						headers: { "content-type": "text/html" },
 					}),
 	});
-	const browser = await chromium.launch({ headless: true });
+	const browser = await launchHeadlessChromium();
 	try {
 		for (const scenario of [
 			"new",

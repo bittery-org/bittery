@@ -111,6 +111,7 @@
 		"fake-indexeddb": "6.2.4",
 		"jsdom": "^26.0.0",
 		"json-schema-to-typescript": "15.0.4",
+		"playwright": "^1.62.1",
 		"react": "catalog:",
 		"react-dom": "catalog:"
 	},

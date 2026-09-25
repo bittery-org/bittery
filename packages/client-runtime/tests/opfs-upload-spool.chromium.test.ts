@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { chromium } from "../../../apps/extension/node_modules/playwright/index.mjs";
+import { launchHeadlessPersistentChromium } from "./support/chromium";
 
 const temporaryPaths: string[] = [];
 
@@ -92,8 +92,7 @@ describe("OPFS upload spool in an actual MV3 service worker", () => {
 			}),
 		);
 
-		const context = await chromium.launchPersistentContext(userDataDirectory, {
-			headless: false,
+		const context = await launchHeadlessPersistentChromium(userDataDirectory, {
 			args: [
 				`--disable-extensions-except=${extensionDirectory}`,
 				`--load-extension=${extensionDirectory}`,
@@ -185,8 +184,7 @@ describe("Runtime-driven spool teardown in an actual MV3 service worker", () => 
 			}),
 		);
 
-		const context = await chromium.launchPersistentContext(userDataDirectory, {
-			headless: false,
+		const context = await launchHeadlessPersistentChromium(userDataDirectory, {
 			args: [
 				`--disable-extensions-except=${extensionDirectory}`,
 				`--load-extension=${extensionDirectory}`,

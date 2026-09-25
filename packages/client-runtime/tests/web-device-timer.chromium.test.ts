@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
-import { chromium } from "../../../apps/extension/node_modules/playwright/index.mjs";
+import {
+	type HeadlessBrowser,
+	launchHeadlessChromium,
+} from "./support/chromium";
 import type { timerProbe as probe } from "./web-device-timer-chromium-harness";
 
 test("actual WASM Device timer preserves long deadlines and clears cancelled host waits", async () => {
@@ -43,9 +46,9 @@ test("actual WASM Device timer preserves long deadlines and clears cancelled hos
 			return new Response(null, { status: 404 });
 		},
 	});
-	let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+	let browser: HeadlessBrowser | undefined;
 	try {
-		browser = await chromium.launch({ headless: false });
+		browser = await launchHeadlessChromium();
 		const page = await browser.newPage();
 		const errors: string[] = [];
 		page.on("pageerror", (error) => errors.push(error.message));

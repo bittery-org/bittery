@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chromium } from "../../../apps/extension/node_modules/playwright/index.mjs";
+import { launchHeadlessChromium } from "./support/chromium";
 
 const servers: Array<ReturnType<typeof Bun.serve>> = [];
 
@@ -150,7 +150,7 @@ describe("Attachment Upload joined production path in actual Chromium", () => {
 			},
 		});
 		servers.push(server);
-		const browser = await chromium.launch({ headless: true });
+		const browser = await launchHeadlessChromium();
 		try {
 			const page = await browser.newPage();
 			await page.goto(`http://127.0.0.1:${server.port}/`);

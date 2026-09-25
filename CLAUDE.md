@@ -26,9 +26,9 @@ for Rust server work. Run `pnpm check:ci` before a phase completes and `pnpm che
 changed. Documentation-only changes require valid links and `git diff --check`.
 
 The client Runtime Chromium suites (`pnpm --filter @bittery/client-runtime run test:chromium`, the
-last step of `pnpm check:ci`) launch headed Chromium and must run under `xvfb-run`. On a desktop
-without Xvfb (macOS) do not run them and never remove the Xvfb requirement: record the gate as not
-run locally and leave it to Linux or CI. The Web Playwright suites are headless.
+last step of `pnpm check:ci`) run on macOS and Linux without a display server. Every launch goes
+through `packages/client-runtime/tests/support/chromium.ts`, which forces Chromium's new headless
+mode; never launch Playwright directly or headed there. The Web Playwright suites are headless.
 
 Run Extension test files in separate Bun processes. Server tests require the development database.
 End-to-end tests rebuild the Server and boot Vite, so reserve them for acceptance paths.

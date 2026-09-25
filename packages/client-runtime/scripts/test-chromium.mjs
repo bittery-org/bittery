@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { accessSync, constants, mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { join } from "node:path";
 
 const allSuites = [
 	"tests/web-device-timer.chromium.test.ts",
@@ -51,24 +51,6 @@ if (suites === undefined) {
 	process.exit(2);
 }
 
-const xvfbAvailable = (process.env.PATH ?? "")
-	.split(delimiter)
-	.filter((directory) => directory.length > 0)
-	.some((directory) => {
-		try {
-			accessSync(join(directory, "xvfb-run"), constants.X_OK);
-			return true;
-		} catch {
-			return false;
-		}
-	});
-if (!xvfbAvailable) {
-	console.error(
-		"xvfb-run is required for the client Runtime Chromium acceptance gate; install Xvfb and retry.",
-	);
-	process.exit(1);
-}
-
 let joinedUploadBindingsRoot;
 if (
 	suites.some((suite) =>
@@ -99,34 +81,31 @@ if (
 	}
 }
 
+// Every suite launches Chromium through tests/support/chromium.ts, which forces new headless
+// mode, so the gate needs no display server and runs the same way on macOS and Linux.
+// Suites run one at a time: each owns local fixture servers and Chromium processes.
+// Playwright's debug mode opens its Inspector and forces headed launches, and the Selenium
+// variables send launches to a remote grid; the gate never passes either on to a suite.
+const {
+	PWDEBUG: _debug,
+	npm_config_pwdebug: _npmDebug,
+	npm_package_config_pwdebug: _packageDebug,
+	SELENIUM_REMOTE_URL: _seleniumUrl,
+	SELENIUM_REMOTE_CAPABILITIES: _seleniumCapabilities,
+	...suiteEnvironment
+} = process.env;
 for (const suite of suites) {
-	const result = spawnSync(
-		"xvfb-run",
-		[
-			"--auto-servernum",
-			"--server-args=-screen 0 1280x1024x24",
-			"bun",
-			"test",
-			suite,
-		],
-		{
-			stdio: "inherit",
-			env: {
-				...process.env,
-				...(joinedUploadBindingsRoot === undefined
-					? {}
-					: {
-							BITTERY_JOINED_UPLOAD_BINDINGS_ROOT: joinedUploadBindingsRoot,
-						}),
-			},
+	const result = spawnSync("bun", ["test", suite], {
+		stdio: "inherit",
+		env: {
+			...suiteEnvironment,
+			...(joinedUploadBindingsRoot === undefined
+				? {}
+				: {
+						BITTERY_JOINED_UPLOAD_BINDINGS_ROOT: joinedUploadBindingsRoot,
+					}),
 		},
-	);
-	if (result.error?.code === "ENOENT") {
-		console.error(
-			"xvfb-run is required for the client Runtime Chromium acceptance gate; install Xvfb and retry.",
-		);
-		process.exit(1);
-	}
+	});
 	if (result.error) throw result.error;
 	if (result.status !== 0) {
 		if (joinedUploadBindingsRoot !== undefined)

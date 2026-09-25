@@ -1,14 +1,14 @@
 import { afterAll, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
+import type { BrowserContext, Page } from "playwright";
 import {
-	type BrowserContext,
-	chromium,
-	type Page,
-} from "../../../apps/extension/node_modules/playwright/index.mjs";
+	type HeadlessBrowser,
+	launchHeadlessChromium,
+} from "./support/chromium";
 
 // Match the existing Create Vault harness: repeated Bun DevTools pipe teardown can break
 // a later launch. Only Chromium is shared; each history owns an isolated storage context.
-let browserTask: ReturnType<typeof chromium.launch> | undefined;
+let browserTask: Promise<HeadlessBrowser> | undefined;
 const servers: Array<ReturnType<typeof Bun.serve>> = [];
 afterAll(async () => {
 	try {
@@ -81,7 +81,7 @@ async function withRecoveryBrowser(
 	servers.push(server);
 	let context: BrowserContext | undefined;
 	try {
-		browserTask ??= chromium.launch({ headless: false });
+		browserTask ??= launchHeadlessChromium();
 		context = await (await browserTask).newContext();
 		const isolated = context;
 		const errors: string[] = [];

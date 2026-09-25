@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chromium } from "../../../apps/extension/node_modules/playwright/index.mjs";
+import { launchHeadlessChromium } from "./support/chromium";
 
 const servers: Array<ReturnType<typeof Bun.serve>> = [];
 
@@ -32,7 +32,7 @@ describe("Account writer lease in actual Chromium contexts", () => {
 			},
 		});
 		servers.push(server);
-		const browser = await chromium.launch({ headless: true });
+		const browser = await launchHeadlessChromium();
 		try {
 			const context = await browser.newContext();
 			const first = await context.newPage();

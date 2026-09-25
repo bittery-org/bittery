@@ -1,8 +1,11 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chromium } from "../../../apps/extension/node_modules/playwright/index.mjs";
+import {
+	type HeadlessBrowser,
+	launchHeadlessChromium,
+} from "./support/chromium";
 
 const servers: Array<ReturnType<typeof Bun.serve>> = [];
-let suiteBrowser: ReturnType<typeof chromium.launch> | undefined;
+let suiteBrowser: Promise<HeadlessBrowser> | undefined;
 
 afterAll(async () => {
 	if (suiteBrowser) await (await suiteBrowser).close();
@@ -73,7 +76,7 @@ async function chromiumHarness() {
 		},
 	});
 	servers.push(server);
-	suiteBrowser ??= chromium.launch({ headless: true });
+	suiteBrowser ??= launchHeadlessChromium();
 	// A fresh context isolates storage, Workers and pages for every case.
 	const browser = await (await suiteBrowser).newContext();
 	const page = await browser.newPage();
@@ -198,7 +201,7 @@ describe("Attachment Download production sink in actual Chromium", () => {
 			},
 		});
 		servers.push(server);
-		const browser = await chromium.launch({ headless: true });
+		const browser = await launchHeadlessChromium();
 		try {
 			const page = await browser.newPage();
 			await page.goto(`http://127.0.0.1:${server.port}/`);

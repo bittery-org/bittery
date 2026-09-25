@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { resolve } from "node:path";
-import { chromium } from "../../../apps/extension/node_modules/playwright/index.mjs";
+import { launchHeadlessChromium } from "./support/chromium";
 
 const servers: Array<ReturnType<typeof Bun.serve>> = [];
 const ACCESS_KEY = "chromium-access-key";
@@ -188,7 +188,7 @@ describe("Vault image signed PUT in actual Chromium", () => {
 			uploadUrl: string;
 			requiredHeaders: Array<{ name: string; value: string }>;
 		};
-		const browser = await chromium.launch({ headless: true });
+		const browser = await launchHeadlessChromium();
 		try {
 			const page = await browser.newPage();
 			await page.goto(`${endpoint}/`);

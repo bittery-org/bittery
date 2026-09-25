@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
-import { chromium } from "../../../apps/extension/node_modules/playwright/index.mjs";
+import {
+	type HeadlessBrowser,
+	launchHeadlessChromium,
+} from "./support/chromium";
 
 test("actual WASM close retains the Account lease until an invoked orphan deletion settles", async () => {
 	const bindingsRoot = process.env.BITTERY_JOINED_UPLOAD_BINDINGS_ROOT;
@@ -47,9 +50,9 @@ test("actual WASM close retains the Account lease until an invoked orphan deleti
 			return new Response("Unexpected fixture route", { status: 500 });
 		},
 	});
-	let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+	let browser: HeadlessBrowser | undefined;
 	try {
-		browser = await chromium.launch({ headless: false });
+		browser = await launchHeadlessChromium();
 		const context = await browser.newContext();
 		const owner = await context.newPage();
 		const next = await context.newPage();

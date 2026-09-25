@@ -1,26 +1,32 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
+import type { BrowserContext, Page } from "playwright";
 import {
-	type BrowserContext,
-	chromium,
-} from "../../../apps/extension/node_modules/playwright/index.mjs";
+	type HeadlessBrowser,
+	launchHeadlessChromium,
+} from "./support/chromium";
 
 const servers: Array<ReturnType<typeof Bun.serve>> = [];
+// A case replaces its release callbacks, so an earlier case's held response can stay pending.
+// Bun's `server.stop(true)` waits for every pending handler; teardown releases them all first.
+const heldFixtureResponses = new Set<() => void>();
 // Bun's repeated child-process DevTools pipe teardown can disconnect a later launch.
 // Share only the browser process; every history keeps its own Worker and storage context.
-let browserTask: ReturnType<typeof chromium.launch> | undefined;
+let browserTask: Promise<HeadlessBrowser> | undefined;
 function acceptanceBrowser() {
-	browserTask ??= chromium.launch({ headless: false });
+	browserTask ??= launchHeadlessChromium();
 	return browserTask;
 }
 afterAll(async () => {
 	try {
 		await (await browserTask)?.close();
 	} finally {
-		for (const server of servers) await server.stop(true);
+		for (const release of heldFixtureResponses) release();
+		await Promise.all(servers.map((server) => server.stop(true)));
 	}
-});
+	// Closing the shared browser and ~40 fixture servers can outlast Bun's 5 s default on a busy host.
+}, 30_000);
 
 type Mode =
 	| "success"
@@ -401,6 +407,7 @@ describe("create-Vault joined production path in actual Chromium", () => {
 				) {
 					if (state.holdBootstrap)
 						await new Promise<void>((resolve) => {
+							heldFixtureResponses.add(resolve);
 							releaseBootstrap = resolve;
 						});
 					const phase = url.searchParams.get("phase");
@@ -476,6 +483,7 @@ describe("create-Vault joined production path in actual Chromium", () => {
 							state.cleanedStagingKeys.push(objectKey);
 						if (state.holdCleanupResponse && state.cleanupCount === 1)
 							await new Promise<void>((resolve) => {
+								heldFixtureResponses.add(resolve);
 								releaseCleanupResponse = resolve;
 							});
 						if (state.mode === "rejection" || state.mode === "teardown")
@@ -1750,7 +1758,7 @@ function archiveAcceptanceScripts() {
 async function withVaultArchive(
 	withAttachment: boolean,
 	exercise: (fixture: {
-		page: import("../../../apps/extension/node_modules/playwright/index.mjs").Page;
+		page: Page;
 		original: { selectedVaultId: string; vaultIds: string[] };
 		hide(): void;
 		readmit(): void;
