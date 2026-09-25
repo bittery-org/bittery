@@ -38,6 +38,12 @@ export default defineConfig({
 		// worker's navigation reloads the others' pages mid-flow.
 		...(isE2E && { hmr: false }),
 	},
+	// Paraglide emits one module per message (thousands). Unbundled, an HTTP/2
+	// proxy such as Caddy fans them out into more concurrent upstream
+	// connections than the dev server accepts, and the page load fails with 502s.
+	optimizeDeps: {
+		include: ["@bittery/i18n/paraglide/messages"],
+	},
 	// Discovered lazily (recovery-kit imports pdf-lib on demand, and the router
 	// code-splits every route), which is what triggers that mid-run re-optimize.
 	...(isE2E && {

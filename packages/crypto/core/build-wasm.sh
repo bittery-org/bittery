@@ -44,7 +44,8 @@ cargo_features=()
 if [[ "${BITTERY_BINDING_TEST_HARNESS:-0}" == "1" ]]; then
 	cargo_features=(--features binding-test-harness)
 fi
-cargo build --manifest-path crate/Cargo.toml --release --target wasm32-unknown-unknown "${cargo_features[@]}"
+# macOS ships bash 3.2, where `set -u` rejects expanding an empty array.
+cargo build --manifest-path crate/Cargo.toml --release --target wasm32-unknown-unknown ${cargo_features[@]+"${cargo_features[@]}"}
 WASM_TARGET_ROOT="${CARGO_TARGET_DIR:-$PWD/crate/target}"
 wasm-bindgen --target web --omit-default-module-path --out-name index \
 	--out-dir "$WASM_BINDINGS_OUTPUT" \
