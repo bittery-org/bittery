@@ -55,7 +55,10 @@ the same offline behaviour. Key-material ceremonies and Signup/Recovery are sepa
    checkout, go to [116](issues/116-runtime-owned-signup-and-recovery.md). Public callers stay on the
    public client. [107](issues/107-runtime-recipient-provisioning-and-rotation.md) keeps
    `InviteDialog`, `AddMemberDialog` and `useVaultKeyRotation`. Team avatar upload and removal go to
-   [117](issues/117-runtime-team-avatar.md) (added 2026-09-25, found by 114's inventory). Same-profile cross-tab Session
+   [117](issues/117-runtime-team-avatar.md) (added 2026-09-25, found by 114's inventory). Web Vault writes and
+   conversion go to [118](issues/118-web-vault-writes-through-runtime.md), invite-link accept/decline to
+   [119](issues/119-runtime-invitation-link-response.md) and the Travel unlock-policy check to
+   [120](issues/120-runtime-travel-unlock-policy-check.md) (added 2026-09-25 from the same inventory). Same-profile cross-tab Session
    arbitration stays with [78](issues/78-cross-host-runtime-cleanup-and-conformance.md).
 
 ## Caller inventory

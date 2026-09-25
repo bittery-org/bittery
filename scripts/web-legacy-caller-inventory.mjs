@@ -757,9 +757,15 @@ export function buildInventory({
 		unowned: callers
 			.filter((entry) => entry.owner === "unowned")
 			.map((entry) => entry.caller),
-		// Owned files that no longer reach a legacy client: remove them from `OWNERS`.
-		stale: [...owners.keys()]
-			.filter((file) => !callers.some((entry) => entry.caller === file))
+		// Owned files that no longer reach an authenticated legacy client (gone, or left with
+		// public sites only): remove them from `OWNERS`.
+		stale: [...owners.entries()]
+			.filter(
+				([file, owner]) =>
+					owner !== "wiring" &&
+					!callers.some((entry) => entry.caller === file && entry.authenticated),
+			)
+			.map(([file]) => file)
 			.sort(),
 		misowned: callers
 			.filter(

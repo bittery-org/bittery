@@ -107,3 +107,14 @@ apps/web/src/routes/share.$token.tsx → public
     public useApiClient() as api: share.access, share.emailAccess, share.verifyEmail
     public apiQueries.shares.public
 ```
+
+2026-09-25 implementation integrated on `web-residual/integration` after independent static review
+(two rounds). `scripts/web-legacy-caller-inventory.mjs` is the executable inventory; `architecture:check`
+runs it with `--check`, which fails on an unowned, misowned or stale owner entry (including an owned
+file left with public sites only). Zero-caller `apiQueries`/`apiQueryKeys` entries, the unused router
+`api` context and three unused stored-token factories are removed; nothing another host executes was
+deleted. Ticket 78 records the remaining owners. The review also found three 115 ceremony dialogs
+listing Vaults on mount while closed; they now read only while open, as their `auth.me` read already
+did. `node --test scripts/web-legacy-caller-inventory.test.mjs` passes 5/5 and the inventory
+`--check` exits 0 (both plain `node`, no build). The no-401 browser spec and full CI still run once on
+the integrated `pivot/rust-client-core`; status stays `claimed` until then.

@@ -139,6 +139,8 @@ test("follows named imports through barrels and classifies callers", () => {
 				'const api = useApiClient();\nexport const E = (t) => api.share.public(t);\n',
 			"apps/web/src/screen.tsx":
 				'import { C } from "@/owned";\nexport const F = () => C();\n',
+			"apps/web/src/formerly-owned.tsx":
+				'const api = useApiClient();\nexport const G = (t) => api.share.public(t);\n',
 		});
 		const inventory = buildInventory({
 			repoRoot: root,
@@ -146,12 +148,15 @@ test("follows named imports through barrels and classifies callers", () => {
 				["apps/web/src/owned.tsx", "107"],
 				// Moved to the Runtime: the entry must go, not linger.
 				["apps/web/src/clean.tsx", "117"],
+				// Left with public sites only once its authenticated call moved: also stale.
+				["apps/web/src/formerly-owned.tsx", "119"],
 			]),
 		});
 		const byCaller = new Map(
 			inventory.callers.map((entry) => [entry.caller, entry]),
 		);
 		assert.deepEqual([...byCaller.keys()], [
+			"apps/web/src/formerly-owned.tsx",
 			"apps/web/src/owned.tsx",
 			"apps/web/src/share.tsx",
 			"apps/web/src/starred.tsx",
@@ -167,7 +172,10 @@ test("follows named imports through barrels and classifies callers", () => {
 		assert.equal(byCaller.get("apps/web/src/share.tsx").owner, "public");
 		assert.equal(byCaller.get("apps/web/src/starred.tsx").owner, "unowned");
 		assert.deepEqual(inventory.unowned, ["apps/web/src/starred.tsx"]);
-		assert.deepEqual(inventory.stale, ["apps/web/src/clean.tsx"]);
+		assert.deepEqual(inventory.stale, [
+			"apps/web/src/clean.tsx",
+			"apps/web/src/formerly-owned.tsx",
+		]);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
