@@ -2,7 +2,10 @@ import type {
 	RuntimeClient,
 	RuntimeVaultExportHandle,
 } from "@bittery/client-runtime/client";
-import { observeAccountDeparture } from "@bittery/client-runtime/presentation";
+import {
+	deriveAccountIdentity,
+	observeAccountDeparture,
+} from "@bittery/client-runtime/presentation";
 import type { VaultExportProjection } from "@bittery/client-runtime/protocol";
 import type { AttachmentDownloadSinkGrants } from "@bittery/client-runtime/web";
 import type { DecryptedItemData } from "@bittery/shared/types";
@@ -57,9 +60,7 @@ export async function createRuntimeVaultArchive(
 	if (session.state !== "unlocked" || !session.accountId)
 		throw new Error("Unlock an Account before exporting");
 	const accountId = session.accountId;
-	const identity = session.accounts.find(
-		(account) => account.accountId === accountId,
-	)?.displayIdentity;
+	const identity = deriveAccountIdentity(session);
 	if (!identity) throw new Error("Runtime Account identity is unavailable");
 	// Inventory chooses scopes only. Its private Item frame is not retained by this attempt.
 	const vaultIds = (() => {

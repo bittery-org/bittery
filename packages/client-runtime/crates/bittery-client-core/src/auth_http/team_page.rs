@@ -214,11 +214,11 @@ impl AuthHttpClient<'_> {
             )),
             HttpResponse::NetworkFailure => Err(RuntimeError::new(
                 unreachable,
-                "Team page read is unavailable",
+                "Server is unreachable",
             )),
             HttpResponse::ResponseTooLarge => Err(RuntimeError::new(
                 RuntimeErrorCode::RetryableTransport,
-                "Team page read is unavailable",
+                "Server answer was too large",
             )),
         }
     }

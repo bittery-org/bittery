@@ -1,4 +1,5 @@
 import { RuntimeRequestError } from "@bittery/client-runtime/client";
+import { deriveActiveAccountDisplayIdentity } from "@bittery/client-runtime/presentation";
 import {
 	useRuntimeClient,
 	useRuntimeSession,
@@ -134,9 +135,7 @@ export default function SignInForm({
 		: m.auth_signin_description_default();
 	const selectedEmail =
 		runtimeSession.accountId !== null
-			? runtimeSession.accounts.find(
-					(account) => account.accountId === runtimeSession.accountId,
-				)?.displayIdentity?.email
+			? deriveActiveAccountDisplayIdentity(runtimeSession)?.email
 			: sessionState?.email;
 	const initialEmail = isQuickUnlock ? (selectedEmail ?? "") : "";
 	const initialSecretKey = isQuickUnlock

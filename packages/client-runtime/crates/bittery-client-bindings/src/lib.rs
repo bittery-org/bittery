@@ -4444,6 +4444,10 @@ impl From<core::RuntimeResponse> for RuntimeResponse {
             core::RuntimeResponse::TeamPage { .. } => {
                 unreachable!("native binding cannot issue ReadTeamPage")
             }
+            // Ticket 110 likewise exposes ReadCurrentUser through the Web JSON protocol only.
+            core::RuntimeResponse::CurrentUser { .. } => {
+                unreachable!("native binding cannot issue ReadCurrentUser")
+            }
             core::RuntimeResponse::ProfileAdmissionAborted { admission_id } => {
                 Self::ProfileAdmissionAborted { admission_id }
             }

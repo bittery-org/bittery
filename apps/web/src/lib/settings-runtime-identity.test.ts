@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { RuntimeSessionSnapshot } from "@bittery/client-runtime/client";
+import { deriveActiveAccountDisplayIdentity } from "@bittery/client-runtime/presentation";
 import {
 	activeRuntimeAccountDeletionTarget,
-	activeRuntimeAccountDisplayIdentity,
 	advanceSettingsDeletionGesture,
 } from "./settings-runtime-identity";
 
@@ -55,7 +55,7 @@ describe("Settings deletion Runtime identity wiring", () => {
 			code: null,
 		};
 
-		expect(activeRuntimeAccountDisplayIdentity(session)).toMatchObject({
+		expect(deriveActiveAccountDisplayIdentity(session)).toMatchObject({
 			email: "person@example.test",
 		});
 	});
@@ -86,8 +86,8 @@ describe("Settings deletion Runtime identity wiring", () => {
 			accountId: "account-stale",
 		} satisfies RuntimeSessionSnapshot;
 
-		expect(activeRuntimeAccountDisplayIdentity(recoverySession)).toBeNull();
-		expect(activeRuntimeAccountDisplayIdentity(staleSession)).toBeNull();
+		expect(deriveActiveAccountDisplayIdentity(recoverySession)).toBeNull();
+		expect(deriveActiveAccountDisplayIdentity(staleSession)).toBeNull();
 	});
 
 	test("holds the first deletion gesture target across fallback activation and incomplete dismissal", () => {

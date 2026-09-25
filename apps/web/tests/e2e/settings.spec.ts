@@ -163,10 +163,30 @@ function errorToast(page: Page) {
 		.first();
 }
 
+/** Every 401 the Server answers for the current-user resource, from here on. */
+function recordCurrentUserUnauthorized(page: Page): string[] {
+	const unauthorized: string[] = [];
+	page.on("response", (response) => {
+		if (
+			response.request().method() === "GET" &&
+			new URL(response.url()).pathname === "/api/v1/users/me" &&
+			response.status() === 401
+		)
+			unauthorized.push(response.url());
+	});
+	return unauthorized;
+}
+
+/** The Account menu in the sidebar footer names the signed-in User. */
+function userMenu(page: Page) {
+	return page.getByTestId("user-menu");
+}
+
 test("the account tab shows the identity signup created, and offers no way to rename it", async ({
 	page,
 }) => {
 	test.setTimeout(TEST_BUDGET_MS);
+	const unauthorized = recordCurrentUserUnauthorized(page);
 	await signIn(page, user);
 	await openSettings(page);
 
@@ -176,6 +196,7 @@ test("the account tab shows the identity signup created, and offers no way to re
 	await expect(
 		account.getByText(secretKeyHint(user.secretKey), { exact: true }),
 	).toBeVisible();
+	await expect(userMenu(page)).toContainText(user.name);
 
 	// The Email card is the only one of the three that carries an action. The
 	// Name card is display-only and the server exposes no rename at all - see the
@@ -190,6 +211,39 @@ test("the account tab shows the identity signup created, and offers no way to re
 		.filter({ hasText: uiText("settings_field_name") })
 		.first();
 	await expect(nameCard.getByRole("button")).toHaveCount(0);
+
+	// Runtime Sign-in leaves no legacy credential; nothing on the page may ask the
+	// Server for the current User without the Runtime's Session.
+	expect(unauthorized).toEqual([]);
+});
+
+test("the account tab and sidebar keep the local identity while the Device is offline", async ({
+	page,
+}) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	await signIn(page, user);
+	await openSettings(page);
+	await expect(
+		page.getByRole("tabpanel").getByText(user.email, { exact: true }),
+	).toBeVisible();
+
+	// The route chunks are loaded; from here the Server is unreachable.
+	await page.context().setOffline(true);
+	try {
+		// Re-render the Account tab from scratch while offline.
+		await openSettingsTab(page, "general");
+		await openSettingsTab(page, "account");
+		const account = page.getByRole("tabpanel");
+		await expect(account.getByText(user.name, { exact: true })).toBeVisible();
+		await expect(account.getByText(user.email, { exact: true })).toBeVisible();
+		await expect(
+			account.getByText(secretKeyHint(user.secretKey), { exact: true }),
+		).toBeVisible();
+		await expect(userMenu(page)).toContainText(user.name);
+		await expect(userMenu(page)).toContainText(user.email);
+	} finally {
+		await page.context().setOffline(false);
+	}
 });
 
 test("the devices tab lists every session, renames this one and revokes another", async ({

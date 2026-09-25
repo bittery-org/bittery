@@ -1,13 +1,11 @@
-import { useApiClient } from "@bittery/shared/api";
-import { apiQueries } from "@bittery/shared/api-query";
-import { useQuery } from "@tanstack/react-query";
+import { useRuntimeSession } from "@bittery/client-runtime/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 const DISMISSED_PREFIX = "onboarding.import.dismissed.";
 const COMPLETED_PREFIX = "onboarding.import.completed.";
 
-function getScopedKey(prefix: string, userId: string): string {
-	return `${prefix}${userId}`;
+function getScopedKey(prefix: string, accountId: string): string {
+	return `${prefix}${accountId}`;
 }
 
 function readLocalFlag(key: string): boolean {
@@ -29,20 +27,21 @@ function writeLocalFlag(key: string, value: boolean): void {
 }
 
 export function useImportOnboardingState() {
-	const api = useApiClient();
-	const userQuery = useQuery(apiQueries.auth.me(api));
-	const userId = userQuery.data?.id ?? null;
+	// Scoped to the unlocked Runtime Account, which is known offline; the flags are
+	// Device-local presentation state, never Server state.
+	const session = useRuntimeSession();
+	const accountId = session.state === "unlocked" ? session.accountId : null;
 
 	const [isDismissed, setIsDismissed] = useState(false);
 	const [isCompleted, setIsCompleted] = useState(false);
 
 	const dismissedKey = useMemo(
-		() => (userId ? getScopedKey(DISMISSED_PREFIX, userId) : null),
-		[userId],
+		() => (accountId ? getScopedKey(DISMISSED_PREFIX, accountId) : null),
+		[accountId],
 	);
 	const completedKey = useMemo(
-		() => (userId ? getScopedKey(COMPLETED_PREFIX, userId) : null),
-		[userId],
+		() => (accountId ? getScopedKey(COMPLETED_PREFIX, accountId) : null),
+		[accountId],
 	);
 
 	useEffect(() => {
@@ -80,11 +79,11 @@ export function useImportOnboardingState() {
 	}, [dismissedKey]);
 
 	return {
-		userId,
-		isReady: !!userId,
+		accountId,
+		isReady: !!accountId,
 		isDismissed,
 		isCompleted,
-		showCard: !!userId && !isDismissed && !isCompleted,
+		showCard: !!accountId && !isDismissed && !isCompleted,
 		markDismissed,
 		markCompleted,
 		clearDismissed,

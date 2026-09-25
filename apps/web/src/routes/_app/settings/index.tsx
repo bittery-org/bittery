@@ -1,7 +1,9 @@
-import { useRuntimeSession } from "@bittery/client-runtime/react";
+import {
+	useRuntimeAccountIdentity,
+	useRuntimeCurrentUser,
+	useRuntimeSession,
+} from "@bittery/client-runtime/react";
 import { type AppLocale, supportedLocales } from "@bittery/i18n";
-import { useApiClient } from "@bittery/shared/api";
-import { apiQueries } from "@bittery/shared/api-query";
 import {
 	Badge,
 	Button,
@@ -35,7 +37,6 @@ import {
 	IconUpload as Upload,
 	IconUser as User,
 } from "@bittery/ui/icons";
-import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { Monitor, Moon, Sun } from "lucide-react";
 import { useTheme } from "next-themes";
@@ -70,14 +71,18 @@ export const Route = createFileRoute("/_app/settings/")({
 const GITHUB_REPO = "bittery-org/bittery";
 
 function SettingsPage() {
-	const api = useApiClient();
 	const { locale, setLocale, m } = useI18n();
 	const { theme, setTheme } = useTheme();
 	const activeLocaleLabel =
 		locale === "en" ? m.i18n_language_en() : m.i18n_language_de();
 	const ActiveLocaleFlag =
 		locale === "en" ? IconFlagUnitedStates : IconFlagGermany;
-	const userQuery = useQuery(apiQueries.auth.me(api));
+	// Identity is the Runtime's local projection and renders offline; only the Recovery
+	// Key status is Server-only, and it is simply absent while the Server is unreachable.
+	const identity = useRuntimeAccountIdentity();
+	const currentUserRead = useRuntimeCurrentUser();
+	const currentUser =
+		currentUserRead.status === "ready" ? currentUserRead.data : null;
 	const runtimeSession = useRuntimeSession();
 	const activeDeletionTarget =
 		activeRuntimeAccountDeletionTarget(runtimeSession);
@@ -105,9 +110,9 @@ function SettingsPage() {
 					<h1 className="truncate font-semibold text-lg tracking-[-0.015em]">
 						{m.settings_page_hero_heading()}
 					</h1>
-					{userQuery.data?.email && (
+					{identity?.email && (
 						<p className="truncate text-muted-foreground text-xs">
-							{userQuery.data.email}
+							{identity.email}
 						</p>
 					)}
 				</div>
@@ -164,7 +169,7 @@ function SettingsPage() {
 							</p>
 						</div>
 
-						{userQuery.isLoading ? (
+						{runtimeSession.state === "loading" ? (
 							<div className="grid gap-4 sm:grid-cols-2">
 								<Skeleton className="h-28" />
 								<Skeleton className="h-28" />
@@ -183,7 +188,7 @@ function SettingsPage() {
 												{m.settings_field_name()}
 											</p>
 											<p className="truncate font-medium text-sm">
-												{userQuery.data?.name || "—"}
+												{identity?.name || "—"}
 											</p>
 										</div>
 									</div>
@@ -201,12 +206,12 @@ function SettingsPage() {
 													{m.settings_field_email()}
 												</p>
 												<p className="truncate font-medium text-sm">
-													{userQuery.data?.email || "—"}
+													{identity?.email || "—"}
 												</p>
 											</div>
 										</div>
-										{userQuery.data?.email && (
-											<ChangeEmailDialog currentEmail={userQuery.data.email} />
+										{identity?.email && (
+											<ChangeEmailDialog currentEmail={identity.email} />
 										)}
 									</div>
 								</div>
@@ -222,8 +227,7 @@ function SettingsPage() {
 												{m.settings_field_secret_key_hint()}
 											</p>
 											<code className="mt-0.5 inline-block rounded-[4px] border bg-foreground/3 px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
-												{userQuery.data?.secretKeyHint ||
-													m.settings_common_na()}
+												{identity?.secretKeyHint || m.settings_common_na()}
 											</code>
 										</div>
 									</div>
@@ -263,8 +267,8 @@ function SettingsPage() {
 											</p>
 										</div>
 									</div>
-									{userQuery.data?.email && (
-										<ChangePasswordDialog userEmail={userQuery.data.email} />
+									{identity?.email && (
+										<ChangePasswordDialog userEmail={identity.email} />
 									)}
 								</div>
 							</div>
@@ -285,10 +289,8 @@ function SettingsPage() {
 											</p>
 										</div>
 									</div>
-									{userQuery.data?.email && (
-										<RegenerateSecretKeyDialog
-											userEmail={userQuery.data.email}
-										/>
+									{identity?.email && (
+										<RegenerateSecretKeyDialog userEmail={identity.email} />
 									)}
 								</div>
 							</div>
@@ -306,7 +308,7 @@ function SettingsPage() {
 													<span className="font-medium text-sm">
 														{m.settings_security_recovery_key()}
 													</span>
-													{userQuery.data?.hasRecoveryKey && (
+													{currentUser?.hasRecoveryKey && (
 														<Badge
 															variant="outline"
 															className="border-success/30 bg-success/10 text-[10.5px] text-success"
@@ -322,15 +324,12 @@ function SettingsPage() {
 											</div>
 										</div>
 									</div>
-									{userQuery.data?.email &&
-										(userQuery.data.hasRecoveryKey ? (
-											<RegenerateRecoveryKeyDialog
-												userEmail={userQuery.data.email}
-											/>
+									{identity?.email &&
+										currentUser &&
+										(currentUser.hasRecoveryKey ? (
+											<RegenerateRecoveryKeyDialog userEmail={identity.email} />
 										) : (
-											<SetupRecoveryKeyDialog
-												userEmail={userQuery.data.email}
-											/>
+											<SetupRecoveryKeyDialog userEmail={identity.email} />
 										))}
 								</div>
 							</div>

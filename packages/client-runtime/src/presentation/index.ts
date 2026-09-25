@@ -4,6 +4,15 @@
  */
 
 export { observeAccountDeparture } from "./account-departure";
+export {
+	deriveAccountIdentity,
+	deriveActiveAccountDisplayIdentity,
+} from "./account-identity";
+export {
+	CURRENT_USER_RESOURCE,
+	currentUserQuery,
+	readCurrentUser,
+} from "./current-user";
 export { type DashboardStats, deriveDashboardStats } from "./dashboard-stats";
 export * from "./items";
 export {

@@ -317,6 +317,37 @@ describe("Runtime client requests", () => {
 			});
 		}
 	});
+	test("Current User read is Account scoped and answers only Server-only fields", async () => {
+		const transport = createFakeRuntimeTransport();
+		const client = createRuntimeClient({ transport });
+		const pending = client.readCurrentUser({ accountId: "account-2" });
+		await transport.settled();
+		expect(transport.pendingRequests().map(({ request }) => request)).toEqual([
+			{ type: "readCurrentUser", accountId: "account-2" },
+		]);
+		transport.answer({
+			type: "succeeded",
+			value: {
+				type: "currentUser",
+				user: { role: "admin", hasRecoveryKey: true },
+			},
+		});
+		expect(await pending).toEqual({ role: "admin", hasRecoveryKey: true });
+
+		const offline = client.readCurrentUser({ accountId: "account-2" });
+		await transport.settled();
+		transport.answer({
+			type: "failed",
+			value: {
+				code: "CONNECTION_REQUIRED",
+				message: "Server is unreachable",
+			},
+		});
+		await expect(offline).rejects.toMatchObject({
+			code: "CONNECTION_REQUIRED",
+		});
+		await client.close();
+	});
 	test("Share management uses only closed Account-scoped requests and returns foreground results", async () => {
 		const transport = createFakeRuntimeTransport();
 		const client = createRuntimeClient({ transport });

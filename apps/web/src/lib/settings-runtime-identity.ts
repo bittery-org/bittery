@@ -1,5 +1,5 @@
 import type { RuntimeSessionSnapshot } from "@bittery/client-runtime/client";
-import type { AccountDisplayIdentity } from "@bittery/client-runtime/protocol";
+import { deriveActiveAccountDisplayIdentity } from "@bittery/client-runtime/presentation";
 
 export interface SettingsDeletionTarget {
 	readonly runtimeAccountId: string;
@@ -15,17 +15,6 @@ export type SettingsDeletionGestureEvent =
 	| { readonly type: "incompleteDismissed" }
 	| { readonly type: "canceled" }
 	| { readonly type: "terminal" };
-
-/** The validated Runtime identity for the active Account, when one is publishable. */
-export function activeRuntimeAccountDisplayIdentity(
-	session: RuntimeSessionSnapshot,
-): AccountDisplayIdentity | null {
-	if (session.accountId === null) return null;
-	return (
-		session.accounts.find((account) => account.accountId === session.accountId)
-			?.displayIdentity ?? null
-	);
-}
 
 /** Bind one destructive gesture to the Account that began it until it settles. */
 export function advanceSettingsDeletionGesture(
@@ -48,7 +37,7 @@ export function activeRuntimeAccountDeletionTarget(
 	session: RuntimeSessionSnapshot,
 ): SettingsDeletionTarget | null {
 	if (session.accountId === null) return null;
-	const identity = activeRuntimeAccountDisplayIdentity(session);
+	const identity = deriveActiveAccountDisplayIdentity(session);
 	return identity === null
 		? null
 		: { runtimeAccountId: session.accountId, email: identity.email };

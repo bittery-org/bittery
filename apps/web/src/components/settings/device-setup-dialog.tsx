@@ -1,5 +1,4 @@
-import { useApiClient } from "@bittery/shared/api";
-import { apiQueries } from "@bittery/shared/api-query";
+import { useRuntimeAccountIdentity } from "@bittery/client-runtime/react";
 import {
 	buildDeviceSetupLinkUri,
 	buildDeviceSetupQrUri,
@@ -46,12 +45,11 @@ function WebDeviceSetupDialogContent({
 	onOpenChange,
 }: Pick<WebDeviceSetupDialogProps, "onOpenChange">) {
 	const { m } = useI18n();
-	const api = useApiClient();
 	const serverUrl = getServerUrl();
 
-	const meQuery = useQuery(apiQueries.auth.me(api));
-	const email = meQuery.data?.email ?? "";
-	const teamName = meQuery.data?.teamName ?? meQuery.data?.name ?? "";
+	const identity = useRuntimeAccountIdentity();
+	const email = identity?.email ?? "";
+	const teamName = identity?.teamName ?? identity?.name ?? "";
 
 	const setupDataQuery = useQuery({
 		queryKey: ["web-device-setup", email],
@@ -93,7 +91,7 @@ function WebDeviceSetupDialogContent({
 		});
 	};
 
-	const isLoading = meQuery.isLoading || setupDataQuery.isLoading;
+	const isLoading = setupDataQuery.isLoading;
 
 	return (
 		<DialogContent className="sm:max-w-md">

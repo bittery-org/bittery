@@ -45,10 +45,12 @@ import {
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
+import { ServerReadRouteError } from "@/components/server-read-route-error";
 import {
 	normalizeDeploymentMode,
 	normalizeEntitlements,
 } from "@/lib/api-normalizers";
+import { requireTeamManagerRole } from "@/lib/current-user-guard";
 import { useI18n } from "@/providers/i18n-provider";
 
 type ActionGroup =
@@ -215,14 +217,10 @@ export const Route = createFileRoute("/_app/admin/")({
 		if (mode === "cloud" && access.plan !== "team") {
 			throw redirect({ to: "/billing" });
 		}
-		const me = await context.queryClient.ensureQueryData(
-			apiQueries.auth.me(context.api),
-		);
-		if (me.role !== "owner" && me.role !== "admin") {
-			throw redirect({ to: "/team" });
-		}
+		await requireTeamManagerRole(context.queryClient);
 	},
 	component: TeamAdminConsolePage,
+	errorComponent: ServerReadRouteError,
 	head: () => ({ meta: [{ title: messages.admin_page_meta_title() }] }),
 });
 

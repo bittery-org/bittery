@@ -1,5 +1,9 @@
 import { RuntimeRequestError } from "@bittery/client-runtime/client";
-import { useRuntimeClient } from "@bittery/client-runtime/react";
+import {
+	useRuntimeAccountIdentity,
+	useRuntimeClient,
+	useRuntimeCurrentUser,
+} from "@bittery/client-runtime/react";
 import { useApiClient } from "@bittery/shared/api";
 import { apiQueries } from "@bittery/shared/api-query";
 import {
@@ -53,7 +57,6 @@ import {
 	normalizeCloudPlanId,
 	normalizeDeploymentMode,
 	normalizeEntitlements,
-	normalizeTeamRole,
 } from "@/lib/api-normalizers";
 import {
 	clearActiveAccountData,
@@ -90,13 +93,12 @@ function getNavLabel(path: string, m: ReturnType<typeof useI18n>["m"]) {
 function UserNav() {
 	const { manager } = useAccountRuntime();
 	const runtimeClient = useRuntimeClient();
-	const api = useApiClient();
 	const { m } = useI18n();
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
 	const { isMobile, setOpenMobile } = useSidebar();
-	const userQuery = useQuery(apiQueries.auth.me(api));
-	const user = userQuery.data;
+	// Local identity: the Account menu still names the signed-in User offline.
+	const user = useRuntimeAccountIdentity();
 	const initials = user?.name
 		? user.name
 				.split(" ")
@@ -442,13 +444,14 @@ export function AppSidebar() {
 		if (isMobile) setOpenMobile(false);
 	};
 	const entitlementQuery = useQuery(apiQueries.billing.entitlements(api));
-	const meQuery = useQuery(apiQueries.auth.me(api));
+	// Role is Server-only: while it is unavailable, role-gated entries stay hidden.
+	const currentUser = useRuntimeCurrentUser();
 	const navItems = filterNavItems(appNavItems, {
 		mode: normalizeDeploymentMode(entitlementQuery.data?.mode),
 		billingEnabled: entitlementQuery.data?.billingEnabled === true,
 		entitlements: normalizeEntitlements(entitlementQuery.data?.entitlements),
 		plan: normalizeCloudPlanId(entitlementQuery.data?.plan),
-		role: meQuery.data?.role ? normalizeTeamRole(meQuery.data.role) : undefined,
+		role: currentUser.status === "ready" ? currentUser.data.role : undefined,
 	});
 
 	return (

@@ -8,11 +8,13 @@ use std::sync::{
 };
 use tokio::sync::watch;
 use zeroize::{Zeroize, ZeroizeOnDrop};
+mod current_user;
 mod invitations;
 mod my_invitations;
 mod rotation;
 mod team_page;
 mod vault_members;
+pub use current_user::CurrentUserData;
 pub use invitations::{
     InvitationAdminAction, InvitationCandidate, InvitationComposerData, InvitationComposerVault,
     InvitationSeatPreview, InvitationSeatPreviewLine, InvitationToken, InvitationUncertainPhase,
@@ -266,6 +268,13 @@ pub enum RuntimeRequest {
         invitation_id: String,
     },
     ReadTeamPage {
+        #[cfg_attr(
+            feature = "runtime-protocol-contract-schema",
+            schemars(with = "String")
+        )]
+        account_id: AccountId,
+    },
+    ReadCurrentUser {
         #[cfg_attr(
             feature = "runtime-protocol-contract-schema",
             schemars(with = "String")
@@ -876,6 +885,10 @@ impl fmt::Debug for RuntimeRequest {
                 .debug_struct("ReadTeamPage")
                 .field("account_id", account_id)
                 .finish(),
+            Self::ReadCurrentUser { account_id } => formatter
+                .debug_struct("ReadCurrentUser")
+                .field("account_id", account_id)
+                .finish(),
             Self::RecipientKeyScope { account_id }
             | Self::OwnKeyFingerprint { account_id }
             | Self::VerifyRecipientKey { account_id, .. }
@@ -1232,6 +1245,7 @@ impl RuntimeRequest {
             Self::CancelTeamInvitation { account_id, .. }
             | Self::ResendTeamInvitation { account_id, .. } => Some(account_id),
             Self::ReadTeamPage { account_id } => Some(account_id),
+            Self::ReadCurrentUser { account_id } => Some(account_id),
             Self::RecipientKeyScope { account_id }
             | Self::OwnKeyFingerprint { account_id }
             | Self::VerifyRecipientKey { account_id, .. }
@@ -2364,6 +2378,9 @@ pub enum RuntimeResponse {
     },
     TeamPage {
         page: Box<TeamPageData>,
+    },
+    CurrentUser {
+        user: CurrentUserData,
     },
     ProfileAdmissionAborted {
         admission_id: String,

@@ -25,6 +25,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { z } from "zod";
+import { ServerReadRouteError } from "@/components/server-read-route-error";
 import {
 	normalizeCloudPlanId,
 	normalizeEntitlementLimits,
@@ -34,6 +35,7 @@ import {
 	formatUsagePercentage,
 	getAttachmentUsageSnapshot,
 } from "@/lib/billing-attachment-usage";
+import { requireTeamManagerRole } from "@/lib/current-user-guard";
 import { useI18n } from "@/providers/i18n-provider";
 
 export const Route = createFileRoute("/_app/billing")({
@@ -49,14 +51,10 @@ export const Route = createFileRoute("/_app/billing")({
 			throw redirect({ to: "/home" });
 		}
 
-		const me = await context.queryClient.ensureQueryData(
-			apiQueries.auth.me(context.api),
-		);
-		if (me.role !== "owner" && me.role !== "admin") {
-			throw redirect({ to: "/team" });
-		}
+		await requireTeamManagerRole(context.queryClient);
 	},
 	component: BillingRoute,
+	errorComponent: ServerReadRouteError,
 	validateSearch: z.object({
 		checkout: z.string().optional(),
 	}),

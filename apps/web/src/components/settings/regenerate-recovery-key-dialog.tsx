@@ -50,7 +50,7 @@ export function RegenerateRecoveryKeyDialog({
 	const api = useApiClient();
 	const crypto = usePlatformCrypto();
 	const queryClient = useQueryClient();
-	const userQuery = useQuery(apiQueries.auth.me(api));
+	const userQuery = useQuery({ ...apiQueries.auth.me(api), enabled: open });
 
 	// Shown in the emergency kit and in the dialog; nothing else reads it.
 	const recoveryKey = prepared?.recoveryKey ?? "";

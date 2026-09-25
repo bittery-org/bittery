@@ -1,7 +1,5 @@
-import { useApiClient } from "@bittery/shared/api";
-import { apiQueries } from "@bittery/shared/api-query";
+import { useRuntimeAccountIdentity } from "@bittery/client-runtime/react";
 import { Button } from "@bittery/ui";
-import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { DevicesCard } from "@/components/dashboard/devices-card";
 import { DownloadCtaCard } from "@/components/dashboard/download-cta-card";
@@ -20,10 +18,9 @@ export const Route = createFileRoute("/_app/home")({
 });
 
 function RouteComponent() {
-	const api = useApiClient();
-	const userQuery = useQuery(apiQueries.auth.me(api));
+	const identity = useRuntimeAccountIdentity();
 	const { m } = useI18n();
-	const name = userQuery.data?.name;
+	const name = identity?.name;
 
 	return (
 		<div className="mx-auto flex w-full max-w-6xl flex-col gap-4 pb-3">

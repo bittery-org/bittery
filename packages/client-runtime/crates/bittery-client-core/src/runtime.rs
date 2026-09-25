@@ -59,6 +59,9 @@ mod create_vault_staging;
 #[cfg(test)]
 mod create_vault_tests;
 mod cross_account_move;
+mod current_user;
+#[cfg(test)]
+mod current_user_tests;
 mod dispatch;
 #[cfg(test)]
 mod dispatch_tests;
@@ -1911,6 +1914,9 @@ impl Runtime {
             }
             RuntimeRequest::ReadTeamPage { account_id } => {
                 self.read_team_page(account_id, cancellation).await
+            }
+            RuntimeRequest::ReadCurrentUser { account_id } => {
+                self.read_current_user(account_id, cancellation).await
             }
             request @ (RuntimeRequest::RecipientKeyScope { .. }
             | RuntimeRequest::OwnKeyFingerprint { .. }

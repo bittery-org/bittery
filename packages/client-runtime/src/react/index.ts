@@ -28,6 +28,8 @@ export {
 	useRuntimeWritableVaults,
 } from "./hooks";
 export { useAccountPresentationState } from "./presentation/use-account-presentation-state";
+export { useRuntimeAccountIdentity } from "./presentation/use-runtime-account-identity";
+export { useRuntimeCurrentUser } from "./presentation/use-runtime-current-user";
 export { useRuntimeItemsView } from "./presentation/use-runtime-items-view";
 export { useRuntimeMutation } from "./presentation/use-runtime-mutation";
 export { useRuntimeServerRead } from "./presentation/use-runtime-server-read";

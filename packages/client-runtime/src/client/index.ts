@@ -214,6 +214,11 @@ export type RuntimeTeamPage = Extract<
 	RuntimeResponse,
 	{ type: "teamPage" }
 >["page"];
+/** The Server-only fields of the signed-in User; identity itself is `displayIdentity`. */
+export type RuntimeCurrentUser = Extract<
+	RuntimeResponse,
+	{ type: "currentUser" }
+>["user"];
 export type RuntimeAvailableVaultMembers = Extract<
 	RuntimeResponse,
 	{ type: "availableVaultMembers" }
@@ -503,6 +508,10 @@ export interface RuntimeClient {
 		input: Omit<Extract<RuntimeRequest, { type: "readTeamPage" }>, "type">,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeTeamPage>;
+	readCurrentUser(
+		input: Omit<Extract<RuntimeRequest, { type: "readCurrentUser" }>, "type">,
+		options?: RuntimeCallOptions,
+	): Promise<RuntimeCurrentUser>;
 	recipientKeyScope(
 		input: Omit<Extract<RuntimeRequest, { type: "recipientKeyScope" }>, "type">,
 		options?: RuntimeCallOptions,
@@ -913,6 +922,14 @@ export function createRuntimeClient(
 		readTeamPage: async (input, options) =>
 			(await call({ type: "readTeamPage", ...input }, "teamPage", options))
 				.page,
+		readCurrentUser: async (input, options) =>
+			(
+				await call(
+					{ type: "readCurrentUser", ...input },
+					"currentUser",
+					options,
+				)
+			).user,
 		ownKeyFingerprint: (input, options) =>
 			call(
 				{ type: "ownKeyFingerprint", ...input },

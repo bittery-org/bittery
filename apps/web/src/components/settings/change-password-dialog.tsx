@@ -44,7 +44,7 @@ export function ChangePasswordDialog({ userEmail }: { userEmail: string }) {
 	const crypto = usePlatformCrypto();
 	const navigate = useNavigate();
 
-	const userQuery = useQuery(apiQueries.auth.me(api));
+	const userQuery = useQuery({ ...apiQueries.auth.me(api), enabled: open });
 	const vaultListQuery = useQuery(apiQueries.vaults.list(api));
 
 	const handleSubmit = async (e: React.FormEvent) => {

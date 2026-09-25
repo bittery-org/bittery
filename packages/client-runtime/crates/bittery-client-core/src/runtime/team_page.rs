@@ -472,7 +472,7 @@ impl Runtime {
     }
 }
 
-fn role(role: server_contract::TeamRole) -> TeamPageRole {
+pub(super) fn role(role: server_contract::TeamRole) -> TeamPageRole {
     match role {
         server_contract::TeamRole::Owner => TeamPageRole::Owner,
         server_contract::TeamRole::Admin => TeamPageRole::Admin,
