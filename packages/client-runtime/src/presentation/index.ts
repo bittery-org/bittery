@@ -20,6 +20,7 @@ export {
 	isConnectionRequired,
 	type ServerReadState,
 	serverReadKey,
+	serverReadQuery,
 } from "./server-read";
 export { settledRuntimeSession } from "./session";
 export type { VaultOption } from "./vault-option";

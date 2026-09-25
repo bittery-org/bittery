@@ -1,4 +1,4 @@
-import { RuntimeRequestError } from "../client";
+import { type RuntimeClient, RuntimeRequestError } from "../client";
 
 /**
  * The presentation of one online-only, Account-scoped Server read. `offline` means the
@@ -42,4 +42,31 @@ export function serverReadKey(resource: string, accountId?: string | null) {
 	return accountId === undefined
 		? (["runtime-server-read", resource] as const)
 		: (["runtime-server-read", resource, accountId] as const);
+}
+
+/**
+ * The one query definition for a Server read, shared by its hook and by route guards so
+ * both use the same cache entry and policy. `networkMode: "always"`: Core, not the
+ * browser's online flag, decides reachability, so an offline read settles as
+ * `CONNECTION_REQUIRED` instead of pausing (which would leave a hook loading forever and
+ * a guard's navigation hanging). An unreachable Server is never retried in a loop.
+ */
+export function serverReadQuery<T>(
+	resource: string,
+	runtime: RuntimeClient,
+	accountId: string,
+	read: (
+		runtime: RuntimeClient,
+		accountId: string,
+		signal: AbortSignal,
+	) => Promise<T>,
+) {
+	return {
+		queryKey: serverReadKey(resource, accountId),
+		queryFn: ({ signal }: { signal: AbortSignal }) =>
+			read(runtime, accountId, signal),
+		retry: (failures: number, error: unknown) =>
+			!isConnectionRequired(error) && failures < 1,
+		networkMode: "always" as const,
+	};
 }

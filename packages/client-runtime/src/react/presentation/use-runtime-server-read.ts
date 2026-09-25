@@ -2,9 +2,9 @@ import { useQuery } from "@tanstack/react-query";
 import type { RuntimeClient } from "../../client";
 import {
 	deriveServerReadState,
-	isConnectionRequired,
 	type ServerReadState,
 	serverReadKey,
+	serverReadQuery,
 } from "../../presentation/server-read";
 import { useRuntimeClient } from "../context";
 import { useRuntimeSession } from "../hooks";
@@ -26,15 +26,16 @@ export function useRuntimeServerRead<T>(
 	const runtime = useRuntimeClient();
 	const session = useRuntimeSession();
 	const accountId = session.state === "unlocked" ? session.accountId : null;
-	const query = useQuery({
-		queryKey: serverReadKey(resource, accountId),
-		queryFn: ({ signal }) => {
-			if (!accountId) throw new Error("No unlocked Account");
-			return read(runtime, accountId, signal);
-		},
-		enabled: !!accountId,
-		retry: (failures, error) => !isConnectionRequired(error) && failures < 1,
-	});
+	const query = useQuery(
+		accountId
+			? serverReadQuery(resource, runtime, accountId, read)
+			: {
+					queryKey: serverReadKey(resource, null),
+					queryFn: (): Promise<T> =>
+						Promise.reject(new Error("No unlocked Account")),
+					enabled: false,
+				},
+	);
 	return deriveServerReadState({
 		accountId,
 		data: query.data,
