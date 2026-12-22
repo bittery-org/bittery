@@ -24,10 +24,13 @@ Finished tickets and older specifications are in Git under the tag `planning-arc
 | Mobile | Native apps: Kotlin with Compose, then Swift with SwiftUI. No Tauri app. |
 | Desktop and Extension | Desktop decides the lock state and hands keys to the connected Extension. The Extension keeps its own data and pending work. |
 | Writes to Items and Vaults | Stored locally first, then sent until the Server gives a final answer; exactly one Server effect. The Server keeps that answer until the Account is deleted. |
-| Team, billing and settings | Online only, never queued. |
+| Rejected changes | Stay visible as "Not saved" until the person saves them as a new Item or discards them. |
+| Online only, never queued | Team, billing, settings, Vault images, share links, Key rotation, and moving an Item to another Account. |
+| Moving to another Account | Copies the Item, checks the copy, then moves the original to the Trash. |
+| Damaged local data | "Reset local data" and a fresh Sync. There is no export of unsent changes. |
 | Sharing | The recipient's key is verified out of band before the first share. No trust on first use. |
 | Passkeys | The counter is stored locally before an assertion is released. |
-| Travel mode | Hidden Vaults lose keys, cached data and projections on the device. Only encrypted pending work stays. |
+| Travel mode | Hidden Vaults lose keys, cached data and projections on the device. Only encrypted pending work stays. Desktop does not wait for the Extension, and an unreadable policy keeps the previous one. |
 | Biometrics | Local unlock only ([ADR 0015](../../docs/adr/0015-keep-biometric-unlock-local.md)). |
 | Auto-lock | On every client, 10 minutes by default. |
 | Removing an Account | Explicit, and never reported as done while data is left. |

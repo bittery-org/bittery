@@ -1,20 +1,46 @@
 # 124 — Make Core as simple as the product needs
 
-Status: needs-info
-Blocked by: none
+Status: ready-for-agent
+Blocked by: 125
 
-Core has about 100,000 lines of production Rust and as many lines of tests. Every later host builds on
-it, so it is simplified before the Desktop cutover.
+At `75d6137b` Core has 80,785 lines of production Rust and 112,726 lines of tests. Every later host
+builds on it, so it is simplified before the Desktop cutover. The expected result is roughly 35,000
+and 30,000 lines. The maintainer agreed to the product changes on 2026-12-23; they are in the map.
 
-For each subsystem, decide what a person using Bittery would lose if it were simpler, then keep only
-what is worth its size. Start with recovery export and repair, cross-Account Move, attachment and
-image staging, native Travel propagation, the contract generators, and duplicated operation flows on
-Client and Server.
+## Target shape
 
-Not negotiable: keys stay in Core, accepted work is never lost or applied twice, and Lock really
-drops the keys.
+- **Store:** Vaults, Items, Operations and one head row per Account, changed by one update function.
+- **Session:** one object with keys and decrypted data that exists only while unlocked. Lock drops it.
+- **Worker:** one loop per Account that sends, pulls and waits. No lock is held during a request.
+- **Errors:** retry, refetch the one record, reject the one Operation, or ask to sign in again. One bad
+  record or answer never stops an Account or a loop.
+
+## Steps
+
+Each step leaves the tree green and goes through Core, bindings, TypeScript, hosts, Server and tests.
+
+1. Delete dead code and the unused native bindings. They return with 128 in a much smaller form.
+2. Make Key rotation safe for work accepted before it (with 123).
+3. Replace recovery export and repair with "Reset local data".
+4. Remove the durable cross-Account Move.
+5. Move Items without uploading their files again.
+6. Vault images as one request.
+7. Share links online only.
+8. Rotation as one online command, then 107.
+9. The new store.
+10. The worker, the error rule and request deadlines.
+11. The Session object and the new Lock.
+12. Cross-Account Move as an online copy.
+13. Desktop to Extension as one message with the full state.
+14. Can wait: one contract script instead of ten.
+
+## Tests
+
+One harness drives the real Runtime through `request` and `observe` against a fake Server; about 15
+scenarios run against the real one. Tests of internals go when the internals go. These properties always
+keep a test: one Server effect after a lost reply, no keys or plaintext after Lock, no accepted work
+lost in a crash, and nothing stored under an outdated Vault key.
 
 ## Done when
 
-The agreed cuts are made, the remaining behaviour is tested at the public Runtime interface instead of
-through internals, and both CI commands pass.
+All steps up to 13 are done and both CI commands pass.
