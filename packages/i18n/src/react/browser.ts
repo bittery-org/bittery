@@ -11,11 +11,6 @@
  *     a locale, so the read is wrapped and falls back to {@link defaultLocale}.
  *   - Every `window`/`document` access is guarded. `apps/web` renders on the
  *     server (TanStack Start), where this module is evaluated with neither.
- *
- * `apps/mobile` deliberately does not use this: it persists through AsyncStorage,
- * detects the locale through `Intl`, and has no `document` to set `lang` on. Its
- * provider calls {@link createI18nReact} directly, which is the seam this and it
- * share.
  */
 
 import { m } from "@bittery/i18n/paraglide/messages";
