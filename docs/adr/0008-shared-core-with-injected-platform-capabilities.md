@@ -1,12 +1,10 @@
-# Four clients share `packages/core`, and platform capabilities arrive by injection
+# Every TypeScript client shares `packages/core`, and platform capabilities arrive by injection
 
-Web, desktop, mobile and the extension all drive the same vault logic, so it lives once in
-`@bittery/core`, and nothing in that package imports a platform module —
-`services/autolock-mobile.ts` goes as far as resolving `react-native` through a runtime
-`require` to keep it out of the dependency graph. Each app instead wraps its root in
-`PlatformProvider` (`apps/{web,desktop,mobile,extension}/src/providers/platform-provider.tsx`)
+Web, desktop and the extension all drive the same vault logic, so it lives once in
+`@bittery/core`, and nothing in that package imports a platform module. Each app instead wraps its root in
+`PlatformProvider` (`apps/{web,desktop,extension}/src/providers/platform-provider.tsx`)
 and injects its `AccountStore`, `ItemCache`, `ICrypto`, sync and autolock implementations;
-`createCoreContext` wires the services from those. Four divergent copies of unlock, sharing
+`createCoreContext` wires the services from those. Divergent copies of unlock, sharing
 and item mutation was the alternative, and in a password manager a behavioural drift between
 platforms is a security bug, not a UX inconsistency.
 

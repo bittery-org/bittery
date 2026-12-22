@@ -24,7 +24,3 @@ exact current 600,000-iteration profile.
 Known and unknown login responses deliberately expose the same current profile.
 Introducing another stored profile requires deterministic decoy profiles or a
 different enumeration-resistant negotiation design before deployment.
-
-Android credential-provider password derivation requires synchronized profile
-metadata. A missing profile requires reauthentication and is never replaced by
-an implicit default.

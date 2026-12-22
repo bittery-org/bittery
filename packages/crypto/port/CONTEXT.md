@@ -93,20 +93,16 @@ The three production adapters and the in-memory fake share the same contract:
 
 | consumer | adapter | material behind a `KeyRef` |
 | --- | --- | --- |
-| web, desktop and mobile | `wasm-worker` | a generated UniFFI `KeyHandle` in the crypto worker; the main thread holds only its own opaque token |
+| web and desktop | `wasm-worker` | a generated UniFFI `KeyHandle` in the crypto worker; the main thread holds only its own opaque token |
 | browser extension | `wasm-static` | a WASM key-table handle in the same JavaScript context, loaded without dynamic `import()` |
 | tests | `in-memory-crypto` | an in-process boxed value behind the same ref table; its cipher is deliberately not secure |
 
 On web, port arguments cross the main-thread/worker boundary as worker handles, not key
 bytes. When a Rust binding itself requires base64 key material, that conversion stays inside
 the worker. `decryptMany` is one worker round trip for the whole batch. Desktop uses the same
-worker adapter, including mobile — the Tauri app runs the same worker inside its WebView. The
+worker adapter inside its WebView. The
 extension has no worker boundary: its ref maps directly to a handle in its same-context WASM
 table.
-
-Android's credential provider is the one crypto consumer outside this port. It runs in its own
-process, cannot reach the WebView, and calls the UniFFI Kotlin in `packages/crypto/android`
-directly.
 
 ---
 
@@ -121,13 +117,6 @@ The statement that a plaintext MUK stays out of web's main-thread JavaScript is 
 convention, not a structural guarantee: it holds because no production web caller invokes
 `exportKey` on a MUK. The worker boundary and the opaque token make accidental access harder,
 but the total port member remains available.
-
-Mobile has one audited exception to the usual MUK convention.
-`apps/mobile/src/services/credential-provider-master-unlock-key.ts` borrows an unlocked MUK
-from `AccountStore`, exports it, immediately base64-encodes it and passes it to the frozen
-Android credential-provider API in a separate native process. The helper does not own or
-destroy the borrowed store ref. This interoperability boundary is not a general allowance
-to export MUKs.
 
 ---
 
@@ -149,9 +138,7 @@ checks over a doubled backend; the fake is the fourth subject.
 ## 6. What conformance does not prove
 
 No real production backend loads under `bun:test`: web and desktop use browser-built WASM,
-React Native requires its generated native module, and the extension requires its MV3 runtime.
-A green adapter suite can
-therefore miss a defect shared by an adapter and its double. It does not prove an algorithm,
+and the extension requires its MV3 runtime. A green adapter suite can therefore miss a defect shared by an adapter and its double. It does not prove an algorithm,
 the bytes of a ciphertext, native linking, backend startup and teardown, performance, or
 cross-platform interoperability. Those belong to Rust tests and format vectors, native
 build/device checks, and a manual test that one platform can open a vault key wrapped by

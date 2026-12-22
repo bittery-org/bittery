@@ -43,7 +43,7 @@ deriveScope(valueClass, sessionSurvivesRestart): "session" | "device"
 
 A `session-bound` value on a platform whose session dies with the process gets scope
 `session`. Everything else gets `device`. `sessionSurvivesRestart` is declared once per
-adapter: `false` on web and the extension, `true` on desktop and mobile.
+adapter: `false` on web and the extension, `true` on desktop.
 
 Routing, in `AccountStore` and nowhere else:
 
@@ -65,7 +65,6 @@ is the security-review answer, and it must stay honest:
 | platform | `secretBacking` |
 | --- | --- |
 | desktop | OS keychain (macOS Keychain / Windows Credential Manager / libsecret) via Tauri `keychain_*` commands |
-| mobile | `expo-secure-store` (iOS Keychain / Android Keystore-backed `EncryptedSharedPreferences`), chunked for values over the platform size limit |
 | web | `localStorage` — **no** at-rest separation from the plain tier; the browser profile is the trust boundary |
 | extension | `chrome.storage.local` — **no** at-rest separation from the plain tier; the browser profile is the trust boundary |
 
@@ -73,20 +72,19 @@ Web and the extension honour `secret` by mapping it onto their only store and sa
 loudly rather than pretending otherwise. `assertTiersHonoured` runs at startup so a port
 that declares it *cannot* honour a tier fails immediately instead of silently demoting.
 
-Size never decides placement. Mobile chunks a large secret across multiple SecureStore
-entries; it never falls back to plaintext SQLite.
+Size never decides placement.
 
 ### The plaintext master unlock key is never persisted
 
 On any platform. In normal web flows it also stays out of main-thread JavaScript.
 `AccountStore` caches the MUK as an opaque `KeyRef`: the material behind it lives in the
 crypto adapter — a WASM key table inside web's worker thread or the extension's JavaScript
-context, and a boxed `Uint8Array` that `destroyKey` zeroizes on desktop and mobile — so what
+context, and a boxed `Uint8Array` that `destroyKey` zeroizes on desktop — so what
 this package holds is an identity token with no readable members. The cache is session-bound
 by construction, which is why `STORAGE_TIERS` has no row for it. What *is* persisted is
 `session_data`, carrying the MUK **wrapped under `device_key`** (`wrapKey` in, `unwrapKey`
 out, so no plaintext appears on either side of the call). That pair is device-bound so
-desktop and mobile can quick-unlock after a restart.
+desktop can quick-unlock after a restart.
 
 Locking **destroys** rather than forgets: `clearMasterUnlockKey`, `clearSession`,
 `lockAllAccounts` and `removeAccount` all call `destroyKey`, so the material is zeroized and
@@ -109,11 +107,8 @@ is due and otherwise leaves the account locked for an unlock flow to handle.
 
 A convention, not a structural guarantee, and this document will not pretend otherwise.
 `CryptoPort.exportKey` is a total member that returns raw bytes for any live ref, so nothing
-in the type system stops someone calling it on a MUK. The web claim holds because no
-production web caller does. Mobile intentionally does so at one audited boundary:
-`apps/mobile/src/services/credential-provider-master-unlock-key.ts` borrows the store-owned
-MUK, immediately base64-encodes its exported bytes and hands them to Android's frozen
-credential-provider API in a separate process.
+in the type system stops someone calling it on a MUK. The claim holds because no
+production caller does.
 
 `exportKey` exists for the **device key**, which is the asymmetry worth understanding: it has
 to be persisted, and nothing on the device can wrap it. `AccountStore` mints it with
@@ -124,7 +119,7 @@ members (`generateEncryptionKey`, `exportKey`, `importKey`, `wrapKey`, `unwrapKe
 `destroyKey`) and nothing else.
 
 `jwt_token`, `vault_keys` and `encrypted_private_key` are session-bound: gone after a
-browser or extension restart, retained on desktop and mobile. Their absence or Server expiry does
+browser or extension restart, retained on desktop. Their absence or Server expiry does
 not expire Quick Unlock. That availability comes from the Device-bound stored Secret Key and valid
 pinned KDF profile; password-only Quick Unlock uses them to create a fresh online Session.
 

@@ -1,6 +1,6 @@
 # Releasing Bittery
 
-Bittery uses one version for the server, web app, desktop app, mobile app, and browser extension. Stable Git tags are the record of published versions, while the version files on `main` describe the latest release or the release currently being prepared.
+Bittery uses one version for the server, web app, desktop app, and browser extension. Stable Git tags are the record of published versions, while the version files on `main` describe the latest release or the release currently being prepared.
 
 Maintainers normally release entirely through GitHub. Do not edit version files or create release tags by hand.
 
@@ -64,7 +64,6 @@ The GitHub Release is currently the project changelog. If Bittery later adds a t
 - Root `package.json`
 - Desktop and extension `package.json`
 - Desktop `tauri.conf.json`
-- Mobile `app.json`
 - Server and desktop `Cargo.toml`
 - The Bittery package entries in the server and desktop Cargo lockfiles
 

@@ -14,7 +14,7 @@
 
 - **True zero-knowledge** — Your master password and Secret Key never leave your device. We only store encrypted data.
 - **Two-key protection** — Your master password plus a unique Secret Key. Guessing one isn't enough.
-- **Everywhere you are** — Web, desktop (macOS, Windows, Linux), mobile (iOS & Android), and a browser extension. Syncs across every device in seconds.
+- **Everywhere you are** — Web, desktop (macOS, Windows, Linux), and a browser extension, with native Android and iOS apps to follow. Syncs across every device in seconds.
 - **Share safely** — Encrypted vault sharing for families and teams, plus expiring secure links.
 - **Your choice of hosting** — Use [Bittery Cloud](https://app.bittery.com) or [self-host](https://bittery.com/docs/self-hosting/overview) on your own infrastructure with Docker.
 - **Transparent by design** — Source code is public. Anyone can verify how encryption works — or run their own instance.
@@ -25,7 +25,7 @@
 |--------|----------|
 | [**Bittery Cloud**](https://app.bittery.com) | Hosted sync with no server setup (invite-only closed beta) |
 | [**Self-host**](https://bittery.com/docs/self-hosting/overview) | Full control on your own server — no subscription required |
-| [**Download apps**](https://bittery.com/download) | Desktop, mobile, and browser extension |
+| [**Download apps**](https://bittery.com/download) | Desktop and browser extension |
 
 New to Bittery? Read the [getting started guide](https://bittery.com/docs/getting-started/create-account) or [import from another password manager](https://bittery.com/docs/getting-started/import-passwords) (1Password, Bitwarden, LastPass, and more).
 
@@ -81,7 +81,6 @@ For Rust API auto-restart, install `cargo-watch` once: `cargo install cargo-watc
 | Web | React, TanStack Router, Vite |
 | Server | Rust, Axum |
 | Desktop | Tauri 2 |
-| Mobile | React Native, Expo |
 | Extension | Chrome Manifest V3 |
 
 ### Monorepo layout
@@ -93,8 +92,7 @@ bittery/
 │   ├── marketing/        # Website & docs
 │   ├── server/           # API server
 │   ├── desktop/          # Desktop app
-│   ├── extension/        # Browser extension
-│   └── mobile/           # Mobile app
+│   └── extension/        # Browser extension
 ├── packages/             # Shared libraries (core, ui, sync, crypto, i18n, …)
 └── deploy/docker/        # Self-hosted Docker Compose
 ```
@@ -130,7 +128,7 @@ Bittery is free software, licensed under the GNU AGPLv3 and GPLv3. The split fol
 | Component | License |
 | --- | --- |
 | `apps/server` | [AGPL-3.0-only](LICENSE) |
-| `apps/web`, `apps/extension`, `apps/desktop`, `apps/mobile`, `apps/marketing` | [GPL-3.0-only](LICENSE-GPL) |
+| `apps/web`, `apps/extension`, `apps/desktop`, `apps/marketing` | [GPL-3.0-only](LICENSE-GPL) |
 | `packages/*` (including `packages/crypto/*`) | [GPL-3.0-only](LICENSE-GPL) |
 
 Each app and package carries its own `LICENSE` file, so the boundary is unambiguous in any subtree you vendor or redistribute.

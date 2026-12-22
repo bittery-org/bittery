@@ -29,8 +29,8 @@ the top-level abstraction, so it owns the transport it is assembled from. `src/w
 Web composition roots: `worker-entry.ts` inside the Worker and `composition.ts` on the main thread.
 One owner means one Worker, and therefore one Crypto key table.
 
-`@bittery/crypto-port` still imports that transport, because it still hosts Desktop's and Mobile's
-own Worker roots (ADR 0010). Until those move, an import from this package into `crypto-port` would
+`@bittery/crypto-port` still imports that transport, because it still hosts Desktop's
+own Worker root (ADR 0010). Until that moves, an import from this package into `crypto-port` would
 close a package cycle that turbo rejects, so `src/web/worker-entry.ts` receives the Crypto channel
 injected instead. `scripts/check-architecture.mjs` cannot forbid the `crypto-port` to
 `client-runtime` edge until that inversion is gone.

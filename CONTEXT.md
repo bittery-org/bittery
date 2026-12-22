@@ -50,7 +50,7 @@ _Avoid_: account key, device secret
 The first segment of a Secret Key, the only part the server holds, kept purely so a user can tell their accounts apart.
 
 **Master unlock key**:
-The key derived from master password plus Secret Key that unwraps this account's vault keys and RSA private key. Its plaintext form exists only in memory and is never persisted. In normal web flows, main-thread JavaScript holds only an opaque identity while the material stays in the crypto worker; that is a convention, not a type-system guarantee, because the crypto seam can export any live key. Desktop, mobile and the extension use different in-memory representations. Mobile has one audited exception that exports a borrowed copy to Android's separate credential-provider process.
+The key derived from master password plus Secret Key that unwraps this account's vault keys and RSA private key. Its plaintext form exists only in memory and is never persisted. In normal web flows, main-thread JavaScript holds only an opaque identity while the material stays in the crypto worker; that is a convention, not a type-system guarantee, because the crypto seam can export any live key. Desktop and the extension use different in-memory representations.
 _Avoid_: MUK in user-facing copy, master key, unlock key
 
 **Vault key**:

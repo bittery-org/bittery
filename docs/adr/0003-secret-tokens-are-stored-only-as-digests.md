@@ -16,5 +16,4 @@ exactly once, in the `share.create` response — `share.listByItem` and `share.g
 return it because the server no longer has it, so a share URL cannot be re-derived after
 creation. `ee105b6a` follows from that: the client returns one assembled `shareUrl` with the
 key in the fragment instead of the parts, since a link that loses its fragment is
-unrecoverable, and the mobile share sheet keeps the link on screen with an explicit close
-confirmation for the same reason.
+unrecoverable.

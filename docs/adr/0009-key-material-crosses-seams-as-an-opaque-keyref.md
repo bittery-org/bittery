@@ -22,13 +22,6 @@ key and nothing else can wrap that root. The type system cannot prevent exportin
 Web's plaintext MUK staying out of main-thread JavaScript is a convention maintained by no
 production web caller invoking `exportKey` on one, not a structural guarantee.
 
-Mobile has one deliberate exception. The Android credential provider runs in a separate
-native process behind a frozen base64 API, so
-`apps/mobile/src/services/credential-provider-master-unlock-key.ts` exports a borrowed MUK,
-immediately base64-encodes it and hands it across that boundary. Centralising that operation
-in one helper makes the exception auditable; it does not change ownership of the store's ref
-or license other MUK exports.
-
 `CryptoPort` sits below `@bittery/storage` because `AccountStore` must generate, import,
 wrap, unwrap and destroy keys while implementing session persistence. The port is total and
 policy-free: it does not know storage tiers, accounts, server commits, KDF pinning, hint
