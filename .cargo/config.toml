@@ -5,3 +5,17 @@ rustflags = [
   "-C", "link-arg=-Wl,-z,max-page-size=16384",
   "-C", "link-arg=-Wl,-z,common-page-size=16384",
 ]
+
+# Tests run the real KDF, SRP and RSA parameters. Unoptimized, PBKDF2 alone is about 24 times slower
+# and dominates the Core suite. These entries cover every workspace in the repository; they do not
+# affect release builds. `bittery-crypto-core` is listed because the generic code is compiled there.
+[profile.dev.package]
+bittery-crypto-core = { opt-level = 3 }
+pbkdf2 = { opt-level = 3 }
+hmac = { opt-level = 3 }
+sha2 = { opt-level = 3 }
+digest = { opt-level = 3 }
+crypto-bigint = { opt-level = 3 }
+num-bigint = { opt-level = 3 }
+num-bigint-dig = { opt-level = 3 }
+rsa = { opt-level = 3 }
