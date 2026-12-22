@@ -142,6 +142,8 @@ fn closed_sets_keep_their_wire_strings() {
             "permanently_delete_item",
             "create_share",
             "create_vault",
+            "update_vault",
+            "delete_vault",
             "import_items",
             "create_vault_member_removal_rotation_plans",
             "finalize_vault_member_removal_rotation_plans",
