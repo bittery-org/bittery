@@ -1,6 +1,5 @@
 import {
 	assertIndexedDbLayout,
-	IndexedDbStorageError,
 	type IndexedDbStoreLayout,
 	openIndexedDatabase,
 } from "./indexeddb-lifecycle";
@@ -1252,61 +1251,13 @@ export async function openAttachmentArtifactDatabase(
 	return openIndexedDatabase({
 		name: databaseName,
 		version: DATABASE_VERSION,
-		upgrade(database, transaction, oldVersion) {
-			if (oldVersion !== 0) {
-				if (oldVersion !== 1 && oldVersion !== 2)
-					throw new IndexedDbStorageError("unsupported_version");
-				assertIndexedDbLayout(
-					database,
-					oldVersion === 1 ? ATTACHMENT_LAYOUT.slice(0, 2) : ATTACHMENT_LAYOUT,
-					transaction,
-				);
-			}
-
-			if (!database.objectStoreNames.contains(METADATA_STORE)) {
-				const artifacts = database.createObjectStore(METADATA_STORE, {
-					keyPath: ["accountId", "artifactId"],
+		create(database) {
+			for (const [name, keyPath, indexes] of ATTACHMENT_LAYOUT) {
+				const store = database.createObjectStore(name, {
+					keyPath: typeof keyPath === "string" ? keyPath : [...keyPath],
 				});
-				artifacts.createIndex(ACCOUNT_INDEX, "accountId");
-			}
-			if (!database.objectStoreNames.contains(CHUNK_STORE)) {
-				const chunks = database.createObjectStore(CHUNK_STORE, {
-					keyPath: ["accountId", "artifactId", "chunkIndex"],
-				});
-				chunks.createIndex(ACCOUNT_INDEX, "accountId");
-				chunks.createIndex("by_artifact", ["accountId", "artifactId"]);
-			}
-			if (!database.objectStoreNames.contains(PROVISIONAL_METADATA_STORE)) {
-				const provisional = database.createObjectStore(
-					PROVISIONAL_METADATA_STORE,
-					{
-						keyPath: ["accountId", "operationId", "attachmentId", "generation"],
-					},
-				);
-				provisional.createIndex(ACCOUNT_INDEX, "accountId");
-				provisional.createIndex(SCOPE_INDEX, [
-					"accountId",
-					"operationId",
-					"attachmentId",
-				]);
-			}
-			if (!database.objectStoreNames.contains(PROVISIONAL_CHUNK_STORE)) {
-				const chunks = database.createObjectStore(PROVISIONAL_CHUNK_STORE, {
-					keyPath: [
-						"accountId",
-						"operationId",
-						"attachmentId",
-						"generation",
-						"chunkIndex",
-					],
-				});
-				chunks.createIndex(ACCOUNT_INDEX, "accountId");
-				chunks.createIndex("by_generation", [
-					"accountId",
-					"operationId",
-					"attachmentId",
-					"generation",
-				]);
+				for (const [index, key] of indexes)
+					store.createIndex(index, typeof key === "string" ? key : [...key]);
 			}
 		},
 		validate: (database, transaction) =>

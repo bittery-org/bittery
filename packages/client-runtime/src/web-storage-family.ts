@@ -101,7 +101,7 @@ export class WebStorageFamily {
 		const lease = await acquireStorageFamilyLease(mode, signal);
 		this.#lease = lease;
 		try {
-			// No maintenance becomes available until all prior-build version barriers succeeded.
+			// No maintenance becomes available until every store opened with its current schema.
 			const versions: RecoveryPhysicalSchemas = {
 				replicaVersion: 0,
 				attachmentArtifactsVersion: 0,

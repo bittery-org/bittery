@@ -654,30 +654,6 @@ describe("IndexedDB Attachment artifact execution", () => {
 		).toEqual(new Uint8Array([1, 2, 3, 4, 5]));
 	});
 
-	test("upgrades a B2 version-one database without losing canonical artifacts", async () => {
-		const databaseName = "artifact-provisional-v1-upgrade";
-		await seedVersionOneArtifactDatabase(
-			databaseName,
-			owner,
-			new Uint8Array([1, 2, 3, 4, 5]),
-		);
-		const upgraded = new IndexedDbAttachmentArtifactExecutor({ databaseName });
-		expect(
-			new Uint8Array(
-				(await upgraded.readPublishedChunk({ ...owner, chunkCount: 1 }, 0))
-					.bytes,
-			),
-		).toEqual(new Uint8Array([1, 2, 3, 4, 5]));
-		expect(
-			(
-				await invokeControl(upgraded, {
-					type: "beginProvisional",
-					writer: provisionalWriter,
-				})
-			).response,
-		).toEqual({ type: "provisionalBegun" });
-	});
-
 	test("executes Rust-generated control metadata with ciphertext on the binary side channel", async () => {
 		const executor = new IndexedDbAttachmentArtifactExecutor({
 			databaseName: "artifact-generated-control",
@@ -1119,55 +1095,6 @@ describe("IndexedDB Attachment artifact execution", () => {
 		expect(await restored.listArtifactIds("account-1")).toEqual([]);
 	});
 });
-
-async function seedVersionOneArtifactDatabase(
-	databaseName: string,
-	legacyOwner: IndexedDbAttachmentArtifactOwner,
-	bytes: Uint8Array,
-): Promise<void> {
-	const database = await new Promise<IDBDatabase>((resolve, reject) => {
-		const request = indexedDB.open(databaseName, 1);
-		request.onupgradeneeded = () => {
-			const artifacts = request.result.createObjectStore("artifacts", {
-				keyPath: ["accountId", "artifactId"],
-			});
-			artifacts.createIndex("by_account", "accountId");
-			const chunks = request.result.createObjectStore("chunks", {
-				keyPath: ["accountId", "artifactId", "chunkIndex"],
-			});
-			chunks.createIndex("by_account", "accountId");
-			chunks.createIndex("by_artifact", ["accountId", "artifactId"]);
-		};
-		request.onsuccess = () => resolve(request.result);
-		request.onerror = () => reject(request.error);
-	});
-	const transaction = database.transaction(
-		["artifacts", "chunks"],
-		"readwrite",
-	);
-	transaction.objectStore("artifacts").add({
-		...legacyOwner,
-		chunkCount: 1,
-		publicationState: "published",
-		durableChunkCount: 1,
-	});
-	transaction.objectStore("chunks").add({
-		accountId: legacyOwner.accountId,
-		artifactId: legacyOwner.artifactId,
-		chunkIndex: 0,
-		chunkSha256: legacyOwner.ciphertextSha256,
-		bytes: bytes.buffer.slice(
-			bytes.byteOffset,
-			bytes.byteOffset + bytes.byteLength,
-		),
-	});
-	await new Promise<void>((resolve, reject) => {
-		transaction.oncomplete = () => resolve();
-		transaction.onerror = () => reject(transaction.error);
-		transaction.onabort = () => reject(transaction.error);
-	});
-	database.close();
-}
 
 const artifactStoreNames = [
 	"chunks",

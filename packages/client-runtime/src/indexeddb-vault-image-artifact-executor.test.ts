@@ -137,40 +137,6 @@ describe("IndexedDB Vault-image artifact", () => {
 		await reopened.close();
 	});
 
-	test("upgrades the actual legacy compound-key layout without changing raw image bytes", async () => {
-		const name = "legacy-image-upgrade";
-		const legacy = await new Promise<IDBDatabase>((resolve, reject) => {
-			const request = indexedDB.open(name, 2);
-			request.onupgradeneeded = () => {
-				const artifacts = request.result.createObjectStore("artifacts", {
-					keyPath: ["accountId", "operationId"],
-				});
-				artifacts.createIndex("by_account", "accountId");
-				const chunks = request.result.createObjectStore("chunks", {
-					keyPath: ["accountId", "operationId", "chunkIndex"],
-				});
-				chunks.createIndex("by_account", "accountId");
-				chunks.createIndex("by_scope", ["accountId", "operationId"]);
-				artifacts.add({ ...metadata, published: true });
-				chunks.add({
-					...scope,
-					chunkIndex: 0,
-					bytes: new Uint8Array([97, 98, 99]),
-				});
-			};
-			request.onsuccess = () => resolve(request.result);
-			request.onerror = () => reject(request.error);
-		});
-		legacy.close();
-		const executor = new IndexedDbVaultImageArtifactExecutor({
-			databaseName: name,
-		});
-		expect(
-			await executor.invoke({ type: "readChunk", metadata, chunkIndex: 0 }),
-		).toEqual({ type: "chunk", bytes: new Uint8Array([97, 98, 99]) });
-		await executor.close();
-	});
-
 	test("wipes every supplied binary even when validation rejects it", async () => {
 		const executor = new IndexedDbVaultImageArtifactExecutor({
 			databaseName: "vault-image-invalid-input-zeroization",

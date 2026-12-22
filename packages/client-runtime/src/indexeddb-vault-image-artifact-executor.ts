@@ -7,7 +7,6 @@ import { validateVaultImageControlRequest } from "../generated/vault-image-contr
 import { wipeBinaryIntrinsic } from "./binary-intrinsics";
 import {
 	assertIndexedDbLayout,
-	IndexedDbStorageError,
 	type IndexedDbStoreLayout,
 	openIndexedDatabase,
 } from "./indexeddb-lifecycle";
@@ -623,17 +622,6 @@ const complete = (transaction: IDBTransaction) =>
 			);
 	});
 
-const RAW_IMAGE_LAYOUT: readonly IndexedDbStoreLayout[] = [
-	["artifacts", ["accountId", "operationId"], [["by_account", "accountId"]]],
-	[
-		"chunks",
-		["accountId", "operationId", "chunkIndex"],
-		[
-			["by_scope", ["accountId", "operationId"]],
-			["by_account", "accountId"],
-		],
-	],
-];
 const IMAGE_LAYOUT: readonly IndexedDbStoreLayout[] = [
 	[
 		"artifacts",
@@ -666,54 +654,12 @@ export async function openVaultImageArtifactDatabase(
 	databaseName = "bittery-vault-image-artifacts",
 	onVersionChange?: () => void,
 ): Promise<IDBDatabase> {
-	let migrating = false;
 	return openIndexedDatabase({
 		name: databaseName,
 		version: 3,
 		onVersionChange,
-		upgrade(database, transaction, oldVersion) {
-			if (oldVersion === 0) {
-				createStores(database);
-				return;
-			}
-			if (oldVersion !== 1 && oldVersion !== 2)
-				throw new IndexedDbStorageError("unsupported_version");
-			assertIndexedDbLayout(database, RAW_IMAGE_LAYOUT, transaction);
-			migrating = true;
-			for (const [name] of RAW_IMAGE_LAYOUT)
-				transaction.objectStore(name).name = `raw_${name}`;
-			createStores(database);
-			// Copy one structured-clone row at a time in this same versionchange transaction.
-			// Raw bytes stay raw; the empty publication identity marks the original generation.
-			for (const [name] of RAW_IMAGE_LAYOUT) {
-				const cursor = transaction.objectStore(`raw_${name}`).openCursor();
-				cursor.onsuccess = () => {
-					const row = cursor.result;
-					if (row === null) {
-						database.deleteObjectStore(`raw_${name}`);
-						return;
-					}
-					transaction
-						.objectStore(name)
-						.add({ ...row.value, publicationId: "" });
-					if (name === "chunks" && row.value.bytes instanceof Uint8Array)
-						wipeBinaryIntrinsic(row.value.bytes);
-					row.continue();
-				};
-			}
-		},
-		validate(database, transaction) {
-			const layout =
-				migrating && transaction !== undefined
-					? [
-							...IMAGE_LAYOUT,
-							...RAW_IMAGE_LAYOUT.map(
-								([name, key, indexes]) =>
-									[`raw_${name}`, key, indexes] as const,
-							),
-						]
-					: IMAGE_LAYOUT;
-			assertIndexedDbLayout(database, layout, transaction);
-		},
+		create: createStores,
+		validate: (database, transaction) =>
+			assertIndexedDbLayout(database, IMAGE_LAYOUT, transaction),
 	});
 }

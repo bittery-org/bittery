@@ -20,26 +20,6 @@ import {
 const DATABASE_NAME = "bittery_replica";
 /** Physical versions are independent of the Rust logical Replica/serialized contract. */
 const DATABASE_VERSION = 10;
-// v5 (c463ab3a) and v6 (2059ed62) are the supported legacy physical layouts.
-// Earlier logical formats require a separate migration, never missing-field defaults.
-const VERSION_FIVE_STORES = [
-	"heads",
-	"optimistic_items",
-	"operations",
-	"operation_receipts",
-	"replica_metadata",
-	"bootstrap_generations",
-	"bootstrap_pages",
-	"authority_vaults",
-	"authority_items",
-] as const;
-const VERSION_SEVEN_STORES = [
-	...VERSION_FIVE_STORES,
-	"attachment_move_preparations",
-	"share_capabilities",
-];
-const VERSION_EIGHT_STORES = [...VERSION_SEVEN_STORES, "recovery_input"];
-const VERSION_NINE_STORES = [...VERSION_EIGHT_STORES, "cross_account_moves"];
 const ACCOUNT_INDEX = "by_account";
 const MAX_U64 = 18_446_744_073_709_551_615n;
 export const REPLICA_STORE_MAP = {
@@ -65,25 +45,25 @@ type DatabaseStore = (typeof STORE_NAMES)[number];
 export type IndexedDbReplicaExecutorTestOptions = {
 	databaseName?: string;
 	failAfterWrite?: number;
-	failAfterMigrationWrite?: number;
+	failAfterSchemaWrite?: number;
 };
 
 export class ConfigurableIndexedDbReplicaExecutor {
 	readonly #databaseName: string;
 	readonly #failAfterWrite: number | undefined;
-	readonly #failAfterMigrationWrite: number | undefined;
+	readonly #failAfterSchemaWrite: number | undefined;
 
 	constructor(options: IndexedDbReplicaExecutorTestOptions = {}) {
 		this.#databaseName = options.databaseName ?? DATABASE_NAME;
 		this.#failAfterWrite = options.failAfterWrite;
-		this.#failAfterMigrationWrite = options.failAfterMigrationWrite;
+		this.#failAfterSchemaWrite = options.failAfterSchemaWrite;
 	}
 
 	async invoke(requestJson: string): Promise<string> {
 		const request = parseRequest(requestJson);
 		const database = await openReplicaDatabase(
 			this.#databaseName,
-			this.#failAfterMigrationWrite,
+			this.#failAfterSchemaWrite,
 		);
 		const failure = new WriteFailureInjection(this.#failAfterWrite);
 		try {
@@ -128,73 +108,24 @@ function parseRequest(requestJson: string): ReplicaPersistenceRequest {
 
 export async function openReplicaDatabase(
 	databaseName = DATABASE_NAME,
-	failAfterMigrationWrite?: number,
+	failAfterSchemaWrite?: number,
 ): Promise<IDBDatabase> {
 	return openIndexedDatabase({
 		name: databaseName,
 		version: DATABASE_VERSION,
-		upgrade(database, transaction, oldVersion) {
-			if (oldVersion !== 0)
-				assertLegacySchema(database, transaction, oldVersion);
-			createSchema(
-				database,
-				new WriteFailureInjection(failAfterMigrationWrite),
-			);
-		},
+		create: (database) =>
+			createSchema(database, new WriteFailureInjection(failAfterSchemaWrite)),
 		validate: assertSchema,
 	});
-}
-
-function assertLegacySchema(
-	database: IDBDatabase,
-	transaction: IDBTransaction | null,
-	version: number,
-): void {
-	if (
-		(version !== 5 &&
-			version !== 6 &&
-			version !== 7 &&
-			version !== 8 &&
-			version !== 9) ||
-		transaction === null
-	) {
-		throw new StorageUnavailableError("unsupported_version");
-	}
-	const expected =
-		version === 5
-			? [...VERSION_FIVE_STORES]
-			: version === 6
-				? [...VERSION_FIVE_STORES, "attachment_move_preparations"]
-				: version === 7
-					? [...VERSION_SEVEN_STORES]
-					: version === 8
-						? [...VERSION_EIGHT_STORES]
-						: [...VERSION_NINE_STORES];
-	if (
-		JSON.stringify([...database.objectStoreNames].sort()) !==
-		JSON.stringify(expected.sort())
-	) {
-		throw new StorageUnavailableError("unsupported_version");
-	}
-	assertStoreLayouts(
-		transaction,
-		expected.filter((store) => store !== RECOVERY_INPUT_STORE),
-	);
-	if (version >= 8) assertRecoveryInputLayout(transaction);
 }
 
 function createSchema(
 	database: IDBDatabase,
 	failure: WriteFailureInjection,
 ): void {
-	if (!database.objectStoreNames.contains("heads")) {
-		database.createObjectStore("heads", { keyPath: "accountId" });
-		failure.afterWrite();
-	}
+	database.createObjectStore("heads", { keyPath: "accountId" });
+	failure.afterWrite();
 	for (const storeName of STORE_NAMES.filter((name) => name !== "heads")) {
-		if (database.objectStoreNames.contains(storeName)) {
-			continue;
-		}
 		const store = database.createObjectStore(storeName, {
 			keyPath: ["accountId", "recordId"],
 		});
@@ -202,21 +133,19 @@ function createSchema(
 		store.createIndex(ACCOUNT_INDEX, "accountId");
 		failure.afterWrite();
 	}
-	if (!database.objectStoreNames.contains(RECOVERY_INPUT_STORE)) {
-		const store = database.createObjectStore(RECOVERY_INPUT_STORE, {
-			keyPath: [
-				"accountId",
-				"recoveryId",
-				"kind",
-				"store",
-				"recordId",
-				"chunkIndex",
-			],
-		});
-		failure.afterWrite();
-		store.createIndex(ACCOUNT_INDEX, "accountId");
-		failure.afterWrite();
-	}
+	const recoveryInput = database.createObjectStore(RECOVERY_INPUT_STORE, {
+		keyPath: [
+			"accountId",
+			"recoveryId",
+			"kind",
+			"store",
+			"recordId",
+			"chunkIndex",
+		],
+	});
+	failure.afterWrite();
+	recoveryInput.createIndex(ACCOUNT_INDEX, "accountId");
+	failure.afterWrite();
 }
 
 function assertSchema(database: IDBDatabase, upgrade?: IDBTransaction): void {

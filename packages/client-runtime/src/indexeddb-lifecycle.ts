@@ -1,4 +1,4 @@
-/** All Runtime databases refuse delayed/unsupported upgrades without resetting stored bytes. */
+/** Runtime databases have one physical schema each. Every other version is refused unchanged. */
 export class IndexedDbStorageError extends Error {
 	readonly code = "STORAGE_UNAVAILABLE";
 	constructor(
@@ -18,11 +18,8 @@ export class IndexedDbStorageError extends Error {
 export async function openIndexedDatabase(options: {
 	name: string;
 	version: number;
-	upgrade(
-		database: IDBDatabase,
-		transaction: IDBTransaction,
-		oldVersion: number,
-	): void;
+	/** Creates the complete schema in a new database. */
+	create(database: IDBDatabase): void;
 	validate?(database: IDBDatabase, transaction?: IDBTransaction): void;
 	onVersionChange?(): void;
 }): Promise<IDBDatabase> {
@@ -51,7 +48,9 @@ export async function openIndexedDatabase(options: {
 			try {
 				if (request.transaction === null)
 					throw new IndexedDbStorageError("upgrade_failed");
-				options.upgrade(request.result, request.transaction, event.oldVersion);
+				if (event.oldVersion !== 0)
+					throw new IndexedDbStorageError("unsupported_version");
+				options.create(request.result);
 				options.validate?.(request.result, request.transaction);
 			} catch (error) {
 				request.transaction?.abort();

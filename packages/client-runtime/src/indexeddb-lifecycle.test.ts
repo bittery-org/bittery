@@ -13,11 +13,11 @@ beforeEach(() =>
 );
 function open(
 	version: number,
-	upgrade = (db: IDBDatabase) => {
+	create = (db: IDBDatabase) => {
 		db.createObjectStore("rows");
 	},
 ) {
-	return openIndexedDatabase({ name: "lifecycle", version, upgrade });
+	return openIndexedDatabase({ name: "lifecycle", version, create });
 }
 function raw(version: number) {
 	return new Promise<IDBDatabase>((resolve, reject) => {
@@ -26,7 +26,7 @@ function raw(version: number) {
 		request.onerror = () => reject(request.error);
 	});
 }
-test("blocked upgrade refuses and aborts its late upgrade instead of silently retrying", async () => {
+test("blocked open refuses and aborts its late upgrade instead of silently retrying", async () => {
 	const first = await open(1);
 	first.close();
 	const old = await raw(1);
@@ -39,38 +39,47 @@ test("blocked upgrade refuses and aborts its late upgrade instead of silently re
 	const unchanged = await raw(1);
 	expect([...unchanged.objectStoreNames]).toEqual(["rows"]);
 	unchanged.close();
-	const retry = await open(2, (db) => {
-		db.createObjectStore("added");
-	});
-	expect([...retry.objectStoreNames]).toEqual(["added", "rows"]);
-	retry.close();
 });
-test("failed additive migration preserves old stores and version", async () => {
+test("another version is refused before creation runs and keeps its stores", async () => {
 	const first = await open(1);
 	first.close();
+	let created = false;
 	await expect(
-		open(2, (db) => {
-			db.createObjectStore("added");
-			throw new Error("injected");
+		open(2, () => {
+			created = true;
 		}),
-	).rejects.toMatchObject({ reason: "upgrade_failed" });
+	).rejects.toMatchObject({ reason: "unsupported_version" });
+	expect(created).toBe(false);
 	const old = await raw(1);
 	expect([...old.objectStoreNames]).toEqual(["rows"]);
 	old.close();
+});
+test("failed creation leaves no database behind", async () => {
+	await expect(
+		open(1, (db) => {
+			db.createObjectStore("rows");
+			throw new Error("injected");
+		}),
+	).rejects.toMatchObject({ reason: "upgrade_failed" });
+	expect(await indexedDB.databases()).toEqual([]);
 });
 test("versionchange closes an owner and retires its cached reference", async () => {
 	let retired = false;
 	await openIndexedDatabase({
 		name: "lifecycle",
 		version: 1,
-		upgrade: (db) => {
+		create: (db) => {
 			db.createObjectStore("rows");
 		},
 		onVersionChange: () => {
 			retired = true;
 		},
 	});
-	const next = await open(2, () => {});
+	const next = await new Promise<IDBDatabase>((resolve, reject) => {
+		const request = indexedDB.open("lifecycle", 2);
+		request.onsuccess = () => resolve(request.result);
+		request.onerror = () => reject(request.error);
+	});
 	expect(retired).toBe(true);
 	next.close();
 	await expect(open(1)).rejects.toMatchObject({
@@ -92,8 +101,8 @@ test("a malformed current schema retains its diagnosis and original bytes", asyn
 		openIndexedDatabase({
 			name: "lifecycle",
 			version: 1,
-			upgrade: () => {
-				throw new Error("unexpected upgrade");
+			create: () => {
+				throw new Error("unexpected creation");
 			},
 			validate: (database, transaction) =>
 				assertIndexedDbLayout(database, [["rows", "id", []]], transaction),

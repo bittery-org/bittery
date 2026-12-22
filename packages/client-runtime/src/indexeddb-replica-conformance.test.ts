@@ -14,12 +14,6 @@ import {
 	createTestIndexedDbReplicaExecutor,
 	type TestIndexedDbReplicaExecutor,
 } from "./testing/index.ts";
-import {
-	type LoadedCheckpoint,
-	legacyCanRepresent,
-	readLegacyReplica,
-	seedLegacyReplica,
-} from "./testing/legacy-replica-database.ts";
 
 const corpus: unknown = JSON.parse(
 	readFileSync(
@@ -132,81 +126,6 @@ async function assertStep(
 }
 
 describe("IndexedDB Replica conformance", () => {
-	test("populated historical v5/v6 checkpoints survive every migration boundary and continue their histories", async () => {
-		const checked = requireCorpus(corpus);
-		const forbiddenMarkers = checked.forbiddenDurableRowMarkers as string[];
-		for (const version of [5, 6] as const) {
-			let operationCheckpoints = 0;
-			let receiptCheckpoints = 0;
-			for (const history of checked.histories) {
-				for (let split = 0; split < history.steps.length - 1; split += 1) {
-					const checkpoints = history.steps[split]
-						?.expectedLoadedState as LoadedCheckpoint[];
-					if (
-						!checkpoints.some(({ response }) => response.head !== null) ||
-						!legacyCanRepresent(version, checkpoints)
-					)
-						continue;
-					const stores = new Set(
-						checkpoints.flatMap(({ response }) =>
-							response.rows.map((row) => row.store),
-						),
-					);
-					if (stores.has("operations")) operationCheckpoints += 1;
-					if (stores.has("operationReceipts")) receiptCheckpoints += 1;
-					const databaseName = `migration-v${version}-${history.name}-${split}`;
-					await seedLegacyReplica(
-						indexedDB,
-						databaseName,
-						version,
-						checkpoints,
-					);
-					const assertOld = async () => {
-						for (const checkpoint of checkpoints) {
-							expect(
-								canonicalize(
-									await readLegacyReplica(
-										indexedDB,
-										databaseName,
-										version,
-										checkpoint.accountId,
-									),
-								),
-							).toEqual(canonicalize(checkpoint.response));
-						}
-					};
-					await assertOld();
-					// v5 adds two stores and indexes; v6 adds only the Share-capability store/index.
-					for (
-						let boundary = 1;
-						boundary <= (version === 5 ? 4 : 2);
-						boundary += 1
-					) {
-						const failing = createTestIndexedDbReplicaExecutor({
-							databaseName,
-							failAfterMigrationWrite: boundary,
-						});
-						await expect(
-							failing.invoke(
-								JSON.stringify({
-									type: "load",
-									accountId: checkpoints[0]?.accountId,
-								}),
-							),
-						).rejects.toMatchObject({ code: "STORAGE_UNAVAILABLE" });
-						await assertOld();
-					}
-					const executor = createTestIndexedDbReplicaExecutor({ databaseName });
-					await assertLoadedState(executor, checkpoints, forbiddenMarkers);
-					for (const step of history.steps.slice(split + 1)) {
-						await assertStep(executor, step, forbiddenMarkers);
-					}
-				}
-			}
-			expect(operationCheckpoints).toBeGreaterThan(0);
-			expect(receiptCheckpoints).toBeGreaterThan(0);
-		}
-	}, 20_000);
 	test("replays every Rust Domain history in an isolated database", async () => {
 		const checked = requireCorpus(corpus);
 		const forbiddenMarkers = checked.forbiddenDurableRowMarkers as string[];
