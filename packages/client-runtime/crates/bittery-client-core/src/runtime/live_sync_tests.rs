@@ -248,13 +248,13 @@ impl SerializedHttpExecutor for SyncServer {
                         plan.map(|plan| {
                             let mut records = vec![json!({
                             "id":"owner-1", "expectedVersion":plan["expectedKeyVersion"],
-                            "payload":json!({"userId":"owner-1", "publicKey":rotation_recipient_key().public_key,
+                            "payload":json!({"userId":"owner-1", "publicKey":crate::test_fixtures::rsa_identity().public_key,
                                 "role":script.member_role}).to_string(),
                             })];
                             if let Some(role) = &script.extra_plan_member_role {
                                 records.push(json!({
                                     "id":"zmember-1", "expectedVersion":plan["expectedKeyVersion"],
-                                    "payload":json!({"userId":"zmember-1", "publicKey":rotation_recipient_key().public_key,
+                                    "payload":json!({"userId":"zmember-1", "publicKey":crate::test_fixtures::rsa_identity().public_key,
                                         "role":role}).to_string(),
                                 }));
                             }
@@ -838,11 +838,6 @@ fn script_team_leave(setup: &Setup, finalize_result: Value, lose_start: bool, lo
     });
 }
 
-fn rotation_recipient_key() -> &'static bittery_crypto_core::RsaKeyPair {
-    static KEY: std::sync::OnceLock<bittery_crypto_core::RsaKeyPair> = std::sync::OnceLock::new();
-    KEY.get_or_init(|| bittery_crypto_core::generate_rsa_key_pair().unwrap())
-}
-
 fn prepare_team_leave(setup: &Setup, resume: Option<String>) -> RuntimeRequest {
     RuntimeRequest::PrepareRotation {
         account_id: setup.account.clone(),
@@ -1417,7 +1412,7 @@ async fn private_team_leave_prepares_an_authoritative_nonempty_vault_plan() {
     assert_eq!(selection.candidates[0].user_id, "owner-1");
     assert_eq!(
         selection.candidates[0].public_key,
-        rotation_recipient_key().public_key
+        crate::test_fixtures::rsa_identity().public_key
     );
 }
 
@@ -1517,7 +1512,7 @@ async fn private_team_leave_stages_exact_member_item_and_attachment_bytes_then_f
             RuntimeRequest::VerifyRecipientKey {
                 account_id: setup.account.clone(),
                 recipient_user_id: "owner-1".into(),
-                public_key: rotation_recipient_key().public_key.clone(),
+                public_key: crate::test_fixtures::rsa_identity().public_key.clone(),
                 expected_fingerprint: format!("BVK1-{}", "0".repeat(64)),
                 scope: scope.clone(),
             },
@@ -1544,7 +1539,7 @@ async fn private_team_leave_stages_exact_member_item_and_attachment_bytes_then_f
             RuntimeRequest::VerifyRecipientKey {
                 account_id: setup.account.clone(),
                 recipient_user_id: "owner-1".into(),
-                public_key: rotation_recipient_key().public_key.clone(),
+                public_key: crate::test_fixtures::rsa_identity().public_key.clone(),
                 expected_fingerprint: selection.candidates[0].fingerprint.clone(),
                 scope,
             },
@@ -1668,7 +1663,7 @@ async fn private_team_leave_stages_exact_member_item_and_attachment_bytes_then_f
         let member = staged(0);
         let encoded = bittery_crypto_core::rsa_decrypt(
             member["encryptedVaultKey"].as_str().unwrap(),
-            &rotation_recipient_key().private_key,
+            &crate::test_fixtures::rsa_identity().private_key,
         )
         .unwrap();
         let rotated_key = base64::engine::general_purpose::STANDARD
@@ -2335,7 +2330,7 @@ async fn private_team_leave_drains_held_stage_on_caller_loss_without_finalizing(
             RuntimeRequest::VerifyRecipientKey {
                 account_id: setup.account.clone(),
                 recipient_user_id: "owner-1".into(),
-                public_key: rotation_recipient_key().public_key.clone(),
+                public_key: crate::test_fixtures::rsa_identity().public_key.clone(),
                 expected_fingerprint: selection.candidates[0].fingerprint.clone(),
                 scope,
             },
@@ -2452,7 +2447,7 @@ async fn private_team_leave_retains_exact_finalize_after_its_first_reply_is_lost
             RuntimeRequest::VerifyRecipientKey {
                 account_id: setup.account.clone(),
                 recipient_user_id: "owner-1".into(),
-                public_key: rotation_recipient_key().public_key.clone(),
+                public_key: crate::test_fixtures::rsa_identity().public_key.clone(),
                 expected_fingerprint: selection.candidates[0].fingerprint.clone(),
                 scope,
             },

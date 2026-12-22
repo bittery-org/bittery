@@ -54,7 +54,7 @@ impl SerializedHttpExecutor for MemberHttp {
 
 #[tokio::test]
 async fn rsa_member_can_create_and_read_after_real_account_installation() {
-    let pair = bittery_crypto_core::generate_rsa_key_pair().unwrap();
+    let pair = crate::test_fixtures::rsa_identity();
     let vault_key = [23; 32];
     let verified = verified_with_derived_muk();
     let encrypted_private_key = serde_json::to_string(

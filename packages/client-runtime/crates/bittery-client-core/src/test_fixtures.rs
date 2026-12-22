@@ -24,6 +24,21 @@ pub(crate) const TEST_MASTER_UNLOCK_KEY: [u8; 32] = [7u8; 32];
 pub(crate) const TEST_VAULT_KEY: [u8; 32] = [11u8; 32];
 pub(crate) const TEST_VAULT_ID: &str = "vault-1";
 
+/// An RSA identity shared by the whole test process. Generating 4096-bit keys takes seconds, and no
+/// test that only needs a recipient cares which one it gets.
+#[cfg(test)]
+pub(crate) fn rsa_identity() -> &'static bittery_crypto_core::RsaKeyPair {
+    static KEY: std::sync::OnceLock<bittery_crypto_core::RsaKeyPair> = std::sync::OnceLock::new();
+    KEY.get_or_init(|| bittery_crypto_core::generate_rsa_key_pair().unwrap())
+}
+
+/// A second identity, for tests that tell two people apart.
+#[cfg(test)]
+pub(crate) fn other_rsa_identity() -> &'static bittery_crypto_core::RsaKeyPair {
+    static KEY: std::sync::OnceLock<bittery_crypto_core::RsaKeyPair> = std::sync::OnceLock::new();
+    KEY.get_or_init(|| bittery_crypto_core::generate_rsa_key_pair().unwrap())
+}
+
 pub(crate) fn personal_vault(vault_id: &str, user_id: &str) -> AuthorityVaultRecord {
     let encrypted_vault_key = encrypt_vault_key_with_muk(
         &TEST_VAULT_KEY,

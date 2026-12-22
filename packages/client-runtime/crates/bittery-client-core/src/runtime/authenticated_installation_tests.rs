@@ -503,6 +503,53 @@ struct RoutingAuthState {
     changes_index: usize,
 }
 
+type FixtureKey = (String, u32);
+
+/// What `MASTER_PASSWORD` and `SECRET_KEY` derive for one email, computed once per process. The
+/// Runtime under test still runs its own full derivation in every Sign-in and Quick Unlock.
+fn fixture_keys(
+    email: &str,
+    profile: &bittery_crypto_core::KdfProfile,
+) -> &'static bittery_crypto_core::DerivedKeys {
+    static KEYS: Mutex<Vec<(FixtureKey, &'static bittery_crypto_core::DerivedKeys)>> =
+        Mutex::new(Vec::new());
+    once_per_key(&KEYS, email, profile, || {
+        derive_keys(MASTER_PASSWORD, SECRET_KEY, email, profile).unwrap()
+    })
+}
+
+/// The SRP verifier the fixture Server holds for that email.
+fn fixture_verifier(email: &str, profile: &bittery_crypto_core::KdfProfile) -> String {
+    static VERIFIERS: Mutex<Vec<(FixtureKey, &'static String)>> = Mutex::new(Vec::new());
+    let keys = fixture_keys(email, profile);
+    once_per_key(&VERIFIERS, email, profile, || {
+        let srp = SrpClient::new(HashAlgorithm::Sha256, PrimeGroup::G4096);
+        let password = String::from_utf8_lossy(&keys.auth_key);
+        let private_key = srp
+            .derive_safe_private_key(SRP_SALT, &password, None)
+            .unwrap();
+        srp.derive_verifier(&private_key).unwrap()
+    })
+    .clone()
+}
+
+/// Holds the lock while computing, so parallel tests wait for one derivation instead of repeating it.
+fn once_per_key<T>(
+    cache: &Mutex<Vec<(FixtureKey, &'static T)>>,
+    email: &str,
+    profile: &bittery_crypto_core::KdfProfile,
+    derive: impl FnOnce() -> T,
+) -> &'static T {
+    let mut cache = cache.lock().unwrap();
+    let key = (email.to_owned(), profile.iterations);
+    if let Some((_, value)) = cache.iter().find(|(cached, _)| *cached == key) {
+        return value;
+    }
+    let value: &'static T = Box::leak(Box::new(derive()));
+    cache.push((key, value));
+    value
+}
+
 impl RoutingAuthHttp {
     fn new(
         kdf_profile: bittery_crypto_core::KdfProfile,
@@ -523,21 +570,8 @@ impl RoutingAuthHttp {
         cancellation: Option<RequestCancellation>,
         identity: RoutingAuthIdentity,
     ) -> Self {
-        let srp = SrpClient::new(HashAlgorithm::Sha256, PrimeGroup::G4096);
         let server = SrpServer::new(HashAlgorithm::Sha256, PrimeGroup::G4096);
-        let derived = derive_keys(
-            MASTER_PASSWORD,
-            SECRET_KEY,
-            identity.normalized_email,
-            &kdf_profile,
-        )
-        .unwrap();
-        let password = Zeroizing::new(String::from_utf8_lossy(&derived.auth_key).into_owned());
-        let private_key = Zeroizing::new(
-            srp.derive_safe_private_key(SRP_SALT, &password, None)
-                .unwrap(),
-        );
-        let verifier = srp.derive_verifier(&private_key).unwrap();
+        let verifier = fixture_verifier(identity.normalized_email, &kdf_profile);
         let server_ephemeral = server.generate_ephemeral(&verifier).unwrap();
         Self {
             state: Mutex::new(RoutingAuthState {
@@ -1123,16 +1157,8 @@ fn quick_unlock_request(account_id: &str) -> RuntimeRequest {
 fn verified_with_derived_muk() -> VerifiedAuthentication {
     let mut result = verified("user-1");
     result.user.email = NORMALIZED_EMAIL.into();
-    result.master_unlock_key = Zeroizing::new(
-        derive_keys(
-            MASTER_PASSWORD,
-            SECRET_KEY,
-            NORMALIZED_EMAIL,
-            &result.kdf_profile,
-        )
-        .unwrap()
-        .master_unlock_key,
-    );
+    result.master_unlock_key =
+        Zeroizing::new(fixture_keys(NORMALIZED_EMAIL, &result.kdf_profile).master_unlock_key);
     result
 }
 
@@ -3034,13 +3060,7 @@ fn sealed_login_item_with_key(
     password: &str,
     vault_key: &[u8; 32],
 ) -> (String, Value) {
-    let derived = derive_keys(
-        MASTER_PASSWORD,
-        SECRET_KEY,
-        NORMALIZED_EMAIL,
-        &current_kdf_profile(),
-    )
-    .unwrap();
+    let derived = fixture_keys(NORMALIZED_EMAIL, &current_kdf_profile());
     let wrapped = encrypt_vault_key_with_muk(
         vault_key,
         &derived.master_unlock_key,

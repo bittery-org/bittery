@@ -162,14 +162,8 @@ impl MoveEndpoint {
     }
 
     fn use_shared_member(&mut self, vault_key: &[u8; 32]) {
-        let pair = bittery_crypto_core::generate_rsa_key_pair().unwrap();
-        let derived = derive_keys(
-            MASTER_PASSWORD,
-            SECRET_KEY,
-            self.auth.identity.normalized_email,
-            &self.auth.kdf_profile,
-        )
-        .unwrap();
+        let pair = crate::test_fixtures::rsa_identity();
+        let derived = fixture_keys(self.auth.identity.normalized_email, &self.auth.kdf_profile);
         let encrypted_private_key = serde_json::to_string(
             &bittery_crypto_core::encrypt(&pair.private_key, &derived.master_unlock_key).unwrap(),
         )

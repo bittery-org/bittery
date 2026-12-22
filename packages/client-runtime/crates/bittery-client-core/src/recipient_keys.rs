@@ -182,20 +182,14 @@ pub(crate) mod tests {
             assert!(serde_json::from_str::<VerifiedRecipientKeys>(&document(&recipients)).is_err());
         }
     }
-    pub(crate) fn identities() -> &'static (
-        bittery_crypto_core::RsaKeyPair,
-        bittery_crypto_core::RsaKeyPair,
+    pub(crate) fn identities() -> (
+        &'static bittery_crypto_core::RsaKeyPair,
+        &'static bittery_crypto_core::RsaKeyPair,
     ) {
-        static KEYS: std::sync::OnceLock<(
-            bittery_crypto_core::RsaKeyPair,
-            bittery_crypto_core::RsaKeyPair,
-        )> = std::sync::OnceLock::new();
-        KEYS.get_or_init(|| {
-            (
-                bittery_crypto_core::generate_rsa_key_pair().unwrap(),
-                bittery_crypto_core::generate_rsa_key_pair().unwrap(),
-            )
-        })
+        (
+            crate::test_fixtures::rsa_identity(),
+            crate::test_fixtures::other_rsa_identity(),
+        )
     }
     #[test]
     fn substitution_requires_independent_verification_on_first_use_and_key_change() {

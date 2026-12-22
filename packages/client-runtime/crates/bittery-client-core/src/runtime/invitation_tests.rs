@@ -272,7 +272,7 @@ async fn vault_member_requires_exact_verified_current_candidate_and_seals_inside
         .snapshot()
         .visible_vaults[0]
         .clone();
-    let recipient = bittery_crypto_core::generate_rsa_key_pair().unwrap();
+    let recipient = crate::test_fixtures::rsa_identity();
     let fingerprint = rsa_public_key_fingerprint(&recipient.public_key).unwrap();
     let server = Arc::new(InvitationServer {
         requests: Mutex::new(Vec::new()),
@@ -531,7 +531,7 @@ async fn vault_member_held_after_sealing_retires_on_caller_loss_lock_and_replace
             .snapshot()
             .visible_vaults[0]
             .clone();
-        let recipient = bittery_crypto_core::generate_rsa_key_pair().unwrap();
+        let recipient = crate::test_fixtures::rsa_identity();
         let fingerprint = rsa_public_key_fingerprint(&recipient.public_key).unwrap();
         let inner = Arc::new(InvitationServer {
             requests: Mutex::new(Vec::new()),
@@ -650,7 +650,7 @@ async fn existing_recipient_invitation_uses_one_bound_verified_continuation() {
         .snapshot()
         .visible_vaults[0]
         .clone();
-    let recipient = bittery_crypto_core::generate_rsa_key_pair().unwrap();
+    let recipient = crate::test_fixtures::rsa_identity();
     let fingerprint = rsa_public_key_fingerprint(&recipient.public_key).unwrap();
     let server = Arc::new(InvitationServer {
         requests: Mutex::new(Vec::new()),
@@ -820,7 +820,7 @@ async fn prepared_invitation(
         .snapshot()
         .visible_vaults[0]
         .clone();
-    let recipient = bittery_crypto_core::generate_rsa_key_pair().unwrap();
+    let recipient = crate::test_fixtures::rsa_identity();
     let fingerprint = rsa_public_key_fingerprint(&recipient.public_key).unwrap();
     let server = Arc::new(InvitationServer {
         requests: Mutex::new(Vec::new()),

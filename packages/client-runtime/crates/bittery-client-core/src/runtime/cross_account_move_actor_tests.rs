@@ -116,13 +116,7 @@ impl SameServerHttp {
         endpoints.source.include_login_vault_keys = true;
         let target = &mut endpoints.target;
         configure_other_user(target);
-        let derived = derive_keys(
-            MASTER_PASSWORD,
-            SECRET_KEY,
-            OTHER_USER.normalized_email,
-            &current_kdf_profile(),
-        )
-        .unwrap();
+        let derived = fixture_keys(OTHER_USER.normalized_email, &current_kdf_profile());
         target.vault["id"] = json!("vault-2");
         target.vault["encryptedVaultKey"] = json!(encrypt_vault_key_with_muk(
             &TARGET_KEY,
