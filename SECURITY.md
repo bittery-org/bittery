@@ -1,6 +1,6 @@
 # Security
 
-Bittery encrypts and decrypts vault data on your device. Your account password, full Secret Key, and Master Unlock Key are not sent to the server. Sharing and key rotation require independently verified recipient keys; see [Shared Vaults (Teams)](#shared-vaults-teams).
+Bittery encrypts and decrypts vault data on your device. Your account password, full Secret Key, and Master Unlock Key are not sent to the server. Shared-vault confidentiality depends on using authentic recipient public keys. The server distributes those keys, so sharing and key rotation require you to verify them independently; see [Shared Vaults (Teams)](#shared-vaults-teams).
 
 This document describes the security architecture, cryptographic design, and vulnerability reporting process.
 
@@ -18,7 +18,7 @@ We appreciate responsible disclosure and will credit reporters (with permission)
 
 ## Security Model Overview
 
-Bittery uses a **dual-key architecture**: your master password and a randomly generated **Secret Key** are both required to derive your account encryption keys. A stolen database snapshot alone does not provide either factor or enable decryption of your vault data. Shared vaults additionally use independent recipient-key verification to protect against public-key substitution by the server.
+Bittery uses a **dual-key architecture**: your master password and a randomly generated **Secret Key** are both required to derive your account encryption keys. A stolen database snapshot alone does not provide either factor or enable decryption of your vault data. The dual-key design does not by itself cover an active attacker substituting recipient public keys during shared-vault sharing or key rotation; independent recipient-key verification protects against that attack.
 
 ### What the Server Stores
 
@@ -29,10 +29,12 @@ Bittery uses a **dual-key architecture**: your master password and a randomly ge
 | SRP salt and verifier | Hex strings | Cannot recover password |
 | RSA public key | PEM plaintext | Yes (needed for sharing) |
 | RSA private key | AES-GCM-AAD-V1 encrypted | No |
-| Vault encryption keys | AES-GCM-AAD-V1 or RSA-OAEP encrypted | No |
-| Vault item data | AES-GCM-AAD-V1 encrypted | No |
+| Vault encryption keys | AES-GCM-AAD-V1 or RSA-OAEP encrypted | Not from stored ciphertext alone; see recipient-key verification below |
+| Vault item data | AES-GCM-AAD-V1 encrypted | Not from stored ciphertext alone; see recipient-key verification below |
 | Shared item snapshots | AES-GCM-AAD-V1 encrypted | No |
 | Session tokens | SHA-256 hashed | No (only hash stored) |
+
+The server supplies the recipient public keys used for shared-vault sharing and key rotation. If a client encrypted a vault key to a key substituted by a malicious or compromised server, that server could obtain the vault key and decrypt vault contents. Clients therefore encrypt vault keys only to recipient keys you have verified independently. Releases up to and including 0.5.2 do not have this verification and trust the server-supplied key. See [Shared Vaults (Teams)](#shared-vaults-teams).
 
 These protections assume an authentic, uncompromised client and correct out-of-band fingerprint verification. They do not protect against malicious client code, a compromised device, or someone obtaining plaintext that was already disclosed. In particular, a server that can replace the Web client's delivered JavaScript can bypass client-side protections.
 
@@ -202,7 +204,11 @@ Fingerprints use the full SHA-256 digest of a versioned, domain-separated canoni
 
 Verification is stored locally for the recipient's User ID, scoped to your account, server and local account incarnation. It survives locking and restarting the app. A new device, account removal and re-addition, or a changed recipient key requires independent verification again. Verification is never established automatically on first contact or restored from server responses. Invalid or unavailable verification storage blocks sharing.
 
+Verification exists because the client obtains the recipient's public key from the server. A malicious server operator or an attacker able to tamper with the server's public-key responses can supply a key they control. If a client used that key when sharing a vault or rotating its key, the attacker could decrypt the resulting wrapped vault key and access vault contents encrypted under it. The attacker could also re-encrypt the vault key to the real recipient, so that sharing appeared successful. This is an active key-substitution attack, not an attack enabled by a stolen database snapshot alone, and it applies equally to a compromised self-hosted server.
+
 Sharing, invitation key provisioning and rotation encrypt keys only to verified recipient keys. A server-supplied replacement is rejected unless its fingerprint is independently verified. This protects an authentic client against API key substitution, including first contact; it does not protect against maliciously replaced client code or undo earlier disclosure.
+
+Releases up to and including 0.5.2 have no independent recipient-key verification or contact-key pinning, so they remain exposed to this substitution. Upgrading does not re-check keys that such a release already used: a vault key it encrypted to a substituted key stays disclosed.
 
 ### Key Rotation
 
