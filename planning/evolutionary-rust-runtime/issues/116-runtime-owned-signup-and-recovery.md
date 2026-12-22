@@ -1,23 +1,18 @@
-# 116 — Runtime-owned Signup and Recovery
+# 116 — Signup and recovery in Core
 
-Type: task
-Status: needs-triage
-Blocked by: 108
-Spec: ../web-residual-runtime.md
+Status: ready-for-agent
+Blocked by: none
 
-## Contract
+Both still create keys in TypeScript, and the Runtime never learns about the new Account, so people
+have to sign in again after signing up.
 
-Signup (`apps/web/src/hooks/use-signup-form.ts`) and Recovery (`apps/web/src/routes/_auth/recover.tsx`)
-still finish through `storeLoginSessionOwned`. It writes the Session token, master unlock key,
-Vault keys and encrypted private key into the legacy store, and the Runtime never adopts the new
-Account. Move key generation, SRP registration or recovery, and first-Session establishment into
-Core, installing the Account directly in the Runtime. Signup's paid-plan checkout then uses 112's
-`StartBillingCheckout`. Delete `storeLoginSessionOwned` once it has no callers.
+- Core creates the keys, returns the Secret Key and Recovery Key once for the Emergency Kit, registers
+  or recovers, and installs the Account.
+- Cover plain, invitation and self-hosted signup.
+- User id and credentials are created on the client. After a lost reply, Core signs in with them to
+  learn whether the Server applied the request.
+- Delete `storeLoginSessionOwned`, `recovery-session.ts` and the TypeScript ceremonies once unused.
 
-## Before ready-for-agent
+## Done when
 
-Write a focused specification with independent review covering key generation ownership, the
-Signup and Recovery ceremonies, first-Session adoption, lost-response replay, invitation Signup and
-the self-hosted paths. Baseline browser suites: `auth-signup.spec.ts`, `auth-recovery.spec.ts`,
-`runtime-recovery.spec.ts`, and `smoke.spec.ts` → `signup, vault, item, sign out, full sign-in`.
-May run in parallel with 115.
+`auth-signup`, `auth-recovery` and `smoke` pass, and signup ends in an unlocked Runtime Account.

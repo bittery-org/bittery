@@ -13,6 +13,9 @@ moved yet; new code does not copy their patterns.
 
 ## Rules
 
+- Build the simplest design that serves a person using the product today. Prefer deleting code to
+  generalising it, and test behaviour at public interfaces rather than internals.
+- Bittery has no users yet: no upgrade paths, compatibility layers or old protocol versions on clients.
 - Cryptographic algorithms and persisted formats stay as they are.
 - Runtime policy exists once, in Core. A host supplies platform primitives and never receives Session
   credentials or private keys, not even through a generic authenticated proxy.

@@ -1,12 +1,15 @@
 # Extension production caller cutover
 
-Sealed contract under [research98](../issues/98-extension-page-feature-and-caller-boundary.md) and
-[delivery76](../issues/76-extension-production-caller-cutover.md). Research98 is resolved and76
+> Background only. The ticket decides the scope; where this document asks for more, take the simpler
+> design. Existing-profile upgrades and compatibility with the released Extension no longer apply.
+
+Sealed contract under research98 and
+delivery76. Research98 is resolved and76
 is ready with incomplete dependencies after independent review. This specifies the existing product paths from the
-[Extension inventory](extension-inventory.md), using sealed [74 composition](extension-composition.md),
-[75 passkeys](passkeys.md), [79 own-Replica reads](../issues/79-connected-extension-item-read-authority.md),
-[95 private Item commands](../issues/95-private-credentials-and-public-item-commands.md), and
-[97 temporary native compatibility](native-legacy-compatibility.md). No implementation or production
+Extension inventory, using sealed [74 composition](extension-composition.md),
+[75 passkeys](passkeys.md), 79 own-Replica reads,
+95 private Item commands, and
+97 temporary native compatibility. No implementation or production
 acceptance is claimed. Desktop acceptance still precedes Extension implementation.
 
 ## Atomic entry and caller closure
@@ -285,7 +288,7 @@ switcher handles the same refusal. Sign-out uses source `logout` and is not refu
 Apply popup refusal at the future Core user-request admission, not the shared lock/retirement engine;
 internal selective retirement, Sign-out, Remove and Wipe remain unaffected. Map these observable
 decisions to current authenticated Core native ownership/connection facts under
-the [native transfer contract](native-transfer.md). This is neither a blanket teardown ban nor a
+the native transfer contract. This is neither a blanket teardown ban nor a
 claim that protocol1 locks are selective. Channel/source transitions wake and revalidate the same
 inactivity owner; no stale timer can act on the prior predicate. Test mixed independent/borrowed
 Accounts, popup Lock and Sign-out separately in76's acceptance.

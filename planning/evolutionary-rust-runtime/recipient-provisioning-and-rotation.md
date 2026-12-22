@@ -1,22 +1,25 @@
 # Runtime recipient provisioning and Key rotation
 
+> Background only. The ticket decides the scope; where this document asks for more, take the simpler
+> design. Existing-profile upgrades and compatibility with the released Extension no longer apply.
+
 Status: frontier accepted by independent and coordinating review on 2026-09-23.
 [Ticket 107](issues/107-runtime-recipient-provisioning-and-rotation.md) remains `needs-triage`
-until [105](issues/105-web-team-recipient-runtime-operations.md) is resolved.
-[100](issues/100-recipient-key-verification-policy.md) and
-[29](issues/29-rotation-operation-outcomes.md) are completed prerequisites;
-[101](issues/101-runtime-recipient-key-verification.md) still needs this migration for its
-joined browser acceptance. [102](issues/102-authenticated-invitations-and-team-key-trust.md)
+until 105 is resolved.
+100 and
+29 are completed prerequisites;
+101 still needs this migration for its
+joined browser acceptance. 102
 is separate and adds no capability here.
 
 ## Existing behavior to preserve
 
-The first Team read is [105](web-team-recipient-runtime.md). The remaining Web callers are
+The first Team read is 105. The remaining Web callers are
 `components/teams/invite-dialog.tsx`, `pending-invitations-list.tsx`,
 `components/vaults/add-member-dialog.tsx`, `vault-member-list.tsx`,
 `hooks/use-vault-key-rotation.ts`, and `lib/vault-key-rotation-adapter.ts` under `apps/web/src`.
 The current Invitation gesture sends an unprovisioned Invitation, uses the returned existing User
-ID/public key for [101's exact-key verification](recipient-key-verification.md), wraps each
+ID/public key for 101's exact-key verification, wraps each
 current Team Vault key, cancels the first Invitation, then sends a replacement with wrappers.
 Cancellation of verification can leave the first Invitation pending without Vault access; it
 must never be presented as a completed provision. New-recipient Invitations have no key to wrap.

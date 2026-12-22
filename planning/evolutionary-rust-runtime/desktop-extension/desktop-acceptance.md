@@ -1,7 +1,10 @@
 # Desktop production acceptance
 
-Concrete matrix for [73](../issues/73-desktop-production-acceptance.md), following the accepted
-[66/72 caller closure](desktop-cutover.md) and [production inventory](desktop-inventory.md).
+> Background only. The ticket decides the scope; where this document asks for more, take the simpler
+> design. Existing-profile upgrades and compatibility with the released Extension no longer apply.
+
+Concrete matrix for 73, following the accepted
+[66/72 caller closure](desktop-cutover.md) and production inventory.
 This records the reviewed acceptance allocation, not a completed run.72 must complete before73
 executes the migrated application matrix.73 is ready after independent source/spec review;
 its incomplete72 dependency still blocks execution.
@@ -21,7 +24,7 @@ bundled renderer and native binary. Debug/Vite application evidence is supportin
 A generic Playwright renderer, mocked Tauri invoke or headless native Runtime is not that app.
 
 73's browser consumer is the actual existing Extension with
-[97 compatibility](native-legacy-compatibility.md). Do not require the migrated76 consumer here:
+97 compatibility. Do not require the migrated76 consumer here:
 74 is blocked by73, and that would create a cycle. Exercise Chrome116+ or maintained supported
 Chromium with actual registration/origin and the packaged native host. Firefox/Safari remain outside
 this accepted scope.76 later removes97 after its caller cutover.

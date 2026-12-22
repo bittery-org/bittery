@@ -1,8 +1,11 @@
 # Extension owner and trusted caller composition
 
-This is the reviewed concrete contract for [ticket74](../issues/74-extension-offscreen-runtime-composition.md),
-under accepted [placement41](../issues/41-extension-runtime-placement-decision.md) and
-[Chrome scope62](../issues/62-extension-browser-acceptance-scope.md). It records source inspection and
+> Background only. The ticket decides the scope; where this document asks for more, take the simpler
+> design. Existing-profile upgrades and compatibility with the released Extension no longer apply.
+
+This is the reviewed concrete contract for ticket74,
+under accepted placement41 and
+Chrome scope62. It records source inspection and
 routine binding choices after independent review. No Extension implementation or actual Chrome
 acceptance is claimed. Desktop acceptance73 precedes implementation.
 
@@ -112,7 +115,7 @@ the surviving Worker retains its owner generation. No Account access, Session or
 reconstructed from the handshake. A failed-open Runtime remains the same existing recovery/Wipe
 owner; reattachment must not hide that failure by silently resetting storage.
 
-Before `Ready`, the common [profile admission91](profile-handoff.md) and normal Runtime open must
+Before `Ready`, the common profile admission91 and normal Runtime open must
 finish their required gates, including incomplete admission/reset and old cleanup. Normal browser
 feature, native-import and plaintext caller activation waits. Status and the already specified
 admission/recovery/Wipe controls remain available through the same startup owner. Extension Session
@@ -137,7 +140,7 @@ shell is not yet mounted, the fixture drives its real transport entry and tests 
 role, and separately proves wrong URLs, embedded contexts and forged roles are refused. This is
 assembly/transport evidence, not a claim that the complete popup has migrated.
 
-[Caller cutover76](../issues/76-extension-production-caller-cutover.md) selects those same entries in
+Caller cutover76 selects those same entries in
 the ordinary manifest and switches all imported owner modules and registered routes together after
 their capabilities are complete.77 must load the unmodified full production HTML and manifest and
 real popup/content gestures. Both fixture substitutions are test-owned packaging only, never shipped or

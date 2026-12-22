@@ -1,19 +1,22 @@
 # Extension passkey capability mapping
 
+> Background only. The ticket decides the scope; where this document asks for more, take the simpler
+> design. Existing-profile upgrades and compatibility with the released Extension no longer apply.
+
 Status: reviewed; durable local counter reservation accepted. This is the focused contract for
-[ticket 75](../issues/75-runtime-extension-passkeys.md), not permission to implement Extension
-before [Desktop acceptance](../issues/73-desktop-production-acceptance.md). The findings below are
+ticket 75, not permission to implement Extension
+before Desktop acceptance. The findings below are
 source inspection on 2026-09-09, not production ceremony acceptance.
 
 ## Accepted placement
 
-[Placement 41](../issues/41-extension-runtime-placement-decision.md) puts the Runtime and Crypto in
+Placement 41 puts the Runtime and Crypto in
 one dedicated Worker in the Chrome 116+ offscreen document. The service worker brokers browser
 capabilities; it does not own authentication, signing, matching, retry or durable work.
-[Decision 64](../issues/64-runtime-native-transfer-contract.md) keeps accepted Extension Operations
-in its local Core/Replica. [Decision 79](../issues/79-connected-extension-item-read-authority.md)
+Decision 64 keeps accepted Extension Operations
+in its local Core/Replica. Decision 79
 makes that Replica the connected Extension's Item read authority. Desktop contributes the private
-authority admitted by [native transfer](native-transfer.md), never a parallel passkey Item store.
+authority admitted by native transfer, never a parallel passkey Item store.
 
 Core owns a private, foreground ceremony: normalized matching, exact Account/Vault/Item/credential
 selection, credential generation, signing, mutation admission and final result eligibility. Reuse
@@ -203,7 +206,7 @@ matrix entries; a synthetic boolean capability fixture does not establish either
 
 [Core protocol](../../../packages/client-runtime/crates/bittery-client-core/src/protocol.rs) currently
 uses the persisted `Passkey` including `private_key` in `LoginItemData`, `ItemDraft`, and ordinary
-`ItemProjection`. [Shared presentation](../../../packages/ui/src/runtime-presentation/items.ts)
+`ItemProjection`. Shared presentation
 passes that data through. Moving signing alone therefore does not make keys private.
 
 Separate nonsecret passkey metadata in ordinary Item projections from Core's persisted private
@@ -231,13 +234,13 @@ those scoped transfer inputs/outputs. No persisted credential-format migration i
 
 ### Shared prerequisite before Desktop cutover
 
-This reviewed shared capability is [ticket95](../issues/95-private-credentials-and-public-item-commands.md).
+This reviewed shared capability is ticket95.
 It does not depend on75's counter implementation or74's Extension placement, which would create a
 Desktop/Extension dependency cycle. Desktop assembly/caller tickets consume this shared surface,
 and75 consumes it later. Required existing authority, accepted-operation and Export lifetimes still
 gate its implementation; this contract does not establish Desktop delivery or acceptance.
 
-Reviewed [legacy native compatibility97](native-legacy-compatibility.md) reuses the same internal
+Reviewed legacy native compatibility97 reuses the same internal
 private Item read/format owner until Extension cutover76. Its closed authenticated native-peer
 encoding is separate from every ordinary renderer/broker projection and adds no public private-field
 flag or dependency from95 to97. The temporary old Extension consumer still receives its existing
@@ -419,7 +422,7 @@ request-body copy. No usage disposition authorizes recreating a removed credenti
 
 ### Hidden authority, teardown and recovery
 
-[65's hidden-work contract](../issues/65-hidden-vault-durable-work-contract.md) applies to all private
+65's hidden-work contract applies to all private
 credential/read material and usage targets. Existing all-generation Vault retirement erases every
 matching visible usage association, including its Item/Vault mapping and any unaccepted desired
 metadata. The independently retained floor contains only the concealed digest and counter; it is
@@ -535,7 +538,7 @@ old prompt, native reply or signature never revives.
 Existing [handler tests](../../../apps/extension/tests/background/passkey-handlers.test.ts) cover
 helper matching/selection cases. They are not real-page, durable-write, cancellation or restart
 acceptance. Run Extension test files in separate Bun processes. Real Chromium production acceptance
-belongs to [ticket 77](../issues/77-extension-production-acceptance.md), after the production caller
+belongs to ticket 77, after the production caller
 cutover; mock handlers or a desktop-native socket harness cannot establish it.
 
 ## Implementation order

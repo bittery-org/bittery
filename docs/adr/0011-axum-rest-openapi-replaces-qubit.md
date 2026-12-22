@@ -56,7 +56,7 @@ non-idempotent commands may use a documented `Idempotency-Key` contract, except 
 returning one-time secrets.
 
 The original response-cache claim/lease protocol was superseded by retained semantic Operation
-outcomes in the [evolutionary Runtime contract](../../planning/evolutionary-rust-runtime/spec.md#server-operation-contract).
+outcomes, implemented in `apps/server/src/domains/operations`.
 Item, Share, Vault, Import, and Rotation writers commit their effect or terminal rejection together
 with audit, Sync, and the User-scoped outcome. Replay and lookup return that retained answer;
 transaction failures retain nothing. The separate account-deletion proof and one-time-secret

@@ -1,6 +1,6 @@
 # Authenticated invitation and trust research
 
-Checked 2026-09-23. This is a source inventory for [102](issues/102-authenticated-invitations-and-team-key-trust.md), not a protocol proposal. It does not change ticket readiness or the mandatory policy in [100](issues/100-recipient-key-verification-policy.md) and [101](issues/101-runtime-recipient-key-verification.md).
+Checked 2026-09-23. This is a source inventory for 102, not a protocol proposal. It does not change ticket readiness or the mandatory policy in 100 and 101.
 
 ## Invitation links
 
@@ -28,6 +28,6 @@ Checked 2026-09-23. This is a source inventory for [102](issues/102-authenticate
 - Define expiry, cancellation, successful-use linearization, failed and simultaneous acceptance, forwarding/theft consequences, and idempotent retry after an ambiguous response. An owner confirmation alone cannot authenticate a human who obtained a forwarded capability.
 - Seal the signed-history governance rules: which existing Team roles may add, remove or rotate signer keys; how authorization changes and key revocation are represented; and how Vault-role permissions remain separate from trust in a Team key.
 - Choose how clients retain and transfer verified checkpoints, detect rollback/forks, and bound freshness when offline or after local state loss. Define whether a new Device can inherit trust only from an existing verified Device, and which authenticated evidence can replace that path.
-- Choose the fail-closed or reviewed recovery procedure when no trusted Device or authorized recoverer remains, and the explicit onboarding path for existing Teams. This must not silently convert [100's](issues/100-recipient-key-verification-policy.md) manual verification into first-use trust or populate trust from Server/recovery data.
+- Choose the fail-closed or reviewed recovery procedure when no trusted Device or authorized recoverer remains, and the explicit onboarding path for existing Teams. This must not silently convert 100's manual verification into first-use trust or populate trust from Server/recovery data.
 
-Until these decisions are independently reviewed, 102 remains a product direction rather than an implementable protocol. Existing mandatory recipient verification remains in force; its acceptance still depends on the separate implementation and browser requirements recorded in [101](issues/101-runtime-recipient-key-verification.md).
+Until these decisions are independently reviewed, 102 remains a product direction rather than an implementable protocol. Existing mandatory recipient verification remains in force; its acceptance still depends on the separate implementation and browser requirements recorded in 101.

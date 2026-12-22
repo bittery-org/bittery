@@ -20,9 +20,7 @@ capabilities are extended once when missing, and reused across hosts.
 Retaining a combined renderer Worker would require a native-to-renderer relay and make renderer
 loss retire the Runtime; retaining native decryption beside it would preserve competing key owners.
 The native placement removes that split while keeping ordinary live key material out of renderer
-JavaScript. [Ticket 61](../../planning/evolutionary-rust-runtime/issues/61-desktop-runtime-placement.md)
-records the accepted decision; this amendment is architecture authorization, not implementation
-or production acceptance evidence.
+JavaScript.
 
 ## Historical decision
 

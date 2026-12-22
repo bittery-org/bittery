@@ -1,8 +1,11 @@
 # Desktop startup and caller cutover mapping
 
-This is the implementation/test boundary for [66](../issues/66-desktop-first-runtime-path.md) and
-[72](../issues/72-desktop-complete-production-caller-cutover.md), inspected on 2026-09-09 against the
-[production inventory](desktop-inventory.md). It specifies preparation and acceptance; no Tauri
+> Background only. The ticket decides the scope; where this document asks for more, take the simpler
+> design. Existing-profile upgrades and compatibility with the released Extension no longer apply.
+
+This is the implementation/test boundary for 66 and
+72, inspected on 2026-09-09 against the
+production inventory. It specifies preparation and acceptance; no Tauri
 startup or renderer caller is migrated by this document. Ticket73 retains real production and
 supported-OS acceptance. Ticket66's first end-to-end trace does not authorize an application with
 reachable legacy owners beside the native Runtime.
@@ -33,13 +36,13 @@ creation at module evaluation even when no component ever mounts its provider.
 
 Prepare renderer controllers against the existing generated RuntimeClient and
 [Desktop transport](../../../apps/desktop/src/lib/runtime-transport.ts), reusing
-[ticket80 presentation](../../../packages/ui/src/runtime-presentation/index.ts). Keep the native
+ticket80 presentation. Keep the native
 factory, SQLite, network/file executors, prompt owner and source adapter already accepted by their
 capability tickets. There is no new startup service, host mutation scheduler, storage facade or key
 owner. Preparation may leave modules unreachable from production; it must not activate a second
 owner or a feature flag that mixes old and new Account state.
 
-The activation sequence is constrained by [profile admission](profile-handoff.md): acquire the live
+The activation sequence is constrained by profile admission: acquire the live
 exclusive native profile scope, inspect/reconcile its existing admission/reset lifecycle, and admit
 the complete profile before normal Account publication or legacy writer access. A blocked admission
 stays visibly blocked, with its existing recovery/Wipe route available. It must not fall through to
@@ -71,14 +74,14 @@ caller graph proves them unreachable. Ticket72 cannot defer migration of a still
 past ticket66 by calling it later coverage. Shared Mobile and remaining Web owners keep their own
 modules until their callers migrate.
 
-The [shared private/public Item prerequisite](../issues/95-private-credentials-and-public-item-commands.md)
+The shared private/public Item prerequisite
 is needed before this activation: native placement keeps private keys outside ordinary renderer
 projections, while existing Login edits, credential removal and same-Vault Duplicate remain lossless.
 Its explicit Import/Export preservation also covers current Web callers. It is independent of
 Extension placement and passkey ceremonies; neither74 nor75 becomes a Desktop dependency.
 Ticket95 records the reviewed prerequisite, with its incomplete capabilities still gating delivery.
 The unmigrated Extension still consumes protocol1 private Item and biometric payloads. Reviewed
-[legacy compatibility97](native-legacy-compatibility.md), under resolved96, replaces those Desktop
+legacy compatibility97, under resolved96, replaces those Desktop
 handlers inside the same Core native source before66 activates. It reuses95's private read owner,
 is unavailable to renderer requests, and is removed at76. Keeping the old Tauri cache decryption
 handlers alongside the Runtime would violate this activation closure.
@@ -111,7 +114,7 @@ including `generate_totp` and deterministic `generate_totp_at`, with RFC 6238 ve
 errors. Desktop already links that Rust core. However, the generated Runtime protocol and native
 renderer commands have no closed TOTP computation request or projection today.
 
-The [accepted specification](spec.md#native-foundation) excludes primitive crypto invokes. On
+The accepted specification excludes primitive crypto invokes. On
 2026-09-09 the coordinating review accepted the following closed Item capability as routine66
 assembly, using the existing Runtime and linked Rust algorithm. No supplied-secret Tauri primitive,
 whole CryptoPort bridge, second Worker, key store or policy owner is introduced.
@@ -182,4 +185,4 @@ native helper alone does not satisfy a row's real-host column.
 For each completed row record its exact existing/new test name, command, revision, actual process/OS
 and limitations. Keep real application launch separate from controlled primitive fixtures. Required
 full `pnpm check:ci` and `pnpm check:ci:rust`, independent review and supported-OS/native-browser
-evidence remain the phase gates already defined in [the host specification](spec.md).
+evidence remain the phase gates already defined in the host specification.
