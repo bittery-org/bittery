@@ -18,121 +18,27 @@ const PNG = Buffer.from(
 	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jWZkAAAAASUVORK5CYII=",
 	"base64",
 );
-// Historical layouts are specified independently of the current opener under test.
-type LegacyLayout = [string, string | string[], [string, string | string[]][]];
-const LEGACY_DATABASES: {
-	name: string;
-	version: number;
-	currentVersion: number;
-	layout: LegacyLayout[];
-	currentLayout?: LegacyLayout[];
-}[] = [
-	{
-		name: "bittery_replica",
-		version: 7,
-		currentVersion: 8,
-		layout: [
-			["heads", "accountId", []],
-			...[
-				"optimistic_items",
-				"operations",
-				"attachment_move_preparations",
-				"share_capabilities",
-				"operation_receipts",
-				"replica_metadata",
-				"bootstrap_generations",
-				"bootstrap_pages",
-				"authority_vaults",
-				"authority_items",
-			].map(
-				(store): LegacyLayout => [
-					store,
-					["accountId", "recordId"],
-					[["by_account", "accountId"]],
-				],
-			),
-		],
-	},
-	{
-		name: "bittery_attachment_artifacts",
-		version: 2,
-		currentVersion: 3,
-		layout: [
-			["artifacts", ["accountId", "artifactId"], [["by_account", "accountId"]]],
-			[
-				"chunks",
-				["accountId", "artifactId", "chunkIndex"],
-				[
-					["by_account", "accountId"],
-					["by_artifact", ["accountId", "artifactId"]],
-				],
-			],
-			[
-				"provisional_artifacts",
-				["accountId", "operationId", "attachmentId", "generation"],
-				[
-					["by_account", "accountId"],
-					["by_scope", ["accountId", "operationId", "attachmentId"]],
-				],
-			],
-			[
-				"provisional_chunks",
-				[
-					"accountId",
-					"operationId",
-					"attachmentId",
-					"generation",
-					"chunkIndex",
-				],
-				[
-					["by_account", "accountId"],
-					[
-						"by_generation",
-						["accountId", "operationId", "attachmentId", "generation"],
-					],
-				],
-			],
-		],
-	},
-	{
-		name: "bittery-vault-image-artifacts",
-		version: 1,
-		currentVersion: 3,
-		currentLayout: [
-			[
-				"artifacts",
-				["accountId", "operationId", "publicationId"],
-				[
-					["by_account", "accountId"],
-					["by_family", ["accountId", "operationId"]],
-				],
-			],
-			[
-				"chunks",
-				["accountId", "operationId", "publicationId", "chunkIndex"],
-				[
-					["by_account", "accountId"],
-					["by_family", ["accountId", "operationId"]],
-					["by_scope", ["accountId", "operationId", "publicationId"]],
-				],
-			],
-		],
-		layout: [
-			[
-				"artifacts",
-				["accountId", "operationId"],
-				[["by_account", "accountId"]],
-			],
-			[
-				"chunks",
-				["accountId", "operationId", "chunkIndex"],
-				[
-					["by_account", "accountId"],
-					["by_scope", ["accountId", "operationId"]],
-				],
-			],
-		],
-	},
+// Specified independently of the opener under test. Each version is older than the current one.
+const OLDER_DATABASES = [
+	{ name: "bittery_replica", version: 9 },
+	{ name: "bittery_attachment_artifacts", version: 2 },
+	{ name: "bittery-vault-image-artifacts", version: 2 },
+];
+const REPLICA_STORES = [
+	"heads",
+	"optimistic_items",
+	"operations",
+	"cross_account_moves",
+	"attachment_move_preparations",
+	"share_capabilities",
+	"operation_receipts",
+	"rotation_attempts",
+	"replica_metadata",
+	"bootstrap_generations",
+	"bootstrap_pages",
+	"authority_vaults",
+	"authority_items",
+	"recovery_input",
 ];
 
 async function priorVersionResults(page: Page): Promise<string[]> {
@@ -151,7 +57,7 @@ async function priorVersionResults(page: Page): Promise<string[]> {
 						}),
 				),
 			),
-		LEGACY_DATABASES,
+		OLDER_DATABASES,
 	);
 }
 
@@ -406,10 +312,7 @@ async function armRepairCrash(
 		},
 		{
 			boundary,
-			replicaStores: [
-				...(LEGACY_DATABASES[0]?.layout.map(([store]) => store) ?? []),
-				"recovery_input",
-			].sort(),
+			replicaStores: [...REPLICA_STORES].sort(),
 		},
 	);
 	return worker;
@@ -939,187 +842,123 @@ test("locked recovery excludes another tab and repairs exact accepted Vault work
 	}
 });
 
-test("held prior-version connections block every recovery database upgrade until each old owner closes", async ({
-	browser,
-}) => {
-	test.setTimeout(120_000);
-	const context = await browser.newContext();
-	const legacy = await context.newPage();
-	const current = await context.newPage();
-	try {
-		await legacy.route("**/ticket42-legacy-storage", (route) =>
-			route.fulfill({
-				status: 200,
-				contentType: "text/html",
-				body: "<!doctype html><title>Held historical storage connections</title>",
-			}),
-		);
-		await legacy.goto("/ticket42-legacy-storage");
-		const before = await legacy.evaluate(async (databases) => {
-			const held = new Map<string, IDBDatabase>();
-			const changes: string[] = [];
-			Object.assign(globalThis, { ticket42Legacy: { held, changes } });
-			const snapshots: Record<string, unknown> = {};
-			for (const { name, version, layout } of databases) {
-				const db = await new Promise<IDBDatabase>((resolve, reject) => {
-					const open = indexedDB.open(name, version);
-					open.onupgradeneeded = () => {
-						for (const [storeName, keyPath, indexes] of layout) {
-							const store = open.result.createObjectStore(storeName, {
-								keyPath,
-							});
-							for (const [index, key] of indexes) store.createIndex(index, key);
-						}
-					};
-					open.onsuccess = () => resolve(open.result);
-					open.onerror = () => reject(open.error);
-				});
-				db.onversionchange = () => changes.push(name); // A real old context deliberately refuses to close.
-				held.set(name, db);
-				await new Promise<void>((resolve, reject) => {
-					const tx = db.transaction([...db.objectStoreNames], "readwrite");
-					tx.oncomplete = () => resolve();
-					tx.onabort = () => reject(tx.error);
-					for (const storeName of db.objectStoreNames)
-						for (const accountId of ["old-account-a", "old-account-b"])
-							tx.objectStore(storeName).put({
-								accountId,
-								recordId: "opaque-row",
-								artifactId: "opaque-artifact",
-								operationId: "old-operation",
-								attachmentId: "old-attachment",
-								generation: "old-generation",
-								chunkIndex: 0,
-								payloadJson: '{ "historical": [2,1] }',
-								// A malformed head can still be captured as plain JSON evidence.
-								...(storeName === "heads"
-									? {}
-									: { bytes: new Uint8Array([0, 255, 3]) }),
-							});
-				});
-				const tx = db.transaction([...db.objectStoreNames], "readonly");
-				snapshots[name] = await Promise.all(
-					[...db.objectStoreNames].map(
-						(store) =>
-							new Promise<unknown>((resolve, reject) => {
-								const request = tx.objectStore(store).getAll();
-								request.onsuccess = () => resolve([store, request.result]);
-								request.onerror = () => reject(request.error);
-							}),
-					),
-				);
-			}
-			return JSON.parse(
-				JSON.stringify(snapshots, (_key, value) =>
-					value instanceof Uint8Array ? [...value] : value,
-				),
-			);
-		}, LEGACY_DATABASES);
-
-		for (const { name } of LEGACY_DATABASES) {
-			await current.goto("/login");
-			await expect(
-				current.getByRole("heading", {
-					name: uiText("runtime_storage_unavailable_title"),
-					exact: true,
-				}),
-			).toBeVisible({ timeout: 30_000 });
-			await expect
-				.poll(() =>
-					legacy.evaluate((databaseName) => {
-						const state = (
-							globalThis as typeof globalThis & {
-								ticket42Legacy: { changes: string[] };
-							}
-						).ticket42Legacy;
-						return state.changes.includes(databaseName);
-					}, name),
-				)
-				.toBe(true);
-			await legacy.evaluate((databaseName) => {
-				const state = (
-					globalThis as typeof globalThis & {
-						ticket42Legacy: { held: Map<string, IDBDatabase> };
-					}
-				).ticket42Legacy;
-				const db = state.held.get(databaseName);
-				if (!db) throw new Error("Historical owner already closed");
-				db.close();
-				state.held.delete(databaseName);
-			}, name);
-		}
-		// The same failed Runtime can now acquire maintenance after the final physical barrier clears.
-		const dialog = await openRecovery(current);
-		await inspect(dialog);
-		await expect(
-			dialog.getByRole("button", {
-				name: uiText("replica_recovery_export"),
-				exact: true,
-			}),
-		).toBeEnabled();
-		await expect(
-			dialog.getByText(uiText("replica_recovery_unavailable"), { exact: true }),
-		).toHaveCount(0);
-		expect(await priorVersionResults(legacy)).toEqual([
-			"VersionError",
-			"VersionError",
-			"VersionError",
-		]);
-		const after = await legacy.evaluate(async (databases) => {
-			const snapshots: Record<string, unknown> = {};
-			for (const { name, currentVersion, layout, currentLayout } of databases) {
+for (const older of OLDER_DATABASES) {
+	test(`a held older ${older.name} blocks storage and is refused unchanged after its owner closes`, async ({
+		browser,
+	}) => {
+		test.setTimeout(120_000);
+		const context = await browser.newContext();
+		const owner = await context.newPage();
+		const current = await context.newPage();
+		const unavailable = current.getByRole("heading", {
+			name: uiText("runtime_storage_unavailable_title"),
+			exact: true,
+		});
+		const contents = () =>
+			owner.evaluate(async (name) => {
 				const db = await new Promise<IDBDatabase>((resolve, reject) => {
 					const open = indexedDB.open(name);
 					open.onsuccess = () => resolve(open.result);
 					open.onerror = () => reject(open.error);
 				});
 				try {
-					if (db.version !== currentVersion)
-						throw new Error("Wrong migrated database version");
-					const stores = layout.map(([name]) => name).sort();
+					const stores = [...db.objectStoreNames];
 					const tx = db.transaction(stores, "readonly");
-					for (const [store, keyPath, indexes] of currentLayout ?? layout) {
-						const actual = tx.objectStore(store);
-						if (JSON.stringify(actual.keyPath) !== JSON.stringify(keyPath))
-							throw new Error("Historical key path changed");
-						for (const [index, key] of indexes)
-							if (
-								JSON.stringify(actual.index(index).keyPath) !==
-								JSON.stringify(key)
-							)
-								throw new Error("Historical index changed");
-					}
-					snapshots[name] = await Promise.all(
-						stores.map(
-							(store) =>
-								new Promise<unknown>((resolve, reject) => {
-									const request = tx.objectStore(store).getAll();
-									request.onsuccess = () => resolve([store, request.result]);
-									request.onerror = () => reject(request.error);
-								}),
+					return {
+						version: db.version,
+						stores: await Promise.all(
+							stores.map(async (name) => {
+								const store = tx.objectStore(name);
+								const rows = await new Promise<{ bytes: Uint8Array }[]>(
+									(resolve, reject) => {
+										const request = store.getAll();
+										request.onsuccess = () => resolve(request.result);
+										request.onerror = () => reject(request.error);
+									},
+								);
+								return {
+									name,
+									keyPath: store.keyPath,
+									indexes: [...store.indexNames],
+									rows: rows.map((row) => ({ ...row, bytes: [...row.bytes] })),
+								};
+							}),
 						),
-					);
+					};
 				} finally {
 					db.close();
 				}
-			}
-			return JSON.parse(
-				JSON.stringify(snapshots, (_key, value) =>
-					value instanceof Uint8Array ? [...value] : value,
-				),
+			}, older.name);
+		try {
+			await owner.route("**/ticket42-older-storage", (route) =>
+				route.fulfill({
+					status: 200,
+					contentType: "text/html",
+					body: "<!doctype html><title>Held older storage connection</title>",
+				}),
 			);
-		}, LEGACY_DATABASES);
-		const expected = structuredClone(before) as Record<
-			string,
-			[string, Record<string, unknown>[]][]
-		>;
-		for (const [, rows] of expected["bittery-vault-image-artifacts"] ?? [])
-			for (const row of rows) row.publicationId = "";
-		expect(after).toEqual(expected);
-	} finally {
-		await context.close();
-	}
-});
+			await owner.goto("/ticket42-older-storage");
+			await owner.evaluate(async ({ name, version }) => {
+				const db = await new Promise<IDBDatabase>((resolve, reject) => {
+					const open = indexedDB.open(name, version);
+					open.onupgradeneeded = () => {
+						const store = open.result.createObjectStore("retained", {
+							keyPath: ["accountId", "recordId"],
+						});
+						store.createIndex("by_account", "accountId");
+						for (const accountId of ["old-account-a", "old-account-b"])
+							store.put({
+								accountId,
+								recordId: "opaque-row",
+								payloadJson: '{ "historical": [2,1] }',
+								bytes: new Uint8Array([0, 255, 3]),
+							});
+					};
+					open.onsuccess = () => resolve(open.result);
+					open.onerror = () => reject(open.error);
+				});
+				const held = { db, asked: false };
+				db.onversionchange = () => {
+					held.asked = true; // A real old context deliberately refuses to close.
+				};
+				Object.assign(globalThis, { ticket42Held: held });
+			}, older);
+			const before = await contents();
+			expect(before.version).toBe(older.version);
+
+			await current.goto("/login");
+			await expect(unavailable).toBeVisible({ timeout: 30_000 });
+			expect(
+				await owner.evaluate(() => {
+					const { ticket42Held } = globalThis as typeof globalThis & {
+						ticket42Held: { db: IDBDatabase; asked: boolean };
+					};
+					ticket42Held.db.close();
+					return ticket42Held.asked;
+				}),
+			).toBe(true);
+
+			await current.reload();
+			await expect(unavailable).toBeVisible({ timeout: 30_000 });
+			const dialog = await openRecovery(current);
+			await inspect(dialog);
+			await expect(
+				dialog.getByText(uiText("replica_recovery_schema_unsupported"), {
+					exact: true,
+				}),
+			).toBeVisible();
+			await expect(
+				dialog.getByRole("button", {
+					name: uiText("replica_recovery_export"),
+					exact: true,
+				}),
+			).toHaveCount(0);
+			expect(await contents()).toEqual(before);
+		} finally {
+			await context.close();
+		}
+	});
+}
 
 test("explicit re-Bootstrap preserves accepted Vault work and image bytes before authenticated authority hydration", async ({
 	browser,
