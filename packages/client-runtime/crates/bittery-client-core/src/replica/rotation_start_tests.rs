@@ -599,9 +599,17 @@ async fn sqlite_zero_plan_finalize_accept_and_terminal_receipt_are_atomic_after_
             initial.incarnation.clone(),
             initial.revision,
             initial.lock_epoch,
-            vec![PlanMutation::AcceptOperation(team_leave_start(
-                "start-finalize-sqlite",
-            ))],
+            vec![
+                PlanMutation::AcceptOperation(team_leave_start("start-finalize-sqlite")),
+                PlanMutation::BindRotationStart {
+                    start_operation_id: "start-finalize-sqlite".into(),
+                    intent: RotationIntent::TeamLeave {
+                        team_id: "team-1".into(),
+                    },
+                    authority_generation_id: "original-proved-generation".into(),
+                    team_role: crate::server_contract::TeamRole::Member,
+                },
+            ],
         ))
         .await
         .unwrap();
