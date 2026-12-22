@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, jest, test } from "bun:test";
 import { DesktopClient } from "../../src/background/desktop-client";
 import { DesktopProtocolMismatchError } from "../../src/background/desktop-protocol";
 import { NativeMessagingClient } from "../../src/background/native-messaging-client";
@@ -502,7 +502,12 @@ describe("native-messaging-client", () => {
 		);
 	});
 
-	test("does not reconnect an event subscription after a protocol mismatch", async () => {
+	afterEach(() => {
+		jest.useRealTimers();
+	});
+
+	test("does not reconnect an event subscription after a protocol mismatch", () => {
+		jest.useFakeTimers();
 		const fakePort = createFakePort();
 		let connectCount = 0;
 		const client = new NativeMessagingClient({
@@ -521,7 +526,7 @@ describe("native-messaging-client", () => {
 			subscribed: false,
 		});
 		fakePort.emitDisconnect();
-		await Bun.sleep(1100);
+		jest.advanceTimersByTime(1100);
 
 		expect(connectCount).toBe(1);
 	});

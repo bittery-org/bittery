@@ -139,7 +139,7 @@ test("direct per-Account failure cleanup retires its scope and preserves the oth
 	delivery.configureProjectionRetirement((ids) =>
 		runtime.accounts.retireUnlockedProjection(ids),
 	);
-	spyOn(store, "getAuthToken").mockImplementation(async () => {
+	spyOn(store, "getActiveAccount").mockImplementationOnce(async () => {
 		throw new Error("bounded account storage read failure");
 	});
 	const generation = await delivery.captureDeliveryGeneration();

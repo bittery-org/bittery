@@ -128,7 +128,6 @@ mock.module("@bittery/core/services/travel-mode-enforcer", () => ({
 		verifyOrClear: async (
 			accountId: string,
 			_client: unknown,
-			_mirror: unknown,
 			cleanup?: { isCurrent(): boolean },
 		) => {
 			if (!cleanup?.isCurrent())
