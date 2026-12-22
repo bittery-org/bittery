@@ -58,6 +58,6 @@ pub async fn run_migrations_from(
         .await
 }
 
-fn default_migrations_dir() -> PathBuf {
+pub(crate) fn default_migrations_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("migrations")
 }

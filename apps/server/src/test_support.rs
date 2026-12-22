@@ -22,7 +22,8 @@ use axum::{
 };
 use futures_util::FutureExt;
 use serde_json::{json, Value};
-use sqlx::{query, PgPool};
+use sha2::{Digest, Sha256};
+use sqlx::{query, query_scalar, Connection, PgConnection, PgPool};
 use tower::util::ServiceExt;
 use url::Url;
 
@@ -1363,13 +1364,10 @@ where
     F: FnOnce(ApiTestApp) -> Fut,
     Fut: Future<Output = T>,
 {
-    let database = TestDatabase::create(test_name).await;
+    let database = TestDatabase::create_migrated(test_name).await;
     let pool = db::connect(&database.database_url)
         .await
         .expect("test database should connect");
-    db::run_migrations(&pool)
-        .await
-        .expect("test database migrations should run");
 
     let state = AppState::from_pool(pool.clone());
     let object_storage =
@@ -1400,8 +1398,68 @@ struct TestDatabase {
     name: String,
 }
 
+/// A migrated database that every test copies, which is much cheaper than running the whole
+/// migration chain again. The name carries the checksum of the migrations, so runs share it.
+static MIGRATED_TEMPLATE: tokio::sync::OnceCell<String> = tokio::sync::OnceCell::const_new();
+
+async fn build_migrated_template() -> String {
+    load_dotenv_once();
+    let base_database_url = std::env::var("DATABASE_URL")
+        .expect("DATABASE_URL must be set to run server integration tests");
+    let migrations = sqlx::migrate::Migrator::new(db::default_migrations_dir())
+        .await
+        .expect("migrations should load");
+    let mut checksum = Sha256::new();
+    for migration in migrations.iter() {
+        checksum.update(&migration.checksum);
+    }
+    let checksum = hex::encode(&checksum.finalize()[..8]);
+    let template = format!("{DATABASE_PREFIX}template_{checksum}");
+    let mut admin = PgConnection::connect(&admin_database_url(&base_database_url))
+        .await
+        .expect("admin database should connect");
+    // Two test processes may start together. The lock ends with this connection.
+    query("SELECT pg_advisory_lock(hashtext('bittery_test_template'))")
+        .execute(&mut admin)
+        .await
+        .expect("template lock should be granted");
+    let exists: bool = query_scalar("SELECT EXISTS (SELECT FROM pg_database WHERE datname = $1)")
+        .bind(&template)
+        .fetch_one(&mut admin)
+        .await
+        .expect("template lookup should run");
+    if !exists {
+        // Migrated under another name, so an interrupted run never leaves a half-built template.
+        let database = TestDatabase::create("template_build").await;
+        let pool = db::connect(&database.database_url)
+            .await
+            .expect("template database should connect");
+        db::run_migrations(&pool)
+            .await
+            .expect("test database migrations should run");
+        pool.close().await;
+        query(&format!(
+            "ALTER DATABASE {} RENAME TO {template}",
+            database.name
+        ))
+        .execute(&mut admin)
+        .await
+        .expect("template database should be published");
+    }
+    template
+}
+
 impl TestDatabase {
     async fn create(test_name: &str) -> Self {
+        Self::create_from(test_name, "template1").await
+    }
+
+    async fn create_migrated(test_name: &str) -> Self {
+        let template = MIGRATED_TEMPLATE.get_or_init(build_migrated_template).await;
+        Self::create_from(test_name, template).await
+    }
+
+    async fn create_from(test_name: &str, template: &str) -> Self {
         load_dotenv_once();
         let base_database_url = std::env::var("DATABASE_URL")
             .expect("DATABASE_URL must be set to run server integration tests");
@@ -1412,7 +1470,7 @@ impl TestDatabase {
             .await
             .expect("admin database should connect");
 
-        query(&format!("CREATE DATABASE {name}"))
+        query(&format!("CREATE DATABASE {name} TEMPLATE {template}"))
             .execute(&admin_pool)
             .await
             .expect("test database should be created");
@@ -1497,7 +1555,6 @@ mod tests {
 
     use futures_util::FutureExt;
     use rand::random;
-    use sqlx::query_scalar;
 
     use super::*;
 
