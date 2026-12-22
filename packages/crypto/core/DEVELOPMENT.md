@@ -1,8 +1,8 @@
 # Crypto development workflow
 
 `bittery-crypto-core` is the only implementation of Bittery's cryptographic algorithms and
-persisted formats. `bittery-crypto-api` is the UniFFI surface shared by the generated WASM and
-React Native bindings. Do not implement cryptographic behavior in an adapter or generated file.
+persisted formats. `bittery-crypto-api` is the UniFFI surface of the generated WASM
+bindings. Do not implement cryptographic behavior in an adapter or generated file.
 
 ## Internal algorithm changes
 
@@ -22,15 +22,14 @@ cross-client format, add a vector to `crates/bittery-crypto-api/tests/format_vec
 change an existing vector merely to accept accidental drift. An intentional format change needs
 an explicit migration and architectural decision.
 
-Rebuild each client target that needs local testing:
+Rebuild the WASM for local client testing:
 
 ```bash
 pnpm run build:crypto-wasm
-pnpm run build:crypto-android
 ```
 
 An implementation-only change should not normally alter generated source, although it will
-produce new ignored binaries.
+produce a new ignored binary.
 
 ## Exported API changes
 
@@ -42,15 +41,10 @@ If every client needs the operation, update `packages/crypto/port/src/crypto-por
 shared marshalling in `packages/crypto/port/src/uniffi-bindings.ts`. The compiler-enforced
 forwarded-member lists in the WASM and WASM-worker adapters must also include the new member.
 
-A new member reaches Android's credential provider only through the regenerated Kotlin, which
-has no TypeScript port in front of it — check `NativeCrypto.kt` if the operation is one that
-process needs.
-
 Regenerate all bindings after changing the exported surface:
 
 ```bash
 pnpm run build:crypto-wasm
-pnpm run build:crypto-android
 ```
 
 Never edit generated bindings manually. Change the Rust API or the generator configuration,
@@ -60,28 +54,21 @@ regenerate, and review the resulting diff.
 
 WASM generator configuration lives in `ubrn.config.yaml`. Generator and runtime versions are
 pinned in the workspace manifests and `patches/uniffi-bindgen-react-native@0.31.0-3.patch`;
-update them together to avoid UniFFI metadata version skew. Android does not go through that
-generator — `build-android.sh` calls `crates/uniffi-bindgen`, whose `uniffi` pin must match the
-one in `crates/bittery-crypto-api/Cargo.toml`. The patch also makes the generated WASM
+update them together to avoid UniFFI metadata version skew. The patch also makes the generated WASM
 entrypoint use a standard asset URL because Vite does not support raw WASM ES module imports.
 Remove that part once ubrn emits a bundler-compatible URL itself.
 
-Regenerate the affected targets after changing generator configuration, pins, platform
-scaffolding, or the patch. Run both builds — WASM and Android — before merging a change shared
-by every target.
+Regenerate after changing generator configuration, pins, scaffolding, or the patch.
 
 ## Generated files
 
-Commit generated source and scaffolding, including TypeScript declarations, Kotlin, C++,
-Objective-C++, generated Rust crate sources, and generated lockfiles. This keeps clean checkouts
+Commit generated source and scaffolding, including TypeScript declarations, generated Rust crate sources, and generated lockfiles. This keeps clean checkouts
 type-checkable and makes binding changes reviewable.
 
 Do not commit reproducible build products or caches:
 
 - `packages/crypto/wasm/crate/target/`;
 - the generated `.wasm` binary;
-- Android `jniLibs/`;
-- iOS `.xcframework/` directories;
 - `node_modules`, Turbo logs, or other tool caches.
 
 The package-local `.gitignore` files enforce this boundary. Check `git status --ignored` if a
@@ -104,9 +91,8 @@ pnpm biome check --write <changed-files>
 ```
 
 Do not format generated sources by hand. CI independently tests the Rust workspace and format
-vectors, lints and builds WASM, builds all four Android ABIs, generates the iOS device and
-simulator XCFramework, runs CryptoPort conformance, and runs web E2E.
+vectors, lints and builds WASM, runs CryptoPort conformance, and runs web E2E.
 
 For any persisted-format change, also prove old-build/new-build compatibility in both directions
 for item encryption, rotated vault keys, and share links. Platform changes additionally require
-the relevant desktop or mobile device flows, including credential-provider and biometric paths.
+the relevant desktop flows, including biometric paths.

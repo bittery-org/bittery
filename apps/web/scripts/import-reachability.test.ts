@@ -54,7 +54,6 @@ describe("the executable whole-repository Import ownership graph", () => {
 		expect(repositoryProductionEntries().length).toBeGreaterThan(20);
 		expect(graph.files).toContain("apps/desktop/src/main.tsx");
 		expect(graph.files).toContain("apps/extension/src/background/index.ts");
-		expect(graph.files).toContain("apps/mobile/src/main.tsx");
 		expect(calledMemberFiles(graph, "importItems")).toEqual([
 			"apps/web/src/hooks/use-vault-import.ts",
 		]);

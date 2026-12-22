@@ -7,8 +7,7 @@
 	"pnpm": {
 		"overrides": {
 			"react": "19.2.8",
-			"react-dom": "19.2.8",
-			"react-native": "0.86.2"
+			"react-dom": "19.2.8"
 		},
 		"patchedDependencies": {
 			"uniffi-bindgen-react-native@0.31.0-3": "patches/uniffi-bindgen-react-native@0.31.0-3.patch"
@@ -27,14 +26,12 @@
 		"shadcn": "pnpm --filter @bittery/ui run shadcn",
 		"test": "node --test \"scripts/**/*.test.mjs\" && turbo test",
 		"test:server": "pnpm --filter server test",
-		"dev": "turbo dev --filter=!mobile",
-		"dev:all": "turbo dev",
+		"dev": "turbo dev",
 		"dev:desktop": "turbo -F desktop dev",
 		"dev:web": "turbo -F web dev",
 		"dev:server": "pnpm --filter server run dev",
 		"dev:server:once": "pnpm --filter server run dev:once",
 		"dev:extension": "turbo -F extension dev",
-		"dev:mobile": "turbo -F mobile dev",
 		"dev:marketing": "turbo -F marketing dev",
 		"check:server": "cargo check --manifest-path apps/server/Cargo.toml",
 		"architecture:check": "node ./scripts/check-architecture.mjs && node ./scripts/web-legacy-caller-inventory.mjs --check",
@@ -44,11 +41,7 @@
 		"build:web": "pnpm build:crypto-wasm && turbo -F web build",
 		"build:server": "cargo build --manifest-path apps/server/Cargo.toml --release",
 		"build:extension": "turbo -F extension build:release",
-		"build:mobile": "turbo -F mobile build",
-		"build:mobile:apk": "pnpm --filter mobile run android:build",
 		"build:crypto-wasm": "cd packages/crypto/core && ./build-wasm.sh",
-		"build:crypto-android": "packages/crypto/core/build-android.sh",
-		"build:crypto": "pnpm run build:crypto-wasm && pnpm run build:crypto-android",
 		"db:check": "node ./scripts/check-migrations.mjs",
 		"db:create": "node ./scripts/create-rust-migration.mjs",
 		"db:migrate": "cargo run --manifest-path apps/server/Cargo.toml --bin migrate",

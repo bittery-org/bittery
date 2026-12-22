@@ -2,8 +2,7 @@
 
 The Rust core is the only implementation of Bittery's crypto formats and primitives. The
 `bittery-crypto-api` UniFFI crate generates the WASM bindings used by web, desktop, and the
-browser extension, plus JSI/TurboModule bindings for React Native. The server links the core
-crate directly; ADR 0010 documents the limited desktop native-host dependency.
+browser extension. The server links the core crate directly; ADR 0010 documents the limited desktop native-host dependency.
 
 ## Features
 
@@ -20,7 +19,6 @@ crate directly; ADR 0010 documents the limited desktop native-host dependency.
 
 - Rust stable with the `wasm32-unknown-unknown` target
 - Node.js 24 and the repository's pinned pnpm version
-- Xcode command line tools (for iOS)
 
 ### Core Library
 
@@ -35,27 +33,12 @@ cargo test
 pnpm run build:crypto-wasm
 ```
 
-### Android
-
-```bash
-pnpm run build:crypto-android
-```
-
-Builds all four shipped ABIs and generates the UniFFI Kotlin beside them, into
-`packages/crypto/android/generated`. The Tauri credential provider is the only consumer;
-everything else on mobile reaches this crate through WASM. `BUILD.md` describes the generated
-and ignored outputs.
-
-There is no iOS binding target. The iOS app has no native crypto consumer — the credential
-provider is Android-only — so nothing builds an XCFramework today.
-
 ## Crate Structure
 
 ```
 crates/
 ├── bittery-crypto-core/    # Core crypto primitives (no platform deps)
-├── bittery-crypto-api/     # Shared UniFFI API for web (WASM) and Android (Kotlin)
-└── uniffi-bindgen/         # Version-pinned UniFFI generator, used by build-android.sh
+└── bittery-crypto-api/     # UniFFI API for the WASM clients
 ```
 
 ## API Usage
@@ -102,8 +85,8 @@ Run the full core and generated API test suite:
 cargo test
 ```
 
-The workspace includes persisted-format vectors. WASM linting and native binding generation are
-covered by CI; device and browser smoke checks remain required after binding changes.
+The workspace includes persisted-format vectors. WASM linting and binding generation are
+covered by CI; browser smoke checks remain required after binding changes.
 
 ## License
 

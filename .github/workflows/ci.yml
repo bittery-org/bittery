@@ -115,25 +115,20 @@ jobs:
         run: pnpm --filter @bittery/client-runtime check
 
   crypto-bindings:
-    name: crypto-bindings-${{ matrix.binding }}
-    strategy:
-      fail-fast: false
-      # Weekly E2E only needs the WASM artifact; native bindings remain covered
-      # by change-driven CI rather than making the harness-rot check wait for them.
-      matrix: ${{ fromJSON(github.event_name == 'schedule' && '{"include":[{"binding":"wasm","runs-on":"ubuntu-latest","targets":"wasm32-unknown-unknown"}]}' || '{"include":[{"binding":"wasm","runs-on":"ubuntu-latest","targets":"wasm32-unknown-unknown"},{"binding":"android","runs-on":"ubuntu-latest","targets":"aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android"}]}') }}
-    runs-on: ${{ matrix.runs-on }}
+    name: crypto-bindings-wasm
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
-          targets: ${{ matrix.targets }}
+          targets: wasm32-unknown-unknown
 
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: packages/crypto/core
-          key: bindings-${{ matrix.binding }}
+          key: bindings-wasm
 
       - uses: pnpm/action-setup@v6
         with:
@@ -146,62 +141,38 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      - name: Install pinned Android Rust tooling
-        if: matrix.binding == 'android'
-        run: cargo install cargo-ndk --version 4.1.2 --locked
-
       - name: Lint WASM binding
-        if: matrix.binding == 'wasm'
         run: >-
           cargo clippy --manifest-path packages/crypto/wasm/crate/Cargo.toml
           --target wasm32-unknown-unknown --all-targets -- -D warnings
 
       - name: Build crypto WASM
-        if: matrix.binding == 'wasm'
         run: packages/crypto/core/build-wasm.sh
 
       - name: Test combined crypto and Runtime WASM
-        if: matrix.binding == 'wasm'
         run: pnpm --filter @bittery/crypto-wasm run test:combined
 
-      - name: Build Android bindings
-        if: matrix.binding == 'android'
-        run: pnpm run build:crypto-android
-
-      # The uniffi/wasm-bindgen output above is committed (only the native
-      # binaries - .wasm and the jniLibs .so files - are gitignored), so a source
-      # change that regenerates it differently than what's checked in must fail
-      # here rather than surface as an unreviewed drift later.
+      # The uniffi/wasm-bindgen output above is committed (only the .wasm binary is
+      # gitignored), so a source change that regenerates it differently than what's
+      # checked in must fail here rather than surface as an unreviewed drift later.
       - name: Check generated bindings are committed
         shell: bash
         run: |
           set -euo pipefail
-          case "${{ matrix.binding }}" in
-            wasm)
-              paths=(
-                packages/crypto/wasm/generated
-                packages/crypto/wasm/crate/Cargo.lock
-                packages/crypto/wasm/crate/Cargo.toml
-                packages/crypto/wasm/crate/src
-                packages/crypto/wasm/index.ts
-              )
-              regen_cmd="pnpm run build:crypto-wasm"
-              ;;
-            android)
-              # The Kotlin only. The .so files beside it are gitignored binaries, rebuilt
-              # before every app compile.
-              paths=(packages/crypto/android/generated/java)
-              regen_cmd="pnpm run build:crypto-android"
-              ;;
-          esac
+          paths=(
+            packages/crypto/wasm/generated
+            packages/crypto/wasm/crate/Cargo.lock
+            packages/crypto/wasm/crate/Cargo.toml
+            packages/crypto/wasm/crate/src
+            packages/crypto/wasm/index.ts
+          )
           git add --intent-to-add -- "${paths[@]}"
           if ! git diff --exit-code -- "${paths[@]}"; then
-            echo "::error::Generated crypto bindings under ${paths[*]} are out of date. Re-run \`$regen_cmd\` locally and commit the updated files."
+            echo "::error::Generated crypto bindings under ${paths[*]} are out of date. Re-run \`pnpm run build:crypto-wasm\` locally and commit the updated files."
             exit 1
           fi
 
       - uses: actions/upload-artifact@v7
-        if: matrix.binding == 'wasm'
         with:
           name: crypto-wasm
           path: packages/crypto/wasm
@@ -492,234 +463,6 @@ jobs:
       # above never reaches them.
       - name: Script tests
         run: node --test "scripts/**/*.test.mjs"
-
-  # Frontend-only, like js-types / js-static: the generated crypto WASM apps/mobile imports
-  # (D6 in docs/mobile-migration-decisions.md) is gitignored and vite build cannot resolve it
-  # without the artifact crypto-bindings already produced, so this reuses that artifact exactly
-  # like js-types does rather than rebuilding it. The Android half is mobile-android, below.
-  #
-  # `check-types` also runs the app's own `lint:promises` scan (see package.json) - that is
-  # this app's only noMisusedPromises enforcement (gap 10 in mobile-migration-state.md), so it
-  # rides along with typecheck rather than needing its own step.
-  mobile:
-    if: github.event_name != 'schedule'
-    needs: crypto-bindings
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/download-artifact@v8
-        with:
-          name: crypto-wasm
-          path: packages/crypto/wasm
-
-      - uses: pnpm/action-setup@v6
-        with:
-          version: ${{ env.PNPM_VERSION }}
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: pnpm
-
-      - name: Install dependencies
-        shell: bash
-        run: |
-          set -euo pipefail
-          start="$(date +%s)"
-          pnpm install --frozen-lockfile
-          elapsed="$(( $(date +%s) - start ))"
-          echo "pnpm install: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
-
-      # packages/i18n/src/paraglide is generated, and mobile imports it
-      # (src/providers/i18n-provider.tsx).
-      - name: Generate i18n
-        shell: bash
-        run: |
-          set -euo pipefail
-          start="$(date +%s)"
-          pnpm run i18n:generate
-          elapsed="$(( $(date +%s) - start ))"
-          echo "i18n generate: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Typecheck (+ lint:promises)
-        shell: bash
-        run: |
-          set -euo pipefail
-          start="$(date +%s)"
-          pnpm exec turbo -F mobile check-types
-          elapsed="$(( $(date +%s) - start ))"
-          echo "mobile typecheck: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
-
-      # Web-app-shaped build (tsc + vite), no Tauri/Android toolchain involved -
-      # proves the renderer bundles, independent of whether the native shell does.
-      - name: Vite build
-        shell: bash
-        run: |
-          set -euo pipefail
-          start="$(date +%s)"
-          pnpm --filter mobile exec vite build
-          elapsed="$(( $(date +%s) - start ))"
-          echo "mobile vite build: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Biome
-        run: pnpm exec biome check apps/mobile
-
-  # Detects changes under apps/mobile or the crypto packages it embeds, so
-  # mobile-android (below) can skip the heavy Android/NDK toolchain on PRs that cannot
-  # have broken it. See D11 in docs/mobile-migration-decisions.md for what this trades off.
-  # Runs unconditionally (including on schedule) so the boolean is always available; the
-  # schedule/release/dispatch cases are handled by mobile-android's own `if`.
-  mobile-android-changed:
-    runs-on: ubuntu-latest
-    outputs:
-      changed: ${{ steps.filter.outputs.changed }}
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: dorny/paths-filter@v3
-        id: filter
-        with:
-          filters: |
-            changed:
-              - 'apps/mobile/**'
-              - 'packages/crypto/**'
-              - '.cargo/config.toml'
-              - 'scripts/check-android-page-size.mjs'
-              # DomainMatchVectorsTest (run in mobile-android) pins the plugin's Kotlin
-              # matching to this file, so a change here must re-run that test.
-              - 'apps/extension/src/lib/hostname.ts'
-
-  # The full `pnpm tauri android build` needs the Android SDK, the NDK, a JDK, all four Rust
-  # Android targets, and pnpm build:crypto-android for the UniFFI .so files the credential
-  # provider loads (D4b) - on top of build:crypto-wasm for the renderer bundle (D6). That is
-  # slow and heavy, so it does not run on every push (see D11 in
-  # docs/mobile-migration-decisions.md for the alternatives considered and what this misses).
-  #
-  # GitHub's ubuntu-latest image ships the Android SDK and several NDK versions preinstalled
-  # (crypto-bindings' android leg already relies on this, with no explicit SDK
-  # setup step), so only the JDK and the Rust targets are added here.
-  #
-  # No signing secret is read anywhere in this job - the build is `--debug`, unsigned, exactly
-  # what a developer runs locally. If a signing step is ever added here, it must check
-  # `secrets.<NAME> != ''` first so a missing secret degrades that one step, not the job.
-  mobile-android:
-    if: >-
-      github.event_name == 'schedule' ||
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/v')) ||
-      needs.mobile-android-changed.outputs.changed == 'true'
-    needs: mobile-android-changed
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: |
-            packages/crypto/core
-            apps/mobile/src-tauri
-          key: mobile-android
-
-      # Pinned exactly like crypto-bindings' android leg - a security gate must not itself be
-      # an unpinned download, and the two jobs should build the same artifact the same way.
-      - name: Install pinned Android Rust tooling
-        run: cargo install cargo-ndk --version 4.1.2 --locked
-
-      - uses: pnpm/action-setup@v6
-        with:
-          version: ${{ env.PNPM_VERSION }}
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-
-      - run: pnpm run i18n:generate
-
-      - uses: gradle/actions/setup-gradle@v5
-
-      - name: Install pinned 16 KB-compatible NDK
-        shell: bash
-        run: |
-          set -euo pipefail
-          yes | sdkmanager "ndk;28.2.13676358" >/dev/null
-          echo "NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
-
-      - name: Build crypto WASM
-        run: pnpm run build:crypto-wasm
-
-      - name: Build crypto Android bindings (UniFFI .so)
-        shell: bash
-        run: |
-          set -euo pipefail
-          start="$(date +%s)"
-          pnpm run build:crypto-android
-          elapsed="$(( $(date +%s) - start ))"
-          echo "crypto android bindings: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
-
-      # Same command a developer runs locally (docs/mobile-migration-state.md), one arch only -
-      # this is a breakage check, not a release artifact.
-      - name: Tauri Android build (debug, aarch64)
-        working-directory: apps/mobile
-        shell: bash
-        run: |
-          set -euo pipefail
-          start="$(date +%s)"
-          pnpm run android:build
-          elapsed="$(( $(date +%s) - start ))"
-          echo "tauri android build: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Verify 16 KB native-library alignment
-        working-directory: apps/mobile
-        run: pnpm run android:check-page-size
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: mobile-debug-apk
-          path: apps/mobile/src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
-          retention-days: 7
-          if-no-files-found: error
-
-      # The credential provider is the only place DomainMatch runs, and its vectors are the
-      # seam pinning it to apps/extension/src/lib/hostname.ts. The Gradle project only exists
-      # after the build above generates gen/android/tauri.settings.gradle, so this cannot be
-      # its own job.
-      #
-      # Filtered on purpose: CryptoTestVectors calls android.util.Base64 (a throwing stub
-      # in the unit-test android.jar) and JNIs into the Rust library that is not loaded
-      # here. The service package is pure (IME-chip copy and escrow policy).
-      - name: Credential-provider unit tests
-        working-directory: apps/mobile/src-tauri/gen/android
-        shell: bash
-        run: |
-          set -euo pipefail
-          start="$(date +%s)"
-          ./gradlew --no-daemon :tauri-plugin-bittery-credential-provider:testDebugUnitTest \
-            --tests 'com.bittery.mobile.credentialprovider.domain.*' \
-            --tests 'com.bittery.mobile.credentialprovider.service.*'
-          elapsed="$(( $(date +%s) - start ))"
-          echo "credential-provider unit tests: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
-
-      - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: credential-provider-test-report
-          path: apps/mobile/src-tauri/plugins/credential-provider/android/build/reports/tests/**
-          retention-days: 7
-          if-no-files-found: warn
 
   server:
     if: github.event_name != 'schedule'

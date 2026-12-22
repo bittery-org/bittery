@@ -207,7 +207,7 @@ fn parse_tracestate_member_count(value: &str) -> Option<usize> {
 }
 
 // `tauri.localhost` is the origin a Tauri v2 WebView uses to serve the
-// bundled app on Android and Windows. It is not a routable host — it never
+// bundled Desktop app on Windows. It is not a routable host — it never
 // leaves the device — so it is admitted here for the same reason `localhost`
 // is: the https requirement below exists to stop credentials crossing a
 // network in the clear, and this origin has no network to cross. Allowing it
@@ -217,7 +217,7 @@ fn parse_tracestate_member_count(value: &str) -> Option<usize> {
 // only protects browser-embedded callers, and this entry lets exactly one
 // such local WebView through. Compare the comment near `apply_cors_headers`
 // about the desktop webview's `tauri://localhost`: that origin can never be
-// allowlisted because `tauri://` isn't an http(s) scheme, but Android's
+// allowlisted because `tauri://` isn't an http(s) scheme, but Windows'
 // `http://tauri.localhost` is, which is why it can go in this list. Nothing
 // here is automatic — this only takes effect once an operator actually adds
 // `http://tauri.localhost` to `CORS_ORIGIN`.
@@ -807,10 +807,10 @@ mod tests {
     }
 
     #[test]
-    fn accepts_tauri_android_webview_origin_but_not_other_bare_http_hosts() {
+    fn accepts_tauri_windows_webview_origin_but_not_other_bare_http_hosts() {
         assert_eq!(
             parse_cors_origins(Some("http://tauri.localhost"))
-                .expect("the Tauri Android WebView origin should be accepted"),
+                .expect("the Tauri Windows WebView origin should be accepted"),
             vec!["http://tauri.localhost".to_string()],
         );
 

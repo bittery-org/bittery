@@ -2,7 +2,7 @@
 
 The cryptographic implementation lives in `crates/bittery-crypto-core`. The
 `bittery-crypto-api` UniFFI crate exposes the shared asynchronous client API and is the
-source for the generated web and React Native bindings.
+source for the generated WASM bindings.
 
 ## Prerequisites
 
@@ -55,27 +55,6 @@ Release artifacts measured during the UniFFI migration:
 
 - previous hand-written wasm-bindgen binary: 1,199,470 bytes;
 - generated ubrn binary after `wasm-opt -Oz`: 790,712 bytes (34.1% smaller).
-
-## Android
-
-From the repository root:
-
-```bash
-pnpm run build:crypto-android
-```
-
-`build-android.sh` runs `cargo ndk` for all four shipped ABIs and then `crates/uniffi-bindgen`
-— a wrapper pinned to the same `uniffi` version the crate links against — over the resulting
-`.so`. Both land in `packages/crypto/android/generated`: the `.so` files are ignored build
-artifacts, the Kotlin is tracked so a regeneration that changes it shows up in review.
-
-The Tauri credential provider is the only consumer. It reaches both directories with a Gradle
-`srcDir` rather than vendoring them (ADR 0012), and calls the generated Kotlin UniFFI API
-directly — its explicitly audited master-unlock-key export does not pass through JavaScript.
-
-This path used to run through `uniffi-bindgen-react-native`. That generator is still used for
-the WASM target and produced byte-identical Kotlin, but it also required a React Native package
-to write into, which outlived the React Native app.
 
 ## Rust checks
 

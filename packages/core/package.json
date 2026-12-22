@@ -13,7 +13,6 @@
 		"./hooks": "./src/hooks/index.ts",
 		"./hooks/use-password-security": "./src/hooks/use-password-security.ts",
 		"./hooks/services/autolock-web": "./src/services/autolock-web.ts",
-		"./hooks/services/autolock-mobile": "./src/services/autolock-mobile.ts",
 		"./services/account-lifecycle": "./src/services/account-lifecycle.ts",
 		"./services/account-vault-runtime": "./src/services/account-vault-runtime.ts",
 		"./services/account-sync": "./src/services/account-sync.ts",

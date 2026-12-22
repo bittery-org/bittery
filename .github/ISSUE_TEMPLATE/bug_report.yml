@@ -31,7 +31,7 @@ body:
     id: platform
     attributes:
       label: Platform
-      placeholder: Web, server, desktop, extension, mobile
+      placeholder: Web, server, desktop, extension
     validations:
       required: true
   - type: textarea

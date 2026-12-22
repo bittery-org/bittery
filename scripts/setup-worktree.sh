@@ -18,7 +18,7 @@ cd "$(dirname "$0")/.."
 main_checkout="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
 
 # Copy every gitignored env file the main checkout has — the root .env plus the
-# per-app ones (apps/web/.env, apps/mobile/.env, ...). Restricting the list to
+# per-app ones (apps/web/.env, apps/desktop/.env.production, ...). Restricting the list to
 # ignored-but-untracked files keeps committed templates like .env.example out of
 # it; those already came with the checkout.
 if [[ "$main_checkout" != "$PWD" ]]; then

@@ -40,7 +40,6 @@ describe("the executable whole-repository create-Vault graph", () => {
 		for (const entry of [
 			"apps/web/src/router.tsx",
 			"apps/desktop/src/main.tsx",
-			"apps/mobile/src/main.tsx",
 			"apps/extension/src/background/index.ts",
 			"apps/extension/src/content.ts",
 			"apps/extension/src/popup.tsx",
@@ -110,12 +109,10 @@ describe("the executable whole-repository create-Vault graph", () => {
 		).toEqual([]);
 		expect(classMethodFiles(graph, "VaultService", "createVault")).toEqual([]);
 		const hostCallers = calledMemberFiles(graph, "createVault").filter((file) =>
-			/^apps\/(?:web|desktop|mobile|extension)\//.test(file),
+			/^apps\/(?:web|desktop|extension)\//.test(file),
 		);
 		expect(
-			hostCallers.filter((file) =>
-				/^apps\/(?:desktop|mobile|extension)\//.test(file),
-			),
+			hostCallers.filter((file) => /^apps\/(?:desktop|extension)\//.test(file)),
 		).toEqual([]);
 		expect(hostCallers.sort()).toEqual([
 			"apps/web/src/hooks/use-vault-import.ts",

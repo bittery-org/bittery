@@ -13,7 +13,6 @@ default-run = "Bittery"
 # to make the lib name unique and wouldn't conflict with the bin name.
 # This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
 name = "bittery_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
 
 # Native messaging host binary
 [[bin]]

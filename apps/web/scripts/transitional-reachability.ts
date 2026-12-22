@@ -195,11 +195,6 @@ export const TRANSITIONAL_SURFACE: readonly TransitionalEntry[] = [
 	{ module: HOOKS, symbol: "useSessionState", kind: "account" },
 	{
 		module: "@bittery/core/services/account-lifecycle",
-		symbol: "NO_CREDENTIAL_MIRROR",
-		kind: "account",
-	},
-	{
-		module: "@bittery/core/services/account-lifecycle",
 		symbol: "requireCompleteLifecycleOutcome",
 		kind: "account",
 	},

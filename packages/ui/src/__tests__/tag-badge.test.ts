@@ -1,15 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { getTagColorFromName } from "../components/tag-badge";
 
-/**
- * The web/desktop/extension half of the tag-colour parity check.
- *
- * `apps/mobile/src/lib/tag-color.ts` restates this function because React Native
- * cannot load a React DOM package. That duplication is documented and correct;
- * silent drift between the two is not. `apps/mobile/src/lib/tag-color.test.ts`
- * asserts this identical table, so a change here without a change there fails.
- */
-const SHARED_EXPECTATIONS: ReadonlyArray<readonly [string, string]> = [
+/** A tag keeps its colour across releases and clients. */
+const EXPECTED_COLORS: ReadonlyArray<readonly [string, string]> = [
 	["", "#3b82f6"],
 	["work", "#10b981"],
 	["personal", "#3b82f6"],
@@ -23,7 +16,7 @@ const SHARED_EXPECTATIONS: ReadonlyArray<readonly [string, string]> = [
 ];
 
 describe("getTagColorFromName", () => {
-	for (const [name, expected] of SHARED_EXPECTATIONS) {
+	for (const [name, expected] of EXPECTED_COLORS) {
 		test(`${JSON.stringify(name)} -> ${expected}`, () => {
 			expect(getTagColorFromName(name)).toBe(expected);
 		});

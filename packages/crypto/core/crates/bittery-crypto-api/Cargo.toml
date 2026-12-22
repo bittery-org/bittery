@@ -6,7 +6,7 @@ license.workspace = true
 description = "UniFFI API for the Bittery cryptographic core"
 
 [lib]
-crate-type = ["cdylib", "rlib", "staticlib"]
+crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 base64.workspace = true

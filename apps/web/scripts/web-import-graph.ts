@@ -415,7 +415,7 @@ function resolveWorkspaceExport(
 }
 
 function appSourceRoot(file: string): string | null {
-	for (const app of ["web", "desktop", "mobile", "extension"]) {
+	for (const app of ["web", "desktop", "extension"]) {
 		const root = join(REPOSITORY_ROOT, "apps", app, "src");
 		if (file.startsWith(`${root}/`)) return root;
 	}
@@ -446,7 +446,6 @@ export function repositoryProductionEntries(): string[] {
 		"apps/web/src/router.tsx",
 		"apps/web/src/routeTree.gen.ts",
 		"apps/desktop/src/main.tsx",
-		"apps/mobile/src/main.tsx",
 	].map((file) => join(REPOSITORY_ROOT, file));
 	const packageEntries = packages.flatMap((workspace) =>
 		[...workspace.exports.values()]

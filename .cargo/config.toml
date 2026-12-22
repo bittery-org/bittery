@@ -1,11 +1,3 @@
-# Android 15+ devices may use 16 KB memory pages. These ELF linker settings are
-# backward-compatible with the 4 KB pages used by older Android devices.
-[target.'cfg(target_os = "android")']
-rustflags = [
-  "-C", "link-arg=-Wl,-z,max-page-size=16384",
-  "-C", "link-arg=-Wl,-z,common-page-size=16384",
-]
-
 # Tests run the real KDF, SRP and RSA parameters. Unoptimized, PBKDF2 alone is about 24 times slower
 # and dominates the Core suite. These entries cover every workspace in the repository; they do not
 # affect release builds. `bittery-crypto-core` is listed because the generic code is compiled there.
