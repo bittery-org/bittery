@@ -54,25 +54,6 @@ pub enum ReplicaStore {
     AuthorityItems,
 }
 
-impl ReplicaStore {
-    pub(crate) fn physical_id(self) -> i64 {
-        match self {
-            Self::OptimisticItems => 0,
-            Self::Operations => 1,
-            Self::OperationReceipts => 2,
-            Self::ReplicaMetadata => 3,
-            Self::BootstrapGenerations => 4,
-            Self::BootstrapPages => 5,
-            Self::AuthorityVaults => 6,
-            Self::AuthorityItems => 7,
-            Self::AttachmentMovePreparations => 8,
-            Self::ShareCapabilities => 9,
-            Self::CrossAccountMoves => 10,
-            Self::RotationAttempts => 11,
-        }
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "persistence-contract-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

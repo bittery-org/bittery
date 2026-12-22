@@ -561,7 +561,20 @@ fn validate_write_scope(
 }
 
 pub(crate) fn encode_store(store: ReplicaStore) -> i64 {
-    store.physical_id()
+    match store {
+        ReplicaStore::OptimisticItems => 0,
+        ReplicaStore::Operations => 1,
+        ReplicaStore::OperationReceipts => 2,
+        ReplicaStore::ReplicaMetadata => 3,
+        ReplicaStore::BootstrapGenerations => 4,
+        ReplicaStore::BootstrapPages => 5,
+        ReplicaStore::AuthorityVaults => 6,
+        ReplicaStore::AuthorityItems => 7,
+        ReplicaStore::AttachmentMovePreparations => 8,
+        ReplicaStore::ShareCapabilities => 9,
+        ReplicaStore::CrossAccountMoves => 10,
+        ReplicaStore::RotationAttempts => 11,
+    }
 }
 
 pub(crate) fn decode_store(store: i64) -> Result<ReplicaStore, RuntimeError> {
