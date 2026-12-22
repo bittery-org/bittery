@@ -49,6 +49,13 @@ It records current unaccepted work, approved decisions, evidence and remaining c
 
 ## Decisions so far
 
+- **No users, no carry-over** (maintainer, 2026-12-22): Bittery currently has no users. Existing local
+  profiles, stored queues and the released Extension's native protocol are not carried over, and
+  storage schemas that only existed on this branch need no upgrade path. [91](issues/91-existing-profile-runtime-admission.md),
+  [97](issues/97-runtime-legacy-native-compatibility.md) and [106](issues/106-extension-profile-admission.md)
+  are `wontfix` and their code is removed. Windows acceptance under
+  [73](issues/73-desktop-production-acceptance.md) comes last and holds nothing back. This replaces
+  every older entry below that requires profile admission or protocol1 compatibility.
 - [Duplicate-only unpublished cache](desktop-extension/profile-handoff.md#duplicate-only-unpublished-cache-frontier):
   ticket91 may consume one nonactive generation only after exact raw equality to validated active
   records, explicit matching Account scope and unambiguous physical-key ownership. Unique evidence

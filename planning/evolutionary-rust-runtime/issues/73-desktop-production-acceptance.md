@@ -20,6 +20,11 @@ Record tested revision, commands, real app/OS, observed results and limitations 
 
 ## Comments
 
+2026-12-22 maintainer decision: Bittery currently has no users and has a Windows machine that is used last.
+Acceptance runs on macOS and Linux first. The Windows rows stay required before a release, but no
+longer hold back the Extension. Rows about upgrading an existing profile and about the old Extension
+do not apply.
+
 2026-09-23 the maintainer confirmed that only the current Linux workspace is available. Required
 packaged macOS Touch ID and Windows Hello acceptance therefore lacks test-host access. Linux
 implementation and validation may continue through the complete prerequisite tickets, but Linux

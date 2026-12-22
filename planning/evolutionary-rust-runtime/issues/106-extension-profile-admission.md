@@ -1,7 +1,7 @@
 # 106 — Extension profile source and admission
 
 Type: task
-Status: needs-triage
+Status: wontfix
 Blocked by: 91, 73
 Spec: ../desktop-extension/profile-handoff.md
 
@@ -39,3 +39,8 @@ not replace the actual supported Chrome production upgrade, browser restart, bro
 Worker/document-owner-loss matrix in [77](77-extension-production-acceptance.md). Do not close it
 until all Extension-specific acceptance moved out of91 passes. Keep Firefox and Safari outside the
 supported host claim.
+
+## Comments
+
+2026-12-22 maintainer decision: Bittery currently has no users. The Extension Runtime starts with an empty
+profile, as Desktop does under [91](91-existing-profile-runtime-admission.md).

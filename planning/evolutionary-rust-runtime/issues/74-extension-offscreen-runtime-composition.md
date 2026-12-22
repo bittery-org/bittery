@@ -2,7 +2,7 @@
 
 Type: task
 Status: ready-for-agent
-Blocked by: 62, 73, 106
+Blocked by: 62, 72
 Spec: ../desktop-extension/extension-composition.md
 
 ## Contract
@@ -14,6 +14,10 @@ Apply ticket 41: Chrome 116+, one combined Runtime/Crypto dedicated Worker in on
 Actual persistent Chromium Extension concurrent wake, broker termination/reattachment preserving standalone unlock, associated native-channel retirement, independent Worker/document destruction producing a locked replacement, browser restart and stale reply rejection. Use the spec's explicitly modified assembly package and actual production transport/classifier;77 requires the unmodified full release package. No heartbeat or cold-owner restoration capsule. Firefox/Safari remain roadmap. The reviewed spec defines generated routing and closed caller/primitive capabilities.
 
 ## Comments
+
+2026-12-22 maintainer decision: Bittery currently has no users. Work starts after the Desktop cutover
+([72](72-desktop-complete-production-caller-cutover.md)) and does not wait for Windows acceptance.
+Requirements below about profile admission do not apply.
 
 2026-09-08: dependency-ordered delivery scope recorded. No implementation or acceptance is claimed.
 

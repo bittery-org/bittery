@@ -2,7 +2,7 @@
 
 Type: task
 Status: ready-for-agent
-Blocked by: 63, 67, 68, 69, 70, 71, 80, 84, 85, 90, 91, 95, 97
+Blocked by: 63, 67, 68, 69, 70, 71, 80, 84, 85, 90, 95
 Spec: ../desktop-extension/spec.md
 
 ## Contract
@@ -14,6 +14,10 @@ Prepare the complete reachable Desktop renderer/controller and native-handler cl
 Drive actual Tauri Sign-in, restart into a locked retained Account, password Quick unlock, offline Login read/create, lost caller response and reconnect to exactly one Server effect. Verify two renderer attachments use one owner. Carry accepted work through process restart; use the original request identity rather than replaying a UI create. Before activating this path in production, prove the executable startup/caller graph has no reachable legacy owner, including module initialization, mounted hooks, enabled queries, dialogs, menus and native handlers. Preserve every existing product action through the prepared Runtime callers. Ticket72 adds exhaustive gesture/variant evidence and removes unreachable Desktop-only modules; it does not finish migration of reachable callers after activation. No second test-only Tauri application or mixed-owner feature mode is required.
 
 ## Comments
+
+2026-12-22 maintainer decision: Bittery currently has no users. Activation starts with an empty profile and
+no longer waits for 91 or 97. Requirements below about populated profiles and the old Extension do
+not apply.
 
 2026-09-08: dependency-ordered delivery scope recorded. No implementation or acceptance is claimed.
 

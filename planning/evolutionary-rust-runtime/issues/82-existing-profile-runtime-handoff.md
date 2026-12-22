@@ -32,6 +32,9 @@ owners. Actual populated-profile upgrade acceptance belongs to Desktop 73 and Ex
 
 ## Comments
 
+2026-12-22 maintainer decision: Bittery currently has no users. This handoff is not built; see
+[91](91-existing-profile-runtime-admission.md).
+
 2026-09-09: local-access review identified the old per-Account inactivity/global re-entry preferences
 have not yet entered Core. Broader actual startup inspection confirms the new native stores do not
 currently admit the existing legacy profile. This is a pre-cutover frontier, not permission to reset

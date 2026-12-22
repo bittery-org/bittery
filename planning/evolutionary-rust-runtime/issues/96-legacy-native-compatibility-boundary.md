@@ -35,6 +35,9 @@ as [97](97-runtime-legacy-native-compatibility.md), after independent concrete r
 
 ## Comments
 
+2026-12-22 maintainer decision: Bittery currently has no users. This boundary is not built; see
+[97](97-runtime-legacy-native-compatibility.md).
+
 2026-09-09: coordinating review authorized research96 and delivery97 for this mandatory preservation
 frontier. This is not a new compatibility period: the existing staged Desktop/Extension order already
 requires this adapter, and76 removes it at its atomic caller cutover. Research remains claimed pending

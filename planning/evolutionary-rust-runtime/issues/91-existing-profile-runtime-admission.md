@@ -1,7 +1,7 @@
 # 91 — Shared Runtime admission and Desktop profile source
 
 Type: task
-Status: ready-for-agent
+Status: wontfix
 Blocked by: 67, 68, 69, 70, 71, 82, 89, 90
 Spec: ../desktop-extension/profile-handoff.md
 
@@ -114,6 +114,10 @@ integrated. The cache ownership finding has a reproducer and reviewed correction
 public admission tests pass. This inventory does not mark any open family fully accepted.
 
 ## Comments
+
+2026-12-22 maintainer decision: Bittery currently has no users, so no existing Desktop profile has to be
+carried over. The Runtime starts with an empty profile and the person signs in again. The admission
+code, its generated contract, the Desktop profile source and their tests are removed.
 
 2026-09-24 one additional ignored Linux process case now seeds a real encrypted Item and Vault
 through the maintained active-generation Desktop source, admits them with `NativeProfileSource`

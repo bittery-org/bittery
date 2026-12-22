@@ -1,7 +1,7 @@
 # Runtime-owned legacy Extension native compatibility
 
 Type: task
-Status: ready-for-agent
+Status: wontfix
 Blocked by: 67, 68, 71, 95, 96
 Spec: ../desktop-extension/native-legacy-compatibility.md
 
@@ -44,6 +44,10 @@ supported-OS production acceptance73, and removal of this temporary surface76. N
 alone establishes legacy Extension or supported-OS acceptance.
 
 ## Comments
+
+2026-12-22 maintainer decision: Bittery currently has no users, so the released Extension does not have to
+work against a migrated Desktop. Desktop and Extension change to the current native protocol
+together. The protocol1 source, the `native-runtime-legacy-source` feature and their tests are removed.
 
 2026-09-24 the bounded shared-Member ReadOnly path passes with a fresh Team owner and invited
 Member created through the public Server flow. Before the Vault grant, the Member's real native
