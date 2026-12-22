@@ -3,10 +3,7 @@
 use super::*;
 
 #[derive(Debug, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "http-transport-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -19,16 +16,13 @@ pub enum HttpStreamCommand {
         request: HttpRequest,
     },
     ReadStream {
-        #[cfg_attr(feature = "http-transport-contract-schema", schemars(length(min = 1)))]
+        #[cfg_attr(feature = "generators", schemars(length(min = 1)))]
         dispatch_id: String,
     },
 }
 
 #[derive(Debug, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "http-transport-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -37,12 +31,12 @@ pub enum HttpStreamCommand {
 )]
 pub enum HttpStreamResponse {
     Opened {
-        #[cfg_attr(feature = "http-transport-contract-schema", schemars(range(max = 599)))]
+        #[cfg_attr(feature = "generators", schemars(range(max = 599)))]
         status: u16,
         headers: Vec<HttpHeader>,
     },
     Chunk {
-        #[cfg_attr(feature = "http-transport-contract-schema", schemars(length(min = 1)))]
+        #[cfg_attr(feature = "generators", schemars(length(min = 1)))]
         bytes: Vec<u8>,
     },
     Ended,

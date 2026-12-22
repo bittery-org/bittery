@@ -44,10 +44,7 @@ pub(crate) fn required_nullable<'de, T: serde::Deserialize<'de>, D: serde::Deser
 pub(crate) mod decimal_u64 {
     use serde::{Deserialize, Deserializer, Serializer};
 
-    #[cfg(any(
-        feature = "persistence-contract-schema",
-        feature = "runtime-protocol-contract-schema"
-    ))]
+    #[cfg(feature = "generators")]
     pub fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
         schemars::json_schema!({ "type": "string", "pattern": format!("^(?:0|{})$", super::positive_decimal_pattern(u64::MAX)) })
     }
@@ -87,7 +84,7 @@ pub(crate) mod optional_decimal_u64 {
     ) -> Result<Option<u64>, D::Error> {
         Ok(Option::<Value>::deserialize(deserializer)?.map(|value| value.0))
     }
-    #[cfg(feature = "runtime-protocol-contract-schema")]
+    #[cfg(feature = "generators")]
     pub fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
         let value = super::decimal_u64::json_schema(generator);
         schemars::json_schema!({ "anyOf": [value, { "type": "null" }] })
@@ -97,7 +94,7 @@ pub(crate) mod optional_decimal_u64 {
 /// Signed durations use the same lossless wire representation as unsigned revisions.
 pub(crate) mod decimal_i64 {
     use serde::{Deserialize, Deserializer, Serializer};
-    #[cfg(feature = "runtime-protocol-contract-schema")]
+    #[cfg(feature = "generators")]
     pub fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
         schemars::json_schema!({ "type": "string", "pattern": format!("^(?:0|{}|-(?:{}))$", super::positive_decimal_pattern(i64::MAX as u64), super::positive_decimal_pattern(i64::MIN.unsigned_abs())) })
     }
@@ -116,10 +113,7 @@ pub(crate) mod decimal_i64 {
     }
 }
 
-#[cfg(any(
-    feature = "persistence-contract-schema",
-    feature = "runtime-protocol-contract-schema"
-))]
+#[cfg(feature = "generators")]
 fn positive_decimal_pattern(maximum: u64) -> String {
     let maximum = maximum.to_string();
     let mut alternatives = Vec::new();

@@ -337,9 +337,7 @@ function renderEnum(name, schema) {
 	return [
 		`#[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize${RUNTIME_PROTOCOL_ENUMS.has(name) ? ", Debug" : ""})]`,
 		...(RUNTIME_PROTOCOL_ENUMS.has(name)
-			? [
-					'#[cfg_attr(feature = "runtime-protocol-contract-schema", derive(schemars::JsonSchema))]',
-				]
+			? ['#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]']
 			: []),
 		`pub enum ${rustTypeName(name)} {`,
 		...variants,

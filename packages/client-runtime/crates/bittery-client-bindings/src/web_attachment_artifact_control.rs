@@ -1,10 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "artifact-control-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct ArtifactOwnerControl {
     pub(crate) account_id: String,
@@ -14,17 +11,14 @@ pub(crate) struct ArtifactOwnerControl {
     pub(crate) ciphertext_sha256: String,
     pub(crate) byte_length: String,
     #[cfg_attr(
-        feature = "artifact-control-contract-schema",
+        feature = "generators",
         schemars(range(min = 0, max = 4_294_967_295_u32))
     )]
     pub(crate) chunk_count: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "artifact-control-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct ProvisionalArtifactScopeControl {
     pub(crate) account_id: String,
@@ -33,16 +27,13 @@ pub(crate) struct ProvisionalArtifactScopeControl {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "artifact-control-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct ProvisionalArtifactTokenControl {
     #[serde(flatten)]
     pub(crate) scope: ProvisionalArtifactScopeControl,
     #[cfg_attr(
-        feature = "artifact-control-contract-schema",
+        feature = "generators",
         schemars(regex(
             pattern = "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
         ))
@@ -51,10 +42,7 @@ pub(crate) struct ProvisionalArtifactTokenControl {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "artifact-control-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -68,7 +56,7 @@ pub(crate) enum ArtifactControlRequest {
     WriteProvisionalChunk {
         writer: ProvisionalArtifactTokenControl,
         #[cfg_attr(
-            feature = "artifact-control-contract-schema",
+            feature = "generators",
             schemars(range(min = 0, max = 4_294_967_295_u32))
         )]
         chunk_index: u32,
@@ -82,7 +70,7 @@ pub(crate) enum ArtifactControlRequest {
         token: ProvisionalArtifactTokenControl,
         owner: ArtifactOwnerControl,
         #[cfg_attr(
-            feature = "artifact-control-contract-schema",
+            feature = "generators",
             schemars(range(min = 0, max = 4_294_967_295_u32))
         )]
         chunk_index: u32,
@@ -103,7 +91,7 @@ pub(crate) enum ArtifactControlRequest {
     WriteChunk {
         owner: ArtifactOwnerControl,
         #[cfg_attr(
-            feature = "artifact-control-contract-schema",
+            feature = "generators",
             schemars(range(min = 0, max = 4_294_967_295_u32))
         )]
         chunk_index: u32,
@@ -115,7 +103,7 @@ pub(crate) enum ArtifactControlRequest {
     ReadVerifyingChunk {
         owner: ArtifactOwnerControl,
         #[cfg_attr(
-            feature = "artifact-control-contract-schema",
+            feature = "generators",
             schemars(range(min = 0, max = 4_294_967_295_u32))
         )]
         chunk_index: u32,
@@ -126,16 +114,13 @@ pub(crate) enum ArtifactControlRequest {
     ReadPublishedChunk {
         owner: ArtifactOwnerControl,
         #[cfg_attr(
-            feature = "artifact-control-contract-schema",
+            feature = "generators",
             schemars(range(min = 0, max = 4_294_967_295_u32))
         )]
         chunk_index: u32,
     },
     DeleteAccount {
-        #[cfg_attr(
-            feature = "artifact-control-contract-schema",
-            schemars(regex(pattern = "^[\\s\\S]+$"))
-        )]
+        #[cfg_attr(feature = "generators", schemars(regex(pattern = "^[\\s\\S]+$")))]
         account_id: String,
     },
     WipeDevice,
@@ -155,10 +140,7 @@ pub(crate) enum ArtifactControlRequest {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "artifact-control-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum ArtifactChunkWriteControl {
     Stored,
@@ -166,10 +148,7 @@ pub(crate) enum ArtifactChunkWriteControl {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "artifact-control-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum ArtifactPublicationStateControl {
     Verifying,
@@ -177,10 +156,7 @@ pub(crate) enum ArtifactPublicationStateControl {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "artifact-control-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum ArtifactPublicationControl {
     Published,
@@ -188,10 +164,7 @@ pub(crate) enum ArtifactPublicationControl {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "artifact-control-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum ArtifactDeletionControl {
     Progress,
@@ -200,10 +173,7 @@ pub(crate) enum ArtifactDeletionControl {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "artifact-control-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -249,17 +219,14 @@ pub(crate) enum ArtifactControlResponse {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "artifact-control-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum ProvisionalPublicationStateControl {
     Sealed,
     Published,
 }
 
-#[cfg(feature = "artifact-control-contract-schema")]
+#[cfg(feature = "generators")]
 #[derive(schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct ArtifactControlContract {
@@ -267,12 +234,12 @@ struct ArtifactControlContract {
     response: ArtifactControlResponse,
 }
 
-#[cfg(feature = "artifact-control-contract-schema")]
+#[cfg(feature = "generators")]
 pub fn artifact_control_contract_schema() -> schemars::Schema {
     schemars::schema_for!(ArtifactControlContract)
 }
 
-#[cfg(feature = "artifact-control-contract-schema")]
+#[cfg(feature = "generators")]
 pub fn artifact_control_contract_fixture() -> serde_json::Value {
     let digest = "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81";
     let owner = ArtifactOwnerControl {

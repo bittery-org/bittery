@@ -1531,12 +1531,12 @@ pub(crate) struct BootstrapAuthority {
     rename_all_fields = "camelCase",
     deny_unknown_fields
 )]
-#[cfg_attr(feature = "persistence-contract-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 pub(crate) enum PlanResult {
     Applied {
         #[serde(with = "decimal_u64")]
         #[cfg_attr(
-            feature = "persistence-contract-schema",
+            feature = "generators",
             schemars(schema_with = "decimal_u64::json_schema")
         )]
         replica_revision: u64,
@@ -1544,7 +1544,7 @@ pub(crate) enum PlanResult {
     Stale {
         #[serde(with = "decimal_u64")]
         #[cfg_attr(
-            feature = "persistence-contract-schema",
+            feature = "generators",
             schemars(schema_with = "decimal_u64::json_schema")
         )]
         actual_revision: u64,

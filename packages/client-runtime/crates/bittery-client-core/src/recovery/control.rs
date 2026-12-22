@@ -3,7 +3,7 @@ use crate::RuntimeError;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
-#[cfg_attr(feature = "recovery-contract-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(
     tag = "type",
@@ -30,10 +30,7 @@ pub enum RecoveryRecord {
     ArtifactChunk {
         account_id: String,
         artifact_id: String,
-        #[cfg_attr(
-            feature = "recovery-contract-schema",
-            schemars(schema_with = "plain_u32_schema")
-        )]
+        #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
         chunk_index: u32,
         chunk_sha256: String,
     },
@@ -49,10 +46,7 @@ pub enum RecoveryRecord {
         operation_id: String,
         attachment_id: String,
         generation: String,
-        #[cfg_attr(
-            feature = "recovery-contract-schema",
-            schemars(schema_with = "plain_u32_schema")
-        )]
+        #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
         chunk_index: u32,
         chunk_sha256: String,
     },
@@ -64,10 +58,7 @@ pub enum RecoveryRecord {
     VaultImageChunk {
         account_id: String,
         operation_id: String,
-        #[cfg_attr(
-            feature = "recovery-contract-schema",
-            schemars(schema_with = "plain_u32_schema")
-        )]
+        #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
         chunk_index: u32,
     },
     ProtectedVaultImageMetadata {
@@ -80,10 +71,7 @@ pub enum RecoveryRecord {
         account_id: String,
         operation_id: String,
         publication_id: String,
-        #[cfg_attr(
-            feature = "recovery-contract-schema",
-            schemars(schema_with = "plain_u32_schema")
-        )]
+        #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
         chunk_index: u32,
     },
 }
@@ -113,7 +101,7 @@ impl RecoveryRecord {
         )
     }
 }
-#[cfg_attr(feature = "recovery-contract-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RecoveryExpectedRow {
@@ -121,7 +109,7 @@ pub struct RecoveryExpectedRow {
     pub record_id: String,
     pub payload_sha256: String,
 }
-#[cfg_attr(feature = "recovery-contract-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(
     tag = "type",
@@ -166,10 +154,7 @@ pub enum RecoveryControlRequest {
         account_id: String,
         store: ReplicaStore,
         record_id: String,
-        #[cfg_attr(
-            feature = "recovery-contract-schema",
-            schemars(schema_with = "plain_u32_schema")
-        )]
+        #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
         payload_byte_length: u32,
     },
     StageRowChunk {
@@ -185,15 +170,9 @@ pub enum RecoveryControlRequest {
         account_id: String,
         expected_head_json: String,
         next_head: ReplicaHead,
-        #[cfg_attr(
-            feature = "recovery-contract-schema",
-            schemars(schema_with = "plain_u32_schema")
-        )]
+        #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
         staged_row_count: u32,
-        #[cfg_attr(
-            feature = "recovery-contract-schema",
-            schemars(schema_with = "plain_u32_schema")
-        )]
+        #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
         expected_row_count: u32,
     },
     DiscardRepairStage {
@@ -204,10 +183,7 @@ pub enum RecoveryControlRequest {
         recovery_id: String,
         account_id: String,
         capability_id: String,
-        #[cfg_attr(
-            feature = "recovery-contract-schema",
-            schemars(schema_with = "plain_u32_schema")
-        )]
+        #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
         max_bytes: u32,
     },
     SourceRewind {
@@ -236,7 +212,7 @@ pub enum RecoveryControlRequest {
         capability_id: String,
     },
 }
-#[cfg_attr(feature = "recovery-contract-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum RecoveryUnavailableReason {
@@ -249,23 +225,14 @@ pub enum RecoveryUnavailableReason {
     Cancelled,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "recovery-contract-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RecoveryPhysicalSchemas {
-    #[cfg_attr(
-        feature = "recovery-contract-schema",
-        schemars(schema_with = "plain_u32_schema")
-    )]
+    #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
     pub replica_version: u32,
-    #[cfg_attr(
-        feature = "recovery-contract-schema",
-        schemars(schema_with = "plain_u32_schema")
-    )]
+    #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
     pub attachment_artifacts_version: u32,
-    #[cfg_attr(
-        feature = "recovery-contract-schema",
-        schemars(schema_with = "plain_u32_schema")
-    )]
+    #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
     pub vault_images_version: u32,
 }
 #[cfg(test)]
@@ -275,7 +242,7 @@ pub(crate) const TEST_PHYSICAL_SCHEMAS: RecoveryPhysicalSchemas = RecoveryPhysic
     vault_images_version: 3,
 };
 
-#[cfg_attr(feature = "recovery-contract-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(
     tag = "type",
@@ -347,7 +314,7 @@ pub trait SerializedRecoveryExecutor {
         binary_chunk: Option<Vec<u8>>,
     ) -> Result<(String, Option<Vec<u8>>), RuntimeError>;
 }
-#[cfg(feature = "recovery-contract-schema")]
+#[cfg(feature = "generators")]
 pub fn recovery_contract_schema() -> schemars::Schema {
     #[derive(schemars::JsonSchema)]
     #[allow(dead_code)]
@@ -362,7 +329,7 @@ pub fn recovery_contract_schema() -> schemars::Schema {
         .into_root_schema_for::<RecoveryContract>()
 }
 
-#[cfg(feature = "recovery-contract-schema")]
+#[cfg(feature = "generators")]
 fn plain_u32_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
     schemars::json_schema!({"type":"integer","minimum":0,"maximum":4294967295u64})
 }

@@ -11,10 +11,7 @@ use std::{
 mod domain;
 pub(crate) mod persistence_contract;
 pub(crate) mod recovery;
-#[cfg(all(
-    any(test, feature = "replica-conformance"),
-    not(target_arch = "wasm32")
-))]
+#[cfg(all(any(test, feature = "generators"), not(target_arch = "wasm32")))]
 pub(crate) mod replica_conformance;
 #[cfg(test)]
 mod rotation_start_tests;
@@ -70,7 +67,7 @@ pub(crate) use domain::{
     VaultMutationOperationRejectionCode, MAX_IMPORT_ITEMS,
 };
 
-#[cfg(feature = "persistence-contract-schema")]
+#[cfg(feature = "generators")]
 #[doc(hidden)]
 pub use persistence_contract::persistence_contract_schema;
 use persistence_contract::ReplicaHead;

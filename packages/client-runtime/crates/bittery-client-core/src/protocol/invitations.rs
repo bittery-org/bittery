@@ -33,10 +33,7 @@ impl fmt::Debug for InvitationToken {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct InvitationComposerVault {
     pub id: String,
@@ -44,10 +41,7 @@ pub struct InvitationComposerVault {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct InvitationSeatPreviewLine {
     pub id: String,
@@ -62,10 +56,7 @@ pub struct InvitationSeatPreviewLine {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct InvitationSeatPreview {
     pub currency: String,
@@ -77,10 +68,7 @@ pub struct InvitationSeatPreview {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct InvitationComposerData {
     pub team_id: String,
@@ -91,10 +79,7 @@ pub struct InvitationComposerData {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct InvitationCandidate {
     pub recipient_user_id: String,
@@ -103,10 +88,7 @@ pub struct InvitationCandidate {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum InvitationUncertainPhase {
     FirstSend,
@@ -115,10 +97,7 @@ pub enum InvitationUncertainPhase {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum InvitationAdminAction {
     Cancel,

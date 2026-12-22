@@ -8,9 +8,11 @@ case "$(uname -s)" in
 Darwin) library_extension="dylib" ;;
 *) library_extension="so" ;;
 esac
-library="$cargo_target_root/release/libbittery_client_bindings.$library_extension"
+# The bindings come from metadata, which every profile embeds. The debug library is the one the
+# tests build anyway.
+library="$cargo_target_root/debug/libbittery_client_bindings.$library_extension"
 
-cargo build --release --manifest-path "$package_root/Cargo.toml" -p bittery-client-bindings
+cargo build --manifest-path "$package_root/Cargo.toml" --workspace
 mkdir -p "$output_root/kotlin" "$output_root/swift"
 
 (

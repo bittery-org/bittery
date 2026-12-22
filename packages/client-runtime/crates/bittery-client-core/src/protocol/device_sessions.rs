@@ -2,10 +2,7 @@ use serde::{Deserialize, Serialize};
 
 /// One signed-in Session of this User, as the Server lists it. Never carries a credential.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DeviceSession {
     pub id: String,

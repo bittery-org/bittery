@@ -1,10 +1,7 @@
 use super::*;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -18,26 +15,17 @@ pub enum RotationIntent {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RotationPlanSelection {
     pub plan_id: String,
     pub vault_id: String,
-    #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
-        schemars(schema_with = "plain_i32_schema")
-    )]
+    #[cfg_attr(feature = "generators", schemars(schema_with = "plain_i32_schema"))]
     pub expected_key_version: i32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RotationCandidate {
     pub user_id: String,
@@ -46,21 +34,12 @@ pub struct RotationCandidate {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RotationSelection {
-    #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
-        schemars(with = "String")
-    )]
+    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
-    #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
-        schemars(with = "String")
-    )]
+    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub incarnation_id: Incarnation,
     pub lock_epoch: String,
     pub authority_generation_id: String,
@@ -72,10 +51,7 @@ pub struct RotationSelection {
 
 /// A nonterminal Team-leave attempt already owned by this Account's Replica journal.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TeamLeaveAttempt {
     pub team_id: String,
@@ -83,10 +59,7 @@ pub struct TeamLeaveAttempt {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum RotationStartRejectionCode {
     TeamMemberNotFound,
@@ -95,10 +68,7 @@ pub enum RotationStartRejectionCode {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum RotationFinalizeRejectionCode {
     TeamMembershipChanged,
@@ -112,10 +82,7 @@ pub enum RotationFinalizeRejectionCode {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",

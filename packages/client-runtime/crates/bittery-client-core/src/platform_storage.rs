@@ -206,10 +206,7 @@ impl<'de> Deserialize<'de> for SecretBytes32 {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "platform-storage-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum PlatformStorageArea {
     DevicePlain,
@@ -845,10 +842,7 @@ where
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Zeroize, ZeroizeOnDrop)]
-#[cfg_attr(
-    feature = "platform-storage-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -867,10 +861,7 @@ pub enum PlatformStorageRequest {
         area: PlatformStorageArea,
         #[zeroize(skip)]
         key: String,
-        #[cfg_attr(
-            feature = "platform-storage-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         value: SecretString,
     },
     Delete {
@@ -883,10 +874,7 @@ pub enum PlatformStorageRequest {
         #[zeroize(skip)]
         area: PlatformStorageArea,
         #[zeroize(skip)]
-        #[cfg_attr(
-            feature = "platform-storage-contract-schema",
-            schemars(length(min = 1))
-        )]
+        #[cfg_attr(feature = "generators", schemars(length(min = 1)))]
         prefix: String,
     },
 }
@@ -994,10 +982,7 @@ impl<'de> Deserialize<'de> for PlatformStorageRequest {
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Zeroize, ZeroizeOnDrop)]
-#[cfg_attr(
-    feature = "platform-storage-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -1007,10 +992,7 @@ impl<'de> Deserialize<'de> for PlatformStorageRequest {
 pub enum PlatformStorageResponse {
     Value {
         #[serde(deserialize_with = "required_option::deserialize")]
-        #[cfg_attr(
-            feature = "platform-storage-contract-schema",
-            schemars(with = "Option<String>")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "Option<String>"))]
         value: Option<SecretString>,
     },
     #[zeroize(skip)]
@@ -1110,7 +1092,7 @@ where
     serde_json::from_value(value.ok_or_else(|| E::missing_field(field))?).map_err(E::custom)
 }
 
-#[cfg(feature = "platform-storage-contract-schema")]
+#[cfg(feature = "generators")]
 #[derive(schemars::JsonSchema)]
 #[allow(dead_code)]
 struct PlatformStorageContract {
@@ -1118,7 +1100,7 @@ struct PlatformStorageContract {
     response: PlatformStorageResponse,
 }
 
-#[cfg(feature = "platform-storage-contract-schema")]
+#[cfg(feature = "generators")]
 #[doc(hidden)]
 pub fn platform_storage_contract_schema() -> schemars::Schema {
     let mut settings = schemars::generate::SchemaSettings::draft2020_12();

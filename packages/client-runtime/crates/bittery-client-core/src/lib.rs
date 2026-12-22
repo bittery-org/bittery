@@ -55,7 +55,7 @@ pub mod server_contract {
 
 #[doc(hidden)]
 pub use auth_http::{AuthClientConfig, ClientPlatform};
-#[cfg(feature = "http-transport-contract-schema")]
+#[cfg(feature = "generators")]
 #[doc(hidden)]
 pub use http_transport::http_transport_contract_schema;
 #[doc(hidden)]
@@ -83,7 +83,7 @@ pub use attachment_artifact_store::{
     ProvisionalAttachmentArtifactStoreResponse, ProvisionalAttachmentArtifactWriter,
     PublishedArtifactChunk, ARTIFACT_CHUNK_BYTES,
 };
-#[cfg(feature = "platform-storage-contract-schema")]
+#[cfg(feature = "generators")]
 #[doc(hidden)]
 pub use platform_storage::platform_storage_contract_schema;
 #[doc(hidden)]
@@ -92,7 +92,7 @@ pub use platform_storage::SerializedPlatformStorageExecutor;
 pub use platform_storage::{
     PlatformStorageArea, PlatformStorageRequest, PlatformStorageResponse, SecretString,
 };
-#[cfg(feature = "runtime-protocol-contract-schema")]
+#[cfg(feature = "generators")]
 #[doc(hidden)]
 pub use protocol::runtime_protocol_contract_schema;
 pub use protocol::{
@@ -127,10 +127,10 @@ pub use protocol::{
     VaultProjectionType, WritableVaultCatalogProjection, WritableVaultProjection,
 };
 
-#[cfg(feature = "persistence-contract-schema")]
+#[cfg(feature = "generators")]
 #[doc(hidden)]
 pub use replica::persistence_contract_schema;
-#[cfg(all(feature = "replica-conformance", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "generators", not(target_arch = "wasm32")))]
 #[doc(hidden)]
 pub use replica::replica_conformance::generate_replica_conformance_corpus;
 #[doc(hidden)]
@@ -172,7 +172,7 @@ pub use recovery::sqlite::SqliteRecoveryStorage;
 pub use replica::persistence_contract::{ReplicaHead, ReplicaStore};
 
 #[doc(hidden)]
-#[cfg(feature = "runtime-protocol-contract-schema")]
+#[cfg(feature = "generators")]
 pub use runtime::native_authority_contract_schema;
 pub use runtime::{BiometricPort, BiometricPromptResult};
 pub use runtime::{
@@ -210,7 +210,7 @@ mod account_email_tests {
     }
 }
 
-#[cfg(feature = "recovery-contract-schema")]
+#[cfg(feature = "generators")]
 #[doc(hidden)]
 pub use recovery::control::recovery_contract_schema;
 mod recipient_keys;

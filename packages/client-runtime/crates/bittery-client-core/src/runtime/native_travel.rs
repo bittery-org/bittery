@@ -34,20 +34,17 @@ const MAX_GRANT_EXCLUSIONS: usize = 1_600;
 const MAX_OWNER_EXCLUSIONS: usize = 6_400;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NativeRestrictiveContinuity {
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "crate::wire::decimal_u64::json_schema")
     )]
     #[serde(with = "crate::wire::decimal_u64")]
     pub from_generation: u64,
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "crate::wire::decimal_u64::json_schema")
     )]
     #[serde(with = "crate::wire::decimal_u64")]
@@ -55,10 +52,7 @@ pub struct NativeRestrictiveContinuity {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -71,14 +65,11 @@ pub enum NativeRestrictionEvidence {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NativeRestrictionBatch {
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "crate::wire::decimal_u64::json_schema")
     )]
     #[serde(with = "crate::wire::decimal_u64")]
@@ -88,13 +79,13 @@ pub struct NativeRestrictionBatch {
     pub chain_digest: [u8; 32],
     pub source: NativeAccountScope,
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "crate::wire::decimal_u64::json_schema")
     )]
     #[serde(with = "crate::wire::decimal_u64")]
     pub from_key_generation: u64,
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "crate::wire::decimal_u64::json_schema")
     )]
     #[serde(with = "crate::wire::decimal_u64")]
@@ -292,10 +283,7 @@ impl GrantRestrictions {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -304,41 +292,26 @@ impl GrantRestrictions {
 )]
 pub enum NativeRestrictionDisposition {
     JournalOwned {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         incarnation: Incarnation,
     },
     NoTargetAtCapture,
     TargetRemoved {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         incarnation: Incarnation,
     },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NativeRestrictionAdoption {
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "crate::wire::decimal_u64::json_schema")
     )]
     #[serde(with = "crate::wire::decimal_u64")]
@@ -349,10 +322,7 @@ pub struct NativeRestrictionAdoption {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NativeRestrictionAcknowledgement {
     pub source_owner: String,
@@ -362,7 +332,7 @@ pub struct NativeRestrictionAcknowledgement {
     pub destination_channel: String,
     pub destination_transport: String,
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "crate::wire::decimal_u64::json_schema")
     )]
     #[serde(with = "crate::wire::decimal_u64")]

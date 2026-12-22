@@ -37,7 +37,7 @@ where
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "persistence-contract-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum ReplicaStore {
     OptimisticItems,
@@ -55,16 +55,16 @@ pub enum ReplicaStore {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "persistence-contract-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct ReplicaRowKey {
-    #[cfg_attr(feature = "persistence-contract-schema", schemars(with = "String"))]
+    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
     pub record_id: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "persistence-contract-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct StoredReplicaRow {
     pub store: ReplicaStore,
@@ -73,23 +73,23 @@ pub(crate) struct StoredReplicaRow {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "persistence-contract-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ReplicaHead {
-    #[cfg_attr(feature = "persistence-contract-schema", schemars(with = "String"))]
+    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
     pub user_id: String,
-    #[cfg_attr(feature = "persistence-contract-schema", schemars(with = "String"))]
+    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub incarnation: Incarnation,
     #[serde(with = "decimal_u64")]
     #[cfg_attr(
-        feature = "persistence-contract-schema",
+        feature = "generators",
         schemars(schema_with = "decimal_u64::json_schema")
     )]
     pub replica_revision: u64,
     #[serde(with = "decimal_u64")]
     #[cfg_attr(
-        feature = "persistence-contract-schema",
+        feature = "generators",
         schemars(schema_with = "decimal_u64::json_schema")
     )]
     pub lock_epoch: u64,
@@ -98,7 +98,7 @@ pub struct ReplicaHead {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "persistence-contract-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -107,24 +107,24 @@ pub struct ReplicaHead {
 )]
 pub(crate) enum ExpectedReplicaInstall {
     Missing {
-        #[cfg_attr(feature = "persistence-contract-schema", schemars(with = "String"))]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     Present {
-        #[cfg_attr(feature = "persistence-contract-schema", schemars(with = "String"))]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         user_id: String,
-        #[cfg_attr(feature = "persistence-contract-schema", schemars(with = "String"))]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         incarnation: Incarnation,
         #[serde(with = "decimal_u64")]
         #[cfg_attr(
-            feature = "persistence-contract-schema",
+            feature = "generators",
             schemars(schema_with = "decimal_u64::json_schema")
         )]
         replica_revision: u64,
         #[serde(with = "decimal_u64")]
         #[cfg_attr(
-            feature = "persistence-contract-schema",
+            feature = "generators",
             schemars(schema_with = "decimal_u64::json_schema")
         )]
         lock_epoch: u64,
@@ -132,7 +132,7 @@ pub(crate) enum ExpectedReplicaInstall {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "persistence-contract-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct PreparedReplicaInstall {
     pub expected: ExpectedReplicaInstall,
@@ -142,7 +142,7 @@ pub(crate) struct PreparedReplicaInstall {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "persistence-contract-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) enum ReplicaInstallResult {
     Applied,
@@ -150,30 +150,30 @@ pub(crate) enum ReplicaInstallResult {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "persistence-contract-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct ExpectedReplicaHead {
-    #[cfg_attr(feature = "persistence-contract-schema", schemars(with = "String"))]
+    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
-    #[cfg_attr(feature = "persistence-contract-schema", schemars(with = "String"))]
+    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub incarnation: Incarnation,
     pub user_id: String,
     #[serde(with = "decimal_u64")]
     #[cfg_attr(
-        feature = "persistence-contract-schema",
+        feature = "generators",
         schemars(schema_with = "decimal_u64::json_schema")
     )]
     pub replica_revision: u64,
     #[serde(with = "decimal_u64")]
     #[cfg_attr(
-        feature = "persistence-contract-schema",
+        feature = "generators",
         schemars(schema_with = "decimal_u64::json_schema")
     )]
     pub lock_epoch: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "persistence-contract-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct PreparedLockEpochAdvance {
     pub expected: ExpectedReplicaHead,
@@ -181,7 +181,7 @@ pub(crate) struct PreparedLockEpochAdvance {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "persistence-contract-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -192,7 +192,7 @@ pub(crate) enum LockEpochAdvanceResult {
     Applied {
         #[serde(with = "decimal_u64")]
         #[cfg_attr(
-            feature = "persistence-contract-schema",
+            feature = "generators",
             schemars(schema_with = "decimal_u64::json_schema")
         )]
         lock_epoch: u64,
@@ -202,7 +202,7 @@ pub(crate) enum LockEpochAdvanceResult {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "persistence-contract-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -220,7 +220,7 @@ pub(crate) enum PreparedReplicaWrite {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "persistence-contract-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct PreparedReplicaCommit {
     pub expected: ExpectedReplicaHead,
@@ -229,7 +229,7 @@ pub(crate) struct PreparedReplicaCommit {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "persistence-contract-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -238,7 +238,7 @@ pub(crate) struct PreparedReplicaCommit {
 )]
 pub(crate) enum ReplicaPersistenceRequest {
     Load {
-        #[cfg_attr(feature = "persistence-contract-schema", schemars(with = "String"))]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     Install {
@@ -252,17 +252,14 @@ pub(crate) enum ReplicaPersistenceRequest {
     },
     DeleteAccount {
         #[serde(deserialize_with = "deserialize_non_empty_account_id")]
-        #[cfg_attr(
-            feature = "persistence-contract-schema",
-            schemars(with = "String", length(min = 1))
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String", length(min = 1)))]
         account_id: AccountId,
     },
     WipeDevice,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "persistence-contract-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -271,10 +268,7 @@ pub(crate) enum ReplicaPersistenceRequest {
 )]
 pub(crate) enum ReplicaPersistenceResponse {
     Loaded {
-        #[cfg_attr(
-            feature = "persistence-contract-schema",
-            schemars(with = "Option<ReplicaHead>")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "Option<ReplicaHead>"))]
         #[serde(deserialize_with = "required_option::deserialize")]
         head: Option<ReplicaHead>,
         rows: Vec<StoredReplicaRow>,
@@ -292,7 +286,7 @@ pub(crate) enum ReplicaPersistenceResponse {
     DeviceWiped,
 }
 
-#[cfg(feature = "persistence-contract-schema")]
+#[cfg(feature = "generators")]
 #[derive(schemars::JsonSchema)]
 #[allow(dead_code)]
 struct ReplicaPersistenceContract {
@@ -300,7 +294,7 @@ struct ReplicaPersistenceContract {
     response: ReplicaPersistenceResponse,
 }
 
-#[cfg(feature = "persistence-contract-schema")]
+#[cfg(feature = "generators")]
 #[doc(hidden)]
 pub fn persistence_contract_schema() -> schemars::Schema {
     let mut settings = schemars::generate::SchemaSettings::draft2020_12();

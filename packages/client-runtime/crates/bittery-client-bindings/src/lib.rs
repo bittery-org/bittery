@@ -5644,7 +5644,7 @@ pub use web::WebClientRuntime;
     reason = "generated Vault-image controls are consumed by shallow host adapters"
 )]
 mod vault_image_control;
-#[cfg(any(target_arch = "wasm32", feature = "artifact-control-contract-schema"))]
+#[cfg(any(target_arch = "wasm32", feature = "generators"))]
 mod web_attachment_artifact_control;
 #[cfg(any(target_arch = "wasm32", test))]
 mod web_attachment_artifact_policy;
@@ -5656,26 +5656,22 @@ mod web_attachment_artifact_policy;
 mod web_binary_transfer;
 #[cfg(any(target_arch = "wasm32", test))]
 mod web_binary_transfer_abandonment;
-#[cfg(any(
-    target_arch = "wasm32",
-    feature = "transfer-control-contract-schema",
-    test
-))]
+#[cfg(any(target_arch = "wasm32", feature = "generators", test))]
 #[cfg_attr(test, allow(dead_code))]
 mod web_binary_transfer_control;
 #[cfg(any(target_arch = "wasm32", test))]
 mod web_binary_transfer_policy;
 
-#[cfg(feature = "vault-image-control-contract-schema")]
+#[cfg(feature = "generators")]
 pub use vault_image_control::{
     vault_image_control_contract_fixture, vault_image_control_contract_schema,
 };
-#[cfg(feature = "artifact-control-contract-schema")]
+#[cfg(feature = "generators")]
 #[doc(hidden)]
 pub use web_attachment_artifact_control::{
     artifact_control_contract_fixture, artifact_control_contract_schema,
 };
-#[cfg(feature = "transfer-control-contract-schema")]
+#[cfg(feature = "generators")]
 #[doc(hidden)]
 pub use web_binary_transfer_control::{
     transfer_control_contract_fixture, transfer_control_contract_schema,

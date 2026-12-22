@@ -18,24 +18,15 @@ pub use native_travel::{
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NativeAccountScope {
-    #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
-        schemars(with = "String")
-    )]
+    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
-    #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
-        schemars(with = "String")
-    )]
+    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub incarnation: Incarnation,
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "crate::wire::decimal_u64::json_schema")
     )]
     #[serde(with = "crate::wire::decimal_u64")]
@@ -45,10 +36,7 @@ pub struct NativeAccountScope {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NativeAccountAuthority {
     pub scope: NativeAccountScope,
@@ -56,7 +44,7 @@ pub struct NativeAccountAuthority {
     /// Derived capability readiness; this does not change Desktop Account lock state.
     pub key_authorization_available: bool,
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "crate::wire::decimal_u64::json_schema")
     )]
     #[serde(with = "crate::wire::decimal_u64")]
@@ -83,10 +71,7 @@ impl NativeAccountAuthority {
 
 /// Source verification episodes restrict admission without withdrawing an established grant.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -96,7 +81,7 @@ impl NativeAccountAuthority {
 pub enum NativePolicyVerification {
     Pending {
         #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
+            feature = "generators",
             schemars(schema_with = "crate::wire::decimal_u64::json_schema")
         )]
         #[serde(with = "crate::wire::decimal_u64")]
@@ -104,13 +89,13 @@ pub enum NativePolicyVerification {
     },
     Verified {
         #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
+            feature = "generators",
             schemars(schema_with = "crate::wire::decimal_u64::json_schema")
         )]
         #[serde(with = "crate::wire::decimal_u64")]
         revision: u64,
         #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
+            feature = "generators",
             schemars(schema_with = "crate::wire::decimal_u64::json_schema")
         )]
         #[serde(with = "crate::wire::decimal_u64")]
@@ -119,10 +104,7 @@ pub enum NativePolicyVerification {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NativeAuthoritySnapshot {
     pub version: u32,
@@ -131,14 +113,14 @@ pub struct NativeAuthoritySnapshot {
     pub channel_id: String,
     pub transport_id: String,
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "crate::wire::decimal_u64::json_schema")
     )]
     #[serde(with = "crate::wire::decimal_u64")]
     pub sequence: u64,
     pub accounts: Vec<NativeAccountAuthority>,
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "crate::wire::decimal_u64::json_schema")
     )]
     #[serde(with = "crate::wire::decimal_u64")]
@@ -148,10 +130,7 @@ pub struct NativeAuthoritySnapshot {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NativeImportChallenge {
     #[serde(default)]
@@ -167,7 +146,7 @@ pub struct NativeImportChallenge {
     pub destination_transport: String,
     pub source: NativeAccountScope,
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "crate::wire::decimal_u64::json_schema")
     )]
     #[serde(with = "crate::wire::decimal_u64")]
@@ -179,10 +158,7 @@ pub struct NativeImportChallenge {
 
 /// One native challenge owner serves credential transfer and independent exclusion restoration.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -194,7 +170,7 @@ pub enum NativeChallengePurpose {
     Transfer,
     RevalidateIndependentRestrictions {
         #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
+            feature = "generators",
             schemars(schema_with = "crate::wire::decimal_u64::json_schema")
         )]
         #[serde(with = "crate::wire::decimal_u64")]
@@ -205,15 +181,12 @@ pub enum NativeChallengePurpose {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NativeIndependentRevalidationReply {
     pub challenge: NativeImportChallenge,
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "crate::wire::decimal_u64::json_schema")
     )]
     #[serde(with = "crate::wire::decimal_u64")]
@@ -223,28 +196,25 @@ pub struct NativeIndependentRevalidationReply {
 
 /// Nonsecret source policy evidence accompanies, but does not change, encrypted transfer material.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NativeTravelEvidence {
     pub enabled: bool,
     pub hidden_vault_ids: Vec<String>,
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "crate::wire::optional_decimal_u64::json_schema")
     )]
     #[serde(with = "crate::wire::optional_decimal_u64")]
     pub server_enabled_at_ms: Option<u64>,
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "crate::wire::optional_decimal_u64::json_schema")
     )]
     #[serde(with = "crate::wire::optional_decimal_u64")]
     pub server_updated_at_ms: Option<u64>,
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "crate::wire::optional_decimal_u64::json_schema")
     )]
     #[serde(with = "crate::wire::optional_decimal_u64")]
@@ -261,10 +231,7 @@ impl NativeTravelEvidence {
 
 /// Presentation and pinned derivation policy; this carries no new login secret.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NativeAccountProfile {
     pub email: String,
@@ -273,13 +240,13 @@ pub struct NativeAccountProfile {
     pub team_avatar_url: Option<String>,
     pub secret_key_hint: String,
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "crate::wire::decimal_u64::json_schema")
     )]
     #[serde(with = "crate::wire::decimal_u64")]
     pub added_at_ms: u64,
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "crate::wire::decimal_u64::json_schema")
     )]
     #[serde(with = "crate::wire::decimal_u64")]
@@ -324,19 +291,13 @@ impl NativeAccountProfile {
 }
 
 #[derive(Clone, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NativeTransferReply {
     pub challenge: NativeImportChallenge,
     pub travel_evidence: NativeTravelEvidence,
     pub profile: Box<NativeAccountProfile>,
-    #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
-        schemars(with = "String")
-    )]
+    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub material: crate::SecretString,
 }
 
@@ -348,10 +309,7 @@ impl std::fmt::Debug for NativeTransferReply {
 
 /// This control contract is available only to trusted native compositions.
 #[derive(Debug, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -372,20 +330,14 @@ pub enum NativeAuthorityRequest {
     },
     PrepareImportForSource {
         channel_id: String,
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         source_account: AccountId,
         #[serde(default)]
         insecure_transport_confirmed: bool,
     },
     PrepareIndependentRevalidation {
         channel_id: String,
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         source_account: AccountId,
     },
     RevalidateIndependentRestrictions {
@@ -420,10 +372,7 @@ pub enum NativeAuthorityRequest {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -455,7 +404,7 @@ pub enum NativeAuthorityResponse {
     Applied,
 }
 
-#[cfg(feature = "runtime-protocol-contract-schema")]
+#[cfg(feature = "generators")]
 pub fn native_authority_contract_schema() -> serde_json::Value {
     #[derive(schemars::JsonSchema)]
     #[allow(dead_code)]

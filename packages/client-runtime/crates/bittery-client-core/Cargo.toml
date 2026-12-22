@@ -7,13 +7,8 @@ description = "Shared Bittery client Runtime and Replica policy"
 
 [features]
 default = []
-persistence-contract-schema = ["dep:schemars"]
-platform-storage-contract-schema = ["dep:schemars"]
-http-transport-contract-schema = ["dep:schemars"]
-runtime-protocol-contract-schema = ["dep:schemars", "bittery-crypto-core/contract-schema"]
-recovery-contract-schema = ["persistence-contract-schema"]
-vault-image-contract-schema = ["dep:schemars", "bittery-crypto-core/contract-schema"]
-replica-conformance = []
+# Everything the generator binaries need. One feature, so all of them share one build.
+generators = ["dep:schemars", "bittery-crypto-core/contract-schema"]
 binding-test-harness = []
 
 [dependencies]
@@ -42,34 +37,34 @@ rusqlite.workspace = true
 [[bin]]
 name = "generate-persistence-contract-schema"
 path = "src/bin/generate_persistence_contract_schema.rs"
-required-features = ["persistence-contract-schema"]
+required-features = ["generators"]
 
 [[bin]]
 name = "generate-platform-storage-contract-schema"
 path = "src/bin/generate_platform_storage_contract_schema.rs"
-required-features = ["platform-storage-contract-schema"]
+required-features = ["generators"]
 
 [[bin]]
 name = "generate-http-transport-contract-schema"
 path = "src/bin/generate_http_transport_contract_schema.rs"
-required-features = ["http-transport-contract-schema"]
+required-features = ["generators"]
 
 [[bin]]
 name = "generate-runtime-protocol-contract-schema"
 path = "src/bin/generate_runtime_protocol_contract_schema.rs"
-required-features = ["runtime-protocol-contract-schema"]
+required-features = ["generators"]
 
 [[bin]]
 name = "generate-replica-conformance-corpus"
 path = "src/bin/generate_replica_conformance_corpus.rs"
-required-features = ["replica-conformance"]
+required-features = ["generators"]
 
 [[bin]]
 name = "generate-recovery-contract-schema"
 path = "src/bin/generate_recovery_contract_schema.rs"
-required-features = ["recovery-contract-schema"]
+required-features = ["generators"]
 
 [[bin]]
 name = "generate-native-authority-contract-schema"
 path = "src/bin/generate_native_authority_contract_schema.rs"
-required-features = ["runtime-protocol-contract-schema"]
+required-features = ["generators"]

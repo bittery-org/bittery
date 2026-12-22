@@ -41,7 +41,7 @@ test("generation is deterministic and contains only the recursive allowlist", as
 		assert.match(
 			first,
 			new RegExp(
-				`derive\\([^)]*Debug[^)]*\\)\\]\\n#\\[cfg_attr\\(feature = "runtime-protocol-contract-schema", derive\\(schemars::JsonSchema\\)\\)\\]\\npub enum ${name}`,
+				`derive\\([^)]*Debug[^)]*\\)\\]\\n#\\[cfg_attr\\(feature = "generators", derive\\(schemars::JsonSchema\\)\\)\\]\\npub enum ${name}`,
 			),
 		);
 	}

@@ -591,7 +591,7 @@ pub struct EntitlementLimits {
 }
 
 #[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize, Debug)]
-#[cfg_attr(feature = "runtime-protocol-contract-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 pub enum ErrorCode {
     #[serde(rename = "INTERNAL_ERROR")]
     InternalError,
@@ -894,7 +894,7 @@ pub struct InvitationListResponse {
 }
 
 #[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize, Debug)]
-#[cfg_attr(feature = "runtime-protocol-contract-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 pub enum InvitationStatus {
     #[serde(rename = "pending")]
     Pending,
@@ -1757,7 +1757,7 @@ pub struct TeamMemberResponse {
 }
 
 #[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize, Debug)]
-#[cfg_attr(feature = "runtime-protocol-contract-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 pub enum TeamRole {
     #[serde(rename = "owner")]
     Owner,
@@ -2071,7 +2071,7 @@ pub enum VaultMutationOperationResult {
 }
 
 #[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize, Debug)]
-#[cfg_attr(feature = "runtime-protocol-contract-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 pub enum VaultRole {
     #[serde(rename = "owner")]
     Owner,

@@ -7,13 +7,12 @@ description = "Shallow native and Web bindings for the Bittery Client Runtime"
 
 [features]
 default = []
-artifact-control-contract-schema = ["dep:schemars"]
-transfer-control-contract-schema = ["dep:schemars"]
-vault-image-control-contract-schema = ["dep:schemars", "bittery-client-core/vault-image-contract-schema"]
+# Everything the generator binaries need. One feature, so all of them share one build.
+generators = ["dep:schemars", "bittery-client-core/generators"]
 binding-test-harness = ["bittery-client-core/binding-test-harness"]
 
 [lib]
-crate-type = ["cdylib", "rlib", "staticlib"]
+crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 async-trait.workspace = true
@@ -38,14 +37,14 @@ wasm-bindgen-futures = "=0.4.76"
 [[bin]]
 name = "generate-artifact-control-contract-schema"
 path = "src/bin/generate_artifact_control_contract_schema.rs"
-required-features = ["artifact-control-contract-schema"]
+required-features = ["generators"]
 
 [[bin]]
 name = "generate-transfer-control-contract-schema"
 path = "src/bin/generate_transfer_control_contract_schema.rs"
-required-features = ["transfer-control-contract-schema"]
+required-features = ["generators"]
 
 [[bin]]
 name = "generate-vault-image-control-contract-schema"
 path = "src/bin/generate_vault_image_control_contract_schema.rs"
-required-features = ["vault-image-control-contract-schema"]
+required-features = ["generators"]

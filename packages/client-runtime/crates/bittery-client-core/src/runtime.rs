@@ -39,7 +39,7 @@ mod native_authority;
 mod travel_commands;
 mod travel_policy;
 pub use biometric::{BiometricPort, BiometricPromptResult};
-#[cfg(feature = "runtime-protocol-contract-schema")]
+#[cfg(feature = "generators")]
 pub use native_authority::native_authority_contract_schema;
 pub use native_authority::{
     NativeAccountAuthority, NativeAccountProfile, NativeAccountScope, NativeAuthorityFacade,

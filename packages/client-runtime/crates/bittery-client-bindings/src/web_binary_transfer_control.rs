@@ -1,29 +1,17 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "transfer-control-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct TransferHeaderControl {
-    #[cfg_attr(
-        feature = "transfer-control-contract-schema",
-        schemars(length(min = 1, max = 256))
-    )]
+    #[cfg_attr(feature = "generators", schemars(length(min = 1, max = 256)))]
     pub(crate) name: String,
-    #[cfg_attr(
-        feature = "transfer-control-contract-schema",
-        schemars(length(max = 4096))
-    )]
+    #[cfg_attr(feature = "generators", schemars(length(max = 4096)))]
     pub(crate) value: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "transfer-control-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -32,134 +20,71 @@ pub(crate) struct TransferHeaderControl {
 )]
 pub(crate) enum TransferControlRequest {
     OpenDownload {
-        #[cfg_attr(
-            feature = "transfer-control-contract-schema",
-            schemars(length(min = 1, max = 128))
-        )]
+        #[cfg_attr(feature = "generators", schemars(length(min = 1, max = 128)))]
         transfer_id: String,
-        #[cfg_attr(
-            feature = "transfer-control-contract-schema",
-            schemars(length(min = 1, max = 8192))
-        )]
+        #[cfg_attr(feature = "generators", schemars(length(min = 1, max = 8192)))]
         url: String,
-        #[cfg_attr(
-            feature = "transfer-control-contract-schema",
-            schemars(length(max = 64))
-        )]
+        #[cfg_attr(feature = "generators", schemars(length(max = 64)))]
         headers: Vec<TransferHeaderControl>,
         #[cfg_attr(
-            feature = "transfer-control-contract-schema",
+            feature = "generators",
             schemars(regex(pattern = "^(0|[1-9][0-9]{0,19})$"))
         )]
         max_response_bytes: String,
-        #[cfg_attr(
-            feature = "transfer-control-contract-schema",
-            schemars(range(min = 1, max = 262_144_u32))
-        )]
+        #[cfg_attr(feature = "generators", schemars(range(min = 1, max = 262_144_u32)))]
         max_chunk_bytes: u32,
     },
     ReadDownloadChunk {
-        #[cfg_attr(
-            feature = "transfer-control-contract-schema",
-            schemars(length(min = 1, max = 128))
-        )]
+        #[cfg_attr(feature = "generators", schemars(length(min = 1, max = 128)))]
         transfer_id: String,
     },
     BeginUpload {
-        #[cfg_attr(
-            feature = "transfer-control-contract-schema",
-            schemars(length(min = 1, max = 128))
-        )]
+        #[cfg_attr(feature = "generators", schemars(length(min = 1, max = 128)))]
         transfer_id: String,
-        #[cfg_attr(
-            feature = "transfer-control-contract-schema",
-            schemars(length(min = 1, max = 256))
-        )]
+        #[cfg_attr(feature = "generators", schemars(length(min = 1, max = 256)))]
         account_id: String,
-        #[cfg_attr(
-            feature = "transfer-control-contract-schema",
-            schemars(length(min = 1, max = 256))
-        )]
+        #[cfg_attr(feature = "generators", schemars(length(min = 1, max = 256)))]
         operation_id: String,
-        #[cfg_attr(
-            feature = "transfer-control-contract-schema",
-            schemars(length(min = 1, max = 256))
-        )]
+        #[cfg_attr(feature = "generators", schemars(length(min = 1, max = 256)))]
         attachment_id: String,
-        #[cfg_attr(
-            feature = "transfer-control-contract-schema",
-            schemars(length(min = 1, max = 256))
-        )]
+        #[cfg_attr(feature = "generators", schemars(length(min = 1, max = 256)))]
         artifact_id: String,
-        #[cfg_attr(
-            feature = "transfer-control-contract-schema",
-            schemars(length(min = 1, max = 256))
-        )]
+        #[cfg_attr(feature = "generators", schemars(length(min = 1, max = 256)))]
         generation: String,
-        #[cfg_attr(
-            feature = "transfer-control-contract-schema",
-            schemars(length(min = 1, max = 8192))
-        )]
+        #[cfg_attr(feature = "generators", schemars(length(min = 1, max = 8192)))]
         url: String,
-        #[cfg_attr(
-            feature = "transfer-control-contract-schema",
-            schemars(length(max = 64))
-        )]
+        #[cfg_attr(feature = "generators", schemars(length(max = 64)))]
         headers: Vec<TransferHeaderControl>,
-        #[cfg_attr(
-            feature = "transfer-control-contract-schema",
-            schemars(regex(pattern = "^[0-9a-f]{64}$"))
-        )]
+        #[cfg_attr(feature = "generators", schemars(regex(pattern = "^[0-9a-f]{64}$")))]
         ciphertext_sha256: String,
         #[cfg_attr(
-            feature = "transfer-control-contract-schema",
+            feature = "generators",
             schemars(regex(pattern = "^(0|[1-9][0-9]{0,19})$"))
         )]
         byte_length: String,
-        #[cfg_attr(
-            feature = "transfer-control-contract-schema",
-            schemars(range(min = 1, max = 262_144_u32))
-        )]
+        #[cfg_attr(feature = "generators", schemars(range(min = 1, max = 262_144_u32)))]
         max_chunk_bytes: u32,
     },
     WriteUploadChunk {
-        #[cfg_attr(
-            feature = "transfer-control-contract-schema",
-            schemars(length(min = 1, max = 128))
-        )]
+        #[cfg_attr(feature = "generators", schemars(length(min = 1, max = 128)))]
         transfer_id: String,
-        #[cfg_attr(
-            feature = "transfer-control-contract-schema",
-            schemars(range(min = 1, max = 262_144_u32))
-        )]
+        #[cfg_attr(feature = "generators", schemars(range(min = 1, max = 262_144_u32)))]
         byte_length: u32,
-        #[cfg_attr(
-            feature = "transfer-control-contract-schema",
-            schemars(regex(pattern = "^[0-9a-f]{64}$"))
-        )]
+        #[cfg_attr(feature = "generators", schemars(regex(pattern = "^[0-9a-f]{64}$")))]
         chunk_sha256: String,
     },
     FinishUpload {
-        #[cfg_attr(
-            feature = "transfer-control-contract-schema",
-            schemars(length(min = 1, max = 128))
-        )]
+        #[cfg_attr(feature = "generators", schemars(length(min = 1, max = 128)))]
         transfer_id: String,
     },
     CancelTransfer {
-        #[cfg_attr(
-            feature = "transfer-control-contract-schema",
-            schemars(length(min = 1, max = 128))
-        )]
+        #[cfg_attr(feature = "generators", schemars(length(min = 1, max = 128)))]
         transfer_id: String,
     },
     /// Destroys one named Account's ciphertext spool. The identity is opaque to the host, so the
     /// only constraint is that it names something.
     DeleteAccount {
-        #[cfg_attr(
-            feature = "transfer-control-contract-schema",
-            schemars(regex(pattern = "^[\\s\\S]+$"))
-        )]
+        #[cfg_attr(feature = "generators", schemars(regex(pattern = "^[\\s\\S]+$")))]
         account_id: String,
     },
     /// Destroys every Account's ciphertext spool on this Device.
@@ -167,10 +92,7 @@ pub(crate) enum TransferControlRequest {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "transfer-control-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -180,15 +102,9 @@ pub(crate) enum TransferControlRequest {
 pub(crate) enum TransferControlResponse {
     DownloadOpened,
     DownloadChunk {
-        #[cfg_attr(
-            feature = "transfer-control-contract-schema",
-            schemars(range(min = 1, max = 262_144_u32))
-        )]
+        #[cfg_attr(feature = "generators", schemars(range(min = 1, max = 262_144_u32)))]
         byte_length: u32,
-        #[cfg_attr(
-            feature = "transfer-control-contract-schema",
-            schemars(regex(pattern = "^[0-9a-f]{64}$"))
-        )]
+        #[cfg_attr(feature = "generators", schemars(regex(pattern = "^[0-9a-f]{64}$")))]
         chunk_sha256: String,
     },
     DownloadFinished,
@@ -201,40 +117,28 @@ pub(crate) enum TransferControlResponse {
     NetworkFailure,
     ResponseTooLarge,
     HttpFailure {
-        #[cfg_attr(
-            feature = "transfer-control-contract-schema",
-            schemars(range(min = 0, max = 599_u16))
-        )]
+        #[cfg_attr(feature = "generators", schemars(range(min = 0, max = 599_u16)))]
         status: u16,
     },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "transfer-control-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
     rename_all_fields = "camelCase",
     deny_unknown_fields
 )]
-#[cfg(feature = "transfer-control-contract-schema")]
+#[cfg(feature = "generators")]
 pub(crate) enum ForegroundUploadOutcome {
     Uploaded {
-        #[cfg_attr(
-            feature = "transfer-control-contract-schema",
-            schemars(regex(pattern = "^[0-9a-f]{64}$"))
-        )]
+        #[cfg_attr(feature = "generators", schemars(regex(pattern = "^[0-9a-f]{64}$")))]
         ciphertext_sha256: String,
     },
     NotDispatched,
     Rejected {
-        #[cfg_attr(
-            feature = "transfer-control-contract-schema",
-            schemars(range(min = 300, max = 599_u16))
-        )]
+        #[cfg_attr(feature = "generators", schemars(range(min = 300, max = 599_u16)))]
         status: u16,
     },
     Ambiguous,
@@ -242,10 +146,7 @@ pub(crate) enum ForegroundUploadOutcome {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "transfer-control-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -261,17 +162,14 @@ pub(crate) enum AttachmentUploadSourceControl {
         content_type: String,
         capability_id: String,
         #[cfg_attr(
-            feature = "transfer-control-contract-schema",
+            feature = "generators",
             schemars(regex(pattern = "^(0|[1-9][0-9]{0,19})$"))
         )]
         expected_bytes: String,
     },
     Read {
         capability_id: String,
-        #[cfg_attr(
-            feature = "transfer-control-contract-schema",
-            schemars(range(min = 1, max = 262_144_u32))
-        )]
+        #[cfg_attr(feature = "generators", schemars(range(min = 1, max = 262_144_u32)))]
         max_bytes: u32,
     },
     Close {
@@ -298,10 +196,7 @@ pub(crate) enum AttachmentUploadSourceControl {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "transfer-control-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) enum AttachmentUploadSourceAnswer {
     Claimed,
@@ -316,10 +211,7 @@ pub(crate) enum AttachmentUploadSourceAnswer {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "transfer-control-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -364,10 +256,7 @@ pub(crate) enum AttachmentDownloadSinkControl {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "transfer-control-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) enum AttachmentDownloadSinkAnswer {
     Begun,
@@ -381,7 +270,7 @@ pub(crate) enum AttachmentDownloadSinkAnswer {
     InvariantViolation,
 }
 
-#[cfg(feature = "transfer-control-contract-schema")]
+#[cfg(feature = "generators")]
 #[derive(schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct TransferControlContract {
@@ -394,12 +283,12 @@ struct TransferControlContract {
     attachment_download_sink_answer: AttachmentDownloadSinkAnswer,
 }
 
-#[cfg(feature = "transfer-control-contract-schema")]
+#[cfg(feature = "generators")]
 pub fn transfer_control_contract_schema() -> schemars::Schema {
     schemars::schema_for!(TransferControlContract)
 }
 
-#[cfg(feature = "transfer-control-contract-schema")]
+#[cfg(feature = "generators")]
 pub fn transfer_control_contract_fixture() -> serde_json::Value {
     serde_json::json!({
         "steps": [

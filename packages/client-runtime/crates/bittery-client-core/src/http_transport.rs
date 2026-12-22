@@ -9,10 +9,7 @@ pub(crate) use stream::{HttpByteStream, HttpStreamOpening};
 pub use stream::{HttpStreamCommand, HttpStreamResponse};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "http-transport-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "UPPERCASE")]
 pub enum HttpMethod {
     Get,
@@ -24,10 +21,7 @@ pub enum HttpMethod {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "http-transport-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct HttpHeader {
     pub name: String,
@@ -35,13 +29,10 @@ pub struct HttpHeader {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "http-transport-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct HttpRequest {
-    #[cfg_attr(feature = "http-transport-contract-schema", schemars(length(min = 1)))]
+    #[cfg_attr(feature = "generators", schemars(length(min = 1)))]
     pub dispatch_id: String,
     pub method: HttpMethod,
     pub url: String,
@@ -178,10 +169,7 @@ fn is_absolute_url(value: &str) -> bool {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "http-transport-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -190,7 +178,7 @@ fn is_absolute_url(value: &str) -> bool {
 )]
 pub enum HttpResponse {
     Completed {
-        #[cfg_attr(feature = "http-transport-contract-schema", schemars(range(max = 599)))]
+        #[cfg_attr(feature = "generators", schemars(range(max = 599)))]
         status: u16,
         headers: Vec<HttpHeader>,
         body: Vec<u8>,
@@ -218,7 +206,7 @@ impl HttpResponse {
     }
 }
 
-#[cfg(feature = "http-transport-contract-schema")]
+#[cfg(feature = "generators")]
 #[derive(schemars::JsonSchema)]
 #[allow(dead_code)]
 struct HttpTransportContract {
@@ -228,7 +216,7 @@ struct HttpTransportContract {
     stream_response: stream::HttpStreamResponse,
 }
 
-#[cfg(feature = "http-transport-contract-schema")]
+#[cfg(feature = "generators")]
 #[doc(hidden)]
 pub fn http_transport_contract_schema() -> schemars::Schema {
     let mut settings = schemars::generate::SchemaSettings::draft2020_12();

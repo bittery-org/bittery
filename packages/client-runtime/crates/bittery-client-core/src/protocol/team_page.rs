@@ -2,10 +2,7 @@ use crate::server_contract::{ErrorCode, InvitationStatus};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum TeamPageRole {
     Owner,
@@ -14,10 +11,7 @@ pub enum TeamPageRole {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TeamPageUser {
     pub id: String,
@@ -26,10 +20,7 @@ pub struct TeamPageUser {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TeamPageDetails {
     pub id: String,
@@ -40,7 +31,7 @@ pub struct TeamPageDetails {
     pub user_role: TeamPageRole,
     pub member_count: String,
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "nullable_integer_schema")
     )]
     pub member_limit: Option<i32>,
@@ -49,10 +40,7 @@ pub struct TeamPageDetails {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TeamPageMember {
     pub user_id: String,
@@ -63,10 +51,7 @@ pub struct TeamPageMember {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TeamPageInvitation {
     pub id: String,
@@ -79,10 +64,7 @@ pub struct TeamPageInvitation {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TeamPageData {
     pub user: TeamPageUser,
@@ -93,10 +75,7 @@ pub struct TeamPageData {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TeamPageFieldError {
     pub pointer: String,
@@ -104,35 +83,29 @@ pub struct TeamPageFieldError {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TeamPageProblem {
-    #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
-        schemars(schema_with = "integer_schema")
-    )]
+    #[cfg_attr(feature = "generators", schemars(schema_with = "integer_schema"))]
     pub status: i32,
     pub code: ErrorCode,
     pub message: String,
     pub request_id: String,
     pub retryable: bool,
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "nullable_integer_schema")
     )]
     pub retry_after_seconds: Option<u32>,
     pub field_errors: Vec<TeamPageFieldError>,
 }
 
-#[cfg(feature = "runtime-protocol-contract-schema")]
+#[cfg(feature = "generators")]
 pub(super) fn integer_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
     schemars::json_schema!({ "type": "integer", "minimum": 0 })
 }
 
-#[cfg(feature = "runtime-protocol-contract-schema")]
+#[cfg(feature = "generators")]
 fn nullable_integer_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
     schemars::json_schema!({ "type": ["integer", "null"], "minimum": 0 })
 }

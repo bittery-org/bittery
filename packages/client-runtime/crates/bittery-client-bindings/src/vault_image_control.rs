@@ -1,10 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "vault-image-control-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct VaultImageScopeControl {
     pub(crate) account_id: String,
@@ -13,10 +10,7 @@ pub(crate) struct VaultImageScopeControl {
     pub(crate) publication_id: Option<String>,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "vault-image-control-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct VaultImageMetadataControl {
     #[serde(flatten)]
@@ -29,10 +23,7 @@ pub(crate) struct VaultImageMetadataControl {
     pub(crate) protection: Option<bittery_client_core::ProtectedImageMetadata>,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "vault-image-control-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct VaultImageGenerationControl {
     pub(crate) scope: VaultImageScopeControl,
@@ -105,10 +96,7 @@ impl VaultImageScopeControl {
     }
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "vault-image-control-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -122,7 +110,7 @@ pub(crate) enum VaultImageControlRequest {
     WriteChunk {
         scope: VaultImageScopeControl,
         #[cfg_attr(
-            feature = "vault-image-control-contract-schema",
+            feature = "generators",
             schemars(range(min = 0, max = 4_294_967_295_u32))
         )]
         chunk_index: u32,
@@ -133,7 +121,7 @@ pub(crate) enum VaultImageControlRequest {
     ReadChunk {
         metadata: VaultImageMetadataControl,
         #[cfg_attr(
-            feature = "vault-image-control-contract-schema",
+            feature = "generators",
             schemars(range(min = 0, max = 4_294_967_295_u32))
         )]
         chunk_index: u32,
@@ -158,30 +146,21 @@ pub(crate) enum VaultImageControlRequest {
     },
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "vault-image-control-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum VaultImageChunkWriteControl {
     Stored,
     AlreadyStored,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "vault-image-control-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum VaultImagePublicationControl {
     Published,
     AlreadyPublished,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "vault-image-control-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -207,10 +186,7 @@ pub(crate) enum VaultImageControlResponse {
     Swept,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "vault-image-control-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -228,10 +204,7 @@ pub(crate) enum VaultImageSourceControlRequest {
     },
     Read {
         capability_id: String,
-        #[cfg_attr(
-            feature = "vault-image-control-contract-schema",
-            schemars(range(min = 1, max = 262_144_u32))
-        )]
+        #[cfg_attr(feature = "generators", schemars(range(min = 1, max = 262_144_u32)))]
         max_bytes: u32,
     },
     Close {
@@ -265,10 +238,7 @@ pub(crate) enum VaultImageSourceControlRequest {
     RetireRuntime,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "vault-image-control-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) enum VaultImageSourceControlResponse {
     Claimed,
@@ -282,7 +252,7 @@ pub(crate) enum VaultImageSourceControlResponse {
     Cancelled,
     InvariantViolation,
 }
-#[cfg(feature = "vault-image-control-contract-schema")]
+#[cfg(feature = "generators")]
 #[derive(schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct VaultImageControlContract {
@@ -291,11 +261,11 @@ struct VaultImageControlContract {
     source_request: VaultImageSourceControlRequest,
     source_response: VaultImageSourceControlResponse,
 }
-#[cfg(feature = "vault-image-control-contract-schema")]
+#[cfg(feature = "generators")]
 pub fn vault_image_control_contract_schema() -> schemars::Schema {
     schemars::schema_for!(VaultImageControlContract)
 }
-#[cfg(feature = "vault-image-control-contract-schema")]
+#[cfg(feature = "generators")]
 pub fn vault_image_control_contract_fixture() -> serde_json::Value {
     let scope = VaultImageScopeControl {
         account_id: "account-1".into(),

@@ -20,45 +20,21 @@ pub(crate) mod recovery;
 pub(crate) const PROTECTED_IMAGE_PLAINTEXT_CHUNK_BYTES: usize = 128 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    any(
-        feature = "vault-image-contract-schema",
-        feature = "persistence-contract-schema"
-    ),
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProtectedImageWitness {
-    #[cfg_attr(
-        any(
-            feature = "vault-image-contract-schema",
-            feature = "persistence-contract-schema"
-        ),
-        schemars(range(min = 1, max = 1))
-    )]
+    #[cfg_attr(feature = "generators", schemars(range(min = 1, max = 1)))]
     pub format_version: u32,
     pub publication_id: String,
     pub ciphertext_sha256: String,
-    #[cfg_attr(
-        any(
-            feature = "vault-image-contract-schema",
-            feature = "persistence-contract-schema"
-        ),
-        schemars(range(min = 1, max = 4_194_304_u64))
-    )]
+    #[cfg_attr(feature = "generators", schemars(range(min = 1, max = 4_194_304_u64)))]
     pub ciphertext_byte_length: u64,
-    #[cfg_attr(
-        any(
-            feature = "vault-image-contract-schema",
-            feature = "persistence-contract-schema"
-        ),
-        schemars(range(min = 1, max = 16))
-    )]
+    #[cfg_attr(feature = "generators", schemars(range(min = 1, max = 16)))]
     pub chunk_count: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "vault-image-contract-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ImageIdentity {
     account_id: String,
@@ -106,14 +82,11 @@ impl ImageIdentity {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "vault-image-contract-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ImageBinding {
     identity: ImageIdentity,
-    #[cfg_attr(
-        feature = "vault-image-contract-schema",
-        schemars(range(min = 1, max = 2_097_152_u64))
-    )]
+    #[cfg_attr(feature = "generators", schemars(range(min = 1, max = 2_097_152_u64)))]
     byte_length: u64,
     content_type: String,
     sha256: String,
@@ -130,7 +103,7 @@ impl ImageBinding {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "vault-image-contract-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProtectedImageMetadata {
     pub witness: ProtectedImageWitness,

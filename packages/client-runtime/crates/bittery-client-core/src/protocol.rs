@@ -81,10 +81,7 @@ string_id!(AccountId);
 string_id!(Incarnation);
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -93,292 +90,184 @@ string_id!(Incarnation);
 )]
 pub enum RuntimeRequest {
     ListAvailableVaultMembers {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         vault_id: String,
     },
     ListVaultMembers {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         vault_id: String,
     },
     AddVaultMember {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         vault_id: String,
         user_id: String,
         role: crate::server_contract::VaultRole,
     },
     PrepareRotation {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         intent: RotationIntent,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         start_operation_id: Option<String>,
     },
     CompleteRotation {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         selection: RotationSelection,
     },
     InspectRotation {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         start_operation_id: String,
     },
     ListTeamLeaveAttempts {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     AcknowledgeTeamLeaveAttempt {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         start_operation_id: String,
     },
     ListMyTeamInvitations {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     AcceptMyTeamInvitation {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         invitation_id: String,
     },
     DeclineMyTeamInvitation {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         invitation_id: String,
     },
     ReadInvitationComposer {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         team_id: String,
     },
     CreateTeamInvitation {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         team_id: String,
         email: String,
         role: crate::server_contract::TeamRole,
     },
     ProvisionTeamInvitation {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         continuation_id: String,
     },
     ReleaseInvitationContinuation {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         continuation_id: String,
     },
     CancelTeamInvitation {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         team_id: String,
         invitation_id: String,
     },
     ResendTeamInvitation {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         team_id: String,
         invitation_id: String,
     },
     ReadTeamPage {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     ReadCurrentUser {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     ReadEntitlements {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     ReadBillingStatus {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     ReadAttachmentUsage {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     StartBillingCheckout {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         plan: BillingCheckoutPlan,
     },
     OpenBillingPortal {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     ReadDeviceSessions {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     RenameDeviceSession {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         session_id: String,
         device_name: String,
     },
     RevokeDeviceSession {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         session_id: String,
     },
     /// The current Team and its members.
     ReadTeamAdmin {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     /// One member of the current Team's access inventory.
     ReadTeamMemberAccess {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         user_id: String,
     },
     ReadAuditLog {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         query: AuditLogQuery,
     },
     UpdateTeam {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         team_id: String,
         name: String,
     },
     DeleteTeam {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         team_id: String,
     },
     UpdateVaultMemberRole {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         vault_id: String,
         user_id: String,
         role: crate::server_contract::VaultRole,
     },
     RecipientKeyScope {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     OwnKeyFingerprint {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     VerifyRecipientKey {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         recipient_user_id: String,
         public_key: String,
@@ -386,79 +275,49 @@ pub enum RuntimeRequest {
         scope: String,
     },
     VerifiedRecipientKey {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         recipient_user_id: String,
         public_key: String,
         scope: String,
     },
     DisableTravelMode {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         master_password: crate::SecretString,
     },
     EnableTravelMode {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         hidden_vault_ids: Vec<String>,
     },
     SetTravelModeHiddenVaults {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         hidden_vault_ids: Vec<String>,
     },
     RefreshTravelMode {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     RebootstrapAccountRecovery {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     InspectRecovery {
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "Option<String>")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "Option<String>"))]
         account_id: Option<AccountId>,
     },
     ExportAccountRecovery {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         password: String,
         sink_capability_id: String,
     },
     RepairAccountRecovery {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         password: String,
         source_capability_id: String,
@@ -471,117 +330,81 @@ pub enum RuntimeRequest {
         insecure_transport_confirmed: bool,
     },
     BiometricAvailability {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "Vec<String>")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "Vec<String>"))]
         account_ids: Vec<AccountId>,
     },
     SetBiometricEnabled {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         enabled: bool,
     },
     BiometricUnlock {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         prompt_message: String,
     },
     BiometricUnlockAccounts {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "Vec<String>")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "Vec<String>"))]
         account_ids: Vec<AccountId>,
         prompt_message: String,
     },
     SetMasterPasswordReentryPeriod {
         #[serde(with = "decimal_i64")]
         #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
+            feature = "generators",
             schemars(schema_with = "decimal_i64::json_schema")
         )]
         period_ms: i64,
     },
     LocalSecuritySettings {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     SetInactivityTimeout {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         #[serde(with = "decimal_i64")]
         #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
+            feature = "generators",
             schemars(schema_with = "decimal_i64::json_schema")
         )]
         timeout_ms: i64,
     },
     RecordActivity {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         kind: ActivityKind,
     },
     DeviceSetup {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     QuickUnlockAccounts {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "Vec<String>")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "Vec<String>"))]
         account_ids: Vec<AccountId>,
         master_password: String,
     },
     QuickUnlock {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         master_password: String,
     },
     /// Retires this Account's live keys and plaintext delivery while the Device keeps the
     /// material one master password reopens.
     Lock {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     /// Ends local ownership: the same retirement as `Lock`, and the Device forgets the
     /// Quick Unlock material and Session, so this Account needs a full Sign-in again.
     SignOut {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     /// Irreversibly removes exactly the explicitly named Account from this Device.
     RemoveAccount {
         #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
+            feature = "generators",
             schemars(with = "String", regex(pattern = "^[\\s\\S]+$"))
         )]
         account_id: AccountId,
@@ -590,7 +413,7 @@ pub enum RuntimeRequest {
     /// deletion. The host retains the exact request identity until the workflow is closed.
     DeleteServerAccount {
         #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
+            feature = "generators",
             schemars(with = "String", regex(pattern = "^[\\s\\S]+$"))
         )]
         account_id: AccountId,
@@ -600,18 +423,12 @@ pub enum RuntimeRequest {
     /// Irreversibly removes every Runtime-owned Account and Device record.
     Wipe,
     DeleteVault {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         vault_id: String,
     },
     UpdateVault {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         vault_id: String,
         name: Option<String>,
@@ -619,10 +436,7 @@ pub enum RuntimeRequest {
         image: VaultImageChange,
     },
     CreateVault {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         name: String,
         vault_type: CreateVaultType,
@@ -631,54 +445,36 @@ pub enum RuntimeRequest {
         image_source: Option<VaultImageSourceInput>,
     },
     CreateItem {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         vault_id: String,
         #[serde(deserialize_with = "deserialize_editable_item_draft")]
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "EditableItemDraft")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "EditableItemDraft"))]
         draft: ItemDraft,
     },
     ImportItems {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         vault_id: String,
         // `replica::MAX_IMPORT_ITEMS` owns the bound every accepting, fetching, and validating
         // path enforces, including the one this schema publishes to hosts.
         #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
+            feature = "generators",
             schemars(length(max = crate::replica::MAX_IMPORT_ITEMS))
         )]
         items: Vec<ImportItemDraft>,
     },
     UpdateItem {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         item_id: String,
         guard: ItemEditGuard,
         #[serde(deserialize_with = "deserialize_editable_item_draft")]
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "EditableItemDraft")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "EditableItemDraft"))]
         draft: ItemDraft,
     },
     RemovePasskey {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         item_id: String,
         guard: ItemEditGuard,
@@ -687,70 +483,46 @@ pub enum RuntimeRequest {
         public_key_fingerprint: String,
     },
     DuplicateItem {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         source_item_id: String,
         source_guard: ItemDuplicateGuard,
         title: String,
     },
     SetItemFavorite {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         item_id: String,
         favorite: bool,
     },
     TrashItem {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         item_id: String,
     },
     RestoreItem {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         item_id: String,
     },
     MoveItem {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         item_id: String,
         target_vault_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "Option<String>")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "Option<String>"))]
         target_account_id: Option<AccountId>,
     },
     PrepareCrossAccountMoveResume {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         operation_id: String,
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         target_account_id: AccountId,
         #[serde(with = "decimal_u64")]
         #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
+            feature = "generators",
             schemars(schema_with = "decimal_u64::json_schema")
         )]
         expected_binding_revision: u64,
@@ -759,111 +531,75 @@ pub enum RuntimeRequest {
         guard: CrossAccountMoveResumeGuard,
     },
     PermanentlyDeleteItem {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         item_id: String,
     },
     CreateShare {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         item_id: String,
         draft: CreateShareDraft,
     },
     AcknowledgeShareResult {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         operation_id: String,
     },
     ListItemShareLinks {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         item_id: String,
     },
     ListShareAccessLogs {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         item_id: String,
         link_id: String,
     },
     RevokeShareLink {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         item_id: String,
         link_id: String,
     },
     RenameAttachment {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         attachment_id: String,
         name: String,
     },
     DeleteAttachment {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         attachment_id: String,
     },
     DownloadAttachment {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         attachment_id: String,
         #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
+            feature = "generators",
             schemars(length(min = 1, max = 128), regex(pattern = "^[A-Za-z0-9._~-]+$"))
         )]
         sink_capability_id: String,
     },
     UploadAttachment {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         item_id: String,
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(length(min = 1, max = 255))
-        )]
+        #[cfg_attr(feature = "generators", schemars(length(min = 1, max = 255)))]
         name: String,
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(length(min = 1, max = 255))
-        )]
+        #[cfg_attr(feature = "generators", schemars(length(min = 1, max = 255)))]
         content_type: String,
         #[serde(with = "decimal_u64")]
         #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
+            feature = "generators",
             schemars(schema_with = "decimal_u64::json_schema")
         )]
         file_size: u64,
         #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
+            feature = "generators",
             schemars(length(min = 1, max = 128), regex(pattern = "^[A-Za-z0-9._~-]+$"))
         )]
         source_capability_id: String,
@@ -871,10 +607,7 @@ pub enum RuntimeRequest {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 pub enum VaultIconPatch {
     Unchanged,
@@ -883,10 +616,7 @@ pub enum VaultIconPatch {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 pub enum VaultImageChange {
     Unchanged,
@@ -1418,10 +1148,7 @@ impl RuntimeRequest {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum CreateVaultType {
     Personal,
@@ -1429,20 +1156,17 @@ pub enum CreateVaultType {
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct VaultImageSourceInput {
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(length(min = 1, max = 128), regex(pattern = "^[A-Za-z0-9._~-]+$"))
     )]
     pub capability_id: String,
     #[serde(with = "decimal_u64")]
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "decimal_u64::json_schema")
     )]
     pub byte_length: u64,
@@ -1461,10 +1185,7 @@ impl fmt::Debug for VaultImageSourceInput {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct CreateShareDraft {
     pub access_mode: ShareAccessMode,
@@ -1476,33 +1197,24 @@ pub struct CreateShareDraft {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ShareAllowedEmail {
     pub email: String,
     pub verified: bool,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ShareLinkSummary {
     pub id: String,
     pub status: ShareLinkStatus,
     pub access_mode: ShareAccessMode,
     pub is_one_time_use: bool,
-    #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
-        schemars(schema_with = "plain_i32_schema")
-    )]
+    #[cfg_attr(feature = "generators", schemars(schema_with = "plain_i32_schema"))]
     pub access_count: i32,
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "optional_plain_i32_schema")
     )]
     pub max_access_count: Option<i32>,
@@ -1512,10 +1224,7 @@ pub struct ShareLinkSummary {
     pub last_accessed_at: Option<String>,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ShareAccessLog {
     pub id: String,
@@ -1527,10 +1236,7 @@ pub struct ShareAccessLog {
     pub accessed_at: String,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum ShareLinkStatus {
     Active,
@@ -1540,10 +1246,7 @@ pub enum ShareLinkStatus {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum ShareAccessMode {
     Anyone,
@@ -1551,10 +1254,7 @@ pub enum ShareAccessMode {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 pub enum ShareExpiration {
     #[serde(rename = "1hour")]
     OneHour,
@@ -1569,10 +1269,7 @@ pub enum ShareExpiration {
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct LoginItemData {
     pub title: String,
@@ -1608,7 +1305,7 @@ pub struct LoginItemData {
     pub totp_digits: Option<TotpDigits>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "optional_plain_u32_schema")
     )]
     pub totp_period: Option<u32>,
@@ -1626,10 +1323,7 @@ impl fmt::Debug for LoginItemData {
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(tag = "category", content = "data", deny_unknown_fields)]
 pub enum ItemDraft {
     #[serde(rename = "login")]
@@ -1646,10 +1340,7 @@ pub enum ItemDraft {
 
 /// The ordinary Item surface. Credential metadata is visible, but signing material is not.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(tag = "category", content = "data", deny_unknown_fields)]
 pub enum PublicItemDraft {
     #[serde(rename = "login")]
@@ -1666,10 +1357,7 @@ pub enum PublicItemDraft {
 
 /// A normal Create or Update cannot submit a credential, even if the caller forges JSON.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(tag = "category", content = "data", deny_unknown_fields)]
 pub enum EditableItemDraft {
     #[serde(rename = "login")]
@@ -1753,10 +1441,7 @@ impl fmt::Debug for PublicItemDraft {
 
 /// Ordinary callers can edit the Login fields shown in the UI, never its credential array.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct EditableLoginItemData {
     pub title: String,
@@ -1790,7 +1475,7 @@ pub struct EditableLoginItemData {
     pub totp_digits: Option<TotpDigits>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "optional_plain_u32_schema")
     )]
     pub totp_period: Option<u32>,
@@ -1844,10 +1529,7 @@ impl EditableLoginItemData {
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PublicLoginItemData {
     #[serde(flatten)]
@@ -1876,10 +1558,7 @@ impl std::ops::Deref for PublicLoginItemData {
 /// One plaintext Import draft. The host supplies only category data and Favorite; Rust owns the
 /// final Item identity, ciphertext, and immutable batch request.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ImportItemDraft {
     pub draft: ItemDraft,
@@ -1938,10 +1617,7 @@ impl ItemDraft {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum ItemCategory {
     Login,
@@ -1952,10 +1628,7 @@ pub enum ItemCategory {
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PasswordHistoryEntry {
     pub password: String,
@@ -1963,10 +1636,7 @@ pub struct PasswordHistoryEntry {
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Passkey {
     pub credential_id: String,
@@ -1977,15 +1647,9 @@ pub struct Passkey {
     pub user_display_name: String,
     pub private_key: String,
     pub public_key: String,
-    #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
-        schemars(schema_with = "plain_i32_schema")
-    )]
+    #[cfg_attr(feature = "generators", schemars(schema_with = "plain_i32_schema"))]
     pub algorithm: i32,
-    #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
-        schemars(schema_with = "plain_u32_schema")
-    )]
+    #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
     pub sign_count: u32,
     pub transports: Vec<String>,
     pub created_at: String,
@@ -2000,10 +1664,7 @@ pub struct Passkey {
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PublicPasskey {
     pub credential_id: String,
@@ -2015,15 +1676,9 @@ pub struct PublicPasskey {
     pub public_key: String,
     /// Stale-selection evidence over the exact persisted public-key String, not a trust root.
     pub public_key_fingerprint: String,
-    #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
-        schemars(schema_with = "plain_i32_schema")
-    )]
+    #[cfg_attr(feature = "generators", schemars(schema_with = "plain_i32_schema"))]
     pub algorithm: i32,
-    #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
-        schemars(schema_with = "plain_u32_schema")
-    )]
+    #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
     pub sign_count: u32,
     pub transports: Vec<String>,
     pub created_at: String,
@@ -2080,10 +1735,7 @@ mod public_key_fingerprint_tests {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum PasskeyStatus {
     Active,
@@ -2091,10 +1743,7 @@ pub enum PasskeyStatus {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum PasskeyStatusReason {
     Manual,
@@ -2104,10 +1753,7 @@ pub enum PasskeyStatusReason {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 pub enum TotpAlgorithm {
     #[serde(rename = "SHA1")]
     Sha1,
@@ -2145,7 +1791,7 @@ impl<'de> Deserialize<'de> for TotpDigits {
     }
 }
 
-#[cfg(feature = "runtime-protocol-contract-schema")]
+#[cfg(feature = "generators")]
 impl schemars::JsonSchema for TotpDigits {
     fn schema_name() -> std::borrow::Cow<'static, str> {
         "TotpDigits".into()
@@ -2156,10 +1802,7 @@ impl schemars::JsonSchema for TotpDigits {
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SecureNoteItemData {
     pub title: String,
@@ -2173,10 +1816,7 @@ pub struct SecureNoteItemData {
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CreditCardItemData {
     pub title: String,
@@ -2206,7 +1846,7 @@ pub struct CreditCardItemData {
     pub totp_digits: Option<TotpDigits>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "optional_plain_u32_schema")
     )]
     pub totp_period: Option<u32>,
@@ -2215,10 +1855,7 @@ pub struct CreditCardItemData {
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Address {
     pub id: String,
@@ -2230,10 +1867,7 @@ pub struct Address {
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PhoneNumber {
     pub id: String,
@@ -2242,10 +1876,7 @@ pub struct PhoneNumber {
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct IdentityItemData {
     pub title: String,
@@ -2285,7 +1916,7 @@ pub struct IdentityItemData {
     pub totp_digits: Option<TotpDigits>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "optional_plain_u32_schema")
     )]
     pub totp_period: Option<u32>,
@@ -2294,10 +1925,7 @@ pub struct IdentityItemData {
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AuthenticatorItemData {
     pub title: String,
@@ -2312,7 +1940,7 @@ pub struct AuthenticatorItemData {
     pub totp_digits: Option<TotpDigits>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "optional_plain_u32_schema")
     )]
     pub totp_period: Option<u32>,
@@ -2327,10 +1955,7 @@ pub struct AuthenticatorItemData {
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CustomField {
     pub id: String,
@@ -2351,10 +1976,7 @@ impl fmt::Debug for CustomField {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum CustomFieldKind {
     Text,
@@ -2364,10 +1986,7 @@ pub enum CustomFieldKind {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -2448,20 +2067,14 @@ pub enum RuntimeResponse {
     },
     TeamInvitationCreated {
         invitation_id: String,
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         token: invitations::InvitationToken,
         candidate: Option<InvitationCandidate>,
         continuation_id: Option<String>,
     },
     TeamInvitationProvisioned {
         invitation_id: String,
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         token: invitations::InvitationToken,
     },
     TeamInvitationProvisioningNotRequired {
@@ -2477,10 +2090,7 @@ pub enum RuntimeResponse {
     },
     TeamInvitationResent {
         invitation_id: String,
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         token: InvitationToken,
     },
     TeamInvitationAdminUncertain {
@@ -2559,29 +2169,23 @@ pub enum RuntimeResponse {
         public_key: String,
     },
     TravelMode {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         result: TravelModeCommandResult,
     },
     ActivityRecorded,
     LocalSecuritySettings {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         #[serde(with = "decimal_i64")]
         #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
+            feature = "generators",
             schemars(schema_with = "decimal_i64::json_schema")
         )]
         inactivity_timeout_ms: i64,
         #[serde(with = "decimal_i64")]
         #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
+            feature = "generators",
             schemars(schema_with = "decimal_i64::json_schema")
         )]
         master_password_reentry_period_ms: i64,
@@ -2597,16 +2201,13 @@ pub enum RuntimeResponse {
         accounts: Vec<BiometricAccountAvailability>,
         #[serde(with = "decimal_i64")]
         #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
+            feature = "generators",
             schemars(schema_with = "decimal_i64::json_schema")
         )]
         master_password_reentry_period_ms: i64,
     },
     BiometricEnabled {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         enabled: bool,
     },
@@ -2616,7 +2217,7 @@ pub enum RuntimeResponse {
     MasterPasswordReentryPeriod {
         #[serde(with = "decimal_i64")]
         #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
+            feature = "generators",
             schemars(schema_with = "decimal_i64::json_schema")
         )]
         period_ms: i64,
@@ -2625,53 +2226,41 @@ pub enum RuntimeResponse {
         diagnostics: StorageRecoveryDiagnostics,
     },
     RecoveryExported {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         classification: RecoveryClassification,
         #[serde(with = "decimal_u64")]
         #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
+            feature = "generators",
             schemars(schema_with = "decimal_u64::json_schema")
         )]
         byte_length: u64,
     },
     RecoveryRepaired {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         #[serde(with = "decimal_u64")]
         #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
+            feature = "generators",
             schemars(schema_with = "decimal_u64::json_schema")
         )]
         replica_revision: u64,
     },
     SignedIn {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         user_id: String,
     },
     /// The Account access state this Device holds after a `Lock` or `SignOut`. An Account this
     /// Device does not have answers `SignedOut`, because that is what it is.
     AccessChanged {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         access: AccountAccessState,
     },
     ServerAccountDeletion {
         #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
+            feature = "generators",
             schemars(with = "String", regex(pattern = "^[\\s\\S]+$"))
         )]
         account_id: AccountId,
@@ -2683,7 +2272,7 @@ pub enum RuntimeResponse {
         vault_id: String,
         #[serde(with = "decimal_u64")]
         #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
+            feature = "generators",
             schemars(schema_with = "decimal_u64::json_schema")
         )]
         replica_revision: u64,
@@ -2693,7 +2282,7 @@ pub enum RuntimeResponse {
         vault_id: String,
         #[serde(with = "decimal_u64")]
         #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
+            feature = "generators",
             schemars(schema_with = "decimal_u64::json_schema")
         )]
         replica_revision: u64,
@@ -2703,7 +2292,7 @@ pub enum RuntimeResponse {
         vault_id: String,
         #[serde(with = "decimal_u64")]
         #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
+            feature = "generators",
             schemars(schema_with = "decimal_u64::json_schema")
         )]
         replica_revision: u64,
@@ -2713,7 +2302,7 @@ pub enum RuntimeResponse {
         item_id: String,
         #[serde(with = "decimal_u64")]
         #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
+            feature = "generators",
             schemars(schema_with = "decimal_u64::json_schema")
         )]
         replica_revision: u64,
@@ -2724,67 +2313,46 @@ pub enum RuntimeResponse {
         item_ids: Vec<String>,
         #[serde(with = "decimal_u64")]
         #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
+            feature = "generators",
             schemars(schema_with = "decimal_u64::json_schema")
         )]
         replica_revision: u64,
     },
     ShareResultAcknowledged {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         operation_id: String,
     },
     ItemShareLinks {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         item_id: String,
         links: Vec<ShareLinkSummary>,
         base_share_url: String,
     },
     ShareAccessLogs {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         link_id: String,
         logs: Vec<ShareAccessLog>,
     },
     ShareLinkRevoked {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         link_id: String,
     },
     AttachmentRenamed {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         attachment_id: String,
     },
     AttachmentDeleted {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         attachment_id: String,
     },
     AttachmentDownloaded {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         attachment_id: String,
     },
@@ -2792,7 +2360,7 @@ pub enum RuntimeResponse {
         attachment_id: String,
         #[serde(with = "decimal_u64")]
         #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
+            feature = "generators",
             schemars(schema_with = "decimal_u64::json_schema")
         )]
         replica_revision: u64,
@@ -2801,19 +2369,13 @@ pub enum RuntimeResponse {
         scope: TeardownScope,
         status: TeardownStatus,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(length(max = 4))
-        )]
+        #[cfg_attr(feature = "generators", schemars(length(max = 4)))]
         failures: Vec<TeardownPhase>,
     },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -2823,7 +2385,7 @@ pub enum RuntimeResponse {
 pub enum TeardownScope {
     Account {
         #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
+            feature = "generators",
             schemars(with = "String", regex(pattern = "^[\\s\\S]+$"))
         )]
         account_id: AccountId,
@@ -2832,10 +2394,7 @@ pub enum TeardownScope {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum TeardownStatus {
     Complete,
@@ -2843,10 +2402,7 @@ pub enum TeardownStatus {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum ServerAccountDeletionOutcome {
     Deleted,
@@ -2856,10 +2412,7 @@ pub enum ServerAccountDeletionOutcome {
 
 /// Closed, bounded failure vocabulary. It deliberately carries no host detail or identity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum TeardownPhase {
     AttachmentArtifacts,
@@ -2875,10 +2428,7 @@ pub enum TeardownPhase {
 /// success payload intact: `RuntimeResponse` is itself internally tagged on `type`, so an
 /// internally tagged envelope would collide with it.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(tag = "type", content = "value", rename_all = "camelCase")]
 pub enum RuntimeOutcome {
     Succeeded(RuntimeResponse),
@@ -2895,10 +2445,7 @@ impl From<Result<RuntimeResponse, RuntimeError>> for RuntimeOutcome {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -2906,47 +2453,29 @@ impl From<Result<RuntimeResponse, RuntimeError>> for RuntimeOutcome {
 )]
 pub enum ObservationRequest {
     VaultExport {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         vault_ids: Vec<String>,
     },
     TravelMode {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     WritableVaultCatalog,
     Items {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     Operations {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     PendingShareResults {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "String")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     RuntimeStatus {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(with = "Option<String>")
-        )]
+        #[cfg_attr(feature = "generators", schemars(with = "Option<String>"))]
         account_id: Option<AccountId>,
     },
 }
@@ -2966,20 +2495,14 @@ impl ObservationRequest {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TravelModeProjection {
-    #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
-        schemars(with = "String")
-    )]
+    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
     #[serde(with = "decimal_u64")]
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "decimal_u64::json_schema")
     )]
     pub revision: u64,
@@ -2989,10 +2512,7 @@ pub struct TravelModeProjection {
 
 /// Presentation of verified durable metadata; timestamps retain decimal millisecond wire values.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TravelModePolicy {
     pub enabled: bool,
@@ -3004,10 +2524,7 @@ pub struct TravelModePolicy {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum TravelModeEnforcement {
     Unverified,
@@ -3017,10 +2534,7 @@ pub enum TravelModeEnforcement {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -3041,10 +2555,7 @@ pub enum TravelModeCommandResult {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(tag = "type", content = "value", rename_all = "camelCase")]
 pub enum RuntimeProjection {
     VaultExport(VaultExportProjection),
@@ -3083,15 +2594,12 @@ impl RuntimeProjection {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct WritableVaultCatalogProjection {
     #[serde(with = "decimal_u64")]
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "decimal_u64::json_schema")
     )]
     pub revision: u64,
@@ -3100,16 +2608,10 @@ pub struct WritableVaultCatalogProjection {
 
 /// Non-secret authority metadata for every currently unlocked writable Vault on this Device.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct WritableVaultProjection {
-    #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
-        schemars(with = "String")
-    )]
+    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
     pub vault_id: String,
     pub name: String,
@@ -3122,20 +2624,14 @@ pub struct WritableVaultProjection {
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct PendingShareResultsProjection {
-    #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
-        schemars(with = "String")
-    )]
+    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
     #[serde(with = "decimal_u64")]
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "decimal_u64::json_schema")
     )]
     pub replica_revision: u64,
@@ -3154,10 +2650,7 @@ impl fmt::Debug for PendingShareResultsProjection {
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct PendingShareResult {
     pub operation_id: String,
@@ -3193,20 +2686,14 @@ mod pending_share_secret_tests {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ItemsProjection {
-    #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
-        schemars(with = "String")
-    )]
+    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
     #[serde(with = "decimal_u64")]
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "decimal_u64::json_schema")
     )]
     pub replica_revision: u64,
@@ -3219,20 +2706,14 @@ pub struct ItemsProjection {
 
 /// Plaintext only the foreground, scoped Export loan can deliver.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct VaultExportProjection {
-    #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
-        schemars(with = "String")
-    )]
+    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
     #[serde(with = "decimal_u64")]
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "decimal_u64::json_schema")
     )]
     pub replica_revision: u64,
@@ -3251,16 +2732,10 @@ impl fmt::Debug for VaultExportProjection {
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct VaultExportItem {
-    #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
-        schemars(with = "String")
-    )]
+    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
     pub item_id: String,
     pub vault_id: String,
@@ -3288,10 +2763,7 @@ impl fmt::Debug for VaultExportItem {
 
 /// One Vault as an Items reader needs it: enough to label it and to know what may be written.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct VaultProjection {
     pub vault_id: String,
@@ -3314,10 +2786,7 @@ pub struct VaultProjection {
 /// them, so a host that already renders a role does not need a second vocabulary and a
 /// translation table between the two.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum VaultProjectionRole {
     Owner,
@@ -3327,10 +2796,7 @@ pub enum VaultProjectionRole {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum VaultProjectionType {
     Personal,
@@ -3338,16 +2804,10 @@ pub enum VaultProjectionType {
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ItemProjection {
-    #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
-        schemars(with = "String")
-    )]
+    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
     pub item_id: String,
     pub vault_id: String,
@@ -3368,78 +2828,45 @@ pub struct ItemProjection {
 
 /// Stateless evidence of the authoritative Item version the caller actually edited.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ItemEditGuard {
-    #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
-        schemars(with = "String")
-    )]
+    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
-    #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
-        schemars(with = "String")
-    )]
+    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub incarnation: Incarnation,
     #[serde(with = "decimal_u64")]
-    #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
-        schemars(with = "String")
-    )]
+    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub lock_epoch: u64,
     pub item_id: String,
     pub vault_id: String,
-    #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
-        schemars(schema_with = "plain_i32_schema")
-    )]
+    #[cfg_attr(feature = "generators", schemars(schema_with = "plain_i32_schema"))]
     pub item_version: i32,
 }
 
 /// Selection evidence for same-Vault Duplicate. This names either one confirmed Item version
 /// or one exact locally accepted encrypted overlay, never a synthetic confirmed authority row.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ItemDuplicateGuard {
-    #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
-        schemars(with = "String")
-    )]
+    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
-    #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
-        schemars(with = "String")
-    )]
+    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub incarnation_id: Incarnation,
     #[serde(with = "decimal_u64")]
-    #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
-        schemars(with = "String")
-    )]
+    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub lock_epoch: u64,
     pub source_item_id: String,
     pub vault_id: String,
     #[serde(with = "decimal_u64")]
-    #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
-        schemars(with = "String")
-    )]
+    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub replica_revision: u64,
     pub source: DuplicateSourceGuard,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -3448,10 +2875,7 @@ pub struct ItemDuplicateGuard {
 )]
 pub enum DuplicateSourceGuard {
     Authoritative {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(schema_with = "plain_i32_schema")
-        )]
+        #[cfg_attr(feature = "generators", schemars(schema_with = "plain_i32_schema"))]
         item_version: i32,
     },
     AcceptedOverlay {
@@ -3494,32 +2918,23 @@ impl ItemEditGuard {
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct AttachmentProjection {
-    #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
-        schemars(with = "String")
-    )]
+    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
     pub attachment_id: String,
     pub item_id: String,
     pub vault_id: String,
     pub name: String,
     pub content_type: String,
-    #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
-        schemars(schema_with = "plain_i32_schema")
-    )]
+    #[cfg_attr(feature = "generators", schemars(schema_with = "plain_i32_schema"))]
     pub file_size: i32,
     pub uploaded_by: String,
     pub created_at: String,
 }
 
-#[cfg(feature = "runtime-protocol-contract-schema")]
+#[cfg(feature = "generators")]
 fn plain_i32_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
     schemars::json_schema!({
         "type": "integer",
@@ -3528,12 +2943,12 @@ fn plain_i32_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
     })
 }
 
-#[cfg(feature = "runtime-protocol-contract-schema")]
+#[cfg(feature = "generators")]
 fn plain_u32_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
     schemars::json_schema!({ "type": "integer", "minimum": 0, "maximum": u32::MAX })
 }
 
-#[cfg(feature = "runtime-protocol-contract-schema")]
+#[cfg(feature = "generators")]
 fn optional_plain_u32_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
     schemars::json_schema!({ "type": ["integer", "null"], "minimum": 0, "maximum": u32::MAX })
 }
@@ -3565,10 +2980,7 @@ impl fmt::Debug for ItemProjection {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum ItemProjectionStatus {
     Pending,
@@ -3577,20 +2989,14 @@ pub enum ItemProjectionStatus {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct RuntimeStatusProjection {
-    #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
-        schemars(with = "Option<String>")
-    )]
+    #[cfg_attr(feature = "generators", schemars(with = "Option<String>"))]
     pub account_id: Option<AccountId>,
     #[serde(with = "decimal_u64")]
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "decimal_u64::json_schema")
     )]
     pub revision: u64,
@@ -3599,20 +3005,14 @@ pub struct RuntimeStatusProjection {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct AccountStatus {
-    #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
-        schemars(with = "String")
-    )]
+    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
     #[serde(with = "decimal_u64")]
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "decimal_u64::json_schema")
     )]
     pub replica_revision: u64,
@@ -3629,10 +3029,7 @@ pub struct AccountStatus {
 /// Core-supported Account unlock actions. Biometric eligibility retains its dedicated projection.
 /// Desktop authorization may require opening or reconnecting Desktop before its explicit ceremony.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AccountUnlockCapabilities {
     pub password: bool,
@@ -3641,26 +3038,17 @@ pub struct AccountUnlockCapabilities {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct AccountUnlockResult {
-    #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
-        schemars(with = "String")
-    )]
+    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
     pub failure: Option<RuntimeErrorCode>,
 }
 
 /// The non-secret identity a host may render for one installed Account.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct AccountDisplayIdentity {
     pub email: String,
@@ -3672,20 +3060,14 @@ pub struct AccountDisplayIdentity {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum AccountWaitingReason {
     ReauthenticationRequired,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum BiometricKind {
     TouchId,
@@ -3697,10 +3079,7 @@ pub enum BiometricKind {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct BiometricHardware {
     pub has_hardware: bool,
@@ -3709,10 +3088,7 @@ pub struct BiometricHardware {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum BiometricFailure {
     Unavailable,
@@ -3728,42 +3104,27 @@ pub enum BiometricFailure {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct BiometricAccountAvailability {
-    #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
-        schemars(with = "String")
-    )]
+    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
     pub enabled: bool,
     pub failure: Option<BiometricFailure>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct BiometricAccountUnlock {
-    #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
-        schemars(with = "String")
-    )]
+    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
     /// None means the explicitly requested Account unlocked successfully.
     pub failure: Option<BiometricFailure>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum AccountAccessState {
     SignedOut,
@@ -3772,13 +3133,7 @@ pub enum AccountAccessState {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    any(
-        feature = "persistence-contract-schema",
-        feature = "runtime-protocol-contract-schema"
-    ),
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum RuntimeErrorCode {
     RecipientKeyUnverified,
@@ -3810,13 +3165,7 @@ pub enum RuntimeErrorCode {
 
 /// Closed recovery implementation guards; these are not Account capacity limits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    any(
-        feature = "runtime-protocol-contract-schema",
-        feature = "recovery-contract-schema"
-    ),
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum RecoveryBound {
     RecordBytes,
@@ -3831,10 +3180,7 @@ pub enum RecoveryBound {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[error("{code:?}: {message}")]
 pub struct RuntimeError {
     pub code: RuntimeErrorCode,
@@ -3864,7 +3210,7 @@ impl RuntimeError {
     }
 }
 
-#[cfg(feature = "runtime-protocol-contract-schema")]
+#[cfg(feature = "generators")]
 #[derive(schemars::JsonSchema)]
 #[allow(dead_code)]
 struct RuntimeProtocolContract {
@@ -3875,7 +3221,7 @@ struct RuntimeProtocolContract {
     observation_control: ObservationControl,
 }
 
-#[cfg(feature = "runtime-protocol-contract-schema")]
+#[cfg(feature = "generators")]
 #[doc(hidden)]
 pub fn runtime_protocol_contract_schema() -> schemars::Schema {
     let mut settings = schemars::generate::SchemaSettings::draft2020_12();
@@ -3886,10 +3232,7 @@ pub fn runtime_protocol_contract_schema() -> schemars::Schema {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum VaultExportRetirementReason {
     ScopeRetired,
@@ -3899,10 +3242,7 @@ pub enum VaultExportRetirementReason {
 
 /// Nonplaintext terminal controls bypass revoked plaintext delivery tokens.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -4003,20 +3343,14 @@ mod server_account_deletion_protocol_tests {
 
 /// Non-secret progress from accepted Operations and their durable terminal receipts.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct OperationsProjection {
-    #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
-        schemars(with = "String")
-    )]
+    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
     #[serde(with = "decimal_u64")]
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "decimal_u64::json_schema")
     )]
     pub replica_revision: u64,
@@ -4024,10 +3358,7 @@ pub struct OperationsProjection {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct OperationProjection {
     pub operation_id: String,
@@ -4037,7 +3368,7 @@ pub struct OperationProjection {
     pub next_attempt_at_ms: Option<String>,
     pub resolution: OperationResolution,
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "optional_import_count_schema")
     )]
     pub imported_count: Option<u16>,
@@ -4047,10 +3378,7 @@ pub struct OperationProjection {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct CrossAccountMoveProjection {
     pub phase: CrossAccountMovePhase,
@@ -4063,54 +3391,39 @@ pub struct CrossAccountMoveProjection {
 
 /// Stateless stale-input evidence. Both Accounts and current Server authority are still checked.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CrossAccountMoveResumeGuard {
-    #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
-        schemars(with = "String")
-    )]
+    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
-    #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
-        schemars(with = "String")
-    )]
+    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub source_incarnation: Incarnation,
     #[serde(with = "decimal_u64")]
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "decimal_u64::json_schema")
     )]
     pub source_lock_epoch: u64,
-    #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
-        schemars(with = "String")
-    )]
+    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub target_account_id: AccountId,
-    #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
-        schemars(with = "String")
-    )]
+    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub target_incarnation: Incarnation,
     #[serde(with = "decimal_u64")]
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "decimal_u64::json_schema")
     )]
     pub target_lock_epoch: u64,
     pub operation_id: String,
     #[serde(with = "decimal_u64")]
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "decimal_u64::json_schema")
     )]
     pub binding_revision: u64,
     #[serde(with = "decimal_u64")]
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "decimal_u64::json_schema")
     )]
     pub source_replica_revision: u64,
@@ -4118,10 +3431,7 @@ pub struct CrossAccountMoveResumeGuard {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -4131,10 +3441,7 @@ pub struct CrossAccountMoveResumeGuard {
 pub enum CrossAccountMovePhase {
     TargetCreate,
     Attachments {
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(schema_with = "plain_u32_schema")
-        )]
+        #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
         next_index: u32,
     },
     SourceTrash,
@@ -4144,10 +3451,7 @@ pub enum CrossAccountMovePhase {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -4168,10 +3472,7 @@ pub enum CrossAccountMoveDisposition {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum CrossAccountMoveWaitingReason {
     AccountLocked,
@@ -4184,10 +3485,7 @@ pub enum CrossAccountMoveWaitingReason {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum CrossAccountMoveBlockedReason {
     DestinationRetired,
@@ -4198,10 +3496,7 @@ pub enum CrossAccountMoveBlockedReason {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum OperationResolution {
     Pending,
@@ -4210,10 +3505,7 @@ pub enum OperationResolution {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum OperationProjectionKind {
     CreateVault,
@@ -4273,21 +3565,18 @@ impl From<crate::replica::OperationKind> for OperationProjectionKind {
     }
 }
 
-#[cfg(feature = "runtime-protocol-contract-schema")]
+#[cfg(feature = "generators")]
 fn optional_import_count_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
     schemars::json_schema!({ "type": ["integer", "null"], "minimum": 0, "maximum": 200 })
 }
 
-#[cfg(feature = "runtime-protocol-contract-schema")]
+#[cfg(feature = "generators")]
 fn optional_plain_i32_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
     schemars::json_schema!({ "type": ["integer", "null"], "minimum": -2147483648_i64, "maximum": 2147483647_i64 })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct StorageRecoveryDiagnostics {
     pub failure: Option<RuntimeErrorCode>,
@@ -4297,34 +3586,28 @@ pub struct StorageRecoveryDiagnostics {
     pub accounts: Vec<StorageRecoveryAccount>,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct StorageRecoveryAccount {
     pub email: Option<String>,
     pub server_url: Option<String>,
     pub user_id: Option<String>,
     pub can_rebootstrap: bool,
-    #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
-        schemars(with = "String")
-    )]
+    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
     pub state: RecoveryStorageState,
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "optional_plain_u32_schema")
     )]
     pub operation_count: Option<u32>,
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "optional_plain_u32_schema")
     )]
     pub receipt_count: Option<u32>,
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "optional_plain_u32_schema")
     )]
     pub missing_artifacts: Option<u32>,
@@ -4333,10 +3616,7 @@ pub struct StorageRecoveryAccount {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum RecoveryClassification {
     Complete,
@@ -4344,10 +3624,7 @@ pub enum RecoveryClassification {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum RecoveryMaintenanceStatus {
     Available,
@@ -4357,10 +3634,7 @@ pub enum RecoveryMaintenanceStatus {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum RecoverySchemaStatus {
     Supported,
@@ -4369,10 +3643,7 @@ pub enum RecoverySchemaStatus {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum RecoveryDeviceStatus {
     FreshOrUnknown,
@@ -4381,10 +3652,7 @@ pub enum RecoveryDeviceStatus {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum RecoveryStorageState {
     Ready,
@@ -4396,37 +3664,25 @@ pub enum RecoveryStorageState {
 
 /// Transient setup disclosure: never part of an observation or persisted projection.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DeviceSetupDisclosure {
     #[zeroize(skip)]
-    #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
-        schemars(with = "String")
-    )]
+    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
     #[zeroize(skip)]
-    #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
-        schemars(with = "String")
-    )]
+    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub incarnation: Incarnation,
     #[serde(with = "decimal_u64")]
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "decimal_u64::json_schema")
     )]
     pub lock_epoch: u64,
     pub email: String,
     pub server_url: String,
     pub team_name: Option<String>,
-    #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
-        schemars(with = "String")
-    )]
+    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub secret_key: crate::SecretString,
 }
 impl fmt::Debug for DeviceSetupDisclosure {
@@ -4436,10 +3692,7 @@ impl fmt::Debug for DeviceSetupDisclosure {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum ActivityKind {
     Interaction,

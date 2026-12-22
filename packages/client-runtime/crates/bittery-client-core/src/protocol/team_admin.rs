@@ -10,10 +10,7 @@ use serde::{Deserialize, Serialize};
 pub const MAX_AUDIT_LOG_EVENTS: u32 = 500;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TeamAdminData {
     /// `None` when the User has no current Team; `members` is then empty.
@@ -22,10 +19,7 @@ pub struct TeamAdminData {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TeamMemberAccess {
     pub user_id: String,
@@ -33,22 +27,19 @@ pub struct TeamMemberAccess {
     pub devices: Vec<TeamMemberDevice>,
     pub share_links: Vec<TeamMemberShareLink>,
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "super::team_page::integer_schema")
     )]
     pub share_link_total: u32,
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "super::team_page::integer_schema")
     )]
     pub active_share_link_count: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TeamMemberVaultAccess {
     pub id: String,
@@ -56,17 +47,14 @@ pub struct TeamMemberVaultAccess {
     pub role: VaultRole,
     pub granted_at: String,
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "super::team_page::integer_schema")
     )]
     pub item_count: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TeamMemberDevice {
     pub id: String,
@@ -78,10 +66,7 @@ pub struct TeamMemberDevice {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum TeamMemberShareLinkStatus {
     Active,
@@ -91,17 +76,14 @@ pub enum TeamMemberShareLinkStatus {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TeamMemberShareLink {
     pub id: String,
     pub status: TeamMemberShareLinkStatus,
     pub is_expired: bool,
     #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
+        feature = "generators",
         schemars(schema_with = "super::team_page::integer_schema")
     )]
     pub access_count: u32,
@@ -109,10 +91,7 @@ pub struct TeamMemberShareLink {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum AuditActionGroupFilter {
     All,
@@ -125,10 +104,7 @@ pub enum AuditActionGroupFilter {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum AuditResultFilter {
     All,
@@ -139,10 +115,7 @@ pub enum AuditResultFilter {
 /// The admin console's filters as typed fields. Core validates every one of them and builds
 /// the Server query itself; a host never supplies a URL, query string or cursor.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AuditLogQuery {
     pub action_group: AuditActionGroupFilter,
@@ -155,18 +128,12 @@ pub struct AuditLogQuery {
     pub from: Option<String>,
     pub to: Option<String>,
     /// How many of the newest matching events to return, `1..=MAX_AUDIT_LOG_EVENTS`.
-    #[cfg_attr(
-        feature = "runtime-protocol-contract-schema",
-        schemars(schema_with = "audit_limit_schema")
-    )]
+    #[cfg_attr(feature = "generators", schemars(schema_with = "audit_limit_schema"))]
     pub limit: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum AuditActionGroup {
     Auth,
@@ -178,10 +145,7 @@ pub enum AuditActionGroup {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum AuditEventSource {
     AuditLog,
@@ -189,10 +153,7 @@ pub enum AuditEventSource {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum AuditEventResult {
     Success,
@@ -200,10 +161,7 @@ pub enum AuditEventResult {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AuditEventActor {
     pub user_id: Option<String>,
@@ -212,10 +170,7 @@ pub struct AuditEventActor {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AuditEventEntity {
     #[serde(rename = "type")]
@@ -224,10 +179,7 @@ pub struct AuditEventEntity {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AuditEventNetwork {
     pub masked_ip: Option<String>,
@@ -237,10 +189,7 @@ pub struct AuditEventNetwork {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AuditLogEvent {
     pub id: String,
@@ -257,10 +206,7 @@ pub struct AuditLogEvent {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AuditLogData {
     /// Newest first, at most the query's `limit`.
@@ -269,7 +215,7 @@ pub struct AuditLogData {
     pub has_more: bool,
 }
 
-#[cfg(feature = "runtime-protocol-contract-schema")]
+#[cfg(feature = "generators")]
 fn audit_limit_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
     schemars::json_schema!({ "type": "integer", "minimum": 1, "maximum": MAX_AUDIT_LOG_EVENTS })
 }
