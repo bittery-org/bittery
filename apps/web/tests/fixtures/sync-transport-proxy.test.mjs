@@ -1,9 +1,12 @@
-import { expect, test } from "bun:test";
+// Runs under Node, like Playwright, which is the only host of this fixture. Bun's HTTP server
+// answers an `ftp://` target with 400 itself, so the request would never reach the proxy.
+import assert from "node:assert/strict";
 import { once } from "node:events";
-import { createServer, type IncomingMessage, request } from "node:http";
-import { createSyncTransportProxy } from "../tests/fixtures/sync-transport-proxy";
+import { createServer, request } from "node:http";
+import { test } from "node:test";
+import { createSyncTransportProxy } from "./sync-transport-proxy.ts";
 
-function throughProxy(proxy: string, target: string): Promise<IncomingMessage> {
+function throughProxy(proxy, target) {
 	return new Promise((resolve, reject) => {
 		const upstream = request(proxy, { path: target }, resolve);
 		upstream.on("error", reject);
@@ -11,7 +14,7 @@ function throughProxy(proxy: string, target: string): Promise<IncomingMessage> {
 	});
 }
 
-async function body(response: IncomingMessage) {
+async function body(response) {
 	const chunks = [];
 	for await (const chunk of response) chunks.push(Buffer.from(chunk));
 	return Buffer.concat(chunks).toString();
@@ -30,40 +33,40 @@ test("API fault terminates a held stream, denies reconnects, preserves assets, a
 	});
 	server.listen(0, "127.0.0.1");
 	await once(server, "listening");
-	const address = server.address();
-	if (address === null || typeof address === "string")
-		throw new Error("no TCP port");
-	const target = `http://127.0.0.1:${address.port}`;
+	const target = `http://127.0.0.1:${server.address().port}`;
 	const proxy = await createSyncTransportProxy();
 	try {
 		for (const invalid of ["/origin-form", "ftp://127.0.0.1/file"]) {
-			await expect(throughProxy(proxy.url, invalid)).rejects.toThrow();
+			await assert.rejects(throughProxy(proxy.url, invalid));
 		}
 		const held = await throughProxy(proxy.url, `${target}/api/v1/sync/events`);
-		expect(held.statusCode).toBe(200);
+		assert.equal(held.statusCode, 200);
 		const [chunk] = await once(held, "data");
-		expect(chunk.toString()).toBe("event: connected\ndata: {}\n\n");
+		assert.equal(chunk.toString(), "event: connected\ndata: {}\n\n");
+		// Node also reports the abort as an error on the response.
+		held.on("error", () => {});
 		const disconnected = once(held, "aborted");
 		proxy.setOffline(true);
 		await disconnected;
-		await expect(
+		await assert.rejects(
 			throughProxy(proxy.url, `${target}/api/v1/sync/events`),
-		).rejects.toThrow();
-		expect(apiRequests).toBe(1);
-		expect(
+		);
+		assert.equal(apiRequests, 1);
+		assert.equal(
 			await body(await throughProxy(proxy.url, `${target}/asset.js`)),
-		).toBe("asset bytes");
+			"asset bytes",
+		);
 		proxy.setOffline(false);
 		const reconnected = await throughProxy(
 			proxy.url,
 			`${target}/api/v1/sync/events`,
 		);
-		expect(reconnected.statusCode).toBe(200);
-		expect(apiRequests).toBe(2);
+		assert.equal(reconnected.statusCode, 200);
+		assert.equal(apiRequests, 2);
 		reconnected.destroy();
 	} finally {
 		await proxy.close();
 		server.closeAllConnections();
-		await new Promise<void>((resolve) => server.close(() => resolve()));
+		await new Promise((resolve) => server.close(resolve));
 	}
 });
