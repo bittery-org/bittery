@@ -2,7 +2,6 @@ import { expect, mock, test } from "bun:test";
 import path from "node:path";
 import {
 	lockAllAccounts,
-	NO_CREDENTIAL_MIRROR,
 	requireCompleteLifecycleOutcome,
 } from "@bittery/core/services/account-lifecycle";
 import { AccountSessionManager } from "@bittery/core/services/account-session-manager";
@@ -57,7 +56,6 @@ const { nativeMessagingClient } = await import(
 const sessions = new AccountSessionManager({
 	storage: storage as never,
 	itemCache: itemCache as never,
-	credentialMirror: NO_CREDENTIAL_MIRROR,
 	verifyUnlockPolicy: async () => {},
 });
 
@@ -92,7 +90,6 @@ test("actual restore waits for held native C1 before publishing the same Account
 				await lockAllAccounts({
 					storage: storage as never,
 					itemCache: itemCache as never,
-					credentialMirror: NO_CREDENTIAL_MIRROR,
 				}),
 				{ operation: "held native C1" },
 			);

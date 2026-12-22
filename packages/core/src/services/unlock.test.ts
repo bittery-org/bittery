@@ -13,7 +13,6 @@ import {
 	createTestItemCache,
 	mukRefFor,
 } from "../testing/account-store-harness";
-import { NO_CREDENTIAL_MIRROR } from "./account-lifecycle";
 import { type IAuthClient, storeUnlockSession } from "./auth-service";
 import { resetTravelModeEnforcerForTests } from "./travel-mode-enforcer";
 import {
@@ -83,7 +82,6 @@ function passwordDeps(storage: AccountStore): PasswordUnlockDeps {
 		storage,
 		itemCache,
 		crypto,
-		credentialMirror,
 		accountAuthClientFactory: testAccountAuthClientFactory,
 	};
 }
@@ -98,7 +96,6 @@ const OFFLINE_SERVER_URL = "http://127.0.0.1:1";
 let cryptoPort: InMemoryCryptoPort;
 let crypto: InMemoryCryptoPort;
 let itemCache: ItemCache;
-const credentialMirror = NO_CREDENTIAL_MIRROR;
 
 interface SeedOptions {
 	/** Overrides the seeded `[accountId, email]` pairs; every other list defaults to all of them. */
@@ -415,7 +412,7 @@ describe("unlock all accounts", () => {
 
 		const outcome = await unlockAllWithBiometric(
 			{ promptMessage: PROMPT },
-			{ storage, itemCache, credentialMirror },
+			{ storage, itemCache },
 		);
 
 		expect(outcome.unlocked).toEqual(["acc-1", "acc-2"]);
@@ -435,7 +432,7 @@ describe("unlock all accounts", () => {
 
 		const outcome = await unlockAllWithBiometric(
 			{ promptMessage: PROMPT },
-			{ storage, itemCache, credentialMirror },
+			{ storage, itemCache },
 		);
 
 		expect(outcome.unlocked).toEqual(["acc-2"]);
@@ -463,7 +460,7 @@ describe("unlock all accounts", () => {
 
 		const outcome = await unlockAllWithBiometric(
 			{ promptMessage: PROMPT },
-			{ storage, itemCache, credentialMirror },
+			{ storage, itemCache },
 		);
 
 		expect(outcome.unlocked).toEqual([]);
@@ -490,7 +487,7 @@ describe("unlock all accounts", () => {
 
 		const outcome = await unlockAllWithBiometric(
 			{ promptMessage: PROMPT },
-			{ storage, itemCache, credentialMirror },
+			{ storage, itemCache },
 		);
 
 		expect(outcome.unlocked).toEqual(["acc-2"]);
@@ -503,7 +500,7 @@ describe("unlock all accounts", () => {
 
 		const outcome = await unlockAllWithBiometric(
 			{ promptMessage: PROMPT, accountIds: ["acc-2"] },
-			{ storage, itemCache, credentialMirror },
+			{ storage, itemCache },
 		);
 
 		expect(outcome.unlocked).toEqual(["acc-2"]);
@@ -521,7 +518,7 @@ describe("unlock all accounts", () => {
 
 		const outcome = await unlockAllWithBiometric(
 			{ promptMessage: PROMPT },
-			{ storage, itemCache, credentialMirror },
+			{ storage, itemCache },
 		);
 
 		expect(outcome.unlocked).toEqual(["acc-2"]);
@@ -610,7 +607,7 @@ describe("unlock all accounts", () => {
 
 		const outcome = await unlockAllWithBiometric(
 			{ promptMessage: PROMPT, accountIds: ["acc-3"] },
-			{ storage, itemCache, credentialMirror },
+			{ storage, itemCache },
 		);
 
 		expect(outcome.unlocked).toEqual(["acc-3"]);
@@ -656,22 +653,13 @@ describe("unlock all accounts", () => {
 			biometric: true,
 			verifiable: ["acc-2"],
 		});
-		const purge = mock(async () => {});
-		const forgetQuickUnlock = mock(async () => {});
 
 		await unlockAllWithBiometric(
 			{ promptMessage: PROMPT },
-			{
-				storage,
-				itemCache,
-				credentialMirror: { purge, forgetQuickUnlock },
-			},
+			{ storage, itemCache },
 		);
 
 		// Fail closed: the rejected account must not stay unlocked.
-		expect(purge).toHaveBeenCalledWith([
-			expect.objectContaining({ accountId: "acc-1" }),
-		]);
 		expect(await storage.getUnlockedAccounts()).toEqual(["acc-2"]);
 		expect(await storage.getAuthToken("acc-1")).toBeNull();
 	});
@@ -694,7 +682,7 @@ describe("unlock one account", () => {
 
 		const outcome = await unlockAccountWithBiometric(
 			{ accountId: "acc-1", promptMessage: PROMPT },
-			{ storage, itemCache, credentialMirror },
+			{ storage, itemCache },
 		);
 
 		expect(outcome.unlocked).toEqual([]);
@@ -740,7 +728,7 @@ describe("unlock one account", () => {
 
 		const outcome = await unlockAccountWithBiometric(
 			{ accountId: "acc-2", promptMessage: PROMPT },
-			{ storage, itemCache, credentialMirror },
+			{ storage, itemCache },
 		);
 
 		expect(outcome.unlocked).toEqual(["acc-2"]);
@@ -755,7 +743,7 @@ describe("unlock one account", () => {
 
 		const outcome = await unlockAccountWithBiometric(
 			{ accountId: "acc-2", promptMessage: PROMPT },
-			{ storage, itemCache, credentialMirror },
+			{ storage, itemCache },
 		);
 
 		expect(outcome.unlocked).toEqual([]);
@@ -771,7 +759,7 @@ describe("unlock one account", () => {
 
 		const outcome = await unlockAccountWithBiometric(
 			{ accountId: "acc-1", promptMessage: PROMPT },
-			{ storage, itemCache, credentialMirror },
+			{ storage, itemCache },
 		);
 
 		expect(outcome.unlocked).toEqual([]);
@@ -794,7 +782,7 @@ describe("unlock one account", () => {
 
 		const outcome = await unlockAccountWithBiometric(
 			{ accountId: "acc-2", promptMessage: PROMPT },
-			{ storage, itemCache, credentialMirror },
+			{ storage, itemCache },
 		);
 
 		expect(outcome.unlocked).toEqual([]);

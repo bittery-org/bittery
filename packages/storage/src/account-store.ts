@@ -271,12 +271,7 @@ export interface AccountStore {
 	): Promise<void>;
 	getTravelModeCache(accountId?: string): Promise<TravelModeConfig | null>;
 
-	// --- background timestamp (mobile autolock reads these; total on all platforms) ---
-	storeBackgroundTimestamp(accountId?: string): Promise<void>;
-	getBackgroundTimestamp(accountId?: string): Promise<number | null>;
-	clearBackgroundTimestamp(accountId?: string): Promise<void>;
-
-	// --- biometric (total: real on desktop/mobile, honest no-ops elsewhere) ---
+	// --- biometric (total: real on desktop, honest no-ops elsewhere) ---
 	isBiometricAvailable(): Promise<boolean>;
 	getBiometricAvailabilityDetails(): Promise<{
 		hasHardware: boolean;
@@ -484,7 +479,7 @@ export function createAccountStore(options: AccountStoreOptions): AccountStore {
 			return port.kvGet(key, "session");
 		}
 		if (tier === "secret") {
-			// Desktop and mobile only, in practice: their sessions survive restart, so a
+			// Desktop only, in practice: its sessions survive restart, so a
 			// session-bound value derives scope "device" and lands in the real keychain.
 			return port.secretGet(key);
 		}
@@ -912,7 +907,7 @@ export function createAccountStore(options: AccountStoreOptions): AccountStore {
 	/**
 	 * The single writer of biometric-enabled state.
 	 *
-	 * The stored `biometric_enabled` value is the authority (tauri/react-native semantics);
+	 * The stored `biometric_enabled` value is the authority (tauri semantics);
 	 * `AccountMetadata.biometricEnabled` and `StoredSessionData.biometricEnabled` are public
 	 * mirrors kept in sync here so the extension's metadata-derived reads (chrome's old
 	 * `updateBiometricEnabled`) stay correct.
@@ -1591,36 +1586,6 @@ export function createAccountStore(options: AccountStoreOptions): AccountStore {
 			);
 		},
 
-		// --- background timestamp ---
-		// These run from app-lifecycle handlers that can fire while logged out, so they
-		// no-op rather than throw when there is no account (react-native's behaviour).
-
-		async storeBackgroundTimestamp(accountId?: string): Promise<void> {
-			const resolved = await resolveAccountId(accountId);
-			if (!resolved) {
-				return;
-			}
-			await writeAccount("background_timestamp", resolved, now().toString());
-		},
-
-		async getBackgroundTimestamp(accountId?: string): Promise<number | null> {
-			const resolved = await resolveAccountId(accountId);
-			if (!resolved) {
-				return null;
-			}
-			return parseStoredNumber(
-				await readAccount("background_timestamp", resolved),
-			);
-		},
-
-		async clearBackgroundTimestamp(accountId?: string): Promise<void> {
-			const resolved = await resolveAccountId(accountId);
-			if (!resolved) {
-				return;
-			}
-			await deleteAccount("background_timestamp", resolved);
-		},
-
 		// --- biometric ---
 
 		async isBiometricAvailable(): Promise<boolean> {
@@ -1726,7 +1691,6 @@ export function createAccountStore(options: AccountStoreOptions): AccountStore {
 				}
 
 				await writeAccount("last_biometric_auth", resolved, now().toString());
-				await deleteAccount("background_timestamp", resolved);
 				return { success: true };
 			} catch (error) {
 				console.error("[account-store] biometric authentication error:", error);

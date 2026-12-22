@@ -7,7 +7,6 @@ import {
 	createTestAccountStore,
 	createTestItemCache,
 } from "../testing/account-store-harness";
-import { NO_CREDENTIAL_MIRROR } from "./account-lifecycle";
 import {
 	resetTravelModeEnforcerForTests,
 	TravelModeEnforcer,
@@ -169,9 +168,7 @@ describe("TravelModeEnforcer", () => {
 		const clearSession = spyOn(storage, "clearSession");
 		const enforcer = new TravelModeEnforcer({ storage, itemCache });
 
-		expect(
-			await enforcer.verifyOrClear(ACCOUNT_ID, undefined, NO_CREDENTIAL_MIRROR),
-		).toBe(true);
+		expect(await enforcer.verifyOrClear(ACCOUNT_ID, undefined)).toBe(true);
 		expect(clearSession).not.toHaveBeenCalled();
 		expect(enforcer.isVerified(ACCOUNT_ID)).toBe(true);
 	});
@@ -186,25 +183,10 @@ describe("TravelModeEnforcer", () => {
 				await originalClearSession(accountId);
 			},
 		);
-		const purge = mock(async () => {
-			events.push("purge-mirror");
-		});
-		// A travel-mode failure locks the account; it does not sign it out, so the
-		// quick-unlock material stays.
-		const forgetQuickUnlock = mock(async () => {});
 		const enforcer = new TravelModeEnforcer({ storage, itemCache });
 
-		expect(
-			await enforcer.verifyOrClear(ACCOUNT_ID, undefined, {
-				purge,
-				forgetQuickUnlock,
-			}),
-		).toBe(false);
-		expect(forgetQuickUnlock).not.toHaveBeenCalled();
-		expect(purge).toHaveBeenCalledWith([
-			expect.objectContaining({ accountId: ACCOUNT_ID }),
-		]);
-		expect(events).toEqual(["purge-mirror", "clear-session"]);
+		expect(await enforcer.verifyOrClear(ACCOUNT_ID, undefined)).toBe(false);
+		expect(events).toEqual(["clear-session"]);
 		expect(clearSession).toHaveBeenCalledWith(ACCOUNT_ID);
 		expect(enforcer.isVerified(ACCOUNT_ID)).toBe(false);
 	});

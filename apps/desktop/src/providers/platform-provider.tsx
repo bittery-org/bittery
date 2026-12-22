@@ -12,7 +12,6 @@ import { useSyncCapability } from "@bittery/sync";
 import type { ReactNode } from "react";
 import { useDesktopAccountRuntime } from "@/contexts/account-context";
 import { crypto } from "@/lib/crypto";
-import { lifecycleDeps } from "@/lib/lifecycle";
 import { itemCache, storage } from "@/lib/storage";
 import { vaultCrypto } from "@/lib/vault-runtime";
 import { useSyncContext } from "./sync-provider";
@@ -46,7 +45,6 @@ export function DesktopPlatformProvider({
 			storage={storage}
 			itemCache={itemCache}
 			crypto={crypto}
-			credentialMirror={lifecycleDeps.credentialMirror}
 			vaultCrypto={vaultCrypto}
 			vaultRuntime={vaultRuntime}
 			accountManager={manager}

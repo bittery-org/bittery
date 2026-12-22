@@ -7,7 +7,6 @@
  */
 
 import type { LifecycleDeps } from "@bittery/core/services/account-lifecycle";
-import { NO_CREDENTIAL_MIRROR } from "@bittery/core/services/account-lifecycle";
 import { itemCache, storage } from "./storage";
 
 // Eager values, unlike `apps/web`, which needs lazy getters. Desktop's
@@ -19,5 +18,4 @@ import { itemCache, storage } from "./storage";
 export const lifecycleDeps: LifecycleDeps = {
 	storage,
 	itemCache,
-	credentialMirror: NO_CREDENTIAL_MIRROR,
 };

@@ -57,7 +57,7 @@ export interface DecryptedAttachment extends AttachmentMeta {
 
 /**
  * Platform-agnostic file input interface.
- * Compatible with the browser's `File` API and React Native file adapters.
+ * Compatible with the browser's `File` API.
  */
 export interface FileInput {
 	name: string;

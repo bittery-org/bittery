@@ -2,7 +2,7 @@
  * useBiometricUnlock Hook
  *
  * React Query wrapper around the shared biometric unlock for a single account.
- * Desktop and mobile only — web/extension have no biometric.
+ * Desktop only — web/extension have no biometric.
  */
 
 import type { BiometricErrorType } from "@bittery/storage";
@@ -12,7 +12,6 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import {
-	usePlatformCredentialMirror,
 	usePlatformItemCache,
 	usePlatformStorage,
 } from "../../context/platform-context";
@@ -35,8 +34,7 @@ export type BiometricUnlockResult = UnlockOutcome;
 
 /**
  * Biometric failure as a structured code. No message travels with it: callers own
- * the copy (see `apps/mobile/src/lib/biometric-error-message.ts`) and this package
- * authors none.
+ * the copy and this package authors none.
  */
 export interface BiometricUnlockError {
 	/**
@@ -140,7 +138,6 @@ export function useBiometricUnlock(
 > {
 	const storage = usePlatformStorage();
 	const itemCache = usePlatformItemCache();
-	const credentialMirror = usePlatformCredentialMirror();
 	const queryClient = useQueryClient();
 
 	return useMutation({
@@ -152,7 +149,7 @@ export function useBiometricUnlock(
 						accountId: input.accountId,
 						promptMessage: options.promptMessage,
 					},
-					{ storage, itemCache, credentialMirror },
+					{ storage, itemCache },
 				);
 			} catch (error) {
 				// Consumers branch on `error.type`, so a raw storage throw would escape as

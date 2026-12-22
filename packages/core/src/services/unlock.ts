@@ -15,7 +15,7 @@ import type {
 } from "@bittery/storage";
 import { findAccountById } from "@bittery/storage/account-id";
 import type { AccountMetadata, ActiveAccountId } from "@bittery/storage/types";
-import { type CredentialMirror, lockAccount } from "./account-lifecycle";
+import { lockAccount } from "./account-lifecycle";
 import {
 	createStoredAccountApiClient,
 	createStoredAccountUnlockApiClient,
@@ -51,8 +51,7 @@ export type UnlockFailureReason =
 /**
  * Why the OS said no, kept structured so the UI can tell "not enrolled" from
  * "locked out" from "your password is due again" — `credential_rejected` alone
- * cannot. Deliberately shaped like the mobile `BiometricErrorDetail` renderer so
- * it can be handed straight to it.
+ * cannot.
  */
 export interface BiometricFailureDetail {
 	error: BiometricErrorType;
@@ -78,7 +77,6 @@ export interface UnlockOutcome {
 export interface UnlockDeps {
 	storage: AccountStore;
 	itemCache: ItemCache;
-	credentialMirror: CredentialMirror;
 }
 
 /** Only the SRP (password) path derives keys, so only it takes a `CryptoPort`. */
@@ -217,7 +215,6 @@ async function acquireWithPassword(
 		storage,
 		itemCache,
 		crypto,
-		credentialMirror,
 		accountAuthClientFactory,
 		materialPublication,
 	}: PasswordUnlockDeps,
@@ -287,7 +284,6 @@ async function acquireWithPassword(
 					lockAccount(accountId, {
 						storage,
 						itemCache,
-						credentialMirror,
 					});
 				const outcome = cleanup ? await cleanup.run(lock) : await lock();
 				if (!outcome) throw new MaterialPublicationSupersededError();
@@ -487,7 +483,7 @@ async function acquireWithBiometric(
 async function runUnlock(
 	{ candidates, failed }: AcquireResult,
 	{ accounts, previousActive }: UnlockPlan,
-	{ storage, itemCache, credentialMirror }: UnlockDeps,
+	{ storage, itemCache }: UnlockDeps,
 	opts?: UnlockOptions,
 	materialPublication?: MaterialPublication,
 ): Promise<UnlockOutcome> {
@@ -497,11 +493,7 @@ async function runUnlock(
 		materialPublication?.check();
 		if (
 			verified ||
-			(await enforcer.verifyOrClear(
-				account.accountId,
-				apiClient,
-				credentialMirror,
-			))
+			(await enforcer.verifyOrClear(account.accountId, apiClient))
 		) {
 			unlocked.push(account.accountId);
 			continue;

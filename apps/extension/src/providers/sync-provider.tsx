@@ -32,7 +32,7 @@ import { useI18n } from "./i18n-provider";
 /**
  * Context for sync state.
  *
- * Deliberately NOT `SyncContextValue` from `@bittery/sync`, which web, desktop and mobile
+ * Deliberately NOT `SyncContextValue` from `@bittery/sync`, which web and desktop
  * share. This provider does not run a sync engine — the background service worker does, and
  * this is a view of it assembled from runtime messages. Three differences follow, and each
  * would be a lie if it were typed the shared way:

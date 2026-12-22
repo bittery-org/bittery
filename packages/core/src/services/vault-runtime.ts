@@ -2,7 +2,7 @@
  * The local Vault projection for one JavaScript context.
  *
  * Every frontend built the same two objects in the same order from the same
- * three platform primitives — web, desktop, mobile and the extension each had a
+ * three platform primitives — web, desktop and the extension each had a
  * near-identical `vault-runtime.ts`. What differs between them is only *which*
  * `CryptoPort` and `AccountStore` they pass, which is what this takes as
  * arguments.

@@ -18,7 +18,6 @@ import {
 	seedAccountWithSession,
 } from "../testing/account-store-harness";
 import {
-	type CredentialMirror,
 	deleteAccountEverywhere,
 	type LifecycleDeps,
 	type LifecycleOutcome,
@@ -28,7 +27,6 @@ import {
 	lockInvalidSession,
 	removeAccount,
 	requireCompleteLifecycleOutcome,
-	type SessionCredentialRef,
 	signOutAccount,
 	wipeDevice,
 } from "./account-lifecycle";
@@ -68,61 +66,17 @@ function vaultKey(accountId: string): VaultKeyData {
 	};
 }
 
-interface RecordingMirror extends CredentialMirror {
-	readonly calls: SessionCredentialRef[][];
-	/**
-	 * The store's own JWT read back at purge time: still non-null is the proof the
-	 * mirror was purged before the store dropped it.
-	 */
-	readonly tokensAtPurge: Array<Array<string | null>>;
-	/** Each `forgetQuickUnlock` scope, as `"device"` or the account ids it named. */
-	readonly forgotten: Array<"device" | string[]>;
-}
-
-function createRecordingMirror(
-	storage: AccountStore,
-	throws: boolean,
-): RecordingMirror {
-	const calls: SessionCredentialRef[][] = [];
-	const tokensAtPurge: Array<Array<string | null>> = [];
-	const forgotten: Array<"device" | string[]> = [];
-	return {
-		calls,
-		tokensAtPurge,
-		forgotten,
-		async forgetQuickUnlock(scope): Promise<void> {
-			forgotten.push(
-				scope === "device" ? "device" : scope.map((ref) => ref.accountId),
-			);
-		},
-		async purge(refs: SessionCredentialRef[]): Promise<void> {
-			calls.push(refs);
-			tokensAtPurge.push(
-				await Promise.all(
-					refs.map((ref) => storage.getAuthToken(ref.accountId)),
-				),
-			);
-			if (throws) {
-				throw FAILURE;
-			}
-		},
-	};
-}
-
 interface Fixture {
 	storage: AccountStore;
 	itemCache: ItemCache;
 	crypto: InMemoryCryptoPort;
 	port: InMemoryPlatformPort;
 	cachePort: InMemoryRecordPort;
-	mirror: RecordingMirror;
 	deps: LifecycleDeps;
 }
 
 /** `acc-1` active and unlocked, `acc-2` locked; both fully seeded on both siblings. */
-async function createFixture(
-	options: { mirrorThrows?: boolean } = {},
-): Promise<Fixture> {
+async function createFixture(): Promise<Fixture> {
 	const harness = await createTestAccountStore();
 	const { store, port, crypto } = harness;
 	// Pre-seeded instead of randomly generated, so two fixtures are comparable byte for byte.
@@ -147,15 +101,13 @@ async function createFixture(
 	}
 	await store.setActiveAccount("acc-1");
 
-	const mirror = createRecordingMirror(store, options.mirrorThrows === true);
 	return {
 		storage: store,
 		itemCache: cache,
 		crypto,
 		port,
 		cachePort,
-		mirror,
-		deps: { storage: store, itemCache: cache, credentialMirror: mirror },
+		deps: { storage: store, itemCache: cache },
 	};
 }
 
@@ -308,17 +260,6 @@ describe("lockAccount", () => {
 			"acc-1",
 			"acc-2",
 		]);
-	});
-
-	it("purges the credential mirror before the store drops the token", async () => {
-		const fixture = await createFixture();
-
-		await lockAccount("acc-1", fixture.deps);
-
-		expect(fixture.mirror.calls).toEqual([
-			[{ accountId: "acc-1", authToken: "token-acc-1", serverUrl: SERVER_URL }],
-		]);
-		expect(fixture.mirror.tokensAtPurge).toEqual([["token-acc-1"]]);
 	});
 
 	it("is a no-op when the account is already locked", async () => {
@@ -490,18 +431,6 @@ describe("signOutAccount", () => {
 		expect(fixture.cachePort.collections()).toEqual(segmentsOf("acc-2"));
 		expect(outcome.failures).toEqual([
 			{ accountId: "acc-1", step: "forget_session", cause: FAILURE },
-		]);
-	});
-
-	it("still clears both sides when the credential mirror throws", async () => {
-		const fixture = await createFixture({ mirrorThrows: true });
-
-		const outcome = await signOutAccount("acc-1", fixture.deps);
-
-		expect(await fixture.storage.getStoredSessionData("acc-1")).toBeNull();
-		expect(fixture.cachePort.collections()).toEqual(segmentsOf("acc-2"));
-		expect(outcome.failures).toEqual([
-			{ accountId: "acc-1", step: "purge_credential_mirror", cause: FAILURE },
 		]);
 	});
 
@@ -768,7 +697,6 @@ describe("deleteAccountEverywhere", () => {
 		);
 
 		expect(fullState(fixture)).toEqual(before);
-		expect(fixture.mirror.calls).toEqual([]);
 		expect(outcome.failures).toEqual([
 			{ accountId: "acc-1", step: "delete_server_account", cause: FAILURE },
 		]);
@@ -796,69 +724,6 @@ describe("deleteAccountEverywhere", () => {
 		expect(accountKeys(fixture.port, "acc-1")).toEqual([]);
 		expect(fixture.cachePort.collections()).toEqual(segmentsOf("acc-2"));
 		expect(outcome.activeAccountId).toBe("acc-2");
-	});
-});
-
-/**
- * Quick-unlock material is the device's own copy of the key — Android's biometric
- * MUK escrow. It is not in `AccountStore`, so only the mirror can drop it, and
- * nothing did: the escrow outlived sign-out, removal and deletion.
- */
-describe("quick-unlock material", () => {
-	it("survives a lock, which a biometric prompt is meant to undo", async () => {
-		const fixture = await createFixture();
-
-		await lockAccount("acc-1", fixture.deps);
-		await lockAllAccounts(fixture.deps);
-
-		expect(fixture.mirror.forgotten).toEqual([]);
-	});
-
-	it("goes with the account that signed out, and names only that account", async () => {
-		const fixture = await createFixture();
-
-		await signOutAccount("acc-2", fixture.deps);
-
-		expect(fixture.mirror.forgotten).toEqual([["acc-2"]]);
-	});
-
-	it("survives when the Server rejects the old Session", async () => {
-		const fixture = await createFixture();
-
-		await lockInvalidSession({ accountId: "acc-1" }, fixture.deps);
-
-		expect(fixture.mirror.forgotten).toEqual([]);
-	});
-
-	it("goes when the account is taken off the device", async () => {
-		const fixture = await createFixture();
-
-		await removeAccount("acc-1", fixture.deps);
-
-		expect(fixture.mirror.forgotten).toEqual([["acc-1"]]);
-	});
-
-	/** A wipe leaves nothing, including material this device can no longer name. */
-	it("goes device-wide on a wipe", async () => {
-		const fixture = await createFixture();
-
-		await wipeDevice(fixture.deps);
-
-		expect(fixture.mirror.forgotten.at(-1)).toEqual("device");
-	});
-
-	it("goes device-wide when an account is deleted everywhere", async () => {
-		const fixture = await createFixture();
-
-		await deleteAccountEverywhere(
-			{ accountId: "acc-1", confirmEmail: "acc-1@test.com" },
-			{
-				...fixture.deps,
-				server: { deleteAccount: async (): Promise<void> => {} },
-			},
-		);
-
-		expect(fixture.mirror.forgotten.at(-1)).toEqual("device");
 	});
 });
 

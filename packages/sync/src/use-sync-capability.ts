@@ -6,7 +6,7 @@ import type { ISyncContext } from "./capabilities";
  * consumes, with a stable identity.
  *
  * Every frontend published a superset — web and desktop add `status`,
- * `reconnect` and `disconnect`; desktop and mobile add `isInitialized`; the
+ * `reconnect` and `disconnect`; desktop adds `isInitialized`; the
  * extension publishes the worker's `ConnectionStatus` instead — and every one of
  * them then hand-wrote the same five-field `useMemo` to strip it back down.
  *

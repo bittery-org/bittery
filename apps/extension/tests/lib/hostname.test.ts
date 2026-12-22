@@ -1,16 +1,10 @@
 /**
  * Drives `src/lib/hostname.ts` against `src/lib/domain-matching.vectors.json`.
- *
- * The vectors are a cross-language contract: the Android credential provider
- * asserts the same file from `DomainMatchVectorsTest.kt`. If a vector changes
- * here and not there, the two platforms start offering different credentials
- * for the same site — which is the bug this suite exists to prevent.
  */
 
 import { describe, expect, test } from "bun:test";
 import vectors from "../../src/lib/domain-matching.vectors.json";
 import {
-	domainLookupKeys,
 	hostnameMatches,
 	normalizeHost,
 	registrableDomain,
@@ -43,22 +37,10 @@ describe("hostnameMatches", () => {
 	}
 });
 
-describe("domainLookupKeys", () => {
-	for (const { input, expected } of vectors.lookupKeys) {
-		test(`${JSON.stringify(input)} -> ${JSON.stringify(expected)}`, () => {
-			expect(domainLookupKeys(input)).toEqual(expected);
-		});
-	}
-
+describe("hostnameMatches over a corpus", () => {
 	/**
-	 * The Android SQL path matches by intersecting an item's indexed keys with
-	 * the target's query keys, and three comments in the Kotlin claim that is
-	 * exactly `hostnameMatches`. Asserting that only over the `matches` vectors
-	 * proves nothing — the vectors are chosen by the same person as the code, so
-	 * the guard is shaped to pass. This runs the full cross product of a corpus
-	 * picked to include the shapes that broke it: public suffixes as hosts,
-	 * sibling subdomains, deep subdomains, multi-label suffixes, and both
-	 * spellings of an IDN.
+	 * Shapes that have broken matching before: public suffixes as hosts, sibling
+	 * and deep subdomains, multi-label suffixes, and both spellings of an IDN.
 	 */
 	const CORPUS = [
 		"example.com",
@@ -82,24 +64,6 @@ describe("domainLookupKeys", () => {
 		"shop.bücher.de",
 		"com.android.chrome",
 	];
-
-	test("key intersection agrees with hostnameMatches over the whole corpus", () => {
-		const disagreements: string[] = [];
-		for (const left of CORPUS) {
-			for (const right of CORPUS) {
-				const indexed = new Set(domainLookupKeys(left));
-				const intersects = domainLookupKeys(right).some((key) =>
-					indexed.has(key),
-				);
-				if (intersects !== hostnameMatches(left, right)) {
-					disagreements.push(
-						`${left} / ${right}: matches=${hostnameMatches(left, right)} keys=${intersects}`,
-					);
-				}
-			}
-		}
-		expect(disagreements).toEqual([]);
-	});
 
 	test("hostnameMatches is symmetric over the whole corpus", () => {
 		const asymmetric: string[] = [];

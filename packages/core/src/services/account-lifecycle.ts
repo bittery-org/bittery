@@ -23,7 +23,7 @@
  * quick-unlock into re-login, so the asymmetry stays.
  *
  * Plain functions over an explicit deps object — no class, no singleton, no
- * React — so an extension background service worker and the RN/desktop hooks
+ * React — so the extension background service worker and the desktop hooks
  * run the identical flow.
  */
 
@@ -40,8 +40,6 @@ export type LifecycleStep =
 	// Callers treat a rejection as unrecoverable, so reads report like every other
 	// step instead of escaping (a desktop keychain throw, CONTEXT.md §4.4).
 	| "read_account_state"
-	| "purge_credential_mirror"
-	| "forget_quick_unlock"
 	| "clear_item_cache"
 	| "clear_session"
 	| "forget_session"
@@ -98,55 +96,9 @@ export function requireCompleteLifecycleOutcome(
 	return outcome;
 }
 
-export interface SessionCredentialRef {
-	accountId: string;
-	authToken: string | null;
-	serverUrl: string | null;
-}
-
-/**
- * How much quick-unlock material to forget.
- *
- * Named accounts for a sign-out or a removal, `"device"` for a wipe or a
- * deletion — including material this device can no longer attribute to any
- * account it still lists.
- */
-export type QuickUnlockScope = SessionCredentialRef[] | "device";
-
-/**
- * Copies of key material or bearer tokens this process handed outside
- * `AccountStore` — the Android autofill MUK mirror, the API client cache.
- * May drop more than asked (platforms without per-account granularity), never
- * less.
- */
-export interface CredentialMirror {
-	purge(refs: SessionCredentialRef[]): Promise<void>;
-
-	/**
-	 * Drop the device-held material that lets an account unlock without a full
-	 * sign-in — Android's biometric master-unlock-key escrow, and anything like it.
-	 *
-	 * Separate from [purge] because a lock must *keep* it: a lock is meant to be
-	 * undone by a biometric prompt. A sign-out, a removal, a wipe and a deletion
-	 * all promise a full sign-in next time, so they forget it as well as purging.
-	 */
-	forgetQuickUnlock(scope: QuickUnlockScope): Promise<void>;
-}
-
-/** The explicit "this platform mirrors nothing" answer. */
-export const NO_CREDENTIAL_MIRROR: CredentialMirror = {
-	async purge(): Promise<void> {},
-	async forgetQuickUnlock(): Promise<void> {},
-};
-
 export interface LifecycleDeps {
 	storage: AccountStore;
 	itemCache: ItemCache;
-	/**
-	 * Required, not optional: CONTEXT.md §2 bans optional members at a seam, so
-	 * no platform can silently forget to answer. Pass `NO_CREDENTIAL_MIRROR`.
-	 */
-	credentialMirror: CredentialMirror;
 }
 
 /** Only the deletion path talks to a server, so only it takes a client. */
@@ -204,67 +156,11 @@ async function step<T>(
 	}
 }
 
-/**
- * Read before anything is deleted: a mirror keyed by a token we already dropped
- * cannot be purged, and reading afterwards silently skips it.
- */
-async function snapshotCredentials(
-	storage: AccountStore,
-	accountId: string,
-	failures: LifecycleStepFailure[],
-): Promise<SessionCredentialRef> {
-	const authToken = await step(failures, accountId, "read_account_state", () =>
-		storage.getAuthToken(accountId),
-	);
-	const serverUrl = await step(failures, accountId, "read_account_state", () =>
-		storage.getServerUrl(accountId),
-	);
-	return {
-		accountId,
-		authToken: authToken ?? null,
-		serverUrl: serverUrl ?? null,
-	};
-}
-
-/**
- * Mirror before our own copy: dropping ours first and then failing leaves
- * Android autofill serving credentials while the UI says locked.
- */
-async function purgeMirror(
-	refs: SessionCredentialRef[],
-	accountId: string | null,
-	{ credentialMirror }: LifecycleDeps,
-	failures: LifecycleStepFailure[],
-): Promise<void> {
-	await step(failures, accountId, "purge_credential_mirror", () =>
-		credentialMirror.purge(refs),
-	);
-}
-
-/**
- * Forget quick unlock before `AccountStore` drops its own copy.
- *
- * Same order as [purgeMirror], for the same reason: material left behind after
- * the account row is gone is material nothing can enumerate to clean up later.
- */
-async function forgetQuickUnlock(
-	scope: QuickUnlockScope,
-	accountId: string | null,
-	{ credentialMirror }: LifecycleDeps,
-	failures: LifecycleStepFailure[],
-): Promise<void> {
-	await step(failures, accountId, "forget_quick_unlock", () =>
-		credentialMirror.forgetQuickUnlock(scope),
-	);
-}
-
 async function lockOne(
 	accountId: string,
 	deps: LifecycleDeps,
 	failures: LifecycleStepFailure[],
 ): Promise<void> {
-	const ref = await snapshotCredentials(deps.storage, accountId, failures);
-	await purgeMirror([ref], accountId, deps, failures);
 	// The item cache survives: it is ciphertext under `vault_keys`, which this
 	// step deletes, so re-syncing it costs bandwidth and buys nothing.
 	await step(failures, accountId, "clear_session", () =>
@@ -273,17 +169,9 @@ async function lockOne(
 }
 
 async function lockAll(
-	accounts: AccountMetadata[],
 	deps: LifecycleDeps,
 	failures: LifecycleStepFailure[],
 ): Promise<void> {
-	const refs: SessionCredentialRef[] = [];
-	for (const account of accounts) {
-		refs.push(
-			await snapshotCredentials(deps.storage, account.accountId, failures),
-		);
-	}
-	await purgeMirror(refs, null, deps, failures);
 	await step(failures, null, "lock_all_accounts", () =>
 		deps.storage.lockAllAccounts(),
 	);
@@ -295,11 +183,6 @@ async function endSession(
 	deps: LifecycleDeps,
 	failures: LifecycleStepFailure[],
 ): Promise<void> {
-	const ref = await snapshotCredentials(deps.storage, accountId, failures);
-	await purgeMirror([ref], accountId, deps, failures);
-	// A sign-out promises a full sign-in next time. Leaving the escrow behind
-	// would let a biometric prompt walk straight back in.
-	await forgetQuickUnlock([ref], accountId, deps, failures);
 	await step(failures, accountId, "clear_item_cache", () =>
 		deps.itemCache.clearItemCache(accountId),
 	);
@@ -314,9 +197,6 @@ async function removeOne(
 	deps: LifecycleDeps,
 	failures: LifecycleStepFailure[],
 ): Promise<void> {
-	const ref = await snapshotCredentials(deps.storage, accountId, failures);
-	await purgeMirror([ref], accountId, deps, failures);
-	await forgetQuickUnlock([ref], accountId, deps, failures);
 	// Cache before the row: the accountId is the only name for the
 	// `${accountId}:items|vaults|meta` segments, so once the accounts list is
 	// rewritten nothing can enumerate them again and the ciphertext is orphaned.
@@ -456,7 +336,7 @@ export async function lockAllAccounts(
 ): Promise<LifecycleOutcome> {
 	const failures: LifecycleStepFailure[] = [];
 	const pre = await readPreState(deps.storage, failures);
-	await lockAll(pre.accounts, deps, failures);
+	await lockAll(deps, failures);
 	return buildOutcome(deps.storage, pre, pre.accounts, failures);
 }
 
@@ -508,9 +388,6 @@ export async function wipeDevice(
 	await step(failures, null, "clear_account_data", () =>
 		deps.storage.clearAllStoredData(),
 	);
-	// Device-scoped too, and unconditional: the loop above can only name the
-	// accounts this device still lists, and a wipe leaves nothing at all.
-	await forgetQuickUnlock("device", null, deps, failures);
 
 	return buildOutcome(deps.storage, pre, pre.accounts, failures);
 }
@@ -545,10 +422,6 @@ export async function deleteAccountEverywhere(
 	}
 
 	await removeOne(accountId, pre, deps, failures);
-	// Unconditional, unlike a plain removal. The account is gone from the server
-	// and can never be signed into again, the escrow is one slot whose owner a
-	// device cannot always name, and re-enrolling costs one master password entry.
-	await forgetQuickUnlock("device", accountId, deps, failures);
 	return buildOutcome(
 		deps.storage,
 		pre,

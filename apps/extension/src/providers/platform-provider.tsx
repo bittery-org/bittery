@@ -10,7 +10,6 @@
 import { PlatformProvider } from "@bittery/core/hooks";
 import { useSyncCapability } from "@bittery/sync";
 import type { ReactNode } from "react";
-import { lifecycleDeps } from "@/background/lifecycle";
 import { crypto } from "@/lib/crypto";
 import type { PopupAccountVaultRuntime } from "@/lib/popup-account-vault-runtime";
 import { itemCache, storage } from "@/lib/storage";
@@ -47,7 +46,6 @@ export function ExtensionPlatformProvider({
 			storage={storage}
 			itemCache={itemCache}
 			crypto={crypto}
-			credentialMirror={lifecycleDeps.credentialMirror}
 			vaultCrypto={vaultCrypto}
 			vaultRuntime={runtime.vaultRuntime}
 			accountManager={runtime.manager}

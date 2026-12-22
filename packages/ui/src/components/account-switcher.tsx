@@ -3,7 +3,7 @@
 /**
  * Account Switcher Component
  *
- * Dropdown menu for switching between multiple accounts (desktop/mobile/extension).
+ * Dropdown menu for switching between multiple accounts (desktop/extension).
  * Shows:
  * - List of all added accounts with active indicator
  * - Unlocked status badge

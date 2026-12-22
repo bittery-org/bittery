@@ -45,7 +45,7 @@ export interface UseLoginOptions {
 
 	/**
 	 * Whether to enable biometric after login.
-	 * Only applicable on platforms that support biometric (desktop/mobile).
+	 * Only applicable on platforms that support biometric (desktop).
 	 * Defaults to false.
 	 */
 	enableBiometric?: boolean;

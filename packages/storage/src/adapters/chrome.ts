@@ -20,7 +20,7 @@
  * `encrypted_private_key`) there and they are gone afterwards.
  *
  * This is deliberate: without it, an extension's vault keys would outlive the browser
- * session while web, desktop and mobile all treat them as session-bound. Restoring after a
+ * session while web and desktop treat them as session-bound. Restoring after a
  * service-worker restart is `AccountStore`'s quick-unlock path off `session_data`, which is
  * device-bound by design.
  *

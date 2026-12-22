@@ -434,7 +434,6 @@ export async function handleQuickUnlockAll(
 			storage,
 			itemCache,
 			crypto,
-			credentialMirror: lifecycleDeps.credentialMirror,
 			materialPublication: publication,
 		},
 	);

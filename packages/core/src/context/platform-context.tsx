@@ -10,7 +10,6 @@ import type { AccountStore, ItemCache } from "@bittery/storage";
 import type { IQueryInvalidator, ISyncContext } from "@bittery/sync";
 import { createContext, type ReactNode, useContext, useMemo } from "react";
 import { type CoreContext, createCoreContext } from "../core-context";
-import type { CredentialMirror } from "../services/account-lifecycle";
 import type { AccountSessionManager } from "../services/account-session-manager";
 import type { AccountVaultRuntime } from "../services/account-vault-runtime";
 import type { IAutolockService } from "../services/autolock";
@@ -39,7 +38,6 @@ export interface PlatformContextValue {
 	crypto: CryptoPort;
 
 	/** Copies of session credentials held outside AccountStore, if any. */
-	credentialMirror: CredentialMirror;
 
 	/** Shared framework-agnostic business logic services */
 	core: CoreContext;
@@ -73,7 +71,6 @@ export interface PlatformProviderProps {
 	crypto: CryptoPort;
 
 	/** Platform-owned credential copies that must be purged before a failed unlock locks. */
-	credentialMirror: CredentialMirror;
 
 	/** The ceremonies over {@link crypto}, built against the same `storage`. */
 	vaultCrypto: VaultCrypto;
@@ -130,7 +127,6 @@ export function PlatformProvider({
 	storage,
 	itemCache,
 	crypto,
-	credentialMirror,
 	vaultCrypto,
 	vaultRuntime,
 	accountManager,
@@ -156,22 +152,12 @@ export function PlatformProvider({
 			storage,
 			itemCache,
 			crypto,
-			credentialMirror,
 			core,
 			accountManager,
 			autolock,
 			sync,
 		}),
-		[
-			storage,
-			itemCache,
-			crypto,
-			credentialMirror,
-			core,
-			accountManager,
-			autolock,
-			sync,
-		],
+		[storage, itemCache, crypto, core, accountManager, autolock, sync],
 	);
 
 	return (
@@ -232,11 +218,6 @@ export function usePlatformAccountManager(): AccountSessionManager {
  */
 export function usePlatformCrypto(): CryptoPort {
 	return usePlatform().crypto;
-}
-
-/** Credential copies that must be purged before AccountStore is locked. */
-export function usePlatformCredentialMirror(): CredentialMirror {
-	return usePlatform().credentialMirror;
 }
 
 /**

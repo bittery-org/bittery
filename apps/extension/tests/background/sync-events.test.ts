@@ -118,7 +118,6 @@ mock.module("@bittery/sync", () => ({
 }));
 
 mock.module("@bittery/core/services/account-lifecycle", () => ({
-	NO_CREDENTIAL_MIRROR: { purge: async () => {} },
 	// The worker graph (native messaging, auth, the account runtime) imports
 	// these by value at load; the SSE paths under test never call them.
 	IncompleteLifecycleOutcomeError: class extends Error {},

@@ -41,7 +41,7 @@ declare const KEY_REF_BRAND: unique symbol;
  *
  * A `KeyRef` is the normal currency across the crypto seam: an identity token with no
  * readable members whose backing material belongs to the adapter. Web keeps its handles and
- * bytes inside the worker; desktop, mobile and the extension box a `Uint8Array` that
+ * bytes inside the worker; desktop and the extension box a `Uint8Array` that
  * `destroyKey` zeroizes. `exportKey` is the explicit, total escape hatch when a platform
  * integration cannot consume a ref.
  *
@@ -119,8 +119,7 @@ export interface CryptoPort {
 	/**
 	 * Returns a copy of the bytes behind any live ref. This exists because a platform must
 	 * persist its root device key, which nothing else can wrap; the type cannot restrict it to
-	 * that key. Production web never exports a MUK, while Android's audited credential-provider
-	 * bridge does because its separate process accepts only base64 key material.
+	 * that key. No production caller exports a MUK.
 	 */
 	exportKey(key: KeyRef): Promise<Uint8Array>;
 

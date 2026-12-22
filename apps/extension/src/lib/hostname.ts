@@ -5,10 +5,7 @@
  * hostname normalization and matching (autofill, passkeys, save prompts).
  *
  * This file owns the canonical answer to "may this saved credential be offered
- * on this site?". The Android credential provider re-implements it in Kotlin
- * (`expo.modules.credentialprovider.domain.DomainMatch`) because a headless OS
- * extension process cannot reach the JS module; the two are pinned together by
- * `domain-matching.vectors.json`, which both sides' tests assert against.
+ * on this site?". `domain-matching.vectors.json` pins the answers.
  */
 
 /**
@@ -17,8 +14,7 @@
  * Without these, "last two labels" makes every `*.co.uk` site share a base
  * domain, so a bbc.co.uk credential is offered on itv.co.uk. The full Public
  * Suffix List is ~10,000 entries and needs periodic updates; this is the
- * high-traffic subset, kept small enough to restate in Kotlin by hand. An
- * unlisted suffix degrades to the old last-two-labels behaviour rather than
+ * high-traffic subset. An unlisted suffix degrades to the old last-two-labels behaviour rather than
  * failing, so adding one is always safe.
  */
 const MULTI_LABEL_PUBLIC_SUFFIXES = new Set([
@@ -224,19 +220,6 @@ export function registrableDomain(host: string): string {
  */
 function isPublicSuffix(host: string): boolean {
 	return !host.includes(".") || MULTI_LABEL_PUBLIC_SUFFIXES.has(host);
-}
-
-/**
- * The domain keys a host is indexed and queried under. Android's `item_domains`
- * table matches by intersecting an item's indexed keys with a target's queried
- * keys, which reproduces `hostnameMatches` in SQL; the extension has no such
- * table but exports this so the shared vectors can assert the two agree.
- */
-export function domainLookupKeys(host: string): string[] {
-	const normalized = normalizeHost(host);
-	if (!normalized) return [];
-	const registrable = registrableDomain(normalized);
-	return registrable === normalized ? [normalized] : [normalized, registrable];
 }
 
 /**

@@ -357,7 +357,7 @@ describe("Bittery API facade", () => {
 			supportedApiMajors: [1],
 			getClientMetadata: () => ({
 				id: "client-123",
-				platform: "mobile",
+				platform: "desktop",
 				version: "0.5.1",
 			}),
 			fetch: async () =>

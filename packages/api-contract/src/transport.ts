@@ -7,7 +7,7 @@ import type { SuccessResponseJSON } from "openapi-typescript-helpers";
 import { normalizeApiError } from "./errors.ts";
 import type { paths } from "./generated/schema.ts";
 
-export type ApiClientPlatform = "web" | "desktop" | "mobile" | "extension";
+export type ApiClientPlatform = "web" | "desktop" | "extension";
 export type ApiHttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 export interface InsecureTransportPolicy {

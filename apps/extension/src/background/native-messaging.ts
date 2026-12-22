@@ -144,12 +144,7 @@ export async function handleNativeBiometricUnlock(): Promise<
 				activeAccount,
 			).catch(() => null);
 			if (
-				!(await enforcer.verifyOrClear(
-					activeAccount,
-					client,
-					lifecycleDeps.credentialMirror,
-					travelCleanup,
-				))
+				!(await enforcer.verifyOrClear(activeAccount, client, travelCleanup))
 			) {
 				throw new Error(TRAVEL_MODE_UNVERIFIED);
 			}
@@ -356,12 +351,7 @@ export async function handleNativeBiometricUnlockAll(options?: {
 						accountId,
 					).catch(() => null);
 					if (
-						!(await enforcer.verifyOrClear(
-							accountId,
-							client,
-							lifecycleDeps.credentialMirror,
-							travelCleanup,
-						))
+						!(await enforcer.verifyOrClear(accountId, client, travelCleanup))
 					) {
 						failed.push({
 							accountId,

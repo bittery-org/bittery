@@ -1,9 +1,6 @@
 import { expect, mock, spyOn, test } from "bun:test";
 import path from "node:path";
-import {
-	lockAccount,
-	NO_CREDENTIAL_MIRROR,
-} from "@bittery/core/services/account-lifecycle";
+import { lockAccount } from "@bittery/core/services/account-lifecycle";
 import { ClientRuntime } from "@bittery/core/services/client-runtime";
 import { getTravelModeEnforcer } from "@bittery/core/services/travel-mode-enforcer";
 import { createVaultCrypto } from "@bittery/core/services/vault-crypto";
@@ -152,7 +149,6 @@ test("direct per-Account failure cleanup retires its scope and preserves the oth
 			lockAccount(target, {
 				storage: store,
 				itemCache: cache,
-				credentialMirror: NO_CREDENTIAL_MIRROR,
 			}),
 		),
 	).rejects.toThrow("did not complete safely");

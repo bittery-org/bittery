@@ -844,33 +844,6 @@ describe("AccountStore — biometric", () => {
 		).toBeDefined();
 	});
 
-	/**
-	 * Mobile autolock decides whether to re-prompt from how long the app was backgrounded;
-	 * leaving a stale timestamp behind after a successful unlock makes it demand
-	 * authentication again immediately.
-	 */
-	it("clears the background timestamp on a successful enhanced authentication", async () => {
-		const { store } = await biometricHarness();
-		await store.storeBackgroundTimestamp("a");
-		expect(await store.getBackgroundTimestamp("a")).toBeGreaterThan(0);
-
-		expect(
-			await store.authenticateWithBiometricEnhanced("Unlock", "a"),
-		).toEqual({ success: true });
-
-		expect(await store.getBackgroundTimestamp("a")).toBeNull();
-	});
-
-	it("leaves the background timestamp alone when authentication fails", async () => {
-		const { port, store } = await biometricHarness();
-		await store.storeBackgroundTimestamp("a");
-		port.biometricState.authenticates = false;
-
-		await store.authenticateWithBiometricEnhanced("Unlock", "a");
-
-		expect(await store.getBackgroundTimestamp("a")).toBeGreaterThan(0);
-	});
-
 	it("preserves the port's outcome instead of collapsing it into a generic failure", async () => {
 		const { port, store } = await biometricHarness();
 		port.biometricState.authenticates = false;
@@ -1383,20 +1356,6 @@ describe("AccountStore — accounts and settings", () => {
 		await port.kvSet(accountKey("a", "pinned_kdf_params"), "{oops", "device");
 
 		expect(await store.getPinnedKdfProfile("a")).toBeNull();
-	});
-
-	it("round-trips the background timestamp and no-ops without an account", async () => {
-		const { store } = await makeStore();
-
-		await store.storeBackgroundTimestamp();
-		expect(await store.getBackgroundTimestamp()).toBeNull();
-
-		await seedAccount(store, "a", { active: true });
-		await store.storeBackgroundTimestamp();
-		expect(await store.getBackgroundTimestamp()).toBeGreaterThan(0);
-
-		await store.clearBackgroundTimestamp();
-		expect(await store.getBackgroundTimestamp()).toBeNull();
 	});
 
 	it("offers quick unlock only with a stored Secret Key and pinned KDF profile", async () => {

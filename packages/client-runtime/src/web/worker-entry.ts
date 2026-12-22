@@ -5,8 +5,8 @@ import { WebStorageFamily } from "../web-storage-family";
  * The Web Worker composition root.
  *
  * The Worker owns the Runtime and, for now, the Crypto backend. The Crypto channel arrives
- * injected rather than imported: `crypto-port` still hosts Desktop's and Mobile's own Worker
- * roots and therefore still imports this package's transport, so an import the other way
+ * injected rather than imported: `crypto-port` still hosts Desktop's own Worker
+ * root and therefore still imports this package's transport, so an import the other way
  * would close a package cycle. Ticket 22 removes the Crypto channel entirely.
  */
 

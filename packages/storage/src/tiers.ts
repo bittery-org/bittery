@@ -41,17 +41,14 @@ export interface ValueTier {
  *    It has no row here and must never get one. It lives only in `AccountStore`'s
  *    in-memory cache and is therefore session-bound by construction. What *is*
  *    persisted is `session_data`, which carries the MUK **encrypted under `device_key`**;
- *    that pair is device-bound so desktop and mobile can quick-unlock after a restart.
+ *    that pair is device-bound so desktop can quick-unlock after a restart.
  *
  * 2. `jwt_token` / `vault_keys` / `encrypted_private_key` being session-bound means:
- *    **gone after a browser or extension restart, retained on desktop and mobile.**
+ *    **gone after a browser or extension restart, retained on desktop.**
  *    On the extension this is a deliberate behaviour change — `vault_keys` used to
  *    survive restart in `chrome.storage.local`. That outlier is what this table fixes.
  *
- * 3. The rule the old React Native adapter used — "values under 2000 bytes go to
- *    SecureStore, larger values go to plaintext SQLite" — is **deleted**. It silently
- *    demoted the largest, most sensitive blobs (`vault_keys`) out of the secure store.
- *    Tier decides placement; size never does. An adapter whose secure store has a size
+ * 3. Tier decides placement; size never does. An adapter whose secure store has a size
  *    limit must chunk, never demote.
  */
 export const STORAGE_TIERS = {
@@ -74,7 +71,6 @@ export const STORAGE_TIERS = {
 	auto_lock_timeout: { tier: "plain", class: "device-bound" },
 	biometric_enabled: { tier: "plain", class: "device-bound" },
 	last_biometric_auth: { tier: "plain", class: "device-bound" },
-	background_timestamp: { tier: "plain", class: "device-bound" },
 	travel_mode_cache: { tier: "plain", class: "device-bound" },
 	accounts_list: { tier: "plain", class: "device-bound" },
 	active_account: { tier: "plain", class: "device-bound" },
@@ -92,7 +88,7 @@ export type StoredValueName = keyof typeof STORAGE_TIERS;
  * Everything else -> "device".
  *
  * `sessionSurvivesRestart` is declared once per adapter (`PlatformPort`):
- *   web `false` | extension `false` | desktop `true` | mobile `true`
+ *   web `false` | extension `false` | desktop `true`
  */
 export function deriveScope(
 	valueClass: StorageClass,

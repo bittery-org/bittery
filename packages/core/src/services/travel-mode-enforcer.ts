@@ -5,7 +5,7 @@
 
 import type { AccountStore, ItemCache } from "@bittery/storage";
 import type { TravelModeConfig, VaultKeyData } from "@bittery/storage/types";
-import { type CredentialMirror, lockAccount } from "./account-lifecycle";
+import { lockAccount } from "./account-lifecycle";
 import {
 	type MaterialFailureCleanup,
 	MaterialPublicationSupersededError,
@@ -218,7 +218,6 @@ export class TravelModeEnforcer {
 	async verifyOrClear(
 		accountId: string,
 		apiClient: TravelModeApiClient | null | undefined,
-		credentialMirror: CredentialMirror,
 		cleanup?: MaterialFailureCleanup,
 	): Promise<boolean> {
 		try {
@@ -232,7 +231,6 @@ export class TravelModeEnforcer {
 				lockAccount(accountId, {
 					storage: this.storage,
 					itemCache: this.itemCache,
-					credentialMirror,
 				});
 			const outcome = cleanup ? await cleanup.run(lock) : await lock();
 			if (!outcome) throw new MaterialPublicationSupersededError();

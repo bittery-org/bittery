@@ -14,7 +14,6 @@ import {
 	useRef,
 	useSyncExternalStore,
 } from "react";
-import { lifecycleDeps } from "@/lib/lifecycle";
 import { type AccountMetadata, itemCache, storage } from "@/lib/storage";
 import {
 	broadcastActiveAccountChanged,
@@ -50,7 +49,6 @@ export function createDesktopClientRuntime(
 		// and `AccountStore` cannot reach it (packages/storage/CONTEXT.md §4.2).
 		itemCache,
 		vaultRepository,
-		credentialMirror: lifecycleDeps.credentialMirror,
 		onActiveChanged: async (active) => {
 			if (!active) {
 				return;

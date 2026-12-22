@@ -26,17 +26,11 @@ import type { RecordPort } from "../record-port";
 import { assertTiersHonoured } from "../tiers";
 import type { Platform } from "../types";
 
-const VALID_PLATFORMS: readonly Platform[] = [
-	"web",
-	"extension",
-	"desktop",
-	"mobile",
-];
+const VALID_PLATFORMS: readonly Platform[] = ["web", "extension", "desktop"];
 
 /**
- * Comfortably over the size limit a platform secure store is likely to impose (Android's was
- * ~2048 bytes), so this value proves that any chunking an adapter does is invisible above the
- * port.
+ * Comfortably over the size limit a platform secure store is likely to impose, so this
+ * value proves that any chunking an adapter does is invisible above the port.
  */
 const LARGE_SECRET = "0123456789abcdef".repeat(512); // 8192 chars
 

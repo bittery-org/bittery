@@ -7,7 +7,6 @@ import {
 	createTestItemCache,
 	seedAccountWithSession,
 } from "../testing/account-store-harness";
-import { NO_CREDENTIAL_MIRROR } from "./account-lifecycle";
 import type { DefaultApiClient } from "./account-resolver";
 import { createAccountSync } from "./account-sync";
 import type { VaultRepository } from "./vault-repository";
@@ -80,7 +79,6 @@ describe("account-aware Sync assembly", () => {
 			lifecycle: {
 				storage: harness.store,
 				itemCache: cache,
-				credentialMirror: NO_CREDENTIAL_MIRROR,
 			},
 			clientFactory: async () => null,
 		});
@@ -111,7 +109,6 @@ describe("account-aware Sync assembly", () => {
 			lifecycle: {
 				storage,
 				itemCache,
-				credentialMirror: NO_CREDENTIAL_MIRROR,
 			},
 			clientFactory: async () => {
 				throw new Error("must not create an unscoped client");
@@ -129,7 +126,6 @@ describe("account-aware Sync assembly", () => {
 			lifecycle: {
 				storage,
 				itemCache,
-				credentialMirror: NO_CREDENTIAL_MIRROR,
 			},
 			clientFactory: async () => null,
 		});
@@ -147,7 +143,6 @@ describe("account-aware Sync assembly", () => {
 			lifecycle: {
 				storage,
 				itemCache,
-				credentialMirror: NO_CREDENTIAL_MIRROR,
 			},
 			clientFactory: async (accountId, clientId) => {
 				clientRequests.push([accountId, clientId]);
@@ -181,7 +176,6 @@ describe("account-aware Sync assembly", () => {
 			lifecycle: {
 				storage,
 				itemCache,
-				credentialMirror: NO_CREDENTIAL_MIRROR,
 			},
 			clientFactory: async () => ({}) as DefaultApiClient,
 		});
@@ -208,7 +202,6 @@ describe("account-aware Sync assembly", () => {
 			lifecycle: {
 				storage,
 				itemCache,
-				credentialMirror: NO_CREDENTIAL_MIRROR,
 			},
 			clientFactory: async () => ({}) as DefaultApiClient,
 		});

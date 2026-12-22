@@ -75,7 +75,7 @@ interface ResolvedAccount {
 }
 
 /**
- * Account-aware Sync policy shared by web, desktop and mobile.
+ * Account-aware Sync policy shared by web and desktop.
  *
  * Apps observe their platform lifecycle and render outcomes. This React-free module owns
  * account discovery, account-authenticated clients, repository bootstrap/full refresh,

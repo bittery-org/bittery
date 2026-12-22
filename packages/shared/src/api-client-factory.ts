@@ -57,9 +57,6 @@ function normalizePlatform(value?: string): ApiClientPlatform {
 	if (value === "desktop" || value === "extension" || value === "web") {
 		return value;
 	}
-	if (value === "mobile" || value === "ios" || value === "android") {
-		return "mobile";
-	}
 	return "web";
 }
 

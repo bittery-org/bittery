@@ -1,16 +1,8 @@
 {
 	"$comment": [
-		"Cross-language contract for credential domain matching. There is no generator",
-		"between TypeScript and Kotlin here, so this file is the seam: both sides",
-		"implement the algorithm independently and both assert against these vectors.",
-		"",
-		"Read by:",
-		"  apps/extension/tests/lib/hostname.test.ts",
-		"  apps/mobile/src-tauri/plugins/credential-provider/android/src/test/java/",
-		"    com/bittery/mobile/credentialprovider/domain/DomainMatchVectorsTest.kt",
-		"",
-		"Changing a vector is a product decision about which saved credential may be",
-		"offered on which site. Change it here first, then make both sides pass."
+		"The contract for credential domain matching, read by",
+		"apps/extension/tests/lib/hostname.test.ts. Changing a vector is a product",
+		"decision about which saved credential may be offered on which site."
 	],
 
 	"normalizeHost": [
@@ -30,7 +22,7 @@
 		{ "input": "   ", "expected": "" },
 		{ "input": "com.android.chrome", "expected": "com.android.chrome" },
 		{
-			"$why": "IDNA ToASCII. Every caller supplies the punycode form (window.location.hostname, Android's origin), so a Unicode host has to normalize to the same string or an item never matches its own site.",
+			"$why": "IDNA ToASCII. Every caller supplies the punycode form (window.location.hostname), so a Unicode host has to normalize to the same string or an item never matches its own site.",
 			"input": "https://bücher.de/x",
 			"expected": "xn--bcher-kva.de"
 		},
@@ -106,7 +98,7 @@
 		{ "left": "", "right": "example.com", "expected": false },
 		{ "left": "example.com", "right": "", "expected": false },
 		{
-			"$why": "Android passes package names through the same predicate when the caller is a native app.",
+			"$why": "A saved URL can hold an app package name instead of a host.",
 			"left": "com.android.chrome",
 			"right": "example.com",
 			"expected": false
@@ -131,19 +123,5 @@
 			"right": "shop.xn--bcher-kva.de",
 			"expected": true
 		}
-	],
-
-	"lookupKeys": [
-		{
-			"$why": "Android indexes and queries item_domains with these keys, which reproduces `matches` at the SQL layer.",
-			"input": "www.example.com",
-			"expected": ["www.example.com", "example.com"]
-		},
-		{ "input": "example.com", "expected": ["example.com"] },
-		{ "input": "news.bbc.co.uk", "expected": ["news.bbc.co.uk", "bbc.co.uk"] },
-		{ "input": "bbc.co.uk", "expected": ["bbc.co.uk"] },
-		{ "input": "co.uk", "expected": ["co.uk"] },
-		{ "input": "bücher.de", "expected": ["xn--bcher-kva.de"] },
-		{ "input": "", "expected": [] }
 	]
 }

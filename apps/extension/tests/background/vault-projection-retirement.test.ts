@@ -1,5 +1,4 @@
 import { expect, spyOn, test } from "bun:test";
-import { NO_CREDENTIAL_MIRROR } from "@bittery/core/services/account-lifecycle";
 import { ClientRuntime } from "@bittery/core/services/client-runtime";
 import { getTravelModeEnforcer } from "@bittery/core/services/travel-mode-enforcer";
 import { createVaultCrypto } from "@bittery/core/services/vault-crypto";
@@ -79,7 +78,6 @@ async function setup() {
 		deps: {
 			storage: store,
 			itemCache: cache,
-			credentialMirror: NO_CREDENTIAL_MIRROR,
 		},
 		delivery,
 	});

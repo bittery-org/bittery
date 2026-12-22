@@ -28,8 +28,7 @@ export interface BiometricPort {
 	/**
 	 * Reporting the raw outcome is not policy — it is the fact the platform returned.
 	 * A bare boolean would collapse "the user pressed cancel" into "authentication failed",
-	 * which the UI distinguishes today (react-native maps `user_cancel` / `lockout`;
-	 * tauri sniffs "cancel" out of the thrown message). Ports translate their native error
+	 * which the UI distinguishes today (tauri sniffs "cancel" out of the thrown message). Ports translate their native error
 	 * into this closed set and do nothing else with it.
 	 */
 	authenticate(reason: string): Promise<BiometricPortResult>;

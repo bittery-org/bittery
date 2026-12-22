@@ -23,13 +23,6 @@ import { useTransitionalSync } from "./transitional-sync-provider";
  */
 let autolockService: IAutolockService | null = null;
 
-// Web mirrors no credentials outside AccountStore. The remaining transitional hooks still
-// require an explicit adapter so another host cannot silently omit one.
-const webCredentialMirror = {
-	async purge(): Promise<void> {},
-	async forgetQuickUnlock(): Promise<void> {},
-};
-
 function getAutolockService(): IAutolockService {
 	if (!autolockService) {
 		autolockService = createWebAutolockService(storage);
@@ -60,7 +53,6 @@ export function WebPlatformProvider({ children }: WebPlatformProviderProps) {
 			storage={storage}
 			itemCache={itemCache}
 			crypto={crypto}
-			credentialMirror={webCredentialMirror}
 			vaultCrypto={vaultCrypto}
 			vaultRuntime={vaultRuntime}
 			accountManager={manager}

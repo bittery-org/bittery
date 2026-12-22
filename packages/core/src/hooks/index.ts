@@ -2,7 +2,7 @@
  * @bittery/core/hooks
  *
  * Shared React hooks for Bittery applications.
- * Platform-agnostic hooks that work across web, desktop, extension, and mobile.
+ * Platform-agnostic hooks that work across web, desktop, and extension.
  *
  * Usage:
  * 1. Wrap your app with PlatformProvider, injecting platform-specific implementations

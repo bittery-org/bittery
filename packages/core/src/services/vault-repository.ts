@@ -287,7 +287,7 @@ export class VaultRepository {
 	/**
 	 * Travel mode verification lives in memory, so it is lost on every page
 	 * reload even though the unlocked session survives in storage. Platforms
-	 * that re-run an unlock flow (desktop, mobile, extension) re-verify there;
+	 * that re-run an unlock flow (desktop, extension) re-verify there;
 	 * the web app boots straight into an unlocked vault and has no such hook.
 	 * Verifying here covers both: it is a no-op once the account is verified,
 	 * and it re-fetches the authoritative policy from the server otherwise, so

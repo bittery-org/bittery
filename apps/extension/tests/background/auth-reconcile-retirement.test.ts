@@ -1,9 +1,6 @@
 import { expect, mock, spyOn, test } from "bun:test";
 import path from "node:path";
-import {
-	lockAllAccounts,
-	NO_CREDENTIAL_MIRROR,
-} from "@bittery/core/services/account-lifecycle";
+import { lockAllAccounts } from "@bittery/core/services/account-lifecycle";
 import { ClientRuntime } from "@bittery/core/services/client-runtime";
 import type { MaterialPublication } from "@bittery/core/services/material-publication";
 import { getTravelModeEnforcer } from "@bittery/core/services/travel-mode-enforcer";
@@ -123,7 +120,6 @@ delivery.configureRetirementCleanup(async () => {
 	await lockAllAccounts({
 		storage: store,
 		itemCache: cache,
-		credentialMirror: NO_CREDENTIAL_MIRROR,
 	});
 	runtime.accounts.retireUnlockedProjection();
 });

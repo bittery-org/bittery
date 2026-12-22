@@ -23,7 +23,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AuthDoorsLayout } from "@/components/auth/auth-doors-layout";
 import { useDesktopAccountRuntime } from "@/contexts/account-context";
 import { triggerAuthRevealToVault } from "@/lib/auth-reveal-transition";
-import { lifecycleDeps } from "@/lib/lifecycle";
 import { itemCache, storage } from "@/lib/storage";
 import { useI18n } from "@/providers/i18n-provider";
 
@@ -141,7 +140,6 @@ export function UnlockPage() {
 			{
 				storage,
 				itemCache,
-				credentialMirror: lifecycleDeps.credentialMirror,
 			},
 		);
 

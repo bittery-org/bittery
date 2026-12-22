@@ -56,7 +56,6 @@ export const ACCOUNT_VALUES = [
 	"travel_mode_cache",
 	"jwt_token",
 	"auto_lock_timeout",
-	"background_timestamp",
 ] as const satisfies readonly StoredValueName[];
 
 export type AccountValueName = (typeof ACCOUNT_VALUES)[number];

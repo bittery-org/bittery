@@ -79,7 +79,7 @@ export type ActiveAccountId = string | null;
 /**
  * Platform types
  */
-export type Platform = "web" | "extension" | "desktop" | "mobile";
+export type Platform = "web" | "extension" | "desktop";
 
 /**
  * Default session expiry: 14 days (in milliseconds)

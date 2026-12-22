@@ -1,7 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
 import {
 	lockAllAccounts,
-	NO_CREDENTIAL_MIRROR,
 	requireCompleteLifecycleOutcome,
 } from "@bittery/core/services/account-lifecycle";
 import { AccountSessionManager } from "@bittery/core/services/account-session-manager";
@@ -304,7 +303,6 @@ test("actual password Unlock All Travel cleanup drains before native C1", async 
 				await lockAllAccounts({
 					storage,
 					itemCache,
-					credentialMirror: NO_CREDENTIAL_MIRROR,
 				}),
 				{ operation: "native C1" },
 			);
@@ -316,7 +314,6 @@ test("actual password Unlock All Travel cleanup drains before native C1", async 
 			storage,
 			itemCache,
 			crypto,
-			credentialMirror: NO_CREDENTIAL_MIRROR,
 			materialPublication: publication,
 			accountAuthClientFactory: async () => ({
 				auth: {
@@ -385,12 +382,7 @@ test("actual Travel enforcer cleanup used by native biometric callers drains bef
 		f.accountId,
 	);
 	const enforcer = getTravelModeEnforcer(f.storage as never, {} as never);
-	const verify = enforcer.verifyOrClear(
-		f.accountId,
-		null,
-		NO_CREDENTIAL_MIRROR,
-		cleanup,
-	);
+	const verify = enforcer.verifyOrClear(f.accountId, null, cleanup);
 	await f.clearEntered.promise;
 	let retired = false;
 	const retirement = f.client

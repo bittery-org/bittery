@@ -103,10 +103,10 @@ export interface UseSyncOptions {
 /**
  * What {@link useSync} returns, and therefore what a platform's sync React context carries.
  *
- * Declared here rather than once per app because web, desktop and mobile had three
+ * Declared here rather than once per app because web and desktop had
  * near-identical private copies of it, and a member added to the hook's return silently
- * reached none of them. Desktop and mobile extend it with `isInitialized`, which is genuinely
- * theirs: both resolve their sync sources asynchronously at boot and gate on the answer,
+ * reached none of them. Desktop extends it with `isInitialized`, which is genuinely
+ * its own: it resolves its sync sources asynchronously at boot and gates on the answer,
  * whereas web's are available synchronously.
  *
  * The extension does NOT use this. Its provider does not own a connection — the background

@@ -45,9 +45,8 @@ export class BackendFailure extends Error {
 }
 
 /**
- * `CryptoError_Tags` from the generated bindings. Both the WASM and React Native generators
- * emit these same strings, and the table is duplicated here because this file must not import
- * either generated module at runtime — the React Native adapter shares it.
+ * `CryptoError_Tags` from the generated bindings, duplicated because this file must not import
+ * the generated module at runtime.
  *
  * A duplicated table can go stale, so the tag column is not `string`: `./types.drift-guard`
  * checks {@link UniffiErrorTag} against the generated `CryptoError_Tags` and fails the build

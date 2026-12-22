@@ -68,7 +68,7 @@ async function makeStore(sessionSurvivesRestart: boolean): Promise<Harness> {
 
 for (const sessionSurvivesRestart of [false, true]) {
 	const label = sessionSurvivesRestart
-		? "session survives restart (desktop, mobile)"
+		? "session survives restart (desktop)"
 		: "session dies with the process (web, extension)";
 
 	describe(`AccountStore — pinned KDF profiles — ${label}`, () => {

@@ -28,7 +28,6 @@ const PLATFORM_SESSION_SURVIVES_RESTART: ReadonlyArray<[Platform, boolean]> = [
 	["web", false],
 	["extension", false],
 	["desktop", true],
-	["mobile", true],
 ];
 
 describe("STORAGE_TIERS", () => {
@@ -56,8 +55,7 @@ describe("STORAGE_TIERS", () => {
 	});
 
 	it("does not classify anything by size — tier decides placement", () => {
-		// Guards the deleted react-native "under 2000 bytes -> SecureStore" rule: a
-		// ValueTier has exactly two fields and neither of them is a size.
+		// A ValueTier has exactly two fields and neither of them is a size.
 		for (const value of Object.values(STORAGE_TIERS)) {
 			expect(Object.keys(value).sort()).toEqual(["class", "tier"]);
 		}
@@ -121,8 +119,8 @@ describe("assertTiersHonoured", () => {
 
 	it("names the offending platform so startup failures are diagnosable", () => {
 		expect(() =>
-			assertTiersHonoured({ platform: "mobile", tiers: [] }),
-		).toThrow(/mobile/);
+			assertTiersHonoured({ platform: "desktop", tiers: [] }),
+		).toThrow(/desktop/);
 	});
 });
 
