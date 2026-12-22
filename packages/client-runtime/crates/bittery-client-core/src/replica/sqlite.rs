@@ -11,12 +11,13 @@ use async_trait::async_trait;
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use std::{path::Path, sync::Mutex};
 
-// Physical engine versions are independent of Rust's logical Replica/contract versions.
+// The physical version is independent of Rust's logical Replica/contract versions. There is one
+// physical schema; every other version is refused unchanged.
 pub(crate) const APPLICATION_ID: i32 = 0x4254_5259; // BTRY
 pub(crate) const PHYSICAL_VERSION: i32 = 1;
-pub(crate) const MIGRATION_1: &[&str] = &[
+pub(crate) const SCHEMA: &[&str] = &[
     r#"
-CREATE TABLE IF NOT EXISTS replica_heads (
+CREATE TABLE replica_heads (
     account_id TEXT PRIMARY KEY NOT NULL,
     user_id TEXT NOT NULL,
     incarnation TEXT NOT NULL,
@@ -25,7 +26,7 @@ CREATE TABLE IF NOT EXISTS replica_heads (
     failure_json TEXT
 );"#,
     r#"
-CREATE TABLE IF NOT EXISTS replica_rows (
+CREATE TABLE replica_rows (
     account_id TEXT NOT NULL,
     store INTEGER NOT NULL,
     record_id TEXT NOT NULL,
@@ -35,7 +36,7 @@ CREATE TABLE IF NOT EXISTS replica_rows (
 );"#,
 ];
 
-fn migrate(connection: &mut Connection, fail_after: Option<usize>) -> Result<(), RuntimeError> {
+fn initialize(connection: &mut Connection, fail_after: Option<usize>) -> Result<(), RuntimeError> {
     let transaction = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(sqlite_error)?;
@@ -45,49 +46,46 @@ fn migrate(connection: &mut Connection, fail_after: Option<usize>) -> Result<(),
     let version: i32 = transaction
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .map_err(sqlite_error)?;
-    if identity != 0 && identity != APPLICATION_ID {
-        return Err(storage_error(
-            "This database belongs to another application",
-        ));
-    }
-    if !(0..=PHYSICAL_VERSION).contains(&version) || (identity == 0 && version != 0) {
-        return Err(storage_error(
-            "This Replica requires a different application version",
-        ));
-    }
-    if version == 0 {
-        // A view-only file is not empty. Validate all objects before creating tables or stamps,
-        // while preserving this owner's supported application-id/version-zero combinations.
-        crate::sqlite_schema::admit_empty_or_known(&transaction, &MIGRATION_1.join("\n"), &[])
-            .map_err(|_| storage_error("This database is not a supported Replica"))?;
-    }
-    let mut boundary = 0;
-    for next_version in (version + 1)..=PHYSICAL_VERSION {
-        let statements = match next_version {
-            1 => MIGRATION_1,
-            _ => return Err(storage_error("Replica migration is unavailable")),
-        };
-        for statement in statements {
-            transaction.execute_batch(statement).map_err(sqlite_error)?;
-            migration_boundary(&mut boundary, fail_after)?;
+    match (identity, version) {
+        (0, 0) => {
+            // A view-only file is not empty. Inspect every object before creating tables or stamps.
+            crate::sqlite_schema::validate(&transaction, "")
+                .map_err(|_| storage_error("This database is not a supported Replica"))?;
+            let mut boundary = 0;
+            for statement in SCHEMA {
+                transaction.execute_batch(statement).map_err(sqlite_error)?;
+                creation_boundary(&mut boundary, fail_after)?;
+            }
+            for (stamp, value) in [
+                ("application_id", APPLICATION_ID),
+                ("user_version", PHYSICAL_VERSION),
+            ] {
+                transaction
+                    .pragma_update(None, stamp, value)
+                    .map_err(sqlite_error)?;
+                creation_boundary(&mut boundary, fail_after)?;
+            }
         }
-        transaction
-            .pragma_update(None, "application_id", APPLICATION_ID)
-            .map_err(sqlite_error)?;
-        migration_boundary(&mut boundary, fail_after)?;
-        transaction
-            .pragma_update(None, "user_version", next_version)
-            .map_err(sqlite_error)?;
-        migration_boundary(&mut boundary, fail_after)?;
+        (APPLICATION_ID, PHYSICAL_VERSION) => {}
+        (0 | APPLICATION_ID, _) => {
+            return Err(storage_error(
+                "This Replica requires a different application version",
+            ));
+        }
+        _ => {
+            return Err(storage_error(
+                "This database belongs to another application",
+            ));
+        }
     }
     validate_schema(&transaction)?;
     transaction.commit().map_err(sqlite_error)
 }
 
-fn migration_boundary(boundary: &mut usize, fail_after: Option<usize>) -> Result<(), RuntimeError> {
+fn creation_boundary(boundary: &mut usize, fail_after: Option<usize>) -> Result<(), RuntimeError> {
     *boundary += 1;
     if fail_after == Some(*boundary) {
-        return Err(storage_error("Replica schema upgrade failed"));
+        return Err(storage_error("Replica schema creation failed"));
     }
     Ok(())
 }
@@ -176,7 +174,7 @@ impl SqliteReplica {
         connection
             .execute_batch("PRAGMA foreign_keys = ON;")
             .map_err(sqlite_error)?;
-        migrate(&mut connection, None)?;
+        initialize(&mut connection, None)?;
         #[cfg(not(test))]
         let _ = fail_after_write;
         Ok(Self {
@@ -195,12 +193,12 @@ impl SqliteReplica {
     }
 
     #[cfg(test)]
-    pub(super) fn open_failing_migration_after(
+    pub(super) fn open_failing_creation_after(
         path: impl AsRef<Path>,
         write_count: usize,
     ) -> Result<Self, RuntimeError> {
         let mut connection = Connection::open(&path).map_err(sqlite_error)?;
-        migrate(&mut connection, Some(write_count))?;
+        initialize(&mut connection, Some(write_count))?;
         drop(connection);
         Self::open(path)
     }

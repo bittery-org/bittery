@@ -547,7 +547,7 @@ mod tests {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    async fn legacy_wal_fixture() -> (
+    async fn raw_wal_fixture() -> (
         Fixture,
         VaultImageArtifactMetadata,
         crate::SqliteVaultImageArtifactStore,
@@ -565,11 +565,11 @@ mod tests {
             )
             .unwrap();
         keeper
-            .execute_batch(crate::vault_image::sqlite::RAW_SCHEMA)
+            .execute_batch(crate::vault_image::sqlite::SCHEMA)
             .unwrap();
         keeper
             .execute(
-                "INSERT INTO vault_image_artifacts VALUES(?1,?2,?3,?4,?5,?6,1)",
+                "INSERT INTO vault_image_artifacts(account_id,operation_id,vault_id,byte_length,content_type,sha256,published) VALUES(?1,?2,?3,?4,?5,?6,1)",
                 rusqlite::params![
                     fixture.original.account_id().as_str(),
                     fixture.original.operation_id(),
@@ -583,7 +583,7 @@ mod tests {
         for (index, chunk) in fixture.bytes.chunks(VAULT_IMAGE_CHUNK_BYTES).enumerate() {
             keeper
                 .execute(
-                    "INSERT INTO vault_image_artifact_chunks VALUES(?1,?2,?3,?4)",
+                    "INSERT INTO vault_image_artifact_chunks(account_id,operation_id,chunk_index,plaintext) VALUES(?1,?2,?3,?4)",
                     rusqlite::params![
                         fixture.original.account_id().as_str(),
                         fixture.original.operation_id(),
@@ -630,7 +630,7 @@ mod tests {
     #[tokio::test]
     async fn raw_generation_cleanup_removes_prior_database_and_wal_image_bytes() {
         use crate::VaultImageArtifactPort;
-        let (fixture, metadata, store, keeper, path) = legacy_wal_fixture().await;
+        let (fixture, metadata, store, keeper, path) = raw_wal_fixture().await;
         assert!(physical_image_marker_exists(&path));
         store
             .delete_generation(fixture.original.scope())
@@ -650,7 +650,7 @@ mod tests {
     #[tokio::test]
     async fn raw_generation_cleanup_busy_is_not_acknowledged_and_replays_after_row_loss() {
         use crate::VaultImageArtifactPort;
-        let (fixture, metadata, store, keeper, path) = legacy_wal_fixture().await;
+        let (fixture, metadata, store, keeper, path) = raw_wal_fixture().await;
         keeper
             .execute_batch("BEGIN; SELECT COUNT(*) FROM vault_image_artifacts;")
             .unwrap();
@@ -812,21 +812,21 @@ mod tests {
 
     #[cfg(not(target_arch = "wasm32"))]
     #[tokio::test]
-    async fn legacy_raw_publication_survives_upgrade_and_coexists_until_family_cleanup() {
+    async fn raw_publication_survives_reopen_and_coexists_until_family_cleanup() {
         use crate::vault_image::{SqliteVaultImageArtifactStore, VaultImageArtifactPort};
         use rusqlite::{params, Connection};
         let fixture = fixture();
         let path = std::env::temp_dir().join(format!(
-            "bittery-raw-image-upgrade-{}.sqlite",
+            "bittery-raw-image-reopen-{}.sqlite",
             generate_uuid()
         ));
         let connection = Connection::open(&path).unwrap();
         connection
-            .execute_batch(crate::vault_image::sqlite::RAW_SCHEMA)
+            .execute_batch(crate::vault_image::sqlite::SCHEMA)
             .unwrap();
         connection
             .execute(
-                "INSERT INTO vault_image_artifacts VALUES(?1,?2,?3,?4,?5,?6,1)",
+                "INSERT INTO vault_image_artifacts(account_id,operation_id,vault_id,byte_length,content_type,sha256,published) VALUES(?1,?2,?3,?4,?5,?6,1)",
                 params![
                     fixture.original.account_id().as_str(),
                     fixture.original.operation_id(),
@@ -840,7 +840,7 @@ mod tests {
         for (index, chunk) in fixture.bytes.chunks(VAULT_IMAGE_CHUNK_BYTES).enumerate() {
             connection
                 .execute(
-                    "INSERT INTO vault_image_artifact_chunks VALUES(?1,?2,?3,?4)",
+                    "INSERT INTO vault_image_artifact_chunks(account_id,operation_id,chunk_index,plaintext) VALUES(?1,?2,?3,?4)",
                     params![
                         fixture.original.account_id().as_str(),
                         fixture.original.operation_id(),

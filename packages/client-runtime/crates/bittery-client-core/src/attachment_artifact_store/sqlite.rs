@@ -67,43 +67,6 @@ CREATE TABLE IF NOT EXISTS attachment_move_provisional_chunks (
 );
 "#;
 
-// B1 files were published before the provisional tables, generation column and newer table
-// constraints. Their known migration only appends; it never reconstructs accepted ciphertext.
-const B1_SCHEMA: &str = r#"
-CREATE TABLE attachment_move_artifacts (
- account_id TEXT NOT NULL, artifact_id TEXT NOT NULL, operation_id TEXT NOT NULL,
- attachment_id TEXT NOT NULL, ciphertext_sha256 TEXT NOT NULL, byte_length INTEGER NOT NULL,
- chunk_count INTEGER NOT NULL, publication_state INTEGER NOT NULL,
- PRIMARY KEY (account_id, artifact_id)
-);
-CREATE TABLE attachment_move_artifact_chunks (
- account_id TEXT NOT NULL, artifact_id TEXT NOT NULL, chunk_index INTEGER NOT NULL,
- ciphertext BLOB NOT NULL, ciphertext_sha256 TEXT NOT NULL,
- PRIMARY KEY (account_id, artifact_id, chunk_index)
-);
-"#;
-
-fn evolved_b1_schema() -> String {
-    let provisional = SCHEMA
-        .split_once("CREATE TABLE IF NOT EXISTS attachment_move_provisional_artifacts")
-        .expect("fixed native schema contains provisional tables")
-        .1;
-    format!(
-        "{B1_SCHEMA}\nALTER TABLE attachment_move_artifacts ADD COLUMN physical_generation TEXT;\nCREATE TABLE IF NOT EXISTS attachment_move_provisional_artifacts{provisional}"
-    )
-}
-
-pub(crate) fn validate_recovery_schema(
-    connection: &Connection,
-) -> Result<(), crate::RecoveryUnavailableReason> {
-    match crate::sqlite_schema::validate(connection, SCHEMA) {
-        Err(crate::RecoveryUnavailableReason::UnsupportedSchema) => {
-            crate::sqlite_schema::validate(connection, &evolved_b1_schema())
-        }
-        result => result,
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SqliteFailureOperation {
     WriteChunk,
@@ -151,19 +114,13 @@ impl SqliteAttachmentArtifactStore {
         injected_failure: Option<InjectedFailure>,
     ) -> Result<Self, RuntimeError> {
         let connection = Connection::open(path).map_err(sqlite_error)?;
-        // Validate before CREATE/ALTER: unknown databases are retained for recovery unchanged.
-        let known_old = SCHEMA.replace("    physical_generation TEXT,\n", "");
-        crate::sqlite_schema::admit_unversioned(
-            &connection,
-            SCHEMA,
-            &[&known_old, B1_SCHEMA, &evolved_b1_schema()],
-        )
-        .map_err(|_| sqlite_error("Unsupported attachment artifact schema"))?;
+        // Validate before CREATE: unknown databases are retained for recovery unchanged.
+        crate::sqlite_schema::admit_unversioned(&connection, SCHEMA)
+            .map_err(|_| sqlite_error("Unsupported attachment artifact schema"))?;
         connection
             .execute_batch("PRAGMA foreign_keys = ON;")
             .map_err(sqlite_error)?;
         connection.execute_batch(SCHEMA).map_err(sqlite_error)?;
-        ensure_physical_generation_column(&connection)?;
         Ok(Self {
             connection: Mutex::new(connection),
             injected_failure,
@@ -1897,26 +1854,4 @@ fn sqlite_error(_error: impl std::fmt::Display) -> RuntimeError {
         RuntimeErrorCode::InvariantViolation,
         "SQLite Attachment artifact persistence failed",
     )
-}
-
-fn ensure_physical_generation_column(connection: &Connection) -> Result<(), RuntimeError> {
-    let has_column = {
-        let mut statement = connection
-            .prepare("PRAGMA table_info(attachment_move_artifacts)")
-            .map_err(sqlite_error)?;
-        let names = statement
-            .query_map([], |row| row.get::<_, String>(1))
-            .map_err(sqlite_error)?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(sqlite_error)?;
-        names.iter().any(|name| name == "physical_generation")
-    };
-    if !has_column {
-        connection
-            .execute_batch(
-                "ALTER TABLE attachment_move_artifacts ADD COLUMN physical_generation TEXT;",
-            )
-            .map_err(sqlite_error)?;
-    }
-    Ok(())
 }

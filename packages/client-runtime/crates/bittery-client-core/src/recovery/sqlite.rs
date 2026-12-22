@@ -28,7 +28,6 @@ pub struct SqliteRecoveryStorage {
     databases: [Connection; 3],
     replica_path: PathBuf,
     artifact_paths: [PathBuf; 2],
-    vault_images_version: u32,
     repair: Option<repair::RepairStage>,
     accounts: Cursor,
     records: Cursor,
@@ -245,11 +244,13 @@ impl SqliteRecoveryStorage {
         {
             return Err(RecoveryUnavailableReason::UnsupportedSchema);
         }
-        validate_schema(replica, &crate::replica::sqlite::MIGRATION_1.join("\n"))?;
-        crate::attachment_artifact_store::sqlite::validate_recovery_schema(&databases[1])?;
-        let vault_images_version = crate::vault_image::sqlite::recovery_schema(&databases[2])?;
-        // The two artifact engines have historically used exact unversioned schemas. Report the
-        // native adapter's known layout generation rather than pretending these are Web versions.
+        validate_schema(replica, &crate::replica::sqlite::SCHEMA.join("\n"))?;
+        validate_schema(
+            &databases[1],
+            crate::attachment_artifact_store::sqlite::SCHEMA,
+        )?;
+        validate_schema(&databases[2], crate::vault_image::sqlite::SCHEMA)?;
+        // The two artifact engines use exact unversioned schemas.
         for database in &databases[1..] {
             let version: i32 = database
                 .pragma_query_value(None, "user_version", |row| row.get(0))
@@ -265,18 +266,18 @@ impl SqliteRecoveryStorage {
             databases,
             replica_path: replica_path_owned,
             artifact_paths,
-            vault_images_version,
             repair: None,
             accounts: Cursor::default(),
             records: Cursor::default(),
         })
     }
 
+    /// The artifact numbers name this native adapter's layouts; they are not Web versions.
     pub fn physical_schemas(&self) -> RecoveryPhysicalSchemas {
         RecoveryPhysicalSchemas {
             replica_version: crate::replica::sqlite::PHYSICAL_VERSION as u32,
             attachment_artifacts_version: 1,
-            vault_images_version: self.vault_images_version,
+            vault_images_version: 2,
         }
     }
 
@@ -350,10 +351,6 @@ impl SqliteRecoveryStorage {
             };
             let source = if self.records.table == 4 {
                 PROVISIONAL_RECORDS
-            } else if self.vault_images_version == 1 && self.records.table == 6 {
-                "(SELECT *, '' AS publication_id, NULL AS protection_json FROM vault_image_artifacts)"
-            } else if self.vault_images_version == 1 && self.records.table == 7 {
-                "(SELECT *, '' AS publication_id FROM vault_image_artifact_chunks)"
             } else {
                 table.name
             };

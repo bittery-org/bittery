@@ -92,65 +92,48 @@ fn sqlite_refuses_foreign_or_unrecognized_unversioned_databases_without_adopting
 }
 
 #[tokio::test]
-async fn sqlite_migration_is_atomic_at_every_write_boundary_with_accepted_work() {
-    for boundary in 1..=4 {
-        let database = TestDatabase::new(&format!("migration-failure-{boundary}"));
+async fn sqlite_refuses_every_other_stamp_on_its_own_layout_without_changing_accepted_work() {
+    let current = (1112822361, 1);
+    for (application_id, version) in [(0, 0), (0, 1), (current.0, 0), (current.0, 2), (123, 1)] {
+        let database = TestDatabase::new(&format!("stamp-{application_id}-{version}"));
         let replica = Replica::new(Arc::new(SqliteReplica::open(&database.path).unwrap()));
         install(&replica, "account-a").await;
-        install(&replica, "account-b").await;
         replica
             .execute(plan("account-a", 0, "accepted-a"))
             .await
             .unwrap();
-        replica
-            .execute(plan("account-b", 0, "accepted-b"))
-            .await
-            .unwrap();
-        let before_a = replica.load(&AccountId::from("account-a")).await.unwrap();
-        let before_b = replica.load(&AccountId::from("account-b")).await.unwrap();
+        let accepted = replica.load(&AccountId::from("account-a")).await.unwrap();
         drop(replica);
-        // Version 0 has the identical physical tables: only the new identity/version stamps differ.
-        rusqlite::Connection::open(&database.path)
-            .unwrap()
-            .execute_batch("PRAGMA application_id = 0; PRAGMA user_version = 0;")
-            .unwrap();
+        let stamp = |application_id: i32, version: i32| {
+            rusqlite::Connection::open(&database.path)
+                .unwrap()
+                .execute_batch(&format!(
+                    "PRAGMA application_id = {application_id}; PRAGMA user_version = {version};"
+                ))
+                .unwrap();
+        };
+        stamp(application_id, version);
         let before = std::fs::read(&database.path).unwrap();
-        let error = SqliteReplica::open_failing_migration_after(&database.path, boundary)
+        let error = SqliteReplica::open(&database.path)
             .err()
-            .expect("migration fault must fail open");
+            .expect("another physical version must be refused");
         assert_eq!(error.code, crate::RuntimeErrorCode::StorageUnavailable);
         assert_eq!(std::fs::read(&database.path).unwrap(), before);
 
+        stamp(current.0, current.1);
         let replica = Replica::new(Arc::new(SqliteReplica::open(&database.path).unwrap()));
         assert_eq!(
             replica.load(&AccountId::from("account-a")).await.unwrap(),
-            before_a
-        );
-        assert_eq!(
-            replica.load(&AccountId::from("account-b")).await.unwrap(),
-            before_b
-        );
-        let connection = rusqlite::Connection::open(&database.path).unwrap();
-        assert_eq!(
-            connection
-                .pragma_query_value(None, "application_id", |row| row.get::<_, i32>(0))
-                .unwrap(),
-            1112822361
-        );
-        assert_eq!(
-            connection
-                .pragma_query_value(None, "user_version", |row| row.get::<_, i32>(0))
-                .unwrap(),
-            1
+            accepted
         );
     }
 }
 
 #[test]
-fn sqlite_new_database_migration_rolls_back_every_write_boundary() {
+fn sqlite_new_database_creation_rolls_back_every_write_boundary() {
     for boundary in 1..=4 {
-        let database = TestDatabase::new(&format!("new-migration-failure-{boundary}"));
-        assert!(SqliteReplica::open_failing_migration_after(&database.path, boundary).is_err());
+        let database = TestDatabase::new(&format!("new-creation-failure-{boundary}"));
+        assert!(SqliteReplica::open_failing_creation_after(&database.path, boundary).is_err());
         let connection = rusqlite::Connection::open(&database.path).unwrap();
         let count: i32 = connection
             .query_row(
@@ -178,14 +161,14 @@ fn sqlite_new_database_migration_rolls_back_every_write_boundary() {
 }
 
 #[tokio::test]
-async fn sqlite_shared_histories_survive_legacy_migration_at_every_checkpoint() {
+async fn sqlite_shared_histories_survive_reopen_at_every_checkpoint() {
     let corpus: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../generated/replica-conformance/history-corpus.json"
     ))
     .unwrap();
     for history in corpus["histories"].as_array().unwrap() {
         let database = TestDatabase::new(&format!(
-            "migration-corpus-{}",
+            "reopen-corpus-{}",
             history["name"].as_str().unwrap()
         ));
         for step in history["steps"].as_array().unwrap() {
@@ -198,10 +181,6 @@ async fn sqlite_shared_histories_survive_legacy_migration_at_every_checkpoint() 
                 expected
             );
             drop(adapter);
-            rusqlite::Connection::open(&database.path)
-                .unwrap()
-                .execute_batch("PRAGMA application_id = 0; PRAGMA user_version = 0;")
-                .unwrap();
             let adapter = SqliteReplica::open(&database.path).unwrap();
             for checkpoint in step["expectedLoadedState"].as_array().unwrap() {
                 let account_id = AccountId::from(checkpoint["accountId"].as_str().unwrap());

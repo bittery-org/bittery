@@ -2,52 +2,23 @@
 use crate::RecoveryUnavailableReason;
 use rusqlite::{types::Value, Connection};
 
+/// Admits an unstamped database only when it is empty or already has exactly `schema`.
+/// The artifact owners create their tables after this check and never alter an existing layout.
 pub(crate) fn admit_unversioned(
     connection: &Connection,
     schema: &str,
-    known_old: &[&str],
 ) -> Result<(), RecoveryUnavailableReason> {
-    let identity: i32 = connection
-        .pragma_query_value(None, "application_id", |row| row.get(0))
-        .map_err(|_| RecoveryUnavailableReason::StorageUnavailable)?;
-    let version: i32 = connection
-        .pragma_query_value(None, "user_version", |row| row.get(0))
-        .map_err(|_| RecoveryUnavailableReason::StorageUnavailable)?;
-    if identity != 0 || version != 0 {
-        return Err(RecoveryUnavailableReason::UnsupportedSchema);
-    }
-    admit_empty_or_known(connection, schema, known_old)
-}
-
-/// Inspect every declared object before an owner creates or migrates its known layout. The
-/// caller validates its own application/version stamps, which differ between physical owners.
-pub(crate) fn admit_empty_or_known(
-    connection: &Connection,
-    schema: &str,
-    known_old: &[&str],
-) -> Result<(), RecoveryUnavailableReason> {
-    let count: i64 = connection
-        .query_row(
-            "SELECT COUNT(*) FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'",
-            [],
-            |row| row.get(0),
-        )
-        .map_err(|_| RecoveryUnavailableReason::StorageUnavailable)?;
-    if count == 0 {
-        return Ok(());
-    }
-    match validate(connection, schema) {
-        Err(RecoveryUnavailableReason::UnsupportedSchema) => {
-            for old in known_old {
-                match validate(connection, old) {
-                    Ok(()) => return Ok(()),
-                    Err(RecoveryUnavailableReason::UnsupportedSchema) => {}
-                    Err(error) => return Err(error),
-                }
-            }
-            Err(RecoveryUnavailableReason::UnsupportedSchema)
+    for stamp in ["application_id", "user_version"] {
+        let value: i32 = connection
+            .pragma_query_value(None, stamp, |row| row.get(0))
+            .map_err(|_| RecoveryUnavailableReason::StorageUnavailable)?;
+        if value != 0 {
+            return Err(RecoveryUnavailableReason::UnsupportedSchema);
         }
-        result => result,
+    }
+    match validate(connection, "") {
+        Err(RecoveryUnavailableReason::UnsupportedSchema) => validate(connection, schema),
+        empty => empty,
     }
 }
 

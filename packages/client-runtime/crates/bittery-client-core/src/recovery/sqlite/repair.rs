@@ -41,7 +41,7 @@ impl RepairStage {
         }
         let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)
             .map_err(storage_error)?;
-        validate_schema(&connection, &crate::replica::sqlite::MIGRATION_1.join("\n"))
+        validate_schema(&connection, &crate::replica::sqlite::SCHEMA.join("\n"))
             .map_err(|_| storage_error("unsupported"))?;
         connection
             .execute_batch("PRAGMA foreign_keys=ON")

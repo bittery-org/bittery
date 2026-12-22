@@ -449,22 +449,6 @@ fn unexpected_triggers_are_not_treated_as_the_known_replica_schema() {
 }
 
 #[test]
-fn known_alter_column_artifact_layout_is_read_without_running_a_migration() {
-    let databases = Databases::new();
-    let path = databases.directory.join("attachments.sqlite");
-    std::fs::remove_file(&path).unwrap();
-    let connection = Connection::open(&path).unwrap();
-    let schema = crate::attachment_artifact_store::sqlite::SCHEMA
-        .replace("    physical_generation TEXT,\n", "");
-    connection.execute_batch(&schema).unwrap();
-    drop(connection);
-    SqliteAttachmentArtifactStore::open(&path).unwrap();
-    let before = std::fs::read(&path).unwrap();
-    databases.open().unwrap();
-    assert_eq!(std::fs::read(path).unwrap(), before);
-}
-
-#[test]
 fn corrupt_image_publication_is_not_normalized_into_unpublished_metadata() {
     let databases = Databases::new();
     databases
@@ -478,38 +462,7 @@ fn corrupt_image_publication_is_not_normalized_into_unpublished_metadata() {
 }
 
 #[test]
-fn legacy_raw_image_layout_remains_readable_without_recovery_migration() {
-    let databases = Databases::new();
-    let path = databases.directory.join("images.sqlite");
-    std::fs::remove_file(&path).unwrap();
-    let connection = Connection::open(&path).unwrap();
-    connection
-        .execute_batch(crate::vault_image::sqlite::RAW_SCHEMA)
-        .unwrap();
-    connection
-        .execute(
-            "INSERT INTO vault_image_artifacts VALUES('a','operation','vault',1,'image/png',?1,1)",
-            ["f".repeat(64)],
-        )
-        .unwrap();
-    connection
-        .execute(
-            "INSERT INTO vault_image_artifact_chunks VALUES('a','operation',0,X'AA')",
-            [],
-        )
-        .unwrap();
-    drop(connection);
-    let before = std::fs::read(&path).unwrap();
-    let mut storage = databases.open().unwrap();
-    assert_eq!(storage.physical_schemas().vault_images_version, 1);
-    let records = capture(&mut storage, "a");
-    assert_eq!(records.len(), 2);
-    assert_eq!(records[1].1.as_deref(), Some([0xAA].as_slice()));
-    assert_eq!(std::fs::read(path).unwrap(), before);
-}
-
-#[test]
-fn protected_image_generation_is_not_misreported_as_legacy_raw_recovery_bytes() {
+fn protected_image_generation_is_not_misreported_as_raw_recovery_bytes() {
     let databases = Databases::new();
     assert_eq!(
         databases
@@ -555,6 +508,41 @@ fn protected_image_generation_is_not_misreported_as_legacy_raw_recovery_bytes() 
         std::fs::read(databases.directory.join("images.sqlite")).unwrap(),
         before
     );
+}
+
+#[test]
+fn incomplete_artifact_layouts_are_refused_unchanged_by_the_store_and_by_recovery() {
+    use crate::{attachment_artifact_store::sqlite as attachments, vault_image::sqlite as images};
+    for (name, schema, removed) in [
+        (
+            "attachments.sqlite",
+            attachments::SCHEMA,
+            "    physical_generation TEXT,\n",
+        ),
+        ("images.sqlite", images::SCHEMA, " protection_json TEXT,"),
+    ] {
+        let databases = Databases::new();
+        let path = databases.directory.join(name);
+        std::fs::remove_file(&path).unwrap();
+        assert!(schema.contains(removed));
+        let connection = Connection::open(&path).unwrap();
+        connection
+            .execute_batch(&schema.replace(removed, ""))
+            .unwrap();
+        drop(connection);
+        let before = std::fs::read(&path).unwrap();
+        let opened = if name == "images.sqlite" {
+            SqliteVaultImageArtifactStore::open(&path).map(drop)
+        } else {
+            SqliteAttachmentArtifactStore::open(&path).map(drop)
+        };
+        assert!(opened.is_err(), "{name}");
+        assert!(matches!(
+            databases.open(),
+            Err(RecoveryUnavailableReason::UnsupportedSchema)
+        ));
+        assert_eq!(std::fs::read(path).unwrap(), before);
+    }
 }
 
 #[test]

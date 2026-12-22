@@ -2,21 +2,8 @@ use super::*;
 use rusqlite::{params, Connection, OptionalExtension};
 use std::path::Path;
 
-pub(crate) const RAW_SCHEMA: &str = r#"
-CREATE TABLE IF NOT EXISTS vault_image_artifacts (
- account_id TEXT NOT NULL, operation_id TEXT NOT NULL, vault_id TEXT,
- byte_length INTEGER, content_type TEXT, sha256 TEXT, published INTEGER NOT NULL DEFAULT 0,
- PRIMARY KEY(account_id, operation_id)
-);
-CREATE TABLE IF NOT EXISTS vault_image_artifact_chunks (
- account_id TEXT NOT NULL, operation_id TEXT NOT NULL, chunk_index INTEGER NOT NULL,
- plaintext BLOB NOT NULL, PRIMARY KEY(account_id, operation_id, chunk_index),
- FOREIGN KEY(account_id, operation_id) REFERENCES vault_image_artifacts(account_id, operation_id) ON DELETE CASCADE
-);
-"#;
-
-// The original plaintext column and raw generation retain their original meaning. Protected
-// publications have a distinct identity and authenticated, versioned protection metadata.
+// The empty publication ID names a raw generation. Protected publications have a distinct identity
+// and authenticated, versioned protection metadata; their ciphertext uses the same column.
 pub(crate) const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS vault_image_artifacts (
  account_id TEXT NOT NULL, operation_id TEXT NOT NULL, publication_id TEXT NOT NULL DEFAULT '',
@@ -32,17 +19,6 @@ CREATE TABLE IF NOT EXISTS vault_image_artifact_chunks (
 );
 "#;
 const PROTECTION_METADATA_BYTES: usize = 8192;
-
-/// Read-only physical recovery admission; Core validates raw and protected record semantics.
-pub(crate) fn recovery_schema(
-    connection: &Connection,
-) -> Result<u32, crate::RecoveryUnavailableReason> {
-    if crate::sqlite_schema::validate(connection, RAW_SCHEMA).is_ok() {
-        return Ok(1);
-    }
-    crate::sqlite_schema::validate(connection, SCHEMA)?;
-    Ok(2)
-}
 
 #[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,40 +38,19 @@ pub struct SqliteVaultImageArtifactStore {
 }
 impl SqliteVaultImageArtifactStore {
     pub fn open(path: impl AsRef<Path>) -> Result<Self, RuntimeError> {
-        let mut connection = Connection::open(path).map_err(sqlite_error)?;
-        crate::sqlite_schema::admit_unversioned(&connection, SCHEMA, &[RAW_SCHEMA]).map_err(
-            |_| {
-                RuntimeError::new(
-                    RuntimeErrorCode::StorageUnavailable,
-                    "Vault image artifact schema is unsupported",
-                )
-            },
-        )?;
+        let connection = Connection::open(path).map_err(sqlite_error)?;
+        crate::sqlite_schema::admit_unversioned(&connection, SCHEMA).map_err(|_| {
+            RuntimeError::new(
+                RuntimeErrorCode::StorageUnavailable,
+                "Vault image artifact schema is unsupported",
+            )
+        })?;
         connection
             .execute_batch(
                 "PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON; PRAGMA journal_size_limit=0;",
             )
             .map_err(sqlite_error)?;
-        if crate::sqlite_schema::validate(&connection, RAW_SCHEMA).is_ok() {
-            // Preserve raw rows and bytes in one transaction. No intermediate schema is admitted.
-            let transaction = connection.transaction().map_err(sqlite_error)?;
-            transaction
-                .execute_batch(
-                    "ALTER TABLE vault_image_artifact_chunks RENAME TO old_image_chunks;
-                ALTER TABLE vault_image_artifacts RENAME TO old_image_artifacts;",
-                )
-                .map_err(sqlite_error)?;
-            transaction.execute_batch(SCHEMA).map_err(sqlite_error)?;
-            transaction.execute_batch("INSERT INTO vault_image_artifacts(account_id,operation_id,vault_id,byte_length,content_type,sha256,published)
-                SELECT account_id,operation_id,vault_id,byte_length,content_type,sha256,published FROM old_image_artifacts;
-                INSERT INTO vault_image_artifact_chunks(account_id,operation_id,chunk_index,plaintext)
-                SELECT account_id,operation_id,chunk_index,plaintext FROM old_image_chunks;
-                DROP TABLE old_image_chunks;
-                DROP TABLE old_image_artifacts;").map_err(sqlite_error)?;
-            transaction.commit().map_err(sqlite_error)?;
-        } else {
-            connection.execute_batch(SCHEMA).map_err(sqlite_error)?;
-        }
+        connection.execute_batch(SCHEMA).map_err(sqlite_error)?;
         Ok(Self {
             connection: Mutex::new(connection),
             #[cfg(test)]

@@ -40,14 +40,13 @@ pub(super) fn add(
             | Record::ProtectedVaultImageMetadata { .. }
             | Record::ProtectedVaultImageChunk { .. }
     );
-    let image_schema = if image {
-        crate::vault_image::sqlite::recovery_schema(&connection)
-            .map_err(|_| storage_error("unsupported"))?
+    let schema = if image {
+        crate::vault_image::sqlite::SCHEMA
     } else {
-        crate::attachment_artifact_store::sqlite::validate_recovery_schema(&connection)
-            .map_err(|_| storage_error("unsupported"))?;
-        0
+        crate::attachment_artifact_store::sqlite::SCHEMA
     };
+    crate::sqlite_schema::validate(&connection, schema)
+        .map_err(|_| storage_error("unsupported"))?;
     connection
         .execute_batch("PRAGMA foreign_keys=ON")
         .map_err(storage_error)?;
@@ -224,42 +223,34 @@ pub(super) fn add(
             {
                 return Err(corrupt());
             }
-            let mut keys = vec!["account_id", "operation_id"];
-            let mut values = vec![text_value(account), text_value(operation_id)];
-            if image_schema == 2 {
-                keys.push("publication_id");
-                values.push(text_value(publication.unwrap_or("")));
-            } else if publication.is_some() {
-                return Err(storage_error("unsupported"));
-            }
-            let mut columns = vec![
-                "vault_id",
-                "byte_length",
-                "content_type",
-                "sha256",
-                "published",
-            ];
-            values.extend([
+            let values = vec![
+                text_value(account),
+                text_value(operation_id),
+                text_value(publication.unwrap_or("")),
                 metadata.vault_id.into(),
                 number(metadata.byte_length)?,
                 metadata.content_type.into(),
                 metadata.sha256.into(),
                 i64::from(metadata.published).into(),
-            ]);
-            if image_schema == 2 {
-                columns.push("protection_json");
-                values.push(optional(
+                optional(
                     metadata
                         .protection
                         .map(|protection| serde_json::to_string(&protection).map_err(|_| corrupt()))
                         .transpose()?,
-                ));
-            }
+                ),
+            ];
             insert_same(
                 &transaction,
                 "vault_image_artifacts",
-                &keys,
-                &columns,
+                &["account_id", "operation_id", "publication_id"],
+                &[
+                    "vault_id",
+                    "byte_length",
+                    "content_type",
+                    "sha256",
+                    "published",
+                    "protection_json",
+                ],
                 values,
             )?;
         }
@@ -274,20 +265,22 @@ pub(super) fn add(
             ..
         } => {
             let publication = image_publication(record)?;
-            let mut keys = vec!["account_id", "operation_id"];
-            let mut values = vec![text_value(account), text_value(operation_id)];
-            if image_schema == 2 {
-                keys.push("publication_id");
-                values.push(text_value(publication.unwrap_or("")));
-            } else if publication.is_some() {
-                return Err(storage_error("unsupported"));
-            }
-            keys.push("chunk_index");
-            values.extend([(*chunk_index).into(), binary.unwrap().to_vec().into()]);
+            let values = vec![
+                text_value(account),
+                text_value(operation_id),
+                text_value(publication.unwrap_or("")),
+                (*chunk_index).into(),
+                binary.unwrap().to_vec().into(),
+            ];
             insert_same(
                 &transaction,
                 "vault_image_artifact_chunks",
-                &keys,
+                &[
+                    "account_id",
+                    "operation_id",
+                    "publication_id",
+                    "chunk_index",
+                ],
                 &["plaintext"],
                 values,
             )?;
