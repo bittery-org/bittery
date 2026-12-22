@@ -253,10 +253,8 @@ export default defineConfig({
 	// one single-process Vite dev server that compiles routes on demand; starving
 	// it surfaces as a route that never renders, not as a failed assertion.
 	// Deliberately a constant, not os.cpus(): the knee sits well below the core
-	// count because Vite, the API server and Postgres want the same cores. On 8
-	// cores, 4 workers inflated per-test duration 30% for no wall-clock gain; a
-	// GitHub-hosted ubuntu-latest runner has 4, hence half as many there.
-	workers: Number(process.env.E2E_WORKERS) || (process.env.CI ? 2 : 3),
+	// count because Vite, the API server and Postgres want the same cores.
+	workers: Number(process.env.E2E_WORKERS) || 2,
 	reporter: [
 		["list"],
 		["html", { outputFolder: "playwright-report", open: "never" }],
