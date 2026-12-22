@@ -1,15 +1,12 @@
 //! Primitive native storage execution. Core alone assigns keys, formats and lifetimes.
 
 use async_trait::async_trait;
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use bittery_client_core::{
-    validate_native_sqlite_schema, PlatformStorageArea, PlatformStorageDeleteResult,
-    PlatformStorageInventoryContinuation, PlatformStorageInventoryFamily, PlatformStorageKeysPage,
-    PlatformStorageRequest, PlatformStorageResponse, RuntimeError, RuntimeErrorCode, SecretString,
+    validate_native_sqlite_schema, PlatformStorageArea, PlatformStorageRequest,
+    PlatformStorageResponse, RuntimeError, RuntimeErrorCode, SecretString,
     SerializedPlatformStorageExecutor,
 };
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
-use serde::{Deserialize, Serialize};
+use rusqlite::{Connection, OptionalExtension};
 #[cfg(test)]
 use std::sync::Mutex;
 use std::{collections::HashMap, path::Path, sync::Arc};
@@ -81,244 +78,13 @@ struct StorageState {
     device: Connection,
     session: HashMap<String, SecretString>,
     secrets: Arc<dyn DeviceSecrets>,
-    inventory_nonce: String,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct InventoryCursor {
-    version: u32,
-    owner: String,
-    area: PlatformStorageArea,
-    prefix: String,
-    after: String,
-}
-
-impl InventoryCursor {
-    fn decode(
-        cursor: Option<&str>,
-        owner: &str,
-        area: PlatformStorageArea,
-        prefix: &str,
-    ) -> Result<Option<String>, RuntimeError> {
-        let Some(cursor) = cursor else {
-            return Ok(None);
-        };
-        if cursor.is_empty() || cursor.len() > PlatformStorageKeysPage::MAX_CURSOR_BYTES {
-            return Err(unavailable());
-        }
-        let bytes = URL_SAFE_NO_PAD.decode(cursor).map_err(|_| unavailable())?;
-        let cursor: Self = serde_json::from_slice(&bytes).map_err(|_| unavailable())?;
-        if cursor.version != 1
-            || cursor.owner != owner
-            || cursor.area != area
-            || cursor.prefix != prefix
-            || cursor.after.is_empty()
-            || cursor.after.len() > PlatformStorageKeysPage::MAX_KEY_BYTES
-            || !cursor.after.starts_with(prefix)
-        {
-            return Err(unavailable());
-        }
-        Ok(Some(cursor.after))
-    }
-
-    fn encode(
-        owner: &str,
-        area: PlatformStorageArea,
-        prefix: &str,
-        after: &str,
-    ) -> Result<String, RuntimeError> {
-        let bytes = serde_json::to_vec(&Self {
-            version: 1,
-            owner: owner.into(),
-            area,
-            prefix: prefix.into(),
-            after: after.into(),
-        })
-        .map_err(|_| unavailable())?;
-        let cursor = URL_SAFE_NO_PAD.encode(bytes);
-        if cursor.len() > PlatformStorageKeysPage::MAX_CURSOR_BYTES {
-            return Err(inventory_bound());
-        }
-        Ok(cursor)
-    }
-}
-
-impl StorageState {
-    fn delete_if_unchanged(
-        &mut self,
-        area: PlatformStorageArea,
-        key: &str,
-        expected_value: &str,
-    ) -> Result<PlatformStorageDeleteResult, RuntimeError> {
-        match area {
-            PlatformStorageArea::DevicePlain => {
-                let transaction = self
-                    .device
-                    .transaction_with_behavior(TransactionBehavior::Immediate)
-                    .map_err(|_| unavailable())?;
-                let actual = transaction
-                    .query_row(
-                        "SELECT CAST(value AS BLOB) FROM platform_records WHERE key = ?1",
-                        [key],
-                        |row| row.get::<_, Vec<u8>>(0),
-                    )
-                    .optional()
-                    .map_err(|_| unavailable())?;
-                let result = match actual {
-                    None => PlatformStorageDeleteResult::AlreadyAbsent,
-                    Some(actual) if actual.as_slice() == expected_value.as_bytes() => {
-                        transaction
-                            .execute("DELETE FROM platform_records WHERE key = ?1", [key])
-                            .map_err(|_| unavailable())?;
-                        PlatformStorageDeleteResult::Deleted
-                    }
-                    Some(_) => PlatformStorageDeleteResult::Conflict,
-                };
-                transaction.commit().map_err(|_| unavailable())?;
-                Ok(result)
-            }
-            PlatformStorageArea::SessionSecret => {
-                let result = match self.session.get(key) {
-                    None => PlatformStorageDeleteResult::AlreadyAbsent,
-                    Some(actual) if actual.as_ref().as_bytes() == expected_value.as_bytes() => {
-                        self.session.remove(key);
-                        PlatformStorageDeleteResult::Deleted
-                    }
-                    Some(_) => PlatformStorageDeleteResult::Conflict,
-                };
-                Ok(result)
-            }
-            PlatformStorageArea::DeviceSecret => self.secrets.compare_delete(key, expected_value),
-        }
-    }
-
-    fn list_keys(
-        &mut self,
-        area: PlatformStorageArea,
-        prefix: &str,
-        cursor: Option<&str>,
-    ) -> Result<PlatformStorageKeysPage, RuntimeError> {
-        let after = InventoryCursor::decode(cursor, &self.inventory_nonce, area, prefix)?;
-        let mut keys = Vec::<String>::new();
-        let mut select = |key: &str| -> Result<(), RuntimeError> {
-            if key.is_empty() {
-                return Err(unavailable());
-            }
-            if key.len() > PlatformStorageKeysPage::MAX_KEY_BYTES {
-                return Err(inventory_bound());
-            }
-            if !key.starts_with(prefix) || after.as_deref().is_some_and(|after| key <= after) {
-                return Ok(());
-            }
-            let index = keys
-                .binary_search_by(|candidate| candidate.as_str().cmp(key))
-                .map_or_else(Ok, |_| Err(unavailable()))?;
-            // Session storage is unordered. Keep only the next bounded page and its lookahead.
-            if index <= PlatformStorageKeysPage::MAX_PAGE_KEYS {
-                keys.insert(index, key.into());
-                keys.truncate(PlatformStorageKeysPage::MAX_PAGE_KEYS + 1);
-            }
-            Ok(())
-        };
-        match area {
-            PlatformStorageArea::DevicePlain => {
-                let transaction = self.device.transaction().map_err(|_| unavailable())?;
-                let version: u32 = transaction
-                    .pragma_query_value(None, "user_version", |row| row.get(0))
-                    .map_err(|_| unavailable())?;
-                if version != 1 {
-                    return Err(unavailable());
-                }
-                validate_native_sqlite_schema(&transaction, SCHEMA).map_err(|_| unavailable())?;
-                let mut statement = transaction
-                    .prepare("SELECT key FROM platform_records ORDER BY key COLLATE BINARY")
-                    .map_err(|_| unavailable())?;
-                let mut rows = statement.query([]).map_err(|_| unavailable())?;
-                while let Some(row) = rows.next().map_err(|_| unavailable())? {
-                    // Filtering in SQL could omit malformed physical keys from a complete census.
-                    let rusqlite::types::ValueRef::Text(bytes) =
-                        row.get_ref(0).map_err(|_| unavailable())?
-                    else {
-                        return Err(unavailable());
-                    };
-                    select(std::str::from_utf8(bytes).map_err(|_| unavailable())?)?;
-                }
-            }
-            PlatformStorageArea::SessionSecret => {
-                for key in self.session.keys() {
-                    select(key)?;
-                }
-            }
-            PlatformStorageArea::DeviceSecret => {
-                let mut selected = Ok(());
-                self.secrets.visit_keys(&mut |key| {
-                    if selected.is_ok() {
-                        selected = select(key);
-                    }
-                })?;
-                selected?;
-            }
-        }
-        let mut page = PlatformStorageKeysPage {
-            version: 1,
-            family: PlatformStorageInventoryFamily::PlatformStorage,
-            backing_areas: vec![area],
-            keys: Vec::new(),
-            continuation: PlatformStorageInventoryContinuation::End {},
-        };
-        let mut more = false;
-        for key in keys {
-            if page.keys.len() == PlatformStorageKeysPage::MAX_PAGE_KEYS {
-                more = true;
-                break;
-            }
-            let continuation = PlatformStorageInventoryContinuation::More {
-                cursor: InventoryCursor::encode(&self.inventory_nonce, area, prefix, &key)?,
-            };
-            let previous = std::mem::replace(&mut page.continuation, continuation);
-            page.keys.push(key);
-            // Measure the complete envelope, including the cursor, before consuming this key.
-            let bytes = serde_json::to_vec(&PlatformStorageResponse::KeysPage(page.clone()))
-                .map_err(|_| unavailable())?;
-            if bytes.len() > PlatformStorageKeysPage::MAX_CONTROL_BYTES {
-                page.keys.pop();
-                page.continuation = previous;
-                if page.keys.is_empty() {
-                    return Err(inventory_bound());
-                }
-                more = true;
-                break;
-            }
-        }
-        if !more {
-            page.continuation = PlatformStorageInventoryContinuation::End {};
-        }
-        page.validate_for(area, prefix)?;
-        Ok(page)
-    }
-}
-
-fn inventory_bound() -> RuntimeError {
-    RuntimeError {
-        code: RuntimeErrorCode::SizeRejected,
-        message: "Native platform inventory exceeds its control bound".into(),
-        recovery_bound: None,
-        team_page_problem: None,
-    }
 }
 
 trait DeviceSecrets: Send + Sync {
-    fn visit_keys(&self, visitor: &mut dyn FnMut(&str)) -> Result<(), RuntimeError>;
     fn get(&self, key: &str) -> Result<Option<SecretString>, RuntimeError>;
     fn set(&self, key: &str, value: &str) -> Result<(), RuntimeError>;
     fn delete(&self, key: &str) -> Result<(), RuntimeError>;
-    fn compare_delete(
-        &self,
-        key: &str,
-        expected_value: &str,
-    ) -> Result<PlatformStorageDeleteResult, RuntimeError>;
-    fn delete_prefix(&self, prefix: &str, preserve_key: Option<&str>) -> Result<(), RuntimeError>;
+    fn delete_prefix(&self, prefix: &str) -> Result<(), RuntimeError>;
 }
 
 struct OsKeychain {
@@ -326,11 +92,6 @@ struct OsKeychain {
 }
 
 impl DeviceSecrets for OsKeychain {
-    fn visit_keys(&self, visitor: &mut dyn FnMut(&str)) -> Result<(), RuntimeError> {
-        self.vault
-            .visit_fresh_keys(visitor)
-            .map_err(|_| unavailable())
-    }
     fn get(&self, key: &str) -> Result<Option<SecretString>, RuntimeError> {
         self.vault
             .get_value(key)
@@ -346,21 +107,8 @@ impl DeviceSecrets for OsKeychain {
             .map(|_| ())
             .map_err(|_| unavailable())
     }
-    fn compare_delete(
-        &self,
-        key: &str,
-        expected_value: &str,
-    ) -> Result<PlatformStorageDeleteResult, RuntimeError> {
-        self.vault
-            .compare_delete_value(key, expected_value)
-            .map_err(|_| unavailable())
-    }
-    fn delete_prefix(&self, prefix: &str, preserve_key: Option<&str>) -> Result<(), RuntimeError> {
-        match preserve_key {
-            Some(key) => self.vault.delete_prefix_except(prefix, Some(key)),
-            None => self.vault.delete_prefix(prefix),
-        }
-        .map_err(|_| unavailable())
+    fn delete_prefix(&self, prefix: &str) -> Result<(), RuntimeError> {
+        self.vault.delete_prefix(prefix).map_err(|_| unavailable())
     }
 }
 
@@ -381,14 +129,6 @@ impl NativePlatformStorage {
                 vault: crate::keychain::default_vault(),
             }),
         )
-    }
-
-    #[cfg(test)]
-    pub(super) fn with_test_vault(
-        path: impl AsRef<Path>,
-        vault: Arc<crate::keychain::KeychainVault>,
-    ) -> Result<Self, RuntimeError> {
-        Self::with_secrets(path, Arc::new(OsKeychain { vault }))
     }
 
     fn with_secrets(
@@ -426,7 +166,6 @@ impl NativePlatformStorage {
                 device,
                 session: HashMap::new(),
                 secrets,
-                inventory_nonce: bittery_crypto_core::generate_uuid(),
             })),
             #[cfg(test)]
             worker_barrier: None,
@@ -447,10 +186,6 @@ impl SerializedPlatformStorageExecutor for NativePlatformStorage {
                 recovery_bound: None,
                 team_page_problem: None,
             })?;
-        let inventory = matches!(&request, PlatformStorageRequest::ListKeys { .. });
-        if inventory && request_json.len() > PlatformStorageKeysPage::MAX_CONTROL_BYTES {
-            return Err(inventory_bound());
-        }
         drop(request_json);
         // Acquire FIFO ownership before issuing blocking work. If the caller drops this future
         // after spawn, the detached worker retains its place and later reads/writes cannot overtake.
@@ -463,9 +198,6 @@ impl SerializedPlatformStorageExecutor for NativePlatformStorage {
                 barrier.block_next_worker();
             }
             let response = match &request {
-                PlatformStorageRequest::ListKeys { area, prefix, cursor } => {
-                    PlatformStorageResponse::KeysPage(state.list_keys(*area, prefix, cursor.as_deref())?)
-                }
                 PlatformStorageRequest::Get { area, key } => {
                     let value = match area {
                         PlatformStorageArea::DevicePlain => state.device.query_row("SELECT value FROM platform_records WHERE key = ?1", [key], |row| row.get::<_, String>(0)).optional().map_err(|_| unavailable())?.map(SecretString::from),
@@ -490,27 +222,19 @@ impl SerializedPlatformStorageExecutor for NativePlatformStorage {
                     }
                     PlatformStorageResponse::Done
                 }
-                PlatformStorageRequest::DeleteIfUnchanged { area, key, expected_value } => {
-                    PlatformStorageResponse::DeleteResult {
-                        result: state.delete_if_unchanged(*area, key, expected_value)?,
-                    }
-                }
-                PlatformStorageRequest::DeletePrefix { area, prefix, preserve_key } => {
+                PlatformStorageRequest::DeletePrefix { area, prefix } => {
                     match area {
                         // BLOB comparison gives exact Rust starts_with semantics, including
                         // wildcard characters, Unicode and embedded NULs in opaque keys.
-                        PlatformStorageArea::DevicePlain => { state.device.execute("DELETE FROM platform_records WHERE substr(CAST(key AS BLOB), 1, length(CAST(?1 AS BLOB))) = CAST(?1 AS BLOB) AND (?2 IS NULL OR CAST(key AS BLOB) != CAST(?2 AS BLOB))", rusqlite::params![prefix, preserve_key]).map_err(|_| unavailable())?; }
-                        PlatformStorageArea::SessionSecret => { state.session.retain(|key, _| !key.starts_with(prefix) || Some(key.as_str()) == preserve_key.as_deref()); }
-                        PlatformStorageArea::DeviceSecret => state.secrets.delete_prefix(prefix, preserve_key.as_deref())?,
+                        PlatformStorageArea::DevicePlain => { state.device.execute("DELETE FROM platform_records WHERE substr(CAST(key AS BLOB), 1, length(CAST(?1 AS BLOB))) = CAST(?1 AS BLOB)", [prefix]).map_err(|_| unavailable())?; }
+                        PlatformStorageArea::SessionSecret => { state.session.retain(|key, _| !key.starts_with(prefix)); }
+                        PlatformStorageArea::DeviceSecret => state.secrets.delete_prefix(prefix)?,
                     }
                     PlatformStorageResponse::Done
                 }
             };
             let mut bytes = Zeroizing::new(Vec::new());
             serde_json::to_writer(&mut *bytes, &response).map_err(|_| unavailable())?;
-            if inventory && bytes.len() > PlatformStorageKeysPage::MAX_CONTROL_BYTES {
-                return Err(inventory_bound());
-            }
             String::from_utf8(std::mem::take(&mut *bytes))
                 .map(Zeroizing::new)
                 .map_err(|error| {
@@ -552,14 +276,6 @@ impl SerializedPlatformStorageExecutor for OpenedStorage<NativePlatformStorage> 
 }
 
 #[cfg(test)]
-#[path = "storage_inventory_tests.rs"]
-mod inventory_tests;
-
-#[cfg(test)]
-#[path = "storage_keychain_tests.rs"]
-mod keychain_tests;
-
-#[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::{json, Value};
@@ -584,12 +300,6 @@ mod tests {
     }
 
     impl DeviceSecrets for TestSecrets {
-        fn visit_keys(&self, visitor: &mut dyn FnMut(&str)) -> Result<(), RuntimeError> {
-            for key in self.values()?.keys() {
-                visitor(key);
-            }
-            Ok(())
-        }
         fn get(&self, key: &str) -> Result<Option<SecretString>, RuntimeError> {
             Ok(self.values()?.get(key).cloned())
         }
@@ -601,28 +311,8 @@ mod tests {
             self.values()?.remove(key);
             Ok(())
         }
-        fn compare_delete(
-            &self,
-            key: &str,
-            expected_value: &str,
-        ) -> Result<PlatformStorageDeleteResult, RuntimeError> {
-            let mut values = self.values()?;
-            Ok(match values.get(key) {
-                None => PlatformStorageDeleteResult::AlreadyAbsent,
-                Some(actual) if actual.as_ref().as_bytes() == expected_value.as_bytes() => {
-                    values.remove(key);
-                    PlatformStorageDeleteResult::Deleted
-                }
-                Some(_) => PlatformStorageDeleteResult::Conflict,
-            })
-        }
-        fn delete_prefix(
-            &self,
-            prefix: &str,
-            preserve_key: Option<&str>,
-        ) -> Result<(), RuntimeError> {
-            self.values()?
-                .retain(|key, _| !key.starts_with(prefix) || Some(key.as_str()) == preserve_key);
+        fn delete_prefix(&self, prefix: &str) -> Result<(), RuntimeError> {
+            self.values()?.retain(|key, _| !key.starts_with(prefix));
             Ok(())
         }
     }
@@ -644,124 +334,6 @@ mod tests {
             Err(error) => panic!("could not capture the platform database WAL: {error}"),
         };
         (std::fs::read(path).unwrap(), wal)
-    }
-
-    #[tokio::test]
-    async fn prefix_deletion_preserves_exact_key_inside_sql_and_session_operations() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("preserved-platform.sqlite");
-        let storage = NativePlatformStorage::open(&path).unwrap();
-        let prefix = "owned:%_\0:ä:";
-        let marker = format!("{prefix}catalog");
-        let staged = format!("{prefix}staged");
-        let similar = format!("{marker}:extra");
-        for area in ["devicePlain", "sessionSecret"] {
-            for key in [&marker, &staged, &similar, &"unrelated".to_owned()] {
-                invoke(
-                    &storage,
-                    json!({"type":"set","area":area,"key":key,"value":"retained"}),
-                )
-                .await;
-            }
-            invoke(
-                &storage,
-                json!({"type":"deletePrefix","area":area,"prefix":prefix,"preserveKey":marker}),
-            )
-            .await;
-            for key in [&marker, &"unrelated".to_owned()] {
-                assert_eq!(
-                    invoke(&storage, json!({"type":"get","area":area,"key":key})).await,
-                    json!({"type":"value","value":"retained"})
-                );
-            }
-            for key in [&staged, &similar] {
-                assert_eq!(
-                    invoke(&storage, json!({"type":"get","area":area,"key":key})).await,
-                    json!({"type":"value","value":null})
-                );
-            }
-            // Exact exclusion survives an idempotent replay without changing its value.
-            invoke(
-                &storage,
-                json!({"type":"deletePrefix","area":area,"prefix":prefix,"preserveKey":marker}),
-            )
-            .await;
-        }
-        drop(storage);
-        let reopened = NativePlatformStorage::open(&path).unwrap();
-        assert_eq!(
-            invoke(
-                &reopened,
-                json!({"type":"get","area":"devicePlain","key":marker})
-            )
-            .await,
-            json!({"type":"value","value":"retained"})
-        );
-    }
-
-    #[tokio::test]
-    async fn guarded_deletion_compares_exact_values_in_every_native_area() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("guarded-platform.sqlite");
-        let secrets = Arc::new(TestSecrets::default());
-        let storage = NativePlatformStorage::with_secrets(&path, secrets).unwrap();
-        let expected = "exact\0é value";
-        for area in ["devicePlain", "sessionSecret", "deviceSecret"] {
-            let key = format!("guarded:{area}");
-            let unrelated = format!("{key}:near");
-            for (candidate, value) in [(&key, expected), (&unrelated, "unrelated")] {
-                assert_eq!(
-                    invoke(
-                        &storage,
-                        json!({"type":"set","area":area,"key":candidate,"value":value}),
-                    )
-                    .await,
-                    json!({"type":"done"})
-                );
-            }
-
-            assert_eq!(
-                invoke(
-                    &storage,
-                    json!({
-                        "type":"deleteIfUnchanged", "area":area, "key":key,
-                        "expectedValue":"different"
-                    }),
-                )
-                .await,
-                json!({"type":"deleteResult","result":"conflict"})
-            );
-            assert_eq!(
-                invoke(&storage, json!({"type":"get","area":area,"key":key}),).await,
-                json!({"type":"value","value":expected})
-            );
-            assert_eq!(
-                invoke(
-                    &storage,
-                    json!({
-                        "type":"deleteIfUnchanged", "area":area, "key":key,
-                        "expectedValue":expected
-                    }),
-                )
-                .await,
-                json!({"type":"deleteResult","result":"deleted"})
-            );
-            assert_eq!(
-                invoke(
-                    &storage,
-                    json!({
-                        "type":"deleteIfUnchanged", "area":area, "key":key,
-                        "expectedValue":expected
-                    }),
-                )
-                .await,
-                json!({"type":"deleteResult","result":"alreadyAbsent"})
-            );
-            assert_eq!(
-                invoke(&storage, json!({"type":"get","area":area,"key":unrelated}),).await,
-                json!({"type":"value","value":"unrelated"})
-            );
-        }
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -790,8 +362,7 @@ mod tests {
             invoke(
                 &issued_storage,
                 json!({
-                    "type":"deleteIfUnchanged", "area":"sessionSecret", "key":"ordered",
-                    "expectedValue":"original"
+                    "type":"delete", "area":"sessionSecret", "key":"ordered"
                 }),
             )
             .await
@@ -904,209 +475,6 @@ mod tests {
             let error = result.expect_err("an unsupported physical layout must be refused");
             assert_eq!(error.code, RuntimeErrorCode::StorageUnavailable, "{case}");
         }
-    }
-
-    #[tokio::test]
-    async fn list_keys_is_literal_ordered_and_read_only_for_plain_and_session() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("inventory-platform.sqlite");
-        let storage = NativePlatformStorage::open(&path).unwrap();
-        let prefix = "bittery:runtime:platform-storage:%_\0:";
-        let first = format!("{prefix}\u{e000}");
-        let second = format!("{prefix}\u{10000}");
-        let near = "bittery:runtime:platform-storage:XY\0:near";
-
-        for area in ["devicePlain", "sessionSecret"] {
-            let value = format!("opaque-{area}-retained-value");
-            // Insert in the opposite order. UTF-8 orders E000 before 10000; UTF-16 does not.
-            for key in [second.as_str(), near, first.as_str()] {
-                assert_eq!(
-                    invoke(
-                        &storage,
-                        json!({
-                            "type": "set", "area": area, "key": key, "value": value
-                        })
-                    )
-                    .await,
-                    json!({"type": "done"})
-                );
-            }
-            let before = database_bytes(&path);
-
-            let response = invoke(
-                &storage,
-                json!({
-                    "type": "listKeys", "area": area, "prefix": prefix, "cursor": null
-                }),
-            )
-            .await;
-
-            assert_eq!(
-                response,
-                json!({
-                    "type": "keysPage", "version": 1, "family": "platformStorage",
-                    "backingAreas": [area], "keys": [first, second],
-                    "continuation": {"type": "end"}
-                })
-            );
-            for key in [second.as_str(), near, first.as_str()] {
-                assert_eq!(
-                    invoke(&storage, json!({"type": "get", "area": area, "key": key})).await,
-                    json!({"type": "value", "value": value})
-                );
-            }
-            assert!(
-                database_bytes(&path) == before,
-                "{area} enumeration must preserve the entire database and optional WAL"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn list_keys_pages_preserve_all_keys_and_bind_cursor_to_owner_and_selector() {
-        async fn page(
-            storage: &NativePlatformStorage,
-            prefix: &str,
-            cursor: Option<&str>,
-        ) -> Value {
-            let response = storage.invoke(Zeroizing::new(json!({
-                "type": "listKeys", "area": "devicePlain", "prefix": prefix, "cursor": cursor
-            }).to_string())).await.unwrap();
-            assert!(
-                response.len() <= 262_144,
-                "the complete serialized page is bounded"
-            );
-            let response: Value = serde_json::from_str(&response).unwrap();
-            assert!(response["keys"].as_array().unwrap().len() <= 128);
-            response
-        }
-
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("paged-platform.sqlite");
-        let storage = NativePlatformStorage::open(&path).unwrap();
-        let prefix = "bittery:runtime:platform-storage:paged:%_\0:";
-        let expected: Vec<String> = (0..129)
-            .map(|index| format!("{prefix}{index:03}"))
-            .collect();
-        for key in expected.iter().rev() {
-            assert_eq!(
-                invoke(
-                    &storage,
-                    json!({
-                        "type": "set", "area": "devicePlain", "key": key,
-                        "value": "opaque-paged-retained-value"
-                    })
-                )
-                .await,
-                json!({"type": "done"})
-            );
-        }
-        let before = database_bytes(&path);
-        let mut collected = Vec::<String>::new();
-        let mut cursor: Option<String> = None;
-        let mut first_cursor = None;
-        let mut checked_live_binding = false;
-        let mut reached_end = false;
-
-        for _ in 0..=expected.len() {
-            let response = page(&storage, prefix, cursor.as_deref()).await;
-            let keys: Vec<String> = response["keys"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|key| key.as_str().unwrap().to_owned())
-                .collect();
-            assert!(collected.len() + keys.len() <= expected.len());
-            assert_eq!(
-                keys,
-                expected[collected.len()..collected.len() + keys.len()]
-            );
-
-            if let Some(live_cursor) = cursor.as_deref().filter(|_| !checked_live_binding) {
-                assert_eq!(
-                    page(&storage, prefix, Some(live_cursor)).await,
-                    response,
-                    "repeating a live cursor must return the same page"
-                );
-                for (area, wrong_prefix) in [
-                    ("sessionSecret", prefix),
-                    (
-                        "devicePlain",
-                        "bittery:runtime:platform-storage:another-prefix:",
-                    ),
-                ] {
-                    assert!(
-                        storage
-                            .invoke(Zeroizing::new(
-                                json!({
-                                    "type": "listKeys", "area": area, "prefix": wrong_prefix,
-                                    "cursor": live_cursor
-                                })
-                                .to_string()
-                            ))
-                            .await
-                            .is_err(),
-                        "a cursor cannot change its area or prefix"
-                    );
-                }
-                checked_live_binding = true;
-            }
-
-            let continuation = match response["continuation"]["type"].as_str().unwrap() {
-                "more" => {
-                    assert!(!keys.is_empty());
-                    let next = response["continuation"]["cursor"].as_str().unwrap();
-                    assert!(!next.is_empty());
-                    assert_ne!(cursor.as_deref(), Some(next));
-                    first_cursor.get_or_insert_with(|| next.to_owned());
-                    cursor = Some(next.to_owned());
-                    json!({"type": "more", "cursor": next})
-                }
-                "end" => {
-                    reached_end = true;
-                    json!({"type": "end"})
-                }
-                _ => panic!("unexpected inventory continuation"),
-            };
-            assert_eq!(
-                response,
-                json!({
-                    "type": "keysPage", "version": 1, "family": "platformStorage",
-                    "backingAreas": ["devicePlain"], "keys": keys, "continuation": continuation
-                })
-            );
-            collected.extend(keys);
-            if reached_end {
-                break;
-            }
-        }
-        assert!(reached_end && checked_live_binding);
-        assert_eq!(collected, expected);
-        assert!(
-            database_bytes(&path) == before,
-            "pagination must not change DB or WAL bytes"
-        );
-
-        drop(storage);
-        let reopened = NativePlatformStorage::open(&path).unwrap();
-        let before_reopened = database_bytes(&path);
-        assert!(
-            reopened
-                .invoke(Zeroizing::new(
-                    json!({
-                        "type": "listKeys", "area": "devicePlain", "prefix": prefix,
-                        "cursor": first_cursor.expect("129 keys require continuation")
-                    })
-                    .to_string()
-                ))
-                .await
-                .is_err(),
-            "a cursor cannot survive native owner loss"
-        );
-        assert!(
-            database_bytes(&path) == before_reopened,
-            "refusing an old owner cursor must not change DB or WAL bytes"
-        );
     }
 
     #[tokio::test]

@@ -16,12 +16,6 @@ mod vault_retirement_dispatch_tests;
 
 use super::outcome::{CompletionResult, OutcomeResolutionAuthBudget, SemanticAnswer};
 use super::*;
-#[cfg(test)]
-#[path = "held_create_tests.rs"]
-mod held_create_tests;
-#[cfg(test)]
-#[path = "held_existing_item_tests.rs"]
-mod held_existing_item_tests;
 use crate::{
     auth_http::AuthenticatedOutcome,
     http_transport::HttpHeader,
@@ -110,11 +104,6 @@ impl DispatchLeases {
             .expect("dispatch lease lock poisoned")
             .get(operation_id)
             .map(|entry| entry.expires_at)
-    }
-
-    #[cfg(test)]
-    pub(super) fn is_held(&self, operation_id: &str) -> bool {
-        self.deadline(operation_id).is_some()
     }
 }
 
@@ -742,7 +731,6 @@ impl Runtime {
         &self,
         snapshot: &ReplicaSnapshot,
         operation: &OperationRecord,
-        hint: &crate::replica::ObservedOutcome,
         http: &AuthHttpClient<'_>,
         session: &mut CurrentSessionDocument,
         auth_budget: &mut OutcomeResolutionAuthBudget,
@@ -761,34 +749,19 @@ impl Runtime {
             .await
         {
             ExactSendOutcome::Outcome(outcome) => {
-                if operation.is_legacy_held() && &outcome != hint {
-                    return self.fail_account_module_at_snapshot(snapshot).await;
-                }
-                let result = self
-                    .complete_operation_fenced_with_auth_budget(
-                        &snapshot.account_id,
-                        operation,
-                        outcome,
-                        http,
-                        session,
-                        None,
-                        auth_budget,
-                    )
-                    .await;
-                if operation.is_legacy_held()
-                    && matches!(result, CompletionResult::Retry)
-                    && self.completion_scope_is_current(snapshot)
-                {
-                    self.persist_backoff(snapshot, operation).await;
-                }
-                result
+                self.complete_operation_fenced_with_auth_budget(
+                    &snapshot.account_id,
+                    operation,
+                    outcome,
+                    http,
+                    session,
+                    None,
+                    auth_budget,
+                )
+                .await
             }
             ExactSendOutcome::IdentityReused => {
-                if operation.is_legacy_held() {
-                    self.fail_account_module_at_snapshot(snapshot).await
-                } else {
-                    self.fail_account_module_fenced(&snapshot.account_id).await
-                }
+                self.fail_account_module_fenced(&snapshot.account_id).await
             }
             ExactSendOutcome::Deferred | ExactSendOutcome::RetryScheduled => {
                 CompletionResult::Retry
@@ -809,9 +782,6 @@ impl Runtime {
         session: &mut CurrentSessionDocument,
         auth_budget: &mut OutcomeResolutionAuthBudget,
     ) -> ExactSendOutcome {
-        if operation.is_legacy_held() && !self.completion_scope_is_current(snapshot) {
-            return ExactSendOutcome::Deferred;
-        }
         let Ok(now_ms) = self.clock.now_ms() else {
             return ExactSendOutcome::Deferred;
         };
@@ -842,9 +812,6 @@ impl Runtime {
             {
                 Ok(renewed) => {
                     *session = renewed;
-                    if operation.is_legacy_held() && !self.completion_scope_is_current(snapshot) {
-                        return ExactSendOutcome::Deferred;
-                    }
                     answer = http
                         .dispatch_operation(
                             session.token.as_ref(),
@@ -892,14 +859,8 @@ impl Runtime {
         snapshot: &ReplicaSnapshot,
         operation: &OperationRecord,
     ) -> ExactSendOutcome {
-        if operation.is_legacy_held() && !self.completion_scope_is_current(snapshot) {
-            return ExactSendOutcome::Deferred;
-        }
-        if self.persist_backoff(snapshot, operation).await || !operation.is_legacy_held() {
-            ExactSendOutcome::RetryScheduled
-        } else {
-            ExactSendOutcome::Deferred
-        }
+        self.persist_backoff(snapshot, operation).await;
+        ExactSendOutcome::RetryScheduled
     }
 
     /// The Runtime's only background loop: it owns every accepted Operation until an authoritative
@@ -1150,12 +1111,7 @@ impl Runtime {
             }
             let mut account_earliest: Option<u64> = None;
             let mut account_leased_elsewhere = false;
-            for entry in &snapshot.cross_account_moves {
-                // Missing original evidence is never scheduled, even when its source reservation
-                // is active. Gate before inspecting deadlines or acquiring an Operation lease.
-                let Some(workflow) = entry.captured() else {
-                    continue;
-                };
+            for workflow in &snapshot.cross_account_moves {
                 use crate::replica::{CrossAccountMoveDisposition, CrossAccountMoveStage};
                 if matches!(
                     workflow.stage,
@@ -1882,12 +1838,10 @@ impl Runtime {
     ) -> AttemptOutcome {
         let account_id = &snapshot.account_id;
         let mut auth_budget = OutcomeResolutionAuthBudget::default();
-        let mut held_hint = None;
 
-        // Retained retry history may include a legacy replacement attempt never sent under
-        // its current ID. Lookup safely handles both an undecided attempt and an answer this
-        // Device never saw; replay below proves the exact immutable request in either case.
-        if operation.is_legacy_held() || operation.scheduling.attempt_count > 0 {
+        // Lookup safely handles both an undecided attempt and an answer this Device never saw;
+        // replay below proves the exact immutable request in either case.
+        if operation.scheduling.attempt_count > 0 {
             match self
                 .lookup_operation_outcome(
                     account_id,
@@ -1898,31 +1852,17 @@ impl Runtime {
                 )
                 .await
             {
-                SemanticAnswer::Outcome(hint) => {
-                    // Lookup carries no request fingerprint. Replay the exact immutable request
-                    // for every kind: matching bytes replay the retained result; identity reuse
-                    // answers 422 without another semantic effect.
-                    if operation.is_legacy_held() {
-                        held_hint = Some(hint);
-                    }
-                }
+                // Lookup carries no request fingerprint. Replay the exact immutable request
+                // for every kind: matching bytes replay the retained result; identity reuse
+                // answers 422 without another semantic effect.
+                SemanticAnswer::Outcome(_) => {}
                 SemanticAnswer::IdentityReused => {
                     return self.fail_dispatch_at_snapshot(snapshot, operation).await;
                 }
                 // Nothing was decided yet, so the identical bytes still have to go.
-                SemanticAnswer::Undecided if operation.is_legacy_held() => {
-                    return AttemptOutcome::Parked;
-                }
                 SemanticAnswer::Undecided => {}
                 SemanticAnswer::Transient => {
-                    if operation.is_legacy_held() && !self.completion_scope_is_current(snapshot) {
-                        return AttemptOutcome::Parked;
-                    }
-                    if !self.persist_backoff(snapshot, operation).await
-                        && operation.is_legacy_held()
-                    {
-                        return AttemptOutcome::Parked;
-                    }
+                    self.persist_backoff(snapshot, operation).await;
                     return AttemptOutcome::Progressed;
                 }
                 SemanticAnswer::ReauthenticationRequired => return AttemptOutcome::Parked,
@@ -1934,9 +1874,6 @@ impl Runtime {
             .await
         {
             ExactSendOutcome::Outcome(outcome) => {
-                if held_hint.as_ref().is_some_and(|hint| hint != &outcome) {
-                    return self.fail_dispatch_at_snapshot(snapshot, operation).await;
-                }
                 self.finish_operation(
                     snapshot,
                     operation,
@@ -1950,7 +1887,6 @@ impl Runtime {
             ExactSendOutcome::IdentityReused => {
                 self.fail_dispatch_at_snapshot(snapshot, operation).await
             }
-            ExactSendOutcome::Deferred if operation.is_legacy_held() => AttemptOutcome::Parked,
             ExactSendOutcome::Deferred | ExactSendOutcome::RetryScheduled => {
                 AttemptOutcome::Progressed
             }
@@ -2003,12 +1939,7 @@ impl Runtime {
         {
             CompletionResult::Completed => AttemptOutcome::Progressed,
             CompletionResult::Retry => {
-                if operation.is_legacy_held() && !self.completion_scope_is_current(snapshot) {
-                    return AttemptOutcome::Parked;
-                }
-                if !self.persist_backoff(snapshot, operation).await && operation.is_legacy_held() {
-                    return AttemptOutcome::Parked;
-                }
+                self.persist_backoff(snapshot, operation).await;
                 AttemptOutcome::Progressed
             }
             CompletionResult::Reauthenticate | CompletionResult::Failed => AttemptOutcome::Parked,

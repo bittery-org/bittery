@@ -386,7 +386,6 @@ async fn refused_older_operations_frame_cannot_forget_newer_target_availability(
     let movement = source
         .cross_account_moves
         .iter()
-        .filter_map(|entry| entry.captured())
         .find(|movement| movement.operation_id == fixture.operation_id)
         .unwrap();
     let registration = fixture

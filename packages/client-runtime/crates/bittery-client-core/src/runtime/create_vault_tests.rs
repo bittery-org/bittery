@@ -2754,7 +2754,6 @@ pub(super) async fn seed_image_cleanup(
             checkpoint: CreateVaultCheckpoint::FinalRequestFrozen,
         }),
         scheduling: OperationSchedulingState::default(),
-        legacy_admission: None,
     };
     let (request, fingerprint) = super::create_vault::create_vault_http_request(
         operation.vault_id(),

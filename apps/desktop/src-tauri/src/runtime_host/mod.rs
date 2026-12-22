@@ -20,7 +20,6 @@ mod http;
 mod lease;
 mod native;
 mod native_source_transport;
-mod profile_source;
 mod recovery;
 mod recovery_files;
 mod renderer;

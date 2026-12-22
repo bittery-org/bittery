@@ -25,17 +25,6 @@ pub(super) fn validate_cross_account_identity(
     Ok(())
 }
 
-/// Exact original outcomes supplied by explicit remote-completion verification.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(remote = "Self", rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct LegacyCrossAccountCompletionProof {
-    pub target_create: ObservedOutcome,
-    pub source_trash: ObservedOutcome,
-    pub source_delete: ObservedOutcome,
-}
-
-crate::wire::map_only_serde!(LegacyCrossAccountCompletionProof);
-
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct CrossAccountMoveRecord {
@@ -50,12 +39,6 @@ pub(crate) struct CrossAccountMoveRecord {
     pub stage: CrossAccountMoveStage,
     pub disposition: CrossAccountMoveDisposition,
     pub scheduling: OperationSchedulingState,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "legacy_admission::present"
-    )]
-    pub legacy_admission: Option<Box<LegacyCrossAccountMoveAdmission>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -274,7 +257,6 @@ impl CrossAccountMoveItemOperation {
             create_vault: None,
             update_vault: None,
             scheduling: OperationSchedulingState::default(),
-            legacy_admission: None,
         };
         check_immutable_request(&operation)?;
         Ok(operation)
@@ -312,133 +294,7 @@ pub(crate) fn cross_account_item_metadata_matches(
         })
 }
 
-enum DestinationReauthorization {
-    Continue(Vec<AuthorityAttachmentRecord>),
-    FromTrashedCache(Box<AuthorityItemRecord>),
-    Complete(Box<LegacyCrossAccountCompletionProof>),
-}
-
 impl CrossAccountMoveRecord {
-    pub(crate) fn is_legacy_held(&self) -> bool {
-        self.legacy_admission
-            .as_ref()
-            .is_some_and(|admission| admission.disposition.is_held())
-    }
-
-    /// Supported first authorization shapes within an already-validated durable workflow.
-    pub(crate) fn supports_legacy_held_destination_reauthorization(&self) -> bool {
-        if !self.is_legacy_held() || !self.attachments.is_empty() {
-            return false;
-        }
-        match self.stage {
-            CrossAccountMoveStage::TargetCreate => {
-                self.children.len() == 1 && self.children[0].item().is_some()
-            }
-            CrossAccountMoveStage::SourceTrash => {
-                self.child_applied(0)
-                    && match self.children.as_slice() {
-                        [CrossAccountMoveChild::ItemOperation(_)] => true,
-                        [CrossAccountMoveChild::ItemOperation(_), CrossAccountMoveChild::ItemOperation(trash)] => {
-                            trash.step == CrossAccountMoveStep::SourceTrash
-                                && trash.result.is_none()
-                        }
-                        _ => false,
-                    }
-            }
-            CrossAccountMoveStage::SourceDelete => {
-                self.child_applied(0)
-                    && self.child_applied(1)
-                    && match self.children.as_slice() {
-                        [CrossAccountMoveChild::ItemOperation(_), CrossAccountMoveChild::ItemOperation(_)] => {
-                            true
-                        }
-                        [CrossAccountMoveChild::ItemOperation(_), CrossAccountMoveChild::ItemOperation(_), CrossAccountMoveChild::ItemOperation(delete)] => {
-                            delete.step == CrossAccountMoveStep::SourceDelete
-                                && delete.result.is_none()
-                        }
-                        _ => false,
-                    }
-            }
-            _ => false,
-        }
-    }
-
-    /// Only reachable original held Item prefixes may supply full completion candidates.
-    pub(crate) fn supports_legacy_held_destination_completion(&self) -> bool {
-        if !self.is_legacy_held() || !self.attachments.is_empty() {
-            return false;
-        }
-        match self.stage {
-            CrossAccountMoveStage::TargetCreate => matches!(self.children.as_slice(),
-                [CrossAccountMoveChild::ItemOperation(create)] if create.result.is_none()),
-            CrossAccountMoveStage::SourceTrash => {
-                self.child_applied(0)
-                    && match self.children.as_slice() {
-                        [CrossAccountMoveChild::ItemOperation(_)] => true,
-                        [CrossAccountMoveChild::ItemOperation(_), CrossAccountMoveChild::ItemOperation(trash)] => {
-                            trash.step == CrossAccountMoveStep::SourceTrash
-                                && trash.result.is_none()
-                        }
-                        _ => false,
-                    }
-            }
-            CrossAccountMoveStage::SourceDelete => {
-                self.child_applied(0)
-                    && self.child_applied(1)
-                    && match self.children.as_slice() {
-                        [CrossAccountMoveChild::ItemOperation(_), CrossAccountMoveChild::ItemOperation(_)] => {
-                            true
-                        }
-                        [CrossAccountMoveChild::ItemOperation(_), CrossAccountMoveChild::ItemOperation(_), CrossAccountMoveChild::ItemOperation(delete)] => {
-                            delete.step == CrossAccountMoveStep::SourceDelete
-                                && delete.result.as_ref().is_none_or(|outcome| {
-                                    matches!(outcome.result, OperationOutcomeResult::Applied { .. })
-                                })
-                        }
-                        _ => false,
-                    }
-            }
-            _ => false,
-        }
-    }
-
-    /// Derive the closed original request set and retain only matching durable prefix evidence.
-    pub(crate) fn legacy_completion_candidates(
-        &self,
-    ) -> Result<[CrossAccountMoveItemOperation; 3], RuntimeError> {
-        if !self.supports_legacy_held_destination_completion() {
-            return Err(replica_invariant(
-                "Legacy completion has no supported original Item prefix",
-            ));
-        }
-        let derive = |step| match self.legacy_item_child(step)? {
-            Some(CrossAccountMoveChild::ItemOperation(child)) => Ok(child),
-            _ => Err(replica_invariant(
-                "Legacy completion requires its fixed original Item request",
-            )),
-        };
-        let mut candidates = [
-            derive(CrossAccountMoveStep::TargetCreate)?,
-            derive(CrossAccountMoveStep::SourceTrash)?,
-            derive(CrossAccountMoveStep::SourceDelete)?,
-        ];
-        for (index, candidate) in candidates.iter_mut().enumerate() {
-            if let Some(existing) = self.children.get(index) {
-                let existing = existing.item().ok_or_else(|| {
-                    replica_invariant("Legacy completion cannot invent Attachment history")
-                })?;
-                candidate.result = existing.result.clone();
-                if &*candidate != existing {
-                    return Err(replica_invariant(
-                        "Legacy completion prefix changed its original identity or bytes",
-                    ));
-                }
-            }
-            self.validate_child(index, candidate)?;
-        }
-        Ok(candidates)
-    }
-
     pub(crate) fn source_overlay(&self, account_id: &AccountId) -> ReplicaItemRecord {
         ReplicaItemRecord {
             account_id: account_id.clone(),
@@ -466,8 +322,7 @@ impl CrossAccountMoveRecord {
         account_id: &AccountId,
         overlay: &ReplicaItemRecord,
     ) -> Result<(), RuntimeError> {
-        if self.is_legacy_held()
-            || self.stage == CrossAccountMoveStage::Completed
+        if self.stage == CrossAccountMoveStage::Completed
             || *overlay != self.source_overlay(account_id)
         {
             return Err(replica_invariant(
@@ -478,11 +333,18 @@ impl CrossAccountMoveRecord {
     }
 
     pub(crate) fn owns_source_item(&self) -> bool {
-        !self.is_legacy_held()
-            && !matches!(
-                self.stage,
-                CrossAccountMoveStage::Completed | CrossAccountMoveStage::Rejected
-            )
+        !matches!(
+            self.stage,
+            CrossAccountMoveStage::Completed | CrossAccountMoveStage::Rejected
+        )
+    }
+
+    /// Child identities this workflow already owns.
+    pub(crate) fn child_operation_ids(&self) -> impl Iterator<Item = &str> {
+        self.children
+            .iter()
+            .filter_map(CrossAccountMoveChild::item)
+            .map(|child| child.operation_id.as_str())
     }
 
     pub(crate) fn validate(
@@ -521,9 +383,6 @@ impl CrossAccountMoveRecord {
             return Err(replica_invariant(
                 "Cross-Account Move accepted baseline is inconsistent",
             ));
-        }
-        if let Some(admission) = &self.legacy_admission {
-            admission.validate(source_account_id, self)?;
         }
         self.validate_attachments(source_account_id)?;
         let attachment_count = self.attachments.len();
@@ -670,6 +529,35 @@ impl CrossAccountMoveRecord {
         Ok(())
     }
 
+    fn retire_destination(
+        &mut self,
+        revision: u64,
+        account: &AccountId,
+        incarnation: &Incarnation,
+    ) -> Result<(), RuntimeError> {
+        let binding = &mut self.destination_binding;
+        if binding.binding_revision != revision
+            || binding.account_id != *account
+            || binding.incarnation != *incarnation
+            || binding.status != CrossAccountMoveBindingStatus::Active
+        {
+            return Err(replica_invariant(
+                "Cross-Account Move retirement has no exact destination binding",
+            ));
+        }
+        binding.binding_revision = increment_revision(binding.binding_revision)?;
+        binding.status = CrossAccountMoveBindingStatus::Retired;
+        if !matches!(
+            self.stage,
+            CrossAccountMoveStage::Completed | CrossAccountMoveStage::Rejected
+        ) {
+            self.disposition = CrossAccountMoveDisposition::Blocked {
+                reason: CrossAccountMoveBlockedReason::DestinationRetired,
+            };
+        }
+        Ok(())
+    }
+
     fn child_applied(&self, index: usize) -> bool {
         self.children
             .get(index)
@@ -681,7 +569,7 @@ impl CrossAccountMoveRecord {
         index: usize,
         child: &CrossAccountMoveItemOperation,
     ) -> Result<(), RuntimeError> {
-        verify_item_request_path(&child.to_operation()?, self.legacy_admission.is_some())?;
+        verify_item_request_path(&child.to_operation()?)?;
         let (step, endpoint, kind, item, version) = match index {
             0 => (
                 CrossAccountMoveStep::TargetCreate,
@@ -784,21 +672,21 @@ impl ReplicaSnapshot {
         record: &CrossAccountMoveRecord,
     ) -> bool {
         let item_id = &record.source.id;
-        self.operations.iter().any(|operation| {
-            !operation.is_legacy_held() && operation.target.item_id() == Some(item_id.as_str())
-        }) || self
-            .attachment_move_preparations
+        self.operations
             .iter()
-            .any(|preparation| preparation.item_id == *item_id)
+            .any(|operation| operation.target.item_id() == Some(item_id.as_str()))
+            || self
+                .attachment_move_preparations
+                .iter()
+                .any(|preparation| preparation.item_id == *item_id)
             || self.cross_account_moves.iter().any(|other| {
-                other.operation_id() != record.operation_id
+                other.operation_id != record.operation_id
                     && other.owns_source_item()
-                    && other.source_item_id() == item_id.as_str()
+                    && other.source.id == *item_id
             })
             || self.items.iter().any(|overlay| {
                 overlay.item_id == *item_id
-                    && (record.is_legacy_held()
-                        || overlay.operation_id != record.operation_id
+                    && (overlay.operation_id != record.operation_id
                         || *overlay != record.source_overlay(&self.account_id))
             })
     }
@@ -817,7 +705,6 @@ impl AccountReplica {
             .items
             .get(item_id)
             .and_then(|overlay| self.cross_account_moves.get(&overlay.operation_id))
-            .and_then(CrossAccountMoveEntry::captured)
             .filter(|record| record.stage == CrossAccountMoveStage::Rejected)
         else {
             return;
@@ -840,14 +727,9 @@ impl AccountReplica {
     pub(super) fn admit_cross_account_move(
         &mut self,
         record: CrossAccountMoveRecord,
-        overlay: Option<ReplicaItemRecord>,
+        overlay: ReplicaItemRecord,
     ) -> Result<(), RuntimeError> {
         record.validate(&self.account_id, &self.user_id)?;
-        let initial_scheduling = record
-            .legacy_admission
-            .as_ref()
-            .map(|admission| admission.initial_scheduling())
-            .unwrap_or_default();
         if record.stage != CrossAccountMoveStage::TargetCreate
             || record.children[0]
                 .item()
@@ -855,13 +737,12 @@ impl AccountReplica {
             || record.destination_binding.status != CrossAccountMoveBindingStatus::Active
             || record.destination_binding.binding_revision != 0
             || record.disposition != CrossAccountMoveDisposition::Ready
-            || record.scheduling != initial_scheduling
+            || record.scheduling != OperationSchedulingState::default()
             || self
                 .bootstrap
                 .pending_vault_retirements
                 .contains(&record.source.vault_id)
-            || (!record.is_legacy_held()
-                && self.snapshot().item_has_optimistic_owner(&record.source.id))
+            || self.snapshot().item_has_optimistic_owner(&record.source.id)
             || self.operations.contains_key(&record.operation_id)
             || self
                 .attachment_move_preparations
@@ -889,20 +770,11 @@ impl AccountReplica {
                 "Cross-Account Move admission has no exact current source authority",
             ));
         }
-        if record.is_legacy_held() != overlay.is_none() {
-            return Err(replica_invariant(
-                "Cross-Account Move overlay disagrees with its admission disposition",
-            ));
-        }
-        if let Some(overlay) = &overlay {
-            self.check_item_scope(overlay)?;
-            record.validate_source_overlay(&self.account_id, overlay)?;
-        }
+        self.check_item_scope(&overlay)?;
+        record.validate_source_overlay(&self.account_id, &overlay)?;
         self.cross_account_moves
-            .insert(record.operation_id.clone(), record.into());
-        if let Some(overlay) = overlay {
-            self.items.insert(overlay.item_id.clone(), overlay);
-        }
+            .insert(record.operation_id.clone(), record);
+        self.items.insert(overlay.item_id.clone(), overlay);
         Ok(())
     }
 
@@ -916,7 +788,6 @@ impl AccountReplica {
         let previous = self
             .cross_account_moves
             .get(&operation_id)
-            .and_then(CrossAccountMoveEntry::captured)
             .ok_or_else(|| replica_invariant("Cross-Account Move is unknown"))?;
         next.validate(&self.account_id, &self.user_id)?;
         if previous.destination_binding.binding_revision != revision
@@ -925,7 +796,6 @@ impl AccountReplica {
             || previous.destination_identity != next.destination_identity
             || previous.source != next.source
             || previous.target != next.target
-            || previous.legacy_admission != next.legacy_admission
             || previous.destination_binding != next.destination_binding
             || previous.children.len() > next.children.len()
             || next.children.len() > previous.children.len() + 1
@@ -1037,7 +907,7 @@ impl AccountReplica {
         if completed {
             self.complete_cross_account_move_source(&next)?;
         }
-        self.cross_account_moves.insert(operation_id, next.into());
+        self.cross_account_moves.insert(operation_id, next);
         Ok(())
     }
 
@@ -1073,134 +943,21 @@ impl AccountReplica {
         incarnation: Incarnation,
         verified_attachments: Vec<AuthorityAttachmentRecord>,
     ) -> Result<(), RuntimeError> {
-        self.apply_destination_reauthorization(
-            operation_id,
-            revision,
-            account_id,
-            incarnation,
-            DestinationReauthorization::Continue(verified_attachments),
-        )
-    }
-
-    pub(super) fn reauthorize_and_complete_legacy_cross_account_move(
-        &mut self,
-        operation_id: &str,
-        revision: u64,
-        account_id: AccountId,
-        incarnation: Incarnation,
-        verified_outcomes: Box<LegacyCrossAccountCompletionProof>,
-    ) -> Result<(), RuntimeError> {
-        self.apply_destination_reauthorization(
-            operation_id,
-            revision,
-            account_id,
-            incarnation,
-            DestinationReauthorization::Complete(verified_outcomes),
-        )
-    }
-
-    pub(super) fn reauthorize_legacy_cross_account_move_from_trashed_cache(
-        &mut self,
-        operation_id: &str,
-        revision: u64,
-        account_id: AccountId,
-        incarnation: Incarnation,
-        verified_source: Box<AuthorityItemRecord>,
-    ) -> Result<(), RuntimeError> {
-        self.apply_destination_reauthorization(
-            operation_id,
-            revision,
-            account_id,
-            incarnation,
-            DestinationReauthorization::FromTrashedCache(verified_source),
-        )
-    }
-
-    fn apply_destination_reauthorization(
-        &mut self,
-        operation_id: &str,
-        revision: u64,
-        account_id: AccountId,
-        incarnation: Incarnation,
-        mode: DestinationReauthorization,
-    ) -> Result<(), RuntimeError> {
         let record = self
             .cross_account_moves
             .get(operation_id)
-            .and_then(CrossAccountMoveEntry::captured)
             .ok_or_else(|| replica_invariant("Cross-Account Move is unknown"))?;
-        let was_held = record.is_legacy_held();
-        let prior_hold = record
-            .legacy_admission
-            .as_ref()
-            .and_then(|admission| admission.disposition.prior_hold());
-        let completing = matches!(&mode, DestinationReauthorization::Complete(_));
-        let restores_overlay = was_held && matches!(&mode, DestinationReauthorization::Continue(_));
-        let supported = match &mode {
-            DestinationReauthorization::Continue(_) => {
-                !was_held || record.supports_legacy_held_destination_reauthorization()
-            }
-            DestinationReauthorization::FromTrashedCache(_) => {
-                record.stage == CrossAccountMoveStage::SourceDelete
-                    && record.supports_legacy_held_destination_reauthorization()
-            }
-            DestinationReauthorization::Complete(_) => {
-                record.supports_legacy_held_destination_completion()
-            }
-        };
-        let cache_matches = match &mode {
-            DestinationReauthorization::Continue(_) => {
-                !was_held
-                    || (self.bootstrap.state == ReplicaState::Ready
-                        && self
-                            .bootstrap
-                            .active_generation
-                            .as_ref()
-                            .and_then(|generation| {
-                                self.bootstrap
-                                    .items
-                                    .get(&(generation.clone(), record.source.id.clone()))
-                            })
-                            .is_some_and(|source| source == &record.source))
-            }
-            DestinationReauthorization::FromTrashedCache(verified_source) => {
-                self.bootstrap.state == ReplicaState::Ready
-                    && self.bootstrap.validate().is_ok()
-                    && self
-                        .bootstrap
-                        .active_generation
-                        .as_ref()
-                        .and_then(|generation| {
-                            self.bootstrap
-                                .items
-                                .get(&(generation.clone(), record.source.id.clone()))
-                        })
-                        == Some(verified_source.as_ref())
-                    && cross_account_item_matches(verified_source, &record.source, true)
-            }
-            DestinationReauthorization::Complete(_) => {
-                self.bootstrap.state == ReplicaState::Ready && self.bootstrap.validate().is_ok()
-            }
-        };
-        if !supported
-            || self
-                .snapshot()
-                .cross_account_move_has_conflicting_source_owner(record)
-            || (prior_hold.is_some()
-                && matches!(
-                    record.stage,
-                    CrossAccountMoveStage::Completed | CrossAccountMoveStage::Rejected
-                ))
-            || !cache_matches
+        if self
+            .snapshot()
+            .cross_account_move_has_conflicting_source_owner(record)
         {
             return Err(replica_invariant(
-                "Legacy Move authorization conflicts with its source ownership or accepted stage",
+                "Cross-Account Move reauthorization conflicts with its source ownership",
             ));
         }
         let mut record = record.clone();
         let binding = &mut record.destination_binding;
         if binding.binding_revision != revision
-            || (prior_hold.is_some() && binding.binding_revision == 0)
             || binding.status != CrossAccountMoveBindingStatus::Retired
             || account_id.as_str().is_empty()
             || incarnation.as_str().is_empty()
@@ -1210,103 +967,48 @@ impl AccountReplica {
                 "Cross-Account Move reauthorization has no exact retired binding",
             ));
         }
-        match mode {
-            DestinationReauthorization::Continue(verified_attachments) => {
-                let mut seen = HashSet::new();
-                for attachment in verified_attachments {
-                    if !seen.insert(attachment.id.clone()) {
-                        return Err(replica_invariant(
-                            "Move Resume received duplicate Attachment evidence",
-                        ));
-                    }
-                    let index = record
-                        .attachments
-                        .iter()
-                        .position(|checkpoint| checkpoint.target_attachment_id == attachment.id)
-                        .ok_or_else(|| {
-                            replica_invariant("Move Resume received an unknown target Attachment")
-                        })?;
-                    let Some(CrossAccountMoveChild::AttachmentRegistration(registration)) =
-                        record.children.get_mut(index + 1)
-                    else {
-                        return Err(replica_invariant(
-                            "Move Resume cannot prepare an undecided registration",
-                        ));
-                    };
-                    if registration.result.is_some() {
-                        return Err(replica_invariant(
-                            "Move Resume cannot replace retained Attachment evidence",
-                        ));
-                    }
-                    registration.result =
-                        Some(CrossAccountMoveAttachmentEvidence::VerifiedPresent {
-                            attachment: Box::new(attachment),
-                        });
-                }
+        let mut seen = HashSet::new();
+        for attachment in verified_attachments {
+            if !seen.insert(attachment.id.clone()) {
+                return Err(replica_invariant(
+                    "Move Resume received duplicate Attachment evidence",
+                ));
             }
-            // Full authority equality was checked before binding or accepted work can change.
-            DestinationReauthorization::FromTrashedCache(_) => {}
-            DestinationReauthorization::Complete(outcomes) => {
-                let mut candidates = record.legacy_completion_candidates()?;
-                let outcomes = [
-                    outcomes.target_create,
-                    outcomes.source_trash,
-                    outcomes.source_delete,
-                ];
-                for (index, (candidate, outcome)) in candidates.iter_mut().zip(outcomes).enumerate()
-                {
-                    if !matches!(outcome.result, OperationOutcomeResult::Applied { .. })
-                        || candidate
-                            .result
-                            .as_ref()
-                            .is_some_and(|retained| retained != &outcome)
-                    {
-                        return Err(replica_invariant(
-                            "Legacy completion cannot replace its original proof",
-                        ));
-                    }
-                    candidate.result = Some(outcome);
-                    record.validate_child(index, candidate)?;
-                }
-                record.children = candidates
-                    .into_iter()
-                    .map(CrossAccountMoveChild::ItemOperation)
-                    .collect();
-                record.stage = CrossAccountMoveStage::Completed;
-                record.disposition = CrossAccountMoveDisposition::Ready;
+            let index = record
+                .attachments
+                .iter()
+                .position(|checkpoint| checkpoint.target_attachment_id == attachment.id)
+                .ok_or_else(|| {
+                    replica_invariant("Move Resume received an unknown target Attachment")
+                })?;
+            let Some(CrossAccountMoveChild::AttachmentRegistration(registration)) =
+                record.children.get_mut(index + 1)
+            else {
+                return Err(replica_invariant(
+                    "Move Resume cannot prepare an undecided registration",
+                ));
+            };
+            if registration.result.is_some() {
+                return Err(replica_invariant(
+                    "Move Resume cannot replace retained Attachment evidence",
+                ));
             }
+            registration.result = Some(CrossAccountMoveAttachmentEvidence::VerifiedPresent {
+                attachment: Box::new(attachment),
+            });
         }
         let binding = &mut record.destination_binding;
         binding.binding_revision = increment_revision(binding.binding_revision)?;
         binding.account_id = account_id;
         binding.incarnation = incarnation;
         binding.status = CrossAccountMoveBindingStatus::Active;
-        if let Some(prior_hold) = prior_hold {
-            record
-                .legacy_admission
-                .as_mut()
-                .expect("prior hold has admission evidence")
-                .disposition =
-                LegacyWorkflowDisposition::DestinationReauthorized(LegacyWorkflowAuthorization {
-                    prior_hold,
-                    binding_revision: binding.binding_revision,
-                });
-        }
         if record.stage != CrossAccountMoveStage::Completed
             && record.stage != CrossAccountMoveStage::Rejected
         {
             record.disposition = CrossAccountMoveDisposition::Ready;
         }
         record.validate(&self.account_id, &self.user_id)?;
-        if completing {
-            self.complete_cross_account_move_source(&record)?;
-        } else if restores_overlay {
-            let overlay = record.source_overlay(&self.account_id);
-            self.check_item_scope(&overlay)?;
-            self.items.insert(overlay.item_id.clone(), overlay);
-        }
-        self.cross_account_moves
-            .insert(operation_id.into(), record.into());
+        self.cross_account_moves.insert(operation_id.into(), record);
         Ok(())
     }
 }

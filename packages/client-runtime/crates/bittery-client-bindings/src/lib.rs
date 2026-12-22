@@ -1844,10 +1844,6 @@ pub enum RuntimeRequest {
         team_id: String,
         invitation_id: String,
     },
-    InspectProfileAdmission,
-    AbortProfileAdmission {
-        admission_id: String,
-    },
     RecipientKeyScope {
         account_id: String,
     },
@@ -2236,8 +2232,6 @@ impl fmt::Debug for RuntimeRequest {
             | Self::ResendTeamInvitation { .. } => {
                 formatter.write_str("TeamInvitation([redacted Account scope])")
             }
-            Self::InspectProfileAdmission => formatter.write_str("InspectProfileAdmission"),
-            Self::AbortProfileAdmission { .. } => formatter.write_str("AbortProfileAdmission"),
             Self::RecipientKeyScope { .. }
             | Self::OwnKeyFingerprint { .. }
             | Self::VerifyRecipientKey { .. }
@@ -2632,74 +2626,6 @@ impl From<core::TravelModeProjection> for TravelModeProjection {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
-pub enum ProfileAdmissionImportPhase {
-    Preparing,
-    Aborting,
-    Aborted,
-    Committed,
-    Complete,
-}
-
-impl From<core::ProfileAdmissionImportPhase> for ProfileAdmissionImportPhase {
-    fn from(value: core::ProfileAdmissionImportPhase) -> Self {
-        match value {
-            core::ProfileAdmissionImportPhase::Preparing => Self::Preparing,
-            core::ProfileAdmissionImportPhase::Aborting => Self::Aborting,
-            core::ProfileAdmissionImportPhase::Aborted => Self::Aborted,
-            core::ProfileAdmissionImportPhase::Committed => Self::Committed,
-            core::ProfileAdmissionImportPhase::Complete => Self::Complete,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
-pub enum ProfileAdmissionResetPhase {
-    Wiping,
-    Wiped,
-}
-
-impl From<core::ProfileAdmissionResetPhase> for ProfileAdmissionResetPhase {
-    fn from(value: core::ProfileAdmissionResetPhase) -> Self {
-        match value {
-            core::ProfileAdmissionResetPhase::Wiping => Self::Wiping,
-            core::ProfileAdmissionResetPhase::Wiped => Self::Wiped,
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
-pub enum ProfileAdmissionInspectionState {
-    NotStarted,
-    Import {
-        admission_id: String,
-        phase: ProfileAdmissionImportPhase,
-    },
-    Reset {
-        wipe_id: String,
-        phase: ProfileAdmissionResetPhase,
-    },
-}
-
-impl From<core::ProfileAdmissionInspectionState> for ProfileAdmissionInspectionState {
-    fn from(value: core::ProfileAdmissionInspectionState) -> Self {
-        match value {
-            core::ProfileAdmissionInspectionState::NotStarted {} => Self::NotStarted,
-            core::ProfileAdmissionInspectionState::Import {
-                admission_id,
-                phase,
-            } => Self::Import {
-                admission_id,
-                phase: phase.into(),
-            },
-            core::ProfileAdmissionInspectionState::Reset { wipe_id, phase } => Self::Reset {
-                wipe_id,
-                phase: phase.into(),
-            },
-        }
-    }
-}
-
 #[derive(Clone, Debug, uniffi::Enum)]
 pub enum RuntimeResponse {
     AvailableVaultMembers {
@@ -2800,12 +2726,6 @@ pub enum RuntimeResponse {
         action: InvitationAdminAction,
         invitation_id: String,
         pending: Option<bool>,
-    },
-    ProfileAdmissionAborted {
-        admission_id: String,
-    },
-    ProfileAdmissionInspection {
-        state: ProfileAdmissionInspectionState,
     },
     CrossAccountMoveResumePrepared {
         guard: CrossAccountMoveResumeGuard,
@@ -3378,30 +3298,12 @@ pub struct AccountStatus {
     pub display_identity: Option<AccountDisplayIdentity>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
-pub enum ProfileAdmissionCleanupStatus {
-    Pending { pending_obligations: u64 },
-}
-
-impl From<core::ProfileAdmissionCleanupStatus> for ProfileAdmissionCleanupStatus {
-    fn from(value: core::ProfileAdmissionCleanupStatus) -> Self {
-        match value {
-            core::ProfileAdmissionCleanupStatus::Pending {
-                pending_obligations,
-            } => Self::Pending {
-                pending_obligations,
-            },
-        }
-    }
-}
-
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct RuntimeStatusProjection {
     pub account_id: Option<String>,
     pub revision: u64,
     pub accounts: Vec<AccountStatus>,
     pub closed: bool,
-    pub profile_admission_cleanup: Option<ProfileAdmissionCleanupStatus>,
 }
 
 #[derive(Clone, uniffi::Enum)]
@@ -3808,10 +3710,6 @@ impl From<RuntimeRequest> for core::RuntimeRequest {
                 team_id,
                 invitation_id,
             },
-            RuntimeRequest::InspectProfileAdmission => Self::InspectProfileAdmission {},
-            RuntimeRequest::AbortProfileAdmission { admission_id } => {
-                Self::AbortProfileAdmission { admission_id }
-            }
             RuntimeRequest::OwnKeyFingerprint { account_id } => Self::OwnKeyFingerprint {
                 account_id: account_id.into(),
             },
@@ -4472,14 +4370,6 @@ impl From<core::RuntimeResponse> for RuntimeResponse {
             | core::RuntimeResponse::TeamDeleted { .. }
             | core::RuntimeResponse::VaultMemberRoleUpdated { .. } => {
                 unreachable!("native binding cannot issue a Team administration request")
-            }
-            core::RuntimeResponse::ProfileAdmissionAborted { admission_id } => {
-                Self::ProfileAdmissionAborted { admission_id }
-            }
-            core::RuntimeResponse::ProfileAdmissionInspection { state } => {
-                Self::ProfileAdmissionInspection {
-                    state: state.into(),
-                }
             }
             core::RuntimeResponse::CrossAccountMoveResumePrepared { guard } => {
                 Self::CrossAccountMoveResumePrepared {
@@ -5609,14 +5499,12 @@ impl From<core::RuntimeStatusProjection> for RuntimeStatusProjection {
             revision,
             accounts,
             closed,
-            profile_admission_cleanup,
         } = value;
         Self {
             account_id: account_id.map(Into::into),
             revision,
             accounts: accounts.into_iter().map(Into::into).collect(),
             closed,
-            profile_admission_cleanup: profile_admission_cleanup.map(Into::into),
         }
     }
 }
@@ -6262,7 +6150,6 @@ pub enum CrossAccountMovePhase {
 #[derive(Clone, Debug, uniffi::Enum)]
 pub enum CrossAccountMoveDisposition {
     Ready,
-    LegacyHeld,
     Waiting {
         reason: CrossAccountMoveWaitingReason,
     },
@@ -6290,7 +6177,6 @@ pub enum CrossAccountMoveBlockedReason {
     TargetChanged,
     MissingProof,
     MissingArtifact,
-    MissingSourceEvidence,
 }
 impl From<core::CrossAccountMoveProjection> for CrossAccountMoveProjection {
     fn from(value: core::CrossAccountMoveProjection) -> Self {
@@ -6322,7 +6208,6 @@ impl From<core::CrossAccountMoveDisposition> for CrossAccountMoveDisposition {
     fn from(value: core::CrossAccountMoveDisposition) -> Self {
         match value {
             core::CrossAccountMoveDisposition::Ready => Self::Ready,
-            core::CrossAccountMoveDisposition::LegacyHeld => Self::LegacyHeld,
             core::CrossAccountMoveDisposition::Waiting { reason } => Self::Waiting {
                 reason: reason.into(),
             },
@@ -6362,9 +6247,6 @@ impl From<core::CrossAccountMoveBlockedReason> for CrossAccountMoveBlockedReason
             core::CrossAccountMoveBlockedReason::TargetChanged => Self::TargetChanged,
             core::CrossAccountMoveBlockedReason::MissingProof => Self::MissingProof,
             core::CrossAccountMoveBlockedReason::MissingArtifact => Self::MissingArtifact,
-            core::CrossAccountMoveBlockedReason::MissingSourceEvidence => {
-                Self::MissingSourceEvidence
-            }
         }
     }
 }
@@ -6373,8 +6255,6 @@ pub enum OperationResolution {
     Pending,
     Applied,
     Rejected,
-    LegacyFailed,
-    LegacyConflicted,
 }
 #[derive(Clone, Copy, Debug, uniffi::Enum)]
 pub enum OperationProjectionKind {
@@ -6414,12 +6294,6 @@ impl From<core::OperationsProjection> for OperationsProjection {
                         core::OperationResolution::Pending => OperationResolution::Pending,
                         core::OperationResolution::Applied => OperationResolution::Applied,
                         core::OperationResolution::Rejected => OperationResolution::Rejected,
-                        core::OperationResolution::LegacyFailed => {
-                            OperationResolution::LegacyFailed
-                        }
-                        core::OperationResolution::LegacyConflicted => {
-                            OperationResolution::LegacyConflicted
-                        }
                     },
                     imported_count: op.imported_count,
                     rejection_code: op.rejection_code,
@@ -6631,95 +6505,6 @@ pub enum ActivityKind {
     Blur,
 }
 
-#[cfg(test)]
-mod profile_admission_binding_tests {
-    use super::*;
-
-    #[test]
-    fn inspection_and_abort_keep_the_exact_catalog_identity() {
-        assert!(matches!(
-            core::RuntimeRequest::from(RuntimeRequest::InspectProfileAdmission),
-            core::RuntimeRequest::InspectProfileAdmission {}
-        ));
-        let request = RuntimeRequest::AbortProfileAdmission {
-            admission_id: "admission-opaque".into(),
-        };
-        assert!(!format!("{request:?}").contains("admission-opaque"));
-        assert!(
-            matches!(core::RuntimeRequest::from(request), core::RuntimeRequest::AbortProfileAdmission { admission_id } if admission_id == "admission-opaque")
-        );
-        assert!(
-            matches!(RuntimeResponse::from(core::RuntimeResponse::ProfileAdmissionAborted { admission_id: "admission-opaque".into() }), RuntimeResponse::ProfileAdmissionAborted { admission_id } if admission_id == "admission-opaque")
-        );
-        for phase in [
-            core::ProfileAdmissionImportPhase::Preparing,
-            core::ProfileAdmissionImportPhase::Aborting,
-            core::ProfileAdmissionImportPhase::Aborted,
-            core::ProfileAdmissionImportPhase::Committed,
-            core::ProfileAdmissionImportPhase::Complete,
-        ] {
-            let response =
-                RuntimeResponse::from(core::RuntimeResponse::ProfileAdmissionInspection {
-                    state: core::ProfileAdmissionInspectionState::Import {
-                        admission_id: "admission".into(),
-                        phase,
-                    },
-                });
-            assert!(
-                matches!(response, RuntimeResponse::ProfileAdmissionInspection { state: ProfileAdmissionInspectionState::Import { admission_id, phase: actual } } if admission_id == "admission" && format!("{actual:?}") == format!("{phase:?}"))
-            );
-        }
-        for phase in [
-            core::ProfileAdmissionResetPhase::Wiping,
-            core::ProfileAdmissionResetPhase::Wiped,
-        ] {
-            let response =
-                RuntimeResponse::from(core::RuntimeResponse::ProfileAdmissionInspection {
-                    state: core::ProfileAdmissionInspectionState::Reset {
-                        wipe_id: "wipe".into(),
-                        phase,
-                    },
-                });
-            assert!(
-                matches!(response, RuntimeResponse::ProfileAdmissionInspection { state: ProfileAdmissionInspectionState::Reset { wipe_id, phase: actual } } if wipe_id == "wipe" && format!("{actual:?}") == format!("{phase:?}"))
-            );
-        }
-        assert!(matches!(
-            RuntimeResponse::from(core::RuntimeResponse::ProfileAdmissionInspection {
-                state: core::ProfileAdmissionInspectionState::NotStarted {}
-            }),
-            RuntimeResponse::ProfileAdmissionInspection {
-                state: ProfileAdmissionInspectionState::NotStarted
-            }
-        ));
-    }
-
-    #[test]
-    fn cleanup_projection_preserves_pending_even_with_zero_obligations() {
-        for count in [0, u64::MAX] {
-            let projection = RuntimeStatusProjection::from(core::RuntimeStatusProjection {
-                account_id: None,
-                revision: 7,
-                accounts: Vec::new(),
-                closed: false,
-                profile_admission_cleanup: Some(core::ProfileAdmissionCleanupStatus::Pending {
-                    pending_obligations: count,
-                }),
-            });
-            assert!(
-                matches!(projection.profile_admission_cleanup, Some(ProfileAdmissionCleanupStatus::Pending { pending_obligations }) if pending_obligations == count)
-            );
-        }
-        let projection = RuntimeStatusProjection::from(core::RuntimeStatusProjection {
-            account_id: None,
-            revision: 8,
-            accounts: Vec::new(),
-            closed: true,
-            profile_admission_cleanup: None,
-        });
-        assert!(projection.profile_admission_cleanup.is_none());
-    }
-}
 impl From<ActivityKind> for core::ActivityKind {
     fn from(value: ActivityKind) -> Self {
         match value {

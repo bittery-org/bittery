@@ -1,12 +1,12 @@
 use super::domain::{
     apply_plan, AccountReplica, AttachmentMovePreparationRecord, AuthorityItemRecord,
     AuthorityVaultRecord, BootstrapAuthority, BootstrapGenerationId, BootstrapGenerationRecord,
-    BootstrapPageReceipt, CrossAccountMoveEntry, GuardedCommitPlan, ObservedOutcome,
+    BootstrapPageReceipt, CrossAccountMoveRecord, GuardedCommitPlan, ObservedOutcome,
     OperationReceiptRecord, OperationRecord, PlanMutation, PlanResult,
     ProtectedShareCapabilityRecord, ReplicaItemRecord, ReplicaSnapshot, ReplicaState,
     RotationAttemptRecord, SyncCursor,
 };
-use crate::wire::{decimal_u64, map_only_serde};
+use crate::wire::decimal_u64;
 use crate::{protocol::Incarnation, AccountId, RuntimeError, RuntimeErrorCode};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -71,122 +71,6 @@ impl ReplicaStore {
             Self::RotationAttempts => 11,
         }
     }
-}
-
-/// Physical presence only. A row does not require a corresponding Account head.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "persistence-contract-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(
-    feature = "persistence-contract-schema",
-    schemars(rename = "ReplicaPhysicalKey")
-)]
-#[serde(remote = "Self")]
-#[serde(
-    tag = "type",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
-)]
-pub(crate) enum ReplicaPhysicalKey {
-    Head {
-        #[cfg_attr(feature = "persistence-contract-schema", schemars(with = "String"))]
-        account_id: AccountId,
-    },
-    Row {
-        #[cfg_attr(feature = "persistence-contract-schema", schemars(with = "String"))]
-        account_id: AccountId,
-        store: ReplicaStore,
-        record_id: String,
-    },
-}
-
-impl ReplicaPhysicalKey {
-    pub(crate) fn physical_cmp(&self, other: &Self) -> std::cmp::Ordering {
-        super::inventory::compare(self, other)
-    }
-}
-
-/// Admission derives permitted physical tuples through the ordinary Replica row encoder. A
-/// second handwritten table mapping would miss new row owners or disagree with their exact keys.
-pub(crate) fn snapshot_physical_keys(
-    snapshot: &ReplicaSnapshot,
-) -> Result<Vec<ReplicaPhysicalKey>, RuntimeError> {
-    let mut keys = vec![ReplicaPhysicalKey::Head {
-        account_id: snapshot.account_id.clone(),
-    }];
-    keys.extend(
-        snapshot_rows(snapshot.clone())?
-            .into_iter()
-            .map(|row| ReplicaPhysicalKey::Row {
-                account_id: row.key.account_id,
-                store: row.store,
-                record_id: row.key.record_id,
-            }),
-    );
-    keys.sort_by(ReplicaPhysicalKey::physical_cmp);
-    if keys.windows(2).any(|pair| pair[0] == pair[1]) {
-        return Err(replica_invariant(
-            "Replica admission plan repeats a physical key",
-        ));
-    }
-    Ok(keys)
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "persistence-contract-schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub(crate) enum ReplicaInventoryFamily {
-    Replica,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "persistence-contract-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(
-    feature = "persistence-contract-schema",
-    schemars(rename = "ReplicaInventoryContinuation")
-)]
-#[serde(remote = "Self")]
-#[serde(
-    tag = "type",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
-)]
-pub(crate) enum ReplicaInventoryContinuation {
-    More { cursor: String },
-    // Keep this a struct so Serde enforces the closed control even when it has no fields.
-    End {},
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "persistence-contract-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(
-    feature = "persistence-contract-schema",
-    schemars(rename = "ReplicaInventoryPage")
-)]
-#[serde(remote = "Self")]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct ReplicaInventoryPage {
-    #[cfg_attr(
-        feature = "persistence-contract-schema",
-        schemars(schema_with = "inventory_version_schema")
-    )]
-    pub version: u32,
-    pub family: ReplicaInventoryFamily,
-    #[cfg_attr(feature = "persistence-contract-schema", schemars(length(max = 128)))]
-    pub entries: Vec<ReplicaPhysicalKey>,
-    pub continuation: ReplicaInventoryContinuation,
-}
-
-map_only_serde!(
-    ReplicaPhysicalKey,
-    ReplicaInventoryContinuation,
-    ReplicaInventoryPage,
-);
-
-#[cfg(feature = "persistence-contract-schema")]
-fn inventory_version_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
-    schemars::json_schema!({ "type": "integer", "const": 1 })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -372,10 +256,6 @@ pub(crate) struct PreparedReplicaCommit {
     deny_unknown_fields
 )]
 pub(crate) enum ReplicaPersistenceRequest {
-    Inventory {
-        #[serde(deserialize_with = "required_option::deserialize")]
-        cursor: Option<String>,
-    },
     Load {
         #[cfg_attr(feature = "persistence-contract-schema", schemars(with = "String"))]
         account_id: AccountId,
@@ -388,16 +268,6 @@ pub(crate) enum ReplicaPersistenceRequest {
     },
     AdvanceLockEpoch {
         prepared: PreparedLockEpochAdvance,
-    },
-    DeleteAccountIfUnchanged {
-        #[serde(deserialize_with = "deserialize_non_empty_account_id")]
-        #[cfg_attr(
-            feature = "persistence-contract-schema",
-            schemars(with = "String", length(min = 1))
-        )]
-        account_id: AccountId,
-        expected_head: ReplicaHead,
-        expected_rows: Vec<StoredReplicaRow>,
     },
     DeleteAccount {
         #[serde(deserialize_with = "deserialize_non_empty_account_id")]
@@ -419,10 +289,6 @@ pub(crate) enum ReplicaPersistenceRequest {
     deny_unknown_fields
 )]
 pub(crate) enum ReplicaPersistenceResponse {
-    AccountDeletion {
-        result: ReplicaAccountDeletionResult,
-    },
-    InventoryPage(ReplicaInventoryPage),
     Loaded {
         #[cfg_attr(
             feature = "persistence-contract-schema",
@@ -555,12 +421,9 @@ pub(super) fn prepare_commit(
             PlanMutation::RetireVaults { .. }
                 | PlanMutation::CompleteVaultRetirements { .. }
                 | PlanMutation::AdmitCrossAccountMove { .. }
-                | PlanMutation::AdmitLegacySourceUnavailableMove { .. }
                 | PlanMutation::AdvanceCrossAccountMove { .. }
                 | PlanMutation::RetireCrossAccountMoveDestination { .. }
                 | PlanMutation::ReauthorizeCrossAccountMoveDestination { .. }
-                | PlanMutation::ReauthorizeAndCompleteLegacyCrossAccountMove { .. }
-                | PlanMutation::ReauthorizeLegacyCrossAccountMoveFromTrashedCache { .. }
                 | PlanMutation::CommitAttachmentAuthority { .. }
                 | PlanMutation::BindRotationStart { .. }
                 | PlanMutation::ReconcileRotationStart { .. }
@@ -767,12 +630,9 @@ pub(super) fn prepare_commit(
                 },
             },
             PlanMutation::AdmitCrossAccountMove { .. }
-            | PlanMutation::AdmitLegacySourceUnavailableMove { .. }
             | PlanMutation::AdvanceCrossAccountMove { .. }
             | PlanMutation::RetireCrossAccountMoveDestination { .. }
             | PlanMutation::ReauthorizeCrossAccountMoveDestination { .. }
-            | PlanMutation::ReauthorizeAndCompleteLegacyCrossAccountMove { .. }
-            | PlanMutation::ReauthorizeLegacyCrossAccountMoveFromTrashedCache { .. }
             | PlanMutation::RetireVaults { .. }
             | PlanMutation::CompleteVaultRetirements { .. }
             | PlanMutation::ReconcileAppliedCreate { .. }
@@ -979,7 +839,7 @@ pub(crate) fn snapshot_rows(
         rows.push(stored_row(
             ReplicaStore::CrossAccountMoves,
             &snapshot.account_id,
-            record.operation_id(),
+            &record.operation_id,
             &record,
         )?);
     }
@@ -1100,13 +960,13 @@ pub(crate) fn reconstruct_snapshot(
                 }
             }
             ReplicaStore::CrossAccountMoves => {
-                let record: CrossAccountMoveEntry = serde_json::from_str(&row.payload_json)
+                let record: CrossAccountMoveRecord = serde_json::from_str(&row.payload_json)
                     .map_err(|_| {
                         replica_invariant("Replica Cross-Account Move payload is invalid")
                     })?;
-                if record.operation_id() != row.key.record_id
+                if record.operation_id != row.key.record_id
                     || cross_account_moves
-                        .insert(record.operation_id().to_owned(), record)
+                        .insert(record.operation_id.clone(), record)
                         .is_some()
                 {
                     return Err(replica_invariant(
@@ -1309,9 +1169,6 @@ pub(crate) fn reconstruct_snapshot(
     bootstrap
         .validate()
         .map_err(|_| replica_invariant("Replica Bootstrap authority is inconsistent"))?;
-    bootstrap
-        .validate_legacy_binding(&head.account_id, &head.user_id, &head.incarnation)
-        .map_err(|_| replica_invariant("Replica legacy admission binding is inconsistent"))?;
 
     let account = AccountReplica {
         account_id: head.account_id,
@@ -1621,56 +1478,4 @@ fn accepted_work_diff(
         }
     }
     Ok(writes)
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "persistence-contract-schema", derive(schemars::JsonSchema))]
-#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) enum ReplicaAccountDeletionResult {
-    Deleted {},
-    AlreadyAbsent {},
-    Conflict {},
-}
-
-pub(crate) fn admission_deletion_matches(
-    account_id: &AccountId,
-    expected_head: &ReplicaHead,
-    expected_rows: &[StoredReplicaRow],
-    actual_head: &ReplicaHead,
-    actual_rows: &[StoredReplicaRow],
-) -> Result<bool, RuntimeError> {
-    if expected_head.account_id != *account_id || account_id.as_str().is_empty() {
-        return Err(replica_invariant(
-            "Guarded Replica deletion identity disagrees",
-        ));
-    }
-    let mut keys = std::collections::HashSet::new();
-    for row in expected_rows {
-        if row.key.account_id != *account_id
-            || !keys.insert((row.store.physical_id(), row.key.record_id.as_str()))
-        {
-            return Err(replica_invariant(
-                "Guarded Replica deletion rows have invalid scope or duplicate keys",
-            ));
-        }
-    }
-    fn canonical(rows: &[StoredReplicaRow]) -> Vec<&StoredReplicaRow> {
-        let mut rows: Vec<_> = rows.iter().collect();
-        rows.sort_by(|left, right| {
-            left.key
-                .account_id
-                .as_str()
-                .as_bytes()
-                .cmp(right.key.account_id.as_str().as_bytes())
-                .then_with(|| left.store.physical_id().cmp(&right.store.physical_id()))
-                .then_with(|| {
-                    left.key
-                        .record_id
-                        .as_bytes()
-                        .cmp(right.key.record_id.as_bytes())
-                })
-        });
-        rows
-    }
-    Ok(expected_head == actual_head && canonical(expected_rows) == canonical(actual_rows))
 }

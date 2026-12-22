@@ -1,13 +1,7 @@
 //! Read-only preparation and explicit, stateless destination reauthorization.
 use super::*;
 use crate::protocol::CrossAccountMoveResumeGuard;
-use crate::replica::{AuthorityAttachmentRecord, LegacyCrossAccountCompletionProof};
-
-enum VerifiedResume {
-    Continuation(Vec<AuthorityAttachmentRecord>),
-    TrashedContinuation(Box<AuthorityItemRecord>),
-    LegacyCompletion(Box<LegacyCrossAccountCompletionProof>),
-}
+use crate::replica::AuthorityAttachmentRecord;
 
 impl Runtime {
     pub(in crate::runtime) async fn request_cross_account_move_resume(
@@ -47,10 +41,8 @@ impl Runtime {
         let captured_record = captured
             .cross_account_moves
             .iter()
-            .find(|record| record.operation_id() == operation_id)
-            .and_then(|record| record.captured())
+            .find(|record| record.operation_id == operation_id)
             .ok_or_else(|| move_error("The source Move is unavailable"))?;
-        require_held_resume_shape(captured_record)?;
         let attachment_access = tokio::select! {
             biased;
             () = cancellation.cancelled() => return Err(RuntimeError::new(RuntimeErrorCode::Cancelled, "Move Resume cancelled")),
@@ -71,10 +63,8 @@ impl Runtime {
         let record = source
             .cross_account_moves
             .iter()
-            .find(|record| record.operation_id() == operation_id)
-            .and_then(|record| record.captured())
+            .find(|record| record.operation_id == operation_id)
             .ok_or_else(|| move_error("The source Move is unavailable"))?;
-        require_held_resume_shape(record)?;
         if source.incarnation != captured.incarnation
             || record.attachments != captured_record.attachments
         {
@@ -137,7 +127,7 @@ impl Runtime {
             },
             cancellation.clone(),
         )?;
-        let verified = tokio::select! {
+        let verified_attachments = tokio::select! {
             biased;
             () = cancellation.cancelled() => return Err(RuntimeError::new(RuntimeErrorCode::Cancelled, "Move Resume authority was retired")),
             () = attachments::lease_lost(attachment_access.as_ref()) => { cancellation.cancel(); return Err(RuntimeError::new(RuntimeErrorCode::RetryableTransport, "Attachment Account lease was lost")); },
@@ -147,34 +137,12 @@ impl Runtime {
         if confirmation.is_none() {
             return Ok(RuntimeResponse::CrossAccountMoveResumePrepared { guard });
         }
-        let mutation = match verified {
-            VerifiedResume::Continuation(verified_attachments) => {
-                PlanMutation::ReauthorizeCrossAccountMoveDestination {
-                    operation_id: operation_id.clone(),
-                    expected_binding_revision: expected_revision,
-                    destination_account_id: target_account_id,
-                    destination_incarnation: target.incarnation.clone(),
-                    verified_attachments,
-                }
-            }
-            VerifiedResume::TrashedContinuation(verified_source) => {
-                PlanMutation::ReauthorizeLegacyCrossAccountMoveFromTrashedCache {
-                    operation_id: operation_id.clone(),
-                    expected_binding_revision: expected_revision,
-                    destination_account_id: target_account_id,
-                    destination_incarnation: target.incarnation.clone(),
-                    verified_source,
-                }
-            }
-            VerifiedResume::LegacyCompletion(verified_outcomes) => {
-                PlanMutation::ReauthorizeAndCompleteLegacyCrossAccountMove {
-                    operation_id: operation_id.clone(),
-                    expected_binding_revision: expected_revision,
-                    destination_account_id: target_account_id,
-                    destination_incarnation: target.incarnation.clone(),
-                    verified_outcomes,
-                }
-            }
+        let mutation = PlanMutation::ReauthorizeCrossAccountMoveDestination {
+            operation_id: operation_id.clone(),
+            expected_binding_revision: expected_revision,
+            destination_account_id: target_account_id,
+            destination_incarnation: target.incarnation.clone(),
+            verified_attachments,
         };
         let result = self
             .replica
@@ -199,9 +167,6 @@ impl Runtime {
             .map_err(resume_failure)?;
         accepted();
         self.device_revision.fetch_add(1, Ordering::SeqCst);
-        if record.is_legacy_held() {
-            let _ = self.decrypt_visible_items(&source.account_id);
-        }
         self.wake_dispatch();
         self.publish_all_unless_closed();
         if cancellation.is_cancelled() {
@@ -221,22 +186,13 @@ impl Runtime {
     }
 }
 
-fn require_held_resume_shape(record: &CrossAccountMoveRecord) -> Result<(), RuntimeError> {
-    if record.is_legacy_held()
-        && !record.supports_legacy_held_destination_reauthorization()
-        && !record.supports_legacy_held_destination_completion()
-    {
-        return Err(move_error(
-            "Stopped legacy Move requires its original target proof before reauthorization",
-        ));
-    }
-    Ok(())
-}
-
 impl Attempt<'_> {
     /// A lookup is only a candidate hint. Explicit Resume may prove an already-decided child
     /// using its exact request; it never executes an undecided child or advances a workflow stage.
-    async fn verify_resume(&self, prove_hints: bool) -> Result<VerifiedResume, MoveFailure> {
+    async fn verify_resume(
+        &self,
+        prove_hints: bool,
+    ) -> Result<Vec<AuthorityAttachmentRecord>, MoveFailure> {
         self.verify_artifacts().await?;
         let mut source = self
             .endpoint(self.source, &self.record.source_identity)
@@ -250,36 +206,17 @@ impl Attempt<'_> {
         let source_item = self
             .current(self.source, &self.record.source.id, &mut source)
             .await?;
-        let fresh_completion =
-            self.record.supports_legacy_held_destination_completion() && source_item.is_none();
-        // Only initial absence selects the full original completion candidates. Keep the same
-        // requests through lookup, replay and both authority checks; final-read absence retries.
-        let completion_children =
-            if fresh_completion {
-                Some(self.record.legacy_completion_candidates().map_err(|_| {
-                    MoveFailure::Blocked(CrossAccountMoveBlockedReason::MissingProof)
-                })?)
-            } else {
-                None
-            };
-        let children: Vec<_> = match &completion_children {
-            Some(children) => children.iter().collect(),
-            None => self
-                .record
-                .children
-                .iter()
-                .filter_map(CrossAccountMoveChild::item)
-                .collect(),
-        };
+        let children: Vec<_> = self
+            .record
+            .children
+            .iter()
+            .filter_map(CrossAccountMoveChild::item)
+            .collect();
         let mut evidence = Vec::with_capacity(children.len());
         for child in &children {
             let outcome = match &child.result {
-                Some(result)
-                    if !(fresh_completion && child.step == CrossAccountMoveStep::SourceDelete) =>
-                {
-                    Some(result.clone())
-                }
-                _ => match child.endpoint {
+                Some(result) => Some(result.clone()),
+                None => match child.endpoint {
                     CrossAccountMoveEndpoint::Source => {
                         self.lookup(self.source, child, &mut source).await?
                     }
@@ -288,14 +225,7 @@ impl Attempt<'_> {
                     }
                 },
             };
-            if (fresh_completion
-                && child.step == CrossAccountMoveStep::SourceDelete
-                && child
-                    .result
-                    .as_ref()
-                    .is_some_and(|retained| outcome.as_ref() != Some(retained)))
-                || outcome.as_ref().is_some_and(|outcome| !applied(outcome))
-            {
+            if outcome.as_ref().is_some_and(|outcome| !applied(outcome)) {
                 return Err(MoveFailure::Blocked(
                     CrossAccountMoveBlockedReason::MissingProof,
                 ));
@@ -347,7 +277,7 @@ impl Attempt<'_> {
         source: Option<&AuthorityItemRecord>,
         children: &[&CrossAccountMoveItemOperation],
         evidence: &[Option<ObservedOutcome>],
-    ) -> Result<VerifiedResume, MoveFailure> {
+    ) -> Result<Vec<AuthorityAttachmentRecord>, MoveFailure> {
         let decided = |step: CrossAccountMoveStep| {
             children
                 .iter()
@@ -372,45 +302,6 @@ impl Attempt<'_> {
             Some(item) => self.verify_target_attachments(Some(item), false)?,
             None => Vec::new(),
         };
-        let completion = if self.record.supports_legacy_held_destination_completion()
-            && source.is_none()
-            && created
-            && trashed
-            && deleted
-        {
-            let proof = |step: CrossAccountMoveStep| {
-                children
-                    .iter()
-                    .zip(evidence)
-                    .find_map(|(child, outcome)| {
-                        (child.step == step).then(|| outcome.clone()).flatten()
-                    })
-                    .ok_or(MoveFailure::Blocked(
-                        CrossAccountMoveBlockedReason::MissingProof,
-                    ))
-            };
-            Some(Box::new(LegacyCrossAccountCompletionProof {
-                target_create: proof(CrossAccountMoveStep::TargetCreate)?,
-                source_trash: proof(CrossAccountMoveStep::SourceTrash)?,
-                source_delete: proof(CrossAccountMoveStep::SourceDelete)?,
-            }))
-        } else {
-            None
-        };
-        if self.record.is_legacy_held()
-            && completion.is_none()
-            && !source.is_some_and(|item| {
-                same_item(
-                    item,
-                    &self.record.source,
-                    self.record.stage == CrossAccountMoveStage::SourceDelete,
-                )
-            })
-        {
-            return Err(MoveFailure::Blocked(
-                CrossAccountMoveBlockedReason::SourceChanged,
-            ));
-        }
         let source_matches = match source {
             Some(item) => !deleted && same_item(item, &self.record.source, trashed),
             None => deleted,
@@ -422,42 +313,7 @@ impl Attempt<'_> {
                 CrossAccountMoveBlockedReason::SourceChanged
             }));
         }
-        if let Some(outcome) = completion {
-            return Ok(VerifiedResume::LegacyCompletion(outcome));
-        }
-        if self.record.stage == CrossAccountMoveStage::SourceDelete
-            && self
-                .record
-                .supports_legacy_held_destination_reauthorization()
-        {
-            let cached = self
-                .source
-                .bootstrap
-                .active_generation
-                .as_ref()
-                .and_then(|generation| {
-                    self.source
-                        .bootstrap
-                        .items
-                        .get(&(generation.clone(), self.record.source.id.clone()))
-                });
-            if cached != Some(&self.record.source) {
-                let current = source.ok_or(MoveFailure::Blocked(
-                    CrossAccountMoveBlockedReason::SourceChanged,
-                ))?;
-                if cached != Some(current) || !same_item(current, &self.record.source, true) {
-                    return Err(MoveFailure::Blocked(
-                        CrossAccountMoveBlockedReason::SourceChanged,
-                    ));
-                }
-                // This function runs again after confirmation's final authority reads. Carry that
-                // exact DTO to the guarded mutation; neither layer may synthesize a source overlay.
-                return Ok(VerifiedResume::TrashedContinuation(Box::new(
-                    current.clone(),
-                )));
-            }
-        }
-        Ok(VerifiedResume::Continuation(additions))
+        Ok(additions)
     }
 }
 

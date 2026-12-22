@@ -9,7 +9,6 @@ description = "Shared Bittery client Runtime and Replica policy"
 default = []
 persistence-contract-schema = ["dep:schemars"]
 platform-storage-contract-schema = ["dep:schemars"]
-profile-admission-contract-schema = ["dep:schemars"]
 http-transport-contract-schema = ["dep:schemars"]
 runtime-protocol-contract-schema = ["dep:schemars", "bittery-crypto-core/contract-schema"]
 recovery-contract-schema = ["persistence-contract-schema"]
@@ -49,11 +48,6 @@ required-features = ["persistence-contract-schema"]
 name = "generate-platform-storage-contract-schema"
 path = "src/bin/generate_platform_storage_contract_schema.rs"
 required-features = ["platform-storage-contract-schema"]
-
-[[bin]]
-name = "generate-profile-admission-contract-schema"
-path = "src/bin/generate_profile_admission_contract_schema.rs"
-required-features = ["profile-admission-contract-schema"]
 
 [[bin]]
 name = "generate-http-transport-contract-schema"

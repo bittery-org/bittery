@@ -763,9 +763,6 @@ importers:
       '@bittery/config':
         specifier: workspace:*
         version: link:../config
-      '@bittery/crypto-wasm':
-        specifier: workspace:*
-        version: link:../crypto/wasm
       '@types/react':
         specifier: 'catalog:'
         version: 19.2.18

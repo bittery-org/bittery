@@ -63,30 +63,9 @@ export async function nativeNetwork(directory: string) {
 	};
 	const deletionTarget = join(directory, "network-deletion-target");
 	const deletionReply = join(directory, "network-deletion-reply");
-	const createTarget = join(directory, "network-create-target");
-	const createReply = join(directory, "network-create-reply");
 	writeFileSync(deletionTarget, "", { mode: 0o600 });
 	writeFileSync(deletionReply, "", { mode: 0o600 });
-	writeFileSync(createTarget, "", { mode: 0o600 });
-	writeFileSync(createReply, "", { mode: 0o600 });
 	let target: { vaultId: string; operationId: string } | undefined;
-	let create:
-		| {
-				vaultId: string;
-				itemId: string;
-				operationId: string;
-		  }
-		| undefined;
-	let heldCreateReply: ServerResponse | undefined;
-	let lostCreates = 0;
-	const createRequests: {
-		path: string;
-		operationId: string;
-		body: string;
-	}[] = [];
-	const createResponses: { status: number; body: string }[] = [];
-	const createOutcomeLookups: { path: string; status: number; body: string }[] =
-		[];
 	const deletionRequests: {
 		operationId: string;
 		vaultId: string;
@@ -218,17 +197,6 @@ export async function nativeNetwork(directory: string) {
 		const exactDeletion =
 			targetDeletion &&
 			incoming.headers["idempotency-key"] === target?.operationId;
-		const targetCreate =
-			create !== undefined &&
-			incoming.method === "PUT" &&
-			path === `/api/v1/vaults/${create.vaultId}/items/${create.itemId}`;
-		const exactCreate =
-			targetCreate &&
-			incoming.headers["idempotency-key"] === create?.operationId;
-		const exactCreateOutcomeLookup =
-			create !== undefined &&
-			incoming.method === "GET" &&
-			path === `/api/v1/operations/${create.operationId}`;
 		const deletionFirst = mode === "deletion-first";
 		const itemMutation =
 			path.startsWith("/api/v1/items") && incoming.method !== "GET";
@@ -259,31 +227,12 @@ export async function nativeNetwork(directory: string) {
 					});
 			});
 		}
-		if (targetCreate && createRequests.length < 8) {
-			const chunks: Buffer[] = [];
-			let length = 0;
-			incoming.on("data", (chunk: Buffer) => {
-				length += chunk.length;
-				if (length <= 65536) chunks.push(chunk);
-			});
-			incoming.on("end", () => {
-				createRequests.push({
-					path,
-					operationId: String(incoming.headers["idempotency-key"]),
-					body:
-						length <= 65536
-							? Buffer.concat(chunks).toString("utf8")
-							: "oversized",
-				});
-			});
-		}
 		const bootstrapOnly =
 			mode === "bootstrap-only" &&
 			incoming.method !== "GET" &&
 			!path.startsWith("/api/v1/auth/") &&
 			!path.startsWith("/api/v1/sync/") &&
-			!exactDeletion &&
-			!exactCreate;
+			!exactDeletion;
 		if (
 			mode === "offline" ||
 			blockMove ||
@@ -311,73 +260,6 @@ export async function nativeNetwork(directory: string) {
 				agent: false,
 			},
 			(response) => {
-				if (exactCreateOutcomeLookup) {
-					const chunks: Buffer[] = [];
-					let length = 0;
-					response.on("data", (chunk: Buffer) => {
-						length += chunk.length;
-						if (length <= 65536) chunks.push(chunk);
-					});
-					response.on("end", () => {
-						createOutcomeLookups.push({
-							path,
-							status: response.statusCode ?? 502,
-							body:
-								length <= 65536
-									? Buffer.concat(chunks).toString("utf8")
-									: "oversized",
-						});
-					});
-				}
-				if (exactCreate && response.statusCode === 200) {
-					const chunks: Buffer[] = [];
-					let length = 0;
-					response.on("data", (chunk: Buffer) => {
-						length += chunk.length;
-						if (length <= 65536) chunks.push(chunk);
-					});
-					response.on("end", () => {
-						const bytes = Buffer.concat(chunks);
-						if (length > 65536) return;
-						const body = bytes.toString("utf8");
-						createResponses.push({ status: 200, body });
-						if (mode !== "create-loss" || lostCreates !== 0) return;
-						let value: {
-							kind?: unknown;
-							operationId?: unknown;
-							result?: {
-								status?: unknown;
-								itemId?: unknown;
-								version?: unknown;
-							};
-						};
-						try {
-							value = JSON.parse(body);
-						} catch {
-							outgoing.destroy();
-							return;
-						}
-						if (
-							value.kind !== "create_item" ||
-							value.operationId !== create?.operationId ||
-							value.result?.status !== "applied" ||
-							value.result.itemId !== create?.itemId ||
-							typeof value.result.version !== "number" ||
-							heldCreateReply
-						) {
-							outgoing.destroy();
-							return;
-						}
-						writeFileSync(createReply, bytes);
-						heldCreateReply = outgoing;
-						lostCreates++;
-					});
-					if (mode === "create-loss" && lostCreates === 0) {
-						response.on("error", () => outgoing.destroy());
-						response.resume();
-						return;
-					}
-				}
 				if (
 					travelLoss &&
 					incoming.method === "GET" &&
@@ -639,7 +521,6 @@ export async function nativeNetwork(directory: string) {
 			next !== "travel-disable-reconcile" &&
 			next !== "travel-disable-wrong-password" &&
 			next !== "travel-disable-password-retry" &&
-			next !== "create-loss" &&
 			next !== "deletion-first"
 		)
 			return;
@@ -669,47 +550,10 @@ export async function nativeNetwork(directory: string) {
 				return;
 			}
 		}
-		if (next === "create-loss") {
-			try {
-				const value: unknown = JSON.parse(readFileSync(createTarget, "utf8"));
-				if (
-					typeof value !== "object" ||
-					value === null ||
-					Object.keys(value).sort().join(",") !== "itemId,operationId,vaultId"
-				)
-					return;
-				const selected = value as {
-					vaultId: unknown;
-					itemId: unknown;
-					operationId: unknown;
-				};
-				if (
-					![selected.vaultId, selected.itemId, selected.operationId].every(
-						(id) =>
-							typeof id === "string" &&
-							/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
-								id,
-							),
-					)
-				)
-					return;
-				create = {
-					vaultId: selected.vaultId as string,
-					itemId: selected.itemId as string,
-					operationId: selected.operationId as string,
-				};
-			} catch {
-				return;
-			}
-		}
 		mode = next;
 		if (mode !== "travel-loss-held" && heldTravelReply) {
 			heldTravelReply.destroy();
 			heldTravelReply = undefined;
-		}
-		if (mode !== "create-loss" && heldCreateReply) {
-			heldCreateReply.destroy();
-			heldCreateReply = undefined;
 		}
 		if (mode === "offline" || mode === "deletion-first")
 			for (const socket of sockets) socket.destroy();
@@ -723,8 +567,6 @@ export async function nativeNetwork(directory: string) {
 		blockedMove,
 		deletionTarget,
 		deletionReply,
-		createTarget,
-		createReply,
 		travelCommitted,
 		get travelLossEvidence() {
 			return { ...travelLossEvidence };
@@ -734,18 +576,6 @@ export async function nativeNetwork(directory: string) {
 		},
 		get lostDeletions() {
 			return lostDeletions;
-		},
-		get lostCreates() {
-			return lostCreates;
-		},
-		get createRequests() {
-			return createRequests.slice();
-		},
-		get createResponses() {
-			return createResponses.slice();
-		},
-		get createOutcomeLookups() {
-			return createOutcomeLookups.slice();
 		},
 		get travelDisableEvidence() {
 			return {
@@ -783,7 +613,6 @@ export async function nativeNetwork(directory: string) {
 		},
 		async close() {
 			unwatchFile(control, update);
-			heldCreateReply?.destroy();
 			for (const socket of sockets) socket.destroy();
 			await new Promise<void>((resolve, reject) =>
 				server.close((error) => (error ? reject(error) : resolve())),

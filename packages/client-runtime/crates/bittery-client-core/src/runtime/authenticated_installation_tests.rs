@@ -7,8 +7,6 @@ mod cross_account_move;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "native_authority_tests.rs"]
 mod native_authority;
-#[path = "profile_admission_catalog_tests.rs"]
-mod profile_admission_catalog;
 #[path = "shared_vault_tests.rs"]
 mod shared_vault;
 #[path = "travel_disable_tests.rs"]

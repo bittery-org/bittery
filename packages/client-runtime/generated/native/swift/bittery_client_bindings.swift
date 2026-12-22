@@ -7462,16 +7462,14 @@ public struct RuntimeStatusProjection: Equatable, Hashable {
     public var revision: UInt64
     public var accounts: [AccountStatus]
     public var closed: Bool
-    public var profileAdmissionCleanup: ProfileAdmissionCleanupStatus?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(accountId: String?, revision: UInt64, accounts: [AccountStatus], closed: Bool, profileAdmissionCleanup: ProfileAdmissionCleanupStatus?) {
+    public init(accountId: String?, revision: UInt64, accounts: [AccountStatus], closed: Bool) {
         self.accountId = accountId
         self.revision = revision
         self.accounts = accounts
         self.closed = closed
-        self.profileAdmissionCleanup = profileAdmissionCleanup
     }
 
 
@@ -7493,8 +7491,7 @@ public struct FfiConverterTypeRuntimeStatusProjection: FfiConverterRustBuffer {
                 accountId: FfiConverterOptionString.read(from: &buf),
                 revision: FfiConverterUInt64.read(from: &buf),
                 accounts: FfiConverterSequenceTypeAccountStatus.read(from: &buf),
-                closed: FfiConverterBool.read(from: &buf),
-                profileAdmissionCleanup: FfiConverterOptionTypeProfileAdmissionCleanupStatus.read(from: &buf)
+                closed: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -7503,7 +7500,6 @@ public struct FfiConverterTypeRuntimeStatusProjection: FfiConverterRustBuffer {
         FfiConverterUInt64.write(value.revision, into: &buf)
         FfiConverterSequenceTypeAccountStatus.write(value.accounts, into: &buf)
         FfiConverterBool.write(value.closed, into: &buf)
-        FfiConverterOptionTypeProfileAdmissionCleanupStatus.write(value.profileAdmissionCleanup, into: &buf)
     }
 }
 
@@ -9142,7 +9138,6 @@ public enum CrossAccountMoveBlockedReason: Equatable, Hashable {
     case targetChanged
     case missingProof
     case missingArtifact
-    case missingSourceEvidence
 
 
 
@@ -9174,8 +9169,6 @@ public struct FfiConverterTypeCrossAccountMoveBlockedReason: FfiConverterRustBuf
 
         case 5: return .missingArtifact
 
-        case 6: return .missingSourceEvidence
-
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
@@ -9203,10 +9196,6 @@ public struct FfiConverterTypeCrossAccountMoveBlockedReason: FfiConverterRustBuf
         case .missingArtifact:
             writeInt(&buf, Int32(5))
 
-
-        case .missingSourceEvidence:
-            writeInt(&buf, Int32(6))
-
         }
     }
 }
@@ -9233,7 +9222,6 @@ public func FfiConverterTypeCrossAccountMoveBlockedReason_lower(_ value: CrossAc
 public enum CrossAccountMoveDisposition: Equatable, Hashable {
 
     case ready
-    case legacyHeld
     case waiting(reason: CrossAccountMoveWaitingReason
     )
     case blocked(reason: CrossAccountMoveBlockedReason
@@ -9263,15 +9251,13 @@ public struct FfiConverterTypeCrossAccountMoveDisposition: FfiConverterRustBuffe
 
         case 1: return .ready
 
-        case 2: return .legacyHeld
-
-        case 3: return .waiting(reason: try FfiConverterTypeCrossAccountMoveWaitingReason.read(from: &buf)
+        case 2: return .waiting(reason: try FfiConverterTypeCrossAccountMoveWaitingReason.read(from: &buf)
         )
 
-        case 4: return .blocked(reason: try FfiConverterTypeCrossAccountMoveBlockedReason.read(from: &buf)
+        case 3: return .blocked(reason: try FfiConverterTypeCrossAccountMoveBlockedReason.read(from: &buf)
         )
 
-        case 5: return .rejected(code: try FfiConverterString.read(from: &buf)
+        case 4: return .rejected(code: try FfiConverterString.read(from: &buf)
         )
 
         default: throw UniffiInternalError.unexpectedEnumCase
@@ -9286,22 +9272,18 @@ public struct FfiConverterTypeCrossAccountMoveDisposition: FfiConverterRustBuffe
             writeInt(&buf, Int32(1))
 
 
-        case .legacyHeld:
-            writeInt(&buf, Int32(2))
-
-
         case let .waiting(reason):
-            writeInt(&buf, Int32(3))
+            writeInt(&buf, Int32(2))
             FfiConverterTypeCrossAccountMoveWaitingReason.write(reason, into: &buf)
 
 
         case let .blocked(reason):
-            writeInt(&buf, Int32(4))
+            writeInt(&buf, Int32(3))
             FfiConverterTypeCrossAccountMoveBlockedReason.write(reason, into: &buf)
 
 
         case let .rejected(code):
-            writeInt(&buf, Int32(5))
+            writeInt(&buf, Int32(4))
             FfiConverterString.write(code, into: &buf)
 
         }
@@ -10537,8 +10519,6 @@ public enum OperationResolution: Equatable, Hashable {
     case pending
     case applied
     case rejected
-    case legacyFailed
-    case legacyConflicted
 
 
 
@@ -10566,10 +10546,6 @@ public struct FfiConverterTypeOperationResolution: FfiConverterRustBuffer {
 
         case 3: return .rejected
 
-        case 4: return .legacyFailed
-
-        case 5: return .legacyConflicted
-
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
@@ -10588,14 +10564,6 @@ public struct FfiConverterTypeOperationResolution: FfiConverterRustBuffer {
 
         case .rejected:
             writeInt(&buf, Int32(3))
-
-
-        case .legacyFailed:
-            writeInt(&buf, Int32(4))
-
-
-        case .legacyConflicted:
-            writeInt(&buf, Int32(5))
 
         }
     }
@@ -10762,306 +10730,6 @@ public func FfiConverterTypePasskeyStatusReason_lift(_ buf: RustBuffer) throws -
 #endif
 public func FfiConverterTypePasskeyStatusReason_lower(_ value: PasskeyStatusReason) -> RustBuffer {
     return FfiConverterTypePasskeyStatusReason.lower(value)
-}
-
-
-// Note that we don't yet support `indirect` for enums.
-// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
-
-public enum ProfileAdmissionCleanupStatus: Equatable, Hashable {
-
-    case pending(pendingObligations: UInt64
-    )
-
-
-
-
-
-}
-
-#if compiler(>=6)
-extension ProfileAdmissionCleanupStatus: Sendable {}
-#endif
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeProfileAdmissionCleanupStatus: FfiConverterRustBuffer {
-    typealias SwiftType = ProfileAdmissionCleanupStatus
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ProfileAdmissionCleanupStatus {
-        let variant: Int32 = try readInt(&buf)
-        switch variant {
-
-        case 1: return .pending(pendingObligations: try FfiConverterUInt64.read(from: &buf)
-        )
-
-        default: throw UniffiInternalError.unexpectedEnumCase
-        }
-    }
-
-    public static func write(_ value: ProfileAdmissionCleanupStatus, into buf: inout [UInt8]) {
-        switch value {
-
-
-        case let .pending(pendingObligations):
-            writeInt(&buf, Int32(1))
-            FfiConverterUInt64.write(pendingObligations, into: &buf)
-
-        }
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeProfileAdmissionCleanupStatus_lift(_ buf: RustBuffer) throws -> ProfileAdmissionCleanupStatus {
-    return try FfiConverterTypeProfileAdmissionCleanupStatus.lift(buf)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeProfileAdmissionCleanupStatus_lower(_ value: ProfileAdmissionCleanupStatus) -> RustBuffer {
-    return FfiConverterTypeProfileAdmissionCleanupStatus.lower(value)
-}
-
-
-// Note that we don't yet support `indirect` for enums.
-// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
-
-public enum ProfileAdmissionImportPhase: Equatable, Hashable {
-
-    case preparing
-    case aborting
-    case aborted
-    case committed
-    case complete
-
-
-
-
-
-}
-
-#if compiler(>=6)
-extension ProfileAdmissionImportPhase: Sendable {}
-#endif
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeProfileAdmissionImportPhase: FfiConverterRustBuffer {
-    typealias SwiftType = ProfileAdmissionImportPhase
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ProfileAdmissionImportPhase {
-        let variant: Int32 = try readInt(&buf)
-        switch variant {
-
-        case 1: return .preparing
-
-        case 2: return .aborting
-
-        case 3: return .aborted
-
-        case 4: return .committed
-
-        case 5: return .complete
-
-        default: throw UniffiInternalError.unexpectedEnumCase
-        }
-    }
-
-    public static func write(_ value: ProfileAdmissionImportPhase, into buf: inout [UInt8]) {
-        switch value {
-
-
-        case .preparing:
-            writeInt(&buf, Int32(1))
-
-
-        case .aborting:
-            writeInt(&buf, Int32(2))
-
-
-        case .aborted:
-            writeInt(&buf, Int32(3))
-
-
-        case .committed:
-            writeInt(&buf, Int32(4))
-
-
-        case .complete:
-            writeInt(&buf, Int32(5))
-
-        }
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeProfileAdmissionImportPhase_lift(_ buf: RustBuffer) throws -> ProfileAdmissionImportPhase {
-    return try FfiConverterTypeProfileAdmissionImportPhase.lift(buf)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeProfileAdmissionImportPhase_lower(_ value: ProfileAdmissionImportPhase) -> RustBuffer {
-    return FfiConverterTypeProfileAdmissionImportPhase.lower(value)
-}
-
-
-// Note that we don't yet support `indirect` for enums.
-// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
-
-public enum ProfileAdmissionInspectionState: Equatable, Hashable {
-
-    case notStarted
-    case `import`(admissionId: String, phase: ProfileAdmissionImportPhase
-    )
-    case reset(wipeId: String, phase: ProfileAdmissionResetPhase
-    )
-
-
-
-
-
-}
-
-#if compiler(>=6)
-extension ProfileAdmissionInspectionState: Sendable {}
-#endif
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeProfileAdmissionInspectionState: FfiConverterRustBuffer {
-    typealias SwiftType = ProfileAdmissionInspectionState
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ProfileAdmissionInspectionState {
-        let variant: Int32 = try readInt(&buf)
-        switch variant {
-
-        case 1: return .notStarted
-
-        case 2: return .`import`(admissionId: try FfiConverterString.read(from: &buf), phase: try FfiConverterTypeProfileAdmissionImportPhase.read(from: &buf)
-        )
-
-        case 3: return .reset(wipeId: try FfiConverterString.read(from: &buf), phase: try FfiConverterTypeProfileAdmissionResetPhase.read(from: &buf)
-        )
-
-        default: throw UniffiInternalError.unexpectedEnumCase
-        }
-    }
-
-    public static func write(_ value: ProfileAdmissionInspectionState, into buf: inout [UInt8]) {
-        switch value {
-
-
-        case .notStarted:
-            writeInt(&buf, Int32(1))
-
-
-        case let .`import`(admissionId,phase):
-            writeInt(&buf, Int32(2))
-            FfiConverterString.write(admissionId, into: &buf)
-            FfiConverterTypeProfileAdmissionImportPhase.write(phase, into: &buf)
-
-
-        case let .reset(wipeId,phase):
-            writeInt(&buf, Int32(3))
-            FfiConverterString.write(wipeId, into: &buf)
-            FfiConverterTypeProfileAdmissionResetPhase.write(phase, into: &buf)
-
-        }
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeProfileAdmissionInspectionState_lift(_ buf: RustBuffer) throws -> ProfileAdmissionInspectionState {
-    return try FfiConverterTypeProfileAdmissionInspectionState.lift(buf)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeProfileAdmissionInspectionState_lower(_ value: ProfileAdmissionInspectionState) -> RustBuffer {
-    return FfiConverterTypeProfileAdmissionInspectionState.lower(value)
-}
-
-
-// Note that we don't yet support `indirect` for enums.
-// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
-
-public enum ProfileAdmissionResetPhase: Equatable, Hashable {
-
-    case wiping
-    case wiped
-
-
-
-
-
-}
-
-#if compiler(>=6)
-extension ProfileAdmissionResetPhase: Sendable {}
-#endif
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeProfileAdmissionResetPhase: FfiConverterRustBuffer {
-    typealias SwiftType = ProfileAdmissionResetPhase
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ProfileAdmissionResetPhase {
-        let variant: Int32 = try readInt(&buf)
-        switch variant {
-
-        case 1: return .wiping
-
-        case 2: return .wiped
-
-        default: throw UniffiInternalError.unexpectedEnumCase
-        }
-    }
-
-    public static func write(_ value: ProfileAdmissionResetPhase, into buf: inout [UInt8]) {
-        switch value {
-
-
-        case .wiping:
-            writeInt(&buf, Int32(1))
-
-
-        case .wiped:
-            writeInt(&buf, Int32(2))
-
-        }
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeProfileAdmissionResetPhase_lift(_ buf: RustBuffer) throws -> ProfileAdmissionResetPhase {
-    return try FfiConverterTypeProfileAdmissionResetPhase.lift(buf)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeProfileAdmissionResetPhase_lower(_ value: ProfileAdmissionResetPhase) -> RustBuffer {
-    return FfiConverterTypeProfileAdmissionResetPhase.lower(value)
 }
 
 
@@ -12385,9 +12053,6 @@ public enum RuntimeRequest {
     )
     case resendTeamInvitation(accountId: String, teamId: String, invitationId: String
     )
-    case inspectProfileAdmission
-    case abortProfileAdmission(admissionId: String
-    )
     case recipientKeyScope(accountId: String
     )
     case ownKeyFingerprint(accountId: String
@@ -12565,167 +12230,162 @@ public struct FfiConverterTypeRuntimeRequest: FfiConverterRustBuffer {
         case 17: return .resendTeamInvitation(accountId: try FfiConverterString.read(from: &buf), teamId: try FfiConverterString.read(from: &buf), invitationId: try FfiConverterString.read(from: &buf)
         )
 
-        case 18: return .inspectProfileAdmission
-
-        case 19: return .abortProfileAdmission(admissionId: try FfiConverterString.read(from: &buf)
+        case 18: return .recipientKeyScope(accountId: try FfiConverterString.read(from: &buf)
         )
 
-        case 20: return .recipientKeyScope(accountId: try FfiConverterString.read(from: &buf)
+        case 19: return .ownKeyFingerprint(accountId: try FfiConverterString.read(from: &buf)
         )
 
-        case 21: return .ownKeyFingerprint(accountId: try FfiConverterString.read(from: &buf)
+        case 20: return .verifyRecipientKey(accountId: try FfiConverterString.read(from: &buf), recipientUserId: try FfiConverterString.read(from: &buf), publicKey: try FfiConverterString.read(from: &buf), expectedFingerprint: try FfiConverterString.read(from: &buf), scope: try FfiConverterString.read(from: &buf)
         )
 
-        case 22: return .verifyRecipientKey(accountId: try FfiConverterString.read(from: &buf), recipientUserId: try FfiConverterString.read(from: &buf), publicKey: try FfiConverterString.read(from: &buf), expectedFingerprint: try FfiConverterString.read(from: &buf), scope: try FfiConverterString.read(from: &buf)
+        case 21: return .verifiedRecipientKey(accountId: try FfiConverterString.read(from: &buf), recipientUserId: try FfiConverterString.read(from: &buf), publicKey: try FfiConverterString.read(from: &buf), scope: try FfiConverterString.read(from: &buf)
         )
 
-        case 23: return .verifiedRecipientKey(accountId: try FfiConverterString.read(from: &buf), recipientUserId: try FfiConverterString.read(from: &buf), publicKey: try FfiConverterString.read(from: &buf), scope: try FfiConverterString.read(from: &buf)
+        case 22: return .refreshTravelMode(accountId: try FfiConverterString.read(from: &buf)
         )
 
-        case 24: return .refreshTravelMode(accountId: try FfiConverterString.read(from: &buf)
+        case 23: return .setTravelModeHiddenVaults(accountId: try FfiConverterString.read(from: &buf), hiddenVaultIds: try FfiConverterSequenceString.read(from: &buf)
         )
 
-        case 25: return .setTravelModeHiddenVaults(accountId: try FfiConverterString.read(from: &buf), hiddenVaultIds: try FfiConverterSequenceString.read(from: &buf)
+        case 24: return .enableTravelMode(accountId: try FfiConverterString.read(from: &buf), hiddenVaultIds: try FfiConverterSequenceString.read(from: &buf)
         )
 
-        case 26: return .enableTravelMode(accountId: try FfiConverterString.read(from: &buf), hiddenVaultIds: try FfiConverterSequenceString.read(from: &buf)
+        case 25: return .disableTravelMode(accountId: try FfiConverterString.read(from: &buf), masterPassword: try FfiConverterTypeSecretString.read(from: &buf)
         )
 
-        case 27: return .disableTravelMode(accountId: try FfiConverterString.read(from: &buf), masterPassword: try FfiConverterTypeSecretString.read(from: &buf)
+        case 26: return .rebootstrapAccountRecovery(accountId: try FfiConverterString.read(from: &buf)
         )
 
-        case 28: return .rebootstrapAccountRecovery(accountId: try FfiConverterString.read(from: &buf)
+        case 27: return .inspectRecovery(accountId: try FfiConverterOptionString.read(from: &buf)
         )
 
-        case 29: return .inspectRecovery(accountId: try FfiConverterOptionString.read(from: &buf)
+        case 28: return .exportAccountRecovery(accountId: try FfiConverterString.read(from: &buf), password: try FfiConverterTypeSecretString.read(from: &buf), sinkCapabilityId: try FfiConverterString.read(from: &buf)
         )
 
-        case 30: return .exportAccountRecovery(accountId: try FfiConverterString.read(from: &buf), password: try FfiConverterTypeSecretString.read(from: &buf), sinkCapabilityId: try FfiConverterString.read(from: &buf)
+        case 29: return .repairAccountRecovery(accountId: try FfiConverterString.read(from: &buf), password: try FfiConverterTypeSecretString.read(from: &buf), sourceCapabilityId: try FfiConverterString.read(from: &buf)
         )
 
-        case 31: return .repairAccountRecovery(accountId: try FfiConverterString.read(from: &buf), password: try FfiConverterTypeSecretString.read(from: &buf), sourceCapabilityId: try FfiConverterString.read(from: &buf)
+        case 30: return .signIn(serverUrl: try FfiConverterString.read(from: &buf), email: try FfiConverterString.read(from: &buf), masterPassword: try FfiConverterTypeSecretString.read(from: &buf), secretKey: try FfiConverterTypeSecretString.read(from: &buf), insecureTransportConfirmed: try FfiConverterBool.read(from: &buf)
         )
 
-        case 32: return .signIn(serverUrl: try FfiConverterString.read(from: &buf), email: try FfiConverterString.read(from: &buf), masterPassword: try FfiConverterTypeSecretString.read(from: &buf), secretKey: try FfiConverterTypeSecretString.read(from: &buf), insecureTransportConfirmed: try FfiConverterBool.read(from: &buf)
+        case 31: return .biometricAvailability(accountIds: try FfiConverterSequenceString.read(from: &buf)
         )
 
-        case 33: return .biometricAvailability(accountIds: try FfiConverterSequenceString.read(from: &buf)
+        case 32: return .setBiometricEnabled(accountId: try FfiConverterString.read(from: &buf), enabled: try FfiConverterBool.read(from: &buf)
         )
 
-        case 34: return .setBiometricEnabled(accountId: try FfiConverterString.read(from: &buf), enabled: try FfiConverterBool.read(from: &buf)
+        case 33: return .biometricUnlock(accountId: try FfiConverterString.read(from: &buf), promptMessage: try FfiConverterString.read(from: &buf)
         )
 
-        case 35: return .biometricUnlock(accountId: try FfiConverterString.read(from: &buf), promptMessage: try FfiConverterString.read(from: &buf)
+        case 34: return .biometricUnlockAccounts(accountIds: try FfiConverterSequenceString.read(from: &buf), promptMessage: try FfiConverterString.read(from: &buf)
         )
 
-        case 36: return .biometricUnlockAccounts(accountIds: try FfiConverterSequenceString.read(from: &buf), promptMessage: try FfiConverterString.read(from: &buf)
+        case 35: return .setMasterPasswordReentryPeriod(periodMs: try FfiConverterInt64.read(from: &buf)
         )
 
-        case 37: return .setMasterPasswordReentryPeriod(periodMs: try FfiConverterInt64.read(from: &buf)
+        case 36: return .localSecuritySettings(accountId: try FfiConverterString.read(from: &buf)
         )
 
-        case 38: return .localSecuritySettings(accountId: try FfiConverterString.read(from: &buf)
+        case 37: return .setInactivityTimeout(accountId: try FfiConverterString.read(from: &buf), timeoutMs: try FfiConverterInt64.read(from: &buf)
         )
 
-        case 39: return .setInactivityTimeout(accountId: try FfiConverterString.read(from: &buf), timeoutMs: try FfiConverterInt64.read(from: &buf)
+        case 38: return .recordActivity(accountId: try FfiConverterString.read(from: &buf), kind: try FfiConverterTypeActivityKind.read(from: &buf)
         )
 
-        case 40: return .recordActivity(accountId: try FfiConverterString.read(from: &buf), kind: try FfiConverterTypeActivityKind.read(from: &buf)
+        case 39: return .deviceSetup(accountId: try FfiConverterString.read(from: &buf)
         )
 
-        case 41: return .deviceSetup(accountId: try FfiConverterString.read(from: &buf)
+        case 40: return .quickUnlockAccounts(accountIds: try FfiConverterSequenceString.read(from: &buf), masterPassword: try FfiConverterTypeSecretString.read(from: &buf)
         )
 
-        case 42: return .quickUnlockAccounts(accountIds: try FfiConverterSequenceString.read(from: &buf), masterPassword: try FfiConverterTypeSecretString.read(from: &buf)
+        case 41: return .quickUnlock(accountId: try FfiConverterString.read(from: &buf), masterPassword: try FfiConverterTypeSecretString.read(from: &buf)
         )
 
-        case 43: return .quickUnlock(accountId: try FfiConverterString.read(from: &buf), masterPassword: try FfiConverterTypeSecretString.read(from: &buf)
+        case 42: return .lock(accountId: try FfiConverterString.read(from: &buf)
         )
 
-        case 44: return .lock(accountId: try FfiConverterString.read(from: &buf)
+        case 43: return .signOut(accountId: try FfiConverterString.read(from: &buf)
         )
 
-        case 45: return .signOut(accountId: try FfiConverterString.read(from: &buf)
+        case 44: return .removeAccount(accountId: try FfiConverterString.read(from: &buf)
         )
 
-        case 46: return .removeAccount(accountId: try FfiConverterString.read(from: &buf)
+        case 45: return .deleteServerAccount(accountId: try FfiConverterString.read(from: &buf), confirmEmail: try FfiConverterString.read(from: &buf), requestId: try FfiConverterString.read(from: &buf)
         )
 
-        case 47: return .deleteServerAccount(accountId: try FfiConverterString.read(from: &buf), confirmEmail: try FfiConverterString.read(from: &buf), requestId: try FfiConverterString.read(from: &buf)
+        case 46: return .wipe
+
+        case 47: return .updateVault(accountId: try FfiConverterString.read(from: &buf), vaultId: try FfiConverterString.read(from: &buf), name: try FfiConverterOptionString.read(from: &buf), icon: try FfiConverterTypeVaultIconPatch.read(from: &buf), image: try FfiConverterTypeVaultImageChange.read(from: &buf)
         )
 
-        case 48: return .wipe
-
-        case 49: return .updateVault(accountId: try FfiConverterString.read(from: &buf), vaultId: try FfiConverterString.read(from: &buf), name: try FfiConverterOptionString.read(from: &buf), icon: try FfiConverterTypeVaultIconPatch.read(from: &buf), image: try FfiConverterTypeVaultImageChange.read(from: &buf)
+        case 48: return .deleteVault(accountId: try FfiConverterString.read(from: &buf), vaultId: try FfiConverterString.read(from: &buf)
         )
 
-        case 50: return .deleteVault(accountId: try FfiConverterString.read(from: &buf), vaultId: try FfiConverterString.read(from: &buf)
+        case 49: return .createVault(accountId: try FfiConverterString.read(from: &buf), name: try FfiConverterString.read(from: &buf), vaultType: try FfiConverterTypeCreateVaultType.read(from: &buf), icon: try FfiConverterString.read(from: &buf), imageSource: try FfiConverterOptionTypeVaultImageSourceInput.read(from: &buf)
         )
 
-        case 51: return .createVault(accountId: try FfiConverterString.read(from: &buf), name: try FfiConverterString.read(from: &buf), vaultType: try FfiConverterTypeCreateVaultType.read(from: &buf), icon: try FfiConverterString.read(from: &buf), imageSource: try FfiConverterOptionTypeVaultImageSourceInput.read(from: &buf)
+        case 50: return .createItem(accountId: try FfiConverterString.read(from: &buf), vaultId: try FfiConverterString.read(from: &buf), draft: try FfiConverterTypeEditableItemDraft.read(from: &buf)
         )
 
-        case 52: return .createItem(accountId: try FfiConverterString.read(from: &buf), vaultId: try FfiConverterString.read(from: &buf), draft: try FfiConverterTypeEditableItemDraft.read(from: &buf)
+        case 51: return .importItems(accountId: try FfiConverterString.read(from: &buf), vaultId: try FfiConverterString.read(from: &buf), items: try FfiConverterSequenceTypeImportItemDraft.read(from: &buf)
         )
 
-        case 53: return .importItems(accountId: try FfiConverterString.read(from: &buf), vaultId: try FfiConverterString.read(from: &buf), items: try FfiConverterSequenceTypeImportItemDraft.read(from: &buf)
+        case 52: return .updateItem(accountId: try FfiConverterString.read(from: &buf), itemId: try FfiConverterString.read(from: &buf), guard: try FfiConverterTypeItemEditGuard.read(from: &buf), draft: try FfiConverterTypeEditableItemDraft.read(from: &buf)
         )
 
-        case 54: return .updateItem(accountId: try FfiConverterString.read(from: &buf), itemId: try FfiConverterString.read(from: &buf), guard: try FfiConverterTypeItemEditGuard.read(from: &buf), draft: try FfiConverterTypeEditableItemDraft.read(from: &buf)
+        case 53: return .removePasskey(accountId: try FfiConverterString.read(from: &buf), itemId: try FfiConverterString.read(from: &buf), guard: try FfiConverterTypeItemEditGuard.read(from: &buf), rpId: try FfiConverterString.read(from: &buf), credentialId: try FfiConverterString.read(from: &buf), publicKeyFingerprint: try FfiConverterString.read(from: &buf)
         )
 
-        case 55: return .removePasskey(accountId: try FfiConverterString.read(from: &buf), itemId: try FfiConverterString.read(from: &buf), guard: try FfiConverterTypeItemEditGuard.read(from: &buf), rpId: try FfiConverterString.read(from: &buf), credentialId: try FfiConverterString.read(from: &buf), publicKeyFingerprint: try FfiConverterString.read(from: &buf)
+        case 54: return .duplicateItem(accountId: try FfiConverterString.read(from: &buf), sourceItemId: try FfiConverterString.read(from: &buf), sourceGuard: try FfiConverterTypeItemDuplicateGuard.read(from: &buf), title: try FfiConverterString.read(from: &buf)
         )
 
-        case 56: return .duplicateItem(accountId: try FfiConverterString.read(from: &buf), sourceItemId: try FfiConverterString.read(from: &buf), sourceGuard: try FfiConverterTypeItemDuplicateGuard.read(from: &buf), title: try FfiConverterString.read(from: &buf)
+        case 55: return .setItemFavorite(accountId: try FfiConverterString.read(from: &buf), itemId: try FfiConverterString.read(from: &buf), favorite: try FfiConverterBool.read(from: &buf)
         )
 
-        case 57: return .setItemFavorite(accountId: try FfiConverterString.read(from: &buf), itemId: try FfiConverterString.read(from: &buf), favorite: try FfiConverterBool.read(from: &buf)
+        case 56: return .trashItem(accountId: try FfiConverterString.read(from: &buf), itemId: try FfiConverterString.read(from: &buf)
         )
 
-        case 58: return .trashItem(accountId: try FfiConverterString.read(from: &buf), itemId: try FfiConverterString.read(from: &buf)
+        case 57: return .restoreItem(accountId: try FfiConverterString.read(from: &buf), itemId: try FfiConverterString.read(from: &buf)
         )
 
-        case 59: return .restoreItem(accountId: try FfiConverterString.read(from: &buf), itemId: try FfiConverterString.read(from: &buf)
+        case 58: return .moveItem(accountId: try FfiConverterString.read(from: &buf), itemId: try FfiConverterString.read(from: &buf), targetVaultId: try FfiConverterString.read(from: &buf), targetAccountId: try FfiConverterOptionString.read(from: &buf)
         )
 
-        case 60: return .moveItem(accountId: try FfiConverterString.read(from: &buf), itemId: try FfiConverterString.read(from: &buf), targetVaultId: try FfiConverterString.read(from: &buf), targetAccountId: try FfiConverterOptionString.read(from: &buf)
+        case 59: return .prepareCrossAccountMoveResume(accountId: try FfiConverterString.read(from: &buf), operationId: try FfiConverterString.read(from: &buf), targetAccountId: try FfiConverterString.read(from: &buf), expectedBindingRevision: try FfiConverterUInt64.read(from: &buf)
         )
 
-        case 61: return .prepareCrossAccountMoveResume(accountId: try FfiConverterString.read(from: &buf), operationId: try FfiConverterString.read(from: &buf), targetAccountId: try FfiConverterString.read(from: &buf), expectedBindingRevision: try FfiConverterUInt64.read(from: &buf)
+        case 60: return .resumeCrossAccountMove(guard: try FfiConverterTypeCrossAccountMoveResumeGuard.read(from: &buf)
         )
 
-        case 62: return .resumeCrossAccountMove(guard: try FfiConverterTypeCrossAccountMoveResumeGuard.read(from: &buf)
+        case 61: return .permanentlyDeleteItem(accountId: try FfiConverterString.read(from: &buf), itemId: try FfiConverterString.read(from: &buf)
         )
 
-        case 63: return .permanentlyDeleteItem(accountId: try FfiConverterString.read(from: &buf), itemId: try FfiConverterString.read(from: &buf)
+        case 62: return .createShare(accountId: try FfiConverterString.read(from: &buf), itemId: try FfiConverterString.read(from: &buf), draft: try FfiConverterTypeCreateShareDraft.read(from: &buf)
         )
 
-        case 64: return .createShare(accountId: try FfiConverterString.read(from: &buf), itemId: try FfiConverterString.read(from: &buf), draft: try FfiConverterTypeCreateShareDraft.read(from: &buf)
+        case 63: return .acknowledgeShareResult(accountId: try FfiConverterString.read(from: &buf), operationId: try FfiConverterString.read(from: &buf)
         )
 
-        case 65: return .acknowledgeShareResult(accountId: try FfiConverterString.read(from: &buf), operationId: try FfiConverterString.read(from: &buf)
+        case 64: return .listItemShareLinks(accountId: try FfiConverterString.read(from: &buf), itemId: try FfiConverterString.read(from: &buf)
         )
 
-        case 66: return .listItemShareLinks(accountId: try FfiConverterString.read(from: &buf), itemId: try FfiConverterString.read(from: &buf)
+        case 65: return .listShareAccessLogs(accountId: try FfiConverterString.read(from: &buf), itemId: try FfiConverterString.read(from: &buf), linkId: try FfiConverterString.read(from: &buf)
         )
 
-        case 67: return .listShareAccessLogs(accountId: try FfiConverterString.read(from: &buf), itemId: try FfiConverterString.read(from: &buf), linkId: try FfiConverterString.read(from: &buf)
+        case 66: return .revokeShareLink(accountId: try FfiConverterString.read(from: &buf), itemId: try FfiConverterString.read(from: &buf), linkId: try FfiConverterString.read(from: &buf)
         )
 
-        case 68: return .revokeShareLink(accountId: try FfiConverterString.read(from: &buf), itemId: try FfiConverterString.read(from: &buf), linkId: try FfiConverterString.read(from: &buf)
+        case 67: return .renameAttachment(accountId: try FfiConverterString.read(from: &buf), attachmentId: try FfiConverterString.read(from: &buf), name: try FfiConverterTypeAttachmentName.read(from: &buf)
         )
 
-        case 69: return .renameAttachment(accountId: try FfiConverterString.read(from: &buf), attachmentId: try FfiConverterString.read(from: &buf), name: try FfiConverterTypeAttachmentName.read(from: &buf)
+        case 68: return .deleteAttachment(accountId: try FfiConverterString.read(from: &buf), attachmentId: try FfiConverterString.read(from: &buf)
         )
 
-        case 70: return .deleteAttachment(accountId: try FfiConverterString.read(from: &buf), attachmentId: try FfiConverterString.read(from: &buf)
+        case 69: return .downloadAttachment(accountId: try FfiConverterString.read(from: &buf), attachmentId: try FfiConverterString.read(from: &buf), sinkCapabilityId: try FfiConverterString.read(from: &buf)
         )
 
-        case 71: return .downloadAttachment(accountId: try FfiConverterString.read(from: &buf), attachmentId: try FfiConverterString.read(from: &buf), sinkCapabilityId: try FfiConverterString.read(from: &buf)
-        )
-
-        case 72: return .uploadAttachment(accountId: try FfiConverterString.read(from: &buf), itemId: try FfiConverterString.read(from: &buf), metadata: try FfiConverterTypeAttachmentUploadMetadata.read(from: &buf), fileSize: try FfiConverterUInt64.read(from: &buf), sourceCapabilityId: try FfiConverterString.read(from: &buf)
+        case 70: return .uploadAttachment(accountId: try FfiConverterString.read(from: &buf), itemId: try FfiConverterString.read(from: &buf), metadata: try FfiConverterTypeAttachmentUploadMetadata.read(from: &buf), fileSize: try FfiConverterUInt64.read(from: &buf), sourceCapabilityId: try FfiConverterString.read(from: &buf)
         )
 
         default: throw UniffiInternalError.unexpectedEnumCase
@@ -12843,27 +12503,18 @@ public struct FfiConverterTypeRuntimeRequest: FfiConverterRustBuffer {
             FfiConverterString.write(invitationId, into: &buf)
 
 
-        case .inspectProfileAdmission:
-            writeInt(&buf, Int32(18))
-
-
-        case let .abortProfileAdmission(admissionId):
-            writeInt(&buf, Int32(19))
-            FfiConverterString.write(admissionId, into: &buf)
-
-
         case let .recipientKeyScope(accountId):
-            writeInt(&buf, Int32(20))
+            writeInt(&buf, Int32(18))
             FfiConverterString.write(accountId, into: &buf)
 
 
         case let .ownKeyFingerprint(accountId):
-            writeInt(&buf, Int32(21))
+            writeInt(&buf, Int32(19))
             FfiConverterString.write(accountId, into: &buf)
 
 
         case let .verifyRecipientKey(accountId,recipientUserId,publicKey,expectedFingerprint,scope):
-            writeInt(&buf, Int32(22))
+            writeInt(&buf, Int32(20))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterString.write(recipientUserId, into: &buf)
             FfiConverterString.write(publicKey, into: &buf)
@@ -12872,7 +12523,7 @@ public struct FfiConverterTypeRuntimeRequest: FfiConverterRustBuffer {
 
 
         case let .verifiedRecipientKey(accountId,recipientUserId,publicKey,scope):
-            writeInt(&buf, Int32(23))
+            writeInt(&buf, Int32(21))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterString.write(recipientUserId, into: &buf)
             FfiConverterString.write(publicKey, into: &buf)
@@ -12880,54 +12531,54 @@ public struct FfiConverterTypeRuntimeRequest: FfiConverterRustBuffer {
 
 
         case let .refreshTravelMode(accountId):
-            writeInt(&buf, Int32(24))
+            writeInt(&buf, Int32(22))
             FfiConverterString.write(accountId, into: &buf)
 
 
         case let .setTravelModeHiddenVaults(accountId,hiddenVaultIds):
-            writeInt(&buf, Int32(25))
+            writeInt(&buf, Int32(23))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterSequenceString.write(hiddenVaultIds, into: &buf)
 
 
         case let .enableTravelMode(accountId,hiddenVaultIds):
-            writeInt(&buf, Int32(26))
+            writeInt(&buf, Int32(24))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterSequenceString.write(hiddenVaultIds, into: &buf)
 
 
         case let .disableTravelMode(accountId,masterPassword):
-            writeInt(&buf, Int32(27))
+            writeInt(&buf, Int32(25))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterTypeSecretString.write(masterPassword, into: &buf)
 
 
         case let .rebootstrapAccountRecovery(accountId):
-            writeInt(&buf, Int32(28))
+            writeInt(&buf, Int32(26))
             FfiConverterString.write(accountId, into: &buf)
 
 
         case let .inspectRecovery(accountId):
-            writeInt(&buf, Int32(29))
+            writeInt(&buf, Int32(27))
             FfiConverterOptionString.write(accountId, into: &buf)
 
 
         case let .exportAccountRecovery(accountId,password,sinkCapabilityId):
-            writeInt(&buf, Int32(30))
+            writeInt(&buf, Int32(28))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterTypeSecretString.write(password, into: &buf)
             FfiConverterString.write(sinkCapabilityId, into: &buf)
 
 
         case let .repairAccountRecovery(accountId,password,sourceCapabilityId):
-            writeInt(&buf, Int32(31))
+            writeInt(&buf, Int32(29))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterTypeSecretString.write(password, into: &buf)
             FfiConverterString.write(sourceCapabilityId, into: &buf)
 
 
         case let .signIn(serverUrl,email,masterPassword,secretKey,insecureTransportConfirmed):
-            writeInt(&buf, Int32(32))
+            writeInt(&buf, Int32(30))
             FfiConverterString.write(serverUrl, into: &buf)
             FfiConverterString.write(email, into: &buf)
             FfiConverterTypeSecretString.write(masterPassword, into: &buf)
@@ -12936,95 +12587,95 @@ public struct FfiConverterTypeRuntimeRequest: FfiConverterRustBuffer {
 
 
         case let .biometricAvailability(accountIds):
-            writeInt(&buf, Int32(33))
+            writeInt(&buf, Int32(31))
             FfiConverterSequenceString.write(accountIds, into: &buf)
 
 
         case let .setBiometricEnabled(accountId,enabled):
-            writeInt(&buf, Int32(34))
+            writeInt(&buf, Int32(32))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterBool.write(enabled, into: &buf)
 
 
         case let .biometricUnlock(accountId,promptMessage):
-            writeInt(&buf, Int32(35))
+            writeInt(&buf, Int32(33))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterString.write(promptMessage, into: &buf)
 
 
         case let .biometricUnlockAccounts(accountIds,promptMessage):
-            writeInt(&buf, Int32(36))
+            writeInt(&buf, Int32(34))
             FfiConverterSequenceString.write(accountIds, into: &buf)
             FfiConverterString.write(promptMessage, into: &buf)
 
 
         case let .setMasterPasswordReentryPeriod(periodMs):
-            writeInt(&buf, Int32(37))
+            writeInt(&buf, Int32(35))
             FfiConverterInt64.write(periodMs, into: &buf)
 
 
         case let .localSecuritySettings(accountId):
-            writeInt(&buf, Int32(38))
+            writeInt(&buf, Int32(36))
             FfiConverterString.write(accountId, into: &buf)
 
 
         case let .setInactivityTimeout(accountId,timeoutMs):
-            writeInt(&buf, Int32(39))
+            writeInt(&buf, Int32(37))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterInt64.write(timeoutMs, into: &buf)
 
 
         case let .recordActivity(accountId,kind):
-            writeInt(&buf, Int32(40))
+            writeInt(&buf, Int32(38))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterTypeActivityKind.write(kind, into: &buf)
 
 
         case let .deviceSetup(accountId):
-            writeInt(&buf, Int32(41))
+            writeInt(&buf, Int32(39))
             FfiConverterString.write(accountId, into: &buf)
 
 
         case let .quickUnlockAccounts(accountIds,masterPassword):
-            writeInt(&buf, Int32(42))
+            writeInt(&buf, Int32(40))
             FfiConverterSequenceString.write(accountIds, into: &buf)
             FfiConverterTypeSecretString.write(masterPassword, into: &buf)
 
 
         case let .quickUnlock(accountId,masterPassword):
-            writeInt(&buf, Int32(43))
+            writeInt(&buf, Int32(41))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterTypeSecretString.write(masterPassword, into: &buf)
 
 
         case let .lock(accountId):
-            writeInt(&buf, Int32(44))
+            writeInt(&buf, Int32(42))
             FfiConverterString.write(accountId, into: &buf)
 
 
         case let .signOut(accountId):
-            writeInt(&buf, Int32(45))
+            writeInt(&buf, Int32(43))
             FfiConverterString.write(accountId, into: &buf)
 
 
         case let .removeAccount(accountId):
-            writeInt(&buf, Int32(46))
+            writeInt(&buf, Int32(44))
             FfiConverterString.write(accountId, into: &buf)
 
 
         case let .deleteServerAccount(accountId,confirmEmail,requestId):
-            writeInt(&buf, Int32(47))
+            writeInt(&buf, Int32(45))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterString.write(confirmEmail, into: &buf)
             FfiConverterString.write(requestId, into: &buf)
 
 
         case .wipe:
-            writeInt(&buf, Int32(48))
+            writeInt(&buf, Int32(46))
 
 
         case let .updateVault(accountId,vaultId,name,icon,image):
-            writeInt(&buf, Int32(49))
+            writeInt(&buf, Int32(47))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterString.write(vaultId, into: &buf)
             FfiConverterOptionString.write(name, into: &buf)
@@ -13033,13 +12684,13 @@ public struct FfiConverterTypeRuntimeRequest: FfiConverterRustBuffer {
 
 
         case let .deleteVault(accountId,vaultId):
-            writeInt(&buf, Int32(50))
+            writeInt(&buf, Int32(48))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterString.write(vaultId, into: &buf)
 
 
         case let .createVault(accountId,name,vaultType,icon,imageSource):
-            writeInt(&buf, Int32(51))
+            writeInt(&buf, Int32(49))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterString.write(name, into: &buf)
             FfiConverterTypeCreateVaultType.write(vaultType, into: &buf)
@@ -13048,21 +12699,21 @@ public struct FfiConverterTypeRuntimeRequest: FfiConverterRustBuffer {
 
 
         case let .createItem(accountId,vaultId,draft):
-            writeInt(&buf, Int32(52))
+            writeInt(&buf, Int32(50))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterString.write(vaultId, into: &buf)
             FfiConverterTypeEditableItemDraft.write(draft, into: &buf)
 
 
         case let .importItems(accountId,vaultId,items):
-            writeInt(&buf, Int32(53))
+            writeInt(&buf, Int32(51))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterString.write(vaultId, into: &buf)
             FfiConverterSequenceTypeImportItemDraft.write(items, into: &buf)
 
 
         case let .updateItem(accountId,itemId,`guard`,draft):
-            writeInt(&buf, Int32(54))
+            writeInt(&buf, Int32(52))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterString.write(itemId, into: &buf)
             FfiConverterTypeItemEditGuard.write(`guard`, into: &buf)
@@ -13070,7 +12721,7 @@ public struct FfiConverterTypeRuntimeRequest: FfiConverterRustBuffer {
 
 
         case let .removePasskey(accountId,itemId,`guard`,rpId,credentialId,publicKeyFingerprint):
-            writeInt(&buf, Int32(55))
+            writeInt(&buf, Int32(53))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterString.write(itemId, into: &buf)
             FfiConverterTypeItemEditGuard.write(`guard`, into: &buf)
@@ -13080,7 +12731,7 @@ public struct FfiConverterTypeRuntimeRequest: FfiConverterRustBuffer {
 
 
         case let .duplicateItem(accountId,sourceItemId,sourceGuard,title):
-            writeInt(&buf, Int32(56))
+            writeInt(&buf, Int32(54))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterString.write(sourceItemId, into: &buf)
             FfiConverterTypeItemDuplicateGuard.write(sourceGuard, into: &buf)
@@ -13088,26 +12739,26 @@ public struct FfiConverterTypeRuntimeRequest: FfiConverterRustBuffer {
 
 
         case let .setItemFavorite(accountId,itemId,favorite):
-            writeInt(&buf, Int32(57))
+            writeInt(&buf, Int32(55))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterString.write(itemId, into: &buf)
             FfiConverterBool.write(favorite, into: &buf)
 
 
         case let .trashItem(accountId,itemId):
-            writeInt(&buf, Int32(58))
+            writeInt(&buf, Int32(56))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterString.write(itemId, into: &buf)
 
 
         case let .restoreItem(accountId,itemId):
-            writeInt(&buf, Int32(59))
+            writeInt(&buf, Int32(57))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterString.write(itemId, into: &buf)
 
 
         case let .moveItem(accountId,itemId,targetVaultId,targetAccountId):
-            writeInt(&buf, Int32(60))
+            writeInt(&buf, Int32(58))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterString.write(itemId, into: &buf)
             FfiConverterString.write(targetVaultId, into: &buf)
@@ -13115,7 +12766,7 @@ public struct FfiConverterTypeRuntimeRequest: FfiConverterRustBuffer {
 
 
         case let .prepareCrossAccountMoveResume(accountId,operationId,targetAccountId,expectedBindingRevision):
-            writeInt(&buf, Int32(61))
+            writeInt(&buf, Int32(59))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterString.write(operationId, into: &buf)
             FfiConverterString.write(targetAccountId, into: &buf)
@@ -13123,71 +12774,71 @@ public struct FfiConverterTypeRuntimeRequest: FfiConverterRustBuffer {
 
 
         case let .resumeCrossAccountMove(`guard`):
-            writeInt(&buf, Int32(62))
+            writeInt(&buf, Int32(60))
             FfiConverterTypeCrossAccountMoveResumeGuard.write(`guard`, into: &buf)
 
 
         case let .permanentlyDeleteItem(accountId,itemId):
-            writeInt(&buf, Int32(63))
+            writeInt(&buf, Int32(61))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterString.write(itemId, into: &buf)
 
 
         case let .createShare(accountId,itemId,draft):
-            writeInt(&buf, Int32(64))
+            writeInt(&buf, Int32(62))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterString.write(itemId, into: &buf)
             FfiConverterTypeCreateShareDraft.write(draft, into: &buf)
 
 
         case let .acknowledgeShareResult(accountId,operationId):
-            writeInt(&buf, Int32(65))
+            writeInt(&buf, Int32(63))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterString.write(operationId, into: &buf)
 
 
         case let .listItemShareLinks(accountId,itemId):
-            writeInt(&buf, Int32(66))
+            writeInt(&buf, Int32(64))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterString.write(itemId, into: &buf)
 
 
         case let .listShareAccessLogs(accountId,itemId,linkId):
-            writeInt(&buf, Int32(67))
+            writeInt(&buf, Int32(65))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterString.write(itemId, into: &buf)
             FfiConverterString.write(linkId, into: &buf)
 
 
         case let .revokeShareLink(accountId,itemId,linkId):
-            writeInt(&buf, Int32(68))
+            writeInt(&buf, Int32(66))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterString.write(itemId, into: &buf)
             FfiConverterString.write(linkId, into: &buf)
 
 
         case let .renameAttachment(accountId,attachmentId,name):
-            writeInt(&buf, Int32(69))
+            writeInt(&buf, Int32(67))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterString.write(attachmentId, into: &buf)
             FfiConverterTypeAttachmentName.write(name, into: &buf)
 
 
         case let .deleteAttachment(accountId,attachmentId):
-            writeInt(&buf, Int32(70))
+            writeInt(&buf, Int32(68))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterString.write(attachmentId, into: &buf)
 
 
         case let .downloadAttachment(accountId,attachmentId,sinkCapabilityId):
-            writeInt(&buf, Int32(71))
+            writeInt(&buf, Int32(69))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterString.write(attachmentId, into: &buf)
             FfiConverterString.write(sinkCapabilityId, into: &buf)
 
 
         case let .uploadAttachment(accountId,itemId,metadata,fileSize,sourceCapabilityId):
-            writeInt(&buf, Int32(72))
+            writeInt(&buf, Int32(70))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterString.write(itemId, into: &buf)
             FfiConverterTypeAttachmentUploadMetadata.write(metadata, into: &buf)
@@ -13273,10 +12924,6 @@ public enum RuntimeResponse {
     case teamInvitationResent(invitationId: String, token: SecretString
     )
     case teamInvitationAdminUncertain(action: InvitationAdminAction, invitationId: String, pending: Bool?
-    )
-    case profileAdmissionAborted(admissionId: String
-    )
-    case profileAdmissionInspection(state: ProfileAdmissionInspectionState
     )
     case crossAccountMoveResumePrepared(`guard`: CrossAccountMoveResumeGuard
     )
@@ -13449,110 +13096,104 @@ public struct FfiConverterTypeRuntimeResponse: FfiConverterRustBuffer {
         case 29: return .teamInvitationAdminUncertain(action: try FfiConverterTypeInvitationAdminAction.read(from: &buf), invitationId: try FfiConverterString.read(from: &buf), pending: try FfiConverterOptionBool.read(from: &buf)
         )
 
-        case 30: return .profileAdmissionAborted(admissionId: try FfiConverterString.read(from: &buf)
+        case 30: return .crossAccountMoveResumePrepared(guard: try FfiConverterTypeCrossAccountMoveResumeGuard.read(from: &buf)
         )
 
-        case 31: return .profileAdmissionInspection(state: try FfiConverterTypeProfileAdmissionInspectionState.read(from: &buf)
+        case 31: return .recipientKeyScope(scope: try FfiConverterString.read(from: &buf)
         )
 
-        case 32: return .crossAccountMoveResumePrepared(guard: try FfiConverterTypeCrossAccountMoveResumeGuard.read(from: &buf)
+        case 32: return .ownKeyFingerprint(userId: try FfiConverterString.read(from: &buf), fingerprint: try FfiConverterString.read(from: &buf)
         )
 
-        case 33: return .recipientKeyScope(scope: try FfiConverterString.read(from: &buf)
+        case 33: return .recipientKeyVerified
+
+        case 34: return .verifiedRecipientKey(publicKey: try FfiConverterString.read(from: &buf)
         )
 
-        case 34: return .ownKeyFingerprint(userId: try FfiConverterString.read(from: &buf), fingerprint: try FfiConverterString.read(from: &buf)
+        case 35: return .travelMode(accountId: try FfiConverterString.read(from: &buf), result: try FfiConverterTypeTravelModeCommandResult.read(from: &buf)
         )
 
-        case 35: return .recipientKeyVerified
+        case 36: return .activityRecorded
 
-        case 36: return .verifiedRecipientKey(publicKey: try FfiConverterString.read(from: &buf)
+        case 37: return .localSecuritySettings(accountId: try FfiConverterString.read(from: &buf), inactivityTimeoutMs: try FfiConverterInt64.read(from: &buf), masterPasswordReentryPeriodMs: try FfiConverterInt64.read(from: &buf)
         )
 
-        case 37: return .travelMode(accountId: try FfiConverterString.read(from: &buf), result: try FfiConverterTypeTravelModeCommandResult.read(from: &buf)
+        case 38: return .deviceSetup(disclosure: try FfiConverterTypeDeviceSetupDisclosure.read(from: &buf)
         )
 
-        case 38: return .activityRecorded
-
-        case 39: return .localSecuritySettings(accountId: try FfiConverterString.read(from: &buf), inactivityTimeoutMs: try FfiConverterInt64.read(from: &buf), masterPasswordReentryPeriodMs: try FfiConverterInt64.read(from: &buf)
+        case 39: return .accountsUnlocked(accounts: try FfiConverterSequenceTypeAccountUnlockResult.read(from: &buf)
         )
 
-        case 40: return .deviceSetup(disclosure: try FfiConverterTypeDeviceSetupDisclosure.read(from: &buf)
+        case 40: return .recoveryDiagnosed(diagnostics: try FfiConverterTypeStorageRecoveryDiagnostics.read(from: &buf)
         )
 
-        case 41: return .accountsUnlocked(accounts: try FfiConverterSequenceTypeAccountUnlockResult.read(from: &buf)
+        case 41: return .recoveryExported(accountId: try FfiConverterString.read(from: &buf), classification: try FfiConverterTypeRecoveryClassification.read(from: &buf), byteLength: try FfiConverterUInt64.read(from: &buf)
         )
 
-        case 42: return .recoveryDiagnosed(diagnostics: try FfiConverterTypeStorageRecoveryDiagnostics.read(from: &buf)
+        case 42: return .recoveryRepaired(accountId: try FfiConverterString.read(from: &buf), replicaRevision: try FfiConverterUInt64.read(from: &buf)
         )
 
-        case 43: return .recoveryExported(accountId: try FfiConverterString.read(from: &buf), classification: try FfiConverterTypeRecoveryClassification.read(from: &buf), byteLength: try FfiConverterUInt64.read(from: &buf)
+        case 43: return .biometricAvailability(hardware: try FfiConverterTypeBiometricHardware.read(from: &buf), accounts: try FfiConverterSequenceTypeBiometricAccountAvailability.read(from: &buf), masterPasswordReentryPeriodMs: try FfiConverterInt64.read(from: &buf)
         )
 
-        case 44: return .recoveryRepaired(accountId: try FfiConverterString.read(from: &buf), replicaRevision: try FfiConverterUInt64.read(from: &buf)
+        case 44: return .biometricEnabled(accountId: try FfiConverterString.read(from: &buf), enabled: try FfiConverterBool.read(from: &buf)
         )
 
-        case 45: return .biometricAvailability(hardware: try FfiConverterTypeBiometricHardware.read(from: &buf), accounts: try FfiConverterSequenceTypeBiometricAccountAvailability.read(from: &buf), masterPasswordReentryPeriodMs: try FfiConverterInt64.read(from: &buf)
+        case 45: return .biometricUnlock(accounts: try FfiConverterSequenceTypeBiometricAccountUnlock.read(from: &buf)
         )
 
-        case 46: return .biometricEnabled(accountId: try FfiConverterString.read(from: &buf), enabled: try FfiConverterBool.read(from: &buf)
+        case 46: return .masterPasswordReentryPeriod(periodMs: try FfiConverterInt64.read(from: &buf)
         )
 
-        case 47: return .biometricUnlock(accounts: try FfiConverterSequenceTypeBiometricAccountUnlock.read(from: &buf)
+        case 47: return .signedIn(accountId: try FfiConverterString.read(from: &buf), userId: try FfiConverterString.read(from: &buf)
         )
 
-        case 48: return .masterPasswordReentryPeriod(periodMs: try FfiConverterInt64.read(from: &buf)
+        case 48: return .accessChanged(accountId: try FfiConverterString.read(from: &buf), access: try FfiConverterTypeAccountAccessState.read(from: &buf)
         )
 
-        case 49: return .signedIn(accountId: try FfiConverterString.read(from: &buf), userId: try FfiConverterString.read(from: &buf)
+        case 49: return .serverAccountDeletion(accountId: try FfiConverterString.read(from: &buf), requestId: try FfiConverterString.read(from: &buf), outcome: try FfiConverterTypeServerAccountDeletionOutcome.read(from: &buf)
         )
 
-        case 50: return .accessChanged(accountId: try FfiConverterString.read(from: &buf), access: try FfiConverterTypeAccountAccessState.read(from: &buf)
+        case 50: return .accepted(operationId: try FfiConverterString.read(from: &buf), itemId: try FfiConverterString.read(from: &buf), replicaRevision: try FfiConverterUInt64.read(from: &buf)
         )
 
-        case 51: return .serverAccountDeletion(accountId: try FfiConverterString.read(from: &buf), requestId: try FfiConverterString.read(from: &buf), outcome: try FfiConverterTypeServerAccountDeletionOutcome.read(from: &buf)
+        case 51: return .vaultUpdateAccepted(operationId: try FfiConverterString.read(from: &buf), vaultId: try FfiConverterString.read(from: &buf), replicaRevision: try FfiConverterUInt64.read(from: &buf)
         )
 
-        case 52: return .accepted(operationId: try FfiConverterString.read(from: &buf), itemId: try FfiConverterString.read(from: &buf), replicaRevision: try FfiConverterUInt64.read(from: &buf)
+        case 52: return .vaultDeletionAccepted(operationId: try FfiConverterString.read(from: &buf), vaultId: try FfiConverterString.read(from: &buf), replicaRevision: try FfiConverterUInt64.read(from: &buf)
         )
 
-        case 53: return .vaultUpdateAccepted(operationId: try FfiConverterString.read(from: &buf), vaultId: try FfiConverterString.read(from: &buf), replicaRevision: try FfiConverterUInt64.read(from: &buf)
+        case 53: return .vaultCreationAccepted(operationId: try FfiConverterString.read(from: &buf), vaultId: try FfiConverterString.read(from: &buf), replicaRevision: try FfiConverterUInt64.read(from: &buf)
         )
 
-        case 54: return .vaultDeletionAccepted(operationId: try FfiConverterString.read(from: &buf), vaultId: try FfiConverterString.read(from: &buf), replicaRevision: try FfiConverterUInt64.read(from: &buf)
+        case 54: return .importBatchAccepted(operationId: try FfiConverterString.read(from: &buf), vaultId: try FfiConverterString.read(from: &buf), itemIds: try FfiConverterSequenceString.read(from: &buf), replicaRevision: try FfiConverterUInt64.read(from: &buf)
         )
 
-        case 55: return .vaultCreationAccepted(operationId: try FfiConverterString.read(from: &buf), vaultId: try FfiConverterString.read(from: &buf), replicaRevision: try FfiConverterUInt64.read(from: &buf)
+        case 55: return .shareResultAcknowledged(accountId: try FfiConverterString.read(from: &buf), operationId: try FfiConverterString.read(from: &buf)
         )
 
-        case 56: return .importBatchAccepted(operationId: try FfiConverterString.read(from: &buf), vaultId: try FfiConverterString.read(from: &buf), itemIds: try FfiConverterSequenceString.read(from: &buf), replicaRevision: try FfiConverterUInt64.read(from: &buf)
+        case 56: return .itemShareLinks(accountId: try FfiConverterString.read(from: &buf), itemId: try FfiConverterString.read(from: &buf), links: try FfiConverterSequenceTypeShareLinkSummary.read(from: &buf), baseShareUrl: try FfiConverterString.read(from: &buf)
         )
 
-        case 57: return .shareResultAcknowledged(accountId: try FfiConverterString.read(from: &buf), operationId: try FfiConverterString.read(from: &buf)
+        case 57: return .shareAccessLogs(accountId: try FfiConverterString.read(from: &buf), linkId: try FfiConverterString.read(from: &buf), logs: try FfiConverterSequenceTypeShareAccessLog.read(from: &buf)
         )
 
-        case 58: return .itemShareLinks(accountId: try FfiConverterString.read(from: &buf), itemId: try FfiConverterString.read(from: &buf), links: try FfiConverterSequenceTypeShareLinkSummary.read(from: &buf), baseShareUrl: try FfiConverterString.read(from: &buf)
+        case 58: return .shareLinkRevoked(accountId: try FfiConverterString.read(from: &buf), linkId: try FfiConverterString.read(from: &buf)
         )
 
-        case 59: return .shareAccessLogs(accountId: try FfiConverterString.read(from: &buf), linkId: try FfiConverterString.read(from: &buf), logs: try FfiConverterSequenceTypeShareAccessLog.read(from: &buf)
+        case 59: return .attachmentRenamed(accountId: try FfiConverterString.read(from: &buf), attachmentId: try FfiConverterString.read(from: &buf)
         )
 
-        case 60: return .shareLinkRevoked(accountId: try FfiConverterString.read(from: &buf), linkId: try FfiConverterString.read(from: &buf)
+        case 60: return .attachmentDeleted(accountId: try FfiConverterString.read(from: &buf), attachmentId: try FfiConverterString.read(from: &buf)
         )
 
-        case 61: return .attachmentRenamed(accountId: try FfiConverterString.read(from: &buf), attachmentId: try FfiConverterString.read(from: &buf)
+        case 61: return .attachmentDownloaded(accountId: try FfiConverterString.read(from: &buf), attachmentId: try FfiConverterString.read(from: &buf)
         )
 
-        case 62: return .attachmentDeleted(accountId: try FfiConverterString.read(from: &buf), attachmentId: try FfiConverterString.read(from: &buf)
+        case 62: return .attachmentUploaded(attachmentId: try FfiConverterString.read(from: &buf), replicaRevision: try FfiConverterUInt64.read(from: &buf)
         )
 
-        case 63: return .attachmentDownloaded(accountId: try FfiConverterString.read(from: &buf), attachmentId: try FfiConverterString.read(from: &buf)
-        )
-
-        case 64: return .attachmentUploaded(attachmentId: try FfiConverterString.read(from: &buf), replicaRevision: try FfiConverterUInt64.read(from: &buf)
-        )
-
-        case 65: return .teardown(scope: try FfiConverterTypeTeardownScope.read(from: &buf), status: try FfiConverterTypeTeardownStatus.read(from: &buf), failures: try FfiConverterSequenceTypeTeardownPhase.read(from: &buf)
+        case 63: return .teardown(scope: try FfiConverterTypeTeardownScope.read(from: &buf), status: try FfiConverterTypeTeardownStatus.read(from: &buf), failures: try FfiConverterSequenceTypeTeardownPhase.read(from: &buf)
         )
 
         default: throw UniffiInternalError.unexpectedEnumCase
@@ -13723,158 +13364,148 @@ public struct FfiConverterTypeRuntimeResponse: FfiConverterRustBuffer {
             FfiConverterOptionBool.write(pending, into: &buf)
 
 
-        case let .profileAdmissionAborted(admissionId):
-            writeInt(&buf, Int32(30))
-            FfiConverterString.write(admissionId, into: &buf)
-
-
-        case let .profileAdmissionInspection(state):
-            writeInt(&buf, Int32(31))
-            FfiConverterTypeProfileAdmissionInspectionState.write(state, into: &buf)
-
-
         case let .crossAccountMoveResumePrepared(`guard`):
-            writeInt(&buf, Int32(32))
+            writeInt(&buf, Int32(30))
             FfiConverterTypeCrossAccountMoveResumeGuard.write(`guard`, into: &buf)
 
 
         case let .recipientKeyScope(scope):
-            writeInt(&buf, Int32(33))
+            writeInt(&buf, Int32(31))
             FfiConverterString.write(scope, into: &buf)
 
 
         case let .ownKeyFingerprint(userId,fingerprint):
-            writeInt(&buf, Int32(34))
+            writeInt(&buf, Int32(32))
             FfiConverterString.write(userId, into: &buf)
             FfiConverterString.write(fingerprint, into: &buf)
 
 
         case .recipientKeyVerified:
-            writeInt(&buf, Int32(35))
+            writeInt(&buf, Int32(33))
 
 
         case let .verifiedRecipientKey(publicKey):
-            writeInt(&buf, Int32(36))
+            writeInt(&buf, Int32(34))
             FfiConverterString.write(publicKey, into: &buf)
 
 
         case let .travelMode(accountId,result):
-            writeInt(&buf, Int32(37))
+            writeInt(&buf, Int32(35))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterTypeTravelModeCommandResult.write(result, into: &buf)
 
 
         case .activityRecorded:
-            writeInt(&buf, Int32(38))
+            writeInt(&buf, Int32(36))
 
 
         case let .localSecuritySettings(accountId,inactivityTimeoutMs,masterPasswordReentryPeriodMs):
-            writeInt(&buf, Int32(39))
+            writeInt(&buf, Int32(37))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterInt64.write(inactivityTimeoutMs, into: &buf)
             FfiConverterInt64.write(masterPasswordReentryPeriodMs, into: &buf)
 
 
         case let .deviceSetup(disclosure):
-            writeInt(&buf, Int32(40))
+            writeInt(&buf, Int32(38))
             FfiConverterTypeDeviceSetupDisclosure.write(disclosure, into: &buf)
 
 
         case let .accountsUnlocked(accounts):
-            writeInt(&buf, Int32(41))
+            writeInt(&buf, Int32(39))
             FfiConverterSequenceTypeAccountUnlockResult.write(accounts, into: &buf)
 
 
         case let .recoveryDiagnosed(diagnostics):
-            writeInt(&buf, Int32(42))
+            writeInt(&buf, Int32(40))
             FfiConverterTypeStorageRecoveryDiagnostics.write(diagnostics, into: &buf)
 
 
         case let .recoveryExported(accountId,classification,byteLength):
-            writeInt(&buf, Int32(43))
+            writeInt(&buf, Int32(41))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterTypeRecoveryClassification.write(classification, into: &buf)
             FfiConverterUInt64.write(byteLength, into: &buf)
 
 
         case let .recoveryRepaired(accountId,replicaRevision):
-            writeInt(&buf, Int32(44))
+            writeInt(&buf, Int32(42))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterUInt64.write(replicaRevision, into: &buf)
 
 
         case let .biometricAvailability(hardware,accounts,masterPasswordReentryPeriodMs):
-            writeInt(&buf, Int32(45))
+            writeInt(&buf, Int32(43))
             FfiConverterTypeBiometricHardware.write(hardware, into: &buf)
             FfiConverterSequenceTypeBiometricAccountAvailability.write(accounts, into: &buf)
             FfiConverterInt64.write(masterPasswordReentryPeriodMs, into: &buf)
 
 
         case let .biometricEnabled(accountId,enabled):
-            writeInt(&buf, Int32(46))
+            writeInt(&buf, Int32(44))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterBool.write(enabled, into: &buf)
 
 
         case let .biometricUnlock(accounts):
-            writeInt(&buf, Int32(47))
+            writeInt(&buf, Int32(45))
             FfiConverterSequenceTypeBiometricAccountUnlock.write(accounts, into: &buf)
 
 
         case let .masterPasswordReentryPeriod(periodMs):
-            writeInt(&buf, Int32(48))
+            writeInt(&buf, Int32(46))
             FfiConverterInt64.write(periodMs, into: &buf)
 
 
         case let .signedIn(accountId,userId):
-            writeInt(&buf, Int32(49))
+            writeInt(&buf, Int32(47))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterString.write(userId, into: &buf)
 
 
         case let .accessChanged(accountId,access):
-            writeInt(&buf, Int32(50))
+            writeInt(&buf, Int32(48))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterTypeAccountAccessState.write(access, into: &buf)
 
 
         case let .serverAccountDeletion(accountId,requestId,outcome):
-            writeInt(&buf, Int32(51))
+            writeInt(&buf, Int32(49))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterString.write(requestId, into: &buf)
             FfiConverterTypeServerAccountDeletionOutcome.write(outcome, into: &buf)
 
 
         case let .accepted(operationId,itemId,replicaRevision):
-            writeInt(&buf, Int32(52))
+            writeInt(&buf, Int32(50))
             FfiConverterString.write(operationId, into: &buf)
             FfiConverterString.write(itemId, into: &buf)
             FfiConverterUInt64.write(replicaRevision, into: &buf)
 
 
         case let .vaultUpdateAccepted(operationId,vaultId,replicaRevision):
-            writeInt(&buf, Int32(53))
+            writeInt(&buf, Int32(51))
             FfiConverterString.write(operationId, into: &buf)
             FfiConverterString.write(vaultId, into: &buf)
             FfiConverterUInt64.write(replicaRevision, into: &buf)
 
 
         case let .vaultDeletionAccepted(operationId,vaultId,replicaRevision):
-            writeInt(&buf, Int32(54))
+            writeInt(&buf, Int32(52))
             FfiConverterString.write(operationId, into: &buf)
             FfiConverterString.write(vaultId, into: &buf)
             FfiConverterUInt64.write(replicaRevision, into: &buf)
 
 
         case let .vaultCreationAccepted(operationId,vaultId,replicaRevision):
-            writeInt(&buf, Int32(55))
+            writeInt(&buf, Int32(53))
             FfiConverterString.write(operationId, into: &buf)
             FfiConverterString.write(vaultId, into: &buf)
             FfiConverterUInt64.write(replicaRevision, into: &buf)
 
 
         case let .importBatchAccepted(operationId,vaultId,itemIds,replicaRevision):
-            writeInt(&buf, Int32(56))
+            writeInt(&buf, Int32(54))
             FfiConverterString.write(operationId, into: &buf)
             FfiConverterString.write(vaultId, into: &buf)
             FfiConverterSequenceString.write(itemIds, into: &buf)
@@ -13882,13 +13513,13 @@ public struct FfiConverterTypeRuntimeResponse: FfiConverterRustBuffer {
 
 
         case let .shareResultAcknowledged(accountId,operationId):
-            writeInt(&buf, Int32(57))
+            writeInt(&buf, Int32(55))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterString.write(operationId, into: &buf)
 
 
         case let .itemShareLinks(accountId,itemId,links,baseShareUrl):
-            writeInt(&buf, Int32(58))
+            writeInt(&buf, Int32(56))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterString.write(itemId, into: &buf)
             FfiConverterSequenceTypeShareLinkSummary.write(links, into: &buf)
@@ -13896,44 +13527,44 @@ public struct FfiConverterTypeRuntimeResponse: FfiConverterRustBuffer {
 
 
         case let .shareAccessLogs(accountId,linkId,logs):
-            writeInt(&buf, Int32(59))
+            writeInt(&buf, Int32(57))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterString.write(linkId, into: &buf)
             FfiConverterSequenceTypeShareAccessLog.write(logs, into: &buf)
 
 
         case let .shareLinkRevoked(accountId,linkId):
-            writeInt(&buf, Int32(60))
+            writeInt(&buf, Int32(58))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterString.write(linkId, into: &buf)
 
 
         case let .attachmentRenamed(accountId,attachmentId):
-            writeInt(&buf, Int32(61))
+            writeInt(&buf, Int32(59))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterString.write(attachmentId, into: &buf)
 
 
         case let .attachmentDeleted(accountId,attachmentId):
-            writeInt(&buf, Int32(62))
+            writeInt(&buf, Int32(60))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterString.write(attachmentId, into: &buf)
 
 
         case let .attachmentDownloaded(accountId,attachmentId):
-            writeInt(&buf, Int32(63))
+            writeInt(&buf, Int32(61))
             FfiConverterString.write(accountId, into: &buf)
             FfiConverterString.write(attachmentId, into: &buf)
 
 
         case let .attachmentUploaded(attachmentId,replicaRevision):
-            writeInt(&buf, Int32(64))
+            writeInt(&buf, Int32(62))
             FfiConverterString.write(attachmentId, into: &buf)
             FfiConverterUInt64.write(replicaRevision, into: &buf)
 
 
         case let .teardown(scope,status,failures):
-            writeInt(&buf, Int32(65))
+            writeInt(&buf, Int32(63))
             FfiConverterTypeTeardownScope.write(scope, into: &buf)
             FfiConverterTypeTeardownStatus.write(status, into: &buf)
             FfiConverterSequenceTypeTeardownPhase.write(failures, into: &buf)
@@ -15760,30 +15391,6 @@ fileprivate struct FfiConverterOptionTypePasskeyStatusReason: FfiConverterRustBu
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypePasskeyStatusReason.read(from: &buf)
-        default: throw UniffiInternalError.unexpectedOptionalTag
-        }
-    }
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-fileprivate struct FfiConverterOptionTypeProfileAdmissionCleanupStatus: FfiConverterRustBuffer {
-    typealias SwiftType = ProfileAdmissionCleanupStatus?
-
-    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
-        guard let value = value else {
-            writeInt(&buf, Int8(0))
-            return
-        }
-        writeInt(&buf, Int8(1))
-        FfiConverterTypeProfileAdmissionCleanupStatus.write(value, into: &buf)
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
-        switch try readInt(&buf) as Int8 {
-        case 0: return nil
-        case 1: return try FfiConverterTypeProfileAdmissionCleanupStatus.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }

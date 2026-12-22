@@ -199,7 +199,6 @@ fn assert_accepted_operation_unchanged(
         create_vault,
         update_vault,
         scheduling,
-        legacy_admission,
     } = original;
     assert_eq!(
         (
@@ -212,7 +211,6 @@ fn assert_accepted_operation_unchanged(
             &current.attachment_move_recovery,
             &current.create_vault,
             &current.update_vault,
-            &current.legacy_admission,
         ),
         (
             operation_id,
@@ -224,7 +222,6 @@ fn assert_accepted_operation_unchanged(
             attachment_move_recovery,
             create_vault,
             update_vault,
-            legacy_admission,
         ),
         "selective retirement preserves every immutable accepted Operation field",
     );

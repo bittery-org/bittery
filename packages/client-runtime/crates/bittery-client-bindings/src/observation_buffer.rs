@@ -196,7 +196,6 @@ mod tests {
 
     fn status(revision: u64) -> core::RuntimeProjection {
         core::RuntimeProjection::RuntimeStatus(core::RuntimeStatusProjection {
-            profile_admission_cleanup: None,
             account_id: None,
             revision,
             accounts: Vec::new(),

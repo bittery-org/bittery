@@ -377,7 +377,7 @@ async fn checkpoint_lease_history(boundary: Boundary) {
             *expected_snapshot
                 .cross_account_moves
                 .iter_mut()
-                .find(|record| record.operation_id() == operation_id)
+                .find(|record| record.operation_id == operation_id)
                 .unwrap() = serde_json::from_value(expected_row).unwrap();
             assert_eq!(
                 source_after, expected_snapshot,

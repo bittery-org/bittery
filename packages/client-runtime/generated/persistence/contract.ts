@@ -2,9 +2,6 @@
 /* This file is generated. Do not edit. */
 
 export type ReplicaPersistenceRequest = ({
-cursor: (string | null)
-type: "inventory"
-} | {
 accountId: string
 type: "load"
 } | {
@@ -16,11 +13,6 @@ type: "commit"
 } | {
 prepared: PreparedLockEpochAdvance
 type: "advanceLockEpoch"
-} | {
-accountId: string
-expectedHead: ReplicaHead
-expectedRows: StoredReplicaRow[]
-type: "deleteAccountIfUnchanged"
 } | {
 accountId: string
 type: "deleteAccount"
@@ -49,18 +41,6 @@ type: "delete"
 })
 export type ReplicaStore = ("optimisticItems" | "operations" | "crossAccountMoves" | "attachmentMovePreparations" | "shareCapabilities" | "operationReceipts" | "rotationAttempts" | "replicaMetadata" | "bootstrapGenerations" | "bootstrapPages" | "authorityVaults" | "authorityItems")
 export type ReplicaPersistenceResponse = ({
-result: ReplicaAccountDeletionResult
-type: "accountDeletion"
-} | {
-continuation: ReplicaInventoryContinuation
-/**
- * @maxItems 128
- */
-entries: ReplicaPhysicalKey[]
-family: ReplicaInventoryFamily
-type: "inventoryPage"
-version: 1
-} | {
 head: (ReplicaHead | null)
 rows: StoredReplicaRow[]
 type: "loaded"
@@ -78,32 +58,6 @@ type: "accountDeleted"
 } | {
 type: "deviceWiped"
 })
-export type ReplicaAccountDeletionResult = ({
-type: "deleted"
-} | {
-type: "alreadyAbsent"
-} | {
-type: "conflict"
-})
-export type ReplicaInventoryContinuation = ({
-cursor: string
-type: "more"
-} | {
-type: "end"
-})
-/**
- * Physical presence only. A row does not require a corresponding Account head.
- */
-export type ReplicaPhysicalKey = ({
-accountId: string
-type: "head"
-} | {
-accountId: string
-recordId: string
-store: ReplicaStore
-type: "row"
-})
-export type ReplicaInventoryFamily = "replica"
 export type ReplicaInstallResult = ({
 type: "applied"
 } | {

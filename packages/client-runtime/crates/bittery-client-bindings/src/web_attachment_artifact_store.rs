@@ -617,12 +617,6 @@ impl bittery_client_core::AttachmentArtifactStore for JsAttachmentArtifactStore 
             AttachmentArtifactStoreResponse as Response, PublishedArtifactChunk,
         };
         match request {
-            Request::Inventory { .. } => Err(bittery_client_core::RuntimeError {
-                code: bittery_client_core::RuntimeErrorCode::StorageUnavailable,
-                message: "Web Attachment artifact physical inventory is unavailable".into(),
-                recovery_bound: None,
-                team_page_problem: None,
-            }),
             Request::WriteChunk {
                 owner,
                 chunk_index,

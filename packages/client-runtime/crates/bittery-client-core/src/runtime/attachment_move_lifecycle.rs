@@ -304,7 +304,6 @@ pub(crate) fn artifact_inventory(
     for record in snapshot
         .cross_account_moves
         .iter()
-        .filter_map(|record| record.captured())
         .filter(|record| record.stage != CrossAccountMoveStage::Completed)
     {
         for checkpoint in &record.attachments {

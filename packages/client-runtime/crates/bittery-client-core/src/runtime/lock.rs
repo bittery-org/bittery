@@ -556,9 +556,6 @@ impl Runtime {
             .await?;
         self.platform_storage
             .remove_current_session(account_id, incarnation)
-            .await?;
-        self.platform_storage
-            .remove_legacy_session_evidence(account_id, incarnation)
             .await
     }
 

@@ -46,7 +46,6 @@ pub(crate) mod decimal_u64 {
 
     #[cfg(any(
         feature = "persistence-contract-schema",
-        feature = "profile-admission-contract-schema",
         feature = "runtime-protocol-contract-schema"
     ))]
     pub fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
@@ -119,7 +118,6 @@ pub(crate) mod decimal_i64 {
 
 #[cfg(any(
     feature = "persistence-contract-schema",
-    feature = "profile-admission-contract-schema",
     feature = "runtime-protocol-contract-schema"
 ))]
 fn positive_decimal_pattern(maximum: u64) -> String {

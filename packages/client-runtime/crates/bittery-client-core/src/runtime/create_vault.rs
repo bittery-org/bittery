@@ -152,7 +152,6 @@ impl Runtime {
             update_vault: None,
             create_vault: Some(create_vault),
             scheduling: OperationSchedulingState::default(),
-            legacy_admission: None,
         };
         let replica_revision = self.commit_vault_operation(snapshot, operation).await?;
         accepted();

@@ -82,7 +82,6 @@ pub(crate) fn test_operation(operation_id: &str, item_id: &str) -> OperationReco
         update_vault: None,
         create_vault: None,
         scheduling: OperationSchedulingState::default(),
-        legacy_admission: None,
     }
 }
 

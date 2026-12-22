@@ -6,21 +6,8 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::{collections::HashSet, sync::Arc};
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
-mod admission_cleanup;
-mod legacy_session_evidence;
-pub(crate) mod profile_admission;
-mod profile_reset;
-
-pub(crate) use legacy_session_evidence::{
-    LegacySessionEvidenceDocument, LegacySessionEvidenceMaterial,
-};
-
 const KEY_PREFIX: &str = "bittery:runtime:platform-storage";
 const DOCUMENT_VERSION: u32 = 1;
-const INVENTORY_KEY_BYTES: usize = 4096;
-const INVENTORY_PAGE_KEYS: usize = 128;
-const INVENTORY_CONTROL_BYTES: usize = 262_144;
-const INVENTORY_CURSOR_BYTES: usize = 96 * 1024;
 
 mod required_option {
     use serde::{Deserialize, Deserializer};
@@ -230,211 +217,6 @@ pub enum PlatformStorageArea {
     SessionSecret,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "platform-storage-contract-schema",
-    derive(schemars::JsonSchema)
-)]
-#[serde(rename_all = "camelCase")]
-pub enum PlatformStorageInventoryFamily {
-    PlatformStorage,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "platform-storage-contract-schema",
-    derive(schemars::JsonSchema)
-)]
-#[cfg_attr(
-    feature = "platform-storage-contract-schema",
-    schemars(rename = "PlatformStorageInventoryContinuation")
-)]
-#[serde(remote = "Self")]
-#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
-pub enum PlatformStorageInventoryContinuation {
-    More {
-        #[cfg_attr(
-            feature = "platform-storage-contract-schema",
-            schemars(length(min = 1, max = 98304))
-        )]
-        cursor: String,
-    },
-    // An empty struct makes Serde reject extra fields; an internally tagged unit ignores them.
-    End {},
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "platform-storage-contract-schema",
-    derive(schemars::JsonSchema)
-)]
-#[cfg_attr(
-    feature = "platform-storage-contract-schema",
-    schemars(rename = "PlatformStorageKeysPage")
-)]
-#[serde(remote = "Self")]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct PlatformStorageKeysPage {
-    #[cfg_attr(
-        feature = "platform-storage-contract-schema",
-        schemars(schema_with = "inventory_version_schema")
-    )]
-    pub version: u32,
-    pub family: PlatformStorageInventoryFamily,
-    #[cfg_attr(
-        feature = "platform-storage-contract-schema",
-        schemars(length(min = 1, max = 3))
-    )]
-    pub backing_areas: Vec<PlatformStorageArea>,
-    #[cfg_attr(
-        feature = "platform-storage-contract-schema",
-        schemars(schema_with = "inventory_keys_schema")
-    )]
-    pub keys: Vec<String>,
-    pub continuation: PlatformStorageInventoryContinuation,
-}
-
-map_only_serde!(
-    PlatformStorageInventoryContinuation,
-    PlatformStorageKeysPage
-);
-
-#[cfg(feature = "platform-storage-contract-schema")]
-fn inventory_version_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
-    schemars::json_schema!({ "type": "integer", "const": 1 })
-}
-
-#[cfg(feature = "platform-storage-contract-schema")]
-fn inventory_keys_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
-    schemars::json_schema!({
-        "type": "array", "maxItems": 128,
-        "items": { "type": "string", "minLength": 1, "maxLength": 4096 }
-    })
-}
-
-#[cfg(feature = "platform-storage-contract-schema")]
-fn inventory_cursor_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
-    schemars::json_schema!({
-        "anyOf": [
-            { "type": "null" },
-            { "type": "string", "minLength": 1, "maxLength": 98304 }
-        ]
-    })
-}
-
-impl PlatformStorageKeysPage {
-    #[doc(hidden)]
-    pub const MAX_KEY_BYTES: usize = INVENTORY_KEY_BYTES;
-    #[doc(hidden)]
-    pub const MAX_PAGE_KEYS: usize = INVENTORY_PAGE_KEYS;
-    #[doc(hidden)]
-    pub const MAX_CONTROL_BYTES: usize = INVENTORY_CONTROL_BYTES;
-    #[doc(hidden)]
-    pub const MAX_CURSOR_BYTES: usize = INVENTORY_CURSOR_BYTES;
-
-    fn validate(&self) -> Result<(), RuntimeError> {
-        fn area_order(area: PlatformStorageArea) -> u8 {
-            match area {
-                PlatformStorageArea::DevicePlain => 0,
-                PlatformStorageArea::DeviceSecret => 1,
-                PlatformStorageArea::SessionSecret => 2,
-            }
-        }
-        if self.version != 1
-            || self.backing_areas.is_empty()
-            || self.backing_areas.len() > 3
-            || self
-                .backing_areas
-                .windows(2)
-                .any(|areas| area_order(areas[0]) >= area_order(areas[1]))
-        {
-            return Err(platform_storage_invariant(
-                "platform storage inventory page is invalid",
-            ));
-        }
-        if self.keys.len() > INVENTORY_PAGE_KEYS
-            || self.keys.iter().any(|key| key.len() > INVENTORY_KEY_BYTES)
-        {
-            return Err(inventory_bound());
-        }
-        if self.keys.iter().any(String::is_empty)
-            || self
-                .keys
-                .windows(2)
-                .any(|keys| keys[0].as_bytes() >= keys[1].as_bytes())
-        {
-            return Err(platform_storage_invariant(
-                "platform storage inventory keys do not advance",
-            ));
-        }
-        if let PlatformStorageInventoryContinuation::More { cursor } = &self.continuation {
-            validate_inventory_cursor(Some(cursor))?;
-            if self.keys.is_empty() {
-                return Err(platform_storage_invariant(
-                    "platform storage inventory continuation has no keys",
-                ));
-            }
-        }
-        Ok(())
-    }
-
-    /// Trusted adapters validate key topology here; the transport also bounds serialized bytes.
-    #[doc(hidden)]
-    pub fn validate_for(
-        &self,
-        area: PlatformStorageArea,
-        prefix: &str,
-    ) -> Result<(), RuntimeError> {
-        self.validate()?;
-        if !self.backing_areas.contains(&area)
-            || self.keys.iter().any(|key| !key.starts_with(prefix))
-        {
-            return Err(platform_storage_invariant(
-                "platform storage inventory escaped its requested scope",
-            ));
-        }
-        Ok(())
-    }
-}
-
-fn validate_inventory_cursor(cursor: Option<&str>) -> Result<(), RuntimeError> {
-    if cursor.is_some_and(str::is_empty) {
-        return Err(platform_storage_invariant(
-            "platform storage inventory cursor is empty",
-        ));
-    }
-    if cursor.is_some_and(|cursor| cursor.len() > INVENTORY_CURSOR_BYTES) {
-        return Err(inventory_bound());
-    }
-    Ok(())
-}
-
-fn validate_inventory_request(prefix: &str, cursor: Option<&str>) -> Result<(), RuntimeError> {
-    if prefix.is_empty() {
-        return Err(platform_storage_invariant(
-            "platform storage inventory prefix is empty",
-        ));
-    }
-    if prefix.len() > INVENTORY_KEY_BYTES {
-        return Err(inventory_bound());
-    }
-    validate_inventory_cursor(cursor)
-}
-
-fn validate_inventory_control_bytes(bytes: usize) -> Result<(), RuntimeError> {
-    if bytes > INVENTORY_CONTROL_BYTES {
-        return Err(inventory_bound());
-    }
-    Ok(())
-}
-
-fn inventory_bound() -> RuntimeError {
-    RuntimeError::new(
-        RuntimeErrorCode::SizeRejected,
-        "platform storage inventory exceeds its control bound",
-    )
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum PlatformStorageValue {
     DeviceCatalog,
@@ -445,7 +227,6 @@ pub(crate) enum PlatformStorageValue {
     DeviceKey,
     AccountQuickUnlock(AccountId, Incarnation),
     CurrentSessionCredentials(AccountId, Incarnation),
-    LegacySessionEvidence(AccountId, Incarnation),
 }
 
 impl PlatformStorageValue {
@@ -457,14 +238,10 @@ impl PlatformStorageValue {
             | Self::VerifiedRecipientKeys(..)
             | Self::AccountMetadata(..) => PlatformStorageArea::DevicePlain,
             Self::DeviceKey | Self::AccountQuickUnlock(..) => PlatformStorageArea::DeviceSecret,
-            Self::CurrentSessionCredentials(..) | Self::LegacySessionEvidence(..)
-                if session_survives_restart =>
-            {
+            Self::CurrentSessionCredentials(..) if session_survives_restart => {
                 PlatformStorageArea::DeviceSecret
             }
-            Self::CurrentSessionCredentials(..) | Self::LegacySessionEvidence(..) => {
-                PlatformStorageArea::SessionSecret
-            }
+            Self::CurrentSessionCredentials(..) => PlatformStorageArea::SessionSecret,
         }
     }
 
@@ -487,9 +264,6 @@ impl PlatformStorageValue {
             }
             Self::CurrentSessionCredentials(account_id, incarnation) => {
                 account_key(account_id, incarnation, "current-session")
-            }
-            Self::LegacySessionEvidence(account_id, incarnation) => {
-                account_key(account_id, incarnation, "legacy-session-evidence")
             }
         }
     }
@@ -581,12 +355,6 @@ pub(crate) struct DeviceCatalogAccount {
 pub(crate) struct DeviceCatalogDocument {
     version: u32,
     pub(crate) accounts: Vec<DeviceCatalogAccount>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "profile_admission::deserialize_present"
-    )]
-    profile_admission: Option<profile_admission::ProfileAdmissionRecord>,
 }
 
 map_only_serde!(
@@ -601,7 +369,6 @@ impl DeviceCatalogDocument {
         let document = Self {
             version: DOCUMENT_VERSION,
             accounts,
-            profile_admission: None,
         };
         document.validate()?;
         Ok(document)
@@ -614,70 +381,13 @@ impl DeviceCatalogDocument {
         let document = Self {
             version: self.version,
             accounts,
-            profile_admission: self.profile_admission.clone(),
         };
         document.validate()?;
         Ok(document)
-    }
-
-    pub(crate) fn admission_record(&self) -> Option<&profile_admission::ProfileAdmissionRecord> {
-        self.profile_admission.as_ref()
-    }
-
-    pub(crate) fn with_admission(
-        &self,
-        record: profile_admission::ProfileAdmissionRecord,
-        accounts: Vec<DeviceCatalogAccount>,
-    ) -> Result<Self, RuntimeError> {
-        let document = Self {
-            version: self.version,
-            accounts,
-            profile_admission: Some(record),
-        };
-        document.validate()?;
-        Ok(document)
-    }
-
-    pub(crate) fn profile_reset_wiping(&self) -> bool {
-        self.admission_record().is_some_and(|record| {
-            record.reset_phase() == Some(profile_admission::ResetPhase::Wiping)
-        })
-    }
-    pub(crate) fn profile_reset_wiped(&self) -> bool {
-        self.admission_record().is_some_and(|record| {
-            record.reset_phase() == Some(profile_admission::ResetPhase::Wiped)
-        })
-    }
-    pub(crate) fn profile_admission_pending(&self) -> bool {
-        self.profile_admission.as_ref().is_some_and(|record| {
-            matches!(
-                record.phase(),
-                Some(
-                    profile_admission::ImportPhase::Preparing
-                        | profile_admission::ImportPhase::Aborting
-                        | profile_admission::ImportPhase::Aborted
-                )
-            )
-        })
-    }
-
-    pub(crate) fn profile_admission_committed(&self) -> bool {
-        self.profile_admission
-            .as_ref()
-            .is_some_and(|record| record.phase() == Some(profile_admission::ImportPhase::Committed))
-    }
-
-    pub(crate) fn profile_admission_complete(&self) -> bool {
-        self.profile_admission
-            .as_ref()
-            .is_some_and(|record| record.is_complete())
     }
 
     fn validate(&self) -> Result<(), RuntimeError> {
         require_version(self.version, "Device catalog")?;
-        if let Some(record) = &self.profile_admission {
-            record.validate(&self.accounts)?;
-        }
         let mut identities = HashSet::new();
         for account in &self.accounts {
             require_account_id(&account.account_id)?;
@@ -797,21 +507,6 @@ impl LocalSecurityDocument {
     }
 }
 
-/// Retained source observations are never prompt grace or current enrollment authority.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(remote = "Self", rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct LegacyDesktopAccountEvidence {
-    pub(crate) account_biometric_enabled: bool,
-    #[serde(deserialize_with = "required_option::deserialize")]
-    pub(crate) session_biometric_enabled: Option<bool>,
-    #[serde(deserialize_with = "required_option::deserialize")]
-    pub(crate) last_biometric_auth: Option<i64>,
-    #[serde(deserialize_with = "required_option::deserialize")]
-    pub(crate) background_timestamp: Option<i64>,
-}
-
-map_only_serde!(LegacyDesktopAccountEvidence);
-
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(remote = "Self", rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct AccountMetadataDocument {
@@ -834,12 +529,6 @@ pub(crate) struct AccountMetadataDocument {
     #[serde(deserialize_with = "deserialize_object")]
     pub(crate) pinned_kdf_profile: bittery_crypto_core::KdfProfile,
     pub(crate) verified_travel_mode: Option<VerifiedTravelModePolicy>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "profile_admission::deserialize_present"
-    )]
-    pub(crate) legacy_desktop_evidence: Option<LegacyDesktopAccountEvidence>,
 }
 
 impl AccountMetadataDocument {
@@ -879,7 +568,6 @@ impl AccountMetadataDocument {
             insecure_transport_confirmed,
             pinned_kdf_profile,
             verified_travel_mode,
-            legacy_desktop_evidence: None,
         };
         document.validate()?;
         Ok(document)
@@ -1168,23 +856,6 @@ where
     deny_unknown_fields
 )]
 pub enum PlatformStorageRequest {
-    ListKeys {
-        #[zeroize(skip)]
-        area: PlatformStorageArea,
-        #[zeroize(skip)]
-        #[cfg_attr(
-            feature = "platform-storage-contract-schema",
-            schemars(length(min = 1, max = 4096))
-        )]
-        prefix: String,
-        #[zeroize(skip)]
-        #[serde(deserialize_with = "required_option::deserialize")]
-        #[cfg_attr(
-            feature = "platform-storage-contract-schema",
-            schemars(schema_with = "inventory_cursor_schema")
-        )]
-        cursor: Option<String>,
-    },
     Get {
         #[zeroize(skip)]
         area: PlatformStorageArea,
@@ -1208,17 +879,6 @@ pub enum PlatformStorageRequest {
         #[zeroize(skip)]
         key: String,
     },
-    DeleteIfUnchanged {
-        #[zeroize(skip)]
-        area: PlatformStorageArea,
-        #[zeroize(skip)]
-        key: String,
-        #[cfg_attr(
-            feature = "platform-storage-contract-schema",
-            schemars(with = "String")
-        )]
-        expected_value: SecretString,
-    },
     DeletePrefix {
         #[zeroize(skip)]
         area: PlatformStorageArea,
@@ -1228,13 +888,6 @@ pub enum PlatformStorageRequest {
             schemars(length(min = 1))
         )]
         prefix: String,
-        #[zeroize(skip)]
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(
-            feature = "platform-storage-contract-schema",
-            schemars(with = "String", length(min = 1))
-        )]
-        preserve_key: Option<String>,
     },
 }
 
@@ -1260,11 +913,8 @@ impl<'de> Deserialize<'de> for PlatformStorageRequest {
                 let mut area = None;
                 let mut key = None;
                 let mut prefix = None;
-                let mut preserve_key: Option<String> = None;
-                let mut cursor: Option<Option<String>> = None;
                 let mut value = None;
                 let mut value_present = false;
-                let mut expected_value = None;
                 let mut unknown_field = None;
 
                 while let Some(field) = map.next_key::<String>()? {
@@ -1273,19 +923,12 @@ impl<'de> Deserialize<'de> for PlatformStorageRequest {
                         "area" => read_buffered_field(&mut map, &mut area, "area")?,
                         "key" => read_buffered_field(&mut map, &mut key, "key")?,
                         "prefix" => read_buffered_field(&mut map, &mut prefix, "prefix")?,
-                        "preserveKey" => {
-                            read_typed_field(&mut map, &mut preserve_key, "preserveKey")?
-                        }
-                        "cursor" => read_typed_field(&mut map, &mut cursor, "cursor")?,
                         "value" => {
                             if value_present {
                                 return Err(serde::de::Error::duplicate_field("value"));
                             }
                             value_present = true;
                             value = Some(map.next_value::<SecretString>()?);
-                        }
-                        "expectedValue" => {
-                            read_typed_field(&mut map, &mut expected_value, "expectedValue")?
                         }
                         _ => {
                             map.next_value::<serde::de::IgnoredAny>()?;
@@ -1302,103 +945,45 @@ impl<'de> Deserialize<'de> for PlatformStorageRequest {
 
                 let request_type: String = decode_buffered_field(request_type, "type")?;
                 let area = decode_buffered_field(area, "area")?;
-                if expected_value.is_some() && request_type != "deleteIfUnchanged" {
-                    return Err(serde::de::Error::custom(
-                        "unexpected guarded deletion value in platform-storage request",
-                    ));
-                }
                 match request_type.as_str() {
-                    "listKeys" if !value_present && key.is_none() && preserve_key.is_none() => {
-                        let prefix: String = decode_buffered_field(prefix, "prefix")?;
-                        let cursor =
-                            cursor.ok_or_else(|| serde::de::Error::missing_field("cursor"))?;
-                        validate_inventory_request(&prefix, cursor.as_deref()).map_err(|_| {
-                            serde::de::Error::custom("invalid platform-storage inventory control")
-                        })?;
-                        Ok(PlatformStorageRequest::ListKeys {
-                            area,
-                            prefix,
-                            cursor,
-                        })
-                    }
-                    "get"
-                        if !value_present
-                            && prefix.is_none()
-                            && cursor.is_none()
-                            && preserve_key.is_none() =>
-                    {
+                    "get" if !value_present && prefix.is_none() => {
                         Ok(PlatformStorageRequest::Get {
                             area,
                             key: decode_buffered_field(key, "key")?,
                         })
                     }
-                    "set" if prefix.is_none() && cursor.is_none() && preserve_key.is_none() => {
-                        Ok(PlatformStorageRequest::Set {
-                            area,
-                            key: decode_buffered_field(key, "key")?,
-                            value: value.ok_or_else(|| serde::de::Error::missing_field("value"))?,
-                        })
-                    }
-                    "delete"
-                        if !value_present
-                            && prefix.is_none()
-                            && cursor.is_none()
-                            && preserve_key.is_none() =>
-                    {
+                    "set" if prefix.is_none() => Ok(PlatformStorageRequest::Set {
+                        area,
+                        key: decode_buffered_field(key, "key")?,
+                        value: value.ok_or_else(|| serde::de::Error::missing_field("value"))?,
+                    }),
+                    "delete" if !value_present && prefix.is_none() => {
                         Ok(PlatformStorageRequest::Delete {
                             area,
                             key: decode_buffered_field(key, "key")?,
                         })
                     }
-                    "deleteIfUnchanged"
-                        if !value_present
-                            && prefix.is_none()
-                            && cursor.is_none()
-                            && preserve_key.is_none() =>
-                    {
-                        Ok(PlatformStorageRequest::DeleteIfUnchanged {
-                            area,
-                            key: decode_buffered_field(key, "key")?,
-                            expected_value: expected_value
-                                .ok_or_else(|| serde::de::Error::missing_field("expectedValue"))?,
-                        })
-                    }
-                    "deletePrefix" if !value_present && key.is_none() && cursor.is_none() => {
+                    "deletePrefix" if !value_present && key.is_none() => {
                         let prefix: String = decode_buffered_field(prefix, "prefix")?;
-                        if prefix.is_empty() || preserve_key.as_ref().is_some_and(String::is_empty)
-                        {
+                        if prefix.is_empty() {
                             return Err(serde::de::Error::custom(
-                                "platform-storage deletion prefix or preservation key is empty",
+                                "platform-storage deletion prefix is empty",
                             ));
                         }
-                        Ok(PlatformStorageRequest::DeletePrefix {
-                            area,
-                            prefix,
-                            preserve_key,
-                        })
+                        Ok(PlatformStorageRequest::DeletePrefix { area, prefix })
                     }
-                    "get" | "delete" | "deleteIfUnchanged" => Err(serde::de::Error::custom(
-                        format!("invalid fields in platform-storage {request_type} request"),
-                    )),
+                    "get" | "delete" => Err(serde::de::Error::custom(format!(
+                        "invalid fields in platform-storage {request_type} request"
+                    ))),
                     "deletePrefix" => Err(serde::de::Error::custom(
                         "invalid fields in platform-storage deletePrefix request",
                     )),
                     "set" => Err(serde::de::Error::custom(
                         "invalid fields in platform-storage set request",
                     )),
-                    "listKeys" => Err(serde::de::Error::custom(
-                        "invalid fields in platform-storage listKeys request",
-                    )),
                     _ => Err(serde::de::Error::unknown_variant(
                         &request_type,
-                        &[
-                            "get",
-                            "set",
-                            "delete",
-                            "deleteIfUnchanged",
-                            "deletePrefix",
-                            "listKeys",
-                        ],
+                        &["get", "set", "delete", "deletePrefix"],
                     )),
                 }
             }
@@ -1406,18 +991,6 @@ impl<'de> Deserialize<'de> for PlatformStorageRequest {
 
         deserializer.deserialize_map(RequestVisitor)
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "platform-storage-contract-schema",
-    derive(schemars::JsonSchema)
-)]
-#[serde(rename_all = "camelCase")]
-pub enum PlatformStorageDeleteResult {
-    Deleted,
-    AlreadyAbsent,
-    Conflict,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Zeroize, ZeroizeOnDrop)]
@@ -1432,8 +1005,6 @@ pub enum PlatformStorageDeleteResult {
     deny_unknown_fields
 )]
 pub enum PlatformStorageResponse {
-    #[zeroize(skip)]
-    KeysPage(PlatformStorageKeysPage),
     Value {
         #[serde(deserialize_with = "required_option::deserialize")]
         #[cfg_attr(
@@ -1441,10 +1012,6 @@ pub enum PlatformStorageResponse {
             schemars(with = "Option<String>")
         )]
         value: Option<SecretString>,
-    },
-    DeleteResult {
-        #[zeroize(skip)]
-        result: PlatformStorageDeleteResult,
     },
     #[zeroize(skip)]
     Done,
@@ -1471,27 +1038,11 @@ impl<'de> Deserialize<'de> for PlatformStorageResponse {
                 let mut response_type = None;
                 let mut value = None;
                 let mut value_present = false;
-                let mut version = None;
-                let mut family = None;
-                let mut backing_areas = None;
-                let mut keys = None;
-                let mut continuation = None;
-                let mut result = None;
                 let mut unknown_field = None;
 
                 while let Some(field) = map.next_key::<String>()? {
                     match field.as_str() {
                         "type" => read_buffered_field(&mut map, &mut response_type, "type")?,
-                        "version" => read_typed_field(&mut map, &mut version, "version")?,
-                        "family" => read_typed_field(&mut map, &mut family, "family")?,
-                        "backingAreas" => {
-                            read_typed_field(&mut map, &mut backing_areas, "backingAreas")?
-                        }
-                        "keys" => read_typed_field(&mut map, &mut keys, "keys")?,
-                        "continuation" => {
-                            read_typed_field(&mut map, &mut continuation, "continuation")?
-                        }
-                        "result" => read_typed_field(&mut map, &mut result, "result")?,
                         "value" => {
                             if value_present {
                                 return Err(serde::de::Error::duplicate_field("value"));
@@ -1513,64 +1064,17 @@ impl<'de> Deserialize<'de> for PlatformStorageResponse {
                 }
 
                 let response_type: String = decode_buffered_field(response_type, "type")?;
-                if result.is_some() && response_type != "deleteResult" {
-                    return Err(serde::de::Error::custom(
-                        "unexpected deletion result in platform-storage response",
-                    ));
-                }
-                let inventory_fields_present = version.is_some()
-                    || family.is_some()
-                    || backing_areas.is_some()
-                    || keys.is_some()
-                    || continuation.is_some();
                 match response_type.as_str() {
-                    "keysPage" if !value_present => {
-                        let page = PlatformStorageKeysPage {
-                            version: version
-                                .ok_or_else(|| serde::de::Error::missing_field("version"))?,
-                            family: family
-                                .ok_or_else(|| serde::de::Error::missing_field("family"))?,
-                            backing_areas: backing_areas
-                                .ok_or_else(|| serde::de::Error::missing_field("backingAreas"))?,
-                            keys: keys.ok_or_else(|| serde::de::Error::missing_field("keys"))?,
-                            continuation: continuation
-                                .ok_or_else(|| serde::de::Error::missing_field("continuation"))?,
-                        };
-                        page.validate().map_err(|_| {
-                            serde::de::Error::custom("invalid platform-storage inventory page")
-                        })?;
-                        Ok(PlatformStorageResponse::KeysPage(page))
-                    }
-                    "value" if !inventory_fields_present => Ok(PlatformStorageResponse::Value {
+                    "value" => Ok(PlatformStorageResponse::Value {
                         value: value.ok_or_else(|| serde::de::Error::missing_field("value"))?,
                     }),
-                    "done" if !value_present && !inventory_fields_present => {
-                        Ok(PlatformStorageResponse::Done)
-                    }
-                    "deleteResult" if !value_present && !inventory_fields_present => {
-                        Ok(PlatformStorageResponse::DeleteResult {
-                            result: result
-                                .ok_or_else(|| serde::de::Error::missing_field("result"))?,
-                        })
-                    }
-                    "done" if value_present => Err(serde::de::Error::custom(
-                        "unknown field `value` in platform-storage done response",
-                    )),
+                    "done" if !value_present => Ok(PlatformStorageResponse::Done),
                     "done" => Err(serde::de::Error::custom(
-                        "invalid fields in platform-storage done response",
-                    )),
-                    "value" => Err(serde::de::Error::custom(
-                        "invalid fields in platform-storage value response",
-                    )),
-                    "keysPage" => Err(serde::de::Error::custom(
-                        "invalid fields in platform-storage keysPage response",
-                    )),
-                    "deleteResult" => Err(serde::de::Error::custom(
-                        "invalid fields in platform-storage deleteResult response",
+                        "unknown field `value` in platform-storage done response",
                     )),
                     _ => Err(serde::de::Error::unknown_variant(
                         &response_type,
-                        &["value", "done", "keysPage", "deleteResult"],
+                        &["value", "done"],
                     )),
                 }
             }
@@ -1578,23 +1082,6 @@ impl<'de> Deserialize<'de> for PlatformStorageResponse {
 
         deserializer.deserialize_map(ResponseVisitor)
     }
-}
-
-// Read nested controls directly so duplicate fields reach their typed serde visitors intact.
-fn read_typed_field<'de, A, T>(
-    map: &mut A,
-    slot: &mut Option<T>,
-    field: &'static str,
-) -> Result<(), A::Error>
-where
-    A: serde::de::MapAccess<'de>,
-    T: Deserialize<'de>,
-{
-    if slot.is_some() {
-        return Err(serde::de::Error::duplicate_field(field));
-    }
-    *slot = Some(map.next_value()?);
-    Ok(())
 }
 
 fn read_buffered_field<'de, A>(
@@ -1694,13 +1181,6 @@ impl SerializedPlatformStorageExecutor for UnavailablePlatformStorageExecutor {
 }
 
 impl PlatformStorage {
-    pub(crate) fn physical_location(
-        &self,
-        value: &PlatformStorageValue,
-    ) -> Result<(PlatformStorageArea, String), RuntimeError> {
-        Ok((value.area(self.session_survives_restart), value.key()?))
-    }
-
     pub(crate) fn new(executor: Arc<dyn SerializedPlatformStorageExecutor>) -> Self {
         Self {
             executor,
@@ -1729,30 +1209,6 @@ impl PlatformStorage {
 
     pub(crate) fn unavailable() -> Self {
         Self::new(Arc::new(UnavailablePlatformStorageExecutor))
-    }
-
-    /// Keys-only evidence for one admission pass. The caller owns cross-page and area-partition
-    /// checks; ordinary document selectors and their prescribed storage areas stay unchanged.
-    pub(crate) async fn list_keys(
-        &self,
-        area: PlatformStorageArea,
-        cursor: Option<String>,
-    ) -> Result<PlatformStorageKeysPage, RuntimeError> {
-        let prefix = runtime_namespace_prefix();
-        let response = self
-            .invoke(PlatformStorageRequest::ListKeys {
-                area,
-                prefix: prefix.clone(),
-                cursor,
-            })
-            .await?;
-        let PlatformStorageResponse::KeysPage(page) = &response else {
-            return Err(platform_storage_invariant(
-                "platform storage returned a non-inventory response for ListKeys",
-            ));
-        };
-        page.validate_for(area, &prefix)?;
-        Ok(page.clone())
     }
 
     pub(crate) async fn load_inactivity_timeout(
@@ -1844,7 +1300,6 @@ impl PlatformStorage {
             self.expect_done(PlatformStorageRequest::DeletePrefix {
                 area,
                 prefix: prefix.clone(),
-                preserve_key: None,
             })
             .await?;
         }
@@ -1862,7 +1317,6 @@ impl PlatformStorage {
             self.expect_done(PlatformStorageRequest::DeletePrefix {
                 area,
                 prefix: prefix.clone(),
-                preserve_key: None,
             })
             .await?;
         }
@@ -2199,59 +1653,6 @@ impl PlatformStorage {
         .await
     }
 
-    pub(crate) async fn load_legacy_session_evidence(
-        &self,
-        account_id: &AccountId,
-        incarnation: &Incarnation,
-    ) -> Result<Option<LegacySessionEvidenceDocument>, RuntimeError> {
-        require_account_id(account_id)?;
-        require_incarnation(incarnation)?;
-        let expected = account_id.clone();
-        let expected_incarnation = incarnation.clone();
-        self.load_document(
-            PlatformStorageValue::LegacySessionEvidence(account_id.clone(), incarnation.clone()),
-            move |value: &LegacySessionEvidenceDocument| {
-                value.validate()?;
-                require_matching_account(&expected, &value.account_id, "Legacy Session evidence")?;
-                require_matching_incarnation(
-                    &expected_incarnation,
-                    &value.incarnation,
-                    "Legacy Session evidence",
-                )
-            },
-        )
-        .await
-    }
-
-    pub(crate) async fn store_legacy_session_evidence(
-        &self,
-        document: &LegacySessionEvidenceDocument,
-    ) -> Result<(), RuntimeError> {
-        document.validate()?;
-        self.store_document(
-            PlatformStorageValue::LegacySessionEvidence(
-                document.account_id.clone(),
-                document.incarnation.clone(),
-            ),
-            document,
-        )
-        .await
-    }
-
-    pub(crate) async fn remove_legacy_session_evidence(
-        &self,
-        account_id: &AccountId,
-        incarnation: &Incarnation,
-    ) -> Result<(), RuntimeError> {
-        require_account_id(account_id)?;
-        require_incarnation(incarnation)?;
-        self.delete(PlatformStorageValue::LegacySessionEvidence(
-            account_id.clone(),
-            incarnation.clone(),
-        ))
-        .await
-    }
-
     async fn load_document<T>(
         &self,
         target: PlatformStorageValue,
@@ -2327,12 +1728,6 @@ impl PlatformStorage {
             PlatformStorageResponse::Done => Err(platform_storage_invariant(
                 "platform storage returned Done for Get",
             )),
-            PlatformStorageResponse::KeysPage(_) => Err(platform_storage_invariant(
-                "platform storage returned KeysPage for Get",
-            )),
-            PlatformStorageResponse::DeleteResult { .. } => Err(platform_storage_invariant(
-                "platform storage returned DeleteResult for Get",
-            )),
         }
     }
 
@@ -2350,12 +1745,6 @@ impl PlatformStorage {
             PlatformStorageResponse::Value { .. } => Err(platform_storage_invariant(
                 "platform storage returned Value for a write",
             )),
-            PlatformStorageResponse::KeysPage(_) => Err(platform_storage_invariant(
-                "platform storage returned KeysPage for a write",
-            )),
-            PlatformStorageResponse::DeleteResult { .. } => Err(platform_storage_invariant(
-                "platform storage returned DeleteResult for an unconditional write",
-            )),
         }
     }
 
@@ -2363,24 +1752,11 @@ impl PlatformStorage {
         &self,
         request: PlatformStorageRequest,
     ) -> Result<PlatformStorageResponse, RuntimeError> {
-        let inventory_request =
-            if let PlatformStorageRequest::ListKeys { prefix, cursor, .. } = &request {
-                validate_inventory_request(prefix, cursor.as_deref())?;
-                true
-            } else {
-                false
-            };
         let request_json = Zeroizing::new(serialize_sensitive_json(
             &request,
             "platform storage request could not be serialized",
         )?);
-        if inventory_request {
-            validate_inventory_control_bytes(request_json.len())?;
-        }
         let response_json = self.executor.invoke(request_json).await?;
-        if inventory_request {
-            validate_inventory_control_bytes(response_json.len())?;
-        }
         serde_json::from_str(&response_json).map_err(|_| {
             platform_storage_invariant("platform storage returned an invalid response")
         })
@@ -2551,12 +1927,7 @@ mod tests {
                 values.push((*area, key.clone(), value.to_string()));
                 return Ok(Zeroizing::new(r#"{"type":"done"}"#.into()));
             }
-            let PlatformStorageRequest::DeletePrefix {
-                area,
-                prefix,
-                preserve_key,
-            } = &request
-            else {
+            let PlatformStorageRequest::DeletePrefix { area, prefix } = &request else {
                 return Err(platform_storage_invariant(
                     "test executor accepts get, set and prefix deletion",
                 ));
@@ -2573,9 +1944,7 @@ mod tests {
                 .lock()
                 .expect("values lock poisoned")
                 .retain(|(candidate_area, key, _)| {
-                    *candidate_area != *area
-                        || !key.starts_with(prefix)
-                        || Some(key.as_str()) == preserve_key.as_deref()
+                    *candidate_area != *area || !key.starts_with(prefix)
                 });
             Ok(Zeroizing::new(r#"{"type":"done"}"#.into()))
         }
@@ -2754,25 +2123,6 @@ mod tests {
             "encrypted-private-key".into(),
         )
         .expect("canonical Current Session must be valid")
-    }
-
-    fn legacy_session_evidence_document() -> LegacySessionEvidenceDocument {
-        LegacySessionEvidenceDocument::new(
-            account("account"),
-            incarnation("generation"),
-            "a".repeat(64),
-            LegacySessionEvidenceMaterial {
-                source_session_instance: None,
-                created_at_ms: 1_700_000_000_000,
-                expires_at: Some(1_209_600_000),
-                server_expires_at: None,
-                session_id: Some(String::new()),
-                token: Some("retained-token".into()),
-                vault_keys: None,
-                encrypted_private_key: None,
-            },
-        )
-        .expect("canonical legacy Session evidence must be valid")
     }
 
     fn positional(value: &serde_json::Value, fields: &[&str]) -> serde_json::Value {
@@ -2966,75 +2316,6 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn legacy_session_evidence_uses_session_lifetime_without_authentication_fallback() {
-        for (platform, expected_area) in [
-            (
-                crate::ClientPlatform::Extension,
-                PlatformStorageArea::SessionSecret,
-            ),
-            (
-                crate::ClientPlatform::Desktop,
-                PlatformStorageArea::DeviceSecret,
-            ),
-        ] {
-            let document = legacy_session_evidence_document();
-            let executor = Arc::new(RecordingExecutor {
-                requests: Mutex::new(Vec::new()),
-                responses: Mutex::new(vec![
-                    PlatformStorageResponse::Done,
-                    PlatformStorageResponse::Value {
-                        value: Some(serde_json::to_string(&document).unwrap().into()),
-                    },
-                    PlatformStorageResponse::Done,
-                ]),
-            });
-            let storage = PlatformStorage::for_platform(executor.clone(), platform);
-            storage
-                .store_legacy_session_evidence(&document)
-                .await
-                .unwrap();
-            let restored = storage
-                .load_legacy_session_evidence(&account("account"), &incarnation("generation"))
-                .await
-                .unwrap()
-                .unwrap();
-            assert!(restored == document);
-            storage
-                .remove_legacy_session_evidence(&account("account"), &incarnation("generation"))
-                .await
-                .unwrap();
-            for request in executor.requests.lock().unwrap().iter() {
-                let (area, key) = match request {
-                    PlatformStorageRequest::Get { area, key }
-                    | PlatformStorageRequest::Set { area, key, .. }
-                    | PlatformStorageRequest::Delete { area, key } => (*area, key),
-                    _ => panic!("unexpected capability request"),
-                };
-                assert_eq!(area, expected_area, "{platform:?}");
-                assert!(key.ends_with(":legacy-session-evidence"));
-            }
-        }
-
-        let document = legacy_session_evidence_document();
-        let target = PlatformStorageValue::LegacySessionEvidence(
-            account("account"),
-            incarnation("generation"),
-        );
-        let executor = Arc::new(PrefixStorageExecutor::new(vec![(
-            PlatformStorageArea::SessionSecret,
-            target.key().unwrap(),
-            serde_json::to_string(&document).unwrap(),
-        )]));
-        let storage = PlatformStorage::new(executor.clone());
-        assert!(storage
-            .load_current_session(&account("account"), &incarnation("generation"))
-            .await
-            .unwrap()
-            .is_none());
-        assert_eq!(executor.keys().len(), 1);
-    }
-
     #[test]
     fn sensitive_documents_zeroize_only_their_plaintext_secrets() {
         fn assert_zeroize_on_drop<T: ZeroizeOnDrop>() {}
@@ -3044,7 +2325,6 @@ mod tests {
         assert_zeroize_on_drop::<DeviceKeyDocument>();
         assert_zeroize_on_drop::<QuickUnlockDocument>();
         assert_zeroize_on_drop::<CurrentSessionDocument>();
-        assert_zeroize_on_drop::<LegacySessionEvidenceDocument>();
         assert_zeroize_on_drop::<PlatformStorageRequest>();
         assert_zeroize_on_drop::<PlatformStorageResponse>();
 
@@ -3154,49 +2434,6 @@ mod tests {
         ] {
             assert!(serde_json::from_str::<PlatformStorageResponse>(response).is_err());
             assert_eq!(take_secret_drop_observations(), (1, 0));
-        }
-    }
-
-    #[test]
-    fn guarded_deletion_wire_is_closed_and_expected_bytes_are_zeroizing() {
-        let encoded = r#"{"type":"deleteIfUnchanged","area":"deviceSecret","key":"owned","expectedValue":"{\"token\":\"original\"}"}"#;
-        let request: PlatformStorageRequest = serde_json::from_str(encoded).unwrap();
-        assert_eq!(serde_json::to_string(&request).unwrap(), encoded);
-        drop(request);
-        let _ = take_secret_drop_observations();
-        for malformed in [
-            encoded.replace("\"deviceSecret\"", "7"),
-            encoded.replace("\"key\":\"owned\"", "\"unexpected\":true"),
-            encoded.replace("\"type\":\"deleteIfUnchanged\"", "\"type\":\"delete\""),
-            encoded.replace(
-                "\"key\":\"owned\"",
-                "\"key\":\"owned\",\"value\":\"another\"",
-            ),
-        ] {
-            assert!(serde_json::from_str::<PlatformStorageRequest>(&malformed).is_err());
-            assert!(take_secret_drop_observations().0 >= 1);
-        }
-        for malformed in [
-            r#"{"type":"deleteIfUnchanged","area":"deviceSecret","key":"owned"}"#,
-            r#"{"type":"deleteIfUnchanged","area":"deviceSecret","key":"owned","expectedValue":null}"#,
-            r#"{"type":"deleteIfUnchanged","area":"deviceSecret","key":"owned","expectedValue":"a","expectedValue":"b"}"#,
-        ] {
-            assert!(serde_json::from_str::<PlatformStorageRequest>(malformed).is_err());
-        }
-        for result in ["deleted", "alreadyAbsent", "conflict"] {
-            let encoded = format!(r#"{{"type":"deleteResult","result":"{result}"}}"#);
-            let decoded: PlatformStorageResponse = serde_json::from_str(&encoded).unwrap();
-            assert_eq!(serde_json::to_string(&decoded).unwrap(), encoded);
-        }
-        for malformed in [
-            r#"{"type":"deleteResult"}"#,
-            r#"{"type":"deleteResult","result":null}"#,
-            r#"{"type":"deleteResult","result":"unknown"}"#,
-            r#"{"type":"deleteResult","result":"deleted","result":"conflict"}"#,
-            r#"{"type":"deleteResult","result":"deleted","value":null}"#,
-            r#"{"type":"done","result":"deleted"}"#,
-        ] {
-            assert!(serde_json::from_str::<PlatformStorageResponse>(malformed).is_err());
         }
     }
 
@@ -3343,16 +2580,9 @@ mod tests {
                 ),
                 PlatformStorageArea::SessionSecret,
             ),
-            (
-                PlatformStorageValue::LegacySessionEvidence(
-                    account("account"),
-                    incarnation("generation"),
-                ),
-                PlatformStorageArea::SessionSecret,
-            ),
         ];
 
-        assert_eq!(values.len(), 6);
+        assert_eq!(values.len(), 5);
         for (value, expected_area) in values {
             assert_eq!(value.area(false), expected_area);
         }
@@ -3758,29 +2988,17 @@ mod tests {
             PlatformStorageArea::SessionSecret,
         ];
         for (request, expected_area) in requests[..3].iter().zip(areas) {
-            let PlatformStorageRequest::DeletePrefix {
-                area,
-                prefix,
-                preserve_key,
-            } = request
-            else {
+            let PlatformStorageRequest::DeletePrefix { area, prefix } = request else {
                 panic!("expected Account prefix deletion");
             };
             assert_eq!(*area, expected_area);
-            assert!(preserve_key.is_none());
             assert_eq!(prefix, "bittery:runtime:platform-storage:account:3:a:b:");
         }
         for (request, expected_area) in requests[3..].iter().zip(areas) {
-            let PlatformStorageRequest::DeletePrefix {
-                area,
-                prefix,
-                preserve_key,
-            } = request
-            else {
+            let PlatformStorageRequest::DeletePrefix { area, prefix } = request else {
                 panic!("expected Device prefix deletion");
             };
             assert_eq!(*area, expected_area);
-            assert!(preserve_key.is_none());
             assert_eq!(prefix, "bittery:runtime:platform-storage:");
         }
     }

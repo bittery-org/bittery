@@ -1,8 +1,7 @@
 #[cfg(test)]
 use super::ExclusiveStartupBoundary;
 use super::{
-    artifact_error, inventory, ArtifactChunkWrite, ArtifactPublication,
-    AttachmentArtifactInventoryPage, AttachmentArtifactOwner, AttachmentArtifactPhysicalKey,
+    artifact_error, ArtifactChunkWrite, ArtifactPublication, AttachmentArtifactOwner,
     AttachmentArtifactStore, AttachmentArtifactStoreRequest, AttachmentArtifactStoreResponse,
     ProvisionalAttachmentArtifactRecovery, ProvisionalAttachmentArtifactScope,
     ProvisionalAttachmentArtifactStore, ProvisionalAttachmentArtifactStoreRequest,
@@ -137,7 +136,6 @@ struct InjectedFailure {
 /// one and never exposes the former to readers.
 pub struct SqliteAttachmentArtifactStore {
     connection: Mutex<Connection>,
-    inventory_nonce: String,
     injected_failure: Option<InjectedFailure>,
     #[cfg(test)]
     publish_barrier: Option<Arc<Barrier>>,
@@ -168,88 +166,10 @@ impl SqliteAttachmentArtifactStore {
         ensure_physical_generation_column(&connection)?;
         Ok(Self {
             connection: Mutex::new(connection),
-            inventory_nonce: bittery_crypto_core::generate_uuid(),
             injected_failure,
             #[cfg(test)]
             publish_barrier: None,
         })
-    }
-
-    fn inventory_page(
-        &self,
-        cursor: Option<&str>,
-    ) -> Result<AttachmentArtifactInventoryPage, RuntimeError> {
-        let after = inventory::decode_cursor(&self.inventory_nonce, cursor)?;
-        let mut connection = self.connection()?;
-        let transaction = connection.transaction().map_err(sqlite_error)?;
-        let identity: i32 = transaction
-            .pragma_query_value(None, "application_id", |row| row.get(0))
-            .map_err(sqlite_error)?;
-        let version: i32 = transaction
-            .pragma_query_value(None, "user_version", |row| row.get(0))
-            .map_err(sqlite_error)?;
-        if identity != 0 || version != 0 {
-            return Err(inventory::invalid(
-                "Attachment artifact inventory schema is unsupported",
-            ));
-        }
-        validate_recovery_schema(&transaction).map_err(|_| {
-            inventory::invalid("Attachment artifact inventory schema is unsupported")
-        })?;
-        let mut page = inventory::PageBuilder::new(&self.inventory_nonce, after.as_ref());
-        // Scan physical keys independently: no joins or Account indexes may hide orphan rows.
-        // Validate raw types before applying the continuation so malformed rows cannot vanish.
-        for (table, query) in [
-            (
-                0,
-                "SELECT account_id, artifact_id FROM attachment_move_artifacts ORDER BY account_id COLLATE BINARY, artifact_id COLLATE BINARY",
-            ),
-            (
-                1,
-                "SELECT account_id, artifact_id, chunk_index FROM attachment_move_artifact_chunks ORDER BY account_id COLLATE BINARY, artifact_id COLLATE BINARY, chunk_index",
-            ),
-            (
-                2,
-                "SELECT account_id, operation_id, attachment_id FROM attachment_move_provisional_artifacts ORDER BY account_id COLLATE BINARY, operation_id COLLATE BINARY, attachment_id COLLATE BINARY",
-            ),
-            (
-                3,
-                "SELECT account_id, operation_id, attachment_id, generation, chunk_index FROM attachment_move_provisional_chunks ORDER BY account_id COLLATE BINARY, operation_id COLLATE BINARY, attachment_id COLLATE BINARY, generation COLLATE BINARY, chunk_index",
-            ),
-        ] {
-            let mut statement = transaction.prepare(query).map_err(sqlite_error)?;
-            let mut rows = statement.query([]).map_err(sqlite_error)?;
-            while let Some(row) = rows.next().map_err(sqlite_error)? {
-                let account_id = inventory_text(row, 0)?.into();
-                let key = match table {
-                    0 => AttachmentArtifactPhysicalKey::Artifact {
-                        account_id,
-                        artifact_id: inventory_text(row, 1)?,
-                    },
-                    1 => AttachmentArtifactPhysicalKey::ArtifactChunk {
-                        account_id,
-                        artifact_id: inventory_text(row, 1)?,
-                        chunk_index: inventory_chunk_index(row, 2)?,
-                    },
-                    2 => AttachmentArtifactPhysicalKey::ProvisionalScope {
-                        account_id,
-                        operation_id: inventory_text(row, 1)?,
-                        attachment_id: inventory_text(row, 2)?,
-                    },
-                    _ => AttachmentArtifactPhysicalKey::ProvisionalChunk {
-                        account_id,
-                        operation_id: inventory_text(row, 1)?,
-                        attachment_id: inventory_text(row, 2)?,
-                        generation: inventory_text(row, 3)?,
-                        chunk_index: inventory_chunk_index(row, 4)?,
-                    },
-                };
-                if !page.push(key)? {
-                    return page.finish(true);
-                }
-            }
-        }
-        page.finish(false)
     }
 
     #[cfg(test)]
@@ -1322,11 +1242,6 @@ impl AttachmentArtifactStore for SqliteAttachmentArtifactStore {
         request: AttachmentArtifactStoreRequest,
     ) -> Result<AttachmentArtifactStoreResponse, RuntimeError> {
         Ok(match request {
-            AttachmentArtifactStoreRequest::Inventory { cursor } => {
-                AttachmentArtifactStoreResponse::InventoryPage(
-                    self.inventory_page(cursor.as_deref())?,
-                )
-            }
             AttachmentArtifactStoreRequest::WriteChunk {
                 owner,
                 chunk_index,
@@ -1369,26 +1284,6 @@ impl AttachmentArtifactStore for SqliteAttachmentArtifactStore {
                 deleted: self.sweep_selected(&account_id, None, &live, &pending)?,
             },
         })
-    }
-}
-
-fn inventory_text(row: &rusqlite::Row<'_>, index: usize) -> Result<String, RuntimeError> {
-    match row.get_ref(index).map_err(sqlite_error)? {
-        rusqlite::types::ValueRef::Text(bytes) => Ok(inventory::validate_text(bytes)?.to_owned()),
-        _ => Err(inventory::invalid(
-            "Attachment artifact inventory key has an invalid type",
-        )),
-    }
-}
-
-fn inventory_chunk_index(row: &rusqlite::Row<'_>, index: usize) -> Result<u32, RuntimeError> {
-    match row.get_ref(index).map_err(sqlite_error)? {
-        rusqlite::types::ValueRef::Integer(value) => u32::try_from(value).map_err(|_| {
-            inventory::invalid("Attachment artifact inventory chunk index is invalid")
-        }),
-        _ => Err(inventory::invalid(
-            "Attachment artifact inventory chunk index has an invalid type",
-        )),
     }
 }
 

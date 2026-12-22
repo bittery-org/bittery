@@ -494,7 +494,6 @@ impl Runtime {
             update_vault: None,
             create_vault: None,
             scheduling: OperationSchedulingState::default(),
-            legacy_admission: None,
         };
         let result = self
             .replica
@@ -1131,7 +1130,6 @@ impl Runtime {
                 update_vault: None,
                 create_vault: None,
                 scheduling: OperationSchedulingState::default(),
-                legacy_admission: None,
             },
             overlay: ReplicaItemRecord {
                 account_id: snapshot.account_id.clone(),
@@ -1648,7 +1646,6 @@ impl Runtime {
                 update_vault: None,
                 create_vault: None,
                 scheduling: OperationSchedulingState::default(),
-                legacy_admission: None,
             },
             overlay,
         })

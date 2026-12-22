@@ -316,22 +316,6 @@ impl Runtime {
                 }
             }
         }
-        let mut profile_reset = if matches!(scope, TeardownScope::Device) {
-            match self.prepare_device_profile_reset().await {
-                Ok(prepared) => prepared,
-                Err(_) => {
-                    return self
-                        .incomplete_catalog_retirement(scope, TeardownPhase::PlatformStorage);
-                }
-            }
-        } else {
-            None
-        };
-        if let Some(prepared) = profile_reset.as_mut() {
-            if self.reset_profile_sources(prepared).await.is_err() {
-                return self.incomplete_catalog_retirement(scope, TeardownPhase::PlatformStorage);
-            }
-        }
         self.best_effort_create_vault_remote_cleanup(&account_ids)
             .await;
         match &scope {
@@ -413,45 +397,14 @@ impl Runtime {
         if cleanup.invoke(cleanup_request).await != Ok(expected_cleanup) {
             failures.push(TeardownPhase::HostCleanup);
         }
-        let journal_matches = match &profile_reset {
-            Some(prepared) => self.validate_profile_reset_journal(prepared).await.is_ok(),
-            None => true,
-        };
-        let platform = if journal_matches {
-            self.delete_platform_state(&scope, profile_reset.is_some())
-                .await
-        } else {
-            PlatformDeletion {
-                result: Err(startup_invariant(
-                    "Profile reset journal changed before Core deletion",
-                )),
-                replica_allowed: false,
-            }
-        };
+        let platform = self.delete_platform_state(&scope).await;
         if platform.result.is_err() {
             failures.push(TeardownPhase::PlatformStorage);
         }
-        let journal_matches = match &profile_reset {
-            Some(prepared) => self.validate_profile_reset_journal(prepared).await.is_ok(),
-            None => true,
-        };
-        if !journal_matches && !failures.contains(&TeardownPhase::PlatformStorage) {
-            failures.push(TeardownPhase::PlatformStorage);
-        }
-        if !platform.replica_allowed
-            || !journal_matches
-            || self.delete_replica_state(&scope).await.is_err()
-        {
+        if !platform.replica_allowed || self.delete_replica_state(&scope).await.is_err() {
             failures.push(TeardownPhase::Replica);
         }
 
-        if failures.is_empty() {
-            if let Some(prepared) = profile_reset.as_mut() {
-                if self.finish_profile_reset(prepared).await.is_err() {
-                    failures.push(TeardownPhase::PlatformStorage);
-                }
-            }
-        }
         drop(execution_guards);
         if failures.is_empty() {
             if let TeardownScope::Account { account_id } = &scope {
@@ -748,11 +701,7 @@ impl Runtime {
         }
     }
 
-    async fn delete_platform_state(
-        &self,
-        scope: &TeardownScope,
-        preserve_reset_catalog: bool,
-    ) -> PlatformDeletion {
+    async fn delete_platform_state(&self, scope: &TeardownScope) -> PlatformDeletion {
         match scope {
             TeardownScope::Account { account_id } => {
                 match self.platform_storage.load_device_catalog().await {
@@ -805,13 +754,7 @@ impl Runtime {
                 }
             }
             TeardownScope::Device => {
-                let result = if preserve_reset_catalog {
-                    self.platform_storage
-                        .wipe_runtime_namespace_preserving_catalog()
-                        .await
-                } else {
-                    self.platform_storage.wipe_runtime_namespace().await
-                };
+                let result = self.platform_storage.wipe_runtime_namespace().await;
                 let replica_allowed = result.is_ok();
                 PlatformDeletion {
                     result,

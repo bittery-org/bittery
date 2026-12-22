@@ -96,7 +96,7 @@ async fn serialized_recovery_inventory_conserves_cross_account_attachment_owners
         rejected_adapter.clone(),
     )));
     let current = replica.load(&SOURCE.into()).await.unwrap().unwrap();
-    let mut rejected = current.cross_account_moves[0].captured().unwrap().clone();
+    let mut rejected = current.cross_account_moves[0].clone();
     let child = rejected.children[2].item_mut().unwrap();
     child.result = Some(ObservedOutcome {
         operation_id: child.operation_id.clone(),

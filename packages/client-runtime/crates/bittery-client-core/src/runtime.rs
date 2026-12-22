@@ -102,7 +102,6 @@ mod outcome;
 #[cfg(test)]
 mod outcome_tests;
 mod private_item_commands;
-mod profile_admission;
 mod recipient_keys;
 mod recovery;
 mod rotation;
@@ -734,8 +733,6 @@ pub struct Runtime {
     close_state_cleaned: AtomicBool,
     close_finished: tokio::sync::Notify,
     catalog_transition: tokio::sync::Mutex<()>,
-    profile_admission: Mutex<crate::profile_admission::ProfileAdmissionStartup>,
-    profile_admission_cleanup_status: Mutex<Option<crate::protocol::ProfileAdmissionCleanupStatus>>,
     publication: Mutex<()>,
     unlocked_items: Mutex<HashMap<AccountId, Vec<ItemProjection>>>,
     live_master_unlock_keys:
@@ -1155,8 +1152,6 @@ impl Runtime {
             close_state_cleaned: AtomicBool::new(false),
             close_finished: tokio::sync::Notify::new(),
             catalog_transition: tokio::sync::Mutex::new(()),
-            profile_admission: Mutex::new(Default::default()),
-            profile_admission_cleanup_status: Mutex::new(None),
             publication: Mutex::new(()),
             unlocked_items: Mutex::new(HashMap::new()),
             live_master_unlock_keys,
@@ -1772,14 +1767,6 @@ impl Runtime {
             return self.request_biometric(request, cancellation).await;
         }
         match &request {
-            RuntimeRequest::AbortProfileAdmission { admission_id } => {
-                return self
-                    .abort_profile_admission(admission_id, &cancellation)
-                    .await;
-            }
-            RuntimeRequest::InspectProfileAdmission {} => {
-                return self.inspect_profile_admission().await;
-            }
             RuntimeRequest::RemoveAccount { account_id } => {
                 return self.remove_account(account_id.clone()).await;
             }
@@ -2269,10 +2256,7 @@ impl Runtime {
             ),
             // Teardown returns before ordinary admission. A Runtime bug must not abort the host,
             // so this reports an error rather than panicking on the request path.
-            RuntimeRequest::AbortProfileAdmission { .. }
-            | RuntimeRequest::InspectProfileAdmission {}
-            | RuntimeRequest::RemoveAccount { .. }
-            | RuntimeRequest::Wipe => Err(RuntimeError::new(
+            RuntimeRequest::RemoveAccount { .. } | RuntimeRequest::Wipe => Err(RuntimeError::new(
                 RuntimeErrorCode::InvariantViolation,
                 "teardown requests are handled before ordinary admission",
             )),
@@ -2473,7 +2457,6 @@ impl Runtime {
             self.retire_all_attachment_uploads().await;
             self.retire_all_vault_images().await;
             let _catalog_guard = self.catalog_transition.lock().await;
-            self.close_profile_admission_source().await;
             let mut execution_locks: Vec<_> = self
                 .account_execution_locks
                 .lock()
@@ -3297,34 +3280,15 @@ impl Runtime {
                 let mut operations = snapshot
                     .operations
                     .iter()
-                    .map(|operation| {
-                        use crate::replica::LegacyOperationDisposition;
-                        let resolution = match operation
-                            .legacy_admission
-                            .as_ref()
-                            .map(|admission| admission.disposition)
-                        {
-                            Some(LegacyOperationDisposition::LegacyFailed) => {
-                                crate::OperationResolution::LegacyFailed
-                            }
-                            Some(LegacyOperationDisposition::LegacyConflicted) => {
-                                crate::OperationResolution::LegacyConflicted
-                            }
-                            None | Some(LegacyOperationDisposition::Normal) => {
-                                crate::OperationResolution::Pending
-                            }
-                        };
-                        crate::OperationProjection {
-                            operation_id: operation.operation_id.clone(),
-                            kind: operation.kind.into(),
-                            attempt_count: Some(operation.scheduling.attempt_count.to_string()),
-                            next_attempt_at_ms: (resolution == crate::OperationResolution::Pending)
-                                .then(|| operation.scheduling.not_before_ms.to_string()),
-                            resolution,
-                            imported_count: None,
-                            rejection_code: None,
-                            cross_account_move: None,
-                        }
+                    .map(|operation| crate::OperationProjection {
+                        operation_id: operation.operation_id.clone(),
+                        kind: operation.kind.into(),
+                        attempt_count: Some(operation.scheduling.attempt_count.to_string()),
+                        next_attempt_at_ms: Some(operation.scheduling.not_before_ms.to_string()),
+                        resolution: crate::OperationResolution::Pending,
+                        imported_count: None,
+                        rejection_code: None,
+                        cross_account_move: None,
                     })
                     .collect::<Vec<_>>();
                 operations.extend(snapshot.receipts.iter().map(|receipt| {
@@ -3694,11 +3658,6 @@ impl Runtime {
                 Ok(ProjectedDelivery {
                     dependency_revision: None,
                     projection: RuntimeProjection::RuntimeStatus(RuntimeStatusProjection {
-                        profile_admission_cleanup: self
-                            .profile_admission_cleanup_status
-                            .lock()
-                            .expect("admission cleanup status lock poisoned")
-                            .clone(),
                         account_id: account_id.clone(),
                         revision,
                         accounts,
@@ -3707,30 +3666,6 @@ impl Runtime {
                     generation: None,
                     tokens: vec![],
                 })
-            }
-        }
-    }
-
-    fn update_profile_admission_cleanup_status(&self, catalog: Option<&DeviceCatalogDocument>) {
-        let next = catalog.and_then(DeviceCatalogDocument::admission_record)
-            .and_then(crate::platform_storage::profile_admission::ProfileAdmissionRecord::pending_cleanup_obligations)
-            .map(|pending_obligations| crate::protocol::ProfileAdmissionCleanupStatus::Pending { pending_obligations });
-        let changed = {
-            let mut status = self
-                .profile_admission_cleanup_status
-                .lock()
-                .expect("admission cleanup status lock poisoned");
-            if *status == next {
-                false
-            } else {
-                *status = next;
-                true
-            }
-        };
-        if changed {
-            self.device_revision.fetch_add(1, Ordering::SeqCst);
-            if self.ready.load(Ordering::SeqCst) {
-                self.publish_all();
             }
         }
     }

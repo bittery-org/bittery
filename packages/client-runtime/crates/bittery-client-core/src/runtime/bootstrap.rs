@@ -1121,7 +1121,6 @@ impl Runtime {
         }
         // The encrypted optimistic overlays are Items too. A create the Server has not answered
         // yet is Pending, and one it terminally rejected is Failed with its ciphertext intact.
-        // Captured legacy failure is also Failed while its held Operation awaits retained proof.
         for overlay in &snapshot.items {
             if overlay.permanently_deleted {
                 projections.retain(|existing| existing.item_id != overlay.item_id);
@@ -1134,24 +1133,17 @@ impl Runtime {
             else {
                 continue;
             };
-            let status = if snapshot.operations.iter().any(|operation| {
-                operation.operation_id == overlay.operation_id && !operation.is_legacy_held()
-            }) || snapshot
-                .attachment_move_preparations
+            let status = if snapshot
+                .operations
                 .iter()
-                .any(|preparation| preparation.operation_id == overlay.operation_id)
+                .any(|operation| operation.operation_id == overlay.operation_id)
                 || snapshot
-                    .cross_account_moves
+                    .attachment_move_preparations
                     .iter()
-                    .filter_map(|entry| entry.captured())
-                    .any(|workflow| {
-                        workflow.operation_id == overlay.operation_id
-                            && !matches!(
-                                workflow.stage,
-                                crate::replica::CrossAccountMoveStage::Completed
-                                    | crate::replica::CrossAccountMoveStage::Rejected
-                            )
-                    }) {
+                    .any(|preparation| preparation.operation_id == overlay.operation_id)
+                || snapshot.cross_account_moves.iter().any(|workflow| {
+                    workflow.operation_id == overlay.operation_id && workflow.owns_source_item()
+                }) {
                 ItemProjectionStatus::Pending
             } else {
                 ItemProjectionStatus::Failed

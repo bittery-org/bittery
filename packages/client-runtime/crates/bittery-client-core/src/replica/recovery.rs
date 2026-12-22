@@ -59,23 +59,16 @@ impl CoverageProof {
     }
 }
 
-#[derive(Clone, Copy)]
-enum OverlayFingerprint {
-    CrossAccount([u8; 32]),
-    Legacy(Sha256Fingerprint),
-}
-
 struct WorkIdentity {
-    source_evidence_unavailable: bool,
     category: Option<AuthorityItemCategory>,
     kind: Option<OperationKind>,
     active: bool,
-    overlay_fingerprint: Option<OverlayFingerprint>,
+    /// Digest of the exact source overlay a Cross-Account Move retains until it completes.
+    source_overlay_sha256: Option<[u8; 32]>,
     target: ResourceRef,
 }
 struct OverlayIdentity {
     payload_sha256: [u8; 32],
-    legacy_fingerprint: Sha256Fingerprint,
     category: AuthorityItemCategory,
     item_id: String,
     vault_id: String,
@@ -245,35 +238,21 @@ impl RecoveryCoverage {
                 if let Some(image) = operation.vault_image() {
                     self.image(record_id, operation.vault_id(), image, true)?;
                 }
-                let overlay_fingerprint = operation
-                    .legacy_admission
-                    .as_ref()
-                    .map(|admission| {
-                        admission.expected_overlay_fingerprint(&self.head.account_id, &operation)
-                    })
-                    .transpose()?
-                    .flatten()
-                    .map(OverlayFingerprint::Legacy);
-                let active = !operation.is_legacy_held();
                 self.work_identity(
                     record_id,
                     operation.kind,
                     operation.target,
                     operation.accepted_item_category,
-                    overlay_fingerprint,
-                    active,
                 )?;
             }
             ReplicaStore::CrossAccountMoves => {
-                let entry: CrossAccountMoveEntry = decode(payload)?;
-                if entry.operation_id() != record_id {
+                let record: CrossAccountMoveRecord = decode(payload)?;
+                if record.operation_id != record_id {
                     return Err(invalid("Cross-Account Move row identity changed"));
                 }
-                entry.validate(&self.head.account_id, &self.head.user_id)?;
-                let captured = entry.captured();
-                if let Some(record) =
-                    captured.filter(|record| record.stage != CrossAccountMoveStage::Completed)
-                {
+                record.validate(&self.head.account_id, &self.head.user_id)?;
+                let completed = record.stage == CrossAccountMoveStage::Completed;
+                if !completed {
                     for checkpoint in &record.attachments {
                         let artifact = match &checkpoint.progress {
                             CrossAccountMoveAttachmentProgress::Pending => None,
@@ -288,48 +267,43 @@ impl RecoveryCoverage {
                         )?;
                     }
                 }
-                for operation_id in entry.reserved_child_operation_ids() {
+                for operation_id in record.child_operation_ids() {
                     self.reserve_summary(operation_id.len())?;
-                    if !self.child_operation_ids.insert(operation_id) {
+                    if !self.child_operation_ids.insert(operation_id.to_owned()) {
                         return Err(invalid(
                             "Cross-Account Move child identity overlaps another workflow",
                         ));
                     }
                 }
                 self.reserve_summary(
-                    record_id.len() + entry.source_item_id().len() + entry.source_vault_id().len(),
+                    record_id.len() + record.source.id.len() + record.source.vault_id.len(),
                 )?;
-                let overlay_fingerprint = match captured {
-                    Some(record)
-                        if !record.is_legacy_held()
-                            && record.stage != CrossAccountMoveStage::Completed =>
-                    {
-                        Some(OverlayFingerprint::CrossAccount(
-                            Sha256::digest(
-                                serde_json::to_vec(&record.source_overlay(&self.head.account_id))
-                                    .map_err(|_| {
+                let source_overlay_sha256 = if completed {
+                    None
+                } else {
+                    Some(
+                        Sha256::digest(
+                            serde_json::to_vec(&record.source_overlay(&self.head.account_id))
+                                .map_err(|_| {
                                     invalid("Cross-Account Move overlay cannot be encoded")
                                 })?,
-                            )
-                            .into(),
-                        ))
-                    }
-                    _ => None,
+                        )
+                        .into(),
+                    )
                 };
                 if self
                     .work
                     .insert(
                         record_id.to_owned(),
                         WorkIdentity {
-                            source_evidence_unavailable: entry.source_unavailable().is_some(),
                             kind: None,
-                            active: entry.owns_source_item(),
-                            overlay_fingerprint,
+                            active: record.owns_source_item(),
+                            source_overlay_sha256,
                             target: ResourceRef::Item {
-                                item_id: entry.source_item_id().into(),
-                                vault_id: entry.source_vault_id().into(),
+                                item_id: record.source.id,
+                                vault_id: record.source.vault_id,
                             },
-                            category: captured.map(|record| record.source.category.clone()),
+                            category: Some(record.source.category),
                         },
                     )
                     .is_some()
@@ -362,8 +336,6 @@ impl RecoveryCoverage {
                         vault_id: preparation.target_vault_id,
                     },
                     preparation.accepted_item_category,
-                    None,
-                    true,
                 )?;
                 self.preparation_count += 1;
             }
@@ -418,8 +390,8 @@ impl RecoveryCoverage {
                     .insert(record_id.to_owned(), capability.result);
             }
             ReplicaStore::OptimisticItems => {
-                // Preserve the encrypted effect. The row remains opaque to crypto here; legacy
-                // admission and cross-Account witnesses bind it to accepted work at finish.
+                // Preserve the encrypted effect. The row remains opaque to crypto here;
+                // cross-Account witnesses bind it to accepted work at finish.
                 let item: ReplicaItemRecord = decode(payload)?;
                 if item.account_id != self.head.account_id
                     || item.item_id != record_id
@@ -434,7 +406,6 @@ impl RecoveryCoverage {
                     item.item_id.len() + item.vault_id.len() + item.operation_id.len() + 32,
                 )?;
                 self.overlays.push(OverlayIdentity {
-                    legacy_fingerprint: LegacyOperationAdmission::overlay_fingerprint(&item)?,
                     payload_sha256: Sha256::digest(
                         serde_json::to_vec(&item)
                             .map_err(|_| invalid("Optimistic Item cannot be encoded"))?,
@@ -536,8 +507,6 @@ impl RecoveryCoverage {
         kind: OperationKind,
         target: ResourceRef,
         category: Option<AuthorityItemCategory>,
-        overlay_fingerprint: Option<OverlayFingerprint>,
-        active: bool,
     ) -> Result<(), RuntimeError> {
         self.reserve_summary(
             operation_id.len()
@@ -546,18 +515,16 @@ impl RecoveryCoverage {
                 + match &target {
                     ResourceRef::Team { team_id } => team_id.len(),
                     _ => 0,
-                }
-                + if overlay_fingerprint.is_some() { 32 } else { 0 },
+                },
         )?;
         if self
             .work
             .insert(
                 operation_id.to_owned(),
                 WorkIdentity {
-                    source_evidence_unavailable: false,
                     kind: Some(kind),
-                    active,
-                    overlay_fingerprint,
+                    active: true,
+                    source_overlay_sha256: None,
                     target,
                     category,
                 },
@@ -699,7 +666,6 @@ impl RecoveryCoverage {
             .collect();
         for (operation_id, work) in &self.work {
             if work.active
-                && !work.source_evidence_unavailable
                 && work.kind != Some(OperationKind::CreateShare)
                 && work.target.item_id().is_some()
                 && work.category.is_none()
@@ -710,50 +676,25 @@ impl RecoveryCoverage {
                 ));
             }
         }
-        for work in self
-            .work
-            .values()
-            .filter(|work| work.source_evidence_unavailable && work.active)
-        {
-            if self
-                .overlays
-                .iter()
-                .any(|overlay| work.target.item_id() == Some(overlay.item_id.as_str()))
-            {
-                return Err(invalid(
-                    "Unavailable source evidence cannot coexist with any source overlay",
-                ));
-            }
-        }
         for overlay in &self.overlays {
-            if self.work.get(&overlay.operation_id).is_some_and(|work| {
-                work.source_evidence_unavailable
-                    || (!work.active && work.overlay_fingerprint.is_none())
-            }) {
+            if self
+                .work
+                .get(&overlay.operation_id)
+                .is_some_and(|work| !work.active && work.source_overlay_sha256.is_none())
+            {
                 return Err(invalid(
                     "Inactive accepted work cannot own an optimistic Item",
                 ));
             }
-            match self
+            if self
                 .work
                 .get(&overlay.operation_id)
-                .and_then(|work| work.overlay_fingerprint)
+                .and_then(|work| work.source_overlay_sha256)
+                .is_some_and(|expected| expected != overlay.payload_sha256)
             {
-                Some(OverlayFingerprint::CrossAccount(expected))
-                    if expected != overlay.payload_sha256 =>
-                {
-                    return Err(invalid(
-                        "Cross-Account Move source overlay differs from accepted baseline",
-                    ));
-                }
-                Some(OverlayFingerprint::Legacy(expected))
-                    if expected != overlay.legacy_fingerprint =>
-                {
-                    return Err(invalid(
-                        "Legacy Item overlay differs from admitted accepted work",
-                    ));
-                }
-                _ => {}
+                return Err(invalid(
+                    "Cross-Account Move source overlay differs from accepted baseline",
+                ));
             }
             if self
                 .work
@@ -768,7 +709,7 @@ impl RecoveryCoverage {
             let target = self
                 .work
                 .get(&overlay.operation_id)
-                .filter(|work| work.active || work.overlay_fingerprint.is_some())
+                .filter(|work| work.active || work.source_overlay_sha256.is_some())
                 .map(|work| &work.target)
                 .or_else(|| {
                     self.receipts
@@ -838,10 +779,6 @@ fn invalid(message: &str) -> RuntimeError {
 pub(crate) use tests::corpus_loaded_rows;
 
 #[cfg(test)]
-#[path = "recovery_legacy_workflow_tests.rs"]
-mod legacy_workflow_tests;
-
-#[cfg(test)]
 mod tests {
     use super::*;
     use crate::http_transport::{HttpHeader, HttpMethod};
@@ -883,811 +820,6 @@ mod tests {
             update_vault: None,
             create_vault: None,
             scheduling: OperationSchedulingState::default(),
-            legacy_admission: None,
-        }
-    }
-
-    fn legacy_work(update: bool) -> (OperationRecord, ReplicaItemRecord) {
-        let operation_id = if update {
-            "wire-attempt"
-        } else {
-            "semantic-id"
-        };
-        let mut overlay =
-            crate::test_fixtures::test_overlay("account".into(), "item", operation_id);
-        overlay.vault_id = "vault".into();
-        overlay.encrypted_data = "ciphertext".into();
-        overlay.encryption_iv = "iv".into();
-        overlay.encryption_algorithm = "AES-GCM".into();
-        overlay.encrypted_by_user_id = "user".into();
-        overlay.created_at = source_timestamp(0).unwrap();
-        overlay.updated_at = source_timestamp(0).unwrap();
-        if update {
-            overlay.version = 7;
-            overlay.encryption_version = 7;
-            overlay.favorite = true;
-        }
-        let body = if update {
-            br#"{"encryptedData":"ciphertext","encryptionIv":"iv","encryptionAlgorithm":"AES-GCM"}"#
-                .to_vec()
-        } else {
-            br#"{"category":"login","encryptedData":"ciphertext","encryptionIv":"iv","encryptionAlgorithm":"AES-GCM"}"#.to_vec()
-        };
-        let kind = if update {
-            OperationKind::UpdateItem
-        } else {
-            OperationKind::CreateItem
-        };
-        let mut operation = OperationRecord {
-            operation_id: operation_id.into(),
-            kind,
-            target: ResourceRef::Item { item_id: "item".into(), vault_id: "vault".into() },
-            request_fingerprint: if update {
-                item_operation_fingerprint(kind, "PATCH /api/v1/items/{itemId}", "item", &body, 6)
-            } else {
-                create_item_fingerprint("vault", "item", &body)
-            },
-            request: ImmutableHttpRequest {
-                method: if update { HttpMethod::Patch } else { HttpMethod::Put },
-                path: if update { "/api/v1/items/item" } else { "/api/v1/vaults/vault/items/item" }.into(),
-                headers: vec![HttpHeader {
-                    name: "Content-Type".into(),
-                    value: if update { "application/merge-patch+json" } else { "application/json" }.into(),
-                }],
-                body,
-            },
-            accepted_item_category: Some(AuthorityItemCategory::Login),
-            attachment_move_recovery: None,
-            update_vault: None,
-            create_vault: None,
-            scheduling: OperationSchedulingState::default(),
-            legacy_admission: Some(Box::new(serde_json::from_value(serde_json::json!({
-                "version": 1,
-                "admissionId": "admission",
-                "sourceQueueIndex": "0",
-                "disposition": "normal",
-                "sourceCommand": {
-                    "accountId": "account", "id": "source-command", "operationId": "semantic-id",
-                    "attemptId": "wire-attempt", "type": if update { "update" } else { "create" },
-                    "entityId": "item", "vaultId": "vault", "category": "login",
-                    "encryptedPayload": { "encryptionVersion": if update { 7 } else { 1 }, "encryptedByUserId": "user" },
-                    "baseVersion": if update { 6 } else { 0 }, "timestamp": "0", "retryCount": "0"
-                }
-            })).unwrap())),
-        };
-        if update {
-            operation.request.headers.push(HttpHeader {
-                name: "If-Match".into(),
-                value: "\"6\"".into(),
-            });
-            operation
-                .legacy_admission
-                .as_mut()
-                .unwrap()
-                .source_command
-                .category = None;
-            operation.legacy_admission.as_mut().unwrap().overlay_sha256 =
-                Some(LegacyOperationAdmission::overlay_fingerprint(&overlay).unwrap());
-        }
-        operation
-            .legacy_admission
-            .as_ref()
-            .unwrap()
-            .validate(&head().account_id, &operation, Some(&overlay))
-            .unwrap();
-        (operation, overlay)
-    }
-
-    fn legacy_coverage(
-        operation: &OperationRecord,
-        overlay: Option<&ReplicaItemRecord>,
-        overlay_first: bool,
-    ) -> RecoveryCoverage {
-        let mut coverage = RecoveryCoverage::new(head()).unwrap();
-        let operation_row = (
-            ReplicaStore::Operations,
-            operation.operation_id.clone(),
-            serde_json::to_string(operation).unwrap(),
-        );
-        let mut rows = vec![operation_row];
-        if let Some(overlay) = overlay {
-            rows.push((
-                ReplicaStore::OptimisticItems,
-                overlay.item_id.clone(),
-                serde_json::to_string(overlay).unwrap(),
-            ));
-        }
-        if overlay_first {
-            rows.reverse();
-        }
-        for (store, id, payload) in rows {
-            coverage.push_row(store, &id, &payload).unwrap();
-        }
-        coverage
-    }
-
-    fn legacy_move() -> (OperationRecord, ReplicaItemRecord) {
-        let (mut operation, mut overlay) = legacy_work(true);
-        operation.kind = OperationKind::MoveItem;
-        operation.target = ResourceRef::Item {
-            item_id: "item".into(),
-            vault_id: "target-vault".into(),
-        };
-        operation.request.method = HttpMethod::Post;
-        operation.request.path = "/api/v1/items/item/moves".into();
-        operation.request.headers[0].value = "application/json".into();
-        operation.request.body = br#"{"mode":"prepared","sourceVaultId":"vault","targetVaultId":"target-vault","encryptedData":"ciphertext","encryptionIv":"iv","encryptionAlgorithm":"AES-GCM"}"#.to_vec();
-        operation.request_fingerprint = item_operation_fingerprint(
-            OperationKind::MoveItem,
-            "POST /api/v1/items/{itemId}/moves",
-            "item",
-            &operation.request.body,
-            6,
-        );
-        overlay.vault_id = "target-vault".into();
-        let admission = operation.legacy_admission.as_mut().unwrap();
-        admission.source_command.kind = LegacyItemCommandKind::Move;
-        admission.source_command.target_vault_id = Some("target-vault".into());
-        admission.overlay_sha256 =
-            Some(LegacyOperationAdmission::overlay_fingerprint(&overlay).unwrap());
-        operation
-            .legacy_admission
-            .as_ref()
-            .unwrap()
-            .validate(&head().account_id, &operation, Some(&overlay))
-            .unwrap();
-        (operation, overlay)
-    }
-
-    fn legacy_ordinary(kind: LegacyItemCommandKind) -> (OperationRecord, ReplicaItemRecord) {
-        match kind {
-            LegacyItemCommandKind::Create => return legacy_work(false),
-            LegacyItemCommandKind::Update => return legacy_work(true),
-            LegacyItemCommandKind::Move => return legacy_move(),
-            _ => {}
-        }
-        let (mut operation, mut overlay) = legacy_work(true);
-        let (operation_kind, method, suffix, route) = match kind {
-            LegacyItemCommandKind::ToggleFavorite => (
-                OperationKind::SetItemFavorite,
-                HttpMethod::Patch,
-                "/favorite",
-                "PATCH /api/v1/items/{itemId}/favorite",
-            ),
-            LegacyItemCommandKind::Delete => (
-                OperationKind::TrashItem,
-                HttpMethod::Delete,
-                "",
-                "DELETE /api/v1/items/{itemId}",
-            ),
-            LegacyItemCommandKind::Restore => (
-                OperationKind::RestoreItem,
-                HttpMethod::Post,
-                "/restore",
-                "POST /api/v1/items/{itemId}/restore",
-            ),
-            LegacyItemCommandKind::PermanentDelete => (
-                OperationKind::PermanentlyDeleteItem,
-                HttpMethod::Delete,
-                "/permanent",
-                "DELETE /api/v1/items/{itemId}/permanent",
-            ),
-            _ => unreachable!(),
-        };
-        operation.kind = operation_kind;
-        operation.request.method = method;
-        operation.request.path = format!("/api/v1/items/item{suffix}");
-        operation.request.body = if kind == LegacyItemCommandKind::ToggleFavorite {
-            br#"{"favorite":true}"#.to_vec()
-        } else {
-            operation.request.headers.remove(0);
-            Vec::new()
-        };
-        operation.request_fingerprint =
-            item_operation_fingerprint(operation_kind, route, "item", &operation.request.body, 6);
-        overlay.version = 6;
-        overlay.encryption_version = 3;
-        overlay.encrypted_by_user_id = "earlier-writer".into();
-        if kind == LegacyItemCommandKind::Delete {
-            overlay.deleted_at = Some(overlay.updated_at.clone());
-        }
-        let evidence = operation.legacy_admission.as_mut().unwrap();
-        evidence.source_command.kind = kind;
-        evidence.source_command.encrypted_payload = None;
-        evidence.source_command.favorite =
-            (kind == LegacyItemCommandKind::ToggleFavorite).then_some(true);
-        evidence.overlay_sha256 =
-            Some(LegacyOperationAdmission::overlay_fingerprint(&overlay).unwrap());
-        operation
-            .legacy_admission
-            .as_ref()
-            .unwrap()
-            .validate(&head().account_id, &operation, Some(&overlay))
-            .unwrap();
-        (operation, overlay)
-    }
-
-    #[test]
-    fn recovery_coverage_binds_legacy_move_overlay_in_either_row_order() {
-        let (operation, overlay) = legacy_move();
-        assert_eq!(
-            operation.accepted_vault_ids().unwrap(),
-            vec!["vault".to_owned(), "target-vault".to_owned()]
-        );
-        for overlay_first in [false, true] {
-            let proof = legacy_coverage(&operation, Some(&overlay), overlay_first)
-                .finish()
-                .unwrap();
-            assert_eq!(proof.operation_count, 1);
-            assert_eq!(proof.accepted_rows().count(), 2);
-            assert!(proof.required_attachments.is_empty());
-            let mut changed = overlay.clone();
-            changed.favorite = !changed.favorite;
-            assert!(legacy_coverage(&operation, Some(&changed), overlay_first)
-                .finish()
-                .is_err());
-        }
-    }
-
-    #[test]
-    fn recovery_coverage_preserves_legacy_move_after_either_vault_retires() {
-        use crate::replica::persistence_contract::{reconstruct_snapshot, snapshot_rows};
-        use crate::replica::{GuardedCommitPlan, InMemoryReplica, PlanMutation};
-        use crate::test_fixtures::personal_vault;
-
-        for status in [
-            None,
-            Some(LegacyItemCommandStatus::Failed),
-            Some(LegacyItemCommandStatus::Conflicted),
-        ] {
-            for retired_vault in ["vault", "target-vault"] {
-                let (mut operation, overlay) = legacy_move();
-                if let Some(status) = status {
-                    let evidence = operation.legacy_admission.as_mut().unwrap();
-                    evidence.source_command.status = Some(status);
-                    evidence.disposition = if status == LegacyItemCommandStatus::Failed {
-                        LegacyOperationDisposition::LegacyFailed
-                    } else {
-                        LegacyOperationDisposition::LegacyConflicted
-                    };
-                    evidence.overlay_sha256 = None;
-                }
-                let state = InMemoryReplica::default();
-                let account_id = head().account_id;
-                state
-                    .install(account_id.clone(), "user".into(), "incarnation".into())
-                    .unwrap();
-                state
-                    .seed_ready_authority(
-                        &account_id,
-                        vec![
-                            personal_vault("vault", "user"),
-                            personal_vault("target-vault", "user"),
-                        ],
-                        Vec::new(),
-                    )
-                    .unwrap();
-                let mut acceptance = vec![PlanMutation::AcceptOperation(operation.clone())];
-                if status.is_none() {
-                    acceptance.push(PlanMutation::PutOptimisticItem(overlay));
-                }
-                for mutations in [
-                    acceptance,
-                    vec![PlanMutation::RetireVaults {
-                        vault_ids: vec![retired_vault.into()],
-                    }],
-                ] {
-                    let snapshot = state.snapshot(&account_id).unwrap();
-                    state
-                        .execute(GuardedCommitPlan::new(
-                            account_id.clone(),
-                            snapshot.incarnation,
-                            snapshot.revision,
-                            snapshot.lock_epoch,
-                            mutations,
-                        ))
-                        .unwrap();
-                }
-                let snapshot = state.snapshot(&account_id).unwrap();
-                assert!(snapshot.items.is_empty());
-                assert_eq!(snapshot.operations, vec![operation.clone()]);
-                let stored_head = ReplicaHead {
-                    account_id: account_id.clone(),
-                    user_id: snapshot.user_id.clone(),
-                    incarnation: snapshot.incarnation.clone(),
-                    replica_revision: snapshot.revision,
-                    lock_epoch: snapshot.lock_epoch,
-                    failure: snapshot.failure,
-                };
-                let rows = snapshot_rows(snapshot).unwrap();
-                for reverse in [false, true] {
-                    let mut recovery_rows = rows.clone();
-                    if reverse {
-                        recovery_rows.reverse();
-                    }
-                    let mut coverage = RecoveryCoverage::new(stored_head.clone()).unwrap();
-                    for row in &recovery_rows {
-                        coverage
-                            .push_row(row.store, &row.key.record_id, &row.payload_json)
-                            .unwrap();
-                    }
-                    let proof = coverage.finish().unwrap();
-                    assert_eq!(proof.operation_count, 1);
-                    assert_eq!(proof.receipt_count, 0);
-                    assert!(proof.authority_valid);
-                    assert!(proof.required_attachments.is_empty());
-                }
-                let reopened = reconstruct_snapshot(&account_id, Some(stored_head), rows)
-                    .unwrap()
-                    .unwrap();
-                assert_eq!(reopened.operations, vec![operation]);
-                assert!(reopened.items.is_empty());
-            }
-        }
-    }
-
-    #[test]
-    fn recovery_coverage_refuses_legacy_create_overlay_changed_from_request() {
-        let (operation, mut overlay) = legacy_work(false);
-        overlay.encrypted_data.push_str("-changed");
-        assert!(legacy_coverage(&operation, Some(&overlay), false)
-            .finish()
-            .is_err());
-    }
-
-    #[test]
-    fn recovery_coverage_refuses_legacy_update_overlay_changed_from_witness() {
-        let (operation, mut overlay) = legacy_work(true);
-        overlay.favorite = !overlay.favorite;
-        assert!(legacy_coverage(&operation, Some(&overlay), true)
-            .finish()
-            .is_err());
-    }
-
-    #[test]
-    fn recovery_coverage_preserves_ordinary_holds_without_claiming_active_item_ownership() {
-        for kind in [
-            LegacyItemCommandKind::Create,
-            LegacyItemCommandKind::Update,
-            LegacyItemCommandKind::ToggleFavorite,
-            LegacyItemCommandKind::Delete,
-            LegacyItemCommandKind::Restore,
-            LegacyItemCommandKind::PermanentDelete,
-            LegacyItemCommandKind::Move,
-        ] {
-            for (status, disposition) in [
-                (
-                    LegacyItemCommandStatus::Failed,
-                    LegacyOperationDisposition::LegacyFailed,
-                ),
-                (
-                    LegacyItemCommandStatus::Conflicted,
-                    LegacyOperationDisposition::LegacyConflicted,
-                ),
-            ] {
-                let (mut held, held_overlay) = legacy_ordinary(kind);
-                let evidence = held.legacy_admission.as_mut().unwrap();
-                evidence.source_command.status = Some(status);
-                evidence.disposition = disposition;
-                evidence.overlay_sha256 = None;
-                let (mut active, mut overlay) = legacy_work(true);
-                active.operation_id = "new-operation".into();
-                let admission = active.legacy_admission.as_mut().unwrap();
-                admission.source_queue_index = 1;
-                admission.source_command.operation_id = Some("new-semantic-operation".into());
-                admission.source_command.id = "new-command".into();
-                admission.source_command.attempt_id = Some(active.operation_id.clone());
-                overlay.operation_id = active.operation_id.clone();
-                admission.overlay_sha256 =
-                    Some(LegacyOperationAdmission::overlay_fingerprint(&overlay).unwrap());
-                active
-                    .legacy_admission
-                    .as_ref()
-                    .unwrap()
-                    .validate(&head().account_id, &active, Some(&overlay))
-                    .unwrap();
-                let held_row = serde_json::to_string(&held).unwrap();
-                for held_first in [false, true] {
-                    let isolated = legacy_coverage(&held, None, held_first).finish().unwrap();
-                    assert_eq!(isolated.operation_count, 1);
-                    assert_eq!(isolated.receipt_count, 0);
-                    assert_eq!(isolated.accepted_rows().count(), 1);
-                    assert_eq!(
-                        isolated.rows[0].payload_sha256,
-                        <[u8; 32]>::from(Sha256::digest(held_row.as_bytes()))
-                    );
-                    let mut coverage = RecoveryCoverage::new(head()).unwrap();
-                    let mut rows = vec![
-                        (
-                            ReplicaStore::Operations,
-                            held.operation_id.clone(),
-                            held_row.clone(),
-                        ),
-                        (
-                            ReplicaStore::Operations,
-                            active.operation_id.clone(),
-                            serde_json::to_string(&active).unwrap(),
-                        ),
-                        (
-                            ReplicaStore::OptimisticItems,
-                            overlay.item_id.clone(),
-                            serde_json::to_string(&overlay).unwrap(),
-                        ),
-                    ];
-                    if !held_first {
-                        rows.reverse();
-                    }
-                    for (store, id, payload) in rows {
-                        coverage.push_row(store, &id, &payload).unwrap();
-                    }
-                    let proof = coverage.finish().unwrap();
-                    assert_eq!(proof.operation_count, 2);
-                    assert_eq!(proof.accepted_rows().count(), 3);
-                }
-                // Source failure alone is not evidence that a local Item projection ever existed.
-                let mut unexpected_overlay = RecoveryCoverage::new(head()).unwrap();
-                unexpected_overlay
-                    .push_row(ReplicaStore::Operations, &held.operation_id, &held_row)
-                    .unwrap();
-                unexpected_overlay
-                    .push_row(
-                        ReplicaStore::OptimisticItems,
-                        &held_overlay.item_id,
-                        &serde_json::to_string(&held_overlay).unwrap(),
-                    )
-                    .unwrap();
-                assert!(unexpected_overlay.finish().is_err());
-                if kind != LegacyItemCommandKind::Create {
-                    let mut forged = held.clone();
-                    forged.legacy_admission.as_mut().unwrap().overlay_sha256 =
-                        Some(LegacyOperationAdmission::overlay_fingerprint(&held_overlay).unwrap());
-                    assert!(RecoveryCoverage::new(head())
-                        .unwrap()
-                        .push_row(
-                            ReplicaStore::Operations,
-                            &forged.operation_id,
-                            &serde_json::to_string(&forged).unwrap(),
-                        )
-                        .is_err());
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn recovery_keeps_stopped_update_beside_newer_confirmed_authority_in_either_row_order() {
-        use crate::replica::persistence_contract::{reconstruct_snapshot, snapshot_rows};
-        use crate::replica::{GuardedCommitPlan, InMemoryReplica, PlanMutation};
-        use crate::test_fixtures::personal_vault;
-
-        for (status, disposition) in [
-            (
-                LegacyItemCommandStatus::Failed,
-                LegacyOperationDisposition::LegacyFailed,
-            ),
-            (
-                LegacyItemCommandStatus::Conflicted,
-                LegacyOperationDisposition::LegacyConflicted,
-            ),
-        ] {
-            for newer_owner in [false, true] {
-                let (mut held, old_projection) = legacy_work(true);
-                let evidence = held.legacy_admission.as_mut().unwrap();
-                evidence.source_command.status = Some(status);
-                evidence.source_command.retry_count = 3;
-                evidence.source_command.next_attempt_at = Some(42000);
-                evidence.source_command.projection_claim_id = Some("departed-projector".into());
-                evidence.source_command.conflict_copy_id = Some("independent-copy".into());
-                evidence.disposition = disposition;
-                evidence.overlay_sha256 = None;
-                held.scheduling = evidence.initial_scheduling();
-                let authority = AuthorityItemRecord {
-                    id: old_projection.item_id.clone(),
-                    vault_id: old_projection.vault_id.clone(),
-                    category: old_projection.category.clone(),
-                    favorite: false,
-                    encrypted_data: "newer-confirmed-ciphertext".into(),
-                    encryption_iv: "newer-confirmed-iv".into(),
-                    encryption_algorithm: old_projection.encryption_algorithm.clone(),
-                    version: 9,
-                    encryption_version: 4,
-                    encrypted_by_user_id: "confirmed-writer".into(),
-                    last_modified_by: "latest-metadata-writer".into(),
-                    created_at: old_projection.created_at.clone(),
-                    updated_at: source_timestamp(2000).unwrap(),
-                    deleted_at: None,
-                    attachments: Vec::new(),
-                };
-                let state = InMemoryReplica::default();
-                let account_id = head().account_id;
-                state
-                    .install(account_id.clone(), "user".into(), "incarnation".into())
-                    .unwrap();
-                state
-                    .seed_ready_authority(
-                        &account_id,
-                        vec![personal_vault("vault", "user")],
-                        vec![authority.clone()],
-                    )
-                    .unwrap();
-                let mut mutations = vec![PlanMutation::AcceptOperation(held.clone())];
-                if newer_owner {
-                    let (mut active, mut overlay) = legacy_work(true);
-                    active.operation_id = "new-wire-attempt".into();
-                    active.request.headers[1].value = "\"9\"".into();
-                    active.request_fingerprint = item_operation_fingerprint(
-                        OperationKind::UpdateItem,
-                        "PATCH /api/v1/items/{itemId}",
-                        "item",
-                        &active.request.body,
-                        9,
-                    );
-                    overlay.operation_id = active.operation_id.clone();
-                    overlay.version = 10;
-                    overlay.encryption_version = 10;
-                    overlay.favorite = authority.favorite;
-                    overlay.updated_at = source_timestamp(3000).unwrap();
-                    let evidence = active.legacy_admission.as_mut().unwrap();
-                    evidence.source_queue_index = 1;
-                    evidence.source_command.id = "new-source-command".into();
-                    evidence.source_command.operation_id = Some("new-semantic-operation".into());
-                    evidence.source_command.attempt_id = Some(active.operation_id.clone());
-                    evidence.source_command.base_version = 9;
-                    evidence.source_command.timestamp = 3000;
-                    evidence
-                        .source_command
-                        .encrypted_payload
-                        .as_mut()
-                        .unwrap()
-                        .encryption_version = 10;
-                    evidence.overlay_sha256 =
-                        Some(LegacyOperationAdmission::overlay_fingerprint(&overlay).unwrap());
-                    mutations.extend([
-                        PlanMutation::AcceptOperation(active),
-                        PlanMutation::PutOptimisticItem(overlay),
-                    ]);
-                }
-                let initial = state.snapshot(&account_id).unwrap();
-                state
-                    .execute(GuardedCommitPlan::new(
-                        account_id.clone(),
-                        initial.incarnation,
-                        initial.revision,
-                        initial.lock_epoch,
-                        mutations,
-                    ))
-                    .unwrap();
-                let snapshot = state.snapshot(&account_id).unwrap();
-                assert_eq!(
-                    snapshot.bootstrap.snapshot().visible_items,
-                    vec![authority.clone()]
-                );
-                assert_eq!(snapshot.item_has_optimistic_owner("item"), newer_owner);
-                let stored_head = ReplicaHead {
-                    account_id: account_id.clone(),
-                    user_id: snapshot.user_id.clone(),
-                    incarnation: snapshot.incarnation.clone(),
-                    replica_revision: snapshot.revision,
-                    lock_epoch: snapshot.lock_epoch,
-                    failure: snapshot.failure,
-                };
-                let rows = snapshot_rows(snapshot.clone()).unwrap();
-                for reverse in [false, true] {
-                    let mut ordered = rows.clone();
-                    if reverse {
-                        ordered.reverse();
-                    }
-                    let mut coverage = RecoveryCoverage::new(stored_head.clone()).unwrap();
-                    for row in &ordered {
-                        coverage
-                            .push_row(row.store, &row.key.record_id, &row.payload_json)
-                            .unwrap();
-                    }
-                    let proof = coverage.finish().unwrap();
-                    assert!(proof.authority_valid);
-                    assert_eq!(proof.operation_count, if newer_owner { 2 } else { 1 });
-                    assert_eq!(
-                        proof.accepted_rows().count(),
-                        if newer_owner { 3 } else { 1 }
-                    );
-                    assert_eq!(proof.receipt_count, 0);
-                    let held_row = proof
-                        .accepted_rows()
-                        .find(|row| {
-                            row.store == ReplicaStore::Operations
-                                && row.record_id == held.operation_id
-                        })
-                        .unwrap();
-                    assert_eq!(
-                        held_row.payload_sha256,
-                        <[u8; 32]>::from(Sha256::digest(serde_json::to_vec(&held).unwrap()))
-                    );
-                    let reopened =
-                        reconstruct_snapshot(&account_id, Some(stored_head.clone()), ordered)
-                            .unwrap()
-                            .unwrap();
-                    assert_eq!(reopened.operations, snapshot.operations);
-                    assert_eq!(reopened.items, snapshot.items);
-                    assert_eq!(
-                        reopened.bootstrap.snapshot().visible_items,
-                        vec![authority.clone()]
-                    );
-                    assert_eq!(reopened.item_has_optimistic_owner("item"), newer_owner);
-                }
-            }
-        }
-    }
-
-    fn captured_failed_create() -> (OperationRecord, ReplicaItemRecord) {
-        let (operation, overlay) = legacy_work(false);
-        let mut value = serde_json::to_value(operation).unwrap();
-        value["legacyAdmission"]["sourceCommand"]["status"] = "failed".into();
-        value["legacyAdmission"]["disposition"] = "legacyFailed".into();
-        value["legacyAdmission"]["capturedFailureCode"] = "item_id_conflict".into();
-        (
-            serde_json::from_value(value)
-                .expect("captured failed Create has a closed durable owner"),
-            overlay,
-        )
-    }
-
-    #[test]
-    fn recovery_captured_failed_create_keeps_exact_overlay_and_local_code() {
-        let (operation, overlay) = captured_failed_create();
-        for overlay_first in [false, true] {
-            let proof = legacy_coverage(&operation, Some(&overlay), overlay_first)
-                .finish()
-                .unwrap();
-            assert_eq!(proof.operation_count, 1);
-            assert_eq!(proof.receipt_count, 0);
-            assert_eq!(proof.accepted_rows().count(), 2);
-            let payload = serde_json::to_string(&operation).unwrap();
-            let operation_hash = proof
-                .rows
-                .iter()
-                .find(|row| row.store == ReplicaStore::Operations)
-                .unwrap();
-            assert_eq!(
-                operation_hash.payload_sha256,
-                <[u8; 32]>::from(Sha256::digest(payload.as_bytes()))
-            );
-            let mut changed = overlay.clone();
-            changed.favorite = !changed.favorite;
-            assert!(legacy_coverage(&operation, Some(&changed), overlay_first)
-                .finish()
-                .is_err());
-            // The failure code preserves a source fact, not perpetual overlay ownership.
-            let absent = legacy_coverage(&operation, None, overlay_first)
-                .finish()
-                .unwrap();
-            assert_eq!(absent.operation_count, 1);
-            assert_eq!(absent.accepted_rows().count(), 1);
-        }
-    }
-
-    #[test]
-    fn recovery_captured_failed_create_allows_new_active_overlay() {
-        let (held, _) = captured_failed_create();
-        let (mut active, mut overlay) = legacy_work(false);
-        active.operation_id = "new-active-operation".into();
-        let admission = active.legacy_admission.as_mut().unwrap();
-        admission.source_queue_index = 1;
-        admission.source_command.id = "new-source-command".into();
-        admission.source_command.operation_id = Some(active.operation_id.clone());
-        overlay.operation_id = active.operation_id.clone();
-        for reverse in [false, true] {
-            let mut rows = vec![
-                (
-                    ReplicaStore::Operations,
-                    held.operation_id.clone(),
-                    serde_json::to_string(&held).unwrap(),
-                ),
-                (
-                    ReplicaStore::Operations,
-                    active.operation_id.clone(),
-                    serde_json::to_string(&active).unwrap(),
-                ),
-                (
-                    ReplicaStore::OptimisticItems,
-                    overlay.item_id.clone(),
-                    serde_json::to_string(&overlay).unwrap(),
-                ),
-            ];
-            if reverse {
-                rows.reverse();
-            }
-            let mut coverage = RecoveryCoverage::new(head()).unwrap();
-            for (store, id, payload) in rows {
-                coverage.push_row(store, &id, &payload).unwrap();
-            }
-            let proof = coverage.finish().unwrap();
-            assert_eq!(proof.operation_count, 2);
-            assert_eq!(proof.accepted_rows().count(), 3);
-            assert_eq!(proof.receipt_count, 0);
-        }
-    }
-
-    #[test]
-    fn recovery_captured_failed_create_survives_vault_retirement_and_reload() {
-        use crate::replica::persistence_contract::{reconstruct_snapshot, snapshot_rows};
-        use crate::replica::{GuardedCommitPlan, InMemoryReplica, PlanMutation};
-        use crate::test_fixtures::personal_vault;
-
-        let (operation, overlay) = captured_failed_create();
-        let state = InMemoryReplica::default();
-        let account_id = head().account_id;
-        state
-            .install(account_id.clone(), "user".into(), "incarnation".into())
-            .unwrap();
-        state
-            .seed_ready_authority(
-                &account_id,
-                vec![personal_vault("vault", "user")],
-                Vec::new(),
-            )
-            .unwrap();
-        for mutations in [
-            vec![
-                PlanMutation::AcceptOperation(operation.clone()),
-                PlanMutation::PutOptimisticItem(overlay),
-            ],
-            vec![PlanMutation::RetireVaults {
-                vault_ids: vec!["vault".into()],
-            }],
-        ] {
-            let snapshot = state.snapshot(&account_id).unwrap();
-            state
-                .execute(GuardedCommitPlan::new(
-                    account_id.clone(),
-                    snapshot.incarnation,
-                    snapshot.revision,
-                    snapshot.lock_epoch,
-                    mutations,
-                ))
-                .unwrap();
-        }
-        let snapshot = state.snapshot(&account_id).unwrap();
-        assert!(snapshot.items.is_empty());
-        assert_eq!(snapshot.operations, vec![operation.clone()]);
-        let stored_head = ReplicaHead {
-            account_id: account_id.clone(),
-            user_id: snapshot.user_id.clone(),
-            incarnation: snapshot.incarnation.clone(),
-            replica_revision: snapshot.revision,
-            lock_epoch: snapshot.lock_epoch,
-            failure: snapshot.failure,
-        };
-        let rows = snapshot_rows(snapshot).unwrap();
-        let mut coverage = RecoveryCoverage::new(stored_head.clone()).unwrap();
-        for row in &rows {
-            coverage
-                .push_row(row.store, &row.key.record_id, &row.payload_json)
-                .unwrap();
-        }
-        let proof = coverage.finish().unwrap();
-        assert!(proof.authority_valid);
-        assert_eq!(proof.operation_count, 1);
-        let reopened = reconstruct_snapshot(&account_id, Some(stored_head), rows)
-            .unwrap()
-            .unwrap();
-        assert_eq!(reopened.operations, vec![operation]);
-        assert!(reopened.items.is_empty());
-    }
-
-    #[test]
-    fn recovery_coverage_preserves_legacy_overlay_or_legitimate_retirement_in_either_row_order() {
-        for update in [false, true] {
-            let (operation, overlay) = legacy_work(update);
-            for overlay_first in [false, true] {
-                let proof = legacy_coverage(&operation, Some(&overlay), overlay_first)
-                    .finish()
-                    .unwrap();
-                assert_eq!(proof.operation_count, 1);
-                assert_eq!(proof.accepted_rows().count(), 2);
-            }
-            let proof = legacy_coverage(&operation, None, false).finish().unwrap();
-            assert_eq!(proof.operation_count, 1);
-            assert_eq!(proof.accepted_rows().count(), 1);
         }
     }
 
@@ -1818,7 +950,6 @@ mod tests {
                 imported_count: 1,
             },
             completed_at_revision: 4,
-            legacy_lineage: None,
             create_vault_cleanup: None,
         };
         let mut conflict = RecoveryCoverage::new(head()).unwrap();
@@ -1872,7 +1003,6 @@ mod tests {
                 expires_at: "2026-09-09T00:00:00Z".into(),
             },
             completed_at_revision: 4,
-            legacy_lineage: None,
             create_vault_cleanup: None,
         };
         let mut coverage = RecoveryCoverage::new(head()).unwrap();
@@ -1952,7 +1082,6 @@ mod tests {
             update_vault: None,
             create_vault: Some(intent),
             scheduling: OperationSchedulingState::default(),
-            legacy_admission: None,
         }
     }
     #[test]
@@ -1982,7 +1111,6 @@ mod tests {
                 vault_id: "vault".into(),
             },
             completed_at_revision: 4,
-            legacy_lineage: None,
             create_vault_cleanup: Some(CreateVaultCleanupObligation {
                 image: operation.create_vault.unwrap().image.unwrap(),
                 local_artifact_pending: true,
@@ -2024,7 +1152,6 @@ mod tests {
                 code: OperationRejectionCode::InvalidCiphertext,
             },
             completed_at_revision: 4,
-            legacy_lineage: None,
             create_vault_cleanup: None,
         };
         let mut retained = RecoveryCoverage::new(head()).unwrap();
@@ -2308,7 +1435,6 @@ mod tests {
                     body,
                 },
                 scheduling: OperationSchedulingState::default(),
-                legacy_admission: None,
                 accepted_item_category: None,
                 attachment_move_recovery: None,
                 update_vault: None,

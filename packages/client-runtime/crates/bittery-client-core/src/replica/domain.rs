@@ -1,13 +1,5 @@
-#[path = "cross_account_move_entry.rs"]
-mod cross_account_move_entry;
-pub(crate) use cross_account_move_entry::*;
 #[path = "cross_account_move.rs"]
 mod cross_account_move;
-#[path = "legacy_cross_account_admission.rs"]
-mod legacy_cross_account_admission;
-pub(crate) use legacy_cross_account_admission::*;
-#[path = "legacy_admission.rs"]
-mod legacy_admission;
 #[path = "rotation_start.rs"]
 mod rotation_start;
 pub(crate) use rotation_start::*;
@@ -17,11 +9,6 @@ use crate::http_transport::{HttpHeader, HttpMethod};
 use crate::wire::decimal_u64;
 use crate::{protocol::Incarnation, AccountId, RuntimeError, RuntimeErrorCode};
 pub(crate) use cross_account_move::*;
-#[allow(
-    unused_imports,
-    reason = "legacy admission types are consumed by the next queued-Create slice"
-)]
-pub(crate) use legacy_admission::*;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 pub(super) use vault_retirement::validate_retired_vault_ids;
@@ -151,10 +138,7 @@ pub(crate) enum PlanMutation {
     },
     AdmitCrossAccountMove {
         record: Box<CrossAccountMoveRecord>,
-        source_overlay: Option<ReplicaItemRecord>,
-    },
-    AdmitLegacySourceUnavailableMove {
-        record: Box<LegacySourceUnavailableMove>,
+        source_overlay: ReplicaItemRecord,
     },
     AdvanceCrossAccountMove {
         operation_id: String,
@@ -177,22 +161,6 @@ pub(crate) enum PlanMutation {
         destination_account_id: AccountId,
         destination_incarnation: Incarnation,
         verified_attachments: Vec<AuthorityAttachmentRecord>,
-    },
-    ReauthorizeLegacyCrossAccountMoveFromTrashedCache {
-        operation_id: String,
-        #[serde(with = "decimal_u64")]
-        expected_binding_revision: u64,
-        destination_account_id: AccountId,
-        destination_incarnation: Incarnation,
-        verified_source: Box<AuthorityItemRecord>,
-    },
-    ReauthorizeAndCompleteLegacyCrossAccountMove {
-        operation_id: String,
-        #[serde(with = "decimal_u64")]
-        expected_binding_revision: u64,
-        destination_account_id: AccountId,
-        destination_incarnation: Incarnation,
-        verified_outcomes: Box<LegacyCrossAccountCompletionProof>,
     },
     PutProtectedShareCapability(ProtectedShareCapabilityRecord),
     RemoveAllProtectedShareCapabilities,
@@ -473,12 +441,6 @@ pub(crate) struct OperationReceiptRecord {
     pub completed_at_revision: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub create_vault_cleanup: Option<CreateVaultCleanupObligation>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "legacy_admission::present"
-    )]
-    pub legacy_lineage: Option<LegacyOperationReceiptLineage>,
 }
 
 /// The closed durable address of the resource an Operation owns.
@@ -619,21 +581,9 @@ pub(crate) struct OperationRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub update_vault: Option<Box<UpdateVaultImageOperationRecord>>,
     pub scheduling: OperationSchedulingState,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "legacy_admission::present"
-    )]
-    pub legacy_admission: Option<Box<LegacyOperationAdmission>>,
 }
 
 impl OperationRecord {
-    pub(crate) fn is_legacy_held(&self) -> bool {
-        self.legacy_admission
-            .as_ref()
-            .is_some_and(|admission| admission.disposition != LegacyOperationDisposition::Normal)
-    }
-
     pub(crate) fn vault_image(&self) -> Option<&CreateVaultImageRecord> {
         self.create_vault
             .as_ref()
@@ -1520,115 +1470,7 @@ pub(crate) struct BootstrapGenerationRecord {
     /// Old rows default to false and cannot satisfy Rotation preflight.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub vault_key_version_proved: bool,
-    #[serde(
-        default,
-        deserialize_with = "present_optional",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub legacy_admission: Option<LegacyAdmissionOrigin>,
 }
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(remote = "Self")]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct LegacyItemCacheBaseline {
-    /// Exact source spelling retained as evidence.
-    pub server_url: String,
-    /// Core's validated comparison identity for the source spelling.
-    pub normalized_server_url: String,
-    pub cursor: SyncCursor,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(remote = "Self")]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct LegacyItemCacheMetadata {
-    pub last_full_sync_at: u64,
-    pub item_count: u64,
-    pub cache_version: u64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sync_baseline: Option<LegacyItemCacheBaseline>,
-}
-
-fn required_nullable<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-    T: Deserialize<'de>,
-{
-    Option::<T>::deserialize(deserializer)
-}
-
-fn present_optional<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-    T: Deserialize<'de>,
-{
-    T::deserialize(deserializer).map(Some)
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(remote = "Self")]
-#[serde(
-    tag = "type",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
-)]
-pub(crate) enum LegacyCheckpointEvidence {
-    Missing {},
-    CapturedEmpty {},
-    CapturedValue { id: String },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) enum LegacyAdmissionRefreshReason {
-    CapturedFailedCreate,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(remote = "Self")]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct LegacyAdmissionOrigin {
-    pub manifest_entries_sha256: String,
-    pub account_id: AccountId,
-    pub user_id: String,
-    pub incarnation: Incarnation,
-    pub normalized_server_url: String,
-    #[serde(deserialize_with = "required_nullable")]
-    pub source_active_generation: Option<String>,
-    pub state_key: String,
-    pub items_key_prefix: String,
-    pub vaults_key_prefix: String,
-    pub items_primed: bool,
-    pub vaults_primed: bool,
-    #[serde(deserialize_with = "required_nullable")]
-    pub metadata: Option<LegacyItemCacheMetadata>,
-    pub source_id: String,
-    pub sync_baseline: LegacyCheckpointEvidence,
-    pub last_sync_cursor: LegacyCheckpointEvidence,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "legacy_admission::present"
-    )]
-    pub refresh_reason: Option<LegacyAdmissionRefreshReason>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct LegacyAdmissionBootstrap {
-    pub origin: LegacyAdmissionOrigin,
-    pub cursor: SyncCursor,
-    pub vaults: Vec<AuthorityVaultRecord>,
-    pub items: Vec<AuthorityItemRecord>,
-}
-
-crate::wire::map_only_serde!(
-    LegacyItemCacheBaseline,
-    LegacyItemCacheMetadata,
-    LegacyCheckpointEvidence,
-    LegacyAdmissionOrigin,
-);
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -1737,7 +1579,7 @@ pub(crate) struct ReplicaSnapshot {
     pub items: Vec<ReplicaItemRecord>,
     pub operations: Vec<OperationRecord>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub cross_account_moves: Vec<CrossAccountMoveEntry>,
+    pub cross_account_moves: Vec<CrossAccountMoveRecord>,
     pub share_capabilities: Vec<ProtectedShareCapabilityRecord>,
     pub attachment_move_preparations: Vec<AttachmentMovePreparationRecord>,
     pub receipts: Vec<OperationReceiptRecord>,
@@ -1808,22 +1650,18 @@ impl ReplicaSnapshot {
     }
 
     pub(crate) fn item_has_optimistic_owner(&self, item_id: &str) -> bool {
-        self.operations.iter().any(|operation| {
-            !operation.is_legacy_held() && operation.target.item_id() == Some(item_id)
-        }) || self
-            .attachment_move_preparations
+        self.operations
             .iter()
-            .any(|preparation| preparation.item_id == item_id)
+            .any(|operation| operation.target.item_id() == Some(item_id))
+            || self
+                .attachment_move_preparations
+                .iter()
+                .any(|preparation| preparation.item_id == item_id)
             || self
                 .cross_account_moves
                 .iter()
-                .any(|record| record.owns_source_item() && record.source_item_id() == item_id)
-            || self.items.iter().any(|overlay| {
-                overlay.item_id == item_id
-                    && !self.operations.iter().any(|operation| {
-                        operation.operation_id == overlay.operation_id && operation.is_legacy_held()
-                    })
-            })
+                .any(|record| record.owns_source_item() && record.source.id == item_id)
+            || self.items.iter().any(|overlay| overlay.item_id == item_id)
     }
 }
 
@@ -1836,7 +1674,7 @@ pub(super) struct AccountReplica {
     pub(super) lock_epoch: u64,
     pub(super) items: HashMap<String, ReplicaItemRecord>,
     pub(super) operations: HashMap<String, OperationRecord>,
-    pub(super) cross_account_moves: HashMap<String, CrossAccountMoveEntry>,
+    pub(super) cross_account_moves: HashMap<String, CrossAccountMoveRecord>,
     pub(super) share_capabilities: HashMap<String, ProtectedShareCapabilityRecord>,
     pub(super) attachment_move_preparations: HashMap<String, AttachmentMovePreparationRecord>,
     pub(super) receipts: HashMap<String, OperationReceiptRecord>,
@@ -1911,7 +1749,7 @@ impl AccountReplica {
             cross_account_moves: snapshot
                 .cross_account_moves
                 .into_iter()
-                .map(|record| (record.operation_id().to_owned(), record))
+                .map(|record| (record.operation_id.clone(), record))
                 .collect(),
             share_capabilities: snapshot
                 .share_capabilities
@@ -1955,7 +1793,6 @@ impl AccountReplica {
                 .or_else(|| {
                     self.cross_account_moves
                         .get(&item.operation_id)
-                        .and_then(CrossAccountMoveEntry::captured)
                         .map(|record| &record.source.category)
                 });
             vault_retirement::validate_category(witness, &item.category)?;
@@ -1965,13 +1802,6 @@ impl AccountReplica {
         for operation in self.operations.values() {
             check_immutable_request(operation)?;
             validate_create_vault_operation_context(operation, &self.account_id, &self.user_id)?;
-            if let Some(admission) = &operation.legacy_admission {
-                let overlay = self
-                    .items
-                    .values()
-                    .find(|item| item.operation_id == operation.operation_id);
-                admission.validate(&self.account_id, operation, overlay)?;
-            }
             if let Some(recovery) = &operation.attachment_move_recovery {
                 let preparation = recovery.preparation();
                 self.check_attachment_move_preparation(preparation, false)?;
@@ -1990,11 +1820,10 @@ impl AccountReplica {
                 }
             }
             if !operation_ids.insert(operation.operation_id.clone())
-                || (!operation.is_legacy_held()
-                    && operation
-                        .target
-                        .item_id()
-                        .is_some_and(|item_id| !item_ids.insert(item_id.to_owned())))
+                || operation
+                    .target
+                    .item_id()
+                    .is_some_and(|item_id| !item_ids.insert(item_id.to_owned()))
                 || self.receipts.contains_key(&operation.operation_id)
             {
                 return Err(replica_invariant(
@@ -2030,27 +1859,19 @@ impl AccountReplica {
             }
         }
         for record in self.cross_account_moves.values() {
-            if record.source_unavailable().is_some()
-                && record.owns_source_item()
-                && self.items.contains_key(record.source_item_id())
-            {
-                return Err(replica_invariant(
-                    "Unavailable source evidence cannot coexist with a source overlay",
-                ));
-            }
             record.validate(&self.account_id, &self.user_id)?;
-            for child_id in record.reserved_child_operation_ids() {
-                if !operation_ids.insert(child_id.clone()) || self.receipts.contains_key(&child_id)
+            for child_id in record.child_operation_ids() {
+                if !operation_ids.insert(child_id.to_owned())
+                    || self.receipts.contains_key(child_id)
                 {
                     return Err(replica_invariant(
                         "Cross-Account Move child identity conflicts with accepted work",
                     ));
                 }
             }
-            if !operation_ids.insert(record.operation_id().to_owned())
-                || self.receipts.contains_key(record.operation_id())
-                || (record.owns_source_item()
-                    && !item_ids.insert(record.source_item_id().to_owned()))
+            if !operation_ids.insert(record.operation_id.clone())
+                || self.receipts.contains_key(&record.operation_id)
+                || (record.owns_source_item() && !item_ids.insert(record.source.id.clone()))
             {
                 return Err(replica_invariant(
                     "Cross-Account Move identity conflicts with accepted work",
@@ -2121,7 +1942,6 @@ impl AccountReplica {
                 next_page_cursor: BootstrapPageCursor::VaultsInitial,
                 final_page_staged: false,
                 vault_key_version_proved: true,
-                legacy_admission: None,
             },
         );
         next.state = ReplicaState::Bootstrapping;
@@ -2597,9 +2417,6 @@ impl AccountReplica {
                 record,
                 source_overlay,
             } => self.admit_cross_account_move(*record, source_overlay)?,
-            PlanMutation::AdmitLegacySourceUnavailableMove { record } => {
-                self.admit_legacy_source_unavailable_move(*record)?
-            }
             PlanMutation::AdvanceCrossAccountMove {
                 operation_id,
                 expected_binding_revision,
@@ -2634,32 +2451,6 @@ impl AccountReplica {
                 destination_account_id,
                 destination_incarnation,
                 verified_attachments,
-            )?,
-            PlanMutation::ReauthorizeLegacyCrossAccountMoveFromTrashedCache {
-                operation_id,
-                expected_binding_revision,
-                destination_account_id,
-                destination_incarnation,
-                verified_source,
-            } => self.reauthorize_legacy_cross_account_move_from_trashed_cache(
-                &operation_id,
-                expected_binding_revision,
-                destination_account_id,
-                destination_incarnation,
-                verified_source,
-            )?,
-            PlanMutation::ReauthorizeAndCompleteLegacyCrossAccountMove {
-                operation_id,
-                expected_binding_revision,
-                destination_account_id,
-                destination_incarnation,
-                verified_outcomes,
-            } => self.reauthorize_and_complete_legacy_cross_account_move(
-                &operation_id,
-                expected_binding_revision,
-                destination_account_id,
-                destination_incarnation,
-                verified_outcomes,
             )?,
             PlanMutation::RetireVaults { vault_ids } => self.retire_vault_authority(&vault_ids)?,
             PlanMutation::CompleteVaultRetirements { vault_ids } => {
@@ -2709,20 +2500,16 @@ impl AccountReplica {
                     &self.account_id,
                     &self.user_id,
                 )?;
-                if let Some(item_id) = operation
-                    .target
-                    .item_id()
-                    .filter(|_| !operation.is_legacy_held())
-                {
+                if let Some(item_id) = operation.target.item_id() {
                     if self
                         .operations
                         .values()
-                        .filter(|active| !active.is_legacy_held())
                         .filter_map(|active| active.target.item_id())
                         .any(|active| active == item_id)
-                        || self.cross_account_moves.values().any(|record| {
-                            record.owns_source_item() && record.source_item_id() == item_id
-                        })
+                        || self
+                            .cross_account_moves
+                            .values()
+                            .any(|record| record.owns_source_item() && record.source.id == item_id)
                         || self
                             .attachment_move_preparations
                             .values()
@@ -2840,7 +2627,6 @@ impl AccountReplica {
                 if self
                     .operations
                     .values()
-                    .filter(|active| !active.is_legacy_held())
                     .filter_map(|active| active.target.item_id())
                     .any(|active| active == preparation.item_id)
                     || self
@@ -2978,7 +2764,6 @@ impl AccountReplica {
                     || existing.attachment_move_recovery != operation.attachment_move_recovery
                     || existing.create_vault != operation.create_vault
                     || existing.update_vault != operation.update_vault
-                    || existing.legacy_admission != operation.legacy_admission
                 {
                     return Err(replica_invariant(
                         "rescheduling cannot change accepted Operation bytes",
@@ -3699,17 +3484,12 @@ impl AccountReplica {
             result: outcome.result.clone(),
             completed_at_revision: increment_revision(self.revision)?,
             create_vault_cleanup: None,
-            legacy_lineage: operation
-                .legacy_admission
-                .as_deref()
-                .map(LegacyOperationReceiptLineage::from),
         };
         validate_operation_receipt(&receipt, &self.user_id)?;
         if let Some(existing) = self.receipts.get(&operation.operation_id) {
             if existing.request_fingerprint != receipt.request_fingerprint
                 || existing.result != receipt.result
                 || existing.target != receipt.target
-                || existing.legacy_lineage != receipt.legacy_lineage
             {
                 return Err(replica_invariant(
                     "a matching semantic outcome is immutable",
@@ -3836,30 +3616,6 @@ impl AccountReplica {
 
     /// An overlay is the visible half of one accepted Operation, so it cannot outlive or precede it.
     fn check_overlay(&self, item: &ReplicaItemRecord) -> Result<(), RuntimeError> {
-        if self
-            .operations
-            .get(&item.operation_id)
-            .is_some_and(|operation| {
-                operation.is_legacy_held()
-                    && operation
-                        .legacy_admission
-                        .as_ref()
-                        .is_none_or(|admission| admission.captured_failure_code.is_none())
-            })
-        {
-            return Err(replica_invariant(
-                "Held Operation without captured failure cannot own an optimistic overlay",
-            ));
-        }
-        if self
-            .cross_account_moves
-            .get(&item.operation_id)
-            .is_some_and(|entry| entry.source_unavailable().is_some())
-        {
-            return Err(replica_invariant(
-                "Unavailable source evidence cannot own an Item overlay",
-            ));
-        }
         let witness = self
             .operations
             .get(&item.operation_id)
@@ -3872,7 +3628,6 @@ impl AccountReplica {
             .or_else(|| {
                 self.cross_account_moves
                     .get(&item.operation_id)
-                    .and_then(CrossAccountMoveEntry::captured)
                     .map(|record| &record.source.category)
             });
         vault_retirement::validate_category(witness, &item.category)?;
@@ -3898,7 +3653,6 @@ impl AccountReplica {
             .or_else(|| {
                 self.cross_account_moves
                     .get(&item.operation_id)
-                    .and_then(CrossAccountMoveEntry::captured)
                     .filter(|record| record.stage != CrossAccountMoveStage::Completed)
                     .map(|record| (record.source.id.as_str(), record.source.vault_id.as_str()))
             })
@@ -3937,7 +3691,7 @@ impl AccountReplica {
         let mut operations: Vec<_> = self.operations.values().cloned().collect();
         operations.sort_by(|a, b| a.operation_id.cmp(&b.operation_id));
         let mut cross_account_moves: Vec<_> = self.cross_account_moves.values().cloned().collect();
-        cross_account_moves.sort_by(|a, b| a.operation_id().cmp(b.operation_id()));
+        cross_account_moves.sort_by(|a, b| a.operation_id.cmp(&b.operation_id));
         let mut share_capabilities: Vec<_> = self.share_capabilities.values().cloned().collect();
         share_capabilities.sort_by(|a, b| a.operation_id.cmp(&b.operation_id));
         let mut attachment_move_preparations: Vec<_> = self
@@ -4210,7 +3964,6 @@ fn move_operation(
         update_vault: None,
         create_vault: None,
         scheduling: preparation.scheduling,
-        legacy_admission: None,
     };
     check_immutable_request(&operation)?;
     Ok(operation)
@@ -4786,31 +4539,6 @@ pub(super) fn validate_operation_receipt(
     if receipt.operation_id.is_empty() {
         return Err(replica_invariant("Operation receipt identity is empty"));
     }
-    if let Some(lineage) = &receipt.legacy_lineage {
-        lineage.validate()?;
-        let expected_operation_id = match receipt.kind {
-            OperationKind::CreateItem => lineage.source_operation_id.as_deref(),
-            OperationKind::UpdateItem
-            | OperationKind::SetItemFavorite
-            | OperationKind::TrashItem
-            | OperationKind::RestoreItem
-            | OperationKind::MoveItem
-            | OperationKind::PermanentlyDeleteItem => lineage.source_attempt_id.as_deref(),
-            _ => return Err(replica_invariant("Legacy receipt kind is unsupported")),
-        }
-        .unwrap_or(&lineage.source_command_id);
-        if receipt.operation_id != expected_operation_id
-            || !(LegacyItemCommandStatus::is_normal(lineage.source_status)
-                || matches!(
-                    lineage.source_status,
-                    Some(LegacyItemCommandStatus::Failed | LegacyItemCommandStatus::Conflicted)
-                ))
-        {
-            return Err(replica_invariant(
-                "Legacy Operation receipt lineage changed identity",
-            ));
-        }
-    }
 
     let result_matches = match (receipt.kind, item_target, &receipt.result) {
         (
@@ -5246,83 +4974,6 @@ fn validate_create_vault_transition(
 
 #[allow(dead_code, reason = "the persistence wire invokes this model next")]
 impl BootstrapAuthority {
-    pub(crate) fn admit_legacy(plan: LegacyAdmissionBootstrap) -> Result<Self, RuntimeError> {
-        validate_legacy_origin(&plan.origin)?;
-        let generation_id = legacy_admission_generation_id(&plan.origin.incarnation);
-        validate_authority_page(&plan.vaults, &plan.items)?;
-        let vault_ids = plan
-            .vaults
-            .iter()
-            .map(|vault| vault.id.as_str())
-            .collect::<HashSet<_>>();
-        if plan
-            .items
-            .iter()
-            .any(|item| !vault_ids.contains(item.vault_id.as_str()))
-        {
-            return Err(replica_invariant(
-                "legacy admission Item references a missing Vault",
-            ));
-        }
-        let state = if plan.cursor == SyncCursor::Cold {
-            ReplicaState::RefreshRequired
-        } else {
-            validate_captured_cursor(&plan.cursor)?;
-            ReplicaState::Ready
-        };
-        let generation = BootstrapGenerationRecord {
-            generation_id: generation_id.clone(),
-            fallback_state: state,
-            pinned_watermark: plan.cursor.clone(),
-            next_page_identity: BootstrapPageIdentity::vaults(0),
-            next_page_cursor: BootstrapPageCursor::VaultsInitial,
-            final_page_staged: false,
-            vault_key_version_proved: false,
-            legacy_admission: Some(plan.origin),
-        };
-        let authority = Self {
-            state,
-            active_generation: Some(generation_id.clone()),
-            active_cursor: plan.cursor,
-            generations: HashMap::from([(generation_id.clone(), generation)]),
-            vaults: plan
-                .vaults
-                .into_iter()
-                .map(|vault| ((generation_id.clone(), vault.id.clone()), vault))
-                .collect(),
-            items: plan
-                .items
-                .into_iter()
-                .map(|item| ((generation_id.clone(), item.id.clone()), item))
-                .collect(),
-            ..Self::default()
-        };
-        authority.validate()?;
-        Ok(authority)
-    }
-
-    pub(crate) fn validate_legacy_binding(
-        &self,
-        account_id: &AccountId,
-        user_id: &str,
-        incarnation: &Incarnation,
-    ) -> Result<(), RuntimeError> {
-        for (generation_id, generation) in &self.generations {
-            if let Some(origin) = &generation.legacy_admission {
-                if &origin.account_id != account_id
-                    || origin.user_id != user_id
-                    || &origin.incarnation != incarnation
-                    || generation_id != &legacy_admission_generation_id(incarnation)
-                {
-                    return Err(replica_invariant(
-                        "legacy admission generation binding is inconsistent",
-                    ));
-                }
-            }
-        }
-        Ok(())
-    }
-
     pub(super) fn has_control_state(&self) -> bool {
         self.policy_verification_pending
             || self.state != ReplicaState::Cold
@@ -5356,16 +5007,7 @@ impl BootstrapAuthority {
             ));
         }
         let active_is_cold = self.active_cursor == SyncCursor::Cold;
-        let cold_legacy_head = self.active_generation.as_ref().is_some_and(|active| {
-            matches!(
-                self.state,
-                ReplicaState::RefreshRequired | ReplicaState::Bootstrapping
-            ) && self
-                .generations
-                .get(active)
-                .is_some_and(|generation| generation.legacy_admission.is_some())
-        });
-        if self.active_generation.is_none() != active_is_cold && !cold_legacy_head {
+        if self.active_generation.is_none() != active_is_cold {
             return Err(replica_invariant(
                 "active Bootstrap generation and Cursor disagree",
             ));
@@ -5399,38 +5041,13 @@ impl BootstrapAuthority {
             // receipts are evidence of exactly that. The active Cursor starts there and only
             // moves forward as changes are applied, so the two are equal at promotion and may
             // legitimately differ afterwards.
-            if generation.legacy_admission.is_none() && !generation.final_page_staged {
+            if !generation.final_page_staged {
                 return Err(replica_invariant(
                     "active Bootstrap generation is not complete",
                 ));
             }
-            if let Some(origin) = &generation.legacy_admission {
-                validate_legacy_origin(origin)?;
-                let admitted_cursor = legacy_origin_cursor(origin)?;
-                if receipts_for(self, active)
-                    || generation.final_page_staged
-                    || generation.next_page_cursor != BootstrapPageCursor::VaultsInitial
-                    || generation.next_page_identity != BootstrapPageIdentity::vaults(0)
-                    || (self.active_cursor == SyncCursor::Cold
-                        && !matches!(
-                            self.state,
-                            ReplicaState::RefreshRequired | ReplicaState::Bootstrapping
-                        ))
-                    || generation.pinned_watermark != admitted_cursor
-                    || ((admitted_cursor == SyncCursor::Cold)
-                        != (self.active_cursor == SyncCursor::Cold))
-                {
-                    return Err(replica_invariant(
-                        "active legacy admission generation is inconsistent",
-                    ));
-                }
-                if self.active_cursor != SyncCursor::Cold {
-                    validate_captured_cursor(&self.active_cursor)?;
-                }
-            } else {
-                validate_captured_cursor(&generation.pinned_watermark)?;
-                validate_captured_cursor(&self.active_cursor)?;
-            }
+            validate_captured_cursor(&generation.pinned_watermark)?;
+            validate_captured_cursor(&self.active_cursor)?;
         }
         for (generation_id, generation) in &self.generations {
             if generation_id != &generation.generation_id
@@ -5455,20 +5072,6 @@ impl BootstrapAuthority {
                     receipt.page_identity.ordinal,
                 )
             });
-            if let Some(origin) = &generation.legacy_admission {
-                validate_legacy_origin(origin)?;
-                if !receipts.is_empty()
-                    || generation.final_page_staged
-                    || generation.next_page_cursor != BootstrapPageCursor::VaultsInitial
-                    || generation.next_page_identity != BootstrapPageIdentity::vaults(0)
-                    || generation.pinned_watermark != legacy_origin_cursor(origin)?
-                {
-                    return Err(replica_invariant(
-                        "legacy admission generation control is inconsistent",
-                    ));
-                }
-                continue;
-            }
             let mut expected_cursor = BootstrapPageCursor::VaultsInitial;
             let mut expected_identity = BootstrapPageIdentity::vaults(0);
             let mut terminal = false;
@@ -5664,176 +5267,6 @@ fn validate_captured_cursor(cursor: &SyncCursor) -> Result<(), RuntimeError> {
     }
 }
 
-pub(crate) fn legacy_admission_generation_id(incarnation: &Incarnation) -> BootstrapGenerationId {
-    BootstrapGenerationId(format!("legacy-admission:{}", incarnation.as_str()))
-}
-
-fn validate_sha256(value: &str, label: &str) -> Result<(), RuntimeError> {
-    if value.len() != 64
-        || !value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    {
-        return Err(replica_invariant(format!("{label} is invalid")));
-    }
-    Ok(())
-}
-
-fn checkpoint_cursor(
-    evidence: &LegacyCheckpointEvidence,
-) -> Result<Option<SyncCursor>, RuntimeError> {
-    match evidence {
-        LegacyCheckpointEvidence::Missing {} => Ok(None),
-        LegacyCheckpointEvidence::CapturedEmpty {} => Ok(Some(SyncCursor::CapturedEmpty)),
-        LegacyCheckpointEvidence::CapturedValue { id } => {
-            validate_identifier(id, "legacy Sync Cursor")?;
-            Ok(Some(SyncCursor::CapturedValue { id: id.clone() }))
-        }
-    }
-}
-
-fn legacy_origin_cursor(origin: &LegacyAdmissionOrigin) -> Result<SyncCursor, RuntimeError> {
-    if origin.refresh_reason.is_some() {
-        return Ok(SyncCursor::Cold);
-    }
-    let Some(metadata) = &origin.metadata else {
-        return Ok(SyncCursor::Cold);
-    };
-    let Some(cache) = &metadata.sync_baseline else {
-        return Ok(SyncCursor::Cold);
-    };
-    if cache.normalized_server_url != origin.normalized_server_url {
-        return Ok(SyncCursor::Cold);
-    }
-    let Some(sync) = checkpoint_cursor(&origin.sync_baseline)? else {
-        return Ok(SyncCursor::Cold);
-    };
-    if sync != cache.cursor {
-        return Ok(SyncCursor::Cold);
-    }
-    if let Some(legacy) = checkpoint_cursor(&origin.last_sync_cursor)? {
-        if legacy != sync {
-            return Ok(SyncCursor::Cold);
-        }
-    }
-    Ok(sync)
-}
-
-fn validate_legacy_origin(origin: &LegacyAdmissionOrigin) -> Result<(), RuntimeError> {
-    validate_sha256(
-        &origin.manifest_entries_sha256,
-        "legacy admission manifest digest",
-    )?;
-    validate_identifier(origin.account_id.as_str(), "legacy admission Account")?;
-    validate_identifier(&origin.user_id, "legacy admission User")?;
-    validate_identifier(origin.incarnation.as_str(), "legacy admission incarnation")?;
-    for (value, label) in [
-        (&origin.normalized_server_url, "legacy admission Server"),
-        (&origin.state_key, "legacy ItemCache state key"),
-        (&origin.items_key_prefix, "legacy ItemCache items prefix"),
-        (&origin.vaults_key_prefix, "legacy ItemCache Vaults prefix"),
-        (&origin.source_id, "legacy Sync source"),
-    ] {
-        validate_identifier(value, label)?;
-    }
-    if let Some(source_generation) = &origin.source_active_generation {
-        validate_identifier(source_generation, "legacy source generation")?;
-    }
-    let expected_state_key = format!("record:{}:meta:meta", origin.account_id.as_str());
-    let (expected_items_prefix, expected_vaults_prefix) = match &origin.source_active_generation {
-        Some(generation) => (
-            format!(
-                "record:item-cache-stage:{}:{generation}:items:",
-                origin.account_id.as_str()
-            ),
-            format!(
-                "record:item-cache-stage:{}:{generation}:vaults:",
-                origin.account_id.as_str()
-            ),
-        ),
-        None => (
-            format!("record:{}:items:", origin.account_id.as_str()),
-            format!("record:{}:vaults:", origin.account_id.as_str()),
-        ),
-    };
-    let expected_source_id =
-        legacy_sync_source_id(origin.account_id.as_str(), &origin.normalized_server_url);
-    if origin.state_key != expected_state_key
-        || origin.items_key_prefix != expected_items_prefix
-        || origin.vaults_key_prefix != expected_vaults_prefix
-        || origin.source_id != expected_source_id
-    {
-        return Err(replica_invariant(
-            "legacy admission source identity is inconsistent",
-        ));
-    }
-    if let Some(metadata) = &origin.metadata {
-        const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
-        if metadata.last_full_sync_at > MAX_SAFE_INTEGER
-            || metadata.item_count > MAX_SAFE_INTEGER
-            || metadata.cache_version > MAX_SAFE_INTEGER
-        {
-            return Err(replica_invariant(
-                "legacy ItemCache metadata exceeds the source integer range",
-            ));
-        }
-        if let Some(baseline) = &metadata.sync_baseline {
-            validate_identifier(&baseline.server_url, "legacy ItemCache baseline Server")?;
-            validate_identifier(
-                &baseline.normalized_server_url,
-                "legacy ItemCache normalized baseline Server",
-            )?;
-            if baseline.normalized_server_url != origin.normalized_server_url {
-                return Err(replica_invariant(
-                    "legacy ItemCache baseline belongs to another Server",
-                ));
-            }
-            if baseline.cursor == SyncCursor::Cold {
-                return Err(replica_invariant(
-                    "legacy ItemCache baseline Cursor is cold",
-                ));
-            }
-            validate_captured_cursor(&baseline.cursor)?;
-        }
-    }
-    let _ = checkpoint_cursor(&origin.sync_baseline)?;
-    let _ = checkpoint_cursor(&origin.last_sync_cursor)?;
-    Ok(())
-}
-
-pub(crate) fn legacy_sync_source_id(account_id: &str, normalized_server_url: &str) -> String {
-    format!(
-        "account:{}:server:{}",
-        encode_uri_component(account_id),
-        encode_uri_component(normalized_server_url)
-    )
-}
-
-fn encode_uri_component(value: &str) -> String {
-    let mut encoded = String::new();
-    for byte in value.bytes() {
-        if byte.is_ascii_alphanumeric()
-            || matches!(
-                byte,
-                b'-' | b'_' | b'.' | b'!' | b'~' | b'*' | b'\'' | b'(' | b')'
-            )
-        {
-            encoded.push(char::from(byte));
-        } else {
-            use std::fmt::Write;
-            write!(&mut encoded, "%{byte:02X}").expect("writing to String cannot fail");
-        }
-    }
-    encoded
-}
-
-fn receipts_for(authority: &BootstrapAuthority, generation: &BootstrapGenerationId) -> bool {
-    authority
-        .pages
-        .keys()
-        .any(|(receipt_generation, _)| receipt_generation == generation)
-}
-
 #[allow(dead_code, reason = "the persistence wire invokes this model next")]
 fn validate_continuation(continuation: &BootstrapContinuation) -> Result<(), RuntimeError> {
     match continuation {
@@ -5922,56 +5355,7 @@ mod bootstrap_head_invariant_tests {
         assert!(validate_authority_page(&[invalid], &[]).is_err());
     }
 
-    fn legacy_origin(cursor: Option<&str>) -> LegacyAdmissionOrigin {
-        let checkpoint = cursor.map_or(LegacyCheckpointEvidence::CapturedEmpty {}, |id| {
-            LegacyCheckpointEvidence::CapturedValue { id: id.into() }
-        });
-        LegacyAdmissionOrigin {
-            manifest_entries_sha256: "ab".repeat(32),
-            account_id: AccountId::from("account-1"),
-            user_id: "user-1".into(),
-            incarnation: Incarnation::from("incarnation-1"),
-            normalized_server_url: "https://example.test".into(),
-            source_active_generation: None,
-            state_key: "record:account-1:meta:meta".into(),
-            items_key_prefix: "record:account-1:items:".into(),
-            vaults_key_prefix: "record:account-1:vaults:".into(),
-            items_primed: true,
-            vaults_primed: true,
-            metadata: Some(LegacyItemCacheMetadata {
-                last_full_sync_at: 1,
-                item_count: 0,
-                cache_version: 1,
-                sync_baseline: Some(LegacyItemCacheBaseline {
-                    server_url: "https://example.test".into(),
-                    normalized_server_url: "https://example.test".into(),
-                    cursor: checkpoint_cursor(&checkpoint).unwrap().unwrap(),
-                }),
-            }),
-            source_id: "account:account-1:server:https%3A%2F%2Fexample.test".into(),
-            sync_baseline: checkpoint.clone(),
-            last_sync_cursor: checkpoint,
-            refresh_reason: None,
-        }
-    }
-
-    fn legacy_replica(cursor: SyncCursor) -> AccountReplica {
-        let mut origin = legacy_origin(match &cursor {
-            SyncCursor::CapturedValue { id } => Some(id.as_str()),
-            SyncCursor::CapturedEmpty | SyncCursor::Cold => None,
-        });
-        if cursor == SyncCursor::Cold {
-            origin.metadata.as_mut().unwrap().sync_baseline = None;
-            origin.sync_baseline = LegacyCheckpointEvidence::Missing {};
-            origin.last_sync_cursor = LegacyCheckpointEvidence::Missing {};
-        }
-        let bootstrap = BootstrapAuthority::admit_legacy(LegacyAdmissionBootstrap {
-            origin,
-            cursor,
-            vaults: Vec::new(),
-            items: Vec::new(),
-        })
-        .unwrap();
+    fn cold_replica() -> AccountReplica {
         AccountReplica {
             account_id: AccountId::from("account-1"),
             user_id: "user-1".into(),
@@ -5986,7 +5370,7 @@ mod bootstrap_head_invariant_tests {
             receipts: HashMap::new(),
             rotation_attempts: HashMap::new(),
             failure: None,
-            bootstrap,
+            bootstrap: BootstrapAuthority::default(),
         }
     }
 
@@ -6000,300 +5384,6 @@ mod bootstrap_head_invariant_tests {
         }
     }
 
-    fn cold_origin_with_cache_baseline(
-        refresh_reason: Option<LegacyAdmissionRefreshReason>,
-    ) -> LegacyAdmissionOrigin {
-        let mut origin = legacy_origin(None);
-        origin.sync_baseline = LegacyCheckpointEvidence::Missing {};
-        origin.last_sync_cursor = LegacyCheckpointEvidence::Missing {};
-        origin.refresh_reason = refresh_reason;
-        origin
-    }
-
-    fn replica_with_legacy_origin(origin: LegacyAdmissionOrigin) -> AccountReplica {
-        let mut replica = legacy_replica(SyncCursor::Cold);
-        replica.bootstrap = BootstrapAuthority::admit_legacy(LegacyAdmissionBootstrap {
-            origin,
-            cursor: SyncCursor::Cold,
-            vaults: Vec::new(),
-            items: Vec::new(),
-        })
-        .unwrap();
-        replica
-    }
-
-    fn persisted_replica(
-        replica: &AccountReplica,
-    ) -> (
-        crate::replica::ReplicaHead,
-        Vec<crate::replica::StoredReplicaRow>,
-    ) {
-        let snapshot = replica.snapshot();
-        let head = crate::replica::ReplicaHead {
-            account_id: snapshot.account_id.clone(),
-            user_id: snapshot.user_id.clone(),
-            incarnation: snapshot.incarnation.clone(),
-            replica_revision: snapshot.revision,
-            lock_epoch: snapshot.lock_epoch,
-            failure: snapshot.failure,
-        };
-        let rows = crate::replica::snapshot_rows(snapshot).unwrap();
-        (head, rows)
-    }
-
-    #[test]
-    fn same_scope_cache_baseline_without_corroboration_stays_cold() {
-        for (refresh_reason, label) in [
-            (None, "missing corroboration"),
-            (
-                Some(LegacyAdmissionRefreshReason::CapturedFailedCreate),
-                "captured failure override",
-            ),
-        ] {
-            let origin = cold_origin_with_cache_baseline(refresh_reason);
-            assert_eq!(
-                legacy_origin_cursor(&origin).unwrap(),
-                SyncCursor::Cold,
-                "{label}"
-            );
-            let replica = replica_with_legacy_origin(origin.clone());
-            assert_eq!(replica.bootstrap.state, ReplicaState::RefreshRequired);
-            assert_eq!(replica.bootstrap.active_cursor, SyncCursor::Cold);
-
-            let (head, rows) = persisted_replica(&replica);
-            let reloaded = crate::replica::reconstruct_snapshot(
-                &AccountId::from("account-1"),
-                Some(head),
-                rows,
-            )
-            .unwrap()
-            .unwrap();
-            let reloaded_origin = reloaded
-                .bootstrap
-                .generations
-                .values()
-                .next()
-                .unwrap()
-                .legacy_admission
-                .as_ref();
-            assert_eq!(reloaded_origin, Some(&origin), "{label}");
-        }
-    }
-
-    #[test]
-    fn reload_rejects_foreign_cache_baseline_scope_while_cold() {
-        for (refresh_reason, label) in [
-            (None, "missing corroboration"),
-            (
-                Some(LegacyAdmissionRefreshReason::CapturedFailedCreate),
-                "captured failure override",
-            ),
-        ] {
-            let replica =
-                replica_with_legacy_origin(cold_origin_with_cache_baseline(refresh_reason));
-            let (head, mut rows) = persisted_replica(&replica);
-            let generation = rows
-                .iter_mut()
-                .find(|row| row.store == crate::replica::ReplicaStore::BootstrapGenerations)
-                .unwrap();
-            let mut payload: serde_json::Value =
-                serde_json::from_str(&generation.payload_json).unwrap();
-            let baseline = &mut payload["legacyAdmission"]["metadata"]["syncBaseline"];
-            baseline["serverUrl"] = "https://other.example.test".into();
-            baseline["normalizedServerUrl"] = "https://other.example.test".into();
-            generation.payload_json = serde_json::to_string(&payload).unwrap();
-
-            let error = crate::replica::reconstruct_snapshot(
-                &AccountId::from("account-1"),
-                Some(head),
-                rows,
-            )
-            .unwrap_err();
-            assert_eq!(error.code, RuntimeErrorCode::InvariantViolation, "{label}");
-        }
-    }
-
-    #[test]
-    fn admission_rejects_foreign_cache_baseline_scope_while_cold() {
-        for (refresh_reason, label) in [
-            (None, "missing corroboration"),
-            (
-                Some(LegacyAdmissionRefreshReason::CapturedFailedCreate),
-                "captured failure override",
-            ),
-        ] {
-            let mut origin = cold_origin_with_cache_baseline(refresh_reason);
-            let baseline = origin
-                .metadata
-                .as_mut()
-                .unwrap()
-                .sync_baseline
-                .as_mut()
-                .unwrap();
-            baseline.server_url = "https://other.example.test".into();
-            baseline.normalized_server_url = "https://other.example.test".into();
-            let error = BootstrapAuthority::admit_legacy(LegacyAdmissionBootstrap {
-                origin,
-                cursor: SyncCursor::Cold,
-                vaults: Vec::new(),
-                items: Vec::new(),
-            })
-            .unwrap_err();
-            assert_eq!(error.code, RuntimeErrorCode::InvariantViolation, "{label}");
-        }
-    }
-
-    #[test]
-    fn captured_failed_create_refresh_reason_overrides_retained_markers_on_reload() {
-        let mut value = serde_json::to_value(legacy_origin(Some("confirmed"))).unwrap();
-        value["refreshReason"] = "capturedFailedCreate".into();
-        let origin: LegacyAdmissionOrigin = serde_json::from_value(value.clone()).unwrap();
-        assert_eq!(legacy_origin_cursor(&origin).unwrap(), SyncCursor::Cold);
-        let plan = LegacyAdmissionBootstrap {
-            origin: origin.clone(),
-            cursor: SyncCursor::Cold,
-            vaults: Vec::new(),
-            items: Vec::new(),
-        };
-        let authority = BootstrapAuthority::admit_legacy(plan.clone()).unwrap();
-        assert_eq!(authority.state, ReplicaState::RefreshRequired);
-        assert_eq!(authority.active_cursor, SyncCursor::Cold);
-        let mut replica = legacy_replica(SyncCursor::Cold);
-        replica.bootstrap = authority;
-        let snapshot = replica.snapshot();
-        let head = crate::replica::ReplicaHead {
-            account_id: snapshot.account_id.clone(),
-            user_id: snapshot.user_id.clone(),
-            incarnation: snapshot.incarnation.clone(),
-            replica_revision: snapshot.revision,
-            lock_epoch: snapshot.lock_epoch,
-            failure: snapshot.failure,
-        };
-        let rows = crate::replica::snapshot_rows(snapshot).unwrap();
-        let reloaded = crate::replica::reconstruct_snapshot(&"account-1".into(), Some(head), rows)
-            .unwrap()
-            .unwrap()
-            .bootstrap;
-        reloaded.validate().unwrap();
-        assert_eq!(
-            reloaded
-                .generations
-                .values()
-                .next()
-                .unwrap()
-                .legacy_admission
-                .as_ref(),
-            Some(&origin)
-        );
-        let mut invalid = plan;
-        invalid.cursor = SyncCursor::CapturedValue {
-            id: "confirmed".into(),
-        };
-        assert!(BootstrapAuthority::admit_legacy(invalid).is_err());
-        for reason in [
-            serde_json::Value::Null,
-            "unknown".into(),
-            serde_json::json!({}),
-        ] {
-            value["refreshReason"] = reason;
-            assert!(serde_json::from_value::<LegacyAdmissionOrigin>(value.clone()).is_err());
-        }
-    }
-
-    #[test]
-    fn cold_legacy_head_can_stage_abandon_and_promote_an_ordinary_bootstrap() {
-        let mut replica = legacy_replica(SyncCursor::Cold);
-        let generation_id = BootstrapGenerationId("server-generation".into());
-        replica
-            .begin_bootstrap(BeginBootstrapPlan {
-                guard: guard(&replica),
-                generation_id: generation_id.clone(),
-            })
-            .unwrap();
-        replica
-            .abandon_bootstrap(AbandonBootstrapPlan {
-                guard: guard(&replica),
-                generation_id: generation_id.clone(),
-            })
-            .unwrap();
-        assert_eq!(replica.bootstrap.state, ReplicaState::RefreshRequired);
-        let generation_id = BootstrapGenerationId("server-generation-2".into());
-        replica
-            .begin_bootstrap(BeginBootstrapPlan {
-                guard: guard(&replica),
-                generation_id: generation_id.clone(),
-            })
-            .unwrap();
-        for (identity, request, continuation) in [
-            (
-                BootstrapPageIdentity::vaults(0),
-                BootstrapPageCursor::VaultsInitial,
-                BootstrapContinuation::Final,
-            ),
-            (
-                BootstrapPageIdentity::items(0),
-                BootstrapPageCursor::ItemsInitial,
-                BootstrapContinuation::Final,
-            ),
-        ] {
-            replica
-                .stage_bootstrap_page(StageBootstrapPagePlan {
-                    guard: guard(&replica),
-                    generation_id: generation_id.clone(),
-                    page_identity: identity,
-                    request_cursor: request,
-                    raw_response_fingerprint: Sha256Fingerprint([7; 32]),
-                    pinned_watermark: SyncCursor::CapturedEmpty,
-                    continuation,
-                    vault_key_version_included: false,
-                    vaults: Vec::new(),
-                    items: Vec::new(),
-                })
-                .unwrap();
-        }
-        replica
-            .promote_bootstrap(PromoteBootstrapPlan {
-                additional_retired_vault_ids: Vec::new(),
-                guard: guard(&replica),
-                generation_id: generation_id.clone(),
-            })
-            .unwrap();
-        assert_eq!(replica.bootstrap.active_generation, Some(generation_id));
-        assert_eq!(replica.bootstrap.state, ReplicaState::Ready);
-    }
-
-    #[test]
-    fn verified_legacy_head_advances_without_rewriting_imported_baseline() {
-        let original = SyncCursor::CapturedValue { id: "evt-1".into() };
-        let mut replica = legacy_replica(original.clone());
-        replica
-            .advance_matching_cursor(Some(CursorAdvance {
-                expected: original.clone(),
-                next: SyncCursor::CapturedValue { id: "evt-2".into() },
-            }))
-            .unwrap();
-        assert_eq!(
-            replica.bootstrap.active_cursor,
-            SyncCursor::CapturedValue { id: "evt-2".into() }
-        );
-        let imported = replica.bootstrap.generations.values().next().unwrap();
-        assert_eq!(imported.pinned_watermark, original);
-        assert_eq!(
-            imported.legacy_admission.as_ref().unwrap(),
-            &legacy_origin(Some("evt-1"))
-        );
-    }
-
-    #[test]
-    fn missing_legacy_baseline_cannot_be_forged_into_incremental_readiness() {
-        let mut replica = legacy_replica(SyncCursor::Cold);
-        replica.bootstrap.active_cursor = SyncCursor::CapturedValue {
-            id: "invented-cursor".into(),
-        };
-        replica.bootstrap.state = ReplicaState::Ready;
-        assert!(replica.bootstrap.validate().is_err());
-    }
-
     fn generation_record(id: &str) -> BootstrapGenerationRecord {
         BootstrapGenerationRecord {
             generation_id: BootstrapGenerationId(id.into()),
@@ -6303,7 +5393,6 @@ mod bootstrap_head_invariant_tests {
             next_page_cursor: BootstrapPageCursor::VaultsInitial,
             final_page_staged: false,
             vault_key_version_proved: false,
-            legacy_admission: None,
         }
     }
 
@@ -6327,7 +5416,7 @@ mod bootstrap_head_invariant_tests {
             (Some(7), false, false),
             (None, true, false),
         ] {
-            let mut replica = legacy_replica(SyncCursor::Cold);
+            let mut replica = cold_replica();
             let generation_id = BootstrapGenerationId("versioned-generation".into());
             replica
                 .begin_bootstrap(BeginBootstrapPlan {
@@ -6475,7 +5564,6 @@ mod share_capability_invariant_tests {
             update_vault: None,
             create_vault: None,
             scheduling: OperationSchedulingState::default(),
-            legacy_admission: None,
         }
     }
 
@@ -6794,7 +5882,6 @@ mod attachment_move_reconciliation_tests {
                 checkpoint: CreateVaultCheckpoint::FinalRequestFrozen,
             }),
             scheduling: OperationSchedulingState::default(),
-            legacy_admission: None,
         }
     }
 
@@ -7478,13 +6565,28 @@ mod attachment_move_reconciliation_tests {
 
 /// Check the same request fingerprints as acceptance without allocating rewritten body bytes.
 pub(super) fn verify_item_request(operation: &OperationRecord) -> Result<(), RuntimeError> {
-    verify_item_request_path(operation, operation.legacy_admission.is_some())
+    verify_item_request_path(operation)
 }
 
-pub(super) fn verify_item_request_path(
-    operation: &OperationRecord,
-    component_encoded: bool,
-) -> Result<(), RuntimeError> {
+pub(crate) fn encode_component(value: &str) -> String {
+    let mut encoded = String::new();
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric()
+            || matches!(
+                byte,
+                b'-' | b'_' | b'.' | b'!' | b'~' | b'*' | b'\'' | b'(' | b')'
+            )
+        {
+            encoded.push(char::from(byte));
+        } else {
+            use std::fmt::Write;
+            write!(&mut encoded, "%{byte:02X}").expect("writing to String cannot fail");
+        }
+    }
+    encoded
+}
+
+pub(super) fn verify_item_request_path(operation: &OperationRecord) -> Result<(), RuntimeError> {
     use HttpMethod::*;
     let (method, path, content_type, fingerprint) = match operation.kind {
         OperationKind::CreateVault
@@ -7502,15 +6604,7 @@ pub(super) fn verify_item_request_path(
                 .target
                 .item_id()
                 .ok_or_else(|| replica_invariant("Create Item target is invalid"))?;
-            let path = if component_encoded {
-                format!(
-                    "/api/v1/vaults/{}/items/{}",
-                    encode_component(operation.vault_id()),
-                    encode_component(item_id)
-                )
-            } else {
-                format!("/api/v1/vaults/{}/items/{item_id}", operation.vault_id())
-            };
+            let path = format!("/api/v1/vaults/{}/items/{item_id}", operation.vault_id());
             (
                 Put,
                 path,
@@ -7607,11 +6701,7 @@ pub(super) fn verify_item_request_path(
             }
             (
                 method,
-                if component_encoded {
-                    format!("/api/v1/items/{}{suffix}", encode_component(item))
-                } else {
-                    format!("/api/v1/items/{item}{suffix}")
-                },
+                format!("/api/v1/items/{item}{suffix}"),
                 content_type,
                 item_operation_fingerprint(kind, route, item, &operation.request.body, expected),
             )

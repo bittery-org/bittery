@@ -15,15 +15,11 @@
 //! - Linux: kernel keyring (keyutils)
 
 use std::collections::{HashMap, HashSet};
-use std::hash::{Hash, Hasher};
 use std::sync::{Arc, LazyLock, Mutex};
 
-use bittery_client_core::{PlatformStorageDeleteResult, SecretString};
+use bittery_client_core::SecretString;
 use keyring::Entry;
-use serde::{
-    de::{MapAccess, SeqAccess, Visitor},
-    Deserialize,
-};
+use serde::de::{MapAccess, Visitor};
 use serde_json::value::RawValue;
 use zeroize::Zeroizing;
 
@@ -40,7 +36,6 @@ const VAULT_KEY: &str = "bittery_vault";
 pub(crate) struct KeychainVault {
     entry: Mutex<Option<Entry>>,
     cache: Mutex<Option<HashMap<String, String>>>,
-    namespace_identity: String,
 }
 
 /// The shared vault's OS entry.
@@ -84,23 +79,10 @@ pub(crate) fn require_linux_os_keychain_acceptance() -> Result<(), String> {
     }
 }
 
-/// An actual OS keychain entry for acceptance fixtures, refused off Linux.
-#[cfg(test)]
-pub(crate) fn linux_os_keychain_entry(service: &str, identity: &str) -> keyring::Result<Entry> {
-    if cfg!(target_os = "linux") {
-        Entry::new(service, identity)
-    } else {
-        Err(keyring::Error::NoStorageAccess(
-            LINUX_ONLY_KEYCHAIN_ACCEPTANCE.to_owned().into(),
-        ))
-    }
-}
-
 static DEFAULT_VAULT: LazyLock<Arc<KeychainVault>> = LazyLock::new(|| {
     Arc::new(KeychainVault {
         entry: Mutex::new(None),
         cache: Mutex::new(None),
-        namespace_identity: format!("desktop-keyring-v1:{SERVICE}:{VAULT_KEY}"),
     })
 });
 
@@ -108,139 +90,9 @@ pub(crate) fn default_vault() -> Arc<KeychainVault> {
     Arc::clone(&DEFAULT_VAULT)
 }
 
-struct FreshKeys<'a>(&'a mut dyn FnMut(&str));
+struct ProtectedMap;
 
-pub(crate) enum FreshSourceDeleteResult {
-    Deleted,
-    AlreadyAbsent,
-    Changed,
-}
-
-pub(crate) enum FreshSourceResetResult {
-    Reset,
-    AlreadyAbsent,
-}
-
-struct StrictSourceValue;
-
-struct ZeroizingKey(Zeroizing<String>);
-
-impl PartialEq for ZeroizingKey {
-    fn eq(&self, other: &Self) -> bool {
-        self.0.as_str() == other.0.as_str()
-    }
-}
-
-impl Eq for ZeroizingKey {}
-
-impl Hash for ZeroizingKey {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        self.0.as_str().hash(state);
-    }
-}
-
-impl<'de> Deserialize<'de> for StrictSourceValue {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        struct StrictSourceValueVisitor;
-
-        impl<'de> Visitor<'de> for StrictSourceValueVisitor {
-            type Value = StrictSourceValue;
-
-            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                formatter.write_str("a structurally valid protected map value")
-            }
-
-            fn visit_str<E>(self, value: &str) -> Result<Self::Value, E>
-            where
-                E: serde::de::Error,
-            {
-                drop(Zeroizing::new(value.to_owned()));
-                Ok(StrictSourceValue)
-            }
-
-            fn visit_string<E>(self, value: String) -> Result<Self::Value, E>
-            where
-                E: serde::de::Error,
-            {
-                drop(Zeroizing::new(value));
-                Ok(StrictSourceValue)
-            }
-
-            fn visit_none<E>(self) -> Result<Self::Value, E>
-            where
-                E: serde::de::Error,
-            {
-                Ok(StrictSourceValue)
-            }
-
-            fn visit_unit<E>(self) -> Result<Self::Value, E>
-            where
-                E: serde::de::Error,
-            {
-                Ok(StrictSourceValue)
-            }
-
-            fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E>
-            where
-                E: serde::de::Error,
-            {
-                Ok(StrictSourceValue)
-            }
-
-            fn visit_i64<E>(self, _: i64) -> Result<Self::Value, E>
-            where
-                E: serde::de::Error,
-            {
-                Ok(StrictSourceValue)
-            }
-
-            fn visit_u64<E>(self, _: u64) -> Result<Self::Value, E>
-            where
-                E: serde::de::Error,
-            {
-                Ok(StrictSourceValue)
-            }
-
-            fn visit_f64<E>(self, _: f64) -> Result<Self::Value, E>
-            where
-                E: serde::de::Error,
-            {
-                Ok(StrictSourceValue)
-            }
-
-            fn visit_seq<A>(self, mut sequence: A) -> Result<Self::Value, A::Error>
-            where
-                A: SeqAccess<'de>,
-            {
-                while sequence.next_element::<StrictSourceValue>()?.is_some() {}
-                Ok(StrictSourceValue)
-            }
-
-            fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
-            where
-                A: MapAccess<'de>,
-            {
-                let mut seen = HashSet::new();
-                while let Some(key) = map.next_key::<String>()? {
-                    if !seen.insert(ZeroizingKey(Zeroizing::new(key))) {
-                        return Err(serde::de::Error::custom("duplicate protected map key"));
-                    }
-                    map.next_value::<StrictSourceValue>()?;
-                }
-                Ok(StrictSourceValue)
-            }
-        }
-
-        deserializer.deserialize_any(StrictSourceValueVisitor)
-    }
-}
-
-struct FreshSourceMap;
-
-impl<'de> Visitor<'de> for FreshSourceMap {
+impl<'de> Visitor<'de> for ProtectedMap {
     type Value = Vec<(String, &'de RawValue)>;
 
     fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -257,22 +109,15 @@ impl<'de> Visitor<'de> for FreshSourceMap {
             if !seen.insert(key.clone()) {
                 return Err(serde::de::Error::custom("duplicate protected map key"));
             }
-            let value = map.next_value::<&RawValue>()?;
-            let mut decoder = serde_json::Deserializer::from_str(value.get());
-            StrictSourceValue::deserialize(&mut decoder)
-                .map_err(|_| serde::de::Error::custom("invalid protected map value"))?;
-            decoder
-                .end()
-                .map_err(|_| serde::de::Error::custom("invalid protected map value"))?;
-            entries.push((key, value));
+            entries.push((key, map.next_value()?));
         }
         Ok(entries)
     }
 }
 
-fn decode_fresh_source_map(raw: &str) -> Result<Vec<(String, &RawValue)>, String> {
+fn decode_protected_map(raw: &str) -> Result<Vec<(String, &RawValue)>, String> {
     let mut decoder = serde_json::Deserializer::from_str(raw);
-    let entries = serde::Deserializer::deserialize_map(&mut decoder, FreshSourceMap)
+    let entries = serde::Deserializer::deserialize_map(&mut decoder, ProtectedMap)
         .map_err(|_| "Invalid protected credential map".to_owned())?;
     decoder
         .end()
@@ -280,249 +125,7 @@ fn decode_fresh_source_map(raw: &str) -> Result<Vec<(String, &RawValue)>, String
     Ok(entries)
 }
 
-fn is_legacy_source_credential(key: &str) -> bool {
-    if key == "bittery_device_key" {
-        return true;
-    }
-    let Some(account_ref) = key.strip_prefix("bittery_account_") else {
-        return false;
-    };
-    [
-        "_secret_key",
-        "_session_data",
-        "_jwt_token",
-        "_vault_keys",
-        "_encrypted_private_key",
-    ]
-    .into_iter()
-    .any(|suffix| account_ref.ends_with(suffix))
-}
-
-impl<'de> Visitor<'de> for FreshKeys<'_> {
-    type Value = ();
-
-    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("a protected map with unique string keys and string values")
-    }
-
-    fn visit_map<A>(self, mut map: A) -> Result<(), A::Error>
-    where
-        A: MapAccess<'de>,
-    {
-        let mut seen = HashSet::new();
-        while let Some(key) = map.next_key::<String>()? {
-            if !seen.insert(key.clone()) {
-                return Err(serde::de::Error::custom("duplicate protected map key"));
-            }
-            // Decode one value into zeroizing ownership, then discard it before emitting its key.
-            // A payload-bearing map would both retain secrets and collapse duplicate evidence.
-            drop(map.next_value::<SecretString>()?);
-            (self.0)(&key);
-        }
-        Ok(())
-    }
-}
-
 impl KeychainVault {
-    #[cfg(test)]
-    pub(crate) fn from_entry(entry: Entry, namespace_identity: String) -> Self {
-        Self {
-            entry: Mutex::new(Some(entry)),
-            cache: Mutex::new(None),
-            namespace_identity,
-        }
-    }
-
-    pub(crate) fn namespace_identity(&self) -> &str {
-        &self.namespace_identity
-    }
-
-    /// Trusted profile capture reads the original protected blob without consulting or filling
-    /// the ordinary cache. The caller retains zeroizing ownership and distinguishes actual absence.
-    pub(crate) fn read_fresh_source(&self) -> Result<Option<Zeroizing<String>>, String> {
-        let _cache = self
-            .cache
-            .lock()
-            .map_err(|_| "Vault cache lock poisoned".to_owned())?;
-        match self.with_vault_entry(Entry::get_password)? {
-            Ok(raw) => Ok(Some(Zeroizing::new(raw))),
-            Err(keyring::Error::NoEntry) => Ok(None),
-            Err(_) => Err("Failed to read physical vault from keychain".into()),
-        }
-    }
-
-    /// Remove one freshly read legacy string only when its exact evidence still matches.
-    ///
-    /// The cache lock serializes this physical compare-and-delete with every cooperating vault
-    /// writer. Unrelated raw JSON values are copied byte-for-byte into the rewritten map after the
-    /// complete map has passed strict structural validation. The ordinary string-map cache is
-    /// invalidated because the legacy map may contain values it cannot represent.
-    pub(crate) fn compare_delete_fresh_source_string(
-        &self,
-        key: &str,
-        matches_expected: impl FnOnce(&str) -> Result<bool, String>,
-    ) -> Result<FreshSourceDeleteResult, String> {
-        let mut cache = self
-            .cache
-            .lock()
-            .map_err(|_| "Vault cache lock poisoned".to_owned())?;
-        let raw = match self.with_vault_entry(Entry::get_password)? {
-            Ok(raw) => Zeroizing::new(raw),
-            Err(keyring::Error::NoEntry) => {
-                *cache = None;
-                return Ok(FreshSourceDeleteResult::AlreadyAbsent);
-            }
-            Err(_) => {
-                *cache = None;
-                return Err("Failed to read physical vault from keychain".into());
-            }
-        };
-        *cache = None;
-        let entries = decode_fresh_source_map(&raw)?;
-        let Some(selected_index) = entries.iter().position(|(candidate, _)| candidate == key)
-        else {
-            return Ok(FreshSourceDeleteResult::AlreadyAbsent);
-        };
-        let selected = match serde_json::from_str::<SecretString>(entries[selected_index].1.get()) {
-            Ok(selected) => selected,
-            Err(_) => return Ok(FreshSourceDeleteResult::Changed),
-        };
-        if !matches_expected(selected.as_ref())? {
-            return Ok(FreshSourceDeleteResult::Changed);
-        }
-
-        let mut rewritten = Zeroizing::new(String::with_capacity(raw.len()));
-        rewritten.push('{');
-        let mut first = true;
-        for (index, (entry_key, value)) in entries.iter().enumerate() {
-            if index == selected_index {
-                continue;
-            }
-            if !first {
-                rewritten.push(',');
-            }
-            first = false;
-            rewritten.push_str(
-                &serde_json::to_string(entry_key)
-                    .map_err(|_| "Failed to serialize protected credential key".to_owned())?,
-            );
-            rewritten.push(':');
-            rewritten.push_str(value.get());
-        }
-        rewritten.push('}');
-        self.with_vault_entry(|entry| entry.set_password(&rewritten))?
-            .map_err(|_| "Failed to store physical vault in keychain".to_owned())?;
-
-        // Do not acknowledge deletion until a fresh durable read proves exact absence. A lost
-        // write/read reply remains safely retryable: the next attempt observes AlreadyAbsent.
-        match self.with_vault_entry(Entry::get_password)? {
-            Ok(post) => {
-                let post = Zeroizing::new(post);
-                if decode_fresh_source_map(&post)?
-                    .iter()
-                    .any(|(candidate, _)| candidate == key)
-                {
-                    return Err("Protected credential deletion was not durable".into());
-                }
-                if post.as_bytes() != rewritten.as_bytes() {
-                    return Err("Protected credential preservation was not durable".into());
-                }
-            }
-            Err(keyring::Error::NoEntry) if rewritten.as_str() == "{}" => {}
-            Err(keyring::Error::NoEntry) => {
-                return Err("Protected credential preservation was not durable".into());
-            }
-            Err(_) => return Err("Failed to verify physical vault deletion".into()),
-        }
-        Ok(FreshSourceDeleteResult::Deleted)
-    }
-
-    /// Explicit whole-profile reset removes every key in the fixed legacy selector plan while
-    /// retaining Runtime and unrelated entries in their original raw representation.
-    pub(crate) fn reset_legacy_source_credentials(&self) -> Result<FreshSourceResetResult, String> {
-        let mut cache = self
-            .cache
-            .lock()
-            .map_err(|_| "Vault cache lock poisoned".to_owned())?;
-        let raw = match self.with_vault_entry(Entry::get_password)? {
-            Ok(raw) => Zeroizing::new(raw),
-            Err(keyring::Error::NoEntry) => {
-                *cache = None;
-                return Ok(FreshSourceResetResult::AlreadyAbsent);
-            }
-            Err(_) => {
-                *cache = None;
-                return Err("Failed to read physical vault from keychain".into());
-            }
-        };
-        *cache = None;
-        let entries = decode_fresh_source_map(&raw)?;
-        if !entries
-            .iter()
-            .any(|(key, _)| is_legacy_source_credential(key))
-        {
-            return Ok(FreshSourceResetResult::AlreadyAbsent);
-        }
-        let mut rewritten = Zeroizing::new(String::with_capacity(raw.len()));
-        rewritten.push('{');
-        let mut first = true;
-        for (key, value) in &entries {
-            if is_legacy_source_credential(key) {
-                continue;
-            }
-            if !first {
-                rewritten.push(',');
-            }
-            first = false;
-            rewritten.push_str(
-                &serde_json::to_string(key)
-                    .map_err(|_| "Failed to serialize protected credential key".to_owned())?,
-            );
-            rewritten.push(':');
-            rewritten.push_str(value.get());
-        }
-        rewritten.push('}');
-        self.with_vault_entry(|entry| entry.set_password(&rewritten))?
-            .map_err(|_| "Failed to store physical vault in keychain".to_owned())?;
-        match self.with_vault_entry(Entry::get_password)? {
-            Ok(post) => {
-                let post = Zeroizing::new(post);
-                let post_entries = decode_fresh_source_map(&post)?;
-                if post_entries
-                    .iter()
-                    .any(|(key, _)| is_legacy_source_credential(key))
-                    || post.as_bytes() != rewritten.as_bytes()
-                {
-                    return Err("Legacy credential reset was not durable".into());
-                }
-            }
-            Err(keyring::Error::NoEntry) if rewritten.as_str() == "{}" => {}
-            Err(_) => return Err("Failed to verify legacy credential reset".into()),
-        }
-        Ok(FreshSourceResetResult::Reset)
-    }
-
-    /// Read the physical entry under the existing owner, without consulting or changing its cache.
-    /// The legacy format requires one raw blob; only temporary key names and one decoded secret
-    /// value at a time are retained while validating it. The callback never receives values.
-    pub(crate) fn visit_fresh_keys(&self, visitor: &mut dyn FnMut(&str)) -> Result<(), String> {
-        let _cache = self
-            .cache
-            .lock()
-            .map_err(|_| "Vault cache lock poisoned".to_owned())?;
-        let raw = match self.with_vault_entry(Entry::get_password)? {
-            Ok(raw) => Zeroizing::new(raw),
-            Err(keyring::Error::NoEntry) => return Ok(()),
-            Err(_) => return Err("Failed to read physical vault from keychain".into()),
-        };
-        let mut decoder = serde_json::Deserializer::from_str(&raw);
-        serde::Deserializer::deserialize_map(&mut decoder, FreshKeys(visitor))
-            .map_err(|_| "Invalid protected credential map".to_owned())?;
-        decoder
-            .end()
-            .map_err(|_| "Invalid protected credential map".to_owned())
-    }
-
     fn with_vault_entry<T>(
         &self,
         operation: impl FnOnce(&Entry) -> Result<T, keyring::Error>,
@@ -612,106 +215,8 @@ impl KeychainVault {
         self.mutate_vault(|data| data.remove(key).is_some())
     }
 
-    /// Delete one ordinary protected value only when a fresh physical read still matches.
-    /// Unrelated raw JSON values remain byte-for-byte unchanged in the rewritten map.
-    pub(crate) fn compare_delete_value(
-        &self,
-        key: &str,
-        expected_value: &str,
-    ) -> Result<PlatformStorageDeleteResult, String> {
-        let mut cache = self
-            .cache
-            .lock()
-            .map_err(|_| "Vault cache lock poisoned".to_owned())?;
-        let raw = match self.with_vault_entry(Entry::get_password)? {
-            Ok(raw) => Zeroizing::new(raw),
-            Err(keyring::Error::NoEntry) => {
-                *cache = None;
-                return Ok(PlatformStorageDeleteResult::AlreadyAbsent);
-            }
-            Err(_) => {
-                *cache = None;
-                return Err("Failed to read physical vault from keychain".into());
-            }
-        };
-        *cache = None;
-        let entries = decode_fresh_source_map(&raw)?;
-        let mut selected_index = None;
-        let mut selected_matches = false;
-        for (index, (candidate, value)) in entries.iter().enumerate() {
-            let value = serde_json::from_str::<SecretString>(value.get())
-                .map_err(|_| "Invalid protected credential map".to_owned())?;
-            if candidate == key {
-                selected_index = Some(index);
-                selected_matches = value.as_ref().as_bytes() == expected_value.as_bytes();
-            }
-        }
-        let Some(selected_index) = selected_index else {
-            return Ok(PlatformStorageDeleteResult::AlreadyAbsent);
-        };
-        if !selected_matches {
-            return Ok(PlatformStorageDeleteResult::Conflict);
-        }
-
-        let mut rewritten = Zeroizing::new(String::with_capacity(raw.len()));
-        rewritten.push('{');
-        let mut first = true;
-        for (index, (entry_key, value)) in entries.iter().enumerate() {
-            if index == selected_index {
-                continue;
-            }
-            if !first {
-                rewritten.push(',');
-            }
-            first = false;
-            rewritten.push_str(
-                &serde_json::to_string(entry_key)
-                    .map_err(|_| "Failed to serialize protected credential key".to_owned())?,
-            );
-            rewritten.push(':');
-            rewritten.push_str(value.get());
-        }
-        rewritten.push('}');
-        self.with_vault_entry(|entry| entry.set_password(&rewritten))?
-            .map_err(|_| "Failed to store physical vault in keychain".to_owned())?;
-
-        match self.with_vault_entry(Entry::get_password)? {
-            Ok(post) => {
-                let post = Zeroizing::new(post);
-                let post_entries = decode_fresh_source_map(&post)?;
-                for (candidate, value) in &post_entries {
-                    drop(
-                        serde_json::from_str::<SecretString>(value.get())
-                            .map_err(|_| "Invalid protected credential map".to_owned())?,
-                    );
-                    if candidate == key {
-                        return Err("Protected value deletion was not durable".into());
-                    }
-                }
-                if post.as_bytes() != rewritten.as_bytes() {
-                    return Err("Protected value preservation was not durable".into());
-                }
-            }
-            Err(keyring::Error::NoEntry) if rewritten.as_str() == "{}" => {}
-            Err(keyring::Error::NoEntry) => {
-                return Err("Protected value preservation was not durable".into());
-            }
-            Err(_) => return Err("Failed to verify protected value deletion".into()),
-        }
-        Ok(PlatformStorageDeleteResult::Deleted)
-    }
-
     /// Remove exactly one caller-supplied namespace in one durable keychain update.
     pub(crate) fn delete_prefix(&self, prefix: &str) -> Result<(), String> {
-        self.delete_prefix_except(prefix, None)
-    }
-
-    /// Remove a namespace from the fresh physical map while retaining one exact key.
-    pub(crate) fn delete_prefix_except(
-        &self,
-        prefix: &str,
-        preserve_key: Option<&str>,
-    ) -> Result<(), String> {
         if prefix.is_empty() {
             return Err("Keychain deletion prefix is empty".into());
         }
@@ -731,7 +236,7 @@ impl KeychainVault {
             }
         };
         *cache = None;
-        let entries = decode_fresh_source_map(&raw)?;
+        let entries = decode_protected_map(&raw)?;
         // DeviceSecret is a string-valued namespace. A foreign value kind is not permission to
         // normalize or partially rewrite the shared physical map.
         for (_, value) in &entries {
@@ -740,15 +245,14 @@ impl KeychainVault {
                     .map_err(|_| "Invalid protected credential map".to_owned())?,
             );
         }
-        let deletes = |key: &str| key.starts_with(prefix) && preserve_key != Some(key);
-        if !entries.iter().any(|(key, _)| deletes(key)) {
+        if !entries.iter().any(|(key, _)| key.starts_with(prefix)) {
             return Ok(());
         }
         let mut rewritten = Zeroizing::new(String::with_capacity(raw.len()));
         rewritten.push('{');
         let mut first = true;
         for (key, value) in &entries {
-            if deletes(key) {
+            if key.starts_with(prefix) {
                 continue;
             }
             if !first {
@@ -773,13 +277,13 @@ impl KeychainVault {
             }
             Err(_) => return Err("Failed to verify physical vault deletion".into()),
         };
-        let post_entries = decode_fresh_source_map(&post)?;
+        let post_entries = decode_protected_map(&post)?;
         for (key, value) in &post_entries {
             drop(
                 serde_json::from_str::<SecretString>(value.get())
                     .map_err(|_| "Invalid protected credential map".to_owned())?,
             );
-            if deletes(key) {
+            if key.starts_with(prefix) {
                 return Err("Protected namespace deletion was not durable".into());
             }
         }
@@ -1019,31 +523,24 @@ mod tests {
     }
 
     #[test]
-    fn prefix_deletion_reads_physical_map_and_preserves_one_exact_key() {
+    fn prefix_deletion_reads_physical_map_and_preserves_unrelated_raw_values() {
         let _guard = setup();
         set_value("runtime:cached", "stale").unwrap();
-        let physical = r#"{"runtime:cached":"fresh","runtime:hidden":"delete","runtime:catalog":"retain","legacy":"untouched"}"#;
+        let physical =
+            r#"{"runtime:cached":"fresh","runtime:hidden":"delete","legacy":"untouched\u002draw"}"#;
         DEFAULT_VAULT
             .with_vault_entry(|entry| entry.set_password(physical))
             .unwrap()
             .unwrap();
 
-        DEFAULT_VAULT
-            .delete_prefix_except("runtime:", Some("runtime:catalog"))
-            .unwrap();
+        DEFAULT_VAULT.delete_prefix("runtime:").unwrap();
 
         let retained = DEFAULT_VAULT
             .with_vault_entry(Entry::get_password)
             .unwrap()
             .unwrap();
-        assert_eq!(
-            retained,
-            r#"{"runtime:catalog":"retain","legacy":"untouched"}"#
-        );
-        assert_eq!(
-            get_value("runtime:catalog").unwrap().as_deref(),
-            Some("retain")
-        );
+        assert_eq!(retained, r#"{"legacy":"untouched\u002draw"}"#);
+        assert_eq!(get_value("runtime:cached").unwrap(), None);
         assert_eq!(get_value("runtime:hidden").unwrap(), None);
 
         let malformed = r#"{"runtime:hidden":"delete","legacy":{"unknown":true}}"#;
@@ -1052,69 +549,6 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(DEFAULT_VAULT.delete_prefix("runtime:").is_err());
-        assert_eq!(
-            DEFAULT_VAULT
-                .with_vault_entry(Entry::get_password)
-                .unwrap()
-                .unwrap(),
-            malformed
-        );
-    }
-
-    #[test]
-    fn guarded_value_deletion_reads_fresh_bytes_and_preserves_unrelated_raw_values() {
-        let _guard = setup();
-        set_value("runtime:target", "cached-stale").unwrap();
-        let physical = r#"{"runtime:target":"fresh\u002dvalue","unrelated":"preserve\u002draw"}"#;
-        DEFAULT_VAULT
-            .with_vault_entry(|entry| entry.set_password(physical))
-            .unwrap()
-            .unwrap();
-
-        assert_eq!(
-            DEFAULT_VAULT
-                .compare_delete_value("runtime:target", "cached-stale")
-                .unwrap(),
-            PlatformStorageDeleteResult::Conflict
-        );
-        assert_eq!(
-            DEFAULT_VAULT
-                .with_vault_entry(Entry::get_password)
-                .unwrap()
-                .unwrap(),
-            physical
-        );
-        assert_eq!(
-            DEFAULT_VAULT
-                .compare_delete_value("runtime:target", "fresh-value")
-                .unwrap(),
-            PlatformStorageDeleteResult::Deleted
-        );
-        assert_eq!(
-            DEFAULT_VAULT
-                .with_vault_entry(Entry::get_password)
-                .unwrap()
-                .unwrap(),
-            r#"{"unrelated":"preserve\u002draw"}"#
-        );
-        assert_eq!(
-            DEFAULT_VAULT
-                .compare_delete_value("runtime:target", "fresh-value")
-                .unwrap(),
-            PlatformStorageDeleteResult::AlreadyAbsent
-        );
-
-        let malformed = r#"{"runtime:target":"fresh-value","unrelated":{"nested":"secret"}}"#;
-        DEFAULT_VAULT
-            .with_vault_entry(|entry| entry.set_password(malformed))
-            .unwrap()
-            .unwrap();
-        assert!(DEFAULT_VAULT
-            .compare_delete_value("runtime:target", "changed")
-            .is_err());
-        assert!(DEFAULT_VAULT
-            .compare_delete_value("runtime:target", "fresh-value")
-            .is_err());
         assert_eq!(
             DEFAULT_VAULT
                 .with_vault_entry(Entry::get_password)

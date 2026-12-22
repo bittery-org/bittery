@@ -809,12 +809,6 @@ impl SerializedPlatformStorageExecutor for EmptyRetirementHost {
             PlatformStorageRequest::Set { .. } => {
                 panic!("empty retirement fixture must not install Account state")
             }
-            PlatformStorageRequest::ListKeys { .. } => {
-                panic!("empty retirement fixture does not provide profile inventory")
-            }
-            PlatformStorageRequest::DeleteIfUnchanged { .. } => {
-                panic!("empty retirement fixture does not abort profile admission")
-            }
         };
         Ok(zeroize::Zeroizing::new(
             serde_json::to_string(&response).unwrap(),

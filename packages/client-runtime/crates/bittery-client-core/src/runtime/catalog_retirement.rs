@@ -1,14 +1,14 @@
 //! Durable destination retirement uses the existing Device catalog and source Replica owners.
 use super::*;
 use crate::platform_storage::{AccountRetirementPurpose, PendingAccountRetirementIntent};
-use crate::replica::{CrossAccountMoveBindingStatus, CrossAccountMoveEntry, PlanResult};
+use crate::replica::{CrossAccountMoveBindingStatus, CrossAccountMoveRecord, PlanResult};
 
-fn binding_retirement(record: &CrossAccountMoveEntry) -> PlanMutation {
+fn binding_retirement(record: &CrossAccountMoveRecord) -> PlanMutation {
     PlanMutation::RetireCrossAccountMoveDestination {
-        operation_id: record.operation_id().to_owned(),
-        expected_binding_revision: record.destination_binding().binding_revision,
-        target_account_id: record.destination_binding().account_id.clone(),
-        target_incarnation: record.destination_binding().incarnation.clone(),
+        operation_id: record.operation_id.clone(),
+        expected_binding_revision: record.destination_binding.binding_revision,
+        target_account_id: record.destination_binding.account_id.clone(),
+        target_incarnation: record.destination_binding.incarnation.clone(),
     }
 }
 
@@ -104,16 +104,16 @@ impl Runtime {
                 .cross_account_moves
                 .iter()
                 .filter(|record| {
-                    record.destination_binding().status == CrossAccountMoveBindingStatus::Active
+                    record.destination_binding.status == CrossAccountMoveBindingStatus::Active
                         && catalog
                             .accounts
                             .iter()
                             .find(|target| {
-                                target.account_id == record.destination_binding().account_id
+                                target.account_id == record.destination_binding.account_id
                             })
                             .is_none_or(|target| {
                                 target.active_incarnation.as_ref()
-                                    != Some(&record.destination_binding().incarnation)
+                                    != Some(&record.destination_binding.incarnation)
                             })
                 })
                 .map(binding_retirement)
@@ -141,9 +141,9 @@ impl Runtime {
                 .cross_account_moves
                 .iter()
                 .filter(|record| {
-                    record.destination_binding().account_id == *target
-                        && record.destination_binding().incarnation == *incarnation
-                        && record.destination_binding().status
+                    record.destination_binding.account_id == *target
+                        && record.destination_binding.incarnation == *incarnation
+                        && record.destination_binding.status
                             == CrossAccountMoveBindingStatus::Active
                 })
                 .map(binding_retirement)

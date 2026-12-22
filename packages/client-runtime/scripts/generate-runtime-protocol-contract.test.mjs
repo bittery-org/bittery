@@ -11,7 +11,7 @@ import {
 
 const run = promisify(execFile);
 
-test("generated Operations projections distinguish local legacy holds from Server results", () => {
+test("generated Operations projections accept only the closed resolutions", () => {
 	const projection = (resolution) => ({
 		type: "operations",
 		value: {
@@ -30,13 +30,7 @@ test("generated Operations projections distinguish local legacy holds from Serve
 			],
 		},
 	});
-	for (const resolution of [
-		"legacyFailed",
-		"legacyConflicted",
-		"pending",
-		"applied",
-		"rejected",
-	]) {
+	for (const resolution of ["pending", "applied", "rejected"]) {
 		assert.equal(
 			validateRuntimeProjection(projection(resolution)),
 			true,
@@ -46,7 +40,7 @@ test("generated Operations projections distinguish local legacy holds from Serve
 	assert.equal(validateRuntimeProjection(projection("failed")), false);
 });
 
-test("generated Operations validator accepts the parked missing-source projection", () => {
+test("generated Operations validator accepts only closed Move block reasons", () => {
 	const projection = (reason) => ({
 		type: "operations",
 		value: {
@@ -73,14 +67,8 @@ test("generated Operations validator accepts the parked missing-source projectio
 			],
 		},
 	});
-	assert.equal(
-		validateRuntimeProjection(projection("missingSourceEvidence")),
-		true,
-	);
-	assert.equal(
-		validateRuntimeProjection(projection("missingSourceEvidnce")),
-		false,
-	);
+	assert.equal(validateRuntimeProjection(projection("sourceChanged")), true);
+	assert.equal(validateRuntimeProjection(projection("sourceChagned")), false);
 });
 
 test("Travel policy projections preserve an absent legacy receipt without making it optional", () => {
@@ -830,83 +818,4 @@ test("Share Link actions require their explicit parent Item", () => {
 			true,
 		);
 	}
-});
-
-test("profile admission inspection and explicit Abort are closed startup controls", () => {
-	assert.equal(
-		validateRuntimeRequest({ type: "inspectProfileAdmission" }),
-		true,
-	);
-	assert.equal(
-		validateRuntimeRequest({
-			type: "inspectProfileAdmission",
-			accountId: "account",
-		}),
-		false,
-	);
-	assert.equal(
-		validateRuntimeRequest({
-			type: "abortProfileAdmission",
-			admissionId: "fixed-admission",
-		}),
-		true,
-	);
-	for (const request of [
-		{ type: "abortProfileAdmission" },
-		{ type: "abortProfileAdmission", admissionId: null },
-		{
-			type: "abortProfileAdmission",
-			admissionId: "fixed-admission",
-			manifest: {},
-		},
-	])
-		assert.equal(validateRuntimeRequest(request), false);
-	const outcome = (state) => ({
-		type: "succeeded",
-		value: { type: "profileAdmissionInspection", state },
-	});
-	assert.equal(validateRuntimeOutcome(outcome({ type: "notStarted" })), true);
-	for (const phase of [
-		"preparing",
-		"aborting",
-		"aborted",
-		"committed",
-		"complete",
-	])
-		assert.equal(
-			validateRuntimeOutcome(
-				outcome({ type: "import", admissionId: "fixed-admission", phase }),
-			),
-			true,
-		);
-	for (const phase of ["wiping", "wiped"])
-		assert.equal(
-			validateRuntimeOutcome(
-				outcome({ type: "reset", wipeId: "fixed-reset", phase }),
-			),
-			true,
-		);
-	for (const state of [
-		{ type: "import", admissionId: "fixed-admission", phase: "future" },
-		{
-			type: "import",
-			admissionId: "fixed-admission",
-			phase: "preparing",
-			manifest: {},
-		},
-		{ type: "reset", wipeId: "fixed-reset", phase: "preparing" },
-		null,
-		[],
-	])
-		assert.equal(validateRuntimeOutcome(outcome(state)), false);
-	assert.equal(
-		validateRuntimeOutcome({
-			type: "succeeded",
-			value: {
-				type: "profileAdmissionAborted",
-				admissionId: "fixed-admission",
-			},
-		}),
-		true,
-	);
 });

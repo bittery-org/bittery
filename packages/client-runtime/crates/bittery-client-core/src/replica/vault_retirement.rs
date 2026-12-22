@@ -93,8 +93,8 @@ impl AccountReplica {
         }
         // Destination IDs belong to another Account and cannot retire local evidence.
         for record in self.cross_account_moves.values() {
-            if vault_ids.iter().any(|id| id == record.source_vault_id()) {
-                affected.insert(record.operation_id().to_owned());
+            if vault_ids.iter().any(|id| id == &record.source.vault_id) {
+                affected.insert(record.operation_id.clone());
             }
         }
         for preparation in self.attachment_move_preparations.values_mut() {

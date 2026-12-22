@@ -1407,10 +1407,10 @@ describe("VaultRepository Item sync projections", () => {
 		});
 	});
 
-	// Admission must partition this local row from confirmed authority and refresh: the real
-	// legacy producer replaces the cached Server Item while leaving its old baseline intact.
+	// A rejected Create replaces the cached Server Item with its local row while leaving the
+	// old Sync baseline intact.
 	for (const semanticId of [undefined, "semantic-failed-create"] as const) {
-		it(`legacy failed Create cache preserves the exact projection and stale baseline (${semanticId ?? "command ID"})`, async () => {
+		it(`failed Create cache preserves the exact projection and stale baseline (${semanticId ?? "command ID"})`, async () => {
 			const { repo, itemCache, crypto, vaultCrypto } = await setup();
 			const confirmed = {
 				...(await cachedItem("colliding_item", crypto, vaultCrypto)),
@@ -1507,8 +1507,7 @@ describe("VaultRepository Item sync projections", () => {
 		expect(authoritative?.version).toBe(1);
 	});
 
-	// Rust profile admission reconstructs these projections from the confirmed cache and queue.
-	// In particular, metadata changes keep both version fields and permanent delete stays visible.
+	// Metadata changes keep both version fields and permanent delete stays visible.
 	for (const [kind, deletedAt, favorite] of [
 		["toggle_favorite", null, true],
 		["toggle_favorite", null, false],
@@ -1519,7 +1518,7 @@ describe("VaultRepository Item sync projections", () => {
 		["permanent_delete", null, undefined],
 		["permanent_delete", "2026-08-02T00:00:00.000Z", undefined],
 	] as const) {
-		it(`legacy admission projection: ${kind}, ${deletedAt ? "trashed" : "live"}, favorite=${favorite}`, async () => {
+		it(`optimistic projection: ${kind}, ${deletedAt ? "trashed" : "live"}, favorite=${favorite}`, async () => {
 			const { repo, itemCache, crypto, vaultCrypto } = await setup();
 			const item = {
 				...(await cachedItem("legacy_metadata", crypto, vaultCrypto)),

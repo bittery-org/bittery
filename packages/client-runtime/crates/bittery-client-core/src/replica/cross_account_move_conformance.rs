@@ -70,7 +70,6 @@ fn accepted_record() -> CrossAccountMoveRecord {
         stage: CrossAccountMoveStage::TargetCreate,
         disposition: CrossAccountMoveDisposition::Ready,
         scheduling: OperationSchedulingState::default(),
-        legacy_admission: None,
     }
 }
 fn source_overlay(record: &CrossAccountMoveRecord) -> ReplicaItemRecord {
@@ -232,7 +231,7 @@ pub(super) fn history() -> Result<History, RuntimeError> {
         &mut history,
         ADMITTED,
         PlanMutation::AdmitCrossAccountMove {
-            source_overlay: Some(source_overlay(&record)),
+            source_overlay: source_overlay(&record),
             record: Box::new(record.clone()),
         },
     )?;
@@ -408,7 +407,7 @@ mod tests {
         let replica = Replica::new(Arc::new(SerializedReplicaPersistence::new(adapter.clone())));
         let snapshot = replica.load(&SOURCE.into()).await.unwrap().unwrap();
         drop(replica);
-        let mut rejected = snapshot.cross_account_moves[0].captured().unwrap().clone();
+        let mut rejected = snapshot.cross_account_moves[0].clone();
         rejected.stage = CrossAccountMoveStage::Rejected;
         rejected.disposition = CrossAccountMoveDisposition::Rejected {
             code: OperationRejectionCode::VaultReadOnly,
@@ -524,7 +523,7 @@ mod tests {
         );
         let replica = Replica::new(Arc::new(SerializedReplicaPersistence::new(adapter.clone())));
         let snapshot = replica.load(&SOURCE.into()).await.unwrap().unwrap();
-        let accepted = snapshot.cross_account_moves[0].captured().unwrap().clone();
+        let accepted = snapshot.cross_account_moves[0].clone();
         let mut unprepared_proof = accepted.clone();
         let mut trash = source_child(false);
         applied(&mut trash, 2);
@@ -594,10 +593,7 @@ mod tests {
         assert!(proof
             .accepted_rows()
             .any(|row| row.store == ReplicaStore::CrossAccountMoves));
-        let mut contradictory_rejection = prepared_snapshot.cross_account_moves[0]
-            .captured()
-            .unwrap()
-            .clone();
+        let mut contradictory_rejection = prepared_snapshot.cross_account_moves[0].clone();
         let trash = contradictory_rejection.children[1].item_mut().unwrap();
         trash.result = Some(ObservedOutcome {
             operation_id: trash.operation_id.clone(),
@@ -692,7 +688,7 @@ mod tests {
         let replica = Replica::new(Arc::new(SerializedReplicaPersistence::new(adapter.clone())));
         let snapshot = replica.load(&SOURCE.into()).await.unwrap().unwrap();
         let before = loaded(adapter.as_ref()).await;
-        let accepted = snapshot.cross_account_moves[0].captured().unwrap().clone();
+        let accepted = snapshot.cross_account_moves[0].clone();
         let mut contradictory = accepted.clone();
         contradictory.stage = CrossAccountMoveStage::Completed;
         contradictory.disposition = CrossAccountMoveDisposition::Waiting {
@@ -728,7 +724,7 @@ mod tests {
             .unwrap()
             .unwrap();
         let retired_rows = loaded(adapter.as_ref()).await;
-        let mut implicit_resume = retired.cross_account_moves[0].captured().unwrap().clone();
+        let mut implicit_resume = retired.cross_account_moves[0].clone();
         implicit_resume.disposition = CrossAccountMoveDisposition::Ready;
         assert_eq!(
             replica
@@ -788,11 +784,7 @@ mod tests {
         let active = replica.load(&SOURCE.into()).await.unwrap().unwrap();
         let active_rows = loaded(adapter.as_ref()).await;
         assert_eq!(active.items.len(), 1);
-        let mut fresh = active.cross_account_moves[0]
-            .captured()
-            .unwrap()
-            .source
-            .clone();
+        let mut fresh = active.cross_account_moves[0].source.clone();
         fresh.version = 2;
         fresh.deleted_at = Some("1700000000000".into());
         let reconciled_candidate =
@@ -825,7 +817,7 @@ mod tests {
         );
         assert_eq!(loaded(adapter.as_ref()).await, active_rows);
 
-        let mut record = active.cross_account_moves[0].captured().unwrap().clone();
+        let mut record = active.cross_account_moves[0].clone();
         let delete = record.children.last_mut().unwrap().item_mut().unwrap();
         delete.result = Some(ObservedOutcome {
             operation_id: delete.operation_id.clone(),
@@ -860,13 +852,7 @@ mod tests {
         let older = reconciled_candidate(&rejected, Some(old));
         let missing = reconciled_candidate(&rejected, None);
         let mut rewritten = reconciled_candidate(&rejected, Some(fresh.clone()));
-        applied(
-            &mut rewritten.cross_account_moves[0]
-                .captured_mut()
-                .unwrap()
-                .children[1],
-            3,
-        );
+        applied(&mut rewritten.cross_account_moves[0].children[1], 3);
         for (label, candidate) in [
             ("authority older than proved source Trash", older),
             ("missing current source authority", missing),
@@ -971,7 +957,7 @@ mod tests {
         }
         let replica = Replica::new(Arc::new(SerializedReplicaPersistence::new(adapter.clone())));
         let active = replica.load(&SOURCE.into()).await.unwrap().unwrap();
-        let mut record = active.cross_account_moves[0].captured().unwrap().clone();
+        let mut record = active.cross_account_moves[0].clone();
         let delete = record.children.last_mut().unwrap().item_mut().unwrap();
         delete.result = Some(ObservedOutcome {
             operation_id: delete.operation_id.clone(),
@@ -996,11 +982,7 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        let mut fresh = rejected.cross_account_moves[0]
-            .captured()
-            .unwrap()
-            .source
-            .clone();
+        let mut fresh = rejected.cross_account_moves[0].source.clone();
         fresh.version = 2;
         fresh.deleted_at = Some("1700000000000".into());
         let result = replica

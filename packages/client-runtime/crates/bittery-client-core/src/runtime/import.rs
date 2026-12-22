@@ -267,7 +267,6 @@ impl Runtime {
             update_vault: None,
             create_vault: None,
             scheduling: OperationSchedulingState::default(),
-            legacy_admission: None,
         };
         // This one mutation is the whole local progress effect Ticket 56 owes.
         //

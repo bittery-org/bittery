@@ -101,7 +101,7 @@ pub(in crate::replica::replica_conformance) fn history() -> Result<History, Runt
         &mut history,
         "admit fixed encrypted Attachment metadata and original source overlay",
         PlanMutation::AdmitCrossAccountMove {
-            source_overlay: Some(source_overlay(&record)),
+            source_overlay: source_overlay(&record),
             record: Box::new(record.clone()),
         },
     )?;
@@ -182,10 +182,7 @@ pub(in crate::replica::replica_conformance) fn history() -> Result<History, Runt
         "reopen enriched registration at the same Attachment index",
         SOURCE,
     )?;
-    record = history.snapshot(SOURCE).unwrap().cross_account_moves[0]
-        .captured()
-        .unwrap()
-        .clone();
+    record = history.snapshot(SOURCE).unwrap().cross_account_moves[0].clone();
     record.stage = CrossAccountMoveStage::SourceTrash;
     commit(
         &mut history,

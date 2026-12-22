@@ -57,7 +57,6 @@ pub(crate) enum SqliteVaultImageFailure {
 }
 pub struct SqliteVaultImageArtifactStore {
     connection: Mutex<Connection>,
-    inventory_nonce: String,
     #[cfg(test)]
     failure: Option<(SqliteVaultImageFailure, usize)>,
 }
@@ -99,7 +98,6 @@ impl SqliteVaultImageArtifactStore {
         }
         Ok(Self {
             connection: Mutex::new(connection),
-            inventory_nonce: bittery_crypto_core::generate_uuid(),
             #[cfg(test)]
             failure: None,
         })
@@ -174,73 +172,6 @@ impl SqliteVaultImageArtifactStore {
 
 #[async_trait]
 impl VaultImageArtifactPort for SqliteVaultImageArtifactStore {
-    async fn inventory_page(
-        &self,
-        cursor: Option<&str>,
-    ) -> Result<VaultImageInventoryPage, RuntimeError> {
-        let after = inventory::decode_cursor(&self.inventory_nonce, cursor)?;
-        let mut connection = self
-            .connection
-            .lock()
-            .expect("Vault image SQLite lock poisoned");
-        let transaction = connection.transaction().map_err(sqlite_error)?;
-        let identity: i32 = transaction
-            .pragma_query_value(None, "application_id", |row| row.get(0))
-            .map_err(sqlite_error)?;
-        let version: i32 = transaction
-            .pragma_query_value(None, "user_version", |row| row.get(0))
-            .map_err(sqlite_error)?;
-        if identity != 0 || version != 0 {
-            return Err(inventory::invalid(
-                "Vault image inventory schema is unsupported",
-            ));
-        }
-        // The existing normal constructor upgrades known raw files before exposing this owner.
-        // Inventory itself only validates the current layout and never migrates or stamps it.
-        crate::sqlite_schema::validate(&transaction, SCHEMA)
-            .map_err(|_| inventory::invalid("Vault image inventory schema is unsupported"))?;
-        let mut page = inventory::PageBuilder::new(&self.inventory_nonce, after.as_ref());
-        // Both physical tables are independent evidence. A metadata join, Account filter, or
-        // published-only scan would omit orphan chunks, raw images, and incomplete generations.
-        for (chunks, query) in [
-            (
-                false,
-                "SELECT account_id, operation_id, publication_id FROM vault_image_artifacts ORDER BY account_id COLLATE BINARY, operation_id COLLATE BINARY, publication_id COLLATE BINARY",
-            ),
-            (
-                true,
-                "SELECT account_id, operation_id, publication_id, chunk_index FROM vault_image_artifact_chunks ORDER BY account_id COLLATE BINARY, operation_id COLLATE BINARY, publication_id COLLATE BINARY, chunk_index",
-            ),
-        ] {
-            let mut statement = transaction.prepare(query).map_err(sqlite_error)?;
-            let mut rows = statement.query([]).map_err(sqlite_error)?;
-            while let Some(row) = rows.next().map_err(sqlite_error)? {
-                // Check raw types before applying the continuation, including skipped prefixes.
-                let account_id = inventory_text(row, 0, false)?.into();
-                let operation_id = inventory_text(row, 1, false)?;
-                let publication_id = inventory_text(row, 2, true)?;
-                let key = if chunks {
-                    VaultImagePhysicalKey::Chunk {
-                        account_id,
-                        operation_id,
-                        publication_id,
-                        chunk_index: inventory_chunk_index(row, 3)?,
-                    }
-                } else {
-                    VaultImagePhysicalKey::Metadata {
-                        account_id,
-                        operation_id,
-                        publication_id,
-                    }
-                };
-                if !page.push(key)? {
-                    return page.finish(true);
-                }
-            }
-        }
-        page.finish(false)
-    }
-
     async fn read_generation(
         &self,
         family: &VaultImageArtifactScope,
@@ -549,31 +480,6 @@ fn finalize_deletion(connection: &Connection) -> Result<(), RuntimeError> {
         return Err(unavailable());
     }
     Ok(())
-}
-
-fn inventory_text(
-    row: &rusqlite::Row<'_>,
-    index: usize,
-    allow_empty: bool,
-) -> Result<String, RuntimeError> {
-    match row.get_ref(index).map_err(sqlite_error)? {
-        rusqlite::types::ValueRef::Text(bytes) => {
-            Ok(inventory::validate_text(bytes, allow_empty)?.to_owned())
-        }
-        _ => Err(inventory::invalid(
-            "Vault image inventory key has an invalid type",
-        )),
-    }
-}
-
-fn inventory_chunk_index(row: &rusqlite::Row<'_>, index: usize) -> Result<u32, RuntimeError> {
-    match row.get_ref(index).map_err(sqlite_error)? {
-        rusqlite::types::ValueRef::Integer(value) => u32::try_from(value)
-            .map_err(|_| inventory::invalid("Vault image inventory chunk index is invalid")),
-        _ => Err(inventory::invalid(
-            "Vault image inventory chunk index has an invalid type",
-        )),
-    }
 }
 
 fn sqlite_error(_: rusqlite::Error) -> RuntimeError {

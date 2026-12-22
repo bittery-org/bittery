@@ -12,11 +12,6 @@ use std::{
 };
 use zeroize::{Zeroize, Zeroizing};
 
-mod inventory;
-pub use inventory::{
-    VaultImageInventoryContinuation, VaultImageInventoryFamily, VaultImageInventoryPage,
-    VaultImageInventorySchema, VaultImagePhysicalKey,
-};
 pub(crate) mod protected;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod sqlite;
@@ -325,14 +320,6 @@ pub enum VaultImagePublication {
 #[cfg(not(target_arch = "wasm32"))]
 #[async_trait]
 pub trait VaultImageArtifactPort: Send + Sync {
-    /// Complete physical-key census through this owner. Unsupported adapters must fail closed;
-    /// ordinary CoreOnly startup does not require this profile-admission capability.
-    async fn inventory_page(
-        &self,
-        _cursor: Option<&str>,
-    ) -> Result<VaultImageInventoryPage, RuntimeError> {
-        Err(inventory::invalid("Vault image inventory is unavailable"))
-    }
     async fn begin(&self, scope: &VaultImageArtifactScope) -> Result<(), RuntimeError>;
     async fn write_chunk(
         &self,
@@ -369,14 +356,6 @@ pub trait VaultImageArtifactPort: Send + Sync {
 #[cfg(target_arch = "wasm32")]
 #[async_trait(?Send)]
 pub trait VaultImageArtifactPort {
-    /// Complete physical-key census through this owner. Unsupported adapters must fail closed;
-    /// ordinary CoreOnly startup does not require this profile-admission capability.
-    async fn inventory_page(
-        &self,
-        _cursor: Option<&str>,
-    ) -> Result<VaultImageInventoryPage, RuntimeError> {
-        Err(inventory::invalid("Vault image inventory is unavailable"))
-    }
     async fn begin(&self, scope: &VaultImageArtifactScope) -> Result<(), RuntimeError>;
     async fn write_chunk(
         &self,
@@ -1091,12 +1070,6 @@ impl VaultImageIngressFacade {
             .retire_runtime(&self.runtime_incarnation)
             .await
             .map_err(source_error)
-    }
-    pub(crate) async fn inventory_page(
-        &self,
-        cursor: Option<&str>,
-    ) -> Result<VaultImageInventoryPage, RuntimeError> {
-        self.artifacts.inventory_page(cursor).await
     }
     /// Durable deletion belongs only to explicit Remove/Wipe after source retirement has drained.
     pub(crate) async fn delete_account_artifacts(

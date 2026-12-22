@@ -15,9 +15,9 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use bittery_client_core::{
     BiometricHardware, BiometricKind, BiometricPort, BiometricPromptResult, ClientPlatform,
     NativeAuthorityResponse, NativeAuthoritySnapshot, NativeImportChallenge, ObservationRequest,
-    PlatformStorageArea, PlatformStorageDeleteResult, PlatformStorageRequest,
-    PlatformStorageResponse, RequestCancellation, RuntimeProjection, RuntimeRequest, SecretString,
-    SerializedHttpExecutor, SerializedPlatformStorageExecutor,
+    PlatformStorageArea, PlatformStorageRequest, PlatformStorageResponse, RequestCancellation,
+    RuntimeProjection, RuntimeRequest, SecretString, SerializedHttpExecutor,
+    SerializedPlatformStorageExecutor,
 };
 use serde_json::json;
 use std::{collections::HashMap, sync::Mutex, time::Duration};
@@ -52,9 +52,6 @@ impl SerializedPlatformStorageExecutor for Platform {
         let request: PlatformStorageRequest = serde_json::from_str(&request).unwrap();
         let mut values = self.0.lock().unwrap();
         let response = match &request {
-            PlatformStorageRequest::ListKeys { .. } => {
-                panic!("native source cancellation fixture does not provide profile inventory")
-            }
             PlatformStorageRequest::Get { area, key } => PlatformStorageResponse::Value {
                 value: values.get(&format!("{area:?}:{key}")).cloned(),
             },
@@ -66,32 +63,8 @@ impl SerializedPlatformStorageExecutor for Platform {
                 values.remove(&format!("{area:?}:{key}"));
                 PlatformStorageResponse::Done
             }
-            PlatformStorageRequest::DeleteIfUnchanged {
-                area,
-                key,
-                expected_value,
-            } => {
-                let key = format!("{area:?}:{key}");
-                let result = match values.get(&key) {
-                    None => PlatformStorageDeleteResult::AlreadyAbsent,
-                    Some(actual) if actual.as_ref() == expected_value.as_ref() => {
-                        values.remove(&key);
-                        PlatformStorageDeleteResult::Deleted
-                    }
-                    Some(_) => PlatformStorageDeleteResult::Conflict,
-                };
-                PlatformStorageResponse::DeleteResult { result }
-            }
-            PlatformStorageRequest::DeletePrefix {
-                area,
-                prefix,
-                preserve_key,
-            } => {
-                let retained = preserve_key.as_ref().map(|key| format!("{area:?}:{key}"));
-                values.retain(|key, _| {
-                    !key.starts_with(&format!("{area:?}:{prefix}"))
-                        || retained.as_ref() == Some(key)
-                });
+            PlatformStorageRequest::DeletePrefix { area, prefix } => {
+                values.retain(|key, _| !key.starts_with(&format!("{area:?}:{prefix}")));
                 PlatformStorageResponse::Done
             }
         };

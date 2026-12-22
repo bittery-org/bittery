@@ -37,13 +37,8 @@ impl Runtime {
         {
             return Err(move_error("Move requires its original Account identities"));
         }
-        if record.is_legacy_held() {
-            self.require_cross_move_read_scope(source, &record.source.vault_id)?;
-            self.require_cross_move_read_scope(target, &record.target.vault_id)?;
-        } else {
-            self.require_cross_move_scope(source, &record.source.vault_id)?;
-            self.require_cross_move_scope(target, &record.target.vault_id)?;
-        }
+        self.require_cross_move_scope(source, &record.source.vault_id)?;
+        self.require_cross_move_scope(target, &record.target.vault_id)?;
         Ok(())
     }
 
@@ -69,18 +64,6 @@ impl Runtime {
         snapshot: &ReplicaSnapshot,
         vault_id: &str,
     ) -> Result<AuthorityVaultRecord, RuntimeError> {
-        let vault = self.require_cross_move_read_scope(snapshot, vault_id)?;
-        if vault.role == AuthorityVaultRole::ReadOnly {
-            return Err(move_error("Move requires current writable Vault authority"));
-        }
-        Ok(vault)
-    }
-
-    fn require_cross_move_read_scope(
-        &self,
-        snapshot: &ReplicaSnapshot,
-        vault_id: &str,
-    ) -> Result<AuthorityVaultRecord, RuntimeError> {
         if snapshot.failure.is_some()
             || snapshot.bootstrap.state != ReplicaState::Ready
             || !self.completion_scope_is_current(snapshot)
@@ -95,13 +78,17 @@ impl Runtime {
             return Err(move_error("Move requires both current unlocked Accounts"));
         }
         self.require_vault_accepting_work(snapshot, vault_id)?;
-        snapshot
+        let vault = snapshot
             .bootstrap
             .snapshot()
             .visible_vaults
             .into_iter()
             .find(|vault| vault.id == vault_id)
-            .ok_or_else(|| move_error("Move requires current readable Vault authority"))
+            .ok_or_else(|| move_error("Move requires current readable Vault authority"))?;
+        if vault.role == AuthorityVaultRole::ReadOnly {
+            return Err(move_error("Move requires current writable Vault authority"));
+        }
+        Ok(vault)
     }
 
     pub(super) async fn accept_cross_account_move(
@@ -284,7 +271,6 @@ impl Runtime {
             stage: CrossAccountMoveStage::TargetCreate,
             disposition: CrossAccountMoveDisposition::Ready,
             scheduling: OperationSchedulingState::default(),
-            legacy_admission: None,
         };
         let overlay = ReplicaItemRecord {
             account_id: account_id.clone(),
@@ -314,7 +300,7 @@ impl Runtime {
                 source.lock_epoch,
                 vec![PlanMutation::AdmitCrossAccountMove {
                     record: Box::new(record),
-                    source_overlay: Some(overlay),
+                    source_overlay: overlay,
                 }],
             ))
             .await?;
@@ -346,10 +332,7 @@ impl Runtime {
         snapshot
             .cross_account_moves
             .iter()
-            .map(|entry| {
-                let Some(record) = entry.captured() else {
-                    return unavailable_source_move_projection(entry);
-                };
+            .map(|record| {
                 use crate::{
                     CrossAccountMoveDisposition as Disposition, CrossAccountMovePhase as Phase,
                 };
@@ -363,11 +346,6 @@ impl Runtime {
                     CrossAccountMoveStage::Completed => Phase::Completed,
                     CrossAccountMoveStage::Rejected => Phase::Rejected,
                 };
-                let held = record.is_legacy_held()
-                    && !matches!(
-                        record.stage,
-                        CrossAccountMoveStage::Completed | CrossAccountMoveStage::Rejected
-                    );
                 let mut disposition = match &record.disposition {
                     CrossAccountMoveDisposition::Ready => Disposition::Ready,
                     CrossAccountMoveDisposition::Waiting { reason } => Disposition::Waiting {
@@ -415,9 +393,6 @@ impl Runtime {
                         code: rejection_name(code),
                     },
                 };
-                if held {
-                    disposition = Disposition::LegacyHeld;
-                }
                 if matches!(
                     disposition,
                     Disposition::Ready | Disposition::Waiting { .. }
@@ -471,24 +446,11 @@ impl Runtime {
                     operation_id: record.operation_id.clone(),
                     kind: crate::OperationProjectionKind::MoveItem,
                     attempt_count: Some(record.scheduling.attempt_count.to_string()),
-                    next_attempt_at_ms: (!held)
-                        .then(|| record.scheduling.not_before_ms.to_string()),
+                    next_attempt_at_ms: Some(record.scheduling.not_before_ms.to_string()),
                     resolution: match record.stage {
                         CrossAccountMoveStage::Completed => crate::OperationResolution::Applied,
                         CrossAccountMoveStage::Rejected => crate::OperationResolution::Rejected,
-                        _ => match record
-                            .legacy_admission
-                            .as_ref()
-                            .map(|admission| admission.disposition)
-                        {
-                            Some(crate::replica::LegacyWorkflowDisposition::LegacyFailed) => {
-                                crate::OperationResolution::LegacyFailed
-                            }
-                            Some(crate::replica::LegacyWorkflowDisposition::LegacyConflicted) => {
-                                crate::OperationResolution::LegacyConflicted
-                            }
-                            _ => crate::OperationResolution::Pending,
-                        },
+                        _ => crate::OperationResolution::Pending,
                     },
                     imported_count: None,
                     rejection_code: match &record.disposition {
@@ -582,64 +544,10 @@ fn target_create_child(
     ))
 }
 
-/// A parked owner retains provenance and a source reservation, but supplies no source to render.
-fn unavailable_source_move_projection(
-    entry: &crate::replica::CrossAccountMoveEntry,
-) -> crate::OperationProjection {
-    let binding = entry.destination_binding();
-    let legacy_disposition = entry
-        .source_unavailable()
-        .map(|record| record.legacy_admission.disposition);
-    let held = legacy_disposition.is_some_and(crate::replica::LegacyWorkflowDisposition::is_held);
-    crate::OperationProjection {
-        operation_id: entry.operation_id().to_owned(),
-        kind: crate::OperationProjectionKind::MoveItem,
-        attempt_count: Some(entry.scheduling().attempt_count.to_string()),
-        next_attempt_at_ms: None,
-        resolution: match legacy_disposition {
-            Some(crate::replica::LegacyWorkflowDisposition::LegacyFailed) => {
-                crate::OperationResolution::LegacyFailed
-            }
-            Some(crate::replica::LegacyWorkflowDisposition::LegacyConflicted) => {
-                crate::OperationResolution::LegacyConflicted
-            }
-            _ => crate::OperationResolution::Pending,
-        },
-        imported_count: None,
-        rejection_code: None,
-        cross_account_move: Some(crate::CrossAccountMoveProjection {
-            phase: crate::CrossAccountMovePhase::TargetCreate,
-            destination_server_url: entry.destination_identity().server_url.clone(),
-            destination_user_id: entry.destination_identity().user_id.clone(),
-            destination_vault_id: entry.destination_vault_id().to_owned(),
-            source_visible: false,
-            disposition: if held {
-                crate::CrossAccountMoveDisposition::LegacyHeld
-            } else {
-                crate::CrossAccountMoveDisposition::Blocked {
-                    reason: if binding.status == CrossAccountMoveBindingStatus::Retired {
-                        crate::CrossAccountMoveBlockedReason::DestinationRetired
-                    } else {
-                        crate::CrossAccountMoveBlockedReason::MissingSourceEvidence
-                    },
-                }
-            },
-        }),
-    }
-}
-
 fn source_child(
     record: &CrossAccountMoveRecord,
     delete: bool,
 ) -> Result<CrossAccountMoveChild, RuntimeError> {
-    let step = if delete {
-        CrossAccountMoveStep::SourceDelete
-    } else {
-        CrossAccountMoveStep::SourceTrash
-    };
-    if let Some(child) = record.legacy_item_child(step)? {
-        return Ok(child);
-    }
     let (step, kind, route, path, version) = if delete {
         (
             CrossAccountMoveStep::SourceDelete,

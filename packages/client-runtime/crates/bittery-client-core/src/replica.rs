@@ -9,9 +9,7 @@ use std::{
 };
 
 mod domain;
-mod inventory;
 pub(crate) mod persistence_contract;
-mod profile_admission;
 pub(crate) mod recovery;
 #[cfg(all(
     any(test, feature = "replica-conformance"),
@@ -40,44 +38,36 @@ pub(crate) use domain::{
     attachment_registration_matches, canonical_create_vault_request,
     canonical_vault_image_update_request, create_item_fingerprint, cross_account_item_matches,
     cross_account_item_metadata_matches, encode_component, import_items_fingerprint,
-    import_items_path, item_operation_fingerprint, legacy_sync_source_id, rotation_plan_digest,
-    share_operation_fingerprint, source_timestamp, team_leave_finalize_operation,
-    team_leave_start_operation, validate_authority_page, validate_create_vault_text_fields,
-    validate_vault_update_fields, vault_deletion_fingerprint, vault_update_fields,
-    vault_update_fingerprint, AbandonBootstrapPlan, AttachmentMoveArtifactRef,
-    AttachmentMovePreparationRecord, AttachmentMoveProgress, AttachmentMoveRecovery,
-    AttachmentMoveUploadState, AuthorityAttachmentRecord, AuthorityItemCategory,
-    AuthorityItemRecord, AuthorityVaultRecord, AuthorityVaultRole, AuthorityVaultType,
-    BeginBootstrapPlan, BootstrapAuthority, BootstrapAuthoritySnapshot, BootstrapContinuation,
-    BootstrapGenerationId, BootstrapGuard, BootstrapPageCursor, BootstrapPageIdentity,
-    BootstrapPhase, CanonicalCreateVaultRequest, CleanupBootstrapGenerationPlan,
-    CleanupBootstrapGenerationResult, CreateVaultCheckpoint, CreateVaultCleanupObligation,
-    CreateVaultImageRecord, CreateVaultOperationRecord, CreateVaultOperationRejectionCode,
-    CrossAccountMoveAttachmentCheckpoint, CrossAccountMoveAttachmentEvidence,
-    CrossAccountMoveAttachmentProgress, CrossAccountMoveAttachmentRegistration,
-    CrossAccountMoveBindingStatus, CrossAccountMoveBlockedReason, CrossAccountMoveChild,
-    CrossAccountMoveDestinationBinding, CrossAccountMoveDisposition, CrossAccountMoveEndpoint,
-    CrossAccountMoveEntry, CrossAccountMoveIdentity, CrossAccountMoveItemOperation,
-    CrossAccountMoveRecord, CrossAccountMoveSourceAuthority, CrossAccountMoveStage,
-    CrossAccountMoveStep, CrossAccountMoveWaitingReason, CursorAdvance,
+    import_items_path, item_operation_fingerprint, rotation_plan_digest,
+    share_operation_fingerprint, team_leave_finalize_operation, team_leave_start_operation,
+    validate_authority_page, validate_create_vault_text_fields, validate_vault_update_fields,
+    vault_deletion_fingerprint, vault_update_fields, vault_update_fingerprint,
+    AbandonBootstrapPlan, AttachmentMoveArtifactRef, AttachmentMovePreparationRecord,
+    AttachmentMoveProgress, AttachmentMoveRecovery, AttachmentMoveUploadState,
+    AuthorityAttachmentRecord, AuthorityItemCategory, AuthorityItemRecord, AuthorityVaultRecord,
+    AuthorityVaultRole, AuthorityVaultType, BeginBootstrapPlan, BootstrapAuthority,
+    BootstrapAuthoritySnapshot, BootstrapContinuation, BootstrapGenerationId, BootstrapGuard,
+    BootstrapPageCursor, BootstrapPageIdentity, BootstrapPhase, CanonicalCreateVaultRequest,
+    CleanupBootstrapGenerationPlan, CleanupBootstrapGenerationResult, CreateVaultCheckpoint,
+    CreateVaultCleanupObligation, CreateVaultImageRecord, CreateVaultOperationRecord,
+    CreateVaultOperationRejectionCode, CrossAccountMoveAttachmentCheckpoint,
+    CrossAccountMoveAttachmentEvidence, CrossAccountMoveAttachmentProgress,
+    CrossAccountMoveAttachmentRegistration, CrossAccountMoveBindingStatus,
+    CrossAccountMoveBlockedReason, CrossAccountMoveChild, CrossAccountMoveDestinationBinding,
+    CrossAccountMoveDisposition, CrossAccountMoveEndpoint, CrossAccountMoveIdentity,
+    CrossAccountMoveItemOperation, CrossAccountMoveRecord, CrossAccountMoveSourceAuthority,
+    CrossAccountMoveStage, CrossAccountMoveStep, CrossAccountMoveWaitingReason, CursorAdvance,
     ForegroundAttachmentCommitPlan, ForegroundAttachmentCommitResult, GuardedCommitPlan,
-    ImmutableHttpRequest, ImmutableRequestPayload, ImportItemsOperationRejectionCode,
-    LegacyAdmissionBootstrap, LegacyAdmissionOrigin, LegacyAdmissionRefreshReason,
-    LegacyCheckpointEvidence, LegacyCreateFailureCode, LegacyCrossAccountCompletionProof,
-    LegacyCrossAccountMoveAdmission, LegacyItemCacheBaseline, LegacyItemCacheMetadata,
-    LegacyItemCategory, LegacyItemCommandKind, LegacyItemCommandStatus, LegacyItemCommandV1,
-    LegacyOperationAdmission, LegacyOperationDisposition, LegacyOperationReceiptLineage,
-    LegacySourceUnavailableMove, LegacyWorkflowAuthorization, LegacyWorkflowDisposition,
-    LegacyWorkflowPriorHold, MarkRefreshRequiredPlan, ObservedOutcome, OperationKind,
-    OperationOutcomeResult, OperationReceiptRecord, OperationRecord, OperationRejectionCode,
-    OperationSchedulingState, PlanMutation, PlanResult, PreparedMoveAttachment,
-    PromoteBootstrapPlan, ProtectedShareCapabilityRecord, RecomputedPlanResult, ReplicaItemRecord,
-    ReplicaSnapshot, ReplicaState, ResourceRef, RotationAttemptPhase, RotationAttemptRecord,
-    RotationFinalizeRejectionCode, RotationIntent, RotationMemberRecord, RotationPlanRecord,
-    RotationResultRecord, RotationStaleDetails, RotationStaleReason, RotationStartRejectionCode,
-    Sha256Fingerprint, StageBootstrapPagePlan, StageBootstrapPageResult, SyncCursor,
-    UpdateVaultImageOperationRecord, VaultMutationOperationRejectionCode, WorkflowAcceptedPayload,
-    LEGACY_OPERATION_ADMISSION_VERSION, MAX_IMPORT_ITEMS,
+    ImmutableHttpRequest, ImportItemsOperationRejectionCode, MarkRefreshRequiredPlan,
+    ObservedOutcome, OperationKind, OperationOutcomeResult, OperationReceiptRecord,
+    OperationRecord, OperationRejectionCode, OperationSchedulingState, PlanMutation, PlanResult,
+    PreparedMoveAttachment, PromoteBootstrapPlan, ProtectedShareCapabilityRecord,
+    RecomputedPlanResult, ReplicaItemRecord, ReplicaSnapshot, ReplicaState, ResourceRef,
+    RotationAttemptPhase, RotationAttemptRecord, RotationFinalizeRejectionCode, RotationIntent,
+    RotationMemberRecord, RotationPlanRecord, RotationResultRecord, RotationStaleDetails,
+    RotationStaleReason, RotationStartRejectionCode, Sha256Fingerprint, StageBootstrapPagePlan,
+    StageBootstrapPageResult, SyncCursor, UpdateVaultImageOperationRecord,
+    VaultMutationOperationRejectionCode, MAX_IMPORT_ITEMS,
 };
 
 #[cfg(feature = "persistence-contract-schema")]
@@ -89,10 +79,7 @@ use persistence_contract::{
     reconstruct_snapshot, replica_invariant, snapshot_rows, ExpectedReplicaInstall,
     LockEpochAdvanceResult, PreparedCommitOutcome, PreparedLockEpochAdvance, ReplicaInstallResult,
 };
-pub(crate) use persistence_contract::{
-    ReplicaInventoryContinuation, ReplicaInventoryFamily, ReplicaInventoryPage,
-    ReplicaPersistenceRequest, ReplicaPersistenceResponse, ReplicaPhysicalKey,
-};
+pub(crate) use persistence_contract::{ReplicaPersistenceRequest, ReplicaPersistenceResponse};
 #[cfg(test)]
 use persistence_contract::{ReplicaRowKey, ReplicaStore, StoredReplicaRow};
 
@@ -1231,12 +1218,6 @@ impl ReplicaPersistence for SerializedReplicaPersistence {
         &self,
         request: ReplicaPersistenceRequest,
     ) -> Result<ReplicaPersistenceResponse, RuntimeError> {
-        let inventory_request = if let ReplicaPersistenceRequest::Inventory { cursor } = &request {
-            inventory::validate_cursor_size(cursor.as_deref())?;
-            true
-        } else {
-            false
-        };
         let request_json = serde_json::to_string(&request).map_err(|_| {
             RuntimeError::new(
                 RuntimeErrorCode::InvariantViolation,
@@ -1244,9 +1225,6 @@ impl ReplicaPersistence for SerializedReplicaPersistence {
             )
         })?;
         let response_json = self.executor.invoke(request_json).await?;
-        if inventory_request {
-            inventory::validate_response_size(response_json.len())?;
-        }
         serde_json::from_str(&response_json).map_err(|_| {
             RuntimeError::new(
                 RuntimeErrorCode::InvariantViolation,
@@ -1397,25 +1375,6 @@ impl Replica {
                 error
             }
         })
-    }
-
-    /// A bounded census of physical keys; it never populates the Account cache.
-    pub(crate) async fn inventory_page(
-        &self,
-        cursor: Option<String>,
-    ) -> Result<ReplicaInventoryPage, RuntimeError> {
-        inventory::validate_cursor_size(cursor.as_deref())?;
-        let response = self
-            .persistence
-            .invoke(ReplicaPersistenceRequest::Inventory { cursor })
-            .await?;
-        let ReplicaPersistenceResponse::InventoryPage(page) = response else {
-            return Err(replica_invariant(
-                "Replica returned a non-inventory response",
-            ));
-        };
-        inventory::validate_page(&page)?;
-        Ok(page)
     }
 
     pub(crate) async fn delete_account(&self, account_id: &AccountId) -> Result<(), RuntimeError> {
@@ -2249,12 +2208,12 @@ fn same_replica_rows(current: Option<&ReplicaSnapshot>, next: &ReplicaSnapshot) 
     let current_cross_moves: HashMap<_, _> = current
         .cross_account_moves
         .iter()
-        .map(|record| (record.operation_id(), record))
+        .map(|record| (&record.operation_id, record))
         .collect();
     let next_cross_moves: HashMap<_, _> = next
         .cross_account_moves
         .iter()
-        .map(|record| (record.operation_id(), record))
+        .map(|record| (&record.operation_id, record))
         .collect();
     current_cross_moves == next_cross_moves
         && current.bootstrap.policy_verification_pending
@@ -2270,7 +2229,6 @@ fn same_replica_rows(current: Option<&ReplicaSnapshot>, next: &ReplicaSnapshot) 
 #[derive(Default)]
 pub(crate) struct InMemoryReplica {
     state: Mutex<InMemoryReplicaState>,
-    inventory_nonce: std::sync::OnceLock<String>,
     #[cfg(test)]
     pending_commit_failures: AtomicUsize,
 }
@@ -2615,46 +2573,6 @@ impl ReplicaPersistence for InMemoryReplica {
         request: ReplicaPersistenceRequest,
     ) -> Result<ReplicaPersistenceResponse, RuntimeError> {
         match request {
-            ReplicaPersistenceRequest::Inventory { cursor } => {
-                let owner = self
-                    .inventory_nonce
-                    .get_or_init(bittery_crypto_core::generate_uuid);
-                let after = inventory::decode_cursor(owner, cursor.as_deref())?;
-                let state = self.state.lock().expect("replica lock poisoned");
-                let mut selected = Vec::with_capacity(inventory::PAGE_ENTRIES + 1);
-                for account in state.accounts.values() {
-                    inventory::select_key(
-                        &mut selected,
-                        after.as_ref(),
-                        ReplicaPhysicalKey::Head {
-                            account_id: account.account_id.clone(),
-                        },
-                    )?;
-                    // Reuse the physical row mapping; inventory never reconstructs or installs.
-                    for row in snapshot_rows(account.snapshot())? {
-                        inventory::select_key(
-                            &mut selected,
-                            after.as_ref(),
-                            ReplicaPhysicalKey::Row {
-                                account_id: row.key.account_id,
-                                store: row.store,
-                                record_id: row.key.record_id,
-                            },
-                        )?;
-                    }
-                }
-                let mut page = inventory::PageBuilder::new(owner, after.as_ref());
-                let mut more = false;
-                for key in selected {
-                    if !page.push(key)? {
-                        more = true;
-                        break;
-                    }
-                }
-                Ok(ReplicaPersistenceResponse::InventoryPage(
-                    page.finish(more)?,
-                ))
-            }
             ReplicaPersistenceRequest::Load { account_id } => {
                 let snapshot = self.snapshot(&account_id);
                 let (head, rows) = match snapshot {
@@ -2856,50 +2774,6 @@ impl ReplicaPersistence for InMemoryReplica {
                     },
                 })
             }
-            ReplicaPersistenceRequest::DeleteAccountIfUnchanged {
-                account_id,
-                expected_head,
-                expected_rows,
-            } => {
-                use persistence_contract::{
-                    admission_deletion_matches, ReplicaAccountDeletionResult,
-                };
-                admission_deletion_matches(
-                    &account_id,
-                    &expected_head,
-                    &expected_rows,
-                    &expected_head,
-                    &expected_rows,
-                )?;
-                let mut state = self.state.lock().expect("replica lock poisoned");
-                let result = match state.accounts.get(&account_id) {
-                    None => ReplicaAccountDeletionResult::AlreadyAbsent {},
-                    Some(current) => {
-                        let snapshot = current.snapshot();
-                        let head = ReplicaHead {
-                            account_id: snapshot.account_id.clone(),
-                            user_id: snapshot.user_id.clone(),
-                            incarnation: snapshot.incarnation.clone(),
-                            replica_revision: snapshot.revision,
-                            lock_epoch: snapshot.lock_epoch,
-                            failure: snapshot.failure,
-                        };
-                        if admission_deletion_matches(
-                            &account_id,
-                            &expected_head,
-                            &expected_rows,
-                            &head,
-                            &snapshot_rows(snapshot)?,
-                        )? {
-                            state.accounts.remove(&account_id);
-                            ReplicaAccountDeletionResult::Deleted {}
-                        } else {
-                            ReplicaAccountDeletionResult::Conflict {}
-                        }
-                    }
-                };
-                Ok(ReplicaPersistenceResponse::AccountDeletion { result })
-            }
             ReplicaPersistenceRequest::DeleteAccount { account_id } => {
                 if account_id.as_str().is_empty() {
                     return Err(replica_invariant("Replica Account identity is empty"));
@@ -3002,10 +2876,8 @@ mod persistence_contract_tests {
                 }
                 ReplicaPersistenceRequest::Commit { .. }
                 | ReplicaPersistenceRequest::AdvanceLockEpoch { .. }
-                | ReplicaPersistenceRequest::DeleteAccountIfUnchanged { .. }
                 | ReplicaPersistenceRequest::DeleteAccount { .. }
-                | ReplicaPersistenceRequest::WipeDevice
-                | ReplicaPersistenceRequest::Inventory { .. } => unreachable!(),
+                | ReplicaPersistenceRequest::WipeDevice => unreachable!(),
             }
         }
     }
@@ -3107,10 +2979,8 @@ mod persistence_contract_tests {
                     })
                 }
                 ReplicaPersistenceRequest::Commit { .. }
-                | ReplicaPersistenceRequest::DeleteAccountIfUnchanged { .. }
                 | ReplicaPersistenceRequest::DeleteAccount { .. }
-                | ReplicaPersistenceRequest::WipeDevice
-                | ReplicaPersistenceRequest::Inventory { .. } => unreachable!(),
+                | ReplicaPersistenceRequest::WipeDevice => unreachable!(),
             }
         }
     }

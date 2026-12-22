@@ -50,7 +50,6 @@ impl Runtime {
             create_vault: None,
             update_vault: None,
             scheduling: OperationSchedulingState::default(),
-            legacy_admission: None,
         };
         let replica_revision = self.commit_vault_operation(snapshot, operation).await?;
         accepted();
@@ -155,7 +154,6 @@ impl Runtime {
             update_vault,
             create_vault: None,
             scheduling: OperationSchedulingState::default(),
-            legacy_admission: None,
         };
         let has_image = operation.update_vault.is_some();
         if let Some(intent) = &operation.update_vault {

@@ -407,9 +407,7 @@ fn canonicalize_request(mut request: ReplicaPersistenceRequest) -> ReplicaPersis
         ReplicaPersistenceRequest::Install { prepared } => &mut prepared.writes,
         ReplicaPersistenceRequest::Commit { prepared } => &mut prepared.writes,
         ReplicaPersistenceRequest::Load { .. }
-        | ReplicaPersistenceRequest::Inventory { .. }
         | ReplicaPersistenceRequest::AdvanceLockEpoch { .. }
-        | ReplicaPersistenceRequest::DeleteAccountIfUnchanged { .. }
         | ReplicaPersistenceRequest::DeleteAccount { .. }
         | ReplicaPersistenceRequest::WipeDevice => return request,
     };
@@ -494,7 +492,6 @@ fn operation(operation_id: &str, item_id: &str) -> OperationRecord {
         update_vault: None,
         create_vault: None,
         scheduling: OperationSchedulingState::default(),
-        legacy_admission: None,
     }
 }
 
@@ -532,7 +529,6 @@ fn create_vault_operation(account_id: &str) -> OperationRecord {
         update_vault: None,
         create_vault: Some(intent),
         scheduling: OperationSchedulingState::default(),
-        legacy_admission: None,
     }
 }
 
@@ -996,7 +992,6 @@ fn import_batch_history() -> Result<History, RuntimeError> {
         update_vault: None,
         create_vault: None,
         scheduling: OperationSchedulingState::default(),
-        legacy_admission: None,
     };
     history.commit_plan(
         "atomically accept empty Import request and local progress ownership",
@@ -1093,7 +1088,6 @@ fn import_operation(
         update_vault: None,
         create_vault: None,
         scheduling: OperationSchedulingState::default(),
-        legacy_admission: None,
     })
 }
 
@@ -2241,7 +2235,6 @@ fn known_plaintext_marker_is_encrypted_before_the_create_plan_reaches_durable_ro
                 update_vault: None,
                 create_vault: None,
                 scheduling: OperationSchedulingState::default(),
-                legacy_admission: None,
             }),
             PlanMutation::PutOptimisticItem(ReplicaItemRecord {
                 account_id,

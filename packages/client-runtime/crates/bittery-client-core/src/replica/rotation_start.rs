@@ -227,7 +227,6 @@ pub(crate) fn team_leave_start_operation(team_id: &str) -> OperationRecord {
         update_vault: None,
         create_vault: None,
         scheduling: OperationSchedulingState::default(),
-        legacy_admission: None,
     }
 }
 
@@ -268,7 +267,6 @@ pub(crate) fn team_leave_finalize_operation(
         update_vault: None,
         create_vault: None,
         scheduling: OperationSchedulingState::default(),
-        legacy_admission: None,
     })
 }
 

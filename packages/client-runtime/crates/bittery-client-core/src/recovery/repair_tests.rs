@@ -454,7 +454,6 @@ fn fixture() -> (Arc<Storage>, RecoveryIdentity, Vec<u8>, String) {
         update_vault: None,
         create_vault: Some(intent),
         scheduling: OperationSchedulingState::default(),
-        legacy_admission: None,
     };
     let payload = serde_json::to_string_pretty(&operation).unwrap();
     let head = ReplicaHead {
@@ -742,7 +741,6 @@ async fn older_bundle_cannot_resurrect_an_acknowledged_protected_share_result() 
             expires_at: "2026-09-09T00:00:00Z".into(),
         },
         completed_at_revision: 4,
-        legacy_lineage: None,
         create_vault_cleanup: None,
     };
     storage.entries.lock().unwrap().extend([

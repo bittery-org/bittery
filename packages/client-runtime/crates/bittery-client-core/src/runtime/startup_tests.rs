@@ -1,7 +1,4 @@
 use super::*;
-#[cfg(not(target_arch = "wasm32"))]
-#[path = "profile_admission_startup_tests.rs"]
-mod profile_admission;
 use crate::{
     platform_storage::{
         AccountMetadataDocument, DeviceKeyDocument, PendingAccountInstallIntent,

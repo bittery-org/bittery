@@ -883,21 +883,11 @@ impl Runtime {
             // the page watermark and advances it only after every event has been processed.
             return CompletionResult::Completed;
         };
-        if operation.is_legacy_held() {
-            let Ok(now_ms) = self.clock.now_ms() else {
-                return CompletionResult::Retry;
-            };
-            if operation.scheduling.not_before_ms > now_ms
-                || !self.completion_scope_is_current(&snapshot)
-            {
-                return CompletionResult::Retry;
-            }
-        }
         match self
             .lookup_operation_outcome(account_id, &operation, http, session, auth_budget)
             .await
         {
-            SemanticAnswer::Outcome(hint) => {
+            SemanticAnswer::Outcome(_) => {
                 if operation.kind == OperationKind::CreateShare {
                     self.wake_dispatch();
                     return CompletionResult::Retry;
@@ -908,24 +898,14 @@ impl Runtime {
                 self.replay_lookup_hint_for_sync_fenced(
                     &snapshot,
                     &operation,
-                    &hint,
                     http,
                     session,
                     auth_budget,
                 )
                 .await
             }
-            SemanticAnswer::IdentityReused if operation.is_legacy_held() => {
-                self.fail_account_module_at_snapshot(&snapshot).await
-            }
             SemanticAnswer::IdentityReused => self.fail_account_module_fenced(account_id).await,
-            SemanticAnswer::Transient => {
-                if operation.is_legacy_held() && self.completion_scope_is_current(&snapshot) {
-                    self.persist_backoff(&snapshot, &operation).await;
-                }
-                CompletionResult::Retry
-            }
-            SemanticAnswer::Undecided => CompletionResult::Retry,
+            SemanticAnswer::Transient | SemanticAnswer::Undecided => CompletionResult::Retry,
             SemanticAnswer::ReauthenticationRequired => CompletionResult::Reauthenticate,
         }
     }

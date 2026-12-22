@@ -2241,11 +2241,10 @@ async fn repaired_artifact_ready_vault_reaches_frozen_exact_put_in_a_fresh_runti
 mod isolation;
 
 #[tokio::test]
-async fn legacy_retry_history_waits_for_its_deadline_then_replays_a_reminted_attempt_exactly() {
+async fn retained_retry_history_waits_for_its_deadline_then_replays_the_exact_request() {
     use crate::replica::{
-        item_operation_fingerprint, source_timestamp, ImmutableHttpRequest,
-        LegacyOperationAdmission, LegacyOperationDisposition, OperationKind, OperationRecord,
-        ReplicaItemRecord, ResourceRef, LEGACY_OPERATION_ADMISSION_VERSION,
+        item_operation_fingerprint, ImmutableHttpRequest, OperationKind, OperationRecord,
+        OperationSchedulingState, ReplicaItemRecord, ResourceRef,
     };
     let harness = seeded_with_existing_item(true, false).await;
     let snapshot = harness
@@ -2256,7 +2255,7 @@ async fn legacy_retry_history_waits_for_its_deadline_then_replays_a_reminted_att
     let base = snapshot.bootstrap.snapshot().visible_items[0].clone();
     let now = harness.clock.now();
     let deadline = now + 2_000;
-    let operation_id = "reminted-attempt-never-sent";
+    let operation_id = "retried-operation";
     let overlay = ReplicaItemRecord {
         account_id: harness.account_id.clone(),
         item_id: base.id.clone(),
@@ -2271,22 +2270,10 @@ async fn legacy_retry_history_waits_for_its_deadline_then_replays_a_reminted_att
         favorite: true,
         version: base.version,
         created_at: base.created_at,
-        updated_at: source_timestamp(now).unwrap(),
+        updated_at: base.updated_at,
         deleted_at: None,
         attachments: base.attachments,
         permanently_deleted: false,
-    };
-    let admission = LegacyOperationAdmission {
-        version: LEGACY_OPERATION_ADMISSION_VERSION, admission_id: "profile-admission".into(), source_queue_index: 0,
-        source_command: serde_json::from_value(json!({
-            "accountId":harness.account_id, "id":"original-source-command", "operationId":"original-semantic-operation", "attemptId":operation_id,
-            "type":"toggle_favorite", "entityId":base.id, "vaultId":base.vault_id, "favorite":true,
-            "baseVersion":base.version, "timestamp":now.to_string(), "retryCount":"5", "status":"retrying", "nextAttemptAt":deadline.to_string(),
-            "projectionClaimId":"departed-projector", "projectionClaimExpiresAt":(deadline+1_000_000).to_string()
-        })).unwrap(),
-        disposition: LegacyOperationDisposition::Normal,
-        overlay_sha256: Some(LegacyOperationAdmission::overlay_fingerprint(&overlay).unwrap()),
-        captured_failure_code: None,
     };
     let body = br#"{"favorite":true}"#.to_vec();
     let operation = OperationRecord {
@@ -2322,8 +2309,10 @@ async fn legacy_retry_history_waits_for_its_deadline_then_replays_a_reminted_att
         attachment_move_recovery: None,
         create_vault: None,
         update_vault: None,
-        scheduling: admission.initial_scheduling(),
-        legacy_admission: Some(Box::new(admission)),
+        scheduling: OperationSchedulingState {
+            attempt_count: 5,
+            not_before_ms: deadline,
+        },
     };
     harness
         .runtime
@@ -2373,7 +2362,6 @@ async fn legacy_retry_history_waits_for_its_deadline_then_replays_a_reminted_att
         .any(|(name, value)| name == "Idempotency-Key" && value == operation_id));
     let retried = harness.operation().unwrap();
     assert_eq!(retried.scheduling.attempt_count, 6);
-    assert_eq!(retried.legacy_admission, operation.legacy_admission);
     assert_eq!(retried.request, operation.request);
     harness
         .clock
@@ -2389,22 +2377,8 @@ async fn legacy_retry_history_waits_for_its_deadline_then_replays_a_reminted_att
         .unwrap();
     assert!(completed.operations.is_empty());
     assert!(completed.items.is_empty());
-    let receipt = completed
+    assert!(completed
         .receipts
         .iter()
-        .find(|receipt| receipt.operation_id == operation_id)
-        .unwrap();
-    assert_eq!(
-        receipt.legacy_lineage.as_ref().unwrap().source_status,
-        Some(crate::replica::LegacyItemCommandStatus::Retrying)
-    );
-    assert_eq!(
-        receipt
-            .legacy_lineage
-            .as_ref()
-            .unwrap()
-            .source_operation_id
-            .as_deref(),
-        Some("original-semantic-operation")
-    );
+        .any(|receipt| receipt.operation_id == operation_id));
 }

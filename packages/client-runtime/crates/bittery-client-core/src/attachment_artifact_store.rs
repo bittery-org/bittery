@@ -5,13 +5,6 @@ use crate::{
 use async_trait::async_trait;
 use bittery_crypto_core::attachment_move::AttachmentPublicationProof;
 
-mod inventory;
-pub use inventory::{
-    AttachmentArtifactInventoryContinuation, AttachmentArtifactInventoryFamily,
-    AttachmentArtifactInventoryPage, AttachmentArtifactInventorySchema,
-    AttachmentArtifactPhysicalKey,
-};
-
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod sqlite;
 #[cfg(any(test, feature = "binding-test-harness"))]
@@ -361,10 +354,6 @@ impl ExclusiveStartupBoundary {
 }
 
 pub enum AttachmentArtifactStoreRequest {
-    /// Read physical presence without requiring a catalog, Account, or published artifact owner.
-    Inventory {
-        cursor: Option<String>,
-    },
     WriteChunk {
         owner: AttachmentArtifactOwner,
         chunk_index: u32,
@@ -397,7 +386,6 @@ pub enum AttachmentArtifactStoreRequest {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AttachmentArtifactStoreResponse {
-    InventoryPage(AttachmentArtifactInventoryPage),
     ChunkWritten(ArtifactChunkWrite),
     Published(ArtifactPublication),
     ChunkRead(PublishedArtifactChunk),

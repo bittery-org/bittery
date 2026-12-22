@@ -80,54 +80,6 @@ macro_rules! string_id {
 string_id!(AccountId);
 string_id!(Incarnation);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
-#[serde(rename_all = "camelCase")]
-pub enum ProfileAdmissionImportPhase {
-    Preparing,
-    Aborting,
-    Aborted,
-    Committed,
-    Complete,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
-#[serde(rename_all = "camelCase")]
-pub enum ProfileAdmissionResetPhase {
-    Wiping,
-    Wiped,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
-#[serde(
-    tag = "type",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
-)]
-pub enum ProfileAdmissionInspectionState {
-    NotStarted {},
-    Import {
-        admission_id: String,
-        phase: ProfileAdmissionImportPhase,
-    },
-    Reset {
-        wipe_id: String,
-        phase: ProfileAdmissionResetPhase,
-    },
-}
-
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(
     feature = "runtime-protocol-contract-schema",
@@ -407,10 +359,6 @@ pub enum RuntimeRequest {
         vault_id: String,
         user_id: String,
         role: crate::server_contract::VaultRole,
-    },
-    InspectProfileAdmission {},
-    AbortProfileAdmission {
-        admission_id: String,
     },
     RecipientKeyScope {
         #[cfg_attr(
@@ -1141,8 +1089,6 @@ impl fmt::Debug for RuntimeRequest {
             Self::DeleteServerAccount { .. } => {
                 formatter.write_str("DeleteServerAccount([redacted scope and confirmation])")
             }
-            Self::AbortProfileAdmission { .. } => formatter.write_str("AbortProfileAdmission"),
-            Self::InspectProfileAdmission {} => formatter.write_str("InspectProfileAdmission"),
             Self::Wipe => formatter.write_str("Wipe"),
             Self::DeleteVault {
                 account_id,
@@ -1442,9 +1388,7 @@ impl RuntimeRequest {
             Self::Lock { account_id } | Self::SignOut { account_id } => Some(account_id),
             Self::RemoveAccount { account_id } => Some(account_id),
             Self::DeleteServerAccount { account_id, .. } => Some(account_id),
-            Self::AbortProfileAdmission { .. } | Self::InspectProfileAdmission {} | Self::Wipe => {
-                None
-            }
+            Self::Wipe => None,
             Self::CreateVault { account_id, .. }
             | Self::UpdateVault { account_id, .. }
             | Self::DeleteVault { account_id, .. }
@@ -2600,12 +2544,6 @@ pub enum RuntimeResponse {
         user_id: String,
         role: crate::server_contract::VaultRole,
     },
-    ProfileAdmissionAborted {
-        admission_id: String,
-    },
-    ProfileAdmissionInspection {
-        state: ProfileAdmissionInspectionState,
-    },
     CrossAccountMoveResumePrepared {
         guard: CrossAccountMoveResumeGuard,
     },
@@ -3645,8 +3583,6 @@ pub enum ItemProjectionStatus {
 )]
 #[serde(rename_all = "camelCase")]
 pub struct RuntimeStatusProjection {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub profile_admission_cleanup: Option<ProfileAdmissionCleanupStatus>,
     #[cfg_attr(
         feature = "runtime-protocol-contract-schema",
         schemars(with = "Option<String>")
@@ -3660,28 +3596,6 @@ pub struct RuntimeStatusProjection {
     pub revision: u64,
     pub accounts: Vec<AccountStatus>,
     pub closed: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "runtime-protocol-contract-schema",
-    derive(schemars::JsonSchema)
-)]
-#[serde(
-    tag = "state",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
-)]
-pub enum ProfileAdmissionCleanupStatus {
-    Pending {
-        #[serde(with = "decimal_u64")]
-        #[cfg_attr(
-            feature = "runtime-protocol-contract-schema",
-            schemars(schema_with = "decimal_u64::json_schema")
-        )]
-        pending_obligations: u64,
-    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -4242,7 +4156,6 @@ pub enum CrossAccountMovePhase {
 )]
 pub enum CrossAccountMoveDisposition {
     Ready,
-    LegacyHeld,
     Waiting {
         reason: CrossAccountMoveWaitingReason,
     },
@@ -4278,7 +4191,6 @@ pub enum CrossAccountMoveWaitingReason {
 #[serde(rename_all = "camelCase")]
 pub enum CrossAccountMoveBlockedReason {
     DestinationRetired,
-    MissingSourceEvidence,
     SourceChanged,
     TargetChanged,
     MissingProof,
@@ -4295,8 +4207,6 @@ pub enum OperationResolution {
     Pending,
     Applied,
     Rejected,
-    LegacyFailed,
-    LegacyConflicted,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

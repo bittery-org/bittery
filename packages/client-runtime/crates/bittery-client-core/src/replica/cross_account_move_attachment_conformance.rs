@@ -3,8 +3,8 @@ use super::tests::{coverage, loaded};
 use super::*;
 use crate::replica::{
     attachment_move_artifact_ref, CrossAccountMoveAttachmentCheckpoint,
-    CrossAccountMoveAttachmentEvidence, CrossAccountMoveAttachmentProgress, CrossAccountMoveEntry,
-    PreparedMoveAttachment, Replica, SerializedReplicaExecutor, SerializedReplicaPersistence,
+    CrossAccountMoveAttachmentEvidence, CrossAccountMoveAttachmentProgress, PreparedMoveAttachment,
+    Replica, SerializedReplicaExecutor, SerializedReplicaPersistence,
 };
 
 fn attachment_record() -> CrossAccountMoveRecord {
@@ -98,7 +98,7 @@ async fn installed(database: &Database) -> (Arc<SqliteReplica>, Replica) {
         &mut history,
         ADMITTED,
         PlanMutation::AdmitCrossAccountMove {
-            source_overlay: Some(source_overlay(&record)),
+            source_overlay: source_overlay(&record),
             record: Box::new(record),
         },
     )
@@ -197,8 +197,6 @@ async fn fixed_registration(replica: &Replica) -> CrossAccountMoveRecord {
         .snapshot(&SOURCE.into())
         .unwrap()
         .cross_account_moves[0]
-        .captured()
-        .unwrap()
         .clone();
     applied(&mut record.children[0], 1);
     record.stage = CrossAccountMoveStage::Attachments { next_index: 0 };
@@ -224,8 +222,6 @@ async fn serialized_attachment_prefix_preserves_fixed_intent_and_required_proofs
         .snapshot(&SOURCE.into())
         .unwrap()
         .cross_account_moves[0]
-        .captured()
-        .unwrap()
         .clone();
     applied(&mut record.children[0], 1);
     record.stage = CrossAccountMoveStage::Attachments { next_index: 0 };
@@ -313,10 +309,7 @@ async fn serialized_attachment_prefix_preserves_fixed_intent_and_required_proofs
     advance_record(&replica, record.clone()).await;
     record.children.push(source_child(false));
     let snapshot = advance_record(&replica, record.clone()).await;
-    assert_eq!(
-        snapshot.cross_account_moves,
-        vec![CrossAccountMoveEntry::from(record)]
-    );
+    assert_eq!(snapshot.cross_account_moves, vec![record]);
     assert!(snapshot.operations.is_empty());
     assert_eq!(
         snapshot.items[0].attachments,
@@ -345,7 +338,7 @@ async fn serialized_resume_only_adds_exact_evidence_to_an_existing_unproved_regi
         .await
         .unwrap();
     let snapshot = replica.snapshot(&SOURCE.into()).unwrap();
-    let retired = snapshot.cross_account_moves[0].captured().unwrap().clone();
+    let retired = snapshot.cross_account_moves[0].clone();
     let current = current_attachment(&record);
     let mutation = |evidence| PlanMutation::ReauthorizeCrossAccountMoveDestination {
         operation_id: record.operation_id.clone(),
@@ -385,8 +378,6 @@ async fn serialized_resume_only_adds_exact_evidence_to_an_existing_unproved_regi
         .snapshot(&SOURCE.into())
         .unwrap()
         .cross_account_moves[0]
-        .captured()
-        .unwrap()
         .clone();
     assert_eq!(resumed.stage, retired.stage);
     assert_eq!(resumed.attachments, retired.attachments);

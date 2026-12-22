@@ -200,12 +200,6 @@ type: "vaultMemberRoleUpdated"
 userId: string
 vaultId: string
 } | {
-admissionId: string
-type: "profileAdmissionAborted"
-} | {
-state: ProfileAdmissionInspectionState
-type: "profileAdmissionInspection"
-} | {
 guard: CrossAccountMoveResumeGuard
 type: "crossAccountMoveResumePrepared"
 } | {
@@ -382,19 +376,6 @@ export type TeamMemberShareLinkStatus = ("active" | "expired" | "exhausted" | "r
 export type AuditActionGroup = ("auth" | "team" | "vault" | "item" | "share" | "other")
 export type AuditEventResult = ("success" | "failure")
 export type AuditEventSource = ("audit_log" | "share_access_log")
-export type ProfileAdmissionInspectionState = ({
-type: "notStarted"
-} | {
-admissionId: string
-phase: ProfileAdmissionImportPhase
-type: "import"
-} | {
-phase: ProfileAdmissionResetPhase
-type: "reset"
-wipeId: string
-})
-export type ProfileAdmissionImportPhase = ("preparing" | "aborting" | "aborted" | "committed" | "complete")
-export type ProfileAdmissionResetPhase = ("wiping" | "wiped")
 export type TravelModeCommandResult = ({
 enforcement: TravelModeEnforcement
 policy: TravelModePolicy
@@ -517,8 +498,6 @@ type: "acceptedOverlay"
 export type CrossAccountMoveDisposition = ({
 type: "ready"
 } | {
-type: "legacyHeld"
-} | {
 reason: CrossAccountMoveWaitingReason
 type: "waiting"
 } | {
@@ -529,7 +508,7 @@ code: string
 type: "rejected"
 })
 export type CrossAccountMoveWaitingReason = ("accountLocked" | "offline" | "policyVerificationPending" | "accessUnavailable" | "attachmentAccessDenied" | "attachmentQuotaExceeded" | "attachmentSizeRejected")
-export type CrossAccountMoveBlockedReason = ("destinationRetired" | "missingSourceEvidence" | "sourceChanged" | "targetChanged" | "missingProof" | "missingArtifact")
+export type CrossAccountMoveBlockedReason = ("destinationRetired" | "sourceChanged" | "targetChanged" | "missingProof" | "missingArtifact")
 export type CrossAccountMovePhase = ({
 type: "targetCreate"
 } | {
@@ -545,12 +524,8 @@ type: "completed"
 type: "rejected"
 })
 export type OperationProjectionKind = ("createVault" | "updateVault" | "deleteVault" | "createItem" | "updateItem" | "setItemFavorite" | "trashItem" | "restoreItem" | "moveItem" | "permanentlyDeleteItem" | "createShare" | "importItems" | "createVaultMemberRemovalRotationPlans" | "finalizeVaultMemberRemovalRotationPlans" | "createTeamLeaveRotationPlans" | "finalizeTeamLeaveRotationPlans" | "createTeamMemberRemovalRotationPlans" | "finalizeTeamMemberRemovalRotationPlans")
-export type OperationResolution = ("pending" | "applied" | "rejected" | "legacyFailed" | "legacyConflicted")
+export type OperationResolution = ("pending" | "applied" | "rejected")
 export type AccountWaitingReason = "reauthenticationRequired"
-export type ProfileAdmissionCleanupStatus = {
-pendingObligations: string
-state: "pending"
-}
 export type RuntimeRequest = ({
 accountId: string
 type: "listAvailableVaultMembers"
@@ -684,11 +659,6 @@ role: VaultRole
 type: "updateVaultMemberRole"
 userId: string
 vaultId: string
-} | {
-type: "inspectProfileAdmission"
-} | {
-admissionId: string
-type: "abortProfileAdmission"
 } | {
 accountId: string
 type: "recipientKeyScope"
@@ -1712,7 +1682,6 @@ export interface RuntimeStatusProjection {
 accountId: (string | null)
 accounts: AccountStatus[]
 closed: boolean
-profileAdmissionCleanup?: (ProfileAdmissionCleanupStatus | null)
 revision: string
 }
 export interface AccountStatus {

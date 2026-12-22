@@ -72,7 +72,6 @@ impl Runtime {
             snapshot
                 .cross_account_moves
                 .iter()
-                .filter_map(|record| record.captured())
                 .filter(|record| {
                     !record.attachments.is_empty() && vault_ids.contains(&record.source.vault_id)
                 })

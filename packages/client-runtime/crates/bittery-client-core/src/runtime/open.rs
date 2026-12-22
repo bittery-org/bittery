@@ -8,27 +8,13 @@ impl Runtime {
             return Ok(());
         }
 
-        let admission_source = self.start_profile_admission_open();
-        let catalog = self.platform_storage.load_device_catalog().await?;
-        let Some(catalog) = self
-            .admit_profile_before_open(catalog, admission_source)
-            .await?
-        else {
+        let Some(catalog) = self.platform_storage.load_device_catalog().await? else {
             let _publication = self.publication.lock().expect("publication lock poisoned");
             self.ensure_not_closed()?;
             self.publish_restored_accounts(&[]);
             self.ready.store(true, Ordering::SeqCst);
             return Ok(());
         };
-
-        self.update_profile_admission_cleanup_status(Some(&catalog));
-
-        if catalog.profile_admission_pending() {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::StorageUnavailable,
-                "Profile admission requires its matching source provider before startup",
-            ));
-        }
 
         let mut reconciled_accounts = Vec::with_capacity(catalog.accounts.len());
         let mut restored: Vec<(

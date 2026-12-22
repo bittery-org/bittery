@@ -12866,8 +12866,6 @@ data class RuntimeStatusProjection (
     var `accounts`: List<AccountStatus>
     ,
     var `closed`: kotlin.Boolean
-    ,
-    var `profileAdmissionCleanup`: ProfileAdmissionCleanupStatus?
 
 ){
 
@@ -12888,7 +12886,6 @@ public object FfiConverterTypeRuntimeStatusProjection: FfiConverterRustBuffer<Ru
             FfiConverterULong.read(buf),
             FfiConverterSequenceTypeAccountStatus.read(buf),
             FfiConverterBoolean.read(buf),
-            FfiConverterOptionalTypeProfileAdmissionCleanupStatus.read(buf),
         )
     }
 
@@ -12896,8 +12893,7 @@ public object FfiConverterTypeRuntimeStatusProjection: FfiConverterRustBuffer<Ru
             FfiConverterOptionalString.allocationSize(value.`accountId`) +
             FfiConverterULong.allocationSize(value.`revision`) +
             FfiConverterSequenceTypeAccountStatus.allocationSize(value.`accounts`) +
-            FfiConverterBoolean.allocationSize(value.`closed`) +
-            FfiConverterOptionalTypeProfileAdmissionCleanupStatus.allocationSize(value.`profileAdmissionCleanup`)
+            FfiConverterBoolean.allocationSize(value.`closed`)
     )
 
     override fun write(value: RuntimeStatusProjection, buf: ByteBuffer) {
@@ -12905,7 +12901,6 @@ public object FfiConverterTypeRuntimeStatusProjection: FfiConverterRustBuffer<Ru
             FfiConverterULong.write(value.`revision`, buf)
             FfiConverterSequenceTypeAccountStatus.write(value.`accounts`, buf)
             FfiConverterBoolean.write(value.`closed`, buf)
-            FfiConverterOptionalTypeProfileAdmissionCleanupStatus.write(value.`profileAdmissionCleanup`, buf)
     }
 }
 
@@ -14086,8 +14081,7 @@ enum class CrossAccountMoveBlockedReason {
     SOURCE_CHANGED,
     TARGET_CHANGED,
     MISSING_PROOF,
-    MISSING_ARTIFACT,
-    MISSING_SOURCE_EVIDENCE;
+    MISSING_ARTIFACT;
 
 
 
@@ -14120,9 +14114,6 @@ public object FfiConverterTypeCrossAccountMoveBlockedReason: FfiConverterRustBuf
 sealed class CrossAccountMoveDisposition {
 
     object Ready : CrossAccountMoveDisposition()
-
-
-    object LegacyHeld : CrossAccountMoveDisposition()
 
 
     data class Waiting(
@@ -14169,14 +14160,13 @@ public object FfiConverterTypeCrossAccountMoveDisposition : FfiConverterRustBuff
     override fun read(buf: ByteBuffer): CrossAccountMoveDisposition {
         return when(buf.getInt()) {
             1 -> CrossAccountMoveDisposition.Ready
-            2 -> CrossAccountMoveDisposition.LegacyHeld
-            3 -> CrossAccountMoveDisposition.Waiting(
+            2 -> CrossAccountMoveDisposition.Waiting(
                 FfiConverterTypeCrossAccountMoveWaitingReason.read(buf),
                 )
-            4 -> CrossAccountMoveDisposition.Blocked(
+            3 -> CrossAccountMoveDisposition.Blocked(
                 FfiConverterTypeCrossAccountMoveBlockedReason.read(buf),
                 )
-            5 -> CrossAccountMoveDisposition.Rejected(
+            4 -> CrossAccountMoveDisposition.Rejected(
                 FfiConverterString.read(buf),
                 )
             else -> throw RuntimeException("invalid enum value, something is very wrong!!")
@@ -14185,12 +14175,6 @@ public object FfiConverterTypeCrossAccountMoveDisposition : FfiConverterRustBuff
 
     override fun allocationSize(value: CrossAccountMoveDisposition) = when(value) {
         is CrossAccountMoveDisposition.Ready -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-            )
-        }
-        is CrossAccountMoveDisposition.LegacyHeld -> {
             // Add the size for the Int that specifies the variant plus the size needed for all fields
             (
                 4UL
@@ -14225,22 +14209,18 @@ public object FfiConverterTypeCrossAccountMoveDisposition : FfiConverterRustBuff
                 buf.putInt(1)
                 Unit
             }
-            is CrossAccountMoveDisposition.LegacyHeld -> {
-                buf.putInt(2)
-                Unit
-            }
             is CrossAccountMoveDisposition.Waiting -> {
-                buf.putInt(3)
+                buf.putInt(2)
                 FfiConverterTypeCrossAccountMoveWaitingReason.write(value.`reason`, buf)
                 Unit
             }
             is CrossAccountMoveDisposition.Blocked -> {
-                buf.putInt(4)
+                buf.putInt(3)
                 FfiConverterTypeCrossAccountMoveBlockedReason.write(value.`reason`, buf)
                 Unit
             }
             is CrossAccountMoveDisposition.Rejected -> {
-                buf.putInt(5)
+                buf.putInt(4)
                 FfiConverterString.write(value.`code`, buf)
                 Unit
             }
@@ -15380,9 +15360,7 @@ enum class OperationResolution {
 
     PENDING,
     APPLIED,
-    REJECTED,
-    LEGACY_FAILED,
-    LEGACY_CONFLICTED;
+    REJECTED;
 
 
 
@@ -15474,241 +15452,6 @@ public object FfiConverterTypePasskeyStatusReason: FfiConverterRustBuffer<Passke
     override fun allocationSize(value: PasskeyStatusReason) = 4UL
 
     override fun write(value: PasskeyStatusReason, buf: ByteBuffer) {
-        buf.putInt(value.ordinal + 1)
-    }
-}
-
-
-
-
-
-sealed class ProfileAdmissionCleanupStatus {
-
-    data class Pending(
-        val `pendingObligations`: kotlin.ULong) : ProfileAdmissionCleanupStatus()
-
-    {
-
-
-        companion object
-    }
-
-
-
-
-
-
-
-
-    companion object
-}
-
-/**
- * @suppress
- */
-public object FfiConverterTypeProfileAdmissionCleanupStatus : FfiConverterRustBuffer<ProfileAdmissionCleanupStatus>{
-    override fun read(buf: ByteBuffer): ProfileAdmissionCleanupStatus {
-        return when(buf.getInt()) {
-            1 -> ProfileAdmissionCleanupStatus.Pending(
-                FfiConverterULong.read(buf),
-                )
-            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
-        }
-    }
-
-    override fun allocationSize(value: ProfileAdmissionCleanupStatus) = when(value) {
-        is ProfileAdmissionCleanupStatus.Pending -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-                + FfiConverterULong.allocationSize(value.`pendingObligations`)
-            )
-        }
-    }
-
-    override fun write(value: ProfileAdmissionCleanupStatus, buf: ByteBuffer) {
-        when(value) {
-            is ProfileAdmissionCleanupStatus.Pending -> {
-                buf.putInt(1)
-                FfiConverterULong.write(value.`pendingObligations`, buf)
-                Unit
-            }
-        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
-    }
-}
-
-
-
-
-
-
-enum class ProfileAdmissionImportPhase {
-
-    PREPARING,
-    ABORTING,
-    ABORTED,
-    COMMITTED,
-    COMPLETE;
-
-
-
-
-    companion object
-}
-
-
-/**
- * @suppress
- */
-public object FfiConverterTypeProfileAdmissionImportPhase: FfiConverterRustBuffer<ProfileAdmissionImportPhase> {
-    override fun read(buf: ByteBuffer) = try {
-        ProfileAdmissionImportPhase.values()[buf.getInt() - 1]
-    } catch (e: IndexOutOfBoundsException) {
-        throw RuntimeException("invalid enum value, something is very wrong!!", e)
-    }
-
-    override fun allocationSize(value: ProfileAdmissionImportPhase) = 4UL
-
-    override fun write(value: ProfileAdmissionImportPhase, buf: ByteBuffer) {
-        buf.putInt(value.ordinal + 1)
-    }
-}
-
-
-
-
-
-sealed class ProfileAdmissionInspectionState {
-
-    object NotStarted : ProfileAdmissionInspectionState()
-
-
-    data class Import(
-        val `admissionId`: kotlin.String,
-        val `phase`: uniffi.bittery_client_bindings.ProfileAdmissionImportPhase) : ProfileAdmissionInspectionState()
-
-    {
-
-
-        companion object
-    }
-
-    data class Reset(
-        val `wipeId`: kotlin.String,
-        val `phase`: uniffi.bittery_client_bindings.ProfileAdmissionResetPhase) : ProfileAdmissionInspectionState()
-
-    {
-
-
-        companion object
-    }
-
-
-
-
-
-
-
-
-    companion object
-}
-
-/**
- * @suppress
- */
-public object FfiConverterTypeProfileAdmissionInspectionState : FfiConverterRustBuffer<ProfileAdmissionInspectionState>{
-    override fun read(buf: ByteBuffer): ProfileAdmissionInspectionState {
-        return when(buf.getInt()) {
-            1 -> ProfileAdmissionInspectionState.NotStarted
-            2 -> ProfileAdmissionInspectionState.Import(
-                FfiConverterString.read(buf),
-                FfiConverterTypeProfileAdmissionImportPhase.read(buf),
-                )
-            3 -> ProfileAdmissionInspectionState.Reset(
-                FfiConverterString.read(buf),
-                FfiConverterTypeProfileAdmissionResetPhase.read(buf),
-                )
-            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
-        }
-    }
-
-    override fun allocationSize(value: ProfileAdmissionInspectionState) = when(value) {
-        is ProfileAdmissionInspectionState.NotStarted -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-            )
-        }
-        is ProfileAdmissionInspectionState.Import -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-                + FfiConverterString.allocationSize(value.`admissionId`)
-                + FfiConverterTypeProfileAdmissionImportPhase.allocationSize(value.`phase`)
-            )
-        }
-        is ProfileAdmissionInspectionState.Reset -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-                + FfiConverterString.allocationSize(value.`wipeId`)
-                + FfiConverterTypeProfileAdmissionResetPhase.allocationSize(value.`phase`)
-            )
-        }
-    }
-
-    override fun write(value: ProfileAdmissionInspectionState, buf: ByteBuffer) {
-        when(value) {
-            is ProfileAdmissionInspectionState.NotStarted -> {
-                buf.putInt(1)
-                Unit
-            }
-            is ProfileAdmissionInspectionState.Import -> {
-                buf.putInt(2)
-                FfiConverterString.write(value.`admissionId`, buf)
-                FfiConverterTypeProfileAdmissionImportPhase.write(value.`phase`, buf)
-                Unit
-            }
-            is ProfileAdmissionInspectionState.Reset -> {
-                buf.putInt(3)
-                FfiConverterString.write(value.`wipeId`, buf)
-                FfiConverterTypeProfileAdmissionResetPhase.write(value.`phase`, buf)
-                Unit
-            }
-        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
-    }
-}
-
-
-
-
-
-
-enum class ProfileAdmissionResetPhase {
-
-    WIPING,
-    WIPED;
-
-
-
-
-    companion object
-}
-
-
-/**
- * @suppress
- */
-public object FfiConverterTypeProfileAdmissionResetPhase: FfiConverterRustBuffer<ProfileAdmissionResetPhase> {
-    override fun read(buf: ByteBuffer) = try {
-        ProfileAdmissionResetPhase.values()[buf.getInt() - 1]
-    } catch (e: IndexOutOfBoundsException) {
-        throw RuntimeException("invalid enum value, something is very wrong!!", e)
-    }
-
-    override fun allocationSize(value: ProfileAdmissionResetPhase) = 4UL
-
-    override fun write(value: ProfileAdmissionResetPhase, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
     }
 }
@@ -16894,18 +16637,6 @@ sealed class RuntimeRequest: Disposable  {
         companion object
     }
 
-    object InspectProfileAdmission : RuntimeRequest()
-
-
-    data class AbortProfileAdmission(
-        val `admissionId`: kotlin.String) : RuntimeRequest()
-
-    {
-
-
-        companion object
-    }
-
     data class RecipientKeyScope(
         val `accountId`: kotlin.String) : RuntimeRequest()
 
@@ -17602,15 +17333,6 @@ sealed class RuntimeRequest: Disposable  {
     )
 
             }
-            is RuntimeRequest.InspectProfileAdmission -> {// Nothing to destroy
-            }
-            is RuntimeRequest.AbortProfileAdmission -> {
-
-    Disposable.destroy(
-        this.`admissionId`
-    )
-
-            }
             is RuntimeRequest.RecipientKeyScope -> {
 
     Disposable.destroy(
@@ -18146,157 +17868,153 @@ public object FfiConverterTypeRuntimeRequest : FfiConverterRustBuffer<RuntimeReq
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            18 -> RuntimeRequest.InspectProfileAdmission
-            19 -> RuntimeRequest.AbortProfileAdmission(
+            18 -> RuntimeRequest.RecipientKeyScope(
                 FfiConverterString.read(buf),
                 )
-            20 -> RuntimeRequest.RecipientKeyScope(
+            19 -> RuntimeRequest.OwnKeyFingerprint(
                 FfiConverterString.read(buf),
                 )
-            21 -> RuntimeRequest.OwnKeyFingerprint(
-                FfiConverterString.read(buf),
-                )
-            22 -> RuntimeRequest.VerifyRecipientKey(
+            20 -> RuntimeRequest.VerifyRecipientKey(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            23 -> RuntimeRequest.VerifiedRecipientKey(
+            21 -> RuntimeRequest.VerifiedRecipientKey(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            24 -> RuntimeRequest.RefreshTravelMode(
+            22 -> RuntimeRequest.RefreshTravelMode(
                 FfiConverterString.read(buf),
                 )
-            25 -> RuntimeRequest.SetTravelModeHiddenVaults(
+            23 -> RuntimeRequest.SetTravelModeHiddenVaults(
                 FfiConverterString.read(buf),
                 FfiConverterSequenceString.read(buf),
                 )
-            26 -> RuntimeRequest.EnableTravelMode(
+            24 -> RuntimeRequest.EnableTravelMode(
                 FfiConverterString.read(buf),
                 FfiConverterSequenceString.read(buf),
                 )
-            27 -> RuntimeRequest.DisableTravelMode(
+            25 -> RuntimeRequest.DisableTravelMode(
                 FfiConverterString.read(buf),
                 FfiConverterTypeSecretString.read(buf),
                 )
-            28 -> RuntimeRequest.RebootstrapAccountRecovery(
+            26 -> RuntimeRequest.RebootstrapAccountRecovery(
                 FfiConverterString.read(buf),
                 )
-            29 -> RuntimeRequest.InspectRecovery(
+            27 -> RuntimeRequest.InspectRecovery(
                 FfiConverterOptionalString.read(buf),
                 )
-            30 -> RuntimeRequest.ExportAccountRecovery(
+            28 -> RuntimeRequest.ExportAccountRecovery(
                 FfiConverterString.read(buf),
                 FfiConverterTypeSecretString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            31 -> RuntimeRequest.RepairAccountRecovery(
+            29 -> RuntimeRequest.RepairAccountRecovery(
                 FfiConverterString.read(buf),
                 FfiConverterTypeSecretString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            32 -> RuntimeRequest.SignIn(
+            30 -> RuntimeRequest.SignIn(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterTypeSecretString.read(buf),
                 FfiConverterTypeSecretString.read(buf),
                 FfiConverterBoolean.read(buf),
                 )
-            33 -> RuntimeRequest.BiometricAvailability(
+            31 -> RuntimeRequest.BiometricAvailability(
                 FfiConverterSequenceString.read(buf),
                 )
-            34 -> RuntimeRequest.SetBiometricEnabled(
+            32 -> RuntimeRequest.SetBiometricEnabled(
                 FfiConverterString.read(buf),
                 FfiConverterBoolean.read(buf),
                 )
-            35 -> RuntimeRequest.BiometricUnlock(
+            33 -> RuntimeRequest.BiometricUnlock(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            36 -> RuntimeRequest.BiometricUnlockAccounts(
+            34 -> RuntimeRequest.BiometricUnlockAccounts(
                 FfiConverterSequenceString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            37 -> RuntimeRequest.SetMasterPasswordReentryPeriod(
+            35 -> RuntimeRequest.SetMasterPasswordReentryPeriod(
                 FfiConverterLong.read(buf),
                 )
-            38 -> RuntimeRequest.LocalSecuritySettings(
+            36 -> RuntimeRequest.LocalSecuritySettings(
                 FfiConverterString.read(buf),
                 )
-            39 -> RuntimeRequest.SetInactivityTimeout(
+            37 -> RuntimeRequest.SetInactivityTimeout(
                 FfiConverterString.read(buf),
                 FfiConverterLong.read(buf),
                 )
-            40 -> RuntimeRequest.RecordActivity(
+            38 -> RuntimeRequest.RecordActivity(
                 FfiConverterString.read(buf),
                 FfiConverterTypeActivityKind.read(buf),
                 )
-            41 -> RuntimeRequest.DeviceSetup(
+            39 -> RuntimeRequest.DeviceSetup(
                 FfiConverterString.read(buf),
                 )
-            42 -> RuntimeRequest.QuickUnlockAccounts(
+            40 -> RuntimeRequest.QuickUnlockAccounts(
                 FfiConverterSequenceString.read(buf),
                 FfiConverterTypeSecretString.read(buf),
                 )
-            43 -> RuntimeRequest.QuickUnlock(
+            41 -> RuntimeRequest.QuickUnlock(
                 FfiConverterString.read(buf),
                 FfiConverterTypeSecretString.read(buf),
                 )
-            44 -> RuntimeRequest.Lock(
+            42 -> RuntimeRequest.Lock(
                 FfiConverterString.read(buf),
                 )
-            45 -> RuntimeRequest.SignOut(
+            43 -> RuntimeRequest.SignOut(
                 FfiConverterString.read(buf),
                 )
-            46 -> RuntimeRequest.RemoveAccount(
+            44 -> RuntimeRequest.RemoveAccount(
                 FfiConverterString.read(buf),
                 )
-            47 -> RuntimeRequest.DeleteServerAccount(
+            45 -> RuntimeRequest.DeleteServerAccount(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            48 -> RuntimeRequest.Wipe
-            49 -> RuntimeRequest.UpdateVault(
+            46 -> RuntimeRequest.Wipe
+            47 -> RuntimeRequest.UpdateVault(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterOptionalString.read(buf),
                 FfiConverterTypeVaultIconPatch.read(buf),
                 FfiConverterTypeVaultImageChange.read(buf),
                 )
-            50 -> RuntimeRequest.DeleteVault(
+            48 -> RuntimeRequest.DeleteVault(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            51 -> RuntimeRequest.CreateVault(
+            49 -> RuntimeRequest.CreateVault(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterTypeCreateVaultType.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterOptionalTypeVaultImageSourceInput.read(buf),
                 )
-            52 -> RuntimeRequest.CreateItem(
+            50 -> RuntimeRequest.CreateItem(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterTypeEditableItemDraft.read(buf),
                 )
-            53 -> RuntimeRequest.ImportItems(
+            51 -> RuntimeRequest.ImportItems(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterSequenceTypeImportItemDraft.read(buf),
                 )
-            54 -> RuntimeRequest.UpdateItem(
+            52 -> RuntimeRequest.UpdateItem(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterTypeItemEditGuard.read(buf),
                 FfiConverterTypeEditableItemDraft.read(buf),
                 )
-            55 -> RuntimeRequest.RemovePasskey(
+            53 -> RuntimeRequest.RemovePasskey(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterTypeItemEditGuard.read(buf),
@@ -18304,82 +18022,82 @@ public object FfiConverterTypeRuntimeRequest : FfiConverterRustBuffer<RuntimeReq
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            56 -> RuntimeRequest.DuplicateItem(
+            54 -> RuntimeRequest.DuplicateItem(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterTypeItemDuplicateGuard.read(buf),
                 FfiConverterString.read(buf),
                 )
-            57 -> RuntimeRequest.SetItemFavorite(
+            55 -> RuntimeRequest.SetItemFavorite(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterBoolean.read(buf),
                 )
-            58 -> RuntimeRequest.TrashItem(
+            56 -> RuntimeRequest.TrashItem(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            59 -> RuntimeRequest.RestoreItem(
+            57 -> RuntimeRequest.RestoreItem(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            60 -> RuntimeRequest.MoveItem(
+            58 -> RuntimeRequest.MoveItem(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterOptionalString.read(buf),
                 )
-            61 -> RuntimeRequest.PrepareCrossAccountMoveResume(
+            59 -> RuntimeRequest.PrepareCrossAccountMoveResume(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterULong.read(buf),
                 )
-            62 -> RuntimeRequest.ResumeCrossAccountMove(
+            60 -> RuntimeRequest.ResumeCrossAccountMove(
                 FfiConverterTypeCrossAccountMoveResumeGuard.read(buf),
                 )
-            63 -> RuntimeRequest.PermanentlyDeleteItem(
+            61 -> RuntimeRequest.PermanentlyDeleteItem(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            64 -> RuntimeRequest.CreateShare(
+            62 -> RuntimeRequest.CreateShare(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterTypeCreateShareDraft.read(buf),
                 )
-            65 -> RuntimeRequest.AcknowledgeShareResult(
+            63 -> RuntimeRequest.AcknowledgeShareResult(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            66 -> RuntimeRequest.ListItemShareLinks(
+            64 -> RuntimeRequest.ListItemShareLinks(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            67 -> RuntimeRequest.ListShareAccessLogs(
-                FfiConverterString.read(buf),
-                FfiConverterString.read(buf),
-                FfiConverterString.read(buf),
-                )
-            68 -> RuntimeRequest.RevokeShareLink(
+            65 -> RuntimeRequest.ListShareAccessLogs(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            69 -> RuntimeRequest.RenameAttachment(
+            66 -> RuntimeRequest.RevokeShareLink(
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                )
+            67 -> RuntimeRequest.RenameAttachment(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterTypeAttachmentName.read(buf),
                 )
-            70 -> RuntimeRequest.DeleteAttachment(
+            68 -> RuntimeRequest.DeleteAttachment(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            71 -> RuntimeRequest.DownloadAttachment(
+            69 -> RuntimeRequest.DownloadAttachment(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            72 -> RuntimeRequest.UploadAttachment(
+            70 -> RuntimeRequest.UploadAttachment(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterTypeAttachmentUploadMetadata.read(buf),
@@ -18530,19 +18248,6 @@ public object FfiConverterTypeRuntimeRequest : FfiConverterRustBuffer<RuntimeReq
                 + FfiConverterString.allocationSize(value.`accountId`)
                 + FfiConverterString.allocationSize(value.`teamId`)
                 + FfiConverterString.allocationSize(value.`invitationId`)
-            )
-        }
-        is RuntimeRequest.InspectProfileAdmission -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-            )
-        }
-        is RuntimeRequest.AbortProfileAdmission -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-                + FfiConverterString.allocationSize(value.`admissionId`)
             )
         }
         is RuntimeRequest.RecipientKeyScope -> {
@@ -19105,27 +18810,18 @@ public object FfiConverterTypeRuntimeRequest : FfiConverterRustBuffer<RuntimeReq
                 FfiConverterString.write(value.`invitationId`, buf)
                 Unit
             }
-            is RuntimeRequest.InspectProfileAdmission -> {
-                buf.putInt(18)
-                Unit
-            }
-            is RuntimeRequest.AbortProfileAdmission -> {
-                buf.putInt(19)
-                FfiConverterString.write(value.`admissionId`, buf)
-                Unit
-            }
             is RuntimeRequest.RecipientKeyScope -> {
-                buf.putInt(20)
+                buf.putInt(18)
                 FfiConverterString.write(value.`accountId`, buf)
                 Unit
             }
             is RuntimeRequest.OwnKeyFingerprint -> {
-                buf.putInt(21)
+                buf.putInt(19)
                 FfiConverterString.write(value.`accountId`, buf)
                 Unit
             }
             is RuntimeRequest.VerifyRecipientKey -> {
-                buf.putInt(22)
+                buf.putInt(20)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterString.write(value.`recipientUserId`, buf)
                 FfiConverterString.write(value.`publicKey`, buf)
@@ -19134,7 +18830,7 @@ public object FfiConverterTypeRuntimeRequest : FfiConverterRustBuffer<RuntimeReq
                 Unit
             }
             is RuntimeRequest.VerifiedRecipientKey -> {
-                buf.putInt(23)
+                buf.putInt(21)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterString.write(value.`recipientUserId`, buf)
                 FfiConverterString.write(value.`publicKey`, buf)
@@ -19142,54 +18838,54 @@ public object FfiConverterTypeRuntimeRequest : FfiConverterRustBuffer<RuntimeReq
                 Unit
             }
             is RuntimeRequest.RefreshTravelMode -> {
-                buf.putInt(24)
+                buf.putInt(22)
                 FfiConverterString.write(value.`accountId`, buf)
                 Unit
             }
             is RuntimeRequest.SetTravelModeHiddenVaults -> {
-                buf.putInt(25)
+                buf.putInt(23)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterSequenceString.write(value.`hiddenVaultIds`, buf)
                 Unit
             }
             is RuntimeRequest.EnableTravelMode -> {
-                buf.putInt(26)
+                buf.putInt(24)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterSequenceString.write(value.`hiddenVaultIds`, buf)
                 Unit
             }
             is RuntimeRequest.DisableTravelMode -> {
-                buf.putInt(27)
+                buf.putInt(25)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterTypeSecretString.write(value.`masterPassword`, buf)
                 Unit
             }
             is RuntimeRequest.RebootstrapAccountRecovery -> {
-                buf.putInt(28)
+                buf.putInt(26)
                 FfiConverterString.write(value.`accountId`, buf)
                 Unit
             }
             is RuntimeRequest.InspectRecovery -> {
-                buf.putInt(29)
+                buf.putInt(27)
                 FfiConverterOptionalString.write(value.`accountId`, buf)
                 Unit
             }
             is RuntimeRequest.ExportAccountRecovery -> {
-                buf.putInt(30)
+                buf.putInt(28)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterTypeSecretString.write(value.`password`, buf)
                 FfiConverterString.write(value.`sinkCapabilityId`, buf)
                 Unit
             }
             is RuntimeRequest.RepairAccountRecovery -> {
-                buf.putInt(31)
+                buf.putInt(29)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterTypeSecretString.write(value.`password`, buf)
                 FfiConverterString.write(value.`sourceCapabilityId`, buf)
                 Unit
             }
             is RuntimeRequest.SignIn -> {
-                buf.putInt(32)
+                buf.putInt(30)
                 FfiConverterString.write(value.`serverUrl`, buf)
                 FfiConverterString.write(value.`email`, buf)
                 FfiConverterTypeSecretString.write(value.`masterPassword`, buf)
@@ -19198,95 +18894,95 @@ public object FfiConverterTypeRuntimeRequest : FfiConverterRustBuffer<RuntimeReq
                 Unit
             }
             is RuntimeRequest.BiometricAvailability -> {
-                buf.putInt(33)
+                buf.putInt(31)
                 FfiConverterSequenceString.write(value.`accountIds`, buf)
                 Unit
             }
             is RuntimeRequest.SetBiometricEnabled -> {
-                buf.putInt(34)
+                buf.putInt(32)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterBoolean.write(value.`enabled`, buf)
                 Unit
             }
             is RuntimeRequest.BiometricUnlock -> {
-                buf.putInt(35)
+                buf.putInt(33)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterString.write(value.`promptMessage`, buf)
                 Unit
             }
             is RuntimeRequest.BiometricUnlockAccounts -> {
-                buf.putInt(36)
+                buf.putInt(34)
                 FfiConverterSequenceString.write(value.`accountIds`, buf)
                 FfiConverterString.write(value.`promptMessage`, buf)
                 Unit
             }
             is RuntimeRequest.SetMasterPasswordReentryPeriod -> {
-                buf.putInt(37)
+                buf.putInt(35)
                 FfiConverterLong.write(value.`periodMs`, buf)
                 Unit
             }
             is RuntimeRequest.LocalSecuritySettings -> {
-                buf.putInt(38)
+                buf.putInt(36)
                 FfiConverterString.write(value.`accountId`, buf)
                 Unit
             }
             is RuntimeRequest.SetInactivityTimeout -> {
-                buf.putInt(39)
+                buf.putInt(37)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterLong.write(value.`timeoutMs`, buf)
                 Unit
             }
             is RuntimeRequest.RecordActivity -> {
-                buf.putInt(40)
+                buf.putInt(38)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterTypeActivityKind.write(value.`kind`, buf)
                 Unit
             }
             is RuntimeRequest.DeviceSetup -> {
-                buf.putInt(41)
+                buf.putInt(39)
                 FfiConverterString.write(value.`accountId`, buf)
                 Unit
             }
             is RuntimeRequest.QuickUnlockAccounts -> {
-                buf.putInt(42)
+                buf.putInt(40)
                 FfiConverterSequenceString.write(value.`accountIds`, buf)
                 FfiConverterTypeSecretString.write(value.`masterPassword`, buf)
                 Unit
             }
             is RuntimeRequest.QuickUnlock -> {
-                buf.putInt(43)
+                buf.putInt(41)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterTypeSecretString.write(value.`masterPassword`, buf)
                 Unit
             }
             is RuntimeRequest.Lock -> {
-                buf.putInt(44)
+                buf.putInt(42)
                 FfiConverterString.write(value.`accountId`, buf)
                 Unit
             }
             is RuntimeRequest.SignOut -> {
-                buf.putInt(45)
+                buf.putInt(43)
                 FfiConverterString.write(value.`accountId`, buf)
                 Unit
             }
             is RuntimeRequest.RemoveAccount -> {
-                buf.putInt(46)
+                buf.putInt(44)
                 FfiConverterString.write(value.`accountId`, buf)
                 Unit
             }
             is RuntimeRequest.DeleteServerAccount -> {
-                buf.putInt(47)
+                buf.putInt(45)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterString.write(value.`confirmEmail`, buf)
                 FfiConverterString.write(value.`requestId`, buf)
                 Unit
             }
             is RuntimeRequest.Wipe -> {
-                buf.putInt(48)
+                buf.putInt(46)
                 Unit
             }
             is RuntimeRequest.UpdateVault -> {
-                buf.putInt(49)
+                buf.putInt(47)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterString.write(value.`vaultId`, buf)
                 FfiConverterOptionalString.write(value.`name`, buf)
@@ -19295,13 +18991,13 @@ public object FfiConverterTypeRuntimeRequest : FfiConverterRustBuffer<RuntimeReq
                 Unit
             }
             is RuntimeRequest.DeleteVault -> {
-                buf.putInt(50)
+                buf.putInt(48)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterString.write(value.`vaultId`, buf)
                 Unit
             }
             is RuntimeRequest.CreateVault -> {
-                buf.putInt(51)
+                buf.putInt(49)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterString.write(value.`name`, buf)
                 FfiConverterTypeCreateVaultType.write(value.`vaultType`, buf)
@@ -19310,21 +19006,21 @@ public object FfiConverterTypeRuntimeRequest : FfiConverterRustBuffer<RuntimeReq
                 Unit
             }
             is RuntimeRequest.CreateItem -> {
-                buf.putInt(52)
+                buf.putInt(50)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterString.write(value.`vaultId`, buf)
                 FfiConverterTypeEditableItemDraft.write(value.`draft`, buf)
                 Unit
             }
             is RuntimeRequest.ImportItems -> {
-                buf.putInt(53)
+                buf.putInt(51)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterString.write(value.`vaultId`, buf)
                 FfiConverterSequenceTypeImportItemDraft.write(value.`items`, buf)
                 Unit
             }
             is RuntimeRequest.UpdateItem -> {
-                buf.putInt(54)
+                buf.putInt(52)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterString.write(value.`itemId`, buf)
                 FfiConverterTypeItemEditGuard.write(value.`guard`, buf)
@@ -19332,7 +19028,7 @@ public object FfiConverterTypeRuntimeRequest : FfiConverterRustBuffer<RuntimeReq
                 Unit
             }
             is RuntimeRequest.RemovePasskey -> {
-                buf.putInt(55)
+                buf.putInt(53)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterString.write(value.`itemId`, buf)
                 FfiConverterTypeItemEditGuard.write(value.`guard`, buf)
@@ -19342,7 +19038,7 @@ public object FfiConverterTypeRuntimeRequest : FfiConverterRustBuffer<RuntimeReq
                 Unit
             }
             is RuntimeRequest.DuplicateItem -> {
-                buf.putInt(56)
+                buf.putInt(54)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterString.write(value.`sourceItemId`, buf)
                 FfiConverterTypeItemDuplicateGuard.write(value.`sourceGuard`, buf)
@@ -19350,26 +19046,26 @@ public object FfiConverterTypeRuntimeRequest : FfiConverterRustBuffer<RuntimeReq
                 Unit
             }
             is RuntimeRequest.SetItemFavorite -> {
-                buf.putInt(57)
+                buf.putInt(55)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterString.write(value.`itemId`, buf)
                 FfiConverterBoolean.write(value.`favorite`, buf)
                 Unit
             }
             is RuntimeRequest.TrashItem -> {
-                buf.putInt(58)
+                buf.putInt(56)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterString.write(value.`itemId`, buf)
                 Unit
             }
             is RuntimeRequest.RestoreItem -> {
-                buf.putInt(59)
+                buf.putInt(57)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterString.write(value.`itemId`, buf)
                 Unit
             }
             is RuntimeRequest.MoveItem -> {
-                buf.putInt(60)
+                buf.putInt(58)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterString.write(value.`itemId`, buf)
                 FfiConverterString.write(value.`targetVaultId`, buf)
@@ -19377,7 +19073,7 @@ public object FfiConverterTypeRuntimeRequest : FfiConverterRustBuffer<RuntimeReq
                 Unit
             }
             is RuntimeRequest.PrepareCrossAccountMoveResume -> {
-                buf.putInt(61)
+                buf.putInt(59)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterString.write(value.`operationId`, buf)
                 FfiConverterString.write(value.`targetAccountId`, buf)
@@ -19385,71 +19081,71 @@ public object FfiConverterTypeRuntimeRequest : FfiConverterRustBuffer<RuntimeReq
                 Unit
             }
             is RuntimeRequest.ResumeCrossAccountMove -> {
-                buf.putInt(62)
+                buf.putInt(60)
                 FfiConverterTypeCrossAccountMoveResumeGuard.write(value.`guard`, buf)
                 Unit
             }
             is RuntimeRequest.PermanentlyDeleteItem -> {
-                buf.putInt(63)
+                buf.putInt(61)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterString.write(value.`itemId`, buf)
                 Unit
             }
             is RuntimeRequest.CreateShare -> {
-                buf.putInt(64)
+                buf.putInt(62)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterString.write(value.`itemId`, buf)
                 FfiConverterTypeCreateShareDraft.write(value.`draft`, buf)
                 Unit
             }
             is RuntimeRequest.AcknowledgeShareResult -> {
-                buf.putInt(65)
+                buf.putInt(63)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterString.write(value.`operationId`, buf)
                 Unit
             }
             is RuntimeRequest.ListItemShareLinks -> {
-                buf.putInt(66)
+                buf.putInt(64)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterString.write(value.`itemId`, buf)
                 Unit
             }
             is RuntimeRequest.ListShareAccessLogs -> {
-                buf.putInt(67)
+                buf.putInt(65)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterString.write(value.`itemId`, buf)
                 FfiConverterString.write(value.`linkId`, buf)
                 Unit
             }
             is RuntimeRequest.RevokeShareLink -> {
-                buf.putInt(68)
+                buf.putInt(66)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterString.write(value.`itemId`, buf)
                 FfiConverterString.write(value.`linkId`, buf)
                 Unit
             }
             is RuntimeRequest.RenameAttachment -> {
-                buf.putInt(69)
+                buf.putInt(67)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterString.write(value.`attachmentId`, buf)
                 FfiConverterTypeAttachmentName.write(value.`name`, buf)
                 Unit
             }
             is RuntimeRequest.DeleteAttachment -> {
-                buf.putInt(70)
+                buf.putInt(68)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterString.write(value.`attachmentId`, buf)
                 Unit
             }
             is RuntimeRequest.DownloadAttachment -> {
-                buf.putInt(71)
+                buf.putInt(69)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterString.write(value.`attachmentId`, buf)
                 FfiConverterString.write(value.`sinkCapabilityId`, buf)
                 Unit
             }
             is RuntimeRequest.UploadAttachment -> {
-                buf.putInt(72)
+                buf.putInt(70)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterString.write(value.`itemId`, buf)
                 FfiConverterTypeAttachmentUploadMetadata.write(value.`metadata`, buf)
@@ -19721,24 +19417,6 @@ sealed class RuntimeResponse: Disposable  {
         val `action`: uniffi.bittery_client_bindings.InvitationAdminAction,
         val `invitationId`: kotlin.String,
         val `pending`: kotlin.Boolean?) : RuntimeResponse()
-
-    {
-
-
-        companion object
-    }
-
-    data class ProfileAdmissionAborted(
-        val `admissionId`: kotlin.String) : RuntimeResponse()
-
-    {
-
-
-        companion object
-    }
-
-    data class ProfileAdmissionInspection(
-        val `state`: uniffi.bittery_client_bindings.ProfileAdmissionInspectionState) : RuntimeResponse()
 
     {
 
@@ -20289,20 +19967,6 @@ sealed class RuntimeResponse: Disposable  {
     )
 
             }
-            is RuntimeResponse.ProfileAdmissionAborted -> {
-
-    Disposable.destroy(
-        this.`admissionId`
-    )
-
-            }
-            is RuntimeResponse.ProfileAdmissionInspection -> {
-
-    Disposable.destroy(
-        this.`state`
-    )
-
-            }
             is RuntimeResponse.CrossAccountMoveResumePrepared -> {
 
     Disposable.destroy(
@@ -20685,144 +20349,138 @@ public object FfiConverterTypeRuntimeResponse : FfiConverterRustBuffer<RuntimeRe
                 FfiConverterString.read(buf),
                 FfiConverterOptionalBoolean.read(buf),
                 )
-            30 -> RuntimeResponse.ProfileAdmissionAborted(
-                FfiConverterString.read(buf),
-                )
-            31 -> RuntimeResponse.ProfileAdmissionInspection(
-                FfiConverterTypeProfileAdmissionInspectionState.read(buf),
-                )
-            32 -> RuntimeResponse.CrossAccountMoveResumePrepared(
+            30 -> RuntimeResponse.CrossAccountMoveResumePrepared(
                 FfiConverterTypeCrossAccountMoveResumeGuard.read(buf),
                 )
-            33 -> RuntimeResponse.RecipientKeyScope(
+            31 -> RuntimeResponse.RecipientKeyScope(
                 FfiConverterString.read(buf),
                 )
-            34 -> RuntimeResponse.OwnKeyFingerprint(
+            32 -> RuntimeResponse.OwnKeyFingerprint(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            35 -> RuntimeResponse.RecipientKeyVerified
-            36 -> RuntimeResponse.VerifiedRecipientKey(
+            33 -> RuntimeResponse.RecipientKeyVerified
+            34 -> RuntimeResponse.VerifiedRecipientKey(
                 FfiConverterString.read(buf),
                 )
-            37 -> RuntimeResponse.TravelMode(
+            35 -> RuntimeResponse.TravelMode(
                 FfiConverterString.read(buf),
                 FfiConverterTypeTravelModeCommandResult.read(buf),
                 )
-            38 -> RuntimeResponse.ActivityRecorded
-            39 -> RuntimeResponse.LocalSecuritySettings(
+            36 -> RuntimeResponse.ActivityRecorded
+            37 -> RuntimeResponse.LocalSecuritySettings(
                 FfiConverterString.read(buf),
                 FfiConverterLong.read(buf),
                 FfiConverterLong.read(buf),
                 )
-            40 -> RuntimeResponse.DeviceSetup(
+            38 -> RuntimeResponse.DeviceSetup(
                 FfiConverterTypeDeviceSetupDisclosure.read(buf),
                 )
-            41 -> RuntimeResponse.AccountsUnlocked(
+            39 -> RuntimeResponse.AccountsUnlocked(
                 FfiConverterSequenceTypeAccountUnlockResult.read(buf),
                 )
-            42 -> RuntimeResponse.RecoveryDiagnosed(
+            40 -> RuntimeResponse.RecoveryDiagnosed(
                 FfiConverterTypeStorageRecoveryDiagnostics.read(buf),
                 )
-            43 -> RuntimeResponse.RecoveryExported(
+            41 -> RuntimeResponse.RecoveryExported(
                 FfiConverterString.read(buf),
                 FfiConverterTypeRecoveryClassification.read(buf),
                 FfiConverterULong.read(buf),
                 )
-            44 -> RuntimeResponse.RecoveryRepaired(
+            42 -> RuntimeResponse.RecoveryRepaired(
                 FfiConverterString.read(buf),
                 FfiConverterULong.read(buf),
                 )
-            45 -> RuntimeResponse.BiometricAvailability(
+            43 -> RuntimeResponse.BiometricAvailability(
                 FfiConverterTypeBiometricHardware.read(buf),
                 FfiConverterSequenceTypeBiometricAccountAvailability.read(buf),
                 FfiConverterLong.read(buf),
                 )
-            46 -> RuntimeResponse.BiometricEnabled(
+            44 -> RuntimeResponse.BiometricEnabled(
                 FfiConverterString.read(buf),
                 FfiConverterBoolean.read(buf),
                 )
-            47 -> RuntimeResponse.BiometricUnlock(
+            45 -> RuntimeResponse.BiometricUnlock(
                 FfiConverterSequenceTypeBiometricAccountUnlock.read(buf),
                 )
-            48 -> RuntimeResponse.MasterPasswordReentryPeriod(
+            46 -> RuntimeResponse.MasterPasswordReentryPeriod(
                 FfiConverterLong.read(buf),
                 )
-            49 -> RuntimeResponse.SignedIn(
+            47 -> RuntimeResponse.SignedIn(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            50 -> RuntimeResponse.AccessChanged(
+            48 -> RuntimeResponse.AccessChanged(
                 FfiConverterString.read(buf),
                 FfiConverterTypeAccountAccessState.read(buf),
                 )
-            51 -> RuntimeResponse.ServerAccountDeletion(
+            49 -> RuntimeResponse.ServerAccountDeletion(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterTypeServerAccountDeletionOutcome.read(buf),
                 )
-            52 -> RuntimeResponse.Accepted(
+            50 -> RuntimeResponse.Accepted(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterULong.read(buf),
                 )
-            53 -> RuntimeResponse.VaultUpdateAccepted(
+            51 -> RuntimeResponse.VaultUpdateAccepted(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterULong.read(buf),
                 )
-            54 -> RuntimeResponse.VaultDeletionAccepted(
+            52 -> RuntimeResponse.VaultDeletionAccepted(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterULong.read(buf),
                 )
-            55 -> RuntimeResponse.VaultCreationAccepted(
+            53 -> RuntimeResponse.VaultCreationAccepted(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterULong.read(buf),
                 )
-            56 -> RuntimeResponse.ImportBatchAccepted(
+            54 -> RuntimeResponse.ImportBatchAccepted(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterSequenceString.read(buf),
                 FfiConverterULong.read(buf),
                 )
-            57 -> RuntimeResponse.ShareResultAcknowledged(
+            55 -> RuntimeResponse.ShareResultAcknowledged(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            58 -> RuntimeResponse.ItemShareLinks(
+            56 -> RuntimeResponse.ItemShareLinks(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterSequenceTypeShareLinkSummary.read(buf),
                 FfiConverterString.read(buf),
                 )
-            59 -> RuntimeResponse.ShareAccessLogs(
+            57 -> RuntimeResponse.ShareAccessLogs(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterSequenceTypeShareAccessLog.read(buf),
                 )
-            60 -> RuntimeResponse.ShareLinkRevoked(
+            58 -> RuntimeResponse.ShareLinkRevoked(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            61 -> RuntimeResponse.AttachmentRenamed(
+            59 -> RuntimeResponse.AttachmentRenamed(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            62 -> RuntimeResponse.AttachmentDeleted(
+            60 -> RuntimeResponse.AttachmentDeleted(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            63 -> RuntimeResponse.AttachmentDownloaded(
+            61 -> RuntimeResponse.AttachmentDownloaded(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            64 -> RuntimeResponse.AttachmentUploaded(
+            62 -> RuntimeResponse.AttachmentUploaded(
                 FfiConverterString.read(buf),
                 FfiConverterULong.read(buf),
                 )
-            65 -> RuntimeResponse.Teardown(
+            63 -> RuntimeResponse.Teardown(
                 FfiConverterTypeTeardownScope.read(buf),
                 FfiConverterTypeTeardownStatus.read(buf),
                 FfiConverterSequenceTypeTeardownPhase.read(buf),
@@ -21048,20 +20706,6 @@ public object FfiConverterTypeRuntimeResponse : FfiConverterRustBuffer<RuntimeRe
                 + FfiConverterTypeInvitationAdminAction.allocationSize(value.`action`)
                 + FfiConverterString.allocationSize(value.`invitationId`)
                 + FfiConverterOptionalBoolean.allocationSize(value.`pending`)
-            )
-        }
-        is RuntimeResponse.ProfileAdmissionAborted -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-                + FfiConverterString.allocationSize(value.`admissionId`)
-            )
-        }
-        is RuntimeResponse.ProfileAdmissionInspection -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-                + FfiConverterTypeProfileAdmissionInspectionState.allocationSize(value.`state`)
             )
         }
         is RuntimeResponse.CrossAccountMoveResumePrepared -> {
@@ -21502,158 +21146,148 @@ public object FfiConverterTypeRuntimeResponse : FfiConverterRustBuffer<RuntimeRe
                 FfiConverterOptionalBoolean.write(value.`pending`, buf)
                 Unit
             }
-            is RuntimeResponse.ProfileAdmissionAborted -> {
-                buf.putInt(30)
-                FfiConverterString.write(value.`admissionId`, buf)
-                Unit
-            }
-            is RuntimeResponse.ProfileAdmissionInspection -> {
-                buf.putInt(31)
-                FfiConverterTypeProfileAdmissionInspectionState.write(value.`state`, buf)
-                Unit
-            }
             is RuntimeResponse.CrossAccountMoveResumePrepared -> {
-                buf.putInt(32)
+                buf.putInt(30)
                 FfiConverterTypeCrossAccountMoveResumeGuard.write(value.`guard`, buf)
                 Unit
             }
             is RuntimeResponse.RecipientKeyScope -> {
-                buf.putInt(33)
+                buf.putInt(31)
                 FfiConverterString.write(value.`scope`, buf)
                 Unit
             }
             is RuntimeResponse.OwnKeyFingerprint -> {
-                buf.putInt(34)
+                buf.putInt(32)
                 FfiConverterString.write(value.`userId`, buf)
                 FfiConverterString.write(value.`fingerprint`, buf)
                 Unit
             }
             is RuntimeResponse.RecipientKeyVerified -> {
-                buf.putInt(35)
+                buf.putInt(33)
                 Unit
             }
             is RuntimeResponse.VerifiedRecipientKey -> {
-                buf.putInt(36)
+                buf.putInt(34)
                 FfiConverterString.write(value.`publicKey`, buf)
                 Unit
             }
             is RuntimeResponse.TravelMode -> {
-                buf.putInt(37)
+                buf.putInt(35)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterTypeTravelModeCommandResult.write(value.`result`, buf)
                 Unit
             }
             is RuntimeResponse.ActivityRecorded -> {
-                buf.putInt(38)
+                buf.putInt(36)
                 Unit
             }
             is RuntimeResponse.LocalSecuritySettings -> {
-                buf.putInt(39)
+                buf.putInt(37)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterLong.write(value.`inactivityTimeoutMs`, buf)
                 FfiConverterLong.write(value.`masterPasswordReentryPeriodMs`, buf)
                 Unit
             }
             is RuntimeResponse.DeviceSetup -> {
-                buf.putInt(40)
+                buf.putInt(38)
                 FfiConverterTypeDeviceSetupDisclosure.write(value.`disclosure`, buf)
                 Unit
             }
             is RuntimeResponse.AccountsUnlocked -> {
-                buf.putInt(41)
+                buf.putInt(39)
                 FfiConverterSequenceTypeAccountUnlockResult.write(value.`accounts`, buf)
                 Unit
             }
             is RuntimeResponse.RecoveryDiagnosed -> {
-                buf.putInt(42)
+                buf.putInt(40)
                 FfiConverterTypeStorageRecoveryDiagnostics.write(value.`diagnostics`, buf)
                 Unit
             }
             is RuntimeResponse.RecoveryExported -> {
-                buf.putInt(43)
+                buf.putInt(41)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterTypeRecoveryClassification.write(value.`classification`, buf)
                 FfiConverterULong.write(value.`byteLength`, buf)
                 Unit
             }
             is RuntimeResponse.RecoveryRepaired -> {
-                buf.putInt(44)
+                buf.putInt(42)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterULong.write(value.`replicaRevision`, buf)
                 Unit
             }
             is RuntimeResponse.BiometricAvailability -> {
-                buf.putInt(45)
+                buf.putInt(43)
                 FfiConverterTypeBiometricHardware.write(value.`hardware`, buf)
                 FfiConverterSequenceTypeBiometricAccountAvailability.write(value.`accounts`, buf)
                 FfiConverterLong.write(value.`masterPasswordReentryPeriodMs`, buf)
                 Unit
             }
             is RuntimeResponse.BiometricEnabled -> {
-                buf.putInt(46)
+                buf.putInt(44)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterBoolean.write(value.`enabled`, buf)
                 Unit
             }
             is RuntimeResponse.BiometricUnlock -> {
-                buf.putInt(47)
+                buf.putInt(45)
                 FfiConverterSequenceTypeBiometricAccountUnlock.write(value.`accounts`, buf)
                 Unit
             }
             is RuntimeResponse.MasterPasswordReentryPeriod -> {
-                buf.putInt(48)
+                buf.putInt(46)
                 FfiConverterLong.write(value.`periodMs`, buf)
                 Unit
             }
             is RuntimeResponse.SignedIn -> {
-                buf.putInt(49)
+                buf.putInt(47)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterString.write(value.`userId`, buf)
                 Unit
             }
             is RuntimeResponse.AccessChanged -> {
-                buf.putInt(50)
+                buf.putInt(48)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterTypeAccountAccessState.write(value.`access`, buf)
                 Unit
             }
             is RuntimeResponse.ServerAccountDeletion -> {
-                buf.putInt(51)
+                buf.putInt(49)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterString.write(value.`requestId`, buf)
                 FfiConverterTypeServerAccountDeletionOutcome.write(value.`outcome`, buf)
                 Unit
             }
             is RuntimeResponse.Accepted -> {
-                buf.putInt(52)
+                buf.putInt(50)
                 FfiConverterString.write(value.`operationId`, buf)
                 FfiConverterString.write(value.`itemId`, buf)
                 FfiConverterULong.write(value.`replicaRevision`, buf)
                 Unit
             }
             is RuntimeResponse.VaultUpdateAccepted -> {
-                buf.putInt(53)
+                buf.putInt(51)
                 FfiConverterString.write(value.`operationId`, buf)
                 FfiConverterString.write(value.`vaultId`, buf)
                 FfiConverterULong.write(value.`replicaRevision`, buf)
                 Unit
             }
             is RuntimeResponse.VaultDeletionAccepted -> {
-                buf.putInt(54)
+                buf.putInt(52)
                 FfiConverterString.write(value.`operationId`, buf)
                 FfiConverterString.write(value.`vaultId`, buf)
                 FfiConverterULong.write(value.`replicaRevision`, buf)
                 Unit
             }
             is RuntimeResponse.VaultCreationAccepted -> {
-                buf.putInt(55)
+                buf.putInt(53)
                 FfiConverterString.write(value.`operationId`, buf)
                 FfiConverterString.write(value.`vaultId`, buf)
                 FfiConverterULong.write(value.`replicaRevision`, buf)
                 Unit
             }
             is RuntimeResponse.ImportBatchAccepted -> {
-                buf.putInt(56)
+                buf.putInt(54)
                 FfiConverterString.write(value.`operationId`, buf)
                 FfiConverterString.write(value.`vaultId`, buf)
                 FfiConverterSequenceString.write(value.`itemIds`, buf)
@@ -21661,13 +21295,13 @@ public object FfiConverterTypeRuntimeResponse : FfiConverterRustBuffer<RuntimeRe
                 Unit
             }
             is RuntimeResponse.ShareResultAcknowledged -> {
-                buf.putInt(57)
+                buf.putInt(55)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterString.write(value.`operationId`, buf)
                 Unit
             }
             is RuntimeResponse.ItemShareLinks -> {
-                buf.putInt(58)
+                buf.putInt(56)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterString.write(value.`itemId`, buf)
                 FfiConverterSequenceTypeShareLinkSummary.write(value.`links`, buf)
@@ -21675,44 +21309,44 @@ public object FfiConverterTypeRuntimeResponse : FfiConverterRustBuffer<RuntimeRe
                 Unit
             }
             is RuntimeResponse.ShareAccessLogs -> {
-                buf.putInt(59)
+                buf.putInt(57)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterString.write(value.`linkId`, buf)
                 FfiConverterSequenceTypeShareAccessLog.write(value.`logs`, buf)
                 Unit
             }
             is RuntimeResponse.ShareLinkRevoked -> {
-                buf.putInt(60)
+                buf.putInt(58)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterString.write(value.`linkId`, buf)
                 Unit
             }
             is RuntimeResponse.AttachmentRenamed -> {
-                buf.putInt(61)
+                buf.putInt(59)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterString.write(value.`attachmentId`, buf)
                 Unit
             }
             is RuntimeResponse.AttachmentDeleted -> {
-                buf.putInt(62)
+                buf.putInt(60)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterString.write(value.`attachmentId`, buf)
                 Unit
             }
             is RuntimeResponse.AttachmentDownloaded -> {
-                buf.putInt(63)
+                buf.putInt(61)
                 FfiConverterString.write(value.`accountId`, buf)
                 FfiConverterString.write(value.`attachmentId`, buf)
                 Unit
             }
             is RuntimeResponse.AttachmentUploaded -> {
-                buf.putInt(64)
+                buf.putInt(62)
                 FfiConverterString.write(value.`attachmentId`, buf)
                 FfiConverterULong.write(value.`replicaRevision`, buf)
                 Unit
             }
             is RuntimeResponse.Teardown -> {
-                buf.putInt(65)
+                buf.putInt(63)
                 FfiConverterTypeTeardownScope.write(value.`scope`, buf)
                 FfiConverterTypeTeardownStatus.write(value.`status`, buf)
                 FfiConverterSequenceTypeTeardownPhase.write(value.`failures`, buf)
@@ -23151,38 +22785,6 @@ public object FfiConverterOptionalTypePasskeyStatusReason: FfiConverterRustBuffe
         } else {
             buf.put(1)
             FfiConverterTypePasskeyStatusReason.write(value, buf)
-        }
-    }
-}
-
-
-
-
-/**
- * @suppress
- */
-public object FfiConverterOptionalTypeProfileAdmissionCleanupStatus: FfiConverterRustBuffer<ProfileAdmissionCleanupStatus?> {
-    override fun read(buf: ByteBuffer): ProfileAdmissionCleanupStatus? {
-        if (buf.get().toInt() == 0) {
-            return null
-        }
-        return FfiConverterTypeProfileAdmissionCleanupStatus.read(buf)
-    }
-
-    override fun allocationSize(value: ProfileAdmissionCleanupStatus?): ULong {
-        if (value == null) {
-            return 1UL
-        } else {
-            return 1UL + FfiConverterTypeProfileAdmissionCleanupStatus.allocationSize(value)
-        }
-    }
-
-    override fun write(value: ProfileAdmissionCleanupStatus?, buf: ByteBuffer) {
-        if (value == null) {
-            buf.put(0)
-        } else {
-            buf.put(1)
-            FfiConverterTypeProfileAdmissionCleanupStatus.write(value, buf)
         }
     }
 }

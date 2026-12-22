@@ -4,8 +4,6 @@ use super::*;
 mod category_tests;
 #[path = "cross_account_move_fault_tests.rs"]
 mod fault_tests;
-#[path = "cross_account_legacy_admission_tests.rs"]
-mod legacy_admission_tests;
 #[path = "cross_account_move_native_travel_tests.rs"]
 mod native_travel_tests;
 #[path = "cross_account_move_resume_tests.rs"]

@@ -49,8 +49,7 @@ impl Runtime {
         let Some(record) = captured
             .cross_account_moves
             .iter()
-            .find(|row| row.operation_id() == operation_id)
-            .and_then(|row| row.captured())
+            .find(|row| row.operation_id == operation_id)
         else {
             return DispatchPass::Parked;
         };
@@ -84,8 +83,7 @@ impl Runtime {
         let Some(record) = source
             .cross_account_moves
             .iter()
-            .find(|row| row.operation_id() == operation_id)
-            .and_then(|row| row.captured())
+            .find(|row| row.operation_id == operation_id)
         else {
             return DispatchPass::Parked;
         };
@@ -278,12 +276,10 @@ impl<'a> Attempt<'a> {
             self.runtime
                 .require_cross_move_scope(self.target, &self.record.target.vault_id)
                 .map_err(|_| MoveFailure::Parked)?;
-            // After the atomic commit, the current row owns its newly restored overlay.
             let owner = source
                 .cross_account_moves
                 .iter()
-                .find(|record| record.operation_id() == self.record.operation_id)
-                .and_then(|record| record.captured())
+                .find(|record| record.operation_id == self.record.operation_id)
                 .ok_or(MoveFailure::Parked)?;
             if source.cross_account_move_has_conflicting_source_owner(owner) {
                 return Err(MoveFailure::Blocked(
@@ -408,47 +404,7 @@ impl<'a> Attempt<'a> {
             )
             .await;
         self.check()?;
-        let hint = semantic(answer)?;
-        if self.record.is_legacy_held() {
-            let Some(proof) = hint.as_ref() else {
-                if matches!(self.purpose, AttemptPurpose::DestinationReauthorization)
-                    && (matches!(
-                        (&self.record.stage, &child.step),
-                        (
-                            CrossAccountMoveStage::SourceTrash,
-                            CrossAccountMoveStep::SourceTrash
-                        ) | (
-                            CrossAccountMoveStage::SourceDelete,
-                            CrossAccountMoveStep::SourceDelete
-                        )
-                    ) || (self.record.stage == CrossAccountMoveStage::TargetCreate
-                        && child.step == CrossAccountMoveStep::TargetCreate
-                        && child.result.is_none()))
-                {
-                    // Confirmation may authorize this fixed future request after checking authority.
-                    // It cannot send it; the held send guard still requires an actual hint.
-                    return Ok(None);
-                }
-                return Err(MoveFailure::Parked);
-            };
-            if applied(proof) && !self.original_applied_proof(child, Some(proof)) {
-                return Err(MoveFailure::Blocked(
-                    CrossAccountMoveBlockedReason::MissingProof,
-                ));
-            }
-        }
-        Ok(hint)
-    }
-
-    fn can_recover_legacy_progress(&self) -> bool {
-        self.record.legacy_admission.is_some()
-            && self.record.attachments.is_empty()
-            && self.record.destination_binding.binding_revision == 0
-    }
-
-    fn legacy_source_progressed(&self, current: Option<&AuthorityItemRecord>) -> bool {
-        self.can_recover_legacy_progress()
-            && current.is_none_or(|item| same_item(item, &self.record.source, true))
+        semantic(answer)
     }
 
     fn original_applied_proof(
@@ -479,9 +435,6 @@ impl<'a> Attempt<'a> {
         endpoint: &mut Endpoint<'_>,
     ) -> Result<ObservedOutcome, MoveFailure> {
         self.check()?;
-        if self.record.is_legacy_held() && hint.is_none() {
-            return Err(MoveFailure::Parked);
-        }
         let mut answer = endpoint
             .http
             .dispatch_operation(
@@ -571,23 +524,12 @@ impl<'a> Attempt<'a> {
                 let source_item = self
                     .current(self.source, &self.record.source.id, &mut source)
                     .await?;
-                let progressed = self.legacy_source_progressed(source_item.as_ref());
                 if !source_item
                     .as_ref()
                     .is_some_and(|item| same_item(item, &self.record.source, false))
-                    && !progressed
                 {
                     return Err(MoveFailure::Blocked(
                         CrossAccountMoveBlockedReason::SourceChanged,
-                    ));
-                }
-                if progressed
-                    && !target_item
-                        .as_ref()
-                        .is_some_and(|item| same_item(item, &self.record.target, false))
-                {
-                    return Err(MoveFailure::Blocked(
-                        CrossAccountMoveBlockedReason::TargetChanged,
                     ));
                 }
                 let index = child_index(self.record, &CrossAccountMoveStep::TargetCreate)?;
@@ -598,11 +540,6 @@ impl<'a> Attempt<'a> {
                     ))?;
                 if child.result.is_none() {
                     let hint = self.lookup(self.target, child, &mut target).await?;
-                    if progressed && !self.original_applied_proof(child, hint.as_ref()) {
-                        return Err(MoveFailure::Blocked(
-                            CrossAccountMoveBlockedReason::MissingProof,
-                        ));
-                    }
                     match &target_item {
                         Some(item) if !same_item(item, &self.record.target, false) => {
                             return Err(MoveFailure::Blocked(
@@ -656,7 +593,6 @@ impl<'a> Attempt<'a> {
                     if !current
                         .as_ref()
                         .is_some_and(|item| same_item(item, &self.record.source, delete))
-                        && !self.legacy_source_progressed(current.as_ref())
                     {
                         return Err(MoveFailure::Blocked(
                             CrossAccountMoveBlockedReason::SourceChanged,
@@ -673,30 +609,11 @@ impl<'a> Attempt<'a> {
                     .ok_or(MoveFailure::Blocked(
                         CrossAccountMoveBlockedReason::MissingProof,
                     ))?;
-                if !delete
-                    && child.result.is_some()
-                    && self.can_recover_legacy_progress()
-                    && !self.legacy_source_progressed(current.as_ref())
-                {
-                    return Err(MoveFailure::Blocked(
-                        CrossAccountMoveBlockedReason::SourceChanged,
-                    ));
-                }
                 if child.result.is_none() {
                     let hint = self.lookup(self.source, child, &mut source).await?;
                     let source_matches = current
                         .as_ref()
                         .is_some_and(|item| same_item(item, &self.record.source, delete));
-                    // Progressed authority permits only a proved replay. In particular, absence
-                    // cannot authorize a new Trash, nor can another child's version supply proof.
-                    if !source_matches
-                        && self.legacy_source_progressed(current.as_ref())
-                        && !self.original_applied_proof(child, hint.as_ref())
-                    {
-                        return Err(MoveFailure::Blocked(
-                            CrossAccountMoveBlockedReason::MissingProof,
-                        ));
-                    }
                     let proved_prior_effect = hint.as_ref().is_some_and(applied)
                         && if delete {
                             current.is_none()
@@ -704,7 +621,6 @@ impl<'a> Attempt<'a> {
                             current
                                 .as_ref()
                                 .is_some_and(|item| same_item(item, &self.record.source, true))
-                                || (self.can_recover_legacy_progress() && current.is_none())
                         };
                     if !source_matches && !proved_prior_effect {
                         return Err(MoveFailure::Blocked(if current.is_none() {
@@ -827,7 +743,6 @@ fn child_operation(
         update_vault: None,
         create_vault: None,
         scheduling: OperationSchedulingState::default(),
-        legacy_admission: None,
     };
     operation.accepted_item_category = Some(category.clone());
     operation

@@ -96,19 +96,9 @@ export class ConfigurableIndexedDbReplicaExecutor {
 							? await commit(database, request.prepared, failure)
 							: request.type === "advanceLockEpoch"
 								? await advanceLockEpoch(database, request.prepared, failure)
-								: request.type === "deleteAccountIfUnchanged"
-									? await deleteAccountIfUnchanged(
-											database,
-											request.accountId,
-											request.expectedHead,
-											request.expectedRows,
-											failure,
-										)
-									: request.type === "deleteAccount"
-										? await deleteAccount(database, request.accountId, failure)
-										: request.type === "wipeDevice"
-											? await wipeDevice(database, failure)
-											: unsupportedRequest();
+								: request.type === "deleteAccount"
+									? await deleteAccount(database, request.accountId, failure)
+									: await wipeDevice(database, failure);
 			if (!validateReplicaPersistenceResponse(response)) {
 				throw new Error(
 					"persistence response does not match the generated contract",
@@ -119,10 +109,6 @@ export class ConfigurableIndexedDbReplicaExecutor {
 			database.close();
 		}
 	}
-}
-
-function unsupportedRequest(): never {
-	throw new Error("Replica persistence request is not implemented");
 }
 
 function parseRequest(requestJson: string): ReplicaPersistenceRequest {
@@ -526,165 +512,6 @@ async function deleteAccount(
 		await completed.catch(() => undefined);
 		throw error;
 	}
-}
-
-async function deleteAccountIfUnchanged(
-	database: IDBDatabase,
-	accountId: string,
-	expectedHead: ReplicaHead,
-	expectedRows: StoredReplicaRow[],
-	failure: WriteFailureInjection,
-): Promise<ReplicaPersistenceResponse> {
-	assertIdentifier(accountId, "guarded delete Account");
-	assertGuardedDeletionScope(accountId, expectedHead, expectedRows);
-	const transaction = database.transaction(PHYSICAL_STORES, "readwrite");
-	const completed = transactionDone(transaction);
-	const rowStoreNames = PHYSICAL_STORES.filter((name) => name !== "heads");
-	try {
-		const [headValue, ...scans] = await Promise.all([
-			requestResult(transaction.objectStore("heads").get(accountId)),
-			...rowStoreNames.map((storeName) =>
-				requestResult(
-					transaction
-						.objectStore(storeName)
-						.index(ACCOUNT_INDEX)
-						.getAll(accountId),
-				),
-			),
-			...rowStoreNames.map((storeName) =>
-				requestResult(
-					transaction
-						.objectStore(storeName)
-						.index(ACCOUNT_INDEX)
-						.getAllKeys(accountId),
-				),
-			),
-		]);
-		const rowValues = scans.slice(0, rowStoreNames.length) as unknown[][];
-		const rowKeys = scans.slice(rowStoreNames.length) as IDBValidKey[][];
-		if (
-			headValue === undefined &&
-			rowValues.every((values) => values.length === 0)
-		) {
-			await completed;
-			return {
-				type: "accountDeletion",
-				result: { type: "alreadyAbsent" },
-			};
-		}
-
-		let actualHead: ReplicaHead | undefined;
-		let actualRows: StoredReplicaRow[] = [];
-		let malformed = false;
-		try {
-			actualHead =
-				headValue === undefined
-					? undefined
-					: parseStoredHead(headValue, accountId);
-			const stores = Object.keys(REPLICA_STORE_MAP) as ReplicaStore[];
-			actualRows = stores.flatMap((store, index) => {
-				const values = rowValues[index];
-				if (values === undefined) {
-					throw new Error("guarded Replica deletion scan is incomplete");
-				}
-				return values.map((value) => parseStoredRow(value, store, accountId));
-			});
-		} catch {
-			// Malformed owned state is a conflict. Guarded deletion must preserve it.
-			malformed = true;
-		}
-		const recoveryValues = rowValues[rowStoreNames.length - 1];
-		if (
-			malformed ||
-			actualHead === undefined ||
-			recoveryValues === undefined ||
-			recoveryValues.length !== 0 ||
-			!replicaHeadEquals(expectedHead, actualHead) ||
-			!replicaRowsEqual(expectedRows, actualRows)
-		) {
-			await completed;
-			return { type: "accountDeletion", result: { type: "conflict" } };
-		}
-
-		for (const [index, storeName] of rowStoreNames.entries()) {
-			const store = transaction.objectStore(storeName);
-			const keys = rowKeys[index];
-			if (keys === undefined) {
-				throw new Error("guarded Replica deletion key scan is incomplete");
-			}
-			for (const key of keys) store.delete(key);
-			failure.afterWrite();
-		}
-		transaction.objectStore("heads").delete(accountId);
-		failure.afterWrite();
-		await completed;
-		return { type: "accountDeletion", result: { type: "deleted" } };
-	} catch (error) {
-		abort(transaction);
-		await completed.catch(() => undefined);
-		throw error;
-	}
-}
-
-function assertGuardedDeletionScope(
-	accountId: string,
-	expectedHead: ReplicaHead,
-	expectedRows: StoredReplicaRow[],
-): void {
-	if (expectedHead.accountId !== accountId) {
-		throw new Error("guarded Replica deletion identity disagrees");
-	}
-	const keys = new Set<string>();
-	for (const row of expectedRows) {
-		const identity = JSON.stringify([row.store, row.key.recordId]);
-		if (row.key.accountId !== accountId || keys.has(identity)) {
-			throw new Error(
-				"guarded Replica deletion rows have invalid scope or duplicate keys",
-			);
-		}
-		keys.add(identity);
-	}
-}
-
-function replicaHeadEquals(left: ReplicaHead, right: ReplicaHead): boolean {
-	return (
-		left.accountId === right.accountId &&
-		left.userId === right.userId &&
-		left.incarnation === right.incarnation &&
-		left.replicaRevision === right.replicaRevision &&
-		left.lockEpoch === right.lockEpoch &&
-		left.failure === right.failure
-	);
-}
-
-function replicaRowsEqual(
-	left: StoredReplicaRow[],
-	right: StoredReplicaRow[],
-): boolean {
-	const compare = (left: string, right: string) =>
-		left < right ? -1 : left > right ? 1 : 0;
-	const canonical = (rows: StoredReplicaRow[]) =>
-		[...rows].sort(
-			(a, b) =>
-				compare(a.store, b.store) ||
-				compare(a.key.accountId, b.key.accountId) ||
-				compare(a.key.recordId, b.key.recordId),
-		);
-	const expected = canonical(left);
-	const actual = canonical(right);
-	return (
-		expected.length === actual.length &&
-		expected.every((row, index) => {
-			const candidate = actual[index];
-			return (
-				candidate !== undefined &&
-				row.store === candidate.store &&
-				row.key.accountId === candidate.key.accountId &&
-				row.key.recordId === candidate.key.recordId &&
-				row.payloadJson === candidate.payloadJson
-			);
-		})
-	);
 }
 
 async function wipeDevice(

@@ -177,7 +177,7 @@ async fn lost_completed_commit_reply_reclaims_durable_ciphertext_without_cache_a
     assert!(persistence.lost.load(Ordering::SeqCst));
     assert_eq!(durable["stage"], json!({"type":"completed"}));
     assert_eq!(
-        serde_json::to_value(&cached.cross_account_moves[0].captured().unwrap().stage).unwrap(),
+        serde_json::to_value(&cached.cross_account_moves[0].stage).unwrap(),
         json!({"type":"sourceDelete"}),
         "lost Commit acknowledgement leaves the cached stage unadvanced"
     );
