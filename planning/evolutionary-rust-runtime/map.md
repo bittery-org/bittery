@@ -34,6 +34,7 @@ Finished tickets and older specifications are in Git under the tag `planning-arc
 | Biometrics | Local unlock only ([ADR 0015](../../docs/adr/0015-keep-biometric-unlock-local.md)). |
 | Auto-lock | On every client, 10 minutes by default. |
 | Removing an Account | Explicit, and never reported as done while data is left. |
+| Cargo workspaces | Server, Desktop, Runtime and crypto stay separate. Cargo cannot resolve the Server together with the Runtime: `sqlx` 0.8 and `rusqlite` 0.40 each link their own SQLite. |
 
 ## Order
 
