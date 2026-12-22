@@ -164,37 +164,6 @@ impl SerializedPlatformStorageExecutor for MemoryPlatformExecutor {
                 self.deletes.lock().unwrap().push(key);
                 Ok(zeroize::Zeroizing::new(json!({"type": "done"}).to_string()))
             }
-            "listKeys" => {
-                assert_eq!(request.get("cursor"), Some(&Value::Null));
-                assert!(matches!(
-                    area.as_str(),
-                    "devicePlain" | "deviceSecret" | "sessionSecret"
-                ));
-                let prefix = request["prefix"].as_str().unwrap();
-                assert!(!prefix.is_empty());
-                let mut keys: Vec<_> = self
-                    .values
-                    .lock()
-                    .unwrap()
-                    .keys()
-                    .filter(|(stored_area, key)| stored_area == &area && key.starts_with(prefix))
-                    .map(|(_, key)| key.clone())
-                    .collect();
-                keys.sort();
-                assert!(
-                    keys.len() <= 128,
-                    "this fixture supports one bounded key page"
-                );
-                assert!(keys.iter().all(|key| key.len() <= 4096));
-                let response = json!({
-                    "type": "keysPage", "version": 1, "family": "platformStorage",
-                    "backingAreas": [area], "keys": keys,
-                    "continuation": {"type": "end"}
-                })
-                .to_string();
-                assert!(response.len() <= 262_144);
-                Ok(zeroize::Zeroizing::new(response))
-            }
             _ => unreachable!(),
         }
     }
