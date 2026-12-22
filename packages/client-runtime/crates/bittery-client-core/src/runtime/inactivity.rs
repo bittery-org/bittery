@@ -17,23 +17,6 @@ pub(super) struct InactivityState {
 }
 
 impl Runtime {
-    /// The native status projection observes Core's existing selection and receipt revision.
-    /// It never creates a second inactivity owner or infers a UI Active Account.
-    pub(super) fn inactivity_status_selection(&self) -> Option<(AccountId, Incarnation, u64)> {
-        self.inactivity
-            .activity
-            .lock()
-            .expect("activity lock poisoned")
-            .as_ref()
-            .map(|activity| {
-                (
-                    activity.account_id.clone(),
-                    activity.incarnation.clone(),
-                    activity.revision,
-                )
-            })
-    }
-
     pub(super) async fn request_local_security(
         &self,
         request: RuntimeRequest,

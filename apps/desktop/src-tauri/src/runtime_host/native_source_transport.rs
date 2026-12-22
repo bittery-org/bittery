@@ -2,22 +2,18 @@
 
 use super::native::NativeRuntime;
 use crate::{
-    desktop_ipc::{
-        read_frame_bounded, validate_frame_length, write_frame_bounded, DesktopEnvelope,
-        DesktopEvent, DesktopResponse, DESKTOP_PROTOCOL_VERSION, MAX_IPC_FRAME_BYTES,
-    },
+    desktop_ipc::{read_frame_bounded, write_frame_bounded},
     native_messaging_installer::extension_id_for_origin,
     native_runtime_ipc::{
-        LegacyRuntimeHandshake, NativeRuntimeCommand, NativeRuntimeHandshake, NativeRuntimeMessage,
-        NativeRuntimeRequest, MAX_RUNTIME_NATIVE_REQUEST_BYTES as INPUT_BYTES,
+        NativeRuntimeCommand, NativeRuntimeHandshake, NativeRuntimeMessage, NativeRuntimeRequest,
+        MAX_RUNTIME_NATIVE_REQUEST_BYTES as INPUT_BYTES,
         MAX_RUNTIME_NATIVE_RESPONSE_BYTES as OUTPUT_BYTES, RUNTIME_NATIVE_PROTOCOL_VERSION,
     },
 };
 use bittery_client_core::{
-    AccountAccessState, NativeAuthorityResponse, NativeSourceAttachment, ObservationHandle,
-    ObservationSink, RuntimeError, RuntimeProjection,
+    NativeAuthorityResponse, NativeSourceAttachment, ObservationHandle, ObservationSink,
+    RuntimeError, RuntimeProjection,
 };
-use serde::Deserialize;
 use std::{
     collections::{HashMap, HashSet},
     io,
@@ -27,114 +23,21 @@ use std::{
     },
 };
 use tokio::{
-    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
+    io::{AsyncRead, AsyncWrite},
     sync::{mpsc, watch},
     task::{AbortHandle, JoinSet},
-    time::{timeout, Duration},
 };
 use zeroize::Zeroizing;
 
 const QUEUED_FRAMES: usize = 16;
 const MAX_CALLS: usize = 16;
 const MAX_CONNECTION_REQUESTS: usize = 4096;
-const SHUTDOWN_EVENT_WRITE_TIMEOUT: Duration = Duration::from_millis(100);
 
 struct Wake(watch::Sender<()>);
 impl ObservationSink for Wake {
     fn publish(&self, _projection: RuntimeProjection) {
         self.0.send_replace(());
     }
-}
-
-struct LegacyWake {
-    events: mpsc::Sender<RuntimeProjection>,
-    overflow: watch::Sender<bool>,
-}
-impl ObservationSink for LegacyWake {
-    fn publish(&self, projection: RuntimeProjection) {
-        if self.events.try_send(projection).is_err() {
-            // A synchronous Core callback must never wait for socket I/O. An overflow
-            // retires this connection instead of silently coalescing a lock edge.
-            self.overflow.send_replace(true);
-        }
-    }
-}
-
-async fn write_legacy_event_frame<S>(
-    stream: &mut S,
-    overflow: &mut watch::Receiver<bool>,
-    source: &NativeSourceAttachment,
-    frame: DesktopEnvelope<DesktopResponse>,
-) -> io::Result<()>
-where
-    S: AsyncWrite + Unpin,
-{
-    if *overflow.borrow() {
-        return Err(invalid());
-    }
-    tokio::select! {
-        biased;
-        _ = overflow.changed() => Err(invalid()),
-        _ = source.runtime_closed() => Err(io::Error::new(io::ErrorKind::ConnectionAborted, "Runtime owner closed")),
-        result = write_frame_bounded(stream, &frame, MAX_IPC_FRAME_BYTES) => result,
-    }
-}
-
-async fn write_legacy_shutdown_close<S>(
-    stream: &mut S,
-    overflow: &watch::Receiver<bool>,
-    source: &NativeSourceAttachment,
-) where
-    S: AsyncWrite + Unpin,
-{
-    if *overflow.borrow() {
-        return;
-    }
-    if let Ok(timestamp) = source.legacy_event_timestamp() {
-        // Shutdown is already complete here. Give a readable peer its close
-        // frame, but never let a stalled peer retain this source and its port.
-        let _ = timeout(
-            SHUTDOWN_EVENT_WRITE_TIMEOUT,
-            write_frame_bounded(
-                stream,
-                &DesktopEnvelope::current(
-                    None,
-                    DesktopResponse::DesktopEvent(DesktopEvent::DesktopClose { timestamp }),
-                ),
-                MAX_IPC_FRAME_BYTES,
-            ),
-        )
-        .await;
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct LegacyStatus {
-    unlocked_accounts: Vec<String>,
-    timestamp: i64,
-}
-
-fn observed_unlocked(projection: &RuntimeProjection) -> Vec<String> {
-    let RuntimeProjection::RuntimeStatus(status) = projection else {
-        return Vec::new();
-    };
-    status
-        .accounts
-        .iter()
-        .filter(|account| {
-            account.access == AccountAccessState::Unlocked && account.failure.is_none()
-        })
-        .map(|account| account.account_id.as_str().to_owned())
-        .collect()
-}
-
-async fn legacy_status(source: &NativeSourceAttachment) -> io::Result<LegacyStatus> {
-    let encoded = source
-        .encode_legacy_status(None)
-        .await
-        .map_err(|_| invalid())?;
-    serde_json::from_str(&encoded).map_err(|_| invalid())
 }
 
 struct Call {
@@ -180,17 +83,6 @@ impl Drop for Port {
     }
 }
 
-struct LegacyPort {
-    source: Arc<NativeSourceAttachment>,
-}
-impl Drop for LegacyPort {
-    fn drop(&mut self) {
-        // A cancelled socket task must revoke its source before a held blocking
-        // encoder that owns another Arc is allowed to reach final admission.
-        self.source.close();
-    }
-}
-
 fn invalid() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "Invalid native source protocol")
 }
@@ -214,13 +106,7 @@ pub(super) async fn serve<S>(native: Arc<NativeRuntime>, mut stream: S) -> io::R
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    let first: serde_json::Value = read_frame_bounded(&mut stream, INPUT_BYTES).await?;
-    if first.get("mode").is_some() {
-        let handshake: LegacyRuntimeHandshake =
-            serde_json::from_value(first).map_err(|_| invalid())?;
-        return serve_legacy(native, stream, handshake).await;
-    }
-    let handshake: NativeRuntimeHandshake = serde_json::from_value(first).map_err(|_| invalid())?;
+    let handshake: NativeRuntimeHandshake = read_frame_bounded(&mut stream, INPUT_BYTES).await?;
     if handshake.protocol_version != RUNTIME_NATIVE_PROTOCOL_VERSION {
         return Err(invalid());
     }
@@ -426,342 +312,12 @@ where
     result
 }
 
-async fn serve_legacy<S>(
-    native: Arc<NativeRuntime>,
-    mut stream: S,
-    handshake: LegacyRuntimeHandshake,
-) -> io::Result<()>
-where
-    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
-{
-    let extension = extension_id_for_origin(&handshake.browser_origin).ok_or_else(invalid)?;
-    let port = LegacyPort {
-        source: Arc::new(
-            native
-                .attach_native_source(extension, bittery_crypto_core::generate_uuid())
-                .map_err(|_| invalid())?,
-        ),
-    };
-    drop(native);
-    let request = handshake.request;
-    if request.protocol_version != Some(DESKTOP_PROTOCOL_VERSION) {
-        write_frame_bounded(
-            &mut stream,
-            &DesktopEnvelope::current(
-                request.request_id,
-                DesktopResponse::ProtocolMismatch {
-                    expected_version: DESKTOP_PROTOCOL_VERSION,
-                    received_version: request.protocol_version,
-                },
-            ),
-            MAX_IPC_FRAME_BYTES,
-        )
-        .await?;
-        return Ok(());
-    }
-    if matches!(
-        request.payload,
-        crate::desktop_ipc::DesktopRequest::SubscribeDesktopEvents
-    ) {
-        return serve_legacy_events(port, stream, request.request_id).await;
-    }
-    let correlation = request.request_id;
-    let (mut reader, mut writer) = tokio::io::split(stream);
-    let result = match request.payload {
-        crate::desktop_ipc::DesktopRequest::GetDesktopStatus => {
-            let encoding_source = port.source.clone();
-            let request_id = correlation.clone();
-            let mut encoding = Box::pin(async move {
-                encoding_source
-                    .encode_legacy_status(request_id.as_deref())
-                    .await
-            });
-            let mut next_byte = [0u8; 1];
-            tokio::select! {
-                biased;
-                _ = reader.read(&mut next_byte) => return Ok(()),
-                _ = port.source.runtime_closed() => return Ok(()),
-                encoded = &mut encoding => encoded.map_err(|_| ()),
-            }
-        }
-        crate::desktop_ipc::DesktopRequest::GetDesktopAccounts => {
-            let encoding_source = port.source.clone();
-            let request_id = correlation.clone();
-            let mut encoding = Box::pin(async move {
-                encoding_source
-                    .encode_legacy_accounts(request_id.as_deref())
-                    .await
-            });
-            let mut next_byte = [0u8; 1];
-            tokio::select! {
-                biased;
-                _ = reader.read(&mut next_byte) => return Ok(()),
-                _ = port.source.runtime_closed() => return Ok(()),
-                encoded = &mut encoding => encoded.map_err(|_| ()),
-            }
-        }
-        crate::desktop_ipc::DesktopRequest::GetDesktopAuthToken { account_id } => {
-            let encoding_source = port.source.clone();
-            let request_id = correlation.clone();
-            let mut encoding = Box::pin(async move {
-                encoding_source
-                    .encode_legacy_auth_token(&account_id, request_id.as_deref())
-                    .await
-            });
-            let mut next_byte = [0u8; 1];
-            tokio::select! {
-                biased;
-                _ = reader.read(&mut next_byte) => return Ok(()),
-                _ = port.source.runtime_closed() => return Ok(()),
-                encoded = &mut encoding => encoded.map_err(|_| ()),
-            }
-        }
-        crate::desktop_ipc::DesktopRequest::CheckBiometricAvailable => {
-            let encoding_source = port.source.clone();
-            let request_id = correlation.clone();
-            let mut encoding = Box::pin(async move {
-                encoding_source
-                    .encode_legacy_biometric_status(request_id.as_deref())
-                    .await
-            });
-            let mut next_byte = [0u8; 1];
-            tokio::select! {
-                biased;
-                _ = reader.read(&mut next_byte) => return Ok(()),
-                _ = port.source.runtime_closed() => return Ok(()),
-                encoded = &mut encoding => encoded.map_err(|_| ()),
-            }
-        }
-        crate::desktop_ipc::DesktopRequest::BiometricUnlockRequest {
-            challenge,
-            extension_id,
-            account_id,
-        } => {
-            let encoding_source = port.source.clone();
-            let request_id = correlation.clone();
-            let mut encoding = Box::pin(async move {
-                encoding_source
-                    .encode_legacy_biometric_single(
-                        account_id.as_deref(),
-                        &extension_id,
-                        &challenge,
-                        request_id.as_deref(),
-                    )
-                    .await
-            });
-            let mut next_byte = [0u8; 1];
-            tokio::select! {
-                biased;
-                _ = reader.read(&mut next_byte) => return Ok(()),
-                _ = port.source.runtime_closed() => return Ok(()),
-                encoded = &mut encoding => encoded.map_err(|_| ()),
-            }
-        }
-        crate::desktop_ipc::DesktopRequest::BiometricUnlockAllRequest {
-            challenge,
-            extension_id,
-        } => {
-            let encoding_source = port.source.clone();
-            let request_id = correlation.clone();
-            let mut encoding = Box::pin(async move {
-                encoding_source
-                    .encode_legacy_biometric_all(&extension_id, &challenge, request_id.as_deref())
-                    .await
-            });
-            let mut next_byte = [0u8; 1];
-            tokio::select! {
-                biased;
-                _ = reader.read(&mut next_byte) => return Ok(()),
-                _ = port.source.runtime_closed() => return Ok(()),
-                encoded = &mut encoding => encoded.map_err(|_| ()),
-            }
-        }
-        legacy_request @ (crate::desktop_ipc::DesktopRequest::GetDesktopItemsSnapshot {
-            ..
-        }
-        | crate::desktop_ipc::DesktopRequest::GetDesktopVaultKeys { .. }) => {
-            let encoding_source = port.source.clone();
-            let request_id = correlation.clone();
-            let mut encoding = tokio::task::spawn_blocking(move || match legacy_request {
-                crate::desktop_ipc::DesktopRequest::GetDesktopItemsSnapshot { account_ids } => {
-                    encoding_source
-                        .encode_legacy_items_snapshot(account_ids.as_deref(), request_id.as_deref())
-                }
-                crate::desktop_ipc::DesktopRequest::GetDesktopVaultKeys { account_id } => {
-                    encoding_source.encode_legacy_vault_keys(&account_id, request_id.as_deref())
-                }
-                _ => unreachable!("closed legacy read changed after dispatch"),
-            });
-            let mut next_byte = [0u8; 1];
-            let encoded = tokio::select! {
-                biased;
-                _ = reader.read(&mut next_byte) => return Ok(()),
-                _ = port.source.runtime_closed() => return Ok(()),
-                completed = &mut encoding => completed.map_err(|_| invalid())?,
-            };
-            encoded.map_err(|_| ())
-        }
-        _ => Err(()),
-    };
-    match result {
-        Ok(encoded) => {
-            let length = validate_frame_length(encoded.len(), MAX_IPC_FRAME_BYTES)?;
-            writer.write_all(&length.to_le_bytes()).await?;
-            writer.write_all(encoded.as_bytes()).await?;
-        }
-        Err(()) => {
-            write_frame_bounded(
-                &mut writer,
-                &DesktopEnvelope::current(
-                    correlation,
-                    DesktopResponse::Error {
-                        message: "Native source is unavailable".into(),
-                    },
-                ),
-                MAX_IPC_FRAME_BYTES,
-            )
-            .await?;
-        }
-    }
-    Ok(())
-}
-
-async fn serve_legacy_events<S>(
-    port: LegacyPort,
-    mut stream: S,
-    request_id: Option<String>,
-) -> io::Result<()>
-where
-    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
-{
-    let (events, mut received) = mpsc::channel(QUEUED_FRAMES);
-    let (overflow, mut overflowed) = watch::channel(false);
-    let observer = port
-        .source
-        .observe_changes(Arc::new(LegacyWake { events, overflow }))
-        .map_err(|_| invalid())?;
-    let initial = received.recv().await.ok_or_else(invalid)?;
-    let mut observed = observed_unlocked(&initial);
-    let mut next_byte = [0u8; 1];
-    let mut current = tokio::select! {
-        biased;
-        _ = overflowed.changed() => return Ok(()),
-        _ = port.source.runtime_closed() => return Ok(()),
-        result = stream.read(&mut next_byte) => {
-            let _ = result?;
-            return Ok(());
-        },
-        result = legacy_status(&port.source) => result
-            .map(|status| status.unlocked_accounts)
-            .unwrap_or_default(),
-    };
-    write_legacy_event_frame(
-        &mut stream,
-        &mut overflowed,
-        &port.source,
-        DesktopEnvelope::current(
-            request_id,
-            DesktopResponse::DesktopEventSubscription { subscribed: true },
-        ),
-    )
-    .await?;
-
-    loop {
-        if *overflowed.borrow() {
-            break;
-        }
-        let mut next_byte = [0u8; 1];
-        let projection = tokio::select! {
-            biased;
-            _ = overflowed.changed() => break,
-            _ = port.source.runtime_closed() => {
-                write_legacy_shutdown_close(&mut stream, &overflowed, &port.source).await;
-                break;
-            },
-            result = stream.read(&mut next_byte) => {
-                // The subscribed browser peer has gone. This is only its own source scope.
-                let _ = result?;
-                break;
-            },
-            next = received.recv() => match next {
-                Some(projection) => projection,
-                None => break,
-            },
-        };
-        if *overflowed.borrow() {
-            break;
-        }
-        let next_observed = observed_unlocked(&projection);
-        let lost_observed = observed.iter().any(|id| !next_observed.contains(id));
-        observed = next_observed;
-        let status = tokio::select! {
-            biased;
-            _ = overflowed.changed() => break,
-            _ = port.source.runtime_closed() => {
-                write_legacy_shutdown_close(&mut stream, &overflowed, &port.source).await;
-                break;
-            },
-            result = stream.read(&mut next_byte) => {
-                let _ = result?;
-                break;
-            },
-            result = legacy_status(&port.source) => result,
-        };
-        let next_current = status
-            .as_ref()
-            .map(|status| status.unlocked_accounts.clone())
-            .unwrap_or_default();
-        let lost_current = current.iter().any(|id| !next_current.contains(id));
-        let timestamp = status
-            .as_ref()
-            .map(|status| status.timestamp)
-            .or_else(|_| port.source.legacy_event_timestamp())
-            .map_err(|_| invalid())?;
-        if lost_observed || lost_current {
-            write_legacy_event_frame(
-                &mut stream,
-                &mut overflowed,
-                &port.source,
-                DesktopEnvelope::current(
-                    None,
-                    DesktopResponse::DesktopEvent(DesktopEvent::Lock {
-                        reason: "Core authority changed".into(),
-                        timestamp,
-                    }),
-                ),
-            )
-            .await?;
-            current.clear();
-        }
-        if !next_current.is_empty() && current != next_current {
-            write_legacy_event_frame(
-                &mut stream,
-                &mut overflowed,
-                &port.source,
-                DesktopEnvelope::current(
-                    None,
-                    DesktopResponse::DesktopEvent(DesktopEvent::Unlock {
-                        accounts: next_current.clone(),
-                        timestamp,
-                    }),
-                ),
-            )
-            .await?;
-        }
-        current = next_current;
-    }
-    observer.close();
-    Ok(())
-}
-
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use crate::desktop_ipc::{read_frame, write_frame};
-    use bittery_client_core::{
-        AuthClientConfig, ClientPlatform, NativeAuthoritySnapshot, RuntimeStatusProjection,
-    };
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use bittery_client_core::{AuthClientConfig, ClientPlatform, NativeAuthoritySnapshot};
+    use tokio::io::AsyncWriteExt;
     use tokio::net::UnixStream;
 
     async fn native() -> (tempfile::TempDir, Arc<NativeRuntime>) {
@@ -838,184 +394,6 @@ mod tests {
             .await
             .unwrap()
             .unwrap()
-    }
-
-    #[tokio::test]
-    async fn overflowing_observer_interrupts_a_blocked_event_write() {
-        let (_directory, native) = native().await;
-        let source = native
-            .attach_native_source("accepted-extension".into(), "overflow-write".into())
-            .unwrap();
-        let (events, _received) = mpsc::channel(QUEUED_FRAMES);
-        let (overflow, mut overflowed) = watch::channel(false);
-        let wake = LegacyWake { events, overflow };
-        let projection = RuntimeProjection::RuntimeStatus(RuntimeStatusProjection {
-            profile_admission_cleanup: None,
-            account_id: None,
-            revision: 0,
-            accounts: vec![],
-            closed: false,
-        });
-        for _ in 0..QUEUED_FRAMES {
-            wake.publish(projection.clone());
-        }
-        let (mut blocked, _unread_peer) = tokio::io::duplex(1);
-        let write = tokio::spawn(async move {
-            write_legacy_event_frame(
-                &mut blocked,
-                &mut overflowed,
-                &source,
-                DesktopEnvelope::current(
-                    None,
-                    DesktopResponse::DesktopEvent(DesktopEvent::Lock {
-                        reason: "Core authority changed".into(),
-                        timestamp: 1,
-                    }),
-                ),
-            )
-            .await
-        });
-        tokio::task::yield_now().await;
-        assert!(
-            !write.is_finished(),
-            "the event writer must still be blocked"
-        );
-        wake.publish(projection);
-        assert!(
-            tokio::time::timeout(std::time::Duration::from_secs(1), write)
-                .await
-                .expect("overflow must cancel the socket write")
-                .unwrap()
-                .is_err()
-        );
-        native.shutdown().await.unwrap();
-    }
-
-    async fn assert_runtime_shutdown_retires_blocked_event(blocked_stage: &str) {
-        let (_directory, native) = native().await;
-        let source = Arc::new(
-            native
-                .attach_native_source("accepted-extension".into(), "event-shutdown".into())
-                .unwrap(),
-        );
-        let (mut client, server) = tokio::io::duplex(1);
-        let mut serving = tokio::spawn(serve_legacy_events(
-            LegacyPort { source },
-            server,
-            Some("subscribe".into()),
-        ));
-        if blocked_stage == "close" {
-            let ack: DesktopEnvelope<DesktopResponse> =
-                tokio::time::timeout(std::time::Duration::from_secs(5), read_frame(&mut client))
-                    .await
-                    .unwrap()
-                    .unwrap();
-            assert!(matches!(
-                ack.payload,
-                DesktopResponse::DesktopEventSubscription { subscribed: true }
-            ));
-        }
-        if blocked_stage == "close" {
-            native.shutdown().await.unwrap();
-        }
-        let mut first_byte = [0];
-        tokio::time::timeout(
-            std::time::Duration::from_secs(5),
-            client.read_exact(&mut first_byte),
-        )
-        .await
-        .expect("the selected event frame must start writing")
-        .unwrap();
-        if blocked_stage == "ack" {
-            native.shutdown().await.unwrap();
-        }
-        let result =
-            match tokio::time::timeout(std::time::Duration::from_millis(250), &mut serving).await {
-                Ok(result) => result.unwrap(),
-                Err(_) => {
-                    serving.abort();
-                    panic!("Core shutdown stranded the blocked {blocked_stage} event frame");
-                }
-            };
-        if blocked_stage == "ack" {
-            assert_eq!(result.unwrap_err().kind(), io::ErrorKind::ConnectionAborted);
-        } else {
-            result.unwrap();
-        }
-        let mut remaining = Vec::new();
-        tokio::time::timeout(
-            std::time::Duration::from_secs(1),
-            client.read_to_end(&mut remaining),
-        )
-        .await
-        .expect("source port must close after shutdown")
-        .unwrap();
-    }
-
-    #[tokio::test]
-    async fn runtime_shutdown_retires_event_socket_with_blocked_ack() {
-        assert_runtime_shutdown_retires_blocked_event("ack").await;
-    }
-
-    #[tokio::test]
-    async fn runtime_shutdown_retires_event_socket_with_blocked_close() {
-        assert_runtime_shutdown_retires_blocked_event("close").await;
-    }
-
-    #[tokio::test]
-    async fn runtime_shutdown_interrupts_blocked_lock_event_write() {
-        let (_directory, native) = native().await;
-        let source = native
-            .attach_native_source("accepted-extension".into(), "lock-write".into())
-            .unwrap();
-        let (_overflow, mut overflowed) = watch::channel(false);
-        let (mut blocked, mut client) = tokio::io::duplex(1);
-        let mut write = tokio::spawn(async move {
-            write_legacy_event_frame(
-                &mut blocked,
-                &mut overflowed,
-                &source,
-                DesktopEnvelope::current(
-                    None,
-                    DesktopResponse::DesktopEvent(DesktopEvent::Lock {
-                        reason: "Core authority changed".into(),
-                        timestamp: 1,
-                    }),
-                ),
-            )
-            .await
-        });
-        let mut first_byte = [0];
-        client.read_exact(&mut first_byte).await.unwrap();
-        native.shutdown().await.unwrap();
-        let result = tokio::time::timeout(std::time::Duration::from_secs(1), &mut write)
-            .await
-            .expect("Core shutdown must cancel a blocked Lock frame")
-            .unwrap();
-        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::ConnectionAborted);
-    }
-
-    #[tokio::test]
-    async fn aborted_legacy_socket_retires_source_while_encoder_retains_clone() {
-        let (_directory, native) = native().await;
-        let source = Arc::new(
-            native
-                .attach_native_source("accepted-extension".into(), "held-transport".into())
-                .unwrap(),
-        );
-        let encoder_clone = source.clone();
-        assert!(encoder_clone.snapshot().is_ok());
-        let (entered_tx, entered_rx) = tokio::sync::oneshot::channel();
-        let socket_task = tokio::spawn(async move {
-            let _port = LegacyPort { source };
-            let _ = entered_tx.send(());
-            std::future::pending::<()>().await;
-        });
-        entered_rx.await.unwrap();
-        socket_task.abort();
-        assert!(socket_task.await.unwrap_err().is_cancelled());
-        assert!(encoder_clone.snapshot().is_err());
-        native.shutdown().await.unwrap();
     }
 
     #[tokio::test]
@@ -1237,65 +615,22 @@ mod tests {
             io::ErrorKind::InvalidData
         );
 
+        native.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn existing_application_frame_cannot_open_a_source_port() {
+        let (_directory, native) = native().await;
         let (mut client, server) = UnixStream::pair().unwrap();
         let task = tokio::spawn(serve(native.clone(), server));
         write_frame(
             &mut client,
-            &LegacyRuntimeHandshake {
-                mode: crate::native_runtime_ipc::LegacyRuntimeMode::LegacySource,
-                browser_origin: crate::native_messaging_installer::allowed_extension_origins()[0]
-                    .clone(),
-                request: DesktopEnvelope {
-                    protocol_version: Some(9),
-                    request_id: Some("legacy-mismatch".into()),
-                    payload: crate::desktop_ipc::DesktopRequest::GetDesktopItemsSnapshot {
-                        account_ids: None,
-                    },
+            &crate::desktop_ipc::DesktopEnvelope::current(
+                Some("existing-first".into()),
+                crate::desktop_ipc::DesktopRequest::GetDesktopItemsSnapshot {
+                    account_ids: Some(vec!["absent-account".into()]),
                 },
-            },
-        )
-        .await
-        .unwrap();
-        let reply: DesktopEnvelope<DesktopResponse> = read_frame(&mut client).await.unwrap();
-        assert_eq!(reply.request_id.as_deref(), Some("legacy-mismatch"));
-        assert!(matches!(
-            reply.payload,
-            DesktopResponse::ProtocolMismatch {
-                expected_version: DESKTOP_PROTOCOL_VERSION,
-                received_version: Some(9)
-            }
-        ));
-        finished(task).await.unwrap();
-        native.shutdown().await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn protocol1_requires_internal_legacy_mode_and_validated_origin() {
-        let (_directory, native) = native().await;
-        let request = DesktopEnvelope::current(
-            Some("legacy-first".into()),
-            crate::desktop_ipc::DesktopRequest::GetDesktopItemsSnapshot {
-                account_ids: Some(vec!["absent-account".into()]),
-            },
-        );
-        // A browser-shaped frame cannot declare its own source attachment on the Desktop socket.
-        let (mut client, server) = UnixStream::pair().unwrap();
-        let task = tokio::spawn(serve(native.clone(), server));
-        write_frame(&mut client, &request).await.unwrap();
-        assert_eq!(
-            finished(task).await.unwrap_err().kind(),
-            io::ErrorKind::InvalidData
-        );
-
-        let (mut client, server) = UnixStream::pair().unwrap();
-        let task = tokio::spawn(serve(native.clone(), server));
-        write_frame(
-            &mut client,
-            &LegacyRuntimeHandshake {
-                mode: crate::native_runtime_ipc::LegacyRuntimeMode::LegacySource,
-                browser_origin: "chrome-extension://foreign/".into(),
-                request,
-            },
+            ),
         )
         .await
         .unwrap();
@@ -1303,62 +638,6 @@ mod tests {
             finished(task).await.unwrap_err().kind(),
             io::ErrorKind::InvalidData
         );
-        native.shutdown().await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn legacy_event_subscription_acks_and_request_eof_does_not_close_it() {
-        let (_directory, native) = native().await;
-        let (mut subscriber, server) = UnixStream::pair().unwrap();
-        let subscription = tokio::spawn(serve(native.clone(), server));
-        write_frame(
-            &mut subscriber,
-            &LegacyRuntimeHandshake {
-                mode: crate::native_runtime_ipc::LegacyRuntimeMode::LegacySource,
-                browser_origin: crate::native_messaging_installer::allowed_extension_origins()[0]
-                    .clone(),
-                request: DesktopEnvelope::current(
-                    Some("events".into()),
-                    crate::desktop_ipc::DesktopRequest::SubscribeDesktopEvents,
-                ),
-            },
-        )
-        .await
-        .unwrap();
-        let ack: DesktopEnvelope<DesktopResponse> = read_frame(&mut subscriber).await.unwrap();
-        assert_eq!(ack.request_id.as_deref(), Some("events"));
-        assert!(matches!(
-            ack.payload,
-            DesktopResponse::DesktopEventSubscription { subscribed: true }
-        ));
-
-        let (mut request, server) = UnixStream::pair().unwrap();
-        let ordinary = tokio::spawn(serve(native.clone(), server));
-        write_frame(
-            &mut request,
-            &LegacyRuntimeHandshake {
-                mode: crate::native_runtime_ipc::LegacyRuntimeMode::LegacySource,
-                browser_origin: crate::native_messaging_installer::allowed_extension_origins()[0]
-                    .clone(),
-                request: DesktopEnvelope::current(
-                    Some("status".into()),
-                    crate::desktop_ipc::DesktopRequest::GetDesktopStatus,
-                ),
-            },
-        )
-        .await
-        .unwrap();
-        let _: DesktopEnvelope<DesktopResponse> = read_frame(&mut request).await.unwrap();
-        drop(request);
-        finished(ordinary).await.unwrap();
-        assert!(tokio::time::timeout(
-            std::time::Duration::from_millis(50),
-            read_frame::<_, DesktopEnvelope<DesktopResponse>>(&mut subscriber)
-        )
-        .await
-        .is_err());
-        drop(subscriber);
-        finished(subscription).await.unwrap();
         native.shutdown().await.unwrap();
     }
 

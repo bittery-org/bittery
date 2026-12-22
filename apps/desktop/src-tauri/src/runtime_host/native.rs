@@ -302,10 +302,6 @@ mod cross_account_move_acceptance;
 pub(super) mod source_acceptance;
 
 #[cfg(all(test, unix))]
-#[path = "native_legacy_acceptance.rs"]
-mod legacy_acceptance;
-
-#[cfg(all(test, unix))]
 #[path = "native_source_cancellation_tests.rs"]
 mod source_cancellation_tests;
 

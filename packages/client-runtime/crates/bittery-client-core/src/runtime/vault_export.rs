@@ -286,7 +286,7 @@ pub(super) struct VaultExportLifetime {
 
 impl Runtime {
     /// One private Item read owner computes every Vault whose authority the captured effective
-    /// row depends on. Native legacy delivery and foreground Export share this exact scope.
+    /// row depends on. Foreground Export uses this exact scope.
     pub(super) fn vault_export_capture_scopes(
         &self,
         snapshot: &crate::replica::ReplicaSnapshot,

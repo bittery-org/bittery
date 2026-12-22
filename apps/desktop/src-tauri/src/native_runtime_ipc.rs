@@ -56,24 +56,6 @@ pub struct NativeRuntimeHandshake {
     pub browser_origin: String,
 }
 
-/// The native binary derives this origin from its validated launch argument. Browser protocol 1
-/// remains unchanged; this closed envelope exists only on the authenticated Desktop socket.
-#[cfg_attr(not(feature = "native-runtime-legacy-source"), allow(dead_code))]
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct LegacyRuntimeHandshake {
-    pub mode: LegacyRuntimeMode,
-    pub browser_origin: String,
-    pub request: crate::desktop_ipc::DesktopEnvelope<crate::desktop_ipc::DesktopRequest>,
-}
-
-#[cfg_attr(not(feature = "native-runtime-legacy-source"), allow(dead_code))]
-#[derive(Debug, Serialize, Deserialize)]
-pub enum LegacyRuntimeMode {
-    #[serde(rename = "legacySource")]
-    LegacySource,
-}
-
 #[derive(Serialize, Deserialize, TS)]
 #[serde(
     tag = "type",

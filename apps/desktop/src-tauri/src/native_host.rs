@@ -26,8 +26,6 @@ use std::io::{self, Read, Write};
 use std::os::fd::{AsRawFd, RawFd};
 use std::process::Command;
 use std::sync::Arc;
-#[cfg(feature = "native-runtime-legacy-source")]
-use tokio::io::AsyncReadExt;
 use tokio::sync::{mpsc, watch, Mutex};
 use tokio::task::JoinHandle;
 #[cfg(unix)]
@@ -40,23 +38,10 @@ const MAX_NATIVE_RESPONSE_BYTES: usize = 1024 * 1024;
 const NATIVE_INPUT_QUEUE_LENGTH: usize = 4;
 const NATIVE_OUTPUT_QUEUE_LENGTH: usize = 4;
 
-enum NativeOutput {
-    Typed(NativeResponse),
-    #[cfg(feature = "native-runtime-legacy-source")]
-    Opaque(Zeroizing<Vec<u8>>),
-}
-
-impl From<NativeResponse> for NativeOutput {
-    fn from(response: NativeResponse) -> Self {
-        Self::Typed(response)
-    }
-}
-
 fn log_native(message: &str) {
     eprintln!("[native-host] {}", message);
 }
 
-#[cfg(not(feature = "native-runtime-legacy-source"))]
 fn now_timestamp_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -131,14 +116,6 @@ fn write_native_message(response: &NativeResponse) -> io::Result<()> {
     io::stdout().write_all(&json)?;
     io::stdout().flush()?;
     Ok(())
-}
-
-#[cfg(feature = "native-runtime-legacy-source")]
-fn write_opaque_native_message(bytes: &[u8]) -> io::Result<()> {
-    let length = validate_frame_length(bytes.len(), MAX_NATIVE_RESPONSE_BYTES)?;
-    io::stdout().write_all(&length.to_le_bytes())?;
-    io::stdout().write_all(bytes)?;
-    io::stdout().flush()
 }
 
 fn validate_extension_request(
@@ -241,65 +218,6 @@ async fn send_ipc_request(request: NativeRequest) -> Result<NativeResponse, Stri
         .map_err(|error| format!("Failed reading IPC response: {}", error))
 }
 
-/// Protocol 1 stays on the browser wire. Its private source request uses a separate closed
-/// Desktop handshake whose origin comes only from this process's validated launch argument.
-#[cfg(all(feature = "native-runtime-legacy-source", any(unix, windows)))]
-async fn send_legacy_source_request(
-    handshake: native_runtime_ipc::LegacyRuntimeHandshake,
-) -> Result<Zeroizing<Vec<u8>>, String> {
-    let mut stream = connect_desktop_ipc().await?;
-    write_frame(&mut stream, &handshake)
-        .await
-        .map_err(|error| format!("Failed writing native source request: {error}"))?;
-    let mut header = [0u8; 4];
-    stream
-        .read_exact(&mut header)
-        .await
-        .map_err(|error| format!("Failed reading native source response: {error}"))?;
-    let length = u32::from_le_bytes(header) as usize;
-    validate_frame_length(length, MAX_NATIVE_RESPONSE_BYTES)
-        .map_err(|error| format!("Invalid native source response: {error}"))?;
-    let mut bytes = Zeroizing::new(vec![0u8; length]);
-    stream
-        .read_exact(&mut bytes)
-        .await
-        .map_err(|error| format!("Failed reading native source response: {error}"))?;
-    Ok(bytes)
-}
-
-#[cfg(all(feature = "native-runtime-legacy-source", not(any(unix, windows))))]
-async fn send_legacy_source_request(
-    _handshake: native_runtime_ipc::LegacyRuntimeHandshake,
-) -> Result<Zeroizing<Vec<u8>>, String> {
-    Err("Native source transport is unavailable".into())
-}
-
-enum LegacySourceForwardFrame {
-    #[cfg(not(feature = "native-runtime-legacy-source"))]
-    ExistingApplication(NativeRequest),
-    #[cfg(feature = "native-runtime-legacy-source")]
-    NativeRuntime(native_runtime_ipc::LegacyRuntimeHandshake),
-}
-
-fn legacy_source_forward_frame(
-    request: NativeRequest,
-    browser_extension_id: &str,
-) -> LegacySourceForwardFrame {
-    #[cfg(not(feature = "native-runtime-legacy-source"))]
-    {
-        let _ = browser_extension_id;
-        LegacySourceForwardFrame::ExistingApplication(request)
-    }
-    #[cfg(feature = "native-runtime-legacy-source")]
-    {
-        LegacySourceForwardFrame::NativeRuntime(native_runtime_ipc::LegacyRuntimeHandshake {
-            mode: native_runtime_ipc::LegacyRuntimeMode::LegacySource,
-            browser_origin: format!("chrome-extension://{browser_extension_id}/"),
-            request,
-        })
-    }
-}
-
 #[cfg(not(any(unix, windows)))]
 async fn send_ipc_request(_request: NativeRequest) -> Result<NativeResponse, String> {
     Err("Desktop IPC client is unavailable on this platform build".to_string())
@@ -394,14 +312,13 @@ async fn open_desktop_app(payload: DesktopRequest) -> DesktopResponse {
     }
 }
 
-async fn handle_request(request: NativeRequest, browser_extension_id: &str) -> NativeOutput {
+async fn handle_request(request: NativeRequest, browser_extension_id: &str) -> NativeResponse {
     if let Err(error) = validate_extension_request(&request.payload, browser_extension_id) {
         return NativeResponse {
             protocol_version: Some(DESKTOP_PROTOCOL_VERSION),
             request_id: request.request_id,
             payload: DesktopResponse::Error { message: error },
-        }
-        .into();
+        };
     }
 
     let request_id = request.request_id.clone();
@@ -411,7 +328,6 @@ async fn handle_request(request: NativeRequest, browser_extension_id: &str) -> N
             version: env!("CARGO_PKG_VERSION").to_string(),
         },
         request @ DesktopRequest::OpenDesktopApp { .. } => open_desktop_app(request).await,
-        #[cfg(not(feature = "native-runtime-legacy-source"))]
         DesktopRequest::GetDesktopStatus => match send_ipc_request(NativeRequest {
             protocol_version: Some(DESKTOP_PROTOCOL_VERSION),
             request_id: request_id.clone(),
@@ -429,21 +345,6 @@ async fn handle_request(request: NativeRequest, browser_extension_id: &str) -> N
                 theme: None,
             },
         },
-        #[cfg(feature = "native-runtime-legacy-source")]
-        DesktopRequest::GetDesktopStatus => {
-            let forward = NativeRequest {
-                protocol_version: Some(DESKTOP_PROTOCOL_VERSION),
-                request_id: request_id.clone(),
-                payload: DesktopRequest::GetDesktopStatus,
-            };
-            let LegacySourceForwardFrame::NativeRuntime(handshake) =
-                legacy_source_forward_frame(forward, browser_extension_id);
-            match send_legacy_source_request(handshake).await {
-                Ok(bytes) => return NativeOutput::Opaque(bytes),
-                Err(error) => DesktopResponse::Error { message: error },
-            }
-        }
-        #[cfg(not(feature = "native-runtime-legacy-source"))]
         DesktopRequest::CheckBiometricAvailable => match send_ipc_request(NativeRequest {
             protocol_version: Some(DESKTOP_PROTOCOL_VERSION),
             request_id: request_id.clone(),
@@ -458,48 +359,6 @@ async fn handle_request(request: NativeRequest, browser_extension_id: &str) -> N
                 app_running: false,
             },
         },
-        #[cfg(feature = "native-runtime-legacy-source")]
-        request @ (DesktopRequest::CheckBiometricAvailable
-        | DesktopRequest::BiometricUnlockRequest { .. }
-        | DesktopRequest::BiometricUnlockAllRequest { .. }) => {
-            let forward = NativeRequest {
-                protocol_version: Some(DESKTOP_PROTOCOL_VERSION),
-                request_id: request_id.clone(),
-                payload: request,
-            };
-            let LegacySourceForwardFrame::NativeRuntime(handshake) =
-                legacy_source_forward_frame(forward, browser_extension_id);
-            match send_legacy_source_request(handshake).await {
-                Ok(bytes) => return NativeOutput::Opaque(bytes),
-                Err(error) => DesktopResponse::Error { message: error },
-            }
-        }
-        request @ (DesktopRequest::GetDesktopAccounts
-        | DesktopRequest::GetDesktopAuthToken { .. }
-        | DesktopRequest::GetDesktopItemsSnapshot { .. }
-        | DesktopRequest::GetDesktopVaultKeys { .. }) => {
-            let forward = NativeRequest {
-                protocol_version: Some(DESKTOP_PROTOCOL_VERSION),
-                request_id: request_id.clone(),
-                payload: request,
-            };
-            match legacy_source_forward_frame(forward, browser_extension_id) {
-                #[cfg(not(feature = "native-runtime-legacy-source"))]
-                LegacySourceForwardFrame::ExistingApplication(request) => {
-                    match send_ipc_request(request).await {
-                        Ok(response) => return response.into(),
-                        Err(error) => DesktopResponse::Error { message: error },
-                    }
-                }
-                #[cfg(feature = "native-runtime-legacy-source")]
-                LegacySourceForwardFrame::NativeRuntime(handshake) => {
-                    match send_legacy_source_request(handshake).await {
-                        Ok(bytes) => return NativeOutput::Opaque(bytes),
-                        Err(error) => DesktopResponse::Error { message: error },
-                    }
-                }
-            }
-        }
         other_request => {
             let forward = NativeRequest {
                 protocol_version: Some(DESKTOP_PROTOCOL_VERSION),
@@ -508,7 +367,7 @@ async fn handle_request(request: NativeRequest, browser_extension_id: &str) -> N
             };
             match send_ipc_request(forward).await {
                 Ok(response) => {
-                    return response.into();
+                    return response;
                 }
                 Err(error) => DesktopResponse::Error { message: error },
             }
@@ -520,7 +379,6 @@ async fn handle_request(request: NativeRequest, browser_extension_id: &str) -> N
         request_id,
         payload,
     }
-    .into()
 }
 
 #[derive(Default)]
@@ -530,8 +388,7 @@ struct SubscriptionState {
 
 async fn start_event_subscription(
     request: NativeRequest,
-    browser_extension_id: &str,
-    out_tx: mpsc::Sender<NativeOutput>,
+    out_tx: mpsc::Sender<NativeResponse>,
     subscription_state: Arc<Mutex<SubscriptionState>>,
     retired_tx: watch::Sender<bool>,
 ) {
@@ -541,14 +398,11 @@ async fn start_event_subscription(
     }
     if state.task.is_some() {
         let _ = out_tx
-            .send(
-                NativeResponse {
-                    protocol_version: Some(DESKTOP_PROTOCOL_VERSION),
-                    request_id: request.request_id,
-                    payload: DesktopResponse::DesktopEventSubscription { subscribed: true },
-                }
-                .into(),
-            )
+            .send(NativeResponse {
+                protocol_version: Some(DESKTOP_PROTOCOL_VERSION),
+                request_id: request.request_id,
+                payload: DesktopResponse::DesktopEventSubscription { subscribed: true },
+            })
             .await;
         return;
     }
@@ -562,44 +416,25 @@ async fn start_event_subscription(
             Ok(stream) => stream,
             Err(error) => {
                 let _ = out_tx
-                    .send(
-                        NativeResponse {
-                            protocol_version: Some(DESKTOP_PROTOCOL_VERSION),
-                            request_id: request.request_id,
-                            payload: DesktopResponse::Error { message: error },
-                        }
-                        .into(),
-                    )
+                    .send(NativeResponse {
+                        protocol_version: Some(DESKTOP_PROTOCOL_VERSION),
+                        request_id: request.request_id,
+                        payload: DesktopResponse::Error { message: error },
+                    })
                     .await;
                 return;
             }
         };
 
-        #[cfg(feature = "native-runtime-legacy-source")]
-        let handshake = native_runtime_ipc::LegacyRuntimeHandshake {
-            mode: native_runtime_ipc::LegacyRuntimeMode::LegacySource,
-            browser_origin: format!("chrome-extension://{browser_extension_id}/"),
-            request: request.clone(),
-        };
-        #[cfg(feature = "native-runtime-legacy-source")]
-        let subscribe = write_frame(&mut stream, &handshake);
-        #[cfg(not(feature = "native-runtime-legacy-source"))]
-        let subscribe = {
-            let _ = browser_extension_id;
-            write_frame(&mut stream, &request)
-        };
-        if let Err(error) = subscribe.await {
+        if let Err(error) = write_frame(&mut stream, &request).await {
             let _ = out_tx
-                .send(
-                    NativeResponse {
-                        protocol_version: Some(DESKTOP_PROTOCOL_VERSION),
-                        request_id: request.request_id,
-                        payload: DesktopResponse::Error {
-                            message: format!("Failed writing subscribe request: {}", error),
-                        },
-                    }
-                    .into(),
-                )
+                .send(NativeResponse {
+                    protocol_version: Some(DESKTOP_PROTOCOL_VERSION),
+                    request_id: request.request_id,
+                    payload: DesktopResponse::Error {
+                        message: format!("Failed writing subscribe request: {}", error),
+                    },
+                })
                 .await;
             return;
         }
@@ -608,22 +443,19 @@ async fn start_event_subscription(
             Ok(message) => message,
             Err(error) => {
                 let _ = out_tx
-                    .send(
-                        NativeResponse {
-                            protocol_version: Some(DESKTOP_PROTOCOL_VERSION),
-                            request_id: request.request_id,
-                            payload: DesktopResponse::Error {
-                                message: format!("Failed reading subscribe ack: {}", error),
-                            },
-                        }
-                        .into(),
-                    )
+                    .send(NativeResponse {
+                        protocol_version: Some(DESKTOP_PROTOCOL_VERSION),
+                        request_id: request.request_id,
+                        payload: DesktopResponse::Error {
+                            message: format!("Failed reading subscribe ack: {}", error),
+                        },
+                    })
                     .await;
                 return;
             }
         };
 
-        if out_tx.try_send(ack.into()).is_err() {
+        if out_tx.try_send(ack).is_err() {
             retired_tx.send_replace(true);
             return;
         }
@@ -635,7 +467,7 @@ async fn start_event_subscription(
                     Ok(message) => {
                         // A blocked browser writer cannot hold the source reader behind
                         // the output queue and conceal a terminal event-stream failure.
-                        if forward_tx.try_send(message.into()).is_err() {
+                        if forward_tx.try_send(message).is_err() {
                             retired_tx.send_replace(true);
                             break;
                         }
@@ -653,24 +485,21 @@ async fn start_event_subscription(
     #[cfg(not(any(unix, windows)))]
     {
         let _ = out_tx
-            .send(
-                NativeResponse {
-                    protocol_version: Some(DESKTOP_PROTOCOL_VERSION),
-                    request_id: request.request_id,
-                    payload: DesktopResponse::Error {
-                        message: "Desktop event subscription is unavailable on this platform build"
-                            .to_string(),
-                    },
-                }
-                .into(),
-            )
+            .send(NativeResponse {
+                protocol_version: Some(DESKTOP_PROTOCOL_VERSION),
+                request_id: request.request_id,
+                payload: DesktopResponse::Error {
+                    message: "Desktop event subscription is unavailable on this platform build"
+                        .to_string(),
+                },
+            })
             .await;
     }
 }
 
 async fn stop_event_subscription(
     request_id: Option<String>,
-    out_tx: &mpsc::Sender<NativeOutput>,
+    out_tx: &mpsc::Sender<NativeResponse>,
     subscription_state: Arc<Mutex<SubscriptionState>>,
 ) {
     let mut state = subscription_state.lock().await;
@@ -679,14 +508,11 @@ async fn stop_event_subscription(
     }
 
     let _ = out_tx
-        .send(
-            NativeResponse {
-                protocol_version: Some(DESKTOP_PROTOCOL_VERSION),
-                request_id,
-                payload: DesktopResponse::DesktopEventSubscription { subscribed: false },
-            }
-            .into(),
-        )
+        .send(NativeResponse {
+            protocol_version: Some(DESKTOP_PROTOCOL_VERSION),
+            request_id,
+            payload: DesktopResponse::DesktopEventSubscription { subscribed: false },
+        })
         .await;
 }
 
@@ -820,7 +646,7 @@ async fn main() {
     let (input_tx, mut input_rx) = mpsc::channel(NATIVE_INPUT_QUEUE_LENGTH);
     spawn_legacy_input(input_tx, retired_tx.clone());
 
-    let (out_tx, mut out_rx) = mpsc::channel::<NativeOutput>(NATIVE_OUTPUT_QUEUE_LENGTH);
+    let (out_tx, mut out_rx) = mpsc::channel::<NativeResponse>(NATIVE_OUTPUT_QUEUE_LENGTH);
     let subscription_state = Arc::new(Mutex::new(SubscriptionState::default()));
 
     let writer_task = {
@@ -834,12 +660,7 @@ async fn main() {
                     response = out_rx.recv() => response,
                 };
                 let Some(response) = response else { break };
-                let written = match response {
-                    NativeOutput::Typed(response) => write_native_message(&response),
-                    #[cfg(feature = "native-runtime-legacy-source")]
-                    NativeOutput::Opaque(bytes) => write_opaque_native_message(&bytes),
-                };
-                if let Err(error) = written {
+                if let Err(error) = write_native_message(&response) {
                     log_native(&format!("failed to write response: {}", error));
                     writer_retired_tx.send_replace(true);
                     break;
@@ -887,15 +708,13 @@ async fn main() {
                                 expected_version: DESKTOP_PROTOCOL_VERSION,
                                 received_version: message.protocol_version,
                             },
-                        )
-                        .into(),
+                        ),
                     ).await.is_ok();
                 }
                 match message.payload {
                     DesktopRequest::SubscribeDesktopEvents => {
                         start_event_subscription(
                             message,
-                            &browser_extension_id,
                             out_tx.clone(),
                             subscription_state.clone(),
                             retired_tx.clone(),
@@ -927,8 +746,7 @@ async fn main() {
                         payload: DesktopResponse::Error {
                             message: error.to_string(),
                         },
-                    }
-                    .into(),
+                    },
                 ).await;
                 false
             }
@@ -951,163 +769,4 @@ async fn main() {
     }
     let _ = writer_task.await;
     log_native("stopped");
-}
-
-#[cfg(test)]
-mod legacy_source_owner_tests {
-    use super::*;
-
-    #[test]
-    fn protocol1_status_uses_the_selected_composition_owner() {
-        let request =
-            NativeRequest::current(Some("status-1".into()), DesktopRequest::GetDesktopStatus);
-        let frame = legacy_source_forward_frame(request, "accepted-origin");
-        #[cfg(not(feature = "native-runtime-legacy-source"))]
-        {
-            let LegacySourceForwardFrame::ExistingApplication(frame) = frame;
-            let encoded = serde_json::to_value(frame).unwrap();
-            assert_eq!(encoded["type"], "GET_DESKTOP_STATUS");
-            assert_eq!(encoded["requestId"], "status-1");
-            assert!(encoded.get("browserOrigin").is_none());
-        }
-        #[cfg(feature = "native-runtime-legacy-source")]
-        {
-            let LegacySourceForwardFrame::NativeRuntime(frame) = frame;
-            let encoded = serde_json::to_value(frame).unwrap();
-            assert_eq!(encoded["mode"], "legacySource");
-            assert_eq!(
-                encoded["browserOrigin"],
-                "chrome-extension://accepted-origin/"
-            );
-            assert_eq!(encoded["request"]["type"], "GET_DESKTOP_STATUS");
-            assert_eq!(encoded["request"]["requestId"], "status-1");
-        }
-    }
-
-    #[test]
-    fn protocol1_auth_token_uses_the_selected_composition_owner() {
-        let request = NativeRequest::current(
-            Some("auth-token-1".into()),
-            DesktopRequest::GetDesktopAuthToken {
-                account_id: "account-1".into(),
-            },
-        );
-        let frame = legacy_source_forward_frame(request, "accepted-origin");
-        #[cfg(not(feature = "native-runtime-legacy-source"))]
-        {
-            let LegacySourceForwardFrame::ExistingApplication(frame) = frame;
-            let encoded = serde_json::to_value(frame).unwrap();
-            assert_eq!(encoded["type"], "GET_DESKTOP_AUTH_TOKEN");
-            assert_eq!(encoded["accountId"], "account-1");
-            assert_eq!(encoded["requestId"], "auth-token-1");
-            assert!(encoded.get("browserOrigin").is_none());
-        }
-        #[cfg(feature = "native-runtime-legacy-source")]
-        {
-            let LegacySourceForwardFrame::NativeRuntime(frame) = frame;
-            let encoded = serde_json::to_value(frame).unwrap();
-            assert_eq!(encoded["mode"], "legacySource");
-            assert_eq!(
-                encoded["browserOrigin"],
-                "chrome-extension://accepted-origin/"
-            );
-            assert_eq!(encoded["request"]["type"], "GET_DESKTOP_AUTH_TOKEN");
-            assert_eq!(encoded["request"]["accountId"], "account-1");
-            assert_eq!(encoded["request"]["requestId"], "auth-token-1");
-        }
-    }
-
-    #[test]
-    fn protocol1_account_catalog_uses_the_selected_composition_owner() {
-        let request = NativeRequest::current(
-            Some("accounts-1".into()),
-            DesktopRequest::GetDesktopAccounts,
-        );
-        let frame = legacy_source_forward_frame(request, "accepted-origin");
-        #[cfg(not(feature = "native-runtime-legacy-source"))]
-        {
-            let LegacySourceForwardFrame::ExistingApplication(frame) = frame;
-            let encoded = serde_json::to_value(frame).unwrap();
-            assert_eq!(encoded["type"], "GET_DESKTOP_ACCOUNTS");
-            assert_eq!(encoded["requestId"], "accounts-1");
-            assert!(encoded.get("browserOrigin").is_none());
-        }
-        #[cfg(feature = "native-runtime-legacy-source")]
-        {
-            let LegacySourceForwardFrame::NativeRuntime(frame) = frame;
-            let encoded = serde_json::to_value(frame).unwrap();
-            assert_eq!(encoded["mode"], "legacySource");
-            assert_eq!(
-                encoded["browserOrigin"],
-                "chrome-extension://accepted-origin/"
-            );
-            assert_eq!(encoded["request"]["type"], "GET_DESKTOP_ACCOUNTS");
-            assert_eq!(encoded["request"]["requestId"], "accounts-1");
-        }
-    }
-
-    #[test]
-    fn protocol1_snapshot_uses_the_selected_composition_owner() {
-        let request = NativeRequest::current(
-            Some("snapshot-1".into()),
-            DesktopRequest::GetDesktopItemsSnapshot {
-                account_ids: Some(vec!["account-1".into()]),
-            },
-        );
-        let frame = legacy_source_forward_frame(request, "accepted-origin");
-        #[cfg(not(feature = "native-runtime-legacy-source"))]
-        {
-            let LegacySourceForwardFrame::ExistingApplication(frame) = frame;
-            let encoded = serde_json::to_value(frame).unwrap();
-            assert_eq!(encoded["type"], "GET_DESKTOP_ITEMS_SNAPSHOT");
-            assert_eq!(encoded["accountIds"], serde_json::json!(["account-1"]));
-            assert!(encoded.get("browserOrigin").is_none());
-        }
-        #[cfg(feature = "native-runtime-legacy-source")]
-        {
-            let LegacySourceForwardFrame::NativeRuntime(frame) = frame;
-            let encoded = serde_json::to_value(frame).unwrap();
-            assert_eq!(encoded["mode"], "legacySource");
-            assert_eq!(
-                encoded["browserOrigin"],
-                "chrome-extension://accepted-origin/"
-            );
-            assert_eq!(encoded["request"]["type"], "GET_DESKTOP_ITEMS_SNAPSHOT");
-            assert_eq!(
-                encoded["request"]["accountIds"],
-                serde_json::json!(["account-1"])
-            );
-        }
-    }
-
-    #[test]
-    fn protocol1_wrapped_keys_use_the_selected_composition_owner() {
-        let request = NativeRequest::current(
-            Some("wrapped-keys-1".into()),
-            DesktopRequest::GetDesktopVaultKeys {
-                account_id: "account-1".into(),
-            },
-        );
-        let frame = legacy_source_forward_frame(request, "accepted-origin");
-        #[cfg(not(feature = "native-runtime-legacy-source"))]
-        {
-            let LegacySourceForwardFrame::ExistingApplication(frame) = frame;
-            let encoded = serde_json::to_value(frame).unwrap();
-            assert_eq!(encoded["type"], "GET_DESKTOP_VAULT_KEYS");
-            assert_eq!(encoded["accountId"], "account-1");
-            assert!(encoded.get("browserOrigin").is_none());
-        }
-        #[cfg(feature = "native-runtime-legacy-source")]
-        {
-            let LegacySourceForwardFrame::NativeRuntime(frame) = frame;
-            let encoded = serde_json::to_value(frame).unwrap();
-            assert_eq!(encoded["mode"], "legacySource");
-            assert_eq!(
-                encoded["browserOrigin"],
-                "chrome-extension://accepted-origin/"
-            );
-            assert_eq!(encoded["request"]["type"], "GET_DESKTOP_VAULT_KEYS");
-            assert_eq!(encoded["request"]["accountId"], "account-1");
-        }
-    }
 }

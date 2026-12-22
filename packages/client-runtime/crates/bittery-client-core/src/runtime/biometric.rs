@@ -103,10 +103,6 @@ impl LocalAccessState {
 pub(super) struct BiometricPublicationRetirement<'a> {
     _state: std::sync::MutexGuard<'a, LocalAccessState>,
 }
-pub(super) struct BiometricReleaseGuard<'a> {
-    _state: std::sync::MutexGuard<'a, LocalAccessState>,
-}
-
 impl BiometricState {
     pub(super) fn retire(&self, account: &AccountId) {
         self.state
@@ -135,21 +131,6 @@ impl BiometricState {
     pub(super) fn generation(&self, account: &AccountId) -> (u64, u64) {
         let state = self.state.lock().expect("local access lock poisoned");
         (state.revision, *state.accounts.get(account).unwrap_or(&0))
-    }
-
-    /// Hold the same retirement mutex used by preference, policy and port changes while a
-    /// successful native disclosure crosses its final source admission boundary.
-    pub(super) fn guard_generations(
-        &self,
-        expected: &[(AccountId, (u64, u64))],
-    ) -> Option<BiometricReleaseGuard<'_>> {
-        let state = self.state.lock().expect("local access lock poisoned");
-        if expected.iter().any(|(account, generation)| {
-            (state.revision, *state.accounts.get(account).unwrap_or(&0)) != *generation
-        }) {
-            return None;
-        }
-        Some(BiometricReleaseGuard { _state: state })
     }
 }
 struct LocalAccessGuard {

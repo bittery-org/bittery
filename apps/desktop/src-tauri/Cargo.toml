@@ -6,11 +6,6 @@ authors = ["you"]
 edition = "2021"
 default-run = "Bittery"
 
-[features]
-# Enabled only with the Runtime-owned Desktop listener at the atomic application cutover.
-# The isolated protocol-1 fixture builds the actual native binary with this feature explicitly.
-native-runtime-legacy-source = []
-
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [lib]
