@@ -19,34 +19,17 @@ Object.assign(globalThis, {
 			sha256:
 				"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
 		};
-		const legacy = await new Promise<IDBDatabase>((resolve, reject) => {
-			const request = indexedDB.open(name, 2);
-			request.onupgradeneeded = () => {
-				const artifacts = request.result.createObjectStore("artifacts", {
-					keyPath: ["accountId", "operationId"],
-				});
-				artifacts.createIndex("by_account", "accountId");
-				const chunks = request.result.createObjectStore("chunks", {
-					keyPath: ["accountId", "operationId", "chunkIndex"],
-				});
-				chunks.createIndex("by_account", "accountId");
-				chunks.createIndex("by_scope", ["accountId", "operationId"]);
-				artifacts.add({ ...metadata, published: true });
-				chunks.add({
-					...scope,
-					chunkIndex: 0,
-					bytes: new Uint8Array([97, 98, 99]),
-				});
-			};
-			request.onsuccess = () => resolve(request.result);
-			request.onerror = () => reject(request.error);
-		});
-		legacy.close();
 		const { ciphertext, protectedScope, protectedMetadata } =
 			await protectedImageStorageFixture(scope, metadata);
 		const first = new IndexedDbVaultImageArtifactExecutor({
 			databaseName: name,
 		});
+		await first.invoke({ type: "begin", scope });
+		await first.invoke(
+			{ type: "writeChunk", scope, chunkIndex: 0 },
+			new Uint8Array([97, 98, 99]),
+		);
+		await first.invoke({ type: "publish", metadata });
 		const raw = (await first.invoke({
 			type: "readChunk",
 			metadata,

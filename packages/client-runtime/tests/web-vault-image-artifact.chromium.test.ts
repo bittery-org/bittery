@@ -6,7 +6,7 @@ afterAll(() => {
 	for (const server of servers) server.stop(true);
 });
 describe("Vault-image artifact in actual Chromium IndexedDB", () => {
-	test("upgrades legacy raw rows and retains exact protected bytes through store reopen and family cleanup", async () => {
+	test("keeps the raw and the protected publication of one Operation exact through store reopen and family cleanup", async () => {
 		const build = await Bun.build({
 			entrypoints: [
 				new URL(
