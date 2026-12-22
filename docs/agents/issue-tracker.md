@@ -23,6 +23,8 @@ Planning is version-controlled Markdown under `planning/`; it is not mirrored to
 5. Turn a decision-complete vertical slice into a specification with observable acceptance criteria.
 6. Create dependency-ordered task tickets. Mark a ticket `ready-for-agent` only when an agent can
    implement and verify it without inventing product or architecture decisions.
+7. Implement a ticket once it is `ready-for-agent` and its blockers are resolved. Get the smallest
+   end-to-end path passing before widening its variants.
 
 Material that cannot yet be phrased as one precise question remains under `Not yet specified` in the
 map. Tracker files share the repository's public visibility; keep secrets and unpublished
