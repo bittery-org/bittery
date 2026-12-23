@@ -242,6 +242,14 @@ async function openVaultMembers(page: Page) {
 	return dialog;
 }
 
+/** Close the members dialog. A list that is still closing inside it takes the first Escape. */
+async function closeVaultMembers(page: Page): Promise<void> {
+	await expect(async () => {
+		await page.keyboard.press("Escape");
+		await expect(page.getByRole("dialog")).toHaveCount(0, { timeout: 1000 });
+	}).toPass();
+}
+
 /** Grant a team member access to the vault the members dialog belongs to. */
 async function addVaultMember(
 	page: Page,
@@ -581,7 +589,7 @@ test("removing a Vault member ends access and replaces the key", async ({
 	try {
 		await openVault(page, vaultId);
 		await addVaultMember(page, joined.invitee.email);
-		await page.keyboard.press("Escape");
+		await closeVaultMembers(page);
 
 		// Establish that the member can decrypt the Vault's Item before the owner
 		// removes only this Vault grant. The owner's successful upload above and
@@ -625,7 +633,7 @@ test("removing a Vault member ends access and replaces the key", async ({
 		await expect(membersDialog.getByTestId("member-row")).toHaveCount(1, {
 			timeout: VAULT_READY_TIMEOUT_MS,
 		});
-		await page.keyboard.press("Escape");
+		await closeVaultMembers(page);
 
 		// A new document discards everything in memory, so these assertions prove that
 		// the new key and Attachment envelope on the Server open the content.
@@ -715,10 +723,10 @@ test("removing a Team member replaces the keys of every shared Vault", async ({
 			uiText("vaults_common_role_read_only"),
 			{ timeout: VAULT_READY_TIMEOUT_MS },
 		);
-		await page.keyboard.press("Escape");
+		await closeVaultMembers(page);
 		await openVault(page, secondVaultId);
 		await addVaultMember(page, joined.invitee.email);
-		await page.keyboard.press("Escape");
+		await closeVaultMembers(page);
 
 		// Both Vault grants are visible to the member before departure, including
 		// the Vault whose rotation manifest contains an Attachment key envelope.
@@ -815,7 +823,7 @@ test("removing a Team member replaces the keys of every shared Vault", async ({
 		await expect(remaining.getByTestId("member-row")).toHaveCount(1, {
 			timeout: VAULT_READY_TIMEOUT_MS,
 		});
-		await page.keyboard.press("Escape");
+		await closeVaultMembers(page);
 		await openVault(page, secondVaultId);
 		await expectKeyDue(page, false);
 		await expect(itemRow(page, secondItemTitle)).toBeVisible({
@@ -864,9 +872,9 @@ test("leaving and deleting an account leave a Vault that asks its owner for a ne
 	try {
 		await openVault(page, vaultId);
 		await addVaultMember(page, leaving.invitee.email, 2);
-		await page.keyboard.press("Escape");
+		await closeVaultMembers(page);
 		await addVaultMember(page, staying.invitee.email, 3);
-		await page.keyboard.press("Escape");
+		await closeVaultMembers(page);
 
 		const member = leaving.memberPage;
 		await openVault(member, vaultId);

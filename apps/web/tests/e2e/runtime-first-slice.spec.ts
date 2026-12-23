@@ -325,10 +325,12 @@ test("the Rust Runtime durably reconciles an offline create after restart and re
 		await page
 			.getByRole("button", { name: "Unlock Vault", exact: true })
 			.click();
-		await page.waitForURL("**/home", { timeout: VAULT_READY_TIMEOUT_MS });
+		await expect(itemRow(page, title)).toBeVisible({
+			timeout: VAULT_READY_TIMEOUT_MS,
+		});
 
-		// Settings has no route Items consumer. Leave Home's dashboard projections as well
-		// as the initiating Vault view before letting the Runtime dispatch continue.
+		// Settings has no route Items consumer. Leave the Vault the unlock led back to
+		// before letting the Runtime dispatch continue.
 		await page.getByRole("link", { name: "Settings", exact: true }).click();
 		await page.waitForURL("**/settings");
 		await expect(page.getByTestId("settings-tab-account")).toBeVisible({

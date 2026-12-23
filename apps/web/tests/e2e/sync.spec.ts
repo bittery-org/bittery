@@ -494,8 +494,8 @@ test("Lock releases the held stream and real Quick Unlock resumes live reception
 	await waitForItemAuthority(writer, itemId);
 	expect(readerSync.snapshot().active).toEqual([]);
 	expect(readerSync.snapshot().opened).toBe(afterLock.opened);
+	const lockedVault = new URL(reader.url()).pathname;
 	await reader.getByTestId("vault-unlock-button").click();
-	await reader.waitForURL("**/login", { timeout: VAULT_READY_TIMEOUT_MS });
 	await expect(
 		reader.getByRole("button", { name: "Unlock Vault", exact: true }),
 	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
@@ -503,7 +503,9 @@ test("Lock releases the held stream and real Quick Unlock resumes live reception
 	await reader
 		.getByRole("button", { name: "Unlock Vault", exact: true })
 		.click();
-	await reader.waitForURL("**/home", { timeout: VAULT_READY_TIMEOUT_MS });
+	await reader.waitForURL((url) => url.pathname === lockedVault, {
+		timeout: VAULT_READY_TIMEOUT_MS,
+	});
 	await openSharedVault(reader, lockedTitle);
 	await waitForStream(readerSync);
 	expect(readerSync.snapshot().opened).toBeGreaterThan(afterLock.opened);

@@ -1068,7 +1068,6 @@
 	"team_leave_dialog_action_confirm": "Leave Team",
 	"team_leave_dialog_action_leaving": "Leaving...",
 	"team_leave_dialog_toast_left": "You have left the team. Sign in again to continue.",
-	"team_leave_dialog_toast_leave_failed": "Failed to leave team",
 	"error_unexpected": "Something unexpected happened. Reload Bittery and check what is there before you try again.",
 	"error_no_answer": "No answer from the server. Check your connection and try again.",
 	"error_server_problem": "The server cannot be reached or has a problem. Try again in a moment.",

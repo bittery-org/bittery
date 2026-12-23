@@ -349,10 +349,6 @@ test("revoking a link disables it for the recipient", async ({
 	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 	await page.locator("#password").fill(user.password);
 	await page.getByRole("button", { name: "Unlock Vault", exact: true }).click();
-	await page.waitForURL("**/home", { timeout: VAULT_READY_TIMEOUT_MS });
-	await page
-		.getByRole("link", { name: uiText("nav_item_vaults"), exact: true })
-		.click();
 	await openItem(page, item.title);
 	const refreshed = await openShareHistory(page);
 	await expect(

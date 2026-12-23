@@ -1,4 +1,10 @@
-import type { BrowserContext, Locator, Page, Response } from "@playwright/test";
+import type {
+	BrowserContext,
+	Locator,
+	Page,
+	Request,
+	Response,
+} from "@playwright/test";
 import { nanoid } from "nanoid";
 import {
 	expect,
@@ -112,6 +118,10 @@ test.beforeAll(async ({ browser }) => {
 			await sheet.locator("#username").fill(`network_${suffix}`);
 			await sheet.locator("#password").fill(`Network-Pass-${suffix}!`);
 		});
+		// The other browser gets the Item from the Server.
+		await expect(
+			setupPage.getByTestId("item-detail-status-pending"),
+		).toHaveCount(0);
 	} finally {
 		await setupContext.close();
 	}
@@ -210,10 +220,14 @@ test("a page that needs the Server says so when it is gone, and opens on the nex
 test("a slow API keeps nobody waiting for a Vault, and is not an error", async () => {
 	test.setTimeout(SETUP_BUDGET_MS);
 	await simulator.simulateSlowNetwork(5000);
+	// What the page before had asked for may still arrive.
+	const asked = new Set<Request>();
+	const remember = (request: Request) => asked.add(request);
 	let answers = 0;
 	const count = (response: Response) => {
-		if (response.url().startsWith(API_ORIGIN)) answers += 1;
+		if (asked.has(response.request())) answers += 1;
 	};
+	page.on("request", remember);
 	page.on("response", count);
 	try {
 		const members = page.waitForResponse(
@@ -226,6 +240,7 @@ test("a slow API keeps nobody waiting for a Vault, and is not an error", async (
 		await askForMembers();
 		await members;
 	} finally {
+		page.off("request", remember);
 		page.off("response", count);
 	}
 	await expect(errorToast(page)).toHaveCount(0);

@@ -82,11 +82,11 @@ function navLinks(page: Page): Locator {
 	return sidebar(page).locator('[data-sidebar="group-content"] a');
 }
 
-/** One stat cell's value, which is the paragraph after its label. */
+/** One stat cell's value, which is the element after its label. */
 function statValue(strip: Locator, label: string): Locator {
 	return strip
 		.getByText(label, { exact: true })
-		.locator("xpath=following-sibling::p[1]");
+		.locator("xpath=following-sibling::*[1]");
 }
 
 function homeGreeting(page: Page): Locator {
