@@ -997,6 +997,7 @@ async fn offline_native_import_cannot_ignore_source_verified_travel_authority() 
 async fn destination_teardown_releases_borrowed_session_without_touching_source_credentials() {
     let source = sqlite_owner("desktop-S2", ClientPlatform::Desktop).await;
     let destination = sqlite_owner("standalone-S1", ClientPlatform::Extension).await;
+    crate::runtime::teardown_tests::install_empty_cleanup_ports(&destination.runtime);
     let account = AccountId::from("account-1");
     let incarnation = Incarnation::from("generation-1");
     let source_session = source

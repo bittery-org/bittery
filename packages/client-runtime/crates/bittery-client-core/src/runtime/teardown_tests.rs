@@ -36,7 +36,6 @@ enum Fault {
     WrongHostResponse,
     Platform,
     Replica,
-    PlatformAndReplica,
     CatalogDetach,
 }
 
@@ -315,7 +314,7 @@ fn build_teardown_harness(fault: Fault, opened: bool) -> Harness {
         .unwrap();
     let replica = Arc::new(ReplicaPort {
         inner: Arc::clone(&persistence),
-        fail: AtomicBool::new(matches!(fault, Fault::Replica | Fault::PlatformAndReplica)),
+        fail: AtomicBool::new(matches!(fault, Fault::Replica)),
         fail_commit: AtomicBool::new(false),
         events: Arc::clone(&events),
     });
@@ -336,7 +335,7 @@ fn build_teardown_harness(fault: Fault, opened: bool) -> Harness {
                 "two".into(),
             ),
         ])),
-        fail: AtomicBool::new(matches!(fault, Fault::Platform | Fault::PlatformAndReplica)),
+        fail: AtomicBool::new(matches!(fault, Fault::Platform)),
         events: Arc::clone(&events),
         fail_catalog_detach: AtomicBool::new(matches!(fault, Fault::CatalogDetach)),
         invocations: AtomicUsize::new(0),
@@ -511,7 +510,7 @@ async fn named_teardown_fences_then_deletes_every_authority_without_crossing_acc
     );
     assert_eq!(
         *harness.events.lock().unwrap(),
-        ["artifact", "host", "platform", "platform", "platform", "replica"]
+        ["artifact", "host", "replica", "platform", "platform", "platform"]
     );
     assert!(harness.persistence.snapshot(&target).is_none());
     assert!(harness
@@ -863,7 +862,7 @@ async fn teardown_serializes_both_an_already_admitted_request_and_a_later_racing
 
 #[tokio::test]
 async fn incomplete_teardown_keeps_the_selected_account_fenced_until_identical_retry_completes() {
-    let harness = teardown_harness(Fault::PlatformAndReplica);
+    let harness = teardown_harness(Fault::Replica);
     let account = AccountId::from("account-1");
     let restored = harness
         .runtime
@@ -905,7 +904,7 @@ async fn incomplete_teardown_keeps_the_selected_account_fenced_until_identical_r
                 account_id: account.clone(),
             },
             status: TeardownStatus::Incomplete,
-            failures: vec![TeardownPhase::PlatformStorage, TeardownPhase::Replica],
+            failures: vec![TeardownPhase::Replica],
         }
     );
 
@@ -1081,66 +1080,6 @@ async fn account_teardown_closes_and_rejects_only_the_selected_observation_scope
 }
 
 #[tokio::test]
-async fn catalog_detachment_is_a_restart_safe_dependency_of_namespace_and_replica_deletion() {
-    let harness = teardown_harness(Fault::CatalogDetach);
-    seed_restartable_catalog(&harness);
-    let account = AccountId::from("account-1");
-
-    let first = harness
-        .runtime
-        .request(
-            RuntimeRequest::RemoveAccount {
-                account_id: account.clone(),
-            },
-            RequestCancellation::new(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(
-        first,
-        RuntimeResponse::Teardown {
-            scope: TeardownScope::Account {
-                account_id: account.clone(),
-            },
-            status: TeardownStatus::Incomplete,
-            failures: vec![TeardownPhase::PlatformStorage, TeardownPhase::Replica],
-        }
-    );
-    assert!(harness.persistence.snapshot(&account).is_some());
-    assert!(harness
-        .platform
-        .values
-        .lock()
-        .unwrap()
-        .keys()
-        .any(|(_, key)| key.contains("account-1")));
-
-    let restarted = Runtime::restart_test_teardown_environment(
-        harness.replica_port,
-        harness.platform,
-        harness.artifacts,
-        harness.host,
-    );
-    restarted.open().await.unwrap();
-    let retry = restarted
-        .request(
-            RuntimeRequest::RemoveAccount {
-                account_id: account,
-            },
-            RequestCancellation::new(),
-        )
-        .await
-        .unwrap();
-    assert!(matches!(
-        retry,
-        RuntimeResponse::Teardown {
-            status: TeardownStatus::Complete,
-            ..
-        }
-    ));
-}
-
-#[tokio::test]
 async fn wrong_scope_host_cleanup_response_is_incomplete_and_retryable() {
     let harness = teardown_harness(Fault::WrongHostResponse);
     let account = AccountId::from("account-1");
@@ -1185,7 +1124,7 @@ async fn wrong_scope_host_cleanup_response_is_incomplete_and_retryable() {
 
 #[tokio::test]
 async fn wipe_converges_after_an_incomplete_account_removal() {
-    let harness = teardown_harness(Fault::PlatformAndReplica);
+    let harness = teardown_harness(Fault::Replica);
     let account = AccountId::from("account-1");
     let first = harness
         .runtime
@@ -1204,7 +1143,7 @@ async fn wipe_converges_after_an_incomplete_account_removal() {
                 account_id: account.clone(),
             },
             status: TeardownStatus::Incomplete,
-            failures: vec![TeardownPhase::PlatformStorage, TeardownPhase::Replica],
+            failures: vec![TeardownPhase::Replica],
         }
     );
 
@@ -1254,7 +1193,7 @@ async fn wipe_converges_after_an_incomplete_account_removal() {
 
 #[tokio::test]
 async fn an_unrelated_account_removal_is_not_refused_while_another_removal_is_pending() {
-    let harness = teardown_harness(Fault::PlatformAndReplica);
+    let harness = teardown_harness(Fault::Replica);
     let pending = AccountId::from("account-1");
     let unrelated = AccountId::from("account-2");
     let first = harness
@@ -1274,7 +1213,7 @@ async fn an_unrelated_account_removal_is_not_refused_while_another_removal_is_pe
                 account_id: pending.clone(),
             },
             status: TeardownStatus::Incomplete,
-            failures: vec![TeardownPhase::PlatformStorage, TeardownPhase::Replica],
+            failures: vec![TeardownPhase::Replica],
         }
     );
 
@@ -1348,7 +1287,7 @@ async fn pending_device_wipe_rejects_every_request_including_sign_in() {
         RuntimeResponse::Teardown {
             scope: TeardownScope::Device,
             status: TeardownStatus::Incomplete,
-            failures: vec![TeardownPhase::PlatformStorage, TeardownPhase::Replica],
+            failures: vec![TeardownPhase::PlatformStorage],
         }
     );
 
@@ -1453,7 +1392,10 @@ async fn a_wedged_device_is_still_wipeable_after_open_fails() {
     );
     assert_eq!(
         *harness.events.lock().unwrap(),
-        ["artifact", "host", "platform", "platform", "platform", "replica"]
+        [
+            "platform", "platform", "artifact", "host", "replica", "platform", "platform",
+            "platform"
+        ]
     );
 }
 
@@ -1499,7 +1441,7 @@ async fn a_wedged_wipe_reports_incomplete_and_converges_on_an_identical_retry() 
         RuntimeResponse::Teardown {
             scope: TeardownScope::Device,
             status: TeardownStatus::Incomplete,
-            failures: vec![TeardownPhase::PlatformStorage, TeardownPhase::Replica]
+            failures: vec![TeardownPhase::PlatformStorage]
         }
     );
     assert!(!serde_json::to_string(&first).unwrap().contains("SECRET_"));
@@ -1546,7 +1488,7 @@ async fn a_failed_wedged_wipe_leaves_a_fresh_runtime_able_to_open_and_retry() {
         RuntimeResponse::Teardown {
             scope: TeardownScope::Device,
             status: TeardownStatus::Incomplete,
-            failures: vec![TeardownPhase::PlatformStorage, TeardownPhase::Replica]
+            failures: vec![TeardownPhase::PlatformStorage]
         }
     );
     assert!(harness
@@ -1585,4 +1527,167 @@ async fn a_failed_wedged_wipe_leaves_a_fresh_runtime_able_to_open_and_retry() {
         .persistence
         .snapshot(&AccountId::from("account-1"))
         .is_none());
+}
+
+fn has_key(platform: &PlatformPort, part: &str) -> bool {
+    let values = platform.values.lock().unwrap();
+    values.keys().any(|(_, key)| key.contains(part))
+}
+
+fn seed_secrets(platform: &PlatformPort) {
+    let prefix = "bittery:runtime:platform-storage";
+    platform.values.lock().unwrap().extend(
+        [
+            (
+                "deviceSecret",
+                format!("{prefix}:account:9:account-1:incarnation:13:incarnation-1:quick-unlock"),
+            ),
+            (
+                "sessionSecret",
+                format!(
+                    "{prefix}:account:9:account-1:incarnation:13:incarnation-1:current-session"
+                ),
+            ),
+        ]
+        .map(|(area, key)| ((area.to_owned(), key), "secret".to_owned())),
+    );
+}
+
+async fn opened_with_one_account(fault: Fault) -> Harness {
+    let harness = wedged_teardown_harness(fault);
+    seed_restartable_catalog(&harness);
+    harness.runtime.open().await.unwrap();
+    seed_secrets(&harness.platform);
+    harness
+}
+
+fn restart(harness: &Harness) -> Arc<Runtime> {
+    Runtime::restart_test_teardown_environment(
+        harness.replica_port.clone(),
+        harness.platform.clone(),
+        harness.artifacts.clone(),
+        harness.host.clone(),
+    )
+}
+
+async fn teardown_status(runtime: &Runtime, request: RuntimeRequest) -> TeardownStatus {
+    match runtime
+        .request(request, RequestCancellation::new())
+        .await
+        .unwrap()
+    {
+        RuntimeResponse::Teardown { status, .. } => status,
+        other => panic!("expected a teardown answer, got {other:?}"),
+    }
+}
+
+fn remove_account_1() -> RuntimeRequest {
+    RuntimeRequest::RemoveAccount {
+        account_id: AccountId::from("account-1"),
+    }
+}
+
+/// The list of Accounts is the only record of what is left to delete, so an entry goes last.
+#[tokio::test]
+async fn a_removal_interrupted_in_its_last_stage_is_finished_by_the_next_start() {
+    for fault in [Fault::Platform, Fault::CatalogDetach] {
+        let harness = opened_with_one_account(fault).await;
+        assert_eq!(
+            teardown_status(&harness.runtime, remove_account_1()).await,
+            TeardownStatus::Incomplete
+        );
+        assert!(has_key(&harness.platform, "device-catalog"));
+
+        let restarted = restart(&harness);
+        restarted.open().await.unwrap();
+
+        assert!(!has_key(&harness.platform, "account-1"));
+        let catalog = restarted.platform_storage.load_device_catalog().await;
+        assert!(catalog.unwrap().unwrap().accounts.is_empty());
+        assert!(has_key(&harness.platform, "account-2"));
+    }
+}
+
+#[tokio::test]
+async fn a_removal_interrupted_earlier_keeps_the_account_listed_without_its_secrets() {
+    for fault in [Fault::Artifact, Fault::Host, Fault::Replica] {
+        let harness = opened_with_one_account(fault).await;
+        assert_eq!(
+            teardown_status(&harness.runtime, remove_account_1()).await,
+            TeardownStatus::Incomplete
+        );
+        assert!(!has_key(&harness.platform, "quick-unlock"));
+        assert!(!has_key(&harness.platform, "current-session"));
+
+        let restarted = restart(&harness);
+        restarted.open().await.unwrap();
+        assert!(restarted.account_teardown_is_pending(&AccountId::from("account-1")));
+        assert_eq!(
+            teardown_status(&restarted, remove_account_1()).await,
+            TeardownStatus::Complete
+        );
+        assert!(!has_key(&harness.platform, "account-1"));
+    }
+}
+
+#[tokio::test]
+async fn an_interrupted_wipe_never_looks_finished_and_a_second_one_finishes_it() {
+    for fault in [Fault::Artifact, Fault::Host, Fault::Replica] {
+        let harness = opened_with_one_account(fault).await;
+        harness.platform.values.lock().unwrap().insert(
+            (
+                "deviceSecret".into(),
+                "bittery:runtime:platform-storage:device-key".into(),
+            ),
+            "secret".into(),
+        );
+        assert_eq!(
+            teardown_status(&harness.runtime, RuntimeRequest::Wipe).await,
+            TeardownStatus::Incomplete
+        );
+        assert!(has_key(&harness.platform, "device-catalog"));
+        for secret in ["device-key", "quick-unlock", "current-session"] {
+            assert!(!has_key(&harness.platform, secret), "{secret} goes first");
+        }
+
+        let restarted = restart(&harness);
+        // Like `localStorage`, this storage keeps metadata next to the secrets, so both are gone.
+        restarted
+            .open()
+            .await
+            .expect_err("a half-wiped Device must not open as an empty one");
+        assert_eq!(
+            teardown_status(&restarted, RuntimeRequest::Wipe).await,
+            TeardownStatus::Complete
+        );
+        assert!(harness.platform.values.lock().unwrap().is_empty());
+        assert!(harness
+            .persistence
+            .snapshot(&AccountId::from("account-1"))
+            .is_none());
+    }
+}
+
+/// Lets a Runtime from another test module finish a removal: there are no files to delete.
+pub(super) fn install_empty_cleanup_ports(runtime: &Runtime) {
+    let events = Arc::new(Mutex::new(Vec::new()));
+    *runtime
+        .attachment_move_lifecycle
+        .lock()
+        .expect("Attachment Move lifecycle lock poisoned") =
+        Some(Arc::new(AttachmentMoveLifecycle::new(
+            Arc::new(attachment_move_lifecycle::TestAccountLeasePort),
+            Arc::new(ArtifactPort {
+                fail: AtomicBool::new(false),
+                wrong: AtomicBool::new(false),
+                events: Arc::clone(&events),
+                pause: Mutex::new(None),
+            }),
+        )));
+    runtime.install_teardown_host_cleanup(Arc::new(HostPort {
+        fail: AtomicBool::new(false),
+        wrong: AtomicBool::new(false),
+        events,
+        scopes: Mutex::new(Vec::new()),
+    }));
 }

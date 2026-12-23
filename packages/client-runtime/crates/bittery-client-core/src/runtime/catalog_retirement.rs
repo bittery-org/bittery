@@ -98,7 +98,11 @@ impl Runtime {
         // Restored storage may no longer contain the destination or may have completed its
         // replacement before a referring source was updated. Only the reconciled catalog owns
         // current Accounts; orphan stores cannot restore an old binding or select a replacement.
-        for account in &catalog.accounts {
+        for account in catalog
+            .accounts
+            .iter()
+            .filter(|account| !account.removal_pending())
+        {
             let source = self.load_catalog_retirement_source(account).await?;
             let mutations = source
                 .cross_account_moves
@@ -133,7 +137,7 @@ impl Runtime {
         incarnation: &crate::protocol::Incarnation,
     ) -> Result<(), RuntimeError> {
         for account in &catalog.accounts {
-            if &account.account_id == target {
+            if &account.account_id == target || account.removal_pending() {
                 continue;
             }
             let source = self.load_catalog_retirement_source(account).await?;

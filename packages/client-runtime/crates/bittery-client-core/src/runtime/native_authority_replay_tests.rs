@@ -492,7 +492,7 @@ async fn completed_native_target_removal(history: RemovedTargetHistory) {
 }
 
 #[tokio::test]
-async fn incomplete_host_removal_cannot_acknowledge_an_absent_captured_replica() {
+async fn incomplete_host_removal_cannot_acknowledge_a_captured_replica() {
     let (source, source_http) = travel_owner("incomplete-source", ClientPlatform::Desktop).await;
     let (destination, _) = travel_owner("incomplete-consumer", ClientPlatform::Extension).await;
     enable_native_account_removal(&destination)
@@ -527,14 +527,7 @@ async fn incomplete_host_removal_cannot_acknowledge_an_absent_captured_replica()
     };
     assert_eq!(status, TeardownStatus::Incomplete);
     assert_eq!(failures, vec![TeardownPhase::HostCleanup]);
-    assert!(destination
-        .runtime
-        .replica
-        .load_uncached(&account)
-        .await
-        .unwrap()
-        .is_none());
-    assert!(destination.platform.catalog().unwrap().accounts.is_empty());
+    assert!(destination.platform.catalog().unwrap().accounts[0].removal_pending());
     hide_source(&source, &source_http, &account).await;
     let restricted = source_control.source_snapshot(&source_channel).unwrap();
     assert_eq!(restricted.restrictions.len(), 1);

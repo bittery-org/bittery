@@ -102,11 +102,6 @@ impl PendingTeardown {
     }
 }
 
-struct PlatformDeletion {
-    result: Result<(), RuntimeError>,
-    replica_allowed: bool,
-}
-
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 impl TeardownHostCleanup for UnavailableTeardownHostCleanup {
@@ -165,9 +160,7 @@ impl Runtime {
     /// How far this Runtime must have started before a scope may destroy.
     ///
     /// Device Wipe requires a Runtime that is not closed, even when catalog/Replica damage prevents
-    /// open. Existing Reset journals are read when available; replacing unreadable catalog bytes
-    /// requires an independently proven fixed namespace scope. The catalog guard serializes both
-    /// recovery and ordinary namespace cleanup against open.
+    /// open.
     ///
     /// Account scope reads the Device catalog and detaches one entry from it, so it keeps the
     /// full precondition.
@@ -285,6 +278,7 @@ impl Runtime {
         for lock in &execution_locks {
             execution_guards.push(lock.lock().await);
         }
+        let mut removed_incarnation = None;
         if let (TeardownScope::Account { account_id }, Some(catalog)) = (&scope, retirement_catalog)
         {
             if let Some(active) = catalog
@@ -314,6 +308,7 @@ impl Runtime {
                 {
                     return self.incomplete_catalog_retirement(scope, TeardownPhase::Replica);
                 }
+                removed_incarnation = Some(active);
             }
         }
         self.best_effort_create_vault_remote_cleanup(&account_ids)
@@ -375,34 +370,30 @@ impl Runtime {
         }
         self.close_teardown_observations(&scope, &account_ids);
 
+        // Keys go first and the list of Accounts goes last, once everything else is gone. Until then
+        // a restart still shows what is left, and the same removal can be repeated.
         let mut failures = Vec::with_capacity(4);
+        if self
+            .delete_secrets(&scope, removed_incarnation.as_ref())
+            .await
+            .is_err()
+        {
+            failures.push(TeardownPhase::PlatformStorage);
+        }
         if self.delete_artifacts(&scope).await.is_err() {
             failures.push(TeardownPhase::AttachmentArtifacts);
         }
-        let cleanup = self
-            .teardown_host_cleanup
-            .lock()
-            .expect("teardown host cleanup lock poisoned")
-            .clone();
-        let cleanup_request = match &scope {
-            TeardownScope::Account { account_id } => TeardownHostCleanupRequest::DeleteAccount {
-                account_id: account_id.clone(),
-            },
-            TeardownScope::Device => TeardownHostCleanupRequest::WipeDevice,
-        };
-        let expected_cleanup = match &scope {
-            TeardownScope::Account { .. } => TeardownHostCleanupResponse::AccountDeleted,
-            TeardownScope::Device => TeardownHostCleanupResponse::DeviceWiped,
-        };
-        if cleanup.invoke(cleanup_request).await != Ok(expected_cleanup) {
+        if self.delete_host_data(&scope).await.is_err() {
             failures.push(TeardownPhase::HostCleanup);
         }
-        let platform = self.delete_platform_state(&scope).await;
-        if platform.result.is_err() {
-            failures.push(TeardownPhase::PlatformStorage);
-        }
-        if !platform.replica_allowed || self.delete_replica_state(&scope).await.is_err() {
-            failures.push(TeardownPhase::Replica);
+        if failures.is_empty() {
+            let forgotten = match &scope {
+                TeardownScope::Account { account_id } => self.forget_account(account_id).await,
+                TeardownScope::Device => self.forget_device().await,
+            };
+            if let Err(phase) = forgotten {
+                failures.push(phase);
+            }
         }
 
         drop(execution_guards);
@@ -701,73 +692,89 @@ impl Runtime {
         }
     }
 
-    async fn delete_platform_state(&self, scope: &TeardownScope) -> PlatformDeletion {
-        match scope {
-            TeardownScope::Account { account_id } => {
-                match self.platform_storage.load_device_catalog().await {
-                    Ok(Some(catalog)) => {
-                        if catalog
-                            .accounts
-                            .iter()
-                            .any(|account| &account.account_id == account_id)
-                        {
-                            let retained = catalog
-                                .accounts
-                                .iter()
-                                .filter(|account| &account.account_id != account_id)
-                                .cloned()
-                                .collect();
-                            let updated = match catalog.with_accounts(retained) {
-                                Ok(updated) => updated,
-                                Err(error) => {
-                                    return PlatformDeletion {
-                                        result: Err(error),
-                                        replica_allowed: false,
-                                    };
-                                }
-                            };
-                            if let Err(error) =
-                                self.platform_storage.store_device_catalog(&updated).await
-                            {
-                                return PlatformDeletion {
-                                    result: Err(error),
-                                    replica_allowed: false,
-                                };
-                            }
-                        }
-                    }
-                    Ok(None) => {}
-                    Err(error) => {
-                        return PlatformDeletion {
-                            result: Err(error),
-                            replica_allowed: false,
-                        };
-                    }
-                }
-                let result = self
-                    .platform_storage
-                    .delete_account_namespace(account_id)
-                    .await;
-                PlatformDeletion {
-                    result,
-                    replica_allowed: true,
-                }
-            }
-            TeardownScope::Device => {
-                let result = self.platform_storage.wipe_runtime_namespace().await;
-                let replica_allowed = result.is_ok();
-                PlatformDeletion {
-                    result,
-                    replica_allowed,
-                }
-            }
+    async fn delete_host_data(&self, scope: &TeardownScope) -> Result<(), RuntimeError> {
+        let cleanup = self
+            .teardown_host_cleanup
+            .lock()
+            .expect("teardown host cleanup lock poisoned")
+            .clone();
+        let (request, expected) = match scope {
+            TeardownScope::Account { account_id } => (
+                TeardownHostCleanupRequest::DeleteAccount {
+                    account_id: account_id.clone(),
+                },
+                TeardownHostCleanupResponse::AccountDeleted,
+            ),
+            TeardownScope::Device => (
+                TeardownHostCleanupRequest::WipeDevice,
+                TeardownHostCleanupResponse::DeviceWiped,
+            ),
+        };
+        if cleanup.invoke(request).await? == expected {
+            Ok(())
+        } else {
+            Err(RuntimeError::new(
+                RuntimeErrorCode::InvariantViolation,
+                "Host cleanup returned the wrong response",
+            ))
         }
     }
 
-    async fn delete_replica_state(&self, scope: &TeardownScope) -> Result<(), RuntimeError> {
-        match scope {
-            TeardownScope::Account { account_id } => self.replica.delete_account(account_id).await,
-            TeardownScope::Device => self.replica.wipe_device().await,
+    async fn delete_secrets(
+        &self,
+        scope: &TeardownScope,
+        incarnation: Option<&crate::protocol::Incarnation>,
+    ) -> Result<(), RuntimeError> {
+        match (scope, incarnation) {
+            (TeardownScope::Account { account_id }, Some(incarnation)) => {
+                self.platform_storage
+                    .remove_quick_unlock(account_id, incarnation)
+                    .await?;
+                self.platform_storage
+                    .remove_current_session(account_id, incarnation)
+                    .await
+            }
+            // Nothing is installed; the namespace goes with the rest.
+            (TeardownScope::Account { .. }, None) => Ok(()),
+            (TeardownScope::Device, _) => self.platform_storage.wipe_secrets().await,
         }
+    }
+
+    /// Deletes what makes an Account exist on this Device, its catalog entry last. Startup finishes
+    /// this for an entry marked for removal, so it must stay repeatable.
+    pub(super) async fn forget_account(&self, account_id: &AccountId) -> Result<(), TeardownPhase> {
+        self.replica
+            .delete_account(account_id)
+            .await
+            .map_err(|_| TeardownPhase::Replica)?;
+        let detach = async {
+            self.platform_storage
+                .delete_account_namespace(account_id)
+                .await?;
+            let Some(catalog) = self.platform_storage.load_device_catalog().await? else {
+                return Ok(());
+            };
+            let mut accounts = catalog.accounts.clone();
+            accounts.retain(|account| &account.account_id != account_id);
+            if accounts.len() == catalog.accounts.len() {
+                return Ok(());
+            }
+            self.platform_storage
+                .store_device_catalog(&catalog.with_accounts(accounts)?)
+                .await
+        };
+        let detached: Result<(), RuntimeError> = detach.await;
+        detached.map_err(|_| TeardownPhase::PlatformStorage)
+    }
+
+    async fn forget_device(&self) -> Result<(), TeardownPhase> {
+        self.replica
+            .wipe_device()
+            .await
+            .map_err(|_| TeardownPhase::Replica)?;
+        self.platform_storage
+            .wipe_runtime_namespace()
+            .await
+            .map_err(|_| TeardownPhase::PlatformStorage)
     }
 }

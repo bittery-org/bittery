@@ -369,7 +369,7 @@ test("Use a different account exposes Session retirement only after a second fai
 	).toBe(names.runtimeAccountId);
 });
 
-test("Danger Zone deletion keeps its first Account through fallback activation and a second local failure", async ({
+test("Danger Zone deletion keeps its Account beside another one through a second local failure", async ({
 	page,
 	browser,
 }) => {
@@ -385,7 +385,7 @@ test("Danger Zone deletion keeps its first Account through fallback activation a
 		generateTestUser(),
 	);
 	const names = await accountNames(page);
-	const fallbackRuntimeAccountId = await page.evaluate(
+	await page.evaluate(
 		async ({ activeRuntimeAccountId, activePassword, fallback }) => {
 			const cryptoModuleUrl = "/src/lib/crypto.ts";
 			const authServerModuleUrl = "/src/lib/auth-server.ts";
@@ -394,7 +394,7 @@ test("Danger Zone deletion keeps its first Account through fallback activation a
 				import(/* @vite-ignore */ authServerModuleUrl),
 			]);
 			await runtimeClient.lock(activeRuntimeAccountId);
-			const signedIn = await runtimeClient.signIn({
+			await runtimeClient.signIn({
 				serverUrl: getServerUrl(),
 				email: fallback.email,
 				masterPassword: fallback.password,
@@ -422,7 +422,6 @@ test("Danger Zone deletion keeps its first Account through fallback activation a
 				masterPassword: activePassword,
 			});
 			runtimeClient.selectAccount(activeRuntimeAccountId);
-			return signedIn.accountId;
 		},
 		{
 			activeRuntimeAccountId: names.runtimeAccountId,
@@ -473,7 +472,8 @@ test("Danger Zone deletion keeps its first Account through fallback activation a
 				return runtimeClient.resolveAccount();
 			}),
 		)
-		.toBe(fallbackRuntimeAccountId);
+		// An Account stays listed until all of it is gone, so the other one does not step in yet.
+		.toBe(names.runtimeAccountId);
 	await expect(dialog).toHaveAttribute(
 		"data-account-id",
 		names.runtimeAccountId,

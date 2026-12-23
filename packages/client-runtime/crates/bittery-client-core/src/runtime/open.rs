@@ -8,7 +8,7 @@ impl Runtime {
             return Ok(());
         }
 
-        let Some(catalog) = self.platform_storage.load_device_catalog().await? else {
+        let Some(catalog) = self.finish_interrupted_removals().await? else {
             let _publication = self.publication.lock().expect("publication lock poisoned");
             self.ensure_not_closed()?;
             self.publish_restored_accounts(&[]);
@@ -171,6 +171,33 @@ impl Runtime {
         self.publish_restored_accounts(&restored);
         self.ready.store(true, Ordering::SeqCst);
         Ok(())
+    }
+
+    /// Finishes every removal that stopped in its last stage. An Account that still has its Replica
+    /// stays listed, and the person can repeat the removal.
+    async fn finish_interrupted_removals(
+        &self,
+    ) -> Result<Option<DeviceCatalogDocument>, RuntimeError> {
+        let Some(catalog) = self.platform_storage.load_device_catalog().await? else {
+            return Ok(None);
+        };
+        for account in catalog
+            .accounts
+            .iter()
+            .filter(|account| account.removal_pending())
+        {
+            self.ensure_not_closed()?;
+            // The Replica goes first in the last stage, so one that is there means nothing of the
+            // last stage has happened.
+            let replica = self.replica.load_uncached(&account.account_id).await?;
+            if replica.is_none() && self.forget_account(&account.account_id).await.is_err() {
+                return Err(RuntimeError::new(
+                    RuntimeErrorCode::StorageUnavailable,
+                    "An interrupted Account removal could not be finished",
+                ));
+            }
+        }
+        self.platform_storage.load_device_catalog().await
     }
 
     /// How far a restart may carry one installed Account.

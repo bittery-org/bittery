@@ -1081,6 +1081,7 @@ async fn inactivity_uses_default_when_selected_account_is_removed_without_new_ho
     let clock = Arc::new(BiometricClock(AtomicU64::new(NOW_MS)));
     let http = Arc::new(OfflineTravel::default());
     let (runtime, _, _) = biometric_harness_with_clock(http.clone(), clock.clone()).await;
+    crate::runtime::teardown_tests::install_empty_cleanup_ports(&runtime);
     http.strict.store(false, Ordering::SeqCst);
     install(
         &runtime,

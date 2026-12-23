@@ -347,6 +347,15 @@ pub(crate) struct DeviceCatalogAccount {
     pub(crate) pending_retirement: Option<PendingAccountRetirementIntent>,
 }
 
+impl DeviceCatalogAccount {
+    /// Its removal has started and must be finished, so nothing may rely on its data any more.
+    pub(crate) fn removal_pending(&self) -> bool {
+        self.pending_retirement
+            .as_ref()
+            .is_some_and(|pending| pending.purpose == AccountRetirementPurpose::Remove)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(remote = "Self", rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct DeviceCatalogDocument {
@@ -1094,7 +1103,6 @@ where
 
 #[cfg(feature = "generators")]
 #[derive(schemars::JsonSchema)]
-#[allow(dead_code)]
 struct PlatformStorageContract {
     request: PlatformStorageRequest,
     response: PlatformStorageResponse,
@@ -1268,20 +1276,26 @@ impl PlatformStorage {
         self.delete(PlatformStorageValue::DeviceCatalog).await
     }
 
-    /// Removes every persisted incarnation for one explicit Account from every storage area.
+    /// Removes every persisted incarnation of one Account. Its metadata goes last.
     pub(crate) async fn delete_account_namespace(
         &self,
         account_id: &AccountId,
     ) -> Result<(), RuntimeError> {
-        let prefix = account_prefix(account_id)?;
+        self.delete_prefix_everywhere(account_prefix(account_id)?)
+            .await
+    }
+
+    /// Removes the Device key and every Account's secrets, and keeps the list of Accounts. Web
+    /// stores both Device areas together, so the prefix must not match the list.
+    pub(crate) async fn wipe_secrets(&self) -> Result<(), RuntimeError> {
+        self.delete(PlatformStorageValue::DeviceKey).await?;
         for area in [
-            PlatformStorageArea::DevicePlain,
             PlatformStorageArea::DeviceSecret,
             PlatformStorageArea::SessionSecret,
         ] {
             self.expect_done(PlatformStorageRequest::DeletePrefix {
                 area,
-                prefix: prefix.clone(),
+                prefix: format!("{KEY_PREFIX}:account:"),
             })
             .await?;
         }
@@ -1289,12 +1303,17 @@ impl PlatformStorage {
     }
 
     /// Removes only the Runtime-owned namespace, including Device documents and orphaned Accounts.
+    /// The list of Accounts goes last.
     pub(crate) async fn wipe_runtime_namespace(&self) -> Result<(), RuntimeError> {
-        let prefix = runtime_namespace_prefix();
+        self.delete_prefix_everywhere(runtime_namespace_prefix())
+            .await
+    }
+
+    async fn delete_prefix_everywhere(&self, prefix: String) -> Result<(), RuntimeError> {
         for area in [
-            PlatformStorageArea::DevicePlain,
             PlatformStorageArea::DeviceSecret,
             PlatformStorageArea::SessionSecret,
+            PlatformStorageArea::DevicePlain,
         ] {
             self.expect_done(PlatformStorageRequest::DeletePrefix {
                 area,
@@ -2965,9 +2984,9 @@ mod tests {
 
         let requests = executor.requests.lock().expect("requests lock poisoned");
         let areas = [
-            PlatformStorageArea::DevicePlain,
             PlatformStorageArea::DeviceSecret,
             PlatformStorageArea::SessionSecret,
+            PlatformStorageArea::DevicePlain,
         ];
         for (request, expected_area) in requests[..3].iter().zip(areas) {
             let PlatformStorageRequest::DeletePrefix { area, prefix } = request else {
@@ -3073,7 +3092,7 @@ mod tests {
             ),
         ]));
         let storage = PlatformStorage::new(executor.clone());
-        executor.fail_once_in(PlatformStorageArea::DeviceSecret);
+        executor.fail_once_in(PlatformStorageArea::SessionSecret);
 
         let error = storage
             .delete_account_namespace(&target)
@@ -3082,14 +3101,11 @@ mod tests {
         assert_eq!(error.code, RuntimeErrorCode::InvariantViolation);
         assert_eq!(error.message, "platform storage primitive failed");
         let after_failure = executor.keys();
-        assert!(!after_failure.iter().any(|(_, key)| key == &target_metadata));
-        assert!(!after_failure
-            .iter()
-            .any(|(_, key)| key == &target_second_metadata));
-        assert!(after_failure
-            .iter()
-            .any(|(_, key)| key == &target_quick_unlock));
-        assert!(after_failure.iter().any(|(_, key)| key == &target_session));
+        let survives = |target: &String| after_failure.iter().any(|(_, key)| key == target);
+        assert!(!survives(&target_quick_unlock), "secrets go first");
+        assert!(survives(&target_session));
+        assert!(survives(&target_metadata), "metadata goes last");
+        assert!(survives(&target_second_metadata));
 
         storage
             .delete_account_namespace(&target)

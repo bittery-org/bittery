@@ -4064,6 +4064,7 @@ async fn malformed_change_page_never_applies_authority_or_repeats_without_backof
 async fn held_stream_lifecycle_cancellation_preserves_or_deletes_only_the_requested_scope() {
     for action in ["sign-out", "remove", "wipe", "failure"] {
         let setup = setup().await;
+        crate::runtime::teardown_tests::install_empty_cleanup_ports(&setup.runtime);
         setup
             .runtime
             .request(
