@@ -231,7 +231,6 @@ impl Runtime {
                     .witness
                     .clone(),
             ),
-            raw_cleanup_pending: false,
             byte_length: metadata.byte_length(),
             content_type: metadata.content_type().to_owned(),
             sha256: metadata.sha256().to_owned(),

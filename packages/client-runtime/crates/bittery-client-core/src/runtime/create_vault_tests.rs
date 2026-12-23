@@ -1012,7 +1012,7 @@ impl super::create_vault_executor::CreateVaultExecutorPort for LostAppliedRespon
             image_url: None,
             encrypted_vault_key: intent.encrypted_vault_key.clone(),
             role: crate::replica::AuthorityVaultRole::Owner,
-            key_version: None,
+            key_version: 1,
         });
         if !self.committed.swap(true, Ordering::SeqCst) {
             return Err(super::create_vault_staging::CreateVaultStagingError::Retryable);
@@ -2742,7 +2742,6 @@ pub(super) async fn seed_image_cleanup(
             encrypted_vault_key: "wrapped".into(),
             image: Some(CreateVaultImageRecord {
                 protected_witness: None,
-                raw_cleanup_pending: false,
                 byte_length: 11,
                 content_type: "image/png".into(),
                 sha256: image_sha256.clone(),
@@ -2782,7 +2781,7 @@ pub(super) async fn seed_image_cleanup(
                     Incarnation::from("incarnation-1"),
                     1,
                     0,
-                    vec![PlanMutation::ReconcileCreateVault {
+                    vec![PlanMutation::ReconcileRetainedResult {
                         outcome: ObservedOutcome {
                             operation_id: operation_id.into(),
                             request_fingerprint: fingerprint,
@@ -2790,7 +2789,6 @@ pub(super) async fn seed_image_cleanup(
                                 code: CreateVaultOperationRejectionCode::VaultIdConflict,
                             },
                         },
-                        vault: None,
                     }],
                 ))
                 .unwrap(),

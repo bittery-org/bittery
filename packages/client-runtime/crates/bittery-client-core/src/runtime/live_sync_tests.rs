@@ -793,21 +793,12 @@ async fn run_rotation_preflight(setup: &Setup) -> Result<ReplicaSnapshot, Runtim
         .await
 }
 
-fn script_rotation_pages(setup: &Setup, capable: bool) {
+fn script_rotation_pages(setup: &Setup) {
     let snapshot = setup.runtime.replica.snapshot(&setup.account).unwrap();
-    let mut authority = snapshot.bootstrap.snapshot();
-    for vault in &mut authority.visible_vaults {
-        vault.key_version = capable.then_some(1);
-    }
-    let mut vault_page = json!({
-        "phase":"vaults", "vaults":authority.visible_vaults,
-        "hasMore":false, "nextCursor":null, "syncCursor":null
-    });
-    if capable {
-        vault_page["vaultKeyVersionIncluded"] = true.into();
-    }
+    let authority = snapshot.bootstrap.snapshot();
     setup.server.bootstrap_pages.lock().unwrap().extend([
-        vault_page,
+        json!({"phase":"vaults", "vaults":authority.visible_vaults,
+            "hasMore":false, "nextCursor":null, "syncCursor":null}),
         json!({"phase":"items", "items":authority.visible_items,
             "hasMore":false, "nextCursor":null, "syncCursor":null}),
     ]);
@@ -857,7 +848,7 @@ async fn public_zero_plan_team_leave_requires_fresh_preflight_and_terminal_conve
         false,
         false,
     );
-    script_rotation_pages(&setup, true);
+    script_rotation_pages(&setup);
     let prepared = setup
         .runtime
         .request(prepare_team_leave(&setup, None), RequestCancellation::new())
@@ -871,7 +862,7 @@ async fn public_zero_plan_team_leave_requires_fresh_preflight_and_terminal_conve
     let after_start = setup.runtime.replica.snapshot(&setup.account).unwrap();
     assert_eq!(after_start.rotation_attempts.len(), 1);
     assert_eq!(after_start.receipts.len(), 1);
-    script_rotation_pages(&setup, true);
+    script_rotation_pages(&setup);
     let completed = setup
         .runtime
         .request(
@@ -969,38 +960,6 @@ async fn public_zero_plan_team_leave_requires_fresh_preflight_and_terminal_conve
 }
 
 #[tokio::test]
-async fn public_rotation_refuses_incompatible_bootstrap_before_any_start_operation() {
-    let setup = setup().await;
-    script_team_leave(
-        &setup,
-        json!({"status":"applied","rotations":[],"personalTeamId":"personal-1"}),
-        false,
-        false,
-    );
-    script_rotation_pages(&setup, false);
-    let error = setup
-        .runtime
-        .request(prepare_team_leave(&setup, None), RequestCancellation::new())
-        .await
-        .unwrap_err();
-    assert_eq!(error.code, RuntimeErrorCode::VersionEvidenceUnavailable);
-    let snapshot = setup.runtime.replica.snapshot(&setup.account).unwrap();
-    assert!(snapshot.operations.is_empty());
-    assert!(snapshot.rotation_attempts.is_empty());
-    assert_eq!(
-        setup
-            .server
-            .rotation
-            .lock()
-            .unwrap()
-            .as_ref()
-            .unwrap()
-            .start_sends,
-        0
-    );
-}
-
-#[tokio::test]
 async fn failed_atomic_start_accept_sends_no_http_and_leaves_no_starting_attempt() {
     let setup = setup().await;
     script_team_leave(
@@ -1009,7 +968,7 @@ async fn failed_atomic_start_accept_sends_no_http_and_leaves_no_starting_attempt
         false,
         false,
     );
-    script_rotation_pages(&setup, true);
+    script_rotation_pages(&setup);
     setup
         .commits
         .reject_rotation_start_accept
@@ -1045,7 +1004,7 @@ async fn public_rotation_lost_start_and_finalize_replay_exact_bytes_and_keep_ref
         true,
         true,
     );
-    script_rotation_pages(&setup, true);
+    script_rotation_pages(&setup);
     let first = setup
         .runtime
         .request(prepare_team_leave(&setup, None), RequestCancellation::new())
@@ -1089,7 +1048,7 @@ async fn public_rotation_lost_start_and_finalize_replay_exact_bytes_and_keep_ref
             .clone()
             .unwrap()
     );
-    script_rotation_pages(&setup, true);
+    script_rotation_pages(&setup);
     let first_complete = setup
         .runtime
         .request(
@@ -1162,7 +1121,7 @@ async fn public_lost_start_cannot_substitute_later_bootstrap_for_frozen_prefligh
         true,
         false,
     );
-    script_rotation_pages(&setup, true);
+    script_rotation_pages(&setup);
     let RuntimeResponse::RotationStartPending { start_operation_id } = setup
         .runtime
         .request(prepare_team_leave(&setup, None), RequestCancellation::new())
@@ -1180,7 +1139,7 @@ async fn public_lost_start_cannot_substitute_later_bootstrap_for_frozen_prefligh
         .authority_generation_id
         .clone()
         .unwrap();
-    script_rotation_pages(&setup, true);
+    script_rotation_pages(&setup);
     let fresh = run_rotation_preflight(&setup).await.unwrap();
     assert_ne!(fresh.bootstrap.active_generation.unwrap().0, frozen);
     setup.server.rotation_clock.advance(1_000);
@@ -1221,7 +1180,7 @@ async fn public_rejected_finalize_publishes_only_after_fresh_authority() {
         false,
         false,
     );
-    script_rotation_pages(&setup, true);
+    script_rotation_pages(&setup);
     let RuntimeResponse::RotationPrepared { selection } = setup
         .runtime
         .request(prepare_team_leave(&setup, None), RequestCancellation::new())
@@ -1230,7 +1189,13 @@ async fn public_rejected_finalize_publishes_only_after_fresh_authority() {
     else {
         panic!("start")
     };
-    script_rotation_pages(&setup, false);
+    // The first refresh reads a version no Vault can have, so it proves nothing.
+    script_rotation_pages(&setup);
+    {
+        let mut pages = setup.server.bootstrap_pages.lock().unwrap();
+        pages[0]["vaults"][0]["keyVersion"] = json!(0);
+        pages.truncate(1);
+    }
     let unavailable = setup
         .runtime
         .request(
@@ -1255,7 +1220,7 @@ async fn public_rejected_finalize_publishes_only_after_fresh_authority() {
         awaiting.rotation_attempts[0].phase,
         crate::replica::RotationAttemptPhase::RejectedAwaitingRefresh { .. }
     ));
-    script_rotation_pages(&setup, true);
+    script_rotation_pages(&setup);
     let rejected = setup
         .runtime
         .request(
@@ -1273,7 +1238,7 @@ async fn public_rejected_finalize_publishes_only_after_fresh_authority() {
             code: crate::RotationFinalizeRejectionCode::RotationPlanSetMismatch
         }
     ));
-    assert_eq!(setup.server.bootstrap_reads.load(Ordering::SeqCst), 6);
+    assert_eq!(setup.server.bootstrap_reads.load(Ordering::SeqCst), 5);
 }
 
 #[tokio::test]
@@ -1285,7 +1250,7 @@ async fn public_applied_finalize_incomplete_catchup_stays_refresh_required_until
         false,
         false,
     );
-    script_rotation_pages(&setup, true);
+    script_rotation_pages(&setup);
     let RuntimeResponse::RotationPrepared { selection } = setup
         .runtime
         .request(prepare_team_leave(&setup, None), RequestCancellation::new())
@@ -1294,7 +1259,7 @@ async fn public_applied_finalize_incomplete_catchup_stays_refresh_required_until
     else {
         panic!("start")
     };
-    script_rotation_pages(&setup, true);
+    script_rotation_pages(&setup);
     setup
         .server
         .bootstrap_pages
@@ -1328,7 +1293,7 @@ async fn public_applied_finalize_incomplete_catchup_stays_refresh_required_until
     ));
     assert!(waiting.operations.is_empty());
     assert_eq!(waiting.receipts.len(), 2);
-    script_rotation_pages(&setup, true);
+    script_rotation_pages(&setup);
     let completed = setup
         .runtime
         .request(
@@ -1369,7 +1334,7 @@ async fn private_team_leave_prepares_an_authoritative_nonempty_vault_plan() {
             "idleExpiresAt":"2026-09-25T01:00:00Z", "absoluteExpiresAt":"2026-09-26T00:00:00Z"
         }]
     });
-    script_rotation_pages(&setup, true);
+    script_rotation_pages(&setup);
     let answer = setup
         .runtime
         .request(prepare_team_leave(&setup, None), RequestCancellation::new())
@@ -1471,7 +1436,7 @@ async fn private_team_leave_stages_exact_member_item_and_attachment_bytes_then_f
         }));
         script.lose_stage_once = true;
     }
-    script_rotation_pages(&setup, true);
+    script_rotation_pages(&setup);
     let RuntimeResponse::RotationPrepared { selection } = setup
         .runtime
         .request(prepare_team_leave(&setup, None), RequestCancellation::new())
@@ -1555,7 +1520,7 @@ async fn private_team_leave_stages_exact_member_item_and_attachment_bytes_then_f
         .as_mut()
         .unwrap()
         .member_role = "read-only".into();
-    script_rotation_pages(&setup, true);
+    script_rotation_pages(&setup);
     let changed_role = setup
         .runtime
         .request(
@@ -1602,7 +1567,7 @@ async fn private_team_leave_stages_exact_member_item_and_attachment_bytes_then_f
         matches!(sink.0.lock().unwrap().last(), Some(RuntimeProjection::Items(items))
         if items.items.iter().any(|item| item.vault_id == TEST_VAULT_ID))
     );
-    script_rotation_pages(&setup, true);
+    script_rotation_pages(&setup);
     let held = Arc::new(BootstrapReadGate {
         entered: Semaphore::new(0),
         release: Semaphore::new(0),
@@ -1739,7 +1704,7 @@ async fn private_team_leave_stages_exact_member_item_and_attachment_bytes_then_f
             .len(),
         4
     );
-    script_rotation_pages(&setup, true);
+    script_rotation_pages(&setup);
     {
         let mut pages = setup.server.bootstrap_pages.lock().unwrap();
         for page in pages.iter_mut() {
@@ -1789,7 +1754,7 @@ async fn prepared_live_role_rotation() -> (Setup, crate::RotationSelection) {
         script.extra_plan_member_role = Some("member".into());
         script.extra_live_member_role = Some("member".into());
     }
-    script_rotation_pages(&setup, true);
+    script_rotation_pages(&setup);
     let RuntimeResponse::RotationPrepared { selection } = setup
         .runtime
         .request(prepare_team_leave(&setup, None), RequestCancellation::new())
@@ -2302,7 +2267,7 @@ async fn private_team_leave_drains_held_stage_on_caller_loss_without_finalizing(
             "idleExpiresAt":"2026-09-25T01:00:00Z", "absoluteExpiresAt":"2026-09-26T00:00:00Z"
         }]
     });
-    script_rotation_pages(&setup, true);
+    script_rotation_pages(&setup);
     let RuntimeResponse::RotationPrepared { selection } = setup
         .runtime
         .request(prepare_team_leave(&setup, None), RequestCancellation::new())
@@ -2419,7 +2384,7 @@ async fn private_team_leave_retains_exact_finalize_after_its_first_reply_is_lost
             "idleExpiresAt":"2026-09-25T01:00:00Z", "absoluteExpiresAt":"2026-09-26T00:00:00Z"
         }]
     });
-    script_rotation_pages(&setup, true);
+    script_rotation_pages(&setup);
     let RuntimeResponse::RotationPrepared { selection } = setup
         .runtime
         .request(prepare_team_leave(&setup, None), RequestCancellation::new())
@@ -2455,7 +2420,7 @@ async fn private_team_leave_retains_exact_finalize_after_its_first_reply_is_lost
         )
         .await
         .unwrap();
-    script_rotation_pages(&setup, true);
+    script_rotation_pages(&setup);
     let answer = setup
         .runtime
         .request(
@@ -2523,7 +2488,7 @@ async fn private_nonempty_team_plan_retains_selection_without_finalizing() {
             "idleExpiresAt":"2026-09-23T01:00:00Z", "absoluteExpiresAt":"2026-09-24T00:00:00Z"
         }]
     });
-    script_rotation_pages(&setup, true);
+    script_rotation_pages(&setup);
     let answer = setup
         .runtime
         .request(prepare_team_leave(&setup, None), RequestCancellation::new())
@@ -2581,7 +2546,7 @@ async fn public_nonempty_changed_version_retains_server_plan_without_private_com
             "idleExpiresAt":"2026-09-23T01:00:00Z", "absoluteExpiresAt":"2026-09-24T00:00:00Z"
         }]
     });
-    script_rotation_pages(&setup, true);
+    script_rotation_pages(&setup);
     let error = setup
         .runtime
         .request(prepare_team_leave(&setup, None), RequestCancellation::new())
@@ -2610,7 +2575,7 @@ async fn public_nonempty_changed_version_retains_server_plan_without_private_com
             .finalize_sends,
         0
     );
-    script_rotation_pages(&setup, true);
+    script_rotation_pages(&setup);
     run_rotation_preflight(&setup).await.unwrap();
     let inspected = setup
         .runtime
@@ -2656,7 +2621,7 @@ async fn public_rotation_lock_and_cancel_preserve_account_bound_selection() {
             .start_sends,
         0
     );
-    script_rotation_pages(&setup, true);
+    script_rotation_pages(&setup);
     let RuntimeResponse::RotationPrepared { selection } = setup
         .runtime
         .request(prepare_team_leave(&setup, None), RequestCancellation::new())
@@ -2712,7 +2677,7 @@ async fn public_rotation_cancel_during_consumed_ack_leaves_an_orphan_without_fin
         false,
         false,
     );
-    script_rotation_pages(&setup, true);
+    script_rotation_pages(&setup);
     let RuntimeResponse::RotationPrepared { selection } = setup
         .runtime
         .request(prepare_team_leave(&setup, None), RequestCancellation::new())
@@ -2721,7 +2686,7 @@ async fn public_rotation_cancel_during_consumed_ack_leaves_an_orphan_without_fin
     else {
         panic!("start")
     };
-    script_rotation_pages(&setup, true);
+    script_rotation_pages(&setup);
     setup
         .commits
         .hold_rotation_consume_ack
@@ -2801,7 +2766,7 @@ async fn public_rotation_pending_lock_during_consumed_ack_leaves_no_finalize() {
         false,
         false,
     );
-    script_rotation_pages(&setup, true);
+    script_rotation_pages(&setup);
     let RuntimeResponse::RotationPrepared { selection } = setup
         .runtime
         .request(prepare_team_leave(&setup, None), RequestCancellation::new())
@@ -2810,7 +2775,7 @@ async fn public_rotation_pending_lock_during_consumed_ack_leaves_no_finalize() {
     else {
         panic!("start")
     };
-    script_rotation_pages(&setup, true);
+    script_rotation_pages(&setup);
     setup
         .commits
         .hold_rotation_consume_ack
@@ -2887,7 +2852,7 @@ async fn public_rotation_late_cancel_and_lock_preserve_admitted_finalize() {
         false,
         false,
     );
-    script_rotation_pages(&setup, true);
+    script_rotation_pages(&setup);
     let RuntimeResponse::RotationPrepared { selection } = setup
         .runtime
         .request(prepare_team_leave(&setup, None), RequestCancellation::new())
@@ -2896,7 +2861,7 @@ async fn public_rotation_late_cancel_and_lock_preserve_admitted_finalize() {
     else {
         panic!("start")
     };
-    script_rotation_pages(&setup, true);
+    script_rotation_pages(&setup);
     setup
         .commits
         .hold_rotation_consume_ack
@@ -3011,7 +2976,7 @@ async fn public_rotation_rejects_edited_and_replaced_authority_generation() {
         false,
         false,
     );
-    script_rotation_pages(&setup, true);
+    script_rotation_pages(&setup);
     let RuntimeResponse::RotationPrepared { selection } = setup
         .runtime
         .request(prepare_team_leave(&setup, None), RequestCancellation::new())
@@ -3033,7 +2998,7 @@ async fn public_rotation_rejects_edited_and_replaced_authority_generation() {
         )
         .await
         .is_err());
-    script_rotation_pages(&setup, true);
+    script_rotation_pages(&setup);
     let fresh = run_rotation_preflight(&setup).await.unwrap();
     assert_ne!(
         fresh.bootstrap.active_generation.as_ref().unwrap().0,
@@ -3077,7 +3042,7 @@ async fn failed_atomic_finalize_accept_leaves_consumed_orphan_without_http() {
         false,
         false,
     );
-    script_rotation_pages(&setup, true);
+    script_rotation_pages(&setup);
     let RuntimeResponse::RotationPrepared { selection } = setup
         .runtime
         .request(prepare_team_leave(&setup, None), RequestCancellation::new())
@@ -3144,133 +3109,63 @@ async fn failed_atomic_finalize_accept_leaves_consumed_orphan_without_http() {
 }
 
 #[tokio::test]
-async fn rotation_preflight_forces_new_ready_generation_and_requires_versioned_pages() {
-    for capable in [false, true] {
-        let setup = setup().await;
-        let before = setup.runtime.replica.snapshot(&setup.account).unwrap();
-        let mut authority = before.bootstrap.snapshot();
-        if capable {
-            for vault in &mut authority.visible_vaults {
-                vault.key_version = Some(1);
-            }
-        }
-        let mut vault_page = json!({
-            "phase":"vaults", "vaults":authority.visible_vaults,
-            "hasMore":false, "nextCursor":null, "syncCursor":null
-        });
-        if capable {
-            vault_page["vaultKeyVersionIncluded"] = true.into();
-        }
-        setup.server.bootstrap_pages.lock().unwrap().extend([
-            vault_page,
-            json!({
-                "phase":"items", "items":authority.visible_items,
-                "hasMore":false, "nextCursor":null, "syncCursor":null
-            }),
-        ]);
-        let result = run_rotation_preflight(&setup).await;
-        assert_eq!(
-            setup.server.bootstrap_reads.load(Ordering::SeqCst),
-            2,
-            "a Ready head cannot substitute for a fresh version-capable generation"
-        );
-        if capable {
-            let after = result.unwrap();
-            assert_ne!(
-                after.bootstrap.active_generation,
-                before.bootstrap.active_generation
-            );
-            assert!(
-                after.bootstrap.generations[after.bootstrap.active_generation.as_ref().unwrap()]
-                    .vault_key_version_proved
-            );
-        } else {
-            let error = match result {
-                Ok(_) => panic!("old Server must refuse before start"),
-                Err(error) => error,
-            };
-            assert_eq!(error.code, RuntimeErrorCode::VersionEvidenceUnavailable);
-        }
-        setup.runtime.close().await;
-    }
+async fn rotation_preflight_forces_a_new_ready_generation() {
+    let setup = setup().await;
+    let before = setup.runtime.replica.snapshot(&setup.account).unwrap();
+    script_rotation_pages(&setup);
+    let after = run_rotation_preflight(&setup).await.unwrap();
+    assert_eq!(
+        setup.server.bootstrap_reads.load(Ordering::SeqCst),
+        2,
+        "a Ready head cannot substitute for a fresh generation"
+    );
+    assert_ne!(
+        after.bootstrap.active_generation,
+        before.bootstrap.active_generation
+    );
+    setup.runtime.close().await;
 }
 
 #[tokio::test]
 async fn rotation_preflight_uses_the_structural_refresh_completed_after_its_pinned_cursor() {
-    for second_capable in [true, false] {
-        let setup = setup().await;
-        let before = setup.runtime.replica.snapshot(&setup.account).unwrap();
-        let mut authority = before.bootstrap.snapshot();
-        for vault in &mut authority.visible_vaults {
-            vault.key_version = Some(1);
-        }
-        let first_vaults = authority.visible_vaults.clone();
-        let first_items = authority.visible_items.clone();
-        let second_vaults = authority.visible_vaults;
-        let second_items = authority.visible_items;
-        let mut second_vault_page = json!({
-            "phase":"vaults", "vaults":second_vaults,
-            "hasMore":false, "nextCursor":null,
-            "syncCursor":{"id":"rotation-event"}
-        });
-        if second_capable {
-            second_vault_page["vaultKeyVersionIncluded"] = true.into();
-        }
-        setup.server.bootstrap_pages.lock().unwrap().extend([
-            json!({
-                "phase":"vaults", "vaults":first_vaults,
-                "hasMore":false, "nextCursor":null, "syncCursor":null,
-                "vaultKeyVersionIncluded":true
-            }),
-            json!({
-                "phase":"items", "items":first_items,
-                "hasMore":false, "nextCursor":null, "syncCursor":null
-            }),
-            second_vault_page,
-            json!({
-                "phase":"items", "items":second_items,
-                "hasMore":false, "nextCursor":null,
-                "syncCursor":{"id":"rotation-event"}
-            }),
-        ]);
-        setup.server.finite.script_sync_page(
-            vec![json!({
-                "id":"rotation-event", "type":"vault_updated", "entityType":"vault",
-                "entityId":TEST_VAULT_ID, "userId":USER, "vaultId":TEST_VAULT_ID,
-                "clientId":null, "metadata":null, "timestamp":"1700000000000", "version":2
-            })],
-            "rotation-event",
-            false,
-        );
-        setup
-            .server
-            .finite
-            .script_sync_page(Vec::new(), "rotation-event", false);
-        let result = run_rotation_preflight(&setup).await;
-        assert_eq!(
-            setup.server.bootstrap_reads.load(Ordering::SeqCst),
-            4,
-            "structural change after the first pinned watermark needs another full generation"
-        );
-        if second_capable {
-            let after = result.unwrap();
-            assert_ne!(
-                after.bootstrap.active_generation,
-                before.bootstrap.active_generation
-            );
-            assert!(
-                after.bootstrap.generations[after.bootstrap.active_generation.as_ref().unwrap()]
-                    .vault_key_version_proved
-            );
-        } else {
-            let error = match result {
-                Ok(_) => panic!("second generation lacks version proof"),
-                Err(error) => error,
-            };
-            assert_eq!(error.code, RuntimeErrorCode::VersionEvidenceUnavailable);
-        }
-        setup.runtime.close().await;
-    }
+    let setup = setup().await;
+    let before = setup.runtime.replica.snapshot(&setup.account).unwrap();
+    let authority = before.bootstrap.snapshot();
+    script_rotation_pages(&setup);
+    setup.server.bootstrap_pages.lock().unwrap().extend([
+        json!({
+            "phase":"vaults", "vaults":authority.visible_vaults,
+            "hasMore":false, "nextCursor":null, "syncCursor":{"id":"rotation-event"}
+        }),
+        json!({
+            "phase":"items", "items":authority.visible_items,
+            "hasMore":false, "nextCursor":null, "syncCursor":{"id":"rotation-event"}
+        }),
+    ]);
+    setup.server.finite.script_sync_page(
+        vec![json!({
+            "id":"rotation-event", "type":"vault_updated", "entityType":"vault",
+            "entityId":TEST_VAULT_ID, "userId":USER, "vaultId":TEST_VAULT_ID,
+            "clientId":null, "metadata":null, "timestamp":"1700000000000", "version":2
+        })],
+        "rotation-event",
+        false,
+    );
+    setup
+        .server
+        .finite
+        .script_sync_page(Vec::new(), "rotation-event", false);
+    let after = run_rotation_preflight(&setup).await.unwrap();
+    assert_eq!(
+        setup.server.bootstrap_reads.load(Ordering::SeqCst),
+        4,
+        "structural change after the first pinned watermark needs another full generation"
+    );
+    assert_ne!(
+        after.bootstrap.active_generation,
+        before.bootstrap.active_generation
+    );
+    setup.runtime.close().await;
 }
 
 #[tokio::test]
@@ -3383,7 +3278,7 @@ async fn held_old_vault_page_neither_populates_nor_abandons_a_replacement_genera
         .unwrap()
         .bootstrap
         .snapshot();
-    authority.visible_vaults[0].key_version = Some(1);
+    authority.visible_vaults[0].key_version = 1;
     setup
         .server
         .bootstrap_pages
@@ -3391,8 +3286,7 @@ async fn held_old_vault_page_neither_populates_nor_abandons_a_replacement_genera
         .unwrap()
         .push_back(json!({
             "phase":"vaults", "vaults":authority.visible_vaults,
-            "hasMore":false, "nextCursor":null, "syncCursor":null,
-            "vaultKeyVersionIncluded":true
+            "hasMore":false, "nextCursor":null, "syncCursor":null
         }));
     let runtime = setup.runtime.clone();
     let account = setup.account.clone();
@@ -3483,7 +3377,7 @@ async fn nonpositive_bootstrap_key_version_refuses_before_authority_promotion() 
     let setup = setup().await;
     let before = setup.runtime.replica.snapshot(&setup.account).unwrap();
     let mut authority = before.bootstrap.snapshot();
-    authority.visible_vaults[0].key_version = Some(0);
+    authority.visible_vaults[0].key_version = 0;
     setup
         .server
         .bootstrap_pages
@@ -3491,8 +3385,7 @@ async fn nonpositive_bootstrap_key_version_refuses_before_authority_promotion() 
         .unwrap()
         .push_back(json!({
             "phase":"vaults", "vaults":authority.visible_vaults,
-            "hasMore":false, "nextCursor":null, "syncCursor":null,
-            "vaultKeyVersionIncluded":true
+            "hasMore":false, "nextCursor":null, "syncCursor":null
         }));
     let error = match run_rotation_preflight(&setup).await {
         Ok(_) => panic!("zero version cannot prove current Vault authority"),

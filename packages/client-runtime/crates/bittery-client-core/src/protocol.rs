@@ -3212,7 +3212,6 @@ impl RuntimeError {
 
 #[cfg(feature = "generators")]
 #[derive(schemars::JsonSchema)]
-#[allow(dead_code)]
 struct RuntimeProtocolContract {
     request: RuntimeRequest,
     outcome: RuntimeOutcome,

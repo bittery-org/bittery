@@ -225,16 +225,6 @@ pub(super) fn scrub_private_item_draft(data: &mut ItemDraft) {
     }
 }
 
-// A caller that temporarily owns an Export projection can give it a bounded plaintext lifetime
-// without a second Item wipe algorithm. Export's normal foreground loan still governs delivery.
-impl Zeroize for crate::VaultExportProjection {
-    fn zeroize(&mut self) {
-        for item in &mut self.items {
-            scrub_private_item_draft(&mut item.data);
-        }
-    }
-}
-
 /// Owns completed private reads until the entire selected set succeeds. A later row failure
 /// cannot drop already decrypted Items without wiping them first.
 #[derive(Default)]

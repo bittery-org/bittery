@@ -214,7 +214,6 @@ fn persisted_create_vault_operation(account_id: &str, with_image: bool) -> Opera
         encrypted_vault_key: "opaque-wrapped-key".into(),
         image: with_image.then(|| CreateVaultImageRecord {
             protected_witness: None,
-            raw_cleanup_pending: false,
             byte_length: 11,
             content_type: "image/png".into(),
             sha256: digest.clone(),
@@ -508,7 +507,6 @@ async fn sqlite_load_rejects_receipts_whose_kind_and_resource_target_disagree() 
     let cleanup = CreateVaultCleanupObligation {
         image: CreateVaultImageRecord {
             protected_witness: None,
-            raw_cleanup_pending: false,
             byte_length: 8,
             content_type: "image/png".into(),
             sha256: "ab".repeat(32),
@@ -523,7 +521,6 @@ async fn sqlite_load_rejects_receipts_whose_kind_and_resource_target_disagree() 
     let foreign_user_cleanup = CreateVaultCleanupObligation {
         image: CreateVaultImageRecord {
             protected_witness: None,
-            raw_cleanup_pending: false,
             byte_length: 8,
             content_type: "image/png".into(),
             sha256: "ab".repeat(32),
@@ -737,7 +734,6 @@ async fn sqlite_reopen_rejects_each_create_vault_cleanup_authority_mismatch() {
         create_vault_cleanup: Some(CreateVaultCleanupObligation {
             image: CreateVaultImageRecord {
                 protected_witness: None,
-                raw_cleanup_pending: false,
                 byte_length: 1,
                 content_type: "image/jpeg".into(),
                 sha256: digest.clone(),
@@ -1239,7 +1235,6 @@ fn valid_rejected_image_receipt() -> OperationReceiptRecord {
         create_vault_cleanup: Some(CreateVaultCleanupObligation {
             image: CreateVaultImageRecord {
                 protected_witness: None,
-                raw_cleanup_pending: false,
                 byte_length: 2_097_152,
                 content_type: "image/avif".into(),
                 sha256: sha.clone(),
@@ -1654,7 +1649,6 @@ async fn ready_recording_replica() -> (Arc<RecordingPersistence>, Replica, Accou
                 raw_response_fingerprint: Sha256Fingerprint::of_bytes(b"vault-page"),
                 pinned_watermark: watermark.clone(),
                 continuation: BootstrapContinuation::Final,
-                vault_key_version_included: false,
                 vaults: vec![crate::test_fixtures::personal_vault(
                     "vault-1",
                     "user-account-matrix",
@@ -1675,7 +1669,6 @@ async fn ready_recording_replica() -> (Arc<RecordingPersistence>, Replica, Accou
                 raw_response_fingerprint: Sha256Fingerprint::of_bytes(b"item-page"),
                 pinned_watermark: watermark,
                 continuation: BootstrapContinuation::Final,
-                vault_key_version_included: false,
                 vaults: Vec::new(),
                 items: vec![authority_item(account_id.as_str(), "item-existing", 1)],
             })
@@ -1779,7 +1772,6 @@ async fn failure_scenarios() -> [FailureScenario; 4] {
                         },
                     },
                     item: Box::new(authority_item(account_id.as_str(), "item-1", 1)),
-                    cursor: None,
                 }],
             ))
             .await

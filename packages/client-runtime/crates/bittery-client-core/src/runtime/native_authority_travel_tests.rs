@@ -1970,7 +1970,6 @@ async fn native_complete_stage_omission_and_verified_selection_share_selective_c
                         id: "native-stage-watermark".into()
                     },
                     continuation: BootstrapContinuation::Final,
-                    vault_key_version_included: false,
                     vaults,
                     items: Vec::new(),
                 })

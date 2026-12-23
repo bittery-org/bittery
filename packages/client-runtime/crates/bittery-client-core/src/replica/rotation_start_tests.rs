@@ -292,11 +292,6 @@ fn rotation_start_refuses_a_changed_plan_list_and_generic_completion() {
             },
         }))
         .is_err());
-    assert!(state
-        .execute(attempted(PlanMutation::RemoveOperation {
-            operation_id: "rotation-start-3".into(),
-        }))
-        .is_err());
     assert_eq!(state.snapshot(&account).unwrap(), accepted);
 }
 

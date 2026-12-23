@@ -41,21 +41,6 @@ pub(crate) struct TeamPageHttpPage<T> {
 }
 
 impl AuthHttpClient<'_> {
-    pub(crate) async fn read_team_page<T: DeserializeOwned>(
-        &self,
-        token: &str,
-        route: TeamPageHttpRoute<'_>,
-        cancellation: RequestCancellation,
-    ) -> Result<TeamPageHttpAnswer<T>, RuntimeError> {
-        self.read_server_resource(
-            token,
-            route,
-            cancellation,
-            RuntimeErrorCode::RetryableTransport,
-        )
-        .await
-    }
-
     /// `unreachable` is the code for a Server that could not be reached: online-only
     /// foreground reads report `ConnectionRequired`, distinct from a failed answer.
     pub(crate) async fn read_server_resource<T: DeserializeOwned>(

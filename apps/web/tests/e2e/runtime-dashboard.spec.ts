@@ -12,7 +12,7 @@ import {
 const TEST_BUDGET_MS = 300_000;
 
 /** The Server resources the Dashboard used to read with a legacy credential. */
-const DASHBOARD_PATHS = ["/api/v1/vaults", "/api/v1/vault-stats"];
+const DASHBOARD_PATHS = ["/api/v1/vaults"];
 
 /**
  * Every response from a Dashboard resource, from the page or its Runtime Worker. After a

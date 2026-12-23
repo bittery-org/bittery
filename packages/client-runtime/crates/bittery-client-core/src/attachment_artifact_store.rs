@@ -101,6 +101,7 @@ impl ProvisionalAttachmentArtifactWriter {
         &self.generation
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn from_recovery(recovery: &ProvisionalAttachmentArtifactRecovery) -> Self {
         Self {
             scope: recovery.scope.clone(),

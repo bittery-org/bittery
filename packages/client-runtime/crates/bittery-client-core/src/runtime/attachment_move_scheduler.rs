@@ -36,12 +36,6 @@ use std::{
 };
 use zeroize::{Zeroize, Zeroizing};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AttachmentMoveDownloadPass {
-    Scan,
-    Transcrypt,
-}
-
 #[derive(Clone, PartialEq, Eq)]
 pub struct AttachmentMoveDownloadRequest {
     /// Invocation-scoped capability. Implementations must not persist or log it.
@@ -196,26 +190,14 @@ impl AttachmentMovePreparationFacade {
         }
     }
 
-    #[allow(
-        dead_code,
-        reason = "Ticket 46 Slice C composes the exclusive lifecycle"
-    )]
     pub(crate) fn provisional_artifacts(&self) -> Arc<dyn ProvisionalAttachmentArtifactStore> {
         Arc::clone(&self.provisional_artifacts)
     }
 
-    #[allow(
-        dead_code,
-        reason = "Ticket 46 Slice C composes the exclusive lifecycle"
-    )]
     pub(crate) fn artifacts(&self) -> Arc<dyn AttachmentArtifactStore> {
         Arc::clone(&self.artifacts)
     }
 
-    #[allow(
-        dead_code,
-        reason = "Ticket 46 Slice C composes the exclusive lifecycle"
-    )]
     pub(crate) fn transfer(&self) -> Arc<dyn AttachmentMoveTransferPort> {
         Arc::clone(&self.transfer)
     }

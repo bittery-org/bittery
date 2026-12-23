@@ -407,7 +407,6 @@ pub enum NativeAuthorityResponse {
 #[cfg(feature = "generators")]
 pub fn native_authority_contract_schema() -> serde_json::Value {
     #[derive(schemars::JsonSchema)]
-    #[allow(dead_code)]
     struct NativeAuthorityContract {
         request: NativeAuthorityRequest,
         response: NativeAuthorityResponse,

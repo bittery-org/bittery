@@ -51,6 +51,41 @@ async fn private_export_partial_read_wipes_earlier_decrypted_item() {
     setup.runtime.close().await;
 }
 
+#[test]
+fn a_finished_private_read_leaves_no_passkey_totp_or_card_secret_behind() {
+    for draft in [
+        json!({"category": "login", "data": {
+            "title": "Login", "username": "canary-user", "password": "canary-password",
+            "totpSecret": "canary-totp",
+            "passwordHistory": [{"password": "canary-old", "changedAt": "2026-09-23T00:00:00Z"}],
+            "customFields": [{"id": "field", "label": "PIN", "value": "canary-field", "type": "password"}],
+            "passkeys": [{
+                "credentialId": "canary-credential", "rpId": "example.test", "rpName": "Example",
+                "userHandle": "canary-handle", "userName": "canary-name", "userDisplayName": "User",
+                "privateKey": "canary-private-key", "publicKey": "public", "algorithm": -7,
+                "signCount": 0, "transports": [], "createdAt": "2026-09-23T00:00:00Z"
+            }]
+        }}),
+        json!({"category": "authenticator", "data": {
+            "title": "Authenticator", "totpSecret": "canary-totp", "notes": "canary-notes"
+        }}),
+        json!({"category": "credit-card", "data": {
+            "title": "Card", "cardholderName": "canary-holder", "cardNumber": "canary-number",
+            "cvv": "canary-cvv", "expiryDate": "canary-expiry"
+        }}),
+        json!({"category": "identity", "data": {
+            "title": "Identity", "ssn": "canary-ssn", "passportNumber": "canary-passport",
+            "driversLicense": "canary-license"
+        }}),
+        json!({"category": "secure-note", "data": {"title": "Note", "note": "canary-note"}}),
+    ] {
+        let mut data: crate::ItemDraft = serde_json::from_value(draft).unwrap();
+        assert!(serde_json::to_string(&data).unwrap().contains("canary"));
+        crate::runtime::vault_export::scrub_private_item_draft(&mut data);
+        assert!(!serde_json::to_string(&data).unwrap().contains("canary"));
+    }
+}
+
 struct ExportSink {
     snapshots: Mutex<Vec<RuntimeProjection>>,
     controls: Mutex<Vec<crate::ObservationControl>>,

@@ -2134,7 +2134,13 @@ async fn sync_import_retained_replay_preserves_current_authority_and_rejects_cha
             .unwrap();
         let result = harness
             .runtime
-            .reconcile_resolved_operation(&harness.account_id, &operation_id, &http, &mut session)
+            .reconcile_resolved_operation_fenced(
+                &harness.account_id,
+                &operation_id,
+                &http,
+                &mut session,
+                &mut super::outcome::OutcomeResolutionAuthBudget::default(),
+            )
             .await;
         let after = harness
             .runtime

@@ -45,26 +45,25 @@ pub(crate) use domain::{
     AuthorityVaultRole, AuthorityVaultType, BeginBootstrapPlan, BootstrapAuthority,
     BootstrapAuthoritySnapshot, BootstrapContinuation, BootstrapGenerationId, BootstrapGuard,
     BootstrapPageCursor, BootstrapPageIdentity, BootstrapPhase, CanonicalCreateVaultRequest,
-    CleanupBootstrapGenerationPlan, CleanupBootstrapGenerationResult, CreateVaultCheckpoint,
-    CreateVaultCleanupObligation, CreateVaultImageRecord, CreateVaultOperationRecord,
-    CreateVaultOperationRejectionCode, CrossAccountMoveAttachmentCheckpoint,
-    CrossAccountMoveAttachmentEvidence, CrossAccountMoveAttachmentProgress,
-    CrossAccountMoveAttachmentRegistration, CrossAccountMoveBindingStatus,
-    CrossAccountMoveBlockedReason, CrossAccountMoveChild, CrossAccountMoveDestinationBinding,
-    CrossAccountMoveDisposition, CrossAccountMoveEndpoint, CrossAccountMoveIdentity,
-    CrossAccountMoveItemOperation, CrossAccountMoveRecord, CrossAccountMoveSourceAuthority,
-    CrossAccountMoveStage, CrossAccountMoveStep, CrossAccountMoveWaitingReason, CursorAdvance,
-    ForegroundAttachmentCommitPlan, ForegroundAttachmentCommitResult, GuardedCommitPlan,
-    ImmutableHttpRequest, ImportItemsOperationRejectionCode, MarkRefreshRequiredPlan,
-    ObservedOutcome, OperationKind, OperationOutcomeResult, OperationReceiptRecord,
-    OperationRecord, OperationRejectionCode, OperationSchedulingState, PlanMutation, PlanResult,
-    PreparedMoveAttachment, PromoteBootstrapPlan, ProtectedShareCapabilityRecord,
-    RecomputedPlanResult, ReplicaItemRecord, ReplicaSnapshot, ReplicaState, ResourceRef,
-    RotationAttemptPhase, RotationAttemptRecord, RotationFinalizeRejectionCode, RotationIntent,
-    RotationMemberRecord, RotationPlanRecord, RotationResultRecord, RotationStaleDetails,
-    RotationStaleReason, RotationStartRejectionCode, Sha256Fingerprint, StageBootstrapPagePlan,
-    StageBootstrapPageResult, SyncCursor, UpdateVaultImageOperationRecord,
-    VaultMutationOperationRejectionCode, MAX_IMPORT_ITEMS,
+    CreateVaultCheckpoint, CreateVaultCleanupObligation, CreateVaultImageRecord,
+    CreateVaultOperationRecord, CreateVaultOperationRejectionCode,
+    CrossAccountMoveAttachmentCheckpoint, CrossAccountMoveAttachmentEvidence,
+    CrossAccountMoveAttachmentProgress, CrossAccountMoveAttachmentRegistration,
+    CrossAccountMoveBindingStatus, CrossAccountMoveBlockedReason, CrossAccountMoveChild,
+    CrossAccountMoveDestinationBinding, CrossAccountMoveDisposition, CrossAccountMoveEndpoint,
+    CrossAccountMoveIdentity, CrossAccountMoveItemOperation, CrossAccountMoveRecord,
+    CrossAccountMoveSourceAuthority, CrossAccountMoveStage, CrossAccountMoveStep,
+    CrossAccountMoveWaitingReason, CursorAdvance, ForegroundAttachmentCommitPlan,
+    ForegroundAttachmentCommitResult, GuardedCommitPlan, ImmutableHttpRequest,
+    ImportItemsOperationRejectionCode, MarkRefreshRequiredPlan, ObservedOutcome, OperationKind,
+    OperationOutcomeResult, OperationReceiptRecord, OperationRecord, OperationRejectionCode,
+    OperationSchedulingState, PlanMutation, PlanResult, PreparedMoveAttachment,
+    PromoteBootstrapPlan, ProtectedShareCapabilityRecord, RecomputedPlanResult, ReplicaItemRecord,
+    ReplicaSnapshot, ReplicaState, ResourceRef, RotationAttemptPhase, RotationAttemptRecord,
+    RotationFinalizeRejectionCode, RotationIntent, RotationMemberRecord, RotationPlanRecord,
+    RotationResultRecord, RotationStaleDetails, RotationStaleReason, RotationStartRejectionCode,
+    Sha256Fingerprint, StageBootstrapPagePlan, StageBootstrapPageResult, SyncCursor,
+    UpdateVaultImageOperationRecord, VaultMutationOperationRejectionCode, MAX_IMPORT_ITEMS,
 };
 
 #[cfg(feature = "generators")]
@@ -139,7 +138,7 @@ mod bootstrap_authority_tests {
             image_url: None,
             encrypted_vault_key: format!("wrapped-{value}"),
             role: AuthorityVaultRole::Owner,
-            key_version: None,
+            key_version: 1,
         }
     }
 
@@ -303,7 +302,6 @@ mod bootstrap_authority_tests {
             raw_response_fingerprint: Sha256Fingerprint([fingerprint_byte; 32]),
             pinned_watermark: watermark,
             continuation,
-            vault_key_version_included: false,
             vaults: vec![vault("vault-1")],
             items: vec![item(item_id, "vault-1")],
         }
@@ -351,7 +349,6 @@ mod bootstrap_authority_tests {
                 id: "pinned-watermark".into(),
             },
             continuation,
-            vault_key_version_included: false,
             vaults,
             items,
         }
@@ -815,22 +812,11 @@ mod bootstrap_authority_tests {
                 .unwrap(),
             PlanResult::Stale { actual_revision: 1 }
         );
-        let mut stale_cleanup = guard(&account_id, 1);
-        stale_cleanup.expected_lock_epoch = 1;
-        assert_eq!(
-            replica
-                .cleanup_bootstrap_generation(CleanupBootstrapGenerationPlan {
-                    guard: stale_cleanup,
-                    generation_id: generation("guarded"),
-                })
-                .unwrap(),
-            CleanupBootstrapGenerationResult::Stale { actual_revision: 1 }
-        );
         assert_eq!(replica.bootstrap_snapshot(&account_id).unwrap(), unchanged);
     }
 
     #[test]
-    fn abandon_and_cleanup_restore_visibility_and_protect_reachable_generations() {
+    fn abandoning_a_refresh_keeps_the_previous_items_visible() {
         let (replica, account_id) = installed();
         begin(&replica, &account_id, 0, "active");
         replica
@@ -847,26 +833,8 @@ mod bootstrap_authority_tests {
             ))
             .unwrap();
         promote(&replica, &account_id, 1, "active");
-        assert_eq!(
-            replica
-                .cleanup_bootstrap_generation(CleanupBootstrapGenerationPlan {
-                    guard: guard(&account_id, 2),
-                    generation_id: generation("active"),
-                })
-                .unwrap(),
-            CleanupBootstrapGenerationResult::Protected
-        );
 
         begin(&replica, &account_id, 2, "abandoned");
-        assert_eq!(
-            replica
-                .cleanup_bootstrap_generation(CleanupBootstrapGenerationPlan {
-                    guard: guard(&account_id, 3),
-                    generation_id: generation("abandoned"),
-                })
-                .unwrap(),
-            CleanupBootstrapGenerationResult::Protected
-        );
         assert_eq!(
             replica
                 .abandon_bootstrap(AbandonBootstrapPlan {
@@ -881,29 +849,6 @@ mod bootstrap_authority_tests {
         let ready = replica.bootstrap_snapshot(&account_id).unwrap();
         assert_eq!(ready.state, ReplicaState::Ready);
         assert_eq!(ready.visible_items, vec![item("kept-item", "vault-1")]);
-
-        let cleanup = CleanupBootstrapGenerationPlan {
-            guard: guard(&account_id, 4),
-            generation_id: generation("abandoned"),
-        };
-        assert_eq!(
-            replica
-                .cleanup_bootstrap_generation(cleanup.clone())
-                .unwrap(),
-            CleanupBootstrapGenerationResult::Applied
-        );
-        assert_eq!(
-            replica.cleanup_bootstrap_generation(cleanup).unwrap(),
-            CleanupBootstrapGenerationResult::Applied
-        );
-        assert_eq!(replica.snapshot(&account_id).unwrap().revision, 4);
-        assert_eq!(
-            replica
-                .bootstrap_snapshot(&account_id)
-                .unwrap()
-                .generation_ids,
-            vec![generation("active")]
-        );
     }
 
     #[test]
@@ -1284,7 +1229,6 @@ impl Replica {
             raw_response_fingerprint: Sha256Fingerprint::of_bytes(b"binding-upload-vaults"),
             pinned_watermark: SyncCursor::CapturedEmpty,
             continuation: BootstrapContinuation::Final,
-            vault_key_version_included: false,
             vaults: vec![vault],
             items: Vec::new(),
         })
@@ -1301,7 +1245,6 @@ impl Replica {
             raw_response_fingerprint: Sha256Fingerprint::of_bytes(b"binding-upload-items"),
             pinned_watermark: SyncCursor::CapturedEmpty,
             continuation: BootstrapContinuation::Final,
-            vault_key_version_included: false,
             vaults: Vec::new(),
             items: vec![item],
         })
@@ -1321,10 +1264,6 @@ impl Replica {
             .ok_or_else(|| replica_invariant("binding Upload seed lost promoted authority"))
     }
 
-    #[allow(
-        dead_code,
-        reason = "used by the guarded persistence conformance surface"
-    )]
     pub(crate) async fn load(
         &self,
         account_id: &AccountId,
@@ -1588,10 +1527,6 @@ impl Replica {
         }
     }
 
-    #[allow(
-        dead_code,
-        reason = "used by the guarded persistence conformance surface"
-    )]
     pub(crate) async fn execute(
         &self,
         mut plan: GuardedCommitPlan,
@@ -2010,28 +1945,6 @@ impl Replica {
             .await
     }
 
-    #[allow(
-        dead_code,
-        reason = "cleanup runs after a later generation is abandoned"
-    )]
-    pub(crate) async fn cleanup_bootstrap_generation(
-        &self,
-        plan: CleanupBootstrapGenerationPlan,
-    ) -> Result<CleanupBootstrapGenerationResult, RuntimeError> {
-        let account_id = plan.guard.account_id.clone();
-        let Some(current) = self.load_uncached(&account_id).await? else {
-            return Ok(CleanupBootstrapGenerationResult::Missing);
-        };
-        let mut account = AccountReplica::from_snapshot(current.clone());
-        let result = account.cleanup_bootstrap_generation(plan)?;
-        if result != CleanupBootstrapGenerationResult::Applied {
-            return Ok(result);
-        }
-        self.commit_bootstrap_snapshot(current, account.snapshot(), false)
-            .await?;
-        Ok(result)
-    }
-
     pub(crate) async fn apply_sync_item_authority(
         &self,
         guard: BootstrapGuard,
@@ -2409,7 +2322,6 @@ impl InMemoryReplica {
                     raw_response_fingerprint: Sha256Fingerprint::of_bytes(b"test-vault-phase"),
                     pinned_watermark: plan.pinned_watermark.clone(),
                     continuation: BootstrapContinuation::Final,
-                    vault_key_version_included: false,
                     vaults: std::mem::take(&mut plan.vaults),
                     items: Vec::new(),
                 };
@@ -2445,18 +2357,6 @@ impl InMemoryReplica {
             return Ok(PlanResult::Missing);
         };
         account.abandon_bootstrap(plan)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn cleanup_bootstrap_generation(
-        &self,
-        plan: CleanupBootstrapGenerationPlan,
-    ) -> Result<CleanupBootstrapGenerationResult, RuntimeError> {
-        let mut state = self.state.lock().expect("replica lock poisoned");
-        let Some(account) = state.accounts.get_mut(&plan.guard.account_id) else {
-            return Ok(CleanupBootstrapGenerationResult::Missing);
-        };
-        account.cleanup_bootstrap_generation(plan)
     }
 
     /// Promotes one complete Bootstrap generation holding a single personal Vault.
@@ -2507,7 +2407,6 @@ impl InMemoryReplica {
             raw_response_fingerprint: Sha256Fingerprint::of_bytes(b"seeded-vault-page"),
             pinned_watermark: SyncCursor::CapturedEmpty,
             continuation: BootstrapContinuation::Final,
-            vault_key_version_included: false,
             vaults,
             items: Vec::new(),
         })?;
@@ -2519,7 +2418,6 @@ impl InMemoryReplica {
             raw_response_fingerprint: Sha256Fingerprint::of_bytes(b"seeded-item-page"),
             pinned_watermark: SyncCursor::CapturedEmpty,
             continuation: BootstrapContinuation::Final,
-            vault_key_version_included: false,
             vaults: Vec::new(),
             items,
         })?;
@@ -3086,6 +2984,16 @@ mod persistence_contract_tests {
         crate::test_fixtures::test_overlay(AccountId::from(account_id), item_id, operation_id)
     }
 
+    fn rejection(operation: &OperationRecord) -> ObservedOutcome {
+        ObservedOutcome {
+            operation_id: operation.operation_id.clone(),
+            request_fingerprint: operation.request_fingerprint,
+            result: OperationOutcomeResult::Rejected {
+                code: OperationRejectionCode::VaultReadOnly,
+            },
+        }
+    }
+
     fn operation(operation_id: &str, item_id: &str) -> OperationRecord {
         crate::test_fixtures::test_operation(operation_id, item_id)
     }
@@ -3404,7 +3312,7 @@ mod persistence_contract_tests {
                         "item-invalid",
                         "operation-1",
                     )),
-                    PlanMutation::RemoveOperation {
+                    PlanMutation::AcknowledgeShareResult {
                         operation_id: "unknown-operation".into(),
                     },
                 ],
@@ -3462,8 +3370,8 @@ mod persistence_contract_tests {
                     incarnation.clone(),
                     1,
                     0,
-                    vec![PlanMutation::RemoveOperation {
-                        operation_id: "operation-1".into(),
+                    vec![PlanMutation::RetainRejection {
+                        outcome: rejection(&operation("operation-1", "item-1")),
                     }],
                 ))
                 .await
@@ -3496,13 +3404,7 @@ mod persistence_contract_tests {
                 .unwrap(),
             PlanResult::Applied { .. }
         ));
-        let rejected = ObservedOutcome {
-            operation_id: "operation-2".into(),
-            request_fingerprint: accepted.request_fingerprint,
-            result: OperationOutcomeResult::Rejected {
-                code: OperationRejectionCode::VaultReadOnly,
-            },
-        };
+        let rejected = rejection(&accepted);
 
         // The same Operation ID answered for other bytes is identity reuse, and it moves nothing.
         let reused = replica
@@ -3516,7 +3418,6 @@ mod persistence_contract_tests {
                         request_fingerprint: Sha256Fingerprint([3; 32]),
                         ..rejected.clone()
                     },
-                    cursor: None,
                 }],
             ))
             .await
@@ -3525,7 +3426,7 @@ mod persistence_contract_tests {
         let untouched = replica.load(&account_id).await.unwrap().unwrap();
         assert_eq!(untouched.revision, 3);
         assert_eq!(untouched.operations.len(), 1);
-        assert!(untouched.receipts.is_empty());
+        assert_eq!(untouched.receipts.len(), 1);
 
         assert!(matches!(
             replica
@@ -3534,10 +3435,7 @@ mod persistence_contract_tests {
                     incarnation.clone(),
                     3,
                     0,
-                    vec![PlanMutation::RetainRejection {
-                        outcome: rejected,
-                        cursor: None,
-                    }],
+                    vec![PlanMutation::RetainRejection { outcome: rejected }],
                 ))
                 .await
                 .unwrap(),
@@ -3549,9 +3447,12 @@ mod persistence_contract_tests {
             .items
             .iter()
             .any(|overlay| overlay.item_id == "item-2"));
-        assert_eq!(completed.receipts.len(), 1);
-        assert_eq!(completed.receipts[0].operation_id, "operation-2");
-        assert_eq!(completed.receipts[0].completed_at_revision, 4);
+        let receipt = completed
+            .receipts
+            .iter()
+            .find(|receipt| receipt.operation_id == "operation-2")
+            .unwrap();
+        assert_eq!(receipt.completed_at_revision, 4);
 
         // The compact receipt outlives the Operation, so its identity cannot be accepted again.
         let replayed = replica
@@ -3602,17 +3503,25 @@ mod persistence_contract_tests {
                 Incarnation::from("incarnation-1"),
                 41,
                 0,
-                vec![PlanMutation::RemoveOperation {
-                    operation_id: "operation-1".into(),
+                vec![PlanMutation::RetainRejection {
+                    outcome: rejection(&operation("operation-1", "item-1")),
                 }],
             ),
         )
         .unwrap()
         .wire;
-        let request = ReplicaPersistenceRequest::Commit { prepared };
+        let mut request =
+            serde_json::to_value(ReplicaPersistenceRequest::Commit { prepared }).unwrap();
+        // The first write is the receipt, whose payload is an opaque JSON string.
+        let receipt = request["prepared"]["writes"]
+            .as_array_mut()
+            .unwrap()
+            .remove(0);
+        assert_eq!(receipt["type"], "put");
+        assert_eq!(receipt["row"]["store"], "operationReceipts");
 
         assert_eq!(
-            serde_json::to_value(request).unwrap(),
+            request,
             serde_json::json!({
                 "type": "commit",
                 "prepared": {
@@ -3723,8 +3632,8 @@ mod persistence_contract_tests {
                 vec![
                     PlanMutation::AcceptOperation(operation("operation-new", "item-new")),
                     PlanMutation::PutOptimisticItem(item("account-1", "item-new", "operation-new")),
-                    PlanMutation::RemoveOperation {
-                        operation_id: "operation-old".into(),
+                    PlanMutation::RetainRejection {
+                        outcome: rejection(&operation("operation-old", "item-old")),
                     },
                 ],
             ),
@@ -3735,14 +3644,15 @@ mod persistence_contract_tests {
         let wire = serde_json::to_value(prepared).unwrap();
         assert_eq!(wire["expected"]["replicaRevision"], "4");
         assert_eq!(wire["nextHead"]["replicaRevision"], "5");
-        assert_eq!(wire["writes"].as_array().unwrap().len(), 3);
+        assert_eq!(wire["writes"].as_array().unwrap().len(), 4);
         assert_eq!(wire["writes"][0]["type"], "put");
         assert_eq!(wire["writes"][0]["row"]["store"], "operations");
         assert!(wire["writes"][0]["row"]["payloadJson"].is_string());
-        assert_eq!(wire["writes"][2]["type"], "delete");
-        assert_eq!(wire["writes"][2]["store"], "operations");
+        assert_eq!(wire["writes"][2]["row"]["store"], "operationReceipts");
+        assert_eq!(wire["writes"][3]["type"], "delete");
+        assert_eq!(wire["writes"][3]["store"], "operations");
         assert!(wire.to_string().find("acceptOperation").is_none());
-        assert!(wire.to_string().find("removeOperation").is_none());
+        assert!(wire.to_string().find("retainRejection").is_none());
     }
 
     #[test]

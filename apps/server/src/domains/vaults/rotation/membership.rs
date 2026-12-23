@@ -4,8 +4,6 @@ use super::failure::RotationFailure;
 use crate::db::enums::OperationRejectionCode as Code;
 use serde::Serialize;
 use serde_json::json;
-#[cfg(test)]
-use sqlx::PgPool;
 use sqlx::{query, query_as, Postgres, Transaction};
 
 use crate::{
@@ -270,74 +268,38 @@ pub(crate) async fn finalize_removal_in_transaction(
 }
 
 #[cfg(test)]
-pub(crate) async fn create_removal_plan(
-    pool: &PgPool,
-    deployment_mode: DeploymentMode,
-    actor_id: &str,
-    vault_id: &str,
-    target_id: &str,
-) -> Result<RotationPlanSummary, AppError> {
-    let mut tx = crate::db::events::begin_serializable_sync_event_transaction(pool)
-        .await
-        .map_err(|error| database_error(error, "Rotation test transaction failed"))?;
-    let result =
-        create_removal_plan_in_transaction(&mut tx, deployment_mode, actor_id, vault_id, target_id)
-            .await?;
-    tx.commit()
-        .await
-        .map_err(|error| database_error(error, "Rotation test transaction failed"))?;
-    Ok(result)
-}
-#[cfg(test)]
-pub(crate) async fn finalize_removal(
-    pool: &PgPool,
-    deployment_mode: DeploymentMode,
-    actor_id: &str,
-    vault_id: &str,
-    target_id: &str,
-    plan_id: &str,
-) -> Result<VaultMemberRemovalResult, AppError> {
-    let mut tx = crate::db::events::begin_serializable_sync_event_transaction(pool)
-        .await
-        .map_err(|error| database_error(error, "Rotation test transaction failed"))?;
-    match finalize_removal_in_transaction(
-        &mut tx,
-        deployment_mode,
-        actor_id,
-        vault_id,
-        target_id,
-        plan_id,
-    )
-    .await
-    {
-        Ok(result) => {
-            tx.commit()
-                .await
-                .map_err(|error| database_error(error, "Rotation test transaction failed"))?;
-            Ok(result)
-        }
-        Err(error) => {
-            tx.rollback()
-                .await
-                .map_err(|error| database_error(error, "Rotation test transaction failed"))?;
-            if let RotationFailure::Rejected {
-                stale: Some((id, reason)),
-                ..
-            } = &error
-            {
-                vault_key_rotation::record_stale(pool, id, *reason).await?;
-            }
-            Err(error.into())
-        }
-    }
-}
-
-#[cfg(test)]
 mod tests {
     use super::*;
+    use crate::db::events::begin_sync_event_transaction;
     use crate::test_support::{
         assign_user_to_team, seed_team, seed_user, seed_vault, seed_vault_key, with_api_test_app,
     };
+
+    async fn prepare(
+        pool: &sqlx::PgPool,
+        actor_id: &str,
+        vault_id: &str,
+        target_id: &str,
+    ) -> Result<RotationPlanSummary, RotationFailure> {
+        let mut tx = begin_sync_event_transaction(pool).await.unwrap();
+        let plan = create_removal_plan_in_transaction(
+            &mut tx,
+            DeploymentMode::Cloud,
+            actor_id,
+            vault_id,
+            target_id,
+        )
+        .await?;
+        tx.commit().await.unwrap();
+        Ok(plan)
+    }
+
+    fn rejection(failure: RotationFailure) -> Code {
+        match failure {
+            RotationFailure::Rejected { code, .. } => code,
+            RotationFailure::Infrastructure(error) => panic!("expected a decision, got {error:?}"),
+        }
+    }
 
     #[test]
     fn owner_and_admin_role_matrix_is_fail_closed() {
@@ -423,16 +385,18 @@ mod tests {
                 "member",
             )
             .await;
-            let inactive_error = create_removal_plan(
+            let inactive_error = prepare(
                 pool,
-                DeploymentMode::Cloud,
                 "inactive_actor",
                 "inactive_team_vault",
                 "inactive_target",
             )
             .await
             .expect_err("inactive Vault sharing must block removal preparation");
-            assert_eq!(inactive_error.code, crate::error::AppErrorCode::Forbidden);
+            assert_eq!(
+                rejection(inactive_error),
+                Code::VaultSharingEntitlementDenied
+            );
 
             seed_user(
                 pool,
@@ -475,16 +439,15 @@ mod tests {
                 "member",
             )
             .await;
-            let personal_error = create_removal_plan(
+            let personal_error = prepare(
                 pool,
-                DeploymentMode::Cloud,
                 "personal_actor",
                 "personal_removal_vault",
                 "personal_target",
             )
             .await
             .expect_err("personal Vaults must reject membership removal");
-            assert_eq!(personal_error.code, crate::error::AppErrorCode::BadRequest);
+            assert_eq!(rejection(personal_error), Code::SharedVaultRequired);
 
             seed_user(
                 pool,
@@ -539,22 +502,17 @@ mod tests {
                 "member",
             )
             .await;
-            let plan = create_removal_plan(
-                pool,
-                DeploymentMode::Cloud,
-                "lapsed_actor",
-                "lapsed_team_vault",
-                "lapsed_target",
-            )
-            .await
-            .expect("active Vault sharing should allow preparation");
+            let plan = prepare(pool, "lapsed_actor", "lapsed_team_vault", "lapsed_target")
+                .await
+                .expect("active Vault sharing should allow preparation");
             query("UPDATE team SET billing_status='past_due' WHERE id='lapsed_vault_team'")
                 .execute(pool)
                 .await
                 .expect("billing should lapse");
 
-            let finalization_error = finalize_removal(
-                pool,
+            let mut tx = begin_sync_event_transaction(pool).await.unwrap();
+            let finalization_error = finalize_removal_in_transaction(
+                &mut tx,
                 DeploymentMode::Cloud,
                 "lapsed_actor",
                 "lapsed_team_vault",
@@ -564,8 +522,8 @@ mod tests {
             .await
             .expect_err("lapsed Vault sharing must block finalization");
             assert_eq!(
-                finalization_error.code,
-                crate::error::AppErrorCode::Forbidden
+                rejection(finalization_error),
+                Code::VaultSharingEntitlementDenied
             );
         })
         .await;

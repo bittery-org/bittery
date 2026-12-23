@@ -95,10 +95,6 @@ pub enum ErrorCode {
     AttachmentAuthorityStale,
     /// 403 — the Team's Attachment storage quota cannot admit another upload.
     AttachmentQuotaExceeded,
-    RotationStaleVaultVersion,
-    RotationStaleMemberSet,
-    RotationStaleItemState,
-    RotationStaleAttachmentState,
 }
 
 impl ErrorCode {
@@ -143,10 +139,6 @@ impl ErrorCode {
         Self::AttachmentStagingBusy,
         Self::AttachmentAuthorityStale,
         Self::AttachmentQuotaExceeded,
-        Self::RotationStaleVaultVersion,
-        Self::RotationStaleMemberSet,
-        Self::RotationStaleItemState,
-        Self::RotationStaleAttachmentState,
     ];
 
     pub(crate) const fn as_str(&self) -> &'static str {
@@ -189,10 +181,6 @@ impl ErrorCode {
             Self::AttachmentStagingBusy => "ATTACHMENT_STAGING_BUSY",
             Self::AttachmentAuthorityStale => "ATTACHMENT_AUTHORITY_STALE",
             Self::AttachmentQuotaExceeded => "ATTACHMENT_QUOTA_EXCEEDED",
-            Self::RotationStaleVaultVersion => "ROTATION_STALE_VAULT_VERSION",
-            Self::RotationStaleMemberSet => "ROTATION_STALE_MEMBER_SET",
-            Self::RotationStaleItemState => "ROTATION_STALE_ITEM_STATE",
-            Self::RotationStaleAttachmentState => "ROTATION_STALE_ATTACHMENT_STATE",
         }
     }
 

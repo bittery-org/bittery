@@ -4,12 +4,6 @@ use sqlx::{query, query_as, query_scalar, FromRow, Postgres, Transaction};
 use subtle::ConstantTimeEq;
 use uuid::Uuid;
 
-#[cfg(test)]
-use std::{
-    collections::HashMap,
-    sync::{Arc, Mutex, OnceLock, Weak},
-};
-
 use crate::{
     db::{
         enums::TeamType,
@@ -36,61 +30,6 @@ pub(crate) enum AccountDeletionOutcome {
     Deleted,
     ConfirmationEmailMismatch,
     Blocked,
-}
-
-#[cfg(test)]
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum AccountDeletionMetricKind {
-    Insert,
-    Replay,
-    Outcome(&'static str),
-    CommittedInsertGrowth,
-    RateLimit,
-    RequestIdReuse(&'static str),
-    UniquenessFailure(&'static str),
-}
-
-#[cfg(test)]
-type AccountDeletionMetricBuffer = Mutex<Vec<AccountDeletionMetricKind>>;
-#[cfg(test)]
-type AccountDeletionMetricRegistry = Mutex<HashMap<String, Weak<AccountDeletionMetricBuffer>>>;
-#[cfg(test)]
-static ACCOUNT_DELETION_METRIC_RECORDERS: OnceLock<AccountDeletionMetricRegistry> = OnceLock::new();
-
-#[cfg(test)]
-pub(crate) struct AccountDeletionMetricRecorder {
-    request_id: String,
-    metrics: Arc<AccountDeletionMetricBuffer>,
-}
-
-#[cfg(test)]
-impl AccountDeletionMetricRecorder {
-    pub(crate) fn take(&self) -> Vec<AccountDeletionMetricKind> {
-        std::mem::take(
-            &mut *self
-                .metrics
-                .lock()
-                .expect("Account deletion metric recorder should lock"),
-        )
-    }
-}
-
-#[cfg(test)]
-impl Drop for AccountDeletionMetricRecorder {
-    fn drop(&mut self) {
-        let recorders =
-            ACCOUNT_DELETION_METRIC_RECORDERS.get_or_init(|| Mutex::new(HashMap::new()));
-        let mut recorders = recorders
-            .lock()
-            .expect("Account deletion metric recorder registry should lock");
-        if recorders
-            .get(&self.request_id)
-            .and_then(Weak::upgrade)
-            .is_some_and(|registered| Arc::ptr_eq(&registered, &self.metrics))
-        {
-            recorders.remove(&self.request_id);
-        }
-    }
 }
 
 #[derive(Debug)]
@@ -141,30 +80,21 @@ pub(crate) async fn delete_server_account(
         transaction.commit().await.map_err(|error| {
             ApiError::from(database_error(error, "Failed to replay Account deletion"))
         })?;
-        record_committed_metrics(
-            request_id,
-            answer.outcome,
-            AccountDeletionMetricKindRef::Replay,
-        );
+        tracing::info!(request_id, outcome = ?answer.outcome, "Account deletion outcome replayed");
         return Ok(answer);
     }
 
     let authority = live_authority(&mut transaction, bearer)
         .await?
         .ok_or_else(unauthorized)?;
-    if let Err(error) = enforce_window_limit(
+    enforce_window_limit(
         state.rate_limiter.as_ref(),
         SCOPE_DELETE_ACCOUNT_USER,
         &authority.user_id,
         account_mutation_limit(&state.config.rate_limit),
     )
     .await
-    {
-        if error.code == crate::shared::error::AppErrorCode::TooManyRequests {
-            emit_account_deletion_metric(request_id, AccountDeletionMetricKindRef::RateLimit);
-        }
-        return Err(ApiError::from(error));
-    }
+    .map_err(ApiError::from)?;
     if let Some(team_id) = authority.team_id.as_deref() {
         acquire_team_authority_lock(
             &mut *transaction,
@@ -220,9 +150,7 @@ pub(crate) async fn delete_server_account(
         .commit()
         .await
         .map_err(|error| database_error(error, "Failed to commit Account deletion"))?;
-    #[cfg(test)]
-    crate::test_support::pause_account_deletion_after_commit(request_id).await;
-    record_committed_metrics(request_id, outcome, AccountDeletionMetricKindRef::Insert);
+    tracing::info!(request_id, ?outcome, "Account deletion decided");
     Ok(AccountDeletionAnswer {
         request_id: request_uuid.to_string(),
         outcome,
@@ -319,14 +247,7 @@ async fn retained_answer(
     let proof_matches = row.credential_proof.as_slice().ct_eq(proof).unwrap_u8() == 1;
     let fingerprint_matches = row.request_fingerprint.as_slice() == fingerprint;
     if !proof_matches || !fingerprint_matches {
-        emit_account_deletion_metric(
-            &request_id.to_string(),
-            AccountDeletionMetricKindRef::RequestIdReuse(if !proof_matches {
-                "credential_proof"
-            } else {
-                "request_fingerprint"
-            }),
-        );
+        tracing::warn!(%request_id, proof_matches, "Account deletion request ID was reused");
         return Err(unauthorized());
     }
     Ok(Some(AccountDeletionAnswer {
@@ -401,7 +322,7 @@ async fn insert_retained(
     fingerprint: &[u8; 32],
     outcome: AccountDeletionOutcome,
 ) -> Result<(), ApiError> {
-    let result = query(
+    query(
         "INSERT INTO account_deletion_outcome (request_id, credential_proof, request_fingerprint, outcome) VALUES ($1::uuid, $2, $3, $4)",
     )
     .bind(request_id.to_string())
@@ -409,162 +330,9 @@ async fn insert_retained(
     .bind(fingerprint.as_slice())
     .bind(encode_outcome(outcome))
     .execute(&mut **transaction)
-    .await;
-    if let Err(error) = result {
-        if let Some(collision) = uniqueness_failure(&error) {
-            emit_account_deletion_metric(
-                &request_id.to_string(),
-                AccountDeletionMetricKindRef::UniquenessFailure(collision),
-            );
-        }
-        return Err(database_error(error, "Failed to retain Account deletion outcome").into());
-    }
+    .await
+    .map_err(|error| database_error(error, "Failed to retain Account deletion outcome"))?;
     Ok(())
-}
-
-#[derive(Clone, Copy)]
-enum AccountDeletionMetricKindRef {
-    Insert,
-    Replay,
-    Outcome(&'static str),
-    CommittedInsertGrowth,
-    RateLimit,
-    RequestIdReuse(&'static str),
-    UniquenessFailure(&'static str),
-}
-
-fn record_committed_metrics(
-    request_id: &str,
-    outcome: AccountDeletionOutcome,
-    operation: AccountDeletionMetricKindRef,
-) {
-    emit_account_deletion_metric(request_id, operation);
-    emit_account_deletion_metric(
-        request_id,
-        AccountDeletionMetricKindRef::Outcome(encode_outcome(outcome)),
-    );
-    if !matches!(operation, AccountDeletionMetricKindRef::Insert) {
-        return;
-    }
-    emit_account_deletion_metric(
-        request_id,
-        AccountDeletionMetricKindRef::CommittedInsertGrowth,
-    );
-}
-
-fn uniqueness_failure(error: &sqlx::Error) -> Option<&'static str> {
-    let database_error = error.as_database_error()?;
-    if database_error.code().as_deref() != Some("23505") {
-        return None;
-    }
-    match database_error.constraint() {
-        Some("account_deletion_outcome_pkey") => Some("request_id"),
-        Some("account_deletion_outcome_deleted_proof_unique") => Some("deleted_proof"),
-        _ => Some("other"),
-    }
-}
-
-fn emit_account_deletion_metric(request_id: &str, kind: AccountDeletionMetricKindRef) {
-    match kind {
-        AccountDeletionMetricKindRef::Insert => tracing::info!(
-            metric = "account_deletion.insert",
-            value = 1_u64,
-            request_id,
-            "Account deletion outcome inserted"
-        ),
-        AccountDeletionMetricKindRef::Replay => tracing::info!(
-            metric = "account_deletion.replay",
-            value = 1_u64,
-            request_id,
-            "Account deletion outcome replayed"
-        ),
-        AccountDeletionMetricKindRef::Outcome(outcome) => tracing::info!(
-            metric = "account_deletion.outcome",
-            value = 1_u64,
-            request_id,
-            outcome,
-            "Account deletion closed outcome observed"
-        ),
-        AccountDeletionMetricKindRef::CommittedInsertGrowth => tracing::info!(
-            metric = "account_deletion.outcome_rows_growth",
-            value = 1_u64,
-            request_id,
-            "Account deletion committed row growth observed"
-        ),
-        AccountDeletionMetricKindRef::RateLimit => tracing::info!(
-            metric = "account_deletion.rate_limit",
-            value = 1_u64,
-            request_id,
-            "Account deletion request rate-limited"
-        ),
-        AccountDeletionMetricKindRef::RequestIdReuse(mismatch) => tracing::warn!(
-            metric = "account_deletion.request_id_reuse",
-            value = 1_u64,
-            request_id,
-            mismatch,
-            "Account deletion request id reuse refused"
-        ),
-        AccountDeletionMetricKindRef::UniquenessFailure(collision) => tracing::warn!(
-            metric = "account_deletion.uniqueness_failure",
-            value = 1_u64,
-            request_id,
-            collision,
-            "Account deletion outcome uniqueness failure"
-        ),
-    }
-
-    #[cfg(test)]
-    if let Some(metrics) = ACCOUNT_DELETION_METRIC_RECORDERS
-        .get_or_init(|| Mutex::new(HashMap::new()))
-        .lock()
-        .expect("Account deletion metric recorder registry should lock")
-        .get(request_id)
-        .and_then(Weak::upgrade)
-    {
-        metrics
-            .lock()
-            .expect("Account deletion metric recorder should lock")
-            .push(kind.into());
-    }
-}
-
-#[cfg(test)]
-impl From<AccountDeletionMetricKindRef> for AccountDeletionMetricKind {
-    fn from(value: AccountDeletionMetricKindRef) -> Self {
-        match value {
-            AccountDeletionMetricKindRef::Insert => Self::Insert,
-            AccountDeletionMetricKindRef::Replay => Self::Replay,
-            AccountDeletionMetricKindRef::Outcome(outcome) => Self::Outcome(outcome),
-            AccountDeletionMetricKindRef::CommittedInsertGrowth => Self::CommittedInsertGrowth,
-            AccountDeletionMetricKindRef::RateLimit => Self::RateLimit,
-            AccountDeletionMetricKindRef::RequestIdReuse(mismatch) => {
-                Self::RequestIdReuse(mismatch)
-            }
-            AccountDeletionMetricKindRef::UniquenessFailure(collision) => {
-                Self::UniquenessFailure(collision)
-            }
-        }
-    }
-}
-
-#[cfg(test)]
-pub(crate) fn install_account_deletion_metric_recorder(
-    request_id: &str,
-) -> AccountDeletionMetricRecorder {
-    let metrics = Arc::new(Mutex::new(Vec::new()));
-    let mut recorders = ACCOUNT_DELETION_METRIC_RECORDERS
-        .get_or_init(|| Mutex::new(HashMap::new()))
-        .lock()
-        .expect("Account deletion metric recorder registry should lock");
-    assert!(
-        recorders.get(request_id).and_then(Weak::upgrade).is_none(),
-        "Account deletion metric request IDs must be unique across parallel tests"
-    );
-    recorders.insert(request_id.to_string(), Arc::downgrade(&metrics));
-    AccountDeletionMetricRecorder {
-        request_id: request_id.to_string(),
-        metrics,
-    }
 }
 
 #[cfg(test)]
@@ -628,19 +396,5 @@ mod tests {
         );
         assert!(canonical_email("  ").is_err());
         assert!(canonical_email(&format!("{}@x", "a".repeat(253))).is_err());
-    }
-
-    #[test]
-    fn metric_recorders_are_request_scoped_and_parallel_safe() {
-        let first_id = "018f05c4-7b6a-4a89-9237-2e612fa96c91";
-        let second_id = "018f05c4-7b6a-4a89-9237-2e612fa96c92";
-        let first = install_account_deletion_metric_recorder(first_id);
-        let second = install_account_deletion_metric_recorder(second_id);
-
-        emit_account_deletion_metric(first_id, AccountDeletionMetricKindRef::Insert);
-        emit_account_deletion_metric(second_id, AccountDeletionMetricKindRef::Replay);
-
-        assert_eq!(first.take(), vec![AccountDeletionMetricKind::Insert]);
-        assert_eq!(second.take(), vec![AccountDeletionMetricKind::Replay]);
     }
 }

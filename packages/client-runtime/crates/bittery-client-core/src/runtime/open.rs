@@ -159,7 +159,6 @@ impl Runtime {
                 self.resume_vault_retirements(snapshot).await?;
             }
             let current = self.require_snapshot(&snapshot.account_id)?;
-            let current = self.protect_accepted_vault_images(&current).await?;
             self.sweep_vault_images_for_snapshot(&current).await?;
             self.ensure_not_closed()?;
             // Publishing the original restored vector would resurrect the pre-cleanup cache.

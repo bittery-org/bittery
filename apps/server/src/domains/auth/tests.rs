@@ -10,10 +10,7 @@ use serde_json::json;
 use sqlx::{query, query_scalar, AssertSqlSafe, PgPool};
 use std::future::Future;
 
-use super::account_deletion::{
-    account_deletion_credential_proof_for_test, install_account_deletion_metric_recorder,
-    AccountDeletionMetricKind,
-};
+use super::account_deletion::account_deletion_credential_proof_for_test;
 use super::{
     deterministic_fake_hint, header_value, normalize_email, normalize_signup_plan,
     parse_bearer_token, parse_pending_vault_keys, plan_member_limit, signup_team_name,
@@ -22,10 +19,9 @@ use super::{
 use crate::db::enums::{BillingPlan, TeamType};
 use crate::domains::auth::email::emailed_code_capture;
 use crate::test_support::{
-    assign_user_to_team, authenticated_json_headers, install_account_deletion_after_commit_hook,
-    install_account_deletion_after_decision_hook, install_account_deletion_before_commit_hook,
-    seed_team, seed_user, seed_vault, seed_vault_key, with_api_test_app, with_api_test_app_state,
-    with_raw_test_db, with_test_config, ApiTestApp,
+    assign_user_to_team, authenticated_json_headers, install_account_deletion_after_decision_hook,
+    install_account_deletion_before_commit_hook, seed_team, seed_user, seed_vault, seed_vault_key,
+    with_api_test_app, with_api_test_app_state, with_raw_test_db, with_test_config, ApiTestApp,
 };
 use crate::{db::events::hash_token, domains::sessions::service::now_utc};
 use time::{Duration, OffsetDateTime};
@@ -1782,7 +1778,6 @@ async fn concurrent_conflicting_body_rereads_retained_outcome_after_request_lock
             .await;
             let session = app.issue_session("usr_delete_conflicting").await;
             let request_id = "018f05c4-7b6a-4a89-9237-2e612fa96c52";
-            let metrics = install_account_deletion_metric_recorder(request_id);
             let control = install_account_deletion_before_commit_hook(request_id);
 
             let first_app = app.clone();
@@ -1824,11 +1819,6 @@ async fn concurrent_conflicting_body_rereads_retained_outcome_after_request_lock
             assert_eq!(first.status, StatusCode::OK);
             assert_eq!(second.status, StatusCode::UNAUTHORIZED);
             assert_eq!(second.body["code"], json!("UNAUTHORIZED"));
-            assert!(metrics
-                .take()
-                .contains(&AccountDeletionMetricKind::RequestIdReuse(
-                    "request_fingerprint"
-                )));
         },
     )
     .await;
@@ -2112,177 +2102,56 @@ async fn account_deletion_snapshot_serializes_a_concurrent_team_vault_delete() {
 }
 
 #[tokio::test]
-async fn account_deletion_observability_reports_committed_growth_outcome_and_replay() {
-    with_api_test_app("account_deletion_observability", |app| async move {
+async fn a_reused_account_deletion_id_is_refused_for_another_session_or_body() {
+    with_api_test_app("account_deletion_retained_mismatch", |app| async move {
         seed_user(
             &app.pool,
-            "usr_delete_observable",
-            "Delete Observable",
-            "observable@example.com",
+            "usr_delete_reuse",
+            "Delete Reuse",
+            "reuse@example.com",
         )
         .await;
-        let session = app.issue_session("usr_delete_observable").await;
-        let request_id = "018f05c4-7b6a-4a89-9237-2e612fa96c71";
-        let metrics = install_account_deletion_metric_recorder(request_id);
+        let original = app.issue_session("usr_delete_reuse").await;
+        let foreign = app.issue_session("usr_delete_reuse").await;
+        let request_id = "018f05c4-7b6a-4a89-9237-2e612fa96c65";
 
-        let first = app
+        let retained = app
             .api_json(
                 Method::DELETE,
                 "/api/v1/users/me",
                 Some(json!({ "confirmEmail": "wrong@example.com" })),
-                account_deletion_headers(&session.token, request_id),
+                account_deletion_headers(&original.token, request_id),
             )
             .await;
-        assert_eq!(first.status, StatusCode::BAD_REQUEST);
-        assert_eq!(
-            metrics.take(),
-            vec![
-                AccountDeletionMetricKind::Insert,
-                AccountDeletionMetricKind::Outcome("confirmationMismatch"),
-                AccountDeletionMetricKind::CommittedInsertGrowth,
-            ]
-        );
+        assert_eq!(retained.status, StatusCode::BAD_REQUEST);
 
-        let replay = app
+        let foreign_proof = app
             .api_json(
                 Method::DELETE,
                 "/api/v1/users/me",
                 Some(json!({ "confirmEmail": "wrong@example.com" })),
-                account_deletion_headers(&session.token, request_id),
+                account_deletion_headers(&foreign.token, request_id),
             )
             .await;
-        assert_eq!(replay.status, StatusCode::BAD_REQUEST);
-        assert_eq!(
-            metrics.take(),
-            vec![
-                AccountDeletionMetricKind::Replay,
-                AccountDeletionMetricKind::Outcome("confirmationMismatch"),
-            ]
-        );
+        assert_eq!(foreign_proof.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(foreign_proof.body["code"], json!("UNAUTHORIZED"));
+
+        let changed_body = app
+            .api_json(
+                Method::DELETE,
+                "/api/v1/users/me",
+                Some(json!({ "confirmEmail": "another@example.com" })),
+                account_deletion_headers(&original.token, request_id),
+            )
+            .await;
+        assert_eq!(changed_body.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(changed_body.body["code"], json!("UNAUTHORIZED"));
     })
     .await;
 }
 
 #[tokio::test]
-async fn committed_account_deletion_response_does_not_wait_for_row_count_telemetry() {
-    with_api_test_app(
-        "account_deletion_nonblocking_observability",
-        |app| async move {
-            seed_user(
-                &app.pool,
-                "usr_delete_nonblocking_metrics",
-                "Delete Nonblocking Metrics",
-                "nonblocking-metrics@example.com",
-            )
-            .await;
-            let session = app.issue_session("usr_delete_nonblocking_metrics").await;
-            let request_id = "018f05c4-7b6a-4a89-9237-2e612fa96c67";
-            let control = install_account_deletion_after_commit_hook(request_id);
-
-            let request_app = app.clone();
-            let token = session.token.clone();
-            let mut request = tokio::spawn(async move {
-                request_app
-                    .api_json(
-                        Method::DELETE,
-                        "/api/v1/users/me",
-                        Some(json!({ "confirmEmail": "wrong@example.com" })),
-                        account_deletion_headers(&token, request_id),
-                    )
-                    .await
-            });
-            control.wait_until_entered().await;
-
-            let mut table_lock = app.pool.begin().await.expect("table lock should begin");
-            query("LOCK TABLE account_deletion_outcome IN ACCESS EXCLUSIVE MODE")
-                .execute(&mut *table_lock)
-                .await
-                .expect("outcome table should lock");
-            control.release();
-
-            let response =
-                tokio::time::timeout(std::time::Duration::from_millis(100), &mut request)
-                    .await
-                    .expect("committed HTTP response must not wait for an observability DB read")
-                    .expect("request should join");
-            assert_eq!(response.status, StatusCode::BAD_REQUEST);
-            table_lock
-                .rollback()
-                .await
-                .expect("table lock should release");
-        },
-    )
-    .await;
-}
-
-#[tokio::test]
-async fn retained_account_deletion_mismatches_report_uuid_reuse_without_changing_the_401() {
-    with_api_test_app(
-        "account_deletion_retained_mismatch_metrics",
-        |app| async move {
-            seed_user(
-                &app.pool,
-                "usr_delete_reuse",
-                "Delete Reuse",
-                "reuse@example.com",
-            )
-            .await;
-            let original = app.issue_session("usr_delete_reuse").await;
-            let foreign = app.issue_session("usr_delete_reuse").await;
-            let request_id = "018f05c4-7b6a-4a89-9237-2e612fa96c65";
-            let metrics = install_account_deletion_metric_recorder(request_id);
-
-            let retained = app
-                .api_json(
-                    Method::DELETE,
-                    "/api/v1/users/me",
-                    Some(json!({ "confirmEmail": "wrong@example.com" })),
-                    account_deletion_headers(&original.token, request_id),
-                )
-                .await;
-            assert_eq!(retained.status, StatusCode::BAD_REQUEST);
-            metrics.take();
-
-            let foreign_proof = app
-                .api_json(
-                    Method::DELETE,
-                    "/api/v1/users/me",
-                    Some(json!({ "confirmEmail": "wrong@example.com" })),
-                    account_deletion_headers(&foreign.token, request_id),
-                )
-                .await;
-            assert_eq!(foreign_proof.status, StatusCode::UNAUTHORIZED);
-            assert_eq!(foreign_proof.body["code"], json!("UNAUTHORIZED"));
-            assert_eq!(
-                metrics.take(),
-                vec![AccountDeletionMetricKind::RequestIdReuse(
-                    "credential_proof"
-                )],
-            );
-
-            let changed_body = app
-                .api_json(
-                    Method::DELETE,
-                    "/api/v1/users/me",
-                    Some(json!({ "confirmEmail": "another@example.com" })),
-                    account_deletion_headers(&original.token, request_id),
-                )
-                .await;
-            assert_eq!(changed_body.status, StatusCode::UNAUTHORIZED);
-            assert_eq!(changed_body.body["code"], json!("UNAUTHORIZED"));
-            assert_eq!(
-                metrics.take(),
-                vec![AccountDeletionMetricKind::RequestIdReuse(
-                    "request_fingerprint"
-                )],
-            );
-        },
-    )
-    .await;
-}
-
-#[tokio::test]
-async fn account_deletion_observability_reports_deleted_proof_uniqueness_failure() {
+async fn a_competing_deleted_proof_fails_the_deletion_closed() {
     with_api_test_app("account_deletion_proof_collision_observability", |app| async move {
         seed_user(
             &app.pool,
@@ -2293,7 +2162,6 @@ async fn account_deletion_observability_reports_deleted_proof_uniqueness_failure
         .await;
         let session = app.issue_session("usr_delete_proof_collision").await;
         let request_id = "018f05c4-7b6a-4a89-9237-2e612fa96c63";
-        let metrics = install_account_deletion_metric_recorder(request_id);
         let control = install_account_deletion_after_decision_hook(request_id);
 
         let request_app = app.clone();
@@ -2323,12 +2191,6 @@ async fn account_deletion_observability_reports_deleted_proof_uniqueness_failure
 
         let response = request.await.expect("request should join");
         assert_eq!(response.status, StatusCode::INTERNAL_SERVER_ERROR);
-        assert_eq!(
-            metrics.take(),
-            vec![AccountDeletionMetricKind::UniquenessFailure(
-                "deleted_proof"
-            )],
-        );
     })
     .await;
 }

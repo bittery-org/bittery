@@ -12,9 +12,6 @@ use crate::{
     test_support::{authenticated_json_headers, seed_user, with_api_test_app_state, ApiTestApp},
 };
 
-use super::account_deletion::{
-    install_account_deletion_metric_recorder, AccountDeletionMetricKind,
-};
 use super::devices::device_rate_limit_key;
 
 fn invalid_credentials_payload() -> Value {
@@ -83,8 +80,6 @@ async fn sensitive_account_operations_have_independent_per_user_limits() {
         "post_auth_account_rate_limits",
         configure_limits,
         |app| async move {
-            let deletion_rate_metrics =
-                install_account_deletion_metric_recorder("018f05c4-7b6a-4a89-9237-2e612fa96c22");
             seed_user(&app.pool, "usr_limit_a", "Limit A", "limit-a@example.com").await;
             seed_user(&app.pool, "usr_limit_b", "Limit B", "limit-b@example.com").await;
             let session_a = app.issue_session("usr_limit_a").await;
@@ -150,10 +145,6 @@ async fn sensitive_account_operations_have_independent_per_user_limits() {
             assert_eq!(
                 deletion_outcomes, 1,
                 "the rejected 429 must not retain a row"
-            );
-            assert_eq!(
-                deletion_rate_metrics.take(),
-                vec![AccountDeletionMetricKind::RateLimit],
             );
 
             let other_user = app

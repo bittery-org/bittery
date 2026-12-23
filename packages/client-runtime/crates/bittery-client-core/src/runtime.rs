@@ -15,17 +15,9 @@ mod account_refresh;
 mod account_refresh_tests;
 #[cfg(test)]
 mod attachment_move_lifecycle_tests;
-#[allow(
-    dead_code,
-    reason = "Ticket 28 C2 lands the preparation worker before C4 composes its production ports"
-)]
 mod attachment_move_preparation;
 #[cfg(test)]
 mod attachment_move_preparation_tests;
-#[allow(
-    dead_code,
-    reason = "the obsolete download-pass enum stays private until the scheduler module is simplified"
-)]
 mod attachment_move_scheduler;
 #[cfg(test)]
 mod attachment_move_scheduler_tests;
@@ -77,10 +69,6 @@ mod dispatch_tests;
 mod foreground_attachment_lifecycle;
 mod foreground_server;
 mod import;
-#[allow(
-    dead_code,
-    reason = "Ticket 56 lands the complete Import executor behind Ticket 57's production gate"
-)]
 mod import_executor;
 #[cfg(test)]
 mod import_tests;

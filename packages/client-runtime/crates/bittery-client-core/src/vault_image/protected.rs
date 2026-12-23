@@ -385,21 +385,6 @@ fn wrap_key_payload(
     .map_err(|_| invalid())
 }
 
-/// Validate an already published conversion without opening any image envelope. This is
-/// storage-upgrade work and does not establish current Vault read authority.
-pub(crate) fn verify_protected_publication(
-    expected: &VaultImageArtifactMetadata,
-    user_id: &str,
-    witness: &ProtectedImageWitness,
-    metadata: &ProtectedImageMetadata,
-    chunks: &[Vec<u8>],
-    device_key: &[u8],
-) -> Result<(), RuntimeError> {
-    verify_ciphertext(expected, metadata, chunks)?;
-    unwrap_key_payload(expected, user_id, witness, metadata, device_key)?;
-    Ok(())
-}
-
 /// Called only after Core has admitted the current scoped read. This primitive validates stored
 /// representation; an accepted witness or a Device key is not a current-authority capability.
 pub(crate) fn read_protected_image(
@@ -895,56 +880,6 @@ mod tests {
             chunks,
             bytes,
         }
-    }
-
-    #[test]
-    fn publication_validation_opens_only_the_key_wrapper() {
-        let mut fixture = fixture();
-        let mut payload = unwrap_key_payload(
-            &fixture.original,
-            "user-a",
-            &fixture.metadata.witness,
-            &fixture.metadata,
-            &[7; 32],
-        )
-        .unwrap();
-        // A correctly witnessed opaque publication may contain an unreadable image envelope.
-        // Upgrade retry checks its authenticated storage identity; only admitted reads open it.
-        fixture.chunks[0][0] = b'!';
-        let mut digest = Sha256::new();
-        for chunk in &fixture.chunks {
-            digest.update(chunk);
-        }
-        fixture.metadata.witness.ciphertext_sha256 = hex::encode(digest.finalize());
-        payload.witness = fixture.metadata.witness.clone();
-        fixture.metadata.wrapped_key = wrap_key_payload(&payload, &[7; 32]).unwrap();
-        verify_protected_publication(
-            &fixture.original,
-            "user-a",
-            &fixture.metadata.witness,
-            &fixture.metadata,
-            &fixture.chunks,
-            &[7; 32],
-        )
-        .unwrap();
-        assert!(read_protected_image(
-            &fixture.original,
-            "user-a",
-            &fixture.metadata.witness,
-            &fixture.metadata,
-            &fixture.chunks,
-            &[7; 32],
-        )
-        .is_err());
-        assert!(verify_protected_publication(
-            &fixture.original,
-            "user-a",
-            &fixture.metadata.witness,
-            &fixture.metadata,
-            &fixture.chunks,
-            &[8; 32],
-        )
-        .is_err());
     }
 
     #[test]

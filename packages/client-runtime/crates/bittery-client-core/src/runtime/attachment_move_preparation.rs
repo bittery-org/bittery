@@ -183,6 +183,10 @@ pub(crate) enum PreparationDriveRequest {
         operation_id: String,
         now_ms: u64,
     },
+    #[allow(
+        dead_code,
+        reason = "nothing reopens a Move whose staged files expired yet"
+    )]
     ReactivateStagingIncomplete {
         account_id: AccountId,
         operation_id: String,

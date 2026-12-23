@@ -284,10 +284,9 @@ test("real private Team leave rotates a populated Vault and keeps the remaining 
 			network.push({
 				kind: finalizing ? "freshVaultPage" : kind,
 				status: response.status(),
-				version:
-					request.headers().accept ===
-						"application/vnd.bittery.sync-vault-key-version+json" &&
-					body?.vaultKeyVersionIncluded === true,
+				version: body?.vaults?.every(
+					(vault: { keyVersion?: number }) => (vault.keyVersion ?? 0) > 0,
+				),
 			});
 		} else {
 			network.push({

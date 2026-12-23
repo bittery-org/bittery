@@ -21,6 +21,7 @@ impl SerializedHttpExecutor for MemberHttp {
             if url.contains("phase=vaults") {
                 page["phase"] = json!("vaults");
                 page["vaults"] = json!([{
+                    "keyVersion": 1,
                     "encryptedVaultKey": self.wrapped, "icon": null, "id": "vault-1",
                     "imageUrl": null, "name": "Shared", "role": "member", "vaultType": "team"
                 }]);
@@ -201,6 +202,7 @@ fn stage_owner_conversion_authority(
             "phase": "vaults", "hasMore": false, "nextCursor": null,
             "syncCursor": { "id": cursor },
             "vaults": [{
+                "keyVersion": 1,
                 "id": "vault-1", "name": "Converted Vault", "vaultType": vault_type,
                 "role": "owner", "encryptedVaultKey": wrapped, "icon": null, "imageUrl": null
             }]

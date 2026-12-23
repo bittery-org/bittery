@@ -3101,6 +3101,7 @@ fn sealed_login_item_with_key(
             "lastModifiedBy": "user-1",
             "updatedAt": "2026-08-23T00:00:00Z",
             "vault": {
+                "keyVersion": 1,
                 "encryptedVaultKey": wrapped,
                 "icon": null,
                 "id": "vault-1",
@@ -3130,6 +3131,7 @@ async fn bootstrap_stages_a_standalone_empty_vault_before_the_item_phase() {
             "nextCursor": null,
             "syncCursor": { "id": "evt-empty-vault" },
             "vaults": [{
+                "keyVersion": 1,
                 "encryptedVaultKey": wrapped,
                 "icon": null,
                 "id": "vault-1",
@@ -3639,7 +3641,6 @@ async fn restart_from_durable_replica_reads_offline_after_online_unlock() {
                         expires_at: "2099-01-02T03:04:05Z".into(),
                     },
                 },
-                cursor: None,
             }],
         ))
         .await

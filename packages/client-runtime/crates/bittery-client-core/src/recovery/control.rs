@@ -317,7 +317,6 @@ pub trait SerializedRecoveryExecutor {
 #[cfg(feature = "generators")]
 pub fn recovery_contract_schema() -> schemars::Schema {
     #[derive(schemars::JsonSchema)]
-    #[allow(dead_code)]
     struct RecoveryContract {
         request: RecoveryControlRequest,
         response: RecoveryControlResponse,

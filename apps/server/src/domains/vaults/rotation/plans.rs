@@ -151,26 +151,6 @@ pub(crate) async fn lock_plan_policy(
 }
 
 /// Snapshots authoritative state. Authorization must already have succeeded in the policy caller.
-#[cfg(test)]
-pub(crate) async fn create_plan(
-    pool: &PgPool,
-    input: CreateRotationPlanInput,
-) -> Result<RotationPlanSummary, AppError> {
-    let mut tx = pool
-        .begin()
-        .await
-        .map_err(|error| database_error(error, "Rotation test transaction failed"))?;
-    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-        .execute(&mut *tx)
-        .await
-        .map_err(|error| database_error(error, "Rotation test transaction failed"))?;
-    let result = create_plan_in_transaction(&mut tx, input).await?;
-    tx.commit()
-        .await
-        .map_err(|error| database_error(error, "Rotation test transaction failed"))?;
-    Ok(result)
-}
-
 pub(crate) async fn create_plan_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
     input: CreateRotationPlanInput,
@@ -881,23 +861,6 @@ pub(crate) async fn mark_stale(
     Ok(())
 }
 
-#[cfg(test)]
-pub(crate) async fn record_stale(
-    pool: &PgPool,
-    plan_id: &str,
-    reason: VaultKeyRotationStaleReason,
-) -> Result<(), AppError> {
-    sqlx::query!(
-        "UPDATE vault_key_rotation_plan SET state = 'stale', stale_reason = $2::vault_key_rotation_stale_reason WHERE id = $1 AND state IN ('preparing', 'ready')",
-        plan_id,
-        reason as _,
-    )
-    .execute(pool)
-    .await
-    .map_err(|error| database_error(error, "Vault key rotation database operation failed"))?;
-    Ok(())
-}
-
 fn validate_staged_payload(
     kind: VaultKeyRotationManifestKind,
     payload: &str,
@@ -1002,6 +965,15 @@ mod tests {
         .await;
     }
 
+    async fn create_plan(pool: &PgPool, input: CreateRotationPlanInput) -> RotationPlanSummary {
+        let mut tx = begin_sync_event_transaction(pool).await.unwrap();
+        let plan = create_plan_in_transaction(&mut tx, input)
+            .await
+            .expect("rotation plan should be created");
+        tx.commit().await.unwrap();
+        plan
+    }
+
     async fn create_test_plan(pool: &PgPool) -> RotationPlanSummary {
         create_plan(
             pool,
@@ -1014,7 +986,6 @@ mod tests {
             },
         )
         .await
-        .expect("rotation plan should be created")
     }
 
     async fn stage_test_plan(pool: &PgPool, plan_id: &str) {
@@ -1074,8 +1045,7 @@ mod tests {
                     excluded_user_id: Some("rotation_removed_user".to_owned()),
                 },
             )
-            .await
-            .expect("removal plan should be created");
+            .await;
             stage_test_plan(&app.pool, &plan.id).await;
             let mut tx = begin_sync_event_transaction(&app.pool)
                 .await

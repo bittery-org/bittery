@@ -315,7 +315,6 @@ async fn replacement_image_is_durable_before_acceptance_without_persisting_sourc
         .protected_witness
         .as_ref()
         .expect("acceptance requires a durable protected publication");
-    assert!(!image.raw_cleanup_pending);
     let family =
         crate::VaultImageArtifactScope::new(h.account_id.clone(), &operation.operation_id).unwrap();
     use crate::VaultImageArtifactPort;

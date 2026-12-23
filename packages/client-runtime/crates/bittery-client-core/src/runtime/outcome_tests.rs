@@ -3744,7 +3744,7 @@ async fn retired_move_source_uses_current_category_witness_for_a_pre_retirement_
     .unwrap();
     let result = harness
         .runtime
-        .complete_operation(
+        .complete_operation_fenced_with_auth_budget(
             &harness.account_id,
             &old_clone,
             crate::replica::ObservedOutcome {
@@ -3757,7 +3757,7 @@ async fn retired_move_source_uses_current_category_witness_for_a_pre_retirement_
             },
             &http,
             &mut session,
-            None,
+            &mut super::outcome::OutcomeResolutionAuthBudget::default(),
         )
         .await;
     assert!(matches!(
@@ -3833,7 +3833,7 @@ async fn retained_duplicate_completion_uses_existing_receipt_without_a_current_a
     let request_count = harness.server.requests.lock().unwrap().len();
     let completed = harness
         .runtime
-        .complete_operation(
+        .complete_operation_fenced_with_auth_budget(
             &harness.account_id,
             &operation,
             crate::replica::ObservedOutcome {
@@ -3843,7 +3843,7 @@ async fn retained_duplicate_completion_uses_existing_receipt_without_a_current_a
             },
             &http,
             &mut session,
-            None,
+            &mut super::outcome::OutcomeResolutionAuthBudget::default(),
         )
         .await;
     assert!(matches!(

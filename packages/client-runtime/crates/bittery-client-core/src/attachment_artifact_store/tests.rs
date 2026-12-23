@@ -7,9 +7,7 @@ use super::{
     ARTIFACT_CHUNK_BYTES,
 };
 use crate::{replica::attachment_move_artifact_ref, AccountId};
-use bittery_crypto_core::{
-    attachment_move::AttachmentPublicationProof, encrypt_with_aad, AadContext,
-};
+use bittery_crypto_core::attachment_move::AttachmentPublicationProof;
 use rusqlite::{params, Connection};
 use sha2::{Digest, Sha256};
 use std::{

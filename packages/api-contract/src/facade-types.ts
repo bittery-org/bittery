@@ -129,13 +129,6 @@ export type CreateVaultResponse = Extract<
 >;
 export type UpdateVaultInput = Schema<"UpdateVaultBody">;
 export type UpdateVaultResponse = Schema<"UpdateVaultResponse">;
-export type VaultStats = Omit<
-	Schema<"VaultStatsResponseDto">,
-	"itemCount" | "vaultCount"
-> & {
-	itemCount: bigint;
-	vaultCount: bigint;
-};
 export type ImageUploadInput = Schema<"ImageUploadBody">;
 export type PresignedUpload = Schema<"PresignedUploadResponse">;
 export type ConvertVaultInput = Schema<"ConvertVaultBody">;
@@ -150,22 +143,15 @@ export type BulkImportResponse = Schema<"OperationOutcome">;
 /**
  * The fields every server Item payload carries, whichever endpoint returned it.
  *
- * Six generated schemas restate them — {@link VaultItem}, {@link VaultItemDetails},
- * {@link DeletedVaultItem}, {@link SyncBootstrapItem}, `VaultItemResponse` and this one —
- * because utoipa cannot flatten a shared component without rewriting all six as `allOf`,
- * which would break the published contract. `ItemResponseDto`, the `GET /items/{itemId}`
- * body, is the one that carries these fields and nothing else, so it is the canonical set
- * every client-side Item shape derives from. The others are this plus `attachments`,
- * `vault`, or both.
+ * Three generated schemas restate them — {@link VaultItem}, {@link SyncBootstrapItem} and this
+ * one — because utoipa cannot flatten a shared component without rewriting them as `allOf`.
+ * `ItemResponseDto`, the `GET /items/{itemId}` body, carries these fields and nothing else, so
+ * it is the canonical set every client-side Item shape derives from.
  */
 export type ItemPayload = Schema<"ItemResponseDto">;
 
-type WireVaultItem = Schema<"AllItemsResponse">["items"][number];
-export type VaultItem = Omit<WireVaultItem, "attachments"> & {
-	attachments: readonly Attachment[];
-};
-export type VaultItemDetails = Schema<"VaultItemDetailsResponse">;
-export type DeletedVaultItem = Schema<"DeletedVaultItemWithVaultResponse">;
+/** An Item in a Vault listing: the payload plus its Attachments. */
+export type VaultItem = Schema<"VaultItemDetailsResponse">;
 export type CreateItemInput = Schema<"CreateItemBody">;
 /**
  * The one retained Operation outcome, discriminated by `kind`.

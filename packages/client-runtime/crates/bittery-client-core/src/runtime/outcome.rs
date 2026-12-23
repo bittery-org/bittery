@@ -268,36 +268,6 @@ impl Runtime {
     /// insert the compact receipt. Bootstrap advances terminal page progress separately after
     /// every event succeeds. A fetch or commit failure leaves every semantic fact unchanged.
     #[allow(
-        dead_code,
-        reason = "non-Bootstrap Sync callers retain the lock-acquiring reconciliation seam"
-    )]
-    pub(super) async fn complete_operation(
-        &self,
-        account_id: &AccountId,
-        operation: &OperationRecord,
-        outcome: ObservedOutcome,
-        http: &AuthHttpClient<'_>,
-        session: &mut CurrentSessionDocument,
-        cursor: Option<CursorAdvance>,
-    ) -> CompletionResult {
-        let Ok(execution_lock) = self.account_execution_lock(account_id) else {
-            return CompletionResult::Retry;
-        };
-        let _execution_guard = execution_lock.lock().await;
-        let mut auth_budget = OutcomeResolutionAuthBudget::default();
-        self.complete_operation_fenced_with_auth_budget(
-            account_id,
-            operation,
-            outcome,
-            http,
-            session,
-            cursor,
-            &mut auth_budget,
-        )
-        .await
-    }
-
-    #[allow(
         clippy::too_many_arguments,
         reason = "one captured completion scope and authentication budget span dispatch and Sync"
     )]
@@ -308,7 +278,6 @@ impl Runtime {
         outcome: ObservedOutcome,
         http: &AuthHttpClient<'_>,
         session: &mut CurrentSessionDocument,
-        cursor: Option<CursorAdvance>,
         auth_budget: &mut OutcomeResolutionAuthBudget,
     ) -> CompletionResult {
         let Some(captured) = self.replica.snapshot(account_id) else {
@@ -458,13 +427,11 @@ impl Runtime {
                                 PlanMutation::ReconcileAppliedCreate {
                                     outcome,
                                     item: Box::new(item),
-                                    cursor,
                                 }
                             } else {
                                 PlanMutation::ReconcileItemMutation {
                                     outcome,
                                     item: Some(Box::new(item)),
-                                    cursor,
                                 }
                             }
                         }
@@ -472,7 +439,7 @@ impl Runtime {
                 }
             }
             OperationOutcomeResult::ShareApplied { .. } => {
-                PlanMutation::ReconcileShareOutcome { outcome, cursor }
+                PlanMutation::ReconcileShareOutcome { outcome }
             }
             OperationOutcomeResult::VaultApplied { .. }
             | OperationOutcomeResult::VaultMutationRejected { .. }
@@ -492,7 +459,7 @@ impl Runtime {
             OperationOutcomeResult::VaultMutationRejected { .. } => return CompletionResult::Retry,
             OperationOutcomeResult::Rejected { .. } => {
                 if operation.kind == OperationKind::CreateShare {
-                    PlanMutation::ReconcileShareOutcome { outcome, cursor }
+                    PlanMutation::ReconcileShareOutcome { outcome }
                 } else if operation.kind != OperationKind::CreateItem {
                     let mut item = match self
                         .fetch_authoritative_item(
@@ -551,11 +518,10 @@ impl Runtime {
                         PlanMutation::ReconcileItemMutation {
                             outcome,
                             item: item.map(Box::new),
-                            cursor,
                         }
                     }
                 } else {
-                    PlanMutation::RetainRejection { outcome, cursor }
+                    PlanMutation::RetainRejection { outcome }
                 }
             }
         };
@@ -833,34 +799,6 @@ impl Runtime {
     ///
     /// The feed carries identity, never the decision, so the outcome is still read from the
     /// Server. Page progress remains owned by Bootstrap after every event has reconciled.
-    #[allow(
-        dead_code,
-        reason = "non-Bootstrap Sync callers retain the lock-acquiring reconciliation seam"
-    )]
-    pub(super) async fn reconcile_resolved_operation(
-        &self,
-        account_id: &AccountId,
-        operation_id: &str,
-        http: &AuthHttpClient<'_>,
-        session: &mut CurrentSessionDocument,
-    ) -> CompletionResult {
-        let Ok(execution_lock) = self.account_execution_lock(account_id) else {
-            return CompletionResult::Retry;
-        };
-        let _execution_guard = execution_lock.lock().await;
-        if self.is_closed() {
-            return CompletionResult::Retry;
-        }
-        self.reconcile_resolved_operation_fenced(
-            account_id,
-            operation_id,
-            http,
-            session,
-            &mut OutcomeResolutionAuthBudget::default(),
-        )
-        .await
-    }
-
     /// Bootstrap already owns the Account execution fence across Sync reconciliation.
     pub(super) async fn reconcile_resolved_operation_fenced(
         &self,

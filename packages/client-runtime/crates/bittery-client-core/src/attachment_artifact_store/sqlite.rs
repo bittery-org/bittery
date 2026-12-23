@@ -255,6 +255,7 @@ impl SqliteAttachmentArtifactStore {
         Ok(ArtifactChunkWrite::Stored)
     }
 
+    #[cfg(test)]
     pub(crate) fn begin_provisional(
         &self,
         scope: &ProvisionalAttachmentArtifactScope,

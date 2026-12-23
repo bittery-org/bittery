@@ -5,8 +5,7 @@ use axum::{
     Json,
 };
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
-use utoipa::{IntoParams, IntoResponses, ToSchema};
+use utoipa::{IntoResponses, ToSchema};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
@@ -20,17 +19,15 @@ use crate::{
     },
     http::{
         dto::{
-            CursorPage, DecimalString, PageCursor, PageRequest, PatchField,
-            PresignedUploadResponse, ProblemDetails, SuccessResponse, BULK_IMPORT_BYTES,
-            BULK_IMPORT_ITEMS, DEFAULT_PAGE_SIZE, ITEM_CIPHERTEXT_BYTES,
+            CursorPage, DecimalString, PageRequest, PatchField, PresignedUploadResponse,
+            ProblemDetails, SuccessResponse, BULK_IMPORT_BYTES, BULK_IMPORT_ITEMS,
+            ITEM_CIPHERTEXT_BYTES,
         },
         error::ApiError,
         error_code::ErrorCode,
         extractors::{
-            ApiJson, ApiJsonBytes, ApiMergePatch, ApiMergePatchBytes, ApiQuery,
-            AuthenticatedRequest,
+            ApiJson, ApiJsonBytes, ApiMergePatch, ApiMergePatchBytes, AuthenticatedRequest,
         },
-        middleware::NEXT_CURSOR_HEADER,
         openapi::ORDINARY_API_BODY_LIMIT_BYTES,
         pagination::{
             decode_page_key, page_prefetched, page_prefetched_with_more, page_values, query_limit,
@@ -41,7 +38,7 @@ use crate::{
         attachment_download_shape, attachment_shape, bulk_import_item_shape,
         convert_vault_type_shape, create_attachment_shape, item_shape, update_vault_shape,
         vault_available_member_shape, vault_details_shape, vault_list_entry_shape,
-        vault_member_shape, vault_stats_shape, vault_summary_shape,
+        vault_member_shape,
     },
     AppState,
 };
@@ -214,26 +211,6 @@ struct CreateItemBody {
     encryption_algorithm: String,
 }
 
-/// The Item identities one authority page asks for, plus where to continue.
-// The identity set travels in a request body because up to 200 identities do not belong in a
-// query string. `get_item_authority_page` records the rest of the reasoning; it stays out of the
-// published contract, which describes vocabulary rather than Server internals.
-#[derive(Debug, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct ItemAuthorityPageBody {
-    #[schema(max_items = 200)]
-    item_ids: Vec<String>,
-    #[serde(default)]
-    cursor: Option<PageCursor>,
-    #[serde(default = "default_item_authority_page_limit")]
-    #[schema(minimum = 1, maximum = 200, default = 200)]
-    limit: u16,
-}
-
-fn default_item_authority_page_limit() -> u16 {
-    BULK_IMPORT_ITEMS
-}
-
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct BulkImportBody {
@@ -249,79 +226,6 @@ bulk_import_item_shape!(wire_struct {
 bulk_import_item_shape!(shape_from {
     BulkImportItemInput => vault::BulkImportItemInput
 });
-
-#[derive(Debug, Deserialize, IntoParams, ToSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[into_params(parameter_in = Query, rename_all = "camelCase")]
-struct AllItemsQuery {
-    state: Option<String>,
-    cursor: Option<PageCursor>,
-    #[serde(default = "default_page_limit")]
-    #[schema(minimum = 1, maximum = 500, default = 100)]
-    limit: u16,
-}
-
-fn default_page_limit() -> u16 {
-    DEFAULT_PAGE_SIZE
-}
-
-#[derive(Debug, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-struct AllItemsResponse {
-    #[schema(max_items = 500)]
-    items: Vec<AllItemResponse>,
-    next_cursor: Option<PageCursor>,
-    has_more: bool,
-}
-
-item_shape! {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    struct AllItemResponse {
-        #[serde(skip_serializing_if = "Option::is_none")]
-        attachments: Option<Vec<VaultAttachmentResponse>>,
-        vault: Option<VaultSummaryResponse>,
-    }
-}
-
-impl From<CursorPage<vault::VaultItemWithVaultResponse>> for AllItemsResponse {
-    fn from(page: CursorPage<vault::VaultItemWithVaultResponse>) -> Self {
-        Self {
-            items: page.items.into_iter().map(AllItemResponse::from).collect(),
-            next_cursor: page.next_cursor,
-            has_more: page.has_more,
-        }
-    }
-}
-
-impl From<CursorPage<vault::DeletedVaultItemWithVaultResponse>> for AllItemsResponse {
-    fn from(page: CursorPage<vault::DeletedVaultItemWithVaultResponse>) -> Self {
-        Self {
-            items: page.items.into_iter().map(AllItemResponse::from).collect(),
-            next_cursor: page.next_cursor,
-            has_more: page.has_more,
-        }
-    }
-}
-
-impl From<vault::VaultItemWithVaultResponse> for AllItemResponse {
-    fn from(value: vault::VaultItemWithVaultResponse) -> Self {
-        let (item, (attachments, vault)) = value.decompose();
-        Self::compose(
-            item,
-            Some(attachments.into_iter().map(Into::into).collect()),
-            vault.map(Into::into),
-        )
-    }
-}
-
-impl From<vault::DeletedVaultItemWithVaultResponse> for AllItemResponse {
-    fn from(value: vault::DeletedVaultItemWithVaultResponse) -> Self {
-        // Trashed items carry no attachments: `attachments` is absent, not an empty list.
-        let (item, (vault,)) = value.decompose();
-        Self::compose(item, None, vault.map(Into::into))
-    }
-}
 
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -550,25 +454,6 @@ impl From<vault::VaultAttachmentResponse> for VaultAttachmentResponse {
     }
 }
 
-vault_summary_shape!(wire_struct {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    struct VaultSummaryResponse
-});
-vault_summary_shape!(shape_from { vault::VaultSummaryResponse => VaultSummaryResponse });
-
-item_shape! {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    struct VaultItemResponse {}
-}
-
-impl From<vault::VaultItemResponse> for VaultItemResponse {
-    fn from(value: vault::VaultItemResponse) -> Self {
-        Self::compose(value.decompose().0)
-    }
-}
-
 item_shape! {
     #[derive(Debug, Serialize, ToSchema)]
     #[serde(rename_all = "camelCase")]
@@ -581,21 +466,6 @@ impl From<vault::VaultItemDetailsResponse> for VaultItemDetailsResponse {
     fn from(value: vault::VaultItemDetailsResponse) -> Self {
         let (item, (attachments,)) = value.decompose();
         Self::compose(item, attachments.into_iter().map(Into::into).collect())
-    }
-}
-
-item_shape! {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    struct DeletedVaultItemWithVaultResponse {
-        vault: Option<VaultSummaryResponse>,
-    }
-}
-
-impl From<vault::DeletedVaultItemWithVaultResponse> for DeletedVaultItemWithVaultResponse {
-    fn from(value: vault::DeletedVaultItemWithVaultResponse) -> Self {
-        let (item, (vault,)) = value.decompose();
-        Self::compose(item, vault.map(Into::into))
     }
 }
 
@@ -633,15 +503,6 @@ vault_details_shape!(shape_from {
     vault::VaultDetailsResponse => VaultDetailsResponseDto
 }, count = DecimalString);
 
-vault_stats_shape!(wire_struct {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    struct VaultStatsResponseDto
-}, count = DecimalString);
-vault_stats_shape!(shape_from {
-    vault::VaultStatsResponse => VaultStatsResponseDto
-}, count = DecimalString);
-
 item_shape! {
     #[derive(Debug, Serialize, ToSchema)]
     #[serde(rename_all = "camelCase")]
@@ -672,47 +533,6 @@ fn check_bulk_import(body: &BulkImportBody) -> Result<(), ApiError> {
         )));
     }
     Ok(())
-}
-
-fn check_item_authority_page_limit(limit: u16) -> Result<u16, ApiError> {
-    if limit == 0 || limit > BULK_IMPORT_ITEMS {
-        return Err(ApiError::bad_request(
-            ErrorCode::InvalidPageLimit,
-            format!("limit must be between 1 and {BULK_IMPORT_ITEMS}"),
-        ));
-    }
-    Ok(limit)
-}
-
-/// A published bound is the bound a request actually hits, so the schema's `maxItems` is enforced
-/// here rather than only documented. One authority read answers at most one Import batch, and
-/// `check_bulk_import` holds the same number on the sibling Import route.
-fn check_item_authority_page_ids(item_ids: &[String]) -> Result<(), ApiError> {
-    if item_ids.len() > BULK_IMPORT_ITEMS as usize {
-        return Err(ApiError::bad_request(
-            ErrorCode::InvalidRequest,
-            format!("An authority page cannot name more than {BULK_IMPORT_ITEMS} Items."),
-        ));
-    }
-    Ok(())
-}
-
-/// Binds one authority cursor to the exact identity set it was issued for.
-///
-/// Two things make an authority page mean what it means: the Vault and the Item identities asked
-/// for. Both belong in the cursor's filters, or a cursor issued for one set could be replayed
-/// against a different set in the same Vault and silently skip past Items the caller named.
-/// `cursor_rejects_tampering_principal_endpoint_and_filters` is the rule this follows.
-fn item_authority_cursor_filters(vault_id: &str, item_ids: &[String]) -> String {
-    let mut identities: Vec<&str> = item_ids.iter().map(String::as_str).collect();
-    identities.sort_unstable();
-    identities.dedup();
-    let mut digest = Sha256::new();
-    for identity in identities {
-        digest.update((identity.len() as u64).to_be_bytes());
-        digest.update(identity.as_bytes());
-    }
-    format!("{vault_id}\0{}", hex::encode(digest.finalize()))
 }
 
 fn optional_patch_value(
@@ -959,13 +779,7 @@ pub(crate) fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(catalog::list_vaults))
         .routes(routes!(catalog::get_vault))
         .routes(routes!(items::list_items))
-        .routes(routes!(items::list_all_items))
-        .routes(routes!(items::list_all_trashed_items))
-        .routes(routes!(items::list_deleted_items))
         .routes(routes!(items::get_item))
-        // A read that names its Items in a body; see `items::get_item_authority_page`.
-        .routes(routes!(items::get_item_authority_page))
-        .routes(routes!(catalog::stats))
         .routes(routes!(attachments::list_attachments))
         .routes(routes!(members::list_members))
         .routes(routes!(members::available_team_members));
@@ -1017,21 +831,11 @@ mod tests {
     use serde_json::json;
 
     use super::{
-        check_bulk_import, check_item_authority_page_ids, check_item_authority_page_limit,
-        item_authority_cursor_filters, nullable_patch_value, router, AllItemsResponse,
-        BulkImportBody, BulkImportItemInput, FavoriteBody, ItemCategory, UpdateVaultBody,
-        VaultImageContentType, VaultImageStagingBody, VaultImageStagingStatusResponse,
-        VaultItemDetailsResponse, VaultStatsResponseDto, ITEM_BODY_LIMIT_BYTES,
+        check_bulk_import, nullable_patch_value, router, BulkImportBody, BulkImportItemInput,
+        FavoriteBody, ItemCategory, UpdateVaultBody, VaultImageContentType, VaultImageStagingBody,
+        VaultImageStagingStatusResponse, VaultItemDetailsResponse, ITEM_BODY_LIMIT_BYTES,
     };
-    use crate::{
-        domains::vaults::{
-            DeletedVaultItemWithVaultResponse, VaultItemWithVaultResponse, VaultStatsResponse,
-        },
-        http::{
-            dto::{CursorPage, PatchField},
-            extractors::ApiJsonBytes,
-        },
-    };
+    use crate::http::{dto::PatchField, extractors::ApiJsonBytes};
 
     fn item(ciphertext: String) -> BulkImportItemInput {
         BulkImportItemInput {
@@ -1163,47 +967,6 @@ mod tests {
     }
 
     #[test]
-    fn item_authority_page_limit_stays_within_one_import_batch() {
-        assert!(check_item_authority_page_limit(0).is_err());
-        assert!(check_item_authority_page_limit(1).is_ok());
-        assert!(check_item_authority_page_limit(200).is_ok());
-        assert!(check_item_authority_page_limit(201).is_err());
-
-        let ids = |count: usize| (0..count).map(|i| format!("item_{i}")).collect::<Vec<_>>();
-        assert!(check_item_authority_page_ids(&ids(0)).is_ok());
-        assert!(check_item_authority_page_ids(&ids(200)).is_ok());
-        assert!(check_item_authority_page_ids(&ids(201)).is_err());
-    }
-
-    /// A cursor means "after this Item, in this Vault, among these identities".
-    #[test]
-    fn item_authority_cursor_filters_bind_the_vault_and_the_identity_set() {
-        let set = |ids: &[&str]| {
-            item_authority_cursor_filters(
-                "vault_1",
-                &ids.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>(),
-            )
-        };
-        assert_eq!(set(&["a", "b"]), set(&["b", "a"]), "order is not identity");
-        assert_eq!(
-            set(&["a", "a", "b"]),
-            set(&["a", "b"]),
-            "a set has no duplicates"
-        );
-        assert_ne!(set(&["a", "b"]), set(&["a"]));
-        assert_ne!(
-            set(&["ab", "c"]),
-            set(&["a", "bc"]),
-            "parts are length-prefixed"
-        );
-        assert_ne!(
-            set(&["a"]),
-            item_authority_cursor_filters("vault_2", &["a".to_owned()]),
-            "the Vault stays part of the filters"
-        );
-    }
-
-    #[test]
     fn vault_request_dtos_reject_unknown_nested_fields() {
         assert!(serde_json::from_value::<BulkImportBody>(json!({
             "items": [{
@@ -1277,94 +1040,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn vault_counts_are_decimal_strings() {
-        let response: VaultStatsResponseDto = VaultStatsResponse {
-            team_count: 1,
-            vault_count: i64::MAX,
-            item_count: i64::MAX - 1,
-        }
-        .into();
-
-        assert_eq!(
-            serde_json::to_value(response).unwrap(),
-            json!({
-                "teamCount": 1,
-                "vaultCount": i64::MAX.to_string(),
-                "itemCount": (i64::MAX - 1).to_string(),
-            })
-        );
-    }
-
-    #[test]
-    fn all_items_transport_preserves_active_and_trashed_wire_shapes() {
-        let active = CursorPage {
-            items: vec![VaultItemWithVaultResponse {
-                id: "active-item".to_string(),
-                vault_id: "vault".to_string(),
-                category: ItemCategory::Login,
-                favorite: false,
-                encrypted_data: "ciphertext".to_string(),
-                encryption_iv: "iv".to_string(),
-                encryption_algorithm: "aes-gcm".to_string(),
-                version: 1,
-                encryption_version: 1,
-                encrypted_by_user_id: "user_test".to_string(),
-                last_modified_by: "user_test".to_string(),
-                created_at: "2026-08-10T00:00:00Z".to_string(),
-                updated_at: "2026-08-10T00:00:00Z".to_string(),
-                deleted_at: None,
-                attachments: Vec::new(),
-                vault: None,
-            }],
-            next_cursor: None,
-            has_more: false,
-        };
-        let expected_active = serde_json::to_value(&active).unwrap();
-        assert_eq!(
-            serde_json::to_value(AllItemsResponse::from(active)).unwrap(),
-            expected_active
-        );
-
-        let trashed = CursorPage {
-            items: vec![DeletedVaultItemWithVaultResponse {
-                id: "trashed-item".to_string(),
-                vault_id: "vault".to_string(),
-                category: ItemCategory::Login,
-                favorite: false,
-                encrypted_data: "ciphertext".to_string(),
-                encryption_iv: "iv".to_string(),
-                encryption_algorithm: "aes-gcm".to_string(),
-                version: 2,
-                encryption_version: 1,
-                encrypted_by_user_id: "user_test".to_string(),
-                last_modified_by: "user_test".to_string(),
-                created_at: "2026-08-10T00:00:00Z".to_string(),
-                updated_at: "2026-08-10T00:00:00Z".to_string(),
-                deleted_at: Some("2026-08-10T00:01:00Z".to_string()),
-                vault: None,
-            }],
-            next_cursor: None,
-            has_more: false,
-        };
-        let expected_trashed = serde_json::to_value(&trashed).unwrap();
-        assert_eq!(
-            serde_json::to_value(AllItemsResponse::from(trashed)).unwrap(),
-            expected_trashed
-        );
-    }
-
-    #[test]
-    fn all_items_openapi_uses_one_non_overlapping_page_schema() {
-        let openapi = serde_json::to_value(router().split_for_parts().1).unwrap();
-        let schema = &openapi["components"]["schemas"]["AllItemsResponse"];
-
-        assert_eq!(schema["type"], "object");
-        assert!(schema.get("oneOf").is_none());
-        assert!(schema.get("anyOf").is_none());
-        assert_eq!(schema["properties"]["items"]["maxItems"], 500);
-    }
-
     /// The item variants share one field list via `item_shape!`. Expressing that with
     /// `#[serde(flatten)]` instead would make utoipa emit `{"allOf": [{"$ref": ...}]}`, rewriting
     /// every item schema in the committed contract without changing a single byte on the wire.
@@ -1388,13 +1063,7 @@ mod tests {
             "deletedAt",
         ];
 
-        for name in [
-            "AllItemResponse",
-            "VaultItemResponse",
-            "VaultItemDetailsResponse",
-            "DeletedVaultItemWithVaultResponse",
-            "ItemResponseDto",
-        ] {
+        for name in ["VaultItemDetailsResponse", "ItemResponseDto"] {
             let schema = &openapi["components"]["schemas"][name];
             assert_eq!(
                 schema["type"], "object",
@@ -1431,10 +1100,7 @@ mod tests {
         let rendered = openapi["paths"].to_string();
         // Counted over `paths` alone: the retained Operation outcome schema carries an
         // `operationId` property of its own, and that is a field name, not a route.
-        assert_eq!(rendered.matches("operationId").count(), 49);
-        assert!(rendered.contains("listAllTrashedItems"));
-        assert!(rendered.contains("getVaultItemAuthorityPage"));
-        assert!(rendered.contains("/items/trashed"));
+        assert_eq!(rendered.matches("operationId").count(), 44);
         assert!(!rendered.contains("lookupUser"));
         assert!(rendered.contains("If-Match"));
         assert!(rendered.contains("428"));

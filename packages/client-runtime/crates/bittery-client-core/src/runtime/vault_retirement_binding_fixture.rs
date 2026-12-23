@@ -329,7 +329,6 @@ impl Runtime {
                     raw_response_fingerprint: Sha256Fingerprint::of_bytes(&body),
                     pinned_watermark: SyncCursor::CapturedEmpty,
                     continuation: BootstrapContinuation::Final,
-                    vault_key_version_included: false,
                     vaults,
                     items,
                 })

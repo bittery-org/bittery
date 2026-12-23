@@ -33,7 +33,6 @@ import type {
 	CreateVaultWriteOptions,
 	DeleteAccountInput,
 	DeleteAccountResponse,
-	DeletedVaultItem,
 	EmailChangeInput,
 	EmailCheckInput,
 	EmailCheckResponse,
@@ -92,9 +91,7 @@ import type {
 	Vault,
 	VaultDetails,
 	VaultItem,
-	VaultItemDetails,
 	VaultMember,
-	VaultStats,
 	VerifyRecoveryInput,
 	VerifyRecoveryResponse,
 	VerifySignupVerificationInput,
@@ -229,7 +226,6 @@ export interface ApiClient {
 			vaultId: string,
 			options?: ApiWriteOptions,
 		): Promise<ApiResult<unknown>>;
-		stats(): Promise<ApiResult<VaultStats>>;
 		createImageUpload(
 			vaultId: string,
 			input: ImageUploadInput,
@@ -283,20 +279,13 @@ export interface ApiClient {
 		};
 	};
 	readonly items: {
-		list(): Promise<ApiResult<readonly VaultItem[]>>;
-		listTrashed(): Promise<ApiResult<readonly DeletedVaultItem[]>>;
 		listInVault(
 			vaultId: string,
 			page?: ApiPageRequest,
 		): Promise<ApiResult<readonly VaultItem[]>>;
-		listTrashedInVault(
-			vaultId: string,
-			page?: ApiPageRequest,
-		): Promise<ApiResult<readonly DeletedVaultItem[]>>;
 		/**
 		 * `GET /items/{itemId}` answers with `ItemResponseDto` — the item and nothing else.
-		 * It used to be declared as {@link VaultItemDetails}, which promised `attachments`
-		 * the endpoint has never sent; callers wanting those use `items.listAttachments`.
+		 * Callers that want the Attachments use `items.listAttachments`.
 		 */
 		get(itemId: string): Promise<ApiResult<ItemPayload>>;
 		create(
@@ -697,15 +686,6 @@ function validateSessions(value: unknown): readonly Session[] {
 	});
 }
 
-function validateVaultStats(value: unknown): VaultStats {
-	const stats = object(value, "/vault-stats");
-	return {
-		...(value as Omit<VaultStats, "itemCount" | "vaultCount">),
-		itemCount: parseDecimalString(stats.itemCount, "/vault-stats/itemCount"),
-		vaultCount: parseDecimalString(stats.vaultCount, "/vault-stats/vaultCount"),
-	};
-}
-
 function parseOptionalDecimalString(
 	value: unknown,
 	path: string,
@@ -957,30 +937,6 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
 		};
 	}
 
-	type WireActiveItem = Omit<VaultItem, "attachments"> & {
-		attachments?: readonly Attachment[] | null;
-	};
-
-	type ActiveItemsPath = "/api/v1/items" | "/api/v1/vaults/{vaultId}/items";
-	async function drainActiveItems<Path extends ActiveItemsPath>(
-		path: Path,
-		...request: ApiTransportRequestArguments<"GET", Path>
-	): Promise<ApiResult<readonly VaultItem[]>> {
-		const result = await drainPages(path, ...request);
-		const items = result.data as readonly WireActiveItem[];
-		return {
-			...result,
-			data: items.map((item, index) => {
-				if (!Array.isArray(item.attachments)) {
-					throw new TypeError(
-						`${path}/items/${index}/attachments must be an array for an active item.`,
-					);
-				}
-				return { ...item, attachments: item.attachments };
-			}),
-		};
-	}
-
 	async function getMetadata(): Promise<ApiMeta> {
 		const result = await transport.getApiMetadata();
 		return parseApiMeta(result.data);
@@ -1131,10 +1087,6 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
 					params: { path: { vaultId } },
 					headers: writeHeaders(write),
 				}),
-			async stats() {
-				const result = await call("GET", "/api/v1/vault-stats");
-				return { ...result, data: validateVaultStats(result.data) };
-			},
 			createImageUpload: (vaultId, input) =>
 				call("POST", "/api/v1/vaults/{vaultId}/image-uploads", {
 					params: { path: { vaultId } },
@@ -1210,14 +1162,8 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
 			},
 		},
 		items: {
-			list: () => drainActiveItems("/api/v1/items"),
-			listTrashed: () => drainPages("/api/v1/items/trashed"),
 			listInVault: (vaultId, page) =>
-				drainActiveItems("/api/v1/vaults/{vaultId}/items", {
-					params: { path: { vaultId }, query: page },
-				}),
-			listTrashedInVault: (vaultId, page) =>
-				drainPages("/api/v1/vaults/{vaultId}/items/trashed", {
+				drainPages("/api/v1/vaults/{vaultId}/items", {
 					params: { path: { vaultId }, query: page },
 				}),
 			get: (itemId) =>

@@ -289,60 +289,6 @@ pub(crate) async fn pause_account_deletion_after_decision(request_id: &str) {
     }
 }
 
-#[derive(Default)]
-pub(crate) struct AccountDeletionAfterCommitControl {
-    claimed: std::sync::atomic::AtomicBool,
-    entered: tokio::sync::Notify,
-    release: tokio::sync::Notify,
-}
-
-impl AccountDeletionAfterCommitControl {
-    pub(crate) async fn wait_until_entered(&self) {
-        self.entered.notified().await;
-    }
-
-    pub(crate) fn release(&self) {
-        self.release.notify_one();
-    }
-}
-
-static ACCOUNT_DELETION_AFTER_COMMIT_HOOKS: std::sync::LazyLock<
-    std::sync::Mutex<
-        std::collections::HashMap<String, std::sync::Arc<AccountDeletionAfterCommitControl>>,
-    >,
-> = std::sync::LazyLock::new(Default::default);
-
-pub(crate) fn install_account_deletion_after_commit_hook(
-    request_id: &str,
-) -> std::sync::Arc<AccountDeletionAfterCommitControl> {
-    let control = std::sync::Arc::new(AccountDeletionAfterCommitControl::default());
-    ACCOUNT_DELETION_AFTER_COMMIT_HOOKS
-        .lock()
-        .expect("Account deletion after-commit hooks lock")
-        .insert(request_id.to_string(), control.clone());
-    control
-}
-
-pub(crate) async fn pause_account_deletion_after_commit(request_id: &str) {
-    let control = ACCOUNT_DELETION_AFTER_COMMIT_HOOKS
-        .lock()
-        .expect("Account deletion after-commit hooks lock")
-        .get(request_id)
-        .cloned();
-    let Some(control) = control else { return };
-    if !control
-        .claimed
-        .swap(true, std::sync::atomic::Ordering::SeqCst)
-    {
-        control.entered.notify_one();
-        control.release.notified().await;
-        ACCOUNT_DELETION_AFTER_COMMIT_HOOKS
-            .lock()
-            .expect("Account deletion after-commit hooks lock")
-            .remove(request_id);
-    }
-}
-
 pub(crate) fn with_test_config(state: AppState, overrides: &[(&str, &str)]) -> AppState {
     with_test_config_value(state, crate::config::Config::for_test_with(overrides))
 }
@@ -917,15 +863,11 @@ fn validate_openapi_response(method: &Method, uri: &str, response: &ApiTestRespo
         }
     }
     if let Some(headers) = declared.get("headers").and_then(Value::as_object) {
-        // Two contract headers are conditional by design: an idempotent route sets
-        // `Idempotency-Replayed` only on a replay, and a paged authority read sets
-        // `Bittery-Next-Cursor` only when another page follows.
-        for name in headers.keys().filter(|name| {
-            !matches!(
-                name.as_str(),
-                "Idempotency-Replayed" | "Bittery-Next-Cursor"
-            )
-        }) {
+        // An idempotent route sets `Idempotency-Replayed` only on a replay.
+        for name in headers
+            .keys()
+            .filter(|name| name.as_str() != "Idempotency-Replayed")
+        {
             let value = response.headers.get(name).unwrap_or_else(|| {
                 panic!("{method} {path_template} status {status} requires response header {name}")
             });

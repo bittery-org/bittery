@@ -76,21 +76,6 @@ macro_rules! vault_list_entry_shape {
     };
 }
 
-/// The vault an item belongs to, inlined next to the item.
-macro_rules! vault_summary_shape {
-    ($emit:ident $args:tt) => {
-        $crate::shapes::$emit! { $args {
-            id: String,
-            name: String,
-            vault_type: $crate::db::enums::VaultType,
-            icon: Option<String>,
-            image_url: Option<String>,
-            encrypted_vault_key: String,
-            role: $crate::db::enums::VaultRole,
-        } }
-    };
-}
-
 /// One vault member and the role they hold in it.
 macro_rules! vault_member_shape {
     ($emit:ident $args:tt) => {
@@ -153,20 +138,8 @@ macro_rules! vault_details_shape {
     };
 }
 
-/// The caller's totals across every vault they can reach.
-macro_rules! vault_stats_shape {
-    ($emit:ident $args:tt, count = $count:ty) => {
-        $crate::shapes::$emit! { $args {
-            team_count: i32,
-            vault_count: $count = into,
-            item_count: $count = into,
-        } }
-    };
-}
-
 pub(crate) use {
     attachment_download_shape, bulk_import_item_shape, convert_vault_type_shape,
     create_attachment_shape, success_shape, update_vault_shape, vault_available_member_shape,
-    vault_details_shape, vault_list_entry_shape, vault_member_shape, vault_stats_shape,
-    vault_summary_shape,
+    vault_details_shape, vault_list_entry_shape, vault_member_shape,
 };

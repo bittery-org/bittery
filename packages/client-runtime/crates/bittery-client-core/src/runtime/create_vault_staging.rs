@@ -146,7 +146,6 @@ impl Runtime {
         let execution_lock = self.account_execution_lock(account_id)?;
         let _guard = execution_lock.lock().await;
         let snapshot = self.require_create_vault_attempt_snapshot(expected, operation_id)?;
-        let snapshot = self.protect_accepted_vault_images(&snapshot).await?;
         let operation = snapshot
             .operations
             .iter()

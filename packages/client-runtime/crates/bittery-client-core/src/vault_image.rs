@@ -698,143 +698,6 @@ impl VaultImageIngressFacade {
         .await
     }
 
-    pub(crate) async fn read_published_bound(
-        &self,
-        account_id: AccountId,
-        operation_id: String,
-        vault_id: String,
-        byte_length: u64,
-        content_type: String,
-        sha256: String,
-    ) -> Result<Zeroizing<Vec<u8>>, RuntimeError> {
-        let metadata = VaultImageArtifactMetadata::new(
-            VaultImageArtifactScope::new(account_id, operation_id)?,
-            vault_id,
-            byte_length,
-            content_type,
-            sha256,
-        )?;
-        let mut bytes = Zeroizing::new(Vec::with_capacity(byte_length as usize));
-        let mut chunk_index = 0_u32;
-        while bytes.len() < byte_length as usize {
-            let chunk = self
-                .artifacts
-                .read_chunk(&metadata, chunk_index)
-                .await?
-                .ok_or_else(|| {
-                    invariant("Vault image artifact ended before its declared length")
-                })?;
-            bytes.extend_from_slice(&chunk);
-            chunk_index = chunk_index
-                .checked_add(1)
-                .ok_or_else(|| invariant("Vault image chunk index exhausted"))?;
-        }
-        if bytes.len() != byte_length as usize
-            || self
-                .artifacts
-                .read_chunk(&metadata, chunk_index)
-                .await?
-                .is_some()
-        {
-            return Err(invariant(
-                "Vault image artifact length changed after acceptance",
-            ));
-        }
-        let mut digest = Sha256::new();
-        digest.update(bytes.as_slice());
-        if hex::encode(digest.finalize()) != metadata.sha256() {
-            return Err(invariant(
-                "Vault image artifact digest changed after acceptance",
-            ));
-        }
-        Ok(bytes)
-    }
-    /// Caller holds the exact accepted legacy Operation's execution fence. This prepares a
-    /// replacement only; witness commit and raw cleanup remain separate guarded Core steps.
-    pub(crate) async fn protect_legacy_bound(
-        &self,
-        original: &VaultImageArtifactMetadata,
-        protection: VaultImageProtection<'_>,
-        cancellation: &RequestCancellation,
-    ) -> Result<VaultImageArtifactMetadata, RuntimeError> {
-        if original.scope().publication_id().is_some() || original.protection().is_some() {
-            return Err(invariant(
-                "Legacy image conversion requires original raw evidence",
-            ));
-        }
-        let mut after = String::new();
-        loop {
-            if cancellation.is_cancelled() {
-                return Err(cancelled());
-            }
-            let Some(generation) = self
-                .artifacts
-                .read_generation(original.scope(), Some(&after))
-                .await?
-            else {
-                break;
-            };
-            let publication = generation
-                .scope
-                .publication_id()
-                .ok_or_else(|| invariant("Protected image cursor returned raw publication"))?;
-            if generation.scope.account_id() != original.account_id()
-                || generation.scope.operation_id() != original.operation_id()
-                || publication <= after.as_str()
-            {
-                return Err(invariant("Protected image cursor changed scope"));
-            }
-            after = publication.to_owned();
-            if let Some(metadata) = generation.metadata {
-                if metadata.scope() != &generation.scope {
-                    return Err(invariant("Protected candidate metadata changed scope"));
-                }
-                let protected = metadata
-                    .protection()
-                    .ok_or_else(|| invariant("Protected publication has raw metadata"))?;
-                let chunks = self.read_protected_chunks(&metadata, cancellation).await?;
-                protected::verify_protected_publication(
-                    original,
-                    protection.user_id,
-                    &protected.witness,
-                    protected,
-                    &chunks,
-                    protection.device_key,
-                )?;
-                return Ok(metadata);
-            }
-            // This accepted legacy Operation has no concurrent host ingress. An unfinished
-            // replacement is abandoned output; raw authority remains intact during its removal.
-            self.artifacts.delete_generation(&generation.scope).await?;
-        }
-        let bytes = self
-            .read_published_bound(
-                original.account_id().clone(),
-                original.operation_id().into(),
-                original.vault_id().into(),
-                original.byte_length(),
-                original.content_type().into(),
-                original.sha256().into(),
-            )
-            .await?;
-        if cancellation.is_cancelled() {
-            return Err(cancelled());
-        }
-        let source = Box::new(LegacyImageSource { bytes, offset: 0 });
-        Ok(publish_image_source(
-            source,
-            self.artifacts.as_ref(),
-            original.scope().clone(),
-            original.vault_id().into(),
-            original.content_type().into(),
-            original.byte_length(),
-            cancellation,
-            Some(protection),
-        )
-        .await?
-        .metadata)
-    }
-
     pub(crate) async fn read_protected_bound(
         &self,
         original: &VaultImageArtifactMetadata,
@@ -860,26 +723,6 @@ impl VaultImageIngressFacade {
             return Err(cancelled());
         }
         Ok(bytes)
-    }
-
-    /// Cleanup verifies the accepted opaque dependency without unwrapping a key or reading image plaintext.
-    pub(crate) async fn verify_protected_bound(
-        &self,
-        original: &VaultImageArtifactMetadata,
-        witness: &protected::ProtectedImageWitness,
-        user_id: &str,
-        cancellation: &RequestCancellation,
-    ) -> Result<(), RuntimeError> {
-        let (metadata, chunks) = self
-            .read_protected_publication(original, witness, user_id, cancellation)
-            .await?;
-        protected::verify_ciphertext(
-            original,
-            metadata
-                .protection()
-                .ok_or_else(|| invariant("Accepted protected image has raw metadata"))?,
-            &chunks,
-        )
     }
 
     async fn read_protected_publication(
@@ -978,16 +821,6 @@ impl VaultImageIngressFacade {
             return Err(cancelled());
         }
         Ok(chunks)
-    }
-
-    pub(crate) async fn delete_raw_generation(
-        &self,
-        original: &VaultImageArtifactMetadata,
-    ) -> Result<(), RuntimeError> {
-        if original.scope().publication_id().is_some() {
-            return Err(invariant("Raw cleanup requires raw scope"));
-        }
-        self.artifacts.delete_generation(original.scope()).await
     }
 
     pub(crate) async fn delete_bound(
@@ -1166,34 +999,6 @@ async fn prepare_image_with_protection<
         protection,
     )
     .await
-}
-
-/// An ephemeral internal reader for verified legacy bytes, not a host grant or persisted owner.
-struct LegacyImageSource {
-    bytes: Zeroizing<Vec<u8>>,
-    offset: usize,
-}
-#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
-#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
-impl VaultImageSource for LegacyImageSource {
-    async fn next_chunk(
-        &mut self,
-        max_bytes: usize,
-    ) -> Result<Option<Vec<u8>>, VaultImageSourceError> {
-        if self.offset == self.bytes.len() {
-            return Ok(None);
-        }
-        let end = (self.offset + max_bytes).min(self.bytes.len());
-        let bytes = self.bytes[self.offset..end].to_vec();
-        self.offset = end;
-        Ok(Some(bytes))
-    }
-    async fn close(&mut self) -> Result<(), VaultImageSourceError> {
-        self.bytes.zeroize();
-        self.bytes.clear();
-        self.offset = 0;
-        Ok(())
-    }
 }
 
 #[allow(

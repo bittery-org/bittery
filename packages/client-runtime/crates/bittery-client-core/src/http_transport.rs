@@ -208,7 +208,6 @@ impl HttpResponse {
 
 #[cfg(feature = "generators")]
 #[derive(schemars::JsonSchema)]
-#[allow(dead_code)]
 struct HttpTransportContract {
     request: HttpRequest,
     response: HttpResponse,

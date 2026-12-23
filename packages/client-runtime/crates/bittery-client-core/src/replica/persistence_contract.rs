@@ -288,7 +288,6 @@ pub(crate) enum ReplicaPersistenceResponse {
 
 #[cfg(feature = "generators")]
 #[derive(schemars::JsonSchema)]
-#[allow(dead_code)]
 struct ReplicaPersistenceContract {
     request: ReplicaPersistenceRequest,
     response: ReplicaPersistenceResponse,
@@ -421,10 +420,8 @@ pub(super) fn prepare_commit(
         | PlanMutation::ReconcileItemMutation { outcome, .. }
         | PlanMutation::RetainRejection { outcome, .. }
         | PlanMutation::ReconcileShareOutcome { outcome, .. }
-        | PlanMutation::ReconcileCreateVault { outcome, .. }
         | PlanMutation::ReconcileVaultMutation { outcome }
-        | PlanMutation::ReconcileRetainedResult { outcome }
-        | PlanMutation::ReconcileImportItems { outcome, .. } = mutation
+        | PlanMutation::ReconcileRetainedResult { outcome } = mutation
         {
             writes.extend(completion_writes(
                 &plan.account_id,
@@ -573,9 +570,7 @@ pub(super) fn prepare_commit(
                 }
             }
             PlanMutation::RescheduleOperation(OperationRecord { operation_id, .. })
-            | PlanMutation::CheckpointCreateVault(OperationRecord { operation_id, .. })
-            | PlanMutation::ProtectVaultImage { operation_id, .. }
-            | PlanMutation::CompleteVaultImageRawCleanup { operation_id, .. } => {
+            | PlanMutation::CheckpointCreateVault(OperationRecord { operation_id, .. }) => {
                 let synchronized = next
                     .operations
                     .iter()
@@ -590,13 +585,6 @@ pub(super) fn prepare_commit(
                     )?,
                 }
             }
-            PlanMutation::RemoveOperation { operation_id } => PreparedReplicaWrite::Delete {
-                store: ReplicaStore::Operations,
-                key: ReplicaRowKey {
-                    account_id: plan.account_id.clone(),
-                    record_id: operation_id.clone(),
-                },
-            },
             PlanMutation::AcknowledgeShareResult { operation_id } => PreparedReplicaWrite::Delete {
                 store: ReplicaStore::ShareCapabilities,
                 key: ReplicaRowKey {
@@ -615,10 +603,8 @@ pub(super) fn prepare_commit(
             | PlanMutation::CommitAttachmentAuthority { .. }
             | PlanMutation::RetainRejection { .. }
             | PlanMutation::ReconcileShareOutcome { .. }
-            | PlanMutation::ReconcileCreateVault { .. }
             | PlanMutation::ReconcileVaultMutation { .. }
             | PlanMutation::ReconcileRetainedResult { .. }
-            | PlanMutation::ReconcileImportItems { .. }
             | PlanMutation::BindRotationStart { .. }
             | PlanMutation::ReconcileRotationStart { .. }
             | PlanMutation::BindRotationManifest { .. }
@@ -1327,7 +1313,6 @@ pub(super) fn bootstrap_write_diff(
     Ok(writes)
 }
 
-#[allow(dead_code, reason = "orchestration prepares Bootstrap commits next")]
 pub(super) fn prepare_bootstrap_commit(
     current: ReplicaSnapshot,
     next: ReplicaSnapshot,

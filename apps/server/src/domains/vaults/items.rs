@@ -13,10 +13,9 @@ use super::{
     pagination::{bounded_page_ids, ByteBoundedPage, ItemPageWeight, ITEM_PAGE_QUERY_BYTES},
 };
 use super::{
-    CreateItemEffectInput, DeletedVaultItemWithVaultResponse, FavoriteItemEffectInput,
-    ImportItemsOperationInput, ItemEffect, ItemEffectInput, ItemIdInput, MoveItemEffectInput,
-    UpdateItemEffectInput, VaultIdInput, VaultItemDetailsResponse, VaultItemResponse,
-    VaultItemWithVaultResponse, VaultSummaryResponse,
+    CreateItemEffectInput, FavoriteItemEffectInput, ImportItemsOperationInput, ItemEffect,
+    ItemEffectInput, ItemIdInput, MoveItemEffectInput, UpdateItemEffectInput, VaultIdInput,
+    VaultItemDetailsResponse,
 };
 use crate::{
     config::DeploymentMode,
@@ -26,7 +25,7 @@ use crate::{
     },
     db::{
         enums::{OperationRejectionCode, SyncEntityType, SyncEventType},
-        models::{DbBootstrapItemRow, DbBootstrapVaultAccessRow, BOOTSTRAP_ITEM_COLUMNS},
+        models::{DbBootstrapItemRow, BOOTSTRAP_ITEM_COLUMNS},
     },
     domains::billing::entitlements::attachments_enabled_for_user,
     domains::operations::{
@@ -34,7 +33,6 @@ use crate::{
         ImportItemsOperationResult, OperationResolution,
     },
     error::AppError,
-    integrations::storage,
     shared::transaction::{acquire_operation_lock, database_error},
 };
 
@@ -116,183 +114,6 @@ pub(crate) async fn list_vault_items_page(
                 .cloned()
                 .unwrap_or_default(),
             ..map_item_details(item)
-        })
-        .collect();
-    Ok(ByteBoundedPage {
-        values,
-        has_more: source_has_more,
-    })
-}
-
-pub(crate) async fn list_all_vault_items_page(
-    pool: &PgPool,
-    object_storage: &dyn storage::ObjectStorage,
-    deployment_mode: DeploymentMode,
-    user_id: &str,
-    cursor: Option<(OffsetDateTime, String)>,
-    limit: i64,
-) -> Result<ByteBoundedPage<VaultItemWithVaultResponse>, AppError> {
-    let cursor_timestamp = cursor.as_ref().map(|(timestamp, _)| *timestamp);
-    let cursor_id = cursor.as_ref().map(|(_, id)| id.as_str());
-    let weights = query_as::<_, ItemPageWeight>(
-        r#"WITH candidates AS (
-            SELECT i.id,
-                   ROW_NUMBER() OVER (ORDER BY i.updated_at DESC, i.id DESC)::bigint AS position,
-                   (20480 + octet_length(i.id) + octet_length(i.vault_id) + octet_length(i.category::text)
-                    + octet_length(i.encrypted_data) + octet_length(i.encryption_iv)
-                    + octet_length(i.encryption_algorithm) + octet_length(i.last_modified_by)
-                    + coalesce((SELECT sum(1024 + octet_length(a.id) + octet_length(a.item_id)
-                        + octet_length(a.vault_id) + octet_length(a.storage_key) + octet_length(a.encrypted_name)
-                        + octet_length(a.encrypted_content_type) + octet_length(a.encryption_iv)
-                        + coalesce(octet_length(a.encrypted_content_type_iv), 0)
-                        + octet_length(a.encryption_algorithm) + coalesce(octet_length(a.uploaded_by), 0))
-                      FROM item_attachment a WHERE a.item_id = i.id), 0)
-                    + coalesce((SELECT octet_length(v.name) + coalesce(octet_length(v.icon), 0)
-                        + coalesce(octet_length(v.image_key), 0) + octet_length(v.type::text)
-                        + octet_length(vk.encrypted_vault_key) + octet_length(vk.role::text)
-                      FROM vault v JOIN vault_key vk ON vk.vault_id = v.id
-                      WHERE v.id = i.vault_id AND vk.user_id = $1 LIMIT 1), 4096))::bigint AS estimated_bytes
-            FROM item i
-            WHERE EXISTS (SELECT 1 FROM vault_key access WHERE access.vault_id = i.vault_id AND access.user_id = $1)
-              AND i.deleted_at IS NULL
-              AND ($2::timestamptz IS NULL OR (i.updated_at, i.id) < ($2, $3))
-            ORDER BY i.updated_at DESC, i.id DESC
-            LIMIT $4
-        ), weighted AS (
-            SELECT id, position, count(*) OVER ()::bigint AS candidate_count,
-                   sum(estimated_bytes) OVER (ORDER BY position)::bigint AS cumulative_bytes
-            FROM candidates
-        )
-        SELECT id, position, candidate_count, cumulative_bytes FROM weighted
-        WHERE cumulative_bytes <= $5 OR position = 1 ORDER BY position"#,
-    )
-    .bind(user_id)
-    .bind(cursor_timestamp)
-    .bind(cursor_id)
-    .bind(limit)
-    .bind(ITEM_PAGE_QUERY_BYTES)
-    .fetch_all(pool)
-    .await
-    .map_err(|error| database_error(error, "Failed to load item page"))?;
-    let (item_ids, source_has_more) = bounded_page_ids(
-        weights,
-        ITEM_PAGE_QUERY_BYTES,
-        "A single item exceeds the response page byte budget.",
-    )?;
-    if item_ids.is_empty() {
-        return Ok(ByteBoundedPage {
-            values: Vec::new(),
-            has_more: false,
-        });
-    }
-    let item_rows = query_as::<_, DbBootstrapItemRow>(AssertSqlSafe(format!(
-        "SELECT {BOOTSTRAP_ITEM_COLUMNS} FROM item WHERE id = ANY($1) ORDER BY array_position($1::text[], id)"
-    )))
-    .bind(&item_ids)
-    .fetch_all(pool)
-    .await
-    .map_err(|error| database_error(error, "Failed to materialize bounded item page"))?;
-    let attachments_enabled = attachments_enabled_for_user(pool, user_id, deployment_mode).await?;
-    let attachments_by_item = if attachments_enabled {
-        load_item_attachments(pool, &item_rows).await?
-    } else {
-        HashMap::new()
-    };
-    let selected_vault_ids = distinct_item_vault_ids(&item_rows);
-    let vault_map = build_vault_summary_map(
-        object_storage,
-        load_user_vault_summaries(pool, user_id, &selected_vault_ids).await?,
-    );
-
-    let values = item_rows
-        .into_iter()
-        .map(|item| {
-            let attachments = attachments_by_item
-                .get(&item.id)
-                .cloned()
-                .unwrap_or_default();
-            let vault = vault_map.get(&item.vault_id).cloned();
-            VaultItemWithVaultResponse::compose(item.into(), attachments, vault)
-        })
-        .collect();
-    Ok(ByteBoundedPage {
-        values,
-        has_more: source_has_more,
-    })
-}
-
-pub(crate) async fn list_all_deleted_vault_items_page(
-    pool: &PgPool,
-    object_storage: &dyn storage::ObjectStorage,
-    user_id: &str,
-    cursor: Option<(OffsetDateTime, String)>,
-    limit: i64,
-) -> Result<ByteBoundedPage<DeletedVaultItemWithVaultResponse>, AppError> {
-    let cursor_timestamp = cursor.as_ref().map(|(timestamp, _)| *timestamp);
-    let cursor_id = cursor.as_ref().map(|(_, id)| id.as_str());
-    let weights = query_as::<_, ItemPageWeight>(
-        r#"WITH candidates AS (
-            SELECT i.id,
-                   ROW_NUMBER() OVER (ORDER BY i.deleted_at DESC, i.id DESC)::bigint AS position,
-                   (20480 + octet_length(i.id) + octet_length(i.vault_id) + octet_length(i.category::text)
-                    + octet_length(i.encrypted_data) + octet_length(i.encryption_iv)
-                    + octet_length(i.encryption_algorithm) + octet_length(i.last_modified_by)
-                    + coalesce((SELECT octet_length(v.name) + coalesce(octet_length(v.icon), 0)
-                        + coalesce(octet_length(v.image_key), 0) + octet_length(v.type::text)
-                        + octet_length(vk.encrypted_vault_key) + octet_length(vk.role::text)
-                      FROM vault v JOIN vault_key vk ON vk.vault_id = v.id
-                      WHERE v.id = i.vault_id AND vk.user_id = $1 LIMIT 1), 4096))::bigint AS estimated_bytes
-            FROM item i
-            WHERE EXISTS (SELECT 1 FROM vault_key access WHERE access.vault_id = i.vault_id AND access.user_id = $1)
-              AND i.deleted_at IS NOT NULL
-              AND ($2::timestamptz IS NULL OR (i.deleted_at, i.id) < ($2, $3))
-            ORDER BY i.deleted_at DESC, i.id DESC
-            LIMIT $4
-        ), weighted AS (
-            SELECT id, position, count(*) OVER ()::bigint AS candidate_count,
-                   sum(estimated_bytes) OVER (ORDER BY position)::bigint AS cumulative_bytes
-            FROM candidates
-        )
-        SELECT id, position, candidate_count, cumulative_bytes FROM weighted
-        WHERE cumulative_bytes <= $5 OR position = 1 ORDER BY position"#,
-    )
-    .bind(user_id)
-    .bind(cursor_timestamp)
-    .bind(cursor_id)
-    .bind(limit)
-    .bind(ITEM_PAGE_QUERY_BYTES)
-    .fetch_all(pool)
-    .await
-    .map_err(|error| database_error(error, "Failed to load deleted item page"))?;
-    let (item_ids, source_has_more) = bounded_page_ids(
-        weights,
-        ITEM_PAGE_QUERY_BYTES,
-        "A single item exceeds the response page byte budget.",
-    )?;
-    if item_ids.is_empty() {
-        return Ok(ByteBoundedPage {
-            values: Vec::new(),
-            has_more: false,
-        });
-    }
-    let item_rows = query_as::<_, DbBootstrapItemRow>(AssertSqlSafe(format!(
-        "SELECT {BOOTSTRAP_ITEM_COLUMNS} FROM item WHERE id = ANY($1) ORDER BY array_position($1::text[], id)"
-    )))
-    .bind(&item_ids)
-    .fetch_all(pool)
-    .await
-    .map_err(|error| database_error(error, "Failed to materialize bounded deleted item page"))?;
-    let selected_vault_ids = distinct_item_vault_ids(&item_rows);
-    let vault_map = build_vault_summary_map(
-        object_storage,
-        load_user_vault_summaries(pool, user_id, &selected_vault_ids).await?,
-    );
-
-    let values = item_rows
-        .into_iter()
-        .map(|item| {
-            let vault = vault_map.get(&item.vault_id).cloned();
-            DeletedVaultItemWithVaultResponse::compose(item.into(), vault)
         })
         .collect();
     Ok(ByteBoundedPage {
@@ -630,35 +451,6 @@ async fn apply_import_items(
     })
 }
 
-/// Reads the authoritative state of an explicit set of Item identities inside one Vault.
-///
-/// Ordered by identity so one page's last ID is a cursor the next page strictly advances past.
-/// Identities outside this Vault, and identities that do not exist, simply do not answer.
-pub(crate) async fn list_vault_item_authority_page(
-    pool: &PgPool,
-    user_id: &str,
-    vault_id: &str,
-    item_ids: &[String],
-    after_id: Option<&str>,
-    limit: i64,
-) -> Result<Vec<VaultItemResponse>, AppError> {
-    assert_item_read_access(pool, vault_id, user_id).await?;
-    let rows = query_as::<_, DbBootstrapItemRow>(AssertSqlSafe(format!(
-        "SELECT {BOOTSTRAP_ITEM_COLUMNS} FROM item WHERE vault_id = $1 AND id = ANY($2) AND ($3::text IS NULL OR id > $3) ORDER BY id LIMIT $4"
-    )))
-    .bind(vault_id)
-    .bind(item_ids)
-    .bind(after_id)
-    .bind(limit)
-    .fetch_all(pool)
-    .await
-    .map_err(|error| database_error(error, "Failed to load the Item authority page"))?;
-    Ok(rows
-        .into_iter()
-        .map(|row| VaultItemResponse::compose(row.into()))
-        .collect())
-}
-
 /// Applies one Item update inside the caller's Operation transaction, or proves why it cannot.
 ///
 /// Every refusal on this path is a terminal semantic rejection, never a transport error: the
@@ -954,70 +746,6 @@ pub(crate) async fn apply_trash_item(
     Ok(ItemEffect::Applied {
         item_id: input.item_id,
         version: new_version,
-    })
-}
-
-pub(crate) async fn list_deleted_vault_items_page(
-    pool: &PgPool,
-    user_id: &str,
-    input: VaultIdInput,
-    cursor: Option<(OffsetDateTime, String)>,
-    limit: i64,
-) -> Result<ByteBoundedPage<VaultItemResponse>, AppError> {
-    let _access = load_vault_access(pool, &input.vault_id, user_id).await?;
-    let cursor_timestamp = cursor.as_ref().map(|(timestamp, _)| *timestamp);
-    let cursor_id = cursor.as_ref().map(|(_, id)| id.as_str());
-    let weights = query_as::<_, ItemPageWeight>(
-        r#"WITH candidates AS (
-            SELECT i.id,
-                   ROW_NUMBER() OVER (ORDER BY i.deleted_at DESC, i.id DESC)::bigint AS position,
-                   (16384 + octet_length(i.id) + octet_length(i.vault_id) + octet_length(i.category::text)
-                    + octet_length(i.encrypted_data) + octet_length(i.encryption_iv)
-                    + octet_length(i.encryption_algorithm) + octet_length(i.last_modified_by))::bigint AS estimated_bytes
-            FROM item i
-            WHERE i.vault_id = $1 AND i.deleted_at IS NOT NULL
-              AND ($2::timestamptz IS NULL OR (i.deleted_at, i.id) < ($2, $3))
-            ORDER BY i.deleted_at DESC, i.id DESC
-            LIMIT $4
-        ), weighted AS (
-            SELECT id, position, count(*) OVER ()::bigint AS candidate_count,
-                   sum(estimated_bytes) OVER (ORDER BY position)::bigint AS cumulative_bytes
-            FROM candidates
-        )
-        SELECT id, position, candidate_count, cumulative_bytes FROM weighted
-        WHERE cumulative_bytes <= $5 OR position = 1 ORDER BY position"#,
-    )
-    .bind(&input.vault_id)
-    .bind(cursor_timestamp)
-    .bind(cursor_id)
-    .bind(limit)
-    .bind(ITEM_PAGE_QUERY_BYTES)
-    .fetch_all(pool)
-    .await
-    .map_err(|error| database_error(error, "Failed to load deleted item page"))?;
-
-    let (item_ids, source_has_more) = bounded_page_ids(
-        weights,
-        ITEM_PAGE_QUERY_BYTES,
-        "A single item exceeds the response page byte budget.",
-    )?;
-    if item_ids.is_empty() {
-        return Ok(ByteBoundedPage {
-            values: Vec::new(),
-            has_more: false,
-        });
-    }
-    let item_rows = query_as::<_, DbBootstrapItemRow>(AssertSqlSafe(format!(
-        "SELECT {BOOTSTRAP_ITEM_COLUMNS} FROM item WHERE id = ANY($1) ORDER BY array_position($1::text[], id)"
-    )))
-    .bind(&item_ids)
-    .fetch_all(pool)
-    .await
-    .map_err(|error| database_error(error, "Failed to materialize bounded deleted vault item page"))?;
-
-    Ok(ByteBoundedPage {
-        values: item_rows.into_iter().map(map_item).collect(),
-        has_more: source_has_more,
     })
 }
 
@@ -1717,61 +1445,6 @@ async fn insert_item_audit_log<'e>(
     .await
 }
 
-fn map_item(item: DbBootstrapItemRow) -> VaultItemResponse {
-    VaultItemResponse::compose(item.into())
-}
-
 fn map_item_details(item: DbBootstrapItemRow) -> VaultItemDetailsResponse {
     VaultItemDetailsResponse::compose(item.into(), Vec::new())
-}
-
-fn build_vault_summary_map(
-    object_storage: &dyn storage::ObjectStorage,
-    vaults: Vec<DbBootstrapVaultAccessRow>,
-) -> HashMap<String, VaultSummaryResponse> {
-    vaults
-        .into_iter()
-        .map(|vault| {
-            (
-                vault.vault_id.clone(),
-                VaultSummaryResponse {
-                    id: vault.vault_id,
-                    name: vault.vault_name,
-                    vault_type: vault.vault_type,
-                    icon: vault.vault_icon,
-                    image_url: vault
-                        .vault_image_key
-                        .as_deref()
-                        .and_then(|key| object_storage.public_url(key)),
-                    encrypted_vault_key: vault.encrypted_vault_key,
-                    role: vault.role,
-                },
-            )
-        })
-        .collect()
-}
-
-async fn load_user_vault_summaries(
-    pool: &PgPool,
-    user_id: &str,
-    vault_ids: &[String],
-) -> Result<Vec<DbBootstrapVaultAccessRow>, AppError> {
-    if vault_ids.is_empty() {
-        return Ok(Vec::new());
-    }
-    query_as::<_, DbBootstrapVaultAccessRow>(
-        "SELECT vk.vault_id, v.name AS vault_name, v.type::text AS vault_type, v.icon AS vault_icon, v.image_key AS vault_image_key, vk.encrypted_vault_key, vk.role::text AS role FROM vault_key vk INNER JOIN vault v ON vk.vault_id = v.id WHERE vk.user_id = $1 AND vk.vault_id = ANY($2)",
-    )
-    .bind(user_id)
-    .bind(vault_ids)
-    .fetch_all(pool)
-    .await
-    .map_err(|error| database_error(error, "Failed to load user vaults"))
-}
-
-fn distinct_item_vault_ids(items: &[DbBootstrapItemRow]) -> Vec<String> {
-    let mut vault_ids: Vec<String> = items.iter().map(|item| item.vault_id.clone()).collect();
-    vault_ids.sort_unstable();
-    vault_ids.dedup();
-    vault_ids
 }

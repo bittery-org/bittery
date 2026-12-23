@@ -7,7 +7,7 @@ use crate::{
         attachment_download_shape, attachment_shape, bulk_import_item_shape,
         convert_vault_type_shape, create_attachment_shape, item_shape, success_shape,
         update_vault_shape, vault_available_member_shape, vault_details_shape,
-        vault_list_entry_shape, vault_member_shape, vault_stats_shape, vault_summary_shape,
+        vault_list_entry_shape, vault_member_shape,
     },
 };
 
@@ -37,16 +37,14 @@ pub(crate) use attachments::{
 };
 pub(crate) use catalog::{
     convert_vault_type, create_vault_image_upload, delete_vault, execute_create_vault_operation,
-    execute_delete_vault_operation, execute_update_vault_operation, get_vault, get_vault_stats,
-    list_vaults_page, update_vault, CreateVaultOperationInput, DeleteVaultOperationInput,
-    UpdateVaultOperationInput,
+    execute_delete_vault_operation, execute_update_vault_operation, get_vault, list_vaults_page,
+    update_vault, CreateVaultOperationInput, DeleteVaultOperationInput, UpdateVaultOperationInput,
 };
 pub(crate) use favicon::{fetch_and_store_favicon, get_fetched_favicon, list_domains_to_refresh};
 pub(crate) use items::{
     apply_create_item, apply_move_item, apply_permanently_delete_item, apply_restore_item,
     apply_set_item_favorite, apply_trash_item, apply_update_item, execute_import_items_operation,
-    get_vault_item, list_all_deleted_vault_items_page, list_all_vault_items_page,
-    list_deleted_vault_items_page, list_vault_item_authority_page, list_vault_items_page,
+    get_vault_item, list_vault_items_page,
 };
 pub(crate) use members::{
     add_vault_member, available_team_members, list_vault_members, update_vault_member_role,
@@ -409,35 +407,6 @@ item_shape! {
         attachments: Vec<VaultAttachmentResponse>,
     }
 }
-
-vault_summary_shape!(service_struct {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct VaultSummaryResponse
-});
-
-item_shape! {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct VaultItemWithVaultResponse {
-        attachments: Vec<VaultAttachmentResponse>,
-        vault: Option<VaultSummaryResponse>,
-    }
-}
-
-item_shape! {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct DeletedVaultItemWithVaultResponse {
-        vault: Option<VaultSummaryResponse>,
-    }
-}
-
-vault_stats_shape!(service_struct {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct VaultStatsResponse
-}, count = i64);
 
 vault_member_shape!(service_struct {
     #[derive(Debug, Clone, Serialize)]

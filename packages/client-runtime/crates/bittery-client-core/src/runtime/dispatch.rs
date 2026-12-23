@@ -755,7 +755,6 @@ impl Runtime {
                     outcome,
                     http,
                     session,
-                    None,
                     auth_budget,
                 )
                 .await
@@ -1932,7 +1931,6 @@ impl Runtime {
                 outcome,
                 http,
                 session,
-                None,
                 auth_budget,
             )
             .await

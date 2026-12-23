@@ -6,8 +6,6 @@ use super::failure::RotationFailure;
 use crate::db::enums::OperationRejectionCode as Code;
 use serde::Serialize;
 use serde_json::json;
-#[cfg(test)]
-use sqlx::PgPool;
 use sqlx::{query, query_as, query_scalar, Postgres, Transaction};
 use uuid::Uuid;
 
@@ -317,131 +315,64 @@ pub(crate) async fn finalize_in_transaction(
 }
 
 #[cfg(test)]
-use crate::{error::AppError, integrations::stripe::BillingGateway};
-#[cfg(test)]
-async fn create_plans(
-    pool: &PgPool,
-    deployment_mode: DeploymentMode,
-    team_id: &str,
-    actor_id: &str,
-    target_id: &str,
-    intent: Intent,
-) -> Result<DeparturePlanSet, AppError> {
-    let mut tx = crate::db::events::begin_serializable_sync_event_transaction(pool)
-        .await
-        .map_err(|error| database_error(error, "Rotation test transaction failed"))?;
-    let result = create_plans_in_transaction(
-        &mut tx,
-        deployment_mode,
-        team_id,
-        actor_id,
-        target_id,
-        intent,
-    )
-    .await?;
-    tx.commit()
-        .await
-        .map_err(|error| database_error(error, "Rotation test transaction failed"))?;
-    Ok(result)
-}
-
-#[cfg(test)]
-pub(crate) async fn create_administrative_plans(
-    pool: &PgPool,
-    deployment_mode: DeploymentMode,
-    team_id: &str,
-    actor_id: &str,
-    target_id: &str,
-) -> Result<DeparturePlanSet, AppError> {
-    create_plans(
-        pool,
-        deployment_mode,
-        team_id,
-        actor_id,
-        target_id,
-        Intent::Administrative,
-    )
-    .await
-}
-#[cfg(test)]
-async fn finalize(
-    pool: &PgPool,
-    deployment_mode: DeploymentMode,
-    team_id: &str,
-    actor_id: &str,
-    target_id: &str,
-    intent: Intent,
-    plan_ids: &[String],
-) -> Result<DepartureResult, AppError> {
-    let mut tx = crate::db::events::begin_serializable_sync_event_transaction(pool)
-        .await
-        .map_err(|error| database_error(error, "Rotation test transaction failed"))?;
-    match finalize_in_transaction(
-        &mut tx,
-        deployment_mode,
-        team_id,
-        actor_id,
-        target_id,
-        intent,
-        plan_ids,
-    )
-    .await
-    {
-        Ok((result, _)) => {
-            tx.commit()
-                .await
-                .map_err(|error| database_error(error, "Rotation test transaction failed"))?;
-            Ok(result)
-        }
-        Err(error) => {
-            tx.rollback()
-                .await
-                .map_err(|error| database_error(error, "Rotation test transaction failed"))?;
-            if let RotationFailure::Rejected {
-                stale: Some((id, reason)),
-                ..
-            } = &error
-            {
-                vault_key_rotation::record_stale(pool, id, *reason).await?;
-            }
-            Err(error.into())
-        }
-    }
-}
-
-#[cfg(test)]
-pub(crate) async fn finalize_administrative(
-    pool: &PgPool,
-    _billing: Option<&dyn BillingGateway>,
-    deployment_mode: DeploymentMode,
-    team_id: &str,
-    actor_id: &str,
-    target_id: &str,
-    plan_ids: &[String],
-) -> Result<DepartureResult, AppError> {
-    finalize(
-        pool,
-        deployment_mode,
-        team_id,
-        actor_id,
-        target_id,
-        Intent::Administrative,
-        plan_ids,
-    )
-    .await
-}
-
-#[cfg(test)]
 mod tests {
     use super::super::plans::StagedOutput;
     use super::*;
     use crate::{
-        db::enums::{VaultKeyRotationManifestKind, VaultKeyRotationStaleReason},
+        db::{
+            enums::{VaultKeyRotationManifestKind, VaultKeyRotationStaleReason},
+            events::begin_sync_event_transaction,
+        },
         test_support::{
             assign_user_to_team, seed_item, seed_team, seed_user, seed_vault, seed_vault_key,
             with_api_test_app,
         },
     };
+    use sqlx::PgPool;
+
+    async fn prepare(
+        pool: &PgPool,
+        team_id: &str,
+        actor_id: &str,
+        target_id: &str,
+    ) -> Result<DeparturePlanSet, RotationFailure> {
+        let mut tx = begin_sync_event_transaction(pool).await.unwrap();
+        let plans = create_plans_in_transaction(
+            &mut tx,
+            DeploymentMode::Cloud,
+            team_id,
+            actor_id,
+            target_id,
+            Intent::Administrative,
+        )
+        .await?;
+        tx.commit().await.unwrap();
+        Ok(plans)
+    }
+
+    /// Dropping the transaction on a refusal rolls it back, as the Operation does.
+    async fn finalize(
+        pool: &PgPool,
+        team_id: &str,
+        actor_id: &str,
+        target_id: &str,
+        plan_ids: &[String],
+    ) -> Result<DepartureResult, RotationFailure> {
+        let mut tx = begin_sync_event_transaction(pool).await.unwrap();
+        let (result, _) = finalize_in_transaction(
+            &mut tx,
+            DeploymentMode::Cloud,
+            team_id,
+            actor_id,
+            target_id,
+            Intent::Administrative,
+            plan_ids,
+        )
+        .await?;
+        tx.commit().await.unwrap();
+        Ok(result)
+    }
+
     #[test]
     fn departure_role_matrix() {
         assert!(authorize(
@@ -541,19 +472,17 @@ mod tests {
             assign_user_to_team(pool, "inactive_owner", "inactive_team", "owner").await;
             assign_user_to_team(pool, "inactive_member", "inactive_team", "member").await;
 
-            let preparation_error = create_administrative_plans(
-                pool,
-                DeploymentMode::Cloud,
-                "inactive_team",
-                "inactive_owner",
-                "inactive_member",
-            )
-            .await
-            .expect_err("inactive billing must block administrative preparation");
-            assert_eq!(
-                preparation_error.code,
-                crate::error::AppErrorCode::Forbidden
-            );
+            let preparation_error =
+                prepare(pool, "inactive_team", "inactive_owner", "inactive_member")
+                    .await
+                    .expect_err("inactive billing must block administrative preparation");
+            assert!(matches!(
+                preparation_error,
+                RotationFailure::Rejected {
+                    code: Code::TeamManagementEntitlementDenied,
+                    stale: None
+                }
+            ));
 
             seed_user(
                 pool,
@@ -581,36 +510,26 @@ mod tests {
             .await;
             assign_user_to_team(pool, "lapsed_owner", "lapsed_team", "owner").await;
             assign_user_to_team(pool, "lapsed_member", "lapsed_team", "member").await;
-            let plans = create_administrative_plans(
-                pool,
-                DeploymentMode::Cloud,
-                "lapsed_team",
-                "lapsed_owner",
-                "lapsed_member",
-            )
-            .await
-            .expect("active billing should allow preparation");
+            let plans = prepare(pool, "lapsed_team", "lapsed_owner", "lapsed_member")
+                .await
+                .expect("active billing should allow preparation");
             assert!(plans.plans.is_empty());
             query("UPDATE team SET billing_status='past_due' WHERE id='lapsed_team'")
                 .execute(pool)
                 .await
                 .expect("billing should lapse");
 
-            let finalization_error = finalize_administrative(
-                pool,
-                Some(&crate::integrations::stripe::TestBillingGateway::default()),
-                DeploymentMode::Cloud,
-                "lapsed_team",
-                "lapsed_owner",
-                "lapsed_member",
-                &[],
-            )
-            .await
-            .expect_err("lapsed billing must block administrative finalization");
-            assert_eq!(
-                finalization_error.code,
-                crate::error::AppErrorCode::Forbidden
-            );
+            let finalization_error =
+                finalize(pool, "lapsed_team", "lapsed_owner", "lapsed_member", &[])
+                    .await
+                    .expect_err("lapsed billing must block administrative finalization");
+            assert!(matches!(
+                finalization_error,
+                RotationFailure::Rejected {
+                    code: Code::TeamManagementEntitlementDenied,
+                    stale: None
+                }
+            ));
             let team_id: Option<String> =
                 query_scalar("SELECT team_id FROM \"user\" WHERE id='lapsed_member'")
                     .fetch_one(pool)
@@ -681,9 +600,8 @@ mod tests {
                 .await;
             }
 
-            let plan_set = create_administrative_plans(
+            let plan_set = prepare(
                 pool,
-                DeploymentMode::Cloud,
                 "team_rotation",
                 "user_owner",
                 "user_member",
@@ -756,10 +674,8 @@ mod tests {
                 .expect("fixture should make the second Vault stale");
 
             let plan_ids: Vec<_> = plan_set.plans.iter().map(|plan| plan.id.clone()).collect();
-            let error = finalize_administrative(
+            let error = finalize(
                 pool,
-                Some(&crate::integrations::stripe::TestBillingGateway::default()),
-                DeploymentMode::Cloud,
                 "team_rotation",
                 "user_owner",
                 "user_member",
@@ -767,10 +683,15 @@ mod tests {
             )
             .await
             .expect_err("one stale Vault must reject the whole departure");
-            assert_eq!(
-                error.code,
-                crate::error::AppErrorCode::RotationStaleItemState
-            );
+            let RotationFailure::Rejected {
+                code: Code::RotationPlanStale,
+                stale: Some((stale_plan, reason)),
+            } = error
+            else {
+                panic!("a stale Vault must be reported as such: {error:?}");
+            };
+            assert_eq!(stale_plan, plan_set.plans[1].id);
+            assert_eq!(reason, VaultKeyRotationStaleReason::ItemState);
 
             let versions: Vec<(String, i32)> = query_as(
                 "SELECT id,key_version FROM vault WHERE id IN ('vault_a','vault_b') ORDER BY id",
@@ -802,20 +723,6 @@ mod tests {
             .await
             .expect("rotation history should count");
             assert_eq!(completed, 0);
-            let stale: Vec<(String, Option<VaultKeyRotationStaleReason>)> = query_as(
-                "SELECT id,stale_reason FROM vault_key_rotation_plan WHERE id=ANY($1) AND state='stale'",
-            )
-            .bind(&plan_ids)
-            .fetch_all(pool)
-            .await
-            .expect("stale diagnostic should load");
-            assert_eq!(
-                stale,
-                vec![(
-                    plan_set.plans[1].id.clone(),
-                    Some(VaultKeyRotationStaleReason::ItemState),
-                )]
-            );
         })
         .await;
     }

@@ -291,16 +291,3 @@ pub(super) async fn create_image_upload(
         .into(),
     ))
 }
-
-#[utoipa::path(get, path = "/vault-stats", operation_id = "getVaultStats", tag = "vaults", responses((status = 200, description = "Success", body = VaultStatsResponseDto), VaultErrorResponses))]
-pub(super) async fn stats(
-    State(state): State<AppState>,
-    auth: AuthenticatedRequest,
-) -> Result<Json<VaultStatsResponseDto>, ApiError> {
-    let pool = &state.db_pool;
-    Ok(Json(
-        vault::get_vault_stats(pool, &auth.session.user_id)
-            .await?
-            .into(),
-    ))
-}

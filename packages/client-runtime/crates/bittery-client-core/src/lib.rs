@@ -3,29 +3,17 @@
 //! This crate deliberately knows no host framework or binding generator. Platform crates translate
 //! its closed protocol and execute primitive ports; they do not own Runtime behavior.
 
-// Ticket 19 deliberately lands the closed storage vocabulary before wiring authentication to it.
-#[allow(dead_code)]
-mod platform_storage;
-// Ticket 19 lands the primitive host seam before authentication starts constructing requests.
-#[allow(dead_code)]
 mod http_transport;
+mod platform_storage;
 // Ticket 19 keeps Server authentication policy behind one typed Rust-owned HTTP seam.
 mod account_email;
 mod binary_transfer_integrity;
 pub use binary_transfer_integrity::AttachmentUploadIntegrity;
-#[allow(dead_code)]
 mod auth_http;
 // Ticket 19 keeps the complete unchanged SRP/KDF ceremony behind one private deep module.
-#[allow(dead_code)]
 mod authentication;
 // Ticket 19 keeps compatibility wrapping and time conversion private until Account installation.
-#[allow(
-    dead_code,
-    unused_imports,
-    reason = "Ticket 28 lands artifact durability before the preparation worker consumes it"
-)]
 mod attachment_artifact_store;
-#[allow(dead_code)]
 mod authentication_installation;
 // Ticket 21 slice B needs a wall clock the Runtime can wait on, not only read.
 mod device_timer;

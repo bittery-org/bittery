@@ -790,7 +790,7 @@ async fn guarded_plan_is_atomic_and_distinguishes_missing_from_stale() {
         0,
         vec![
             PlanMutation::PutOptimisticItem(optimistic_item(account_id.clone(), "item-1")),
-            PlanMutation::RemoveOperation {
+            PlanMutation::AcknowledgeShareResult {
                 operation_id: "never-accepted".into(),
             },
         ],

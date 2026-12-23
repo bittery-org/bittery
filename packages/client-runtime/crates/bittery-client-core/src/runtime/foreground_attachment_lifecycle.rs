@@ -1791,10 +1791,6 @@ impl Drop for ForegroundAttachmentPublication {
     }
 }
 
-#[allow(
-    dead_code,
-    reason = "ticket 86 capability seam; durable Vault retirement consumes it after the 70/71 integration gate"
-)]
 impl VaultForegroundRetirement {
     /// Caller has released native authority and publication before invoking foreign cleanup.
     pub(super) fn notify_retirement(&self) {

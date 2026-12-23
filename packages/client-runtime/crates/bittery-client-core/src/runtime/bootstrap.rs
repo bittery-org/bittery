@@ -261,29 +261,6 @@ impl Runtime {
             {
                 return Err(replica_busy());
             }
-            let version_proved = snapshot
-                .bootstrap
-                .active_generation
-                .as_ref()
-                .is_some_and(|id| {
-                    snapshot
-                        .bootstrap
-                        .generations
-                        .get(id)
-                        .is_some_and(|generation| {
-                            generation.vault_key_version_proved && generation.final_page_staged
-                        })
-                });
-            if !version_proved
-                || snapshot
-                    .bootstrap
-                    .snapshot()
-                    .visible_vaults
-                    .iter()
-                    .any(|vault| vault.key_version.is_none_or(|version| version <= 0))
-            {
-                return Err(version_evidence_unavailable());
-            }
             Ok(snapshot)
         }
         .await;
@@ -453,7 +430,6 @@ impl Runtime {
                 has_more,
                 next_cursor,
                 watermark,
-                vault_key_version_included,
                 mut vaults,
                 mut items,
             } = authority_from_bootstrap_page(&page.value)?;
@@ -503,7 +479,6 @@ impl Runtime {
                     raw_response_fingerprint: response_fingerprint,
                     pinned_watermark: watermark,
                     continuation,
-                    vault_key_version_included,
                     vaults,
                     items,
                 })
@@ -1410,8 +1385,6 @@ struct BootstrapAuthorityPage {
     has_more: bool,
     next_cursor: Option<String>,
     watermark: SyncCursor,
-    /// Complete raw Vault-page version proof, before Travel visibility removes hidden rows.
-    vault_key_version_included: bool,
     vaults: Vec<AuthorityVaultRecord>,
     items: Vec<AuthorityItemRecord>,
 }
@@ -1450,22 +1423,16 @@ fn authority_from_bootstrap_page(
             next_cursor,
             sync_cursor,
             vaults,
-            vault_key_version_included,
         } => {
             let vaults = vaults
                 .iter()
                 .map(authority_vault)
                 .collect::<Result<Vec<_>, _>>()?;
-            let version_proved = *vault_key_version_included == Some(true)
-                && vaults
-                    .iter()
-                    .all(|vault: &AuthorityVaultRecord| vault.key_version.is_some_and(|v| v > 0));
             Ok(BootstrapAuthorityPage {
                 phase: BootstrapPhase::Vaults,
                 has_more: *has_more,
                 next_cursor: next_cursor.clone(),
                 watermark: captured_watermark(sync_cursor.as_ref()),
-                vault_key_version_included: version_proved,
                 vaults,
                 items: Vec::new(),
             })
@@ -1480,42 +1447,14 @@ fn authority_from_bootstrap_page(
             has_more: *has_more,
             next_cursor: next_cursor.clone(),
             watermark: captured_watermark(sync_cursor.as_ref()),
-            vault_key_version_included: false,
             vaults: Vec::new(),
             items: items.iter().map(authority_item_from_bootstrap).collect(),
         }),
     }
 }
 
-#[cfg(test)]
-#[test]
-fn raw_vault_page_version_proof_cannot_ignore_a_hidden_unversioned_row() {
-    let page: BootstrapItemsResponse = serde_json::from_value(serde_json::json!({
-        "phase": "vaults", "hasMore": false, "nextCursor": null, "syncCursor": null,
-        "vaultKeyVersionIncluded": true,
-        "vaults": [
-            {"id":"visible", "name":"Visible", "vaultType":"personal", "role":"owner",
-             "icon":null, "imageUrl":null, "encryptedVaultKey":"wrapped", "keyVersion":2},
-            {"id":"hidden", "name":"Hidden", "vaultType":"team", "role":"member",
-             "icon":null, "imageUrl":null, "encryptedVaultKey":"wrapped"}
-        ]
-    }))
-    .unwrap();
-    let mut parsed = authority_from_bootstrap_page(&page).unwrap();
-    assert_eq!(parsed.vaults.len(), 2);
-    parsed.vaults.retain(|vault| vault.id != "hidden");
-    assert!(parsed
-        .vaults
-        .iter()
-        .all(|vault| vault.key_version.is_some()));
-    assert!(
-        !parsed.vault_key_version_included,
-        "a filtered hidden row cannot turn the marked raw page into complete version proof"
-    );
-}
-
 fn authority_vault(vault: &BootstrapVaultSummary) -> Result<AuthorityVaultRecord, RuntimeError> {
-    if vault.key_version.is_some_and(|version| version <= 0) {
+    if vault.key_version <= 0 {
         return Err(version_evidence_unavailable());
     }
     Ok(AuthorityVaultRecord {

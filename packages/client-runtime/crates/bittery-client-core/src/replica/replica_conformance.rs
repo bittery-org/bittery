@@ -563,7 +563,7 @@ fn vault(account_id: &str) -> AuthorityVaultRecord {
         image_url: None,
         encrypted_vault_key: format!("opaque-wrapped-vault-key-{account_id}"),
         role: AuthorityVaultRole::Owner,
-        key_version: None,
+        key_version: 1,
     }
 }
 
@@ -681,7 +681,6 @@ fn stage_page(
         raw_response_fingerprint: Sha256Fingerprint::of_bytes(item_id.as_bytes()),
         pinned_watermark: watermark,
         continuation,
-        vault_key_version_included: false,
         vaults: (phase == super::BootstrapPhase::Vaults)
             .then(|| vault(account_id))
             .into_iter()
@@ -822,7 +821,6 @@ fn vault_target_operation_history() -> Result<History, RuntimeError> {
     let mut final_operation = create_vault_operation(account_id);
     final_operation.create_vault.as_mut().unwrap().image = Some(CreateVaultImageRecord {
         protected_witness: None,
-            raw_cleanup_pending: false,
         byte_length: 11,
         content_type: "image/png".to_owned(),
         sha256: "0".repeat(64),
@@ -872,13 +870,13 @@ fn vault_target_operation_history() -> Result<History, RuntimeError> {
         ),
     )?;
     history.commit_plan(
-        "reconcile exact applied Vault authority and local cleanup obligation",
+        "retain the applied Vault result and its local cleanup obligation",
         GuardedCommitPlan::new(
             AccountId::from(account_id),
             incarnation(account_id, "first"),
             5,
             0,
-            vec![PlanMutation::ReconcileCreateVault {
+            vec![PlanMutation::ReconcileRetainedResult {
                 outcome: ObservedOutcome {
                     operation_id: final_operation.operation_id.clone(),
                     request_fingerprint: final_operation.request_fingerprint,
@@ -886,16 +884,6 @@ fn vault_target_operation_history() -> Result<History, RuntimeError> {
                         vault_id: final_operation.vault_id().to_owned(),
                     },
                 },
-                vault: Some(AuthorityVaultRecord {
-                    id: final_operation.vault_id().to_owned(),
-                    name: "Created".to_owned(),
-                    vault_type: AuthorityVaultType::Personal,
-                    icon: Some("lock".to_owned()),
-                    image_url: Some("https://example.invalid/vault-image".to_owned()),
-                    encrypted_vault_key: "opaque-created-key".to_owned(),
-                    role: AuthorityVaultRole::Owner,
-                    key_version: None,
-                }),
             }],
         ),
     )?;
@@ -1010,7 +998,7 @@ fn import_batch_history() -> Result<History, RuntimeError> {
             incarnation(account_id, "first"),
             3,
             0,
-            vec![PlanMutation::ReconcileImportItems {
+            vec![PlanMutation::ReconcileRetainedResult {
                 outcome: ObservedOutcome {
                     operation_id: operation.operation_id,
                     request_fingerprint: operation.request_fingerprint,
@@ -1019,7 +1007,6 @@ fn import_batch_history() -> Result<History, RuntimeError> {
                         imported_count: 0,
                     },
                 },
-                items: Vec::new(),
             }],
         ),
     )?;
@@ -1089,142 +1076,6 @@ fn import_operation(
         create_vault: None,
         scheduling: OperationSchedulingState::default(),
     })
-}
-
-fn import_authority(account_id: &str, operation_id: &str, index: usize) -> AuthorityItemRecord {
-    let (_, category, favorite) = &IMPORT_BATCH[index];
-    let mut record = authority_item(account_id, &import_item_id(operation_id, index), 1);
-    record.category = category.clone();
-    record.favorite = *favorite;
-    record.encrypted_data = import_ciphertext(operation_id, index);
-    record
-}
-
-/// The nonempty half of the Import contract: every closed category and its Favorite reach durable
-/// authority under one applied receipt, a rejected batch installs nothing, and neither disturbs the
-/// receipts or authority an earlier batch already retained.
-fn import_reconciliation_history() -> Result<History, RuntimeError> {
-    let account_id = "account-import-batch";
-    let mut history = HistoryBuilder::new(
-        "import-batch-authority-and-rejection-are-atomic",
-        &[
-            "five-category batch authority under one applied receipt",
-            "multi-Item acceptance and reconciliation commits",
-            "preserved Favorite and frozen Item identity",
-            "rejected batch without Item authority",
-            "earlier batch receipts and authority survive later batches",
-        ],
-        &[account_id],
-    );
-    history.install("install Import batch Account", account_id, "first")?;
-    history.begin_bootstrap(
-        "begin Import batch Bootstrap authority",
-        BeginBootstrapPlan {
-            guard: guard(account_id, 0, 0),
-            generation_id: BootstrapGenerationId("generation-1".into()),
-        },
-    )?;
-    history.stage_bootstrap(
-        "stage Import batch Vault page",
-        stage_page(
-            account_id,
-            1,
-            0,
-            BootstrapPageCursor::VaultsInitial,
-            SyncCursor::CapturedEmpty,
-            BootstrapContinuation::Final,
-            "import-batch-authority",
-        ),
-    )?;
-    history.stage_bootstrap(
-        "stage empty Import batch Item page",
-        stage_page(
-            account_id,
-            1,
-            0,
-            BootstrapPageCursor::ItemsInitial,
-            SyncCursor::CapturedEmpty,
-            BootstrapContinuation::Final,
-            "import-batch-authority",
-        ),
-    )?;
-    history.promote_bootstrap(
-        "promote Import batch Bootstrap authority",
-        PromoteBootstrapPlan {
-            additional_retired_vault_ids: Vec::new(),
-            guard: guard(account_id, 1, 0),
-            generation_id: BootstrapGenerationId("generation-1".into()),
-        },
-    )?;
-
-    let mut revision = 2;
-    for (category, indices) in [("first", &[0, 1, 2, 3, 4][..]), ("second", &[0, 3][..])] {
-        let applied = import_operation(&format!("operation-import-{category}"), indices)?;
-        history.commit_plan(
-            &format!("atomically accept the {category} Import request"),
-            GuardedCommitPlan::new(
-                AccountId::from(account_id),
-                incarnation(account_id, "first"),
-                revision,
-                0,
-                vec![PlanMutation::AcceptOperation(applied.clone())],
-            ),
-        )?;
-        revision += 1;
-        history.commit_plan(
-            &format!("atomically install {category} batch authority, its receipt, and remove the Operation"),
-            GuardedCommitPlan::new(
-                AccountId::from(account_id),
-                incarnation(account_id, "first"),
-                revision,
-                0,
-                vec![PlanMutation::ReconcileImportItems {
-                    outcome: ObservedOutcome {
-                        operation_id: applied.operation_id.clone(),
-                        request_fingerprint: applied.request_fingerprint,
-                        result: OperationOutcomeResult::ImportApplied {
-                            vault_id: "vault-1".into(),
-                            imported_count: indices.len() as u16,
-                        },
-                    },
-                    items: indices.iter().map(|&index| import_authority(account_id, &applied.operation_id, index)).collect(),
-                }],
-            ),
-        )?;
-        revision += 1;
-    }
-
-    let rejected = import_operation("operation-import-rejected", &[1, 2])?;
-    history.commit_plan(
-        "accept one more independent Import request",
-        GuardedCommitPlan::new(
-            AccountId::from(account_id),
-            incarnation(account_id, "first"),
-            revision,
-            0,
-            vec![PlanMutation::AcceptOperation(rejected.clone())],
-        ),
-    )?;
-    history.commit_plan(
-        "atomically retain a read-only rejection without touching the earlier batches",
-        GuardedCommitPlan::new(
-            AccountId::from(account_id),
-            incarnation(account_id, "first"),
-            revision + 1,
-            0,
-            vec![PlanMutation::ReconcileImportItems {
-                outcome: ObservedOutcome {
-                    operation_id: rejected.operation_id,
-                    request_fingerprint: rejected.request_fingerprint,
-                    result: OperationOutcomeResult::ImportRejected {
-                        code: super::ImportItemsOperationRejectionCode::VaultReadOnly,
-                    },
-                },
-                items: Vec::new(),
-            }],
-        ),
-    )?;
-    Ok(history.finish())
 }
 
 fn deletion_history() -> Result<History, RuntimeError> {
@@ -1529,7 +1380,6 @@ fn operation_history() -> Result<History, RuntimeError> {
                     },
                 },
                 item: Box::new(authority_item("account-operations", "item-applied", 1)),
-                cursor: None,
             }],
         ),
     )?;
@@ -1567,7 +1417,6 @@ fn operation_history() -> Result<History, RuntimeError> {
                         code: OperationRejectionCode::VaultReadOnly,
                     },
                 },
-                cursor: None,
             }],
         ),
     )?;
@@ -1796,7 +1645,6 @@ fn ordinary_item_reconciliation_history() -> Result<History, RuntimeError> {
                     "item-existing",
                     2,
                 ))),
-                cursor: None,
             }],
         ),
     )?;
@@ -1838,7 +1686,6 @@ fn ordinary_item_reconciliation_history() -> Result<History, RuntimeError> {
                     },
                 },
                 item: None,
-                cursor: None,
             }],
         ),
     )?;
@@ -2085,7 +1932,6 @@ fn build_corpus() -> Result<Corpus, RuntimeError> {
             installation_history()?,
             vault_target_operation_history()?,
             import_batch_history()?,
-            import_reconciliation_history()?,
             deletion_history()?,
             bootstrap_history()?,
             five_category_authority_history()?,

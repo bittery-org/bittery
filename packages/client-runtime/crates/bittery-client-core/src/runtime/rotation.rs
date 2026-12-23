@@ -276,25 +276,6 @@ impl Runtime {
         if attempt.plans.is_empty() && !selection.candidates.is_empty() {
             return Err(rotation_changed());
         }
-        let version_proved = expected
-            .bootstrap
-            .active_generation
-            .as_ref()
-            .is_some_and(|id| {
-                expected
-                    .bootstrap
-                    .generations
-                    .get(id)
-                    .is_some_and(|generation| {
-                        generation.vault_key_version_proved && generation.final_page_staged
-                    })
-            });
-        if !version_proved {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::VersionEvidenceUnavailable,
-                "Rotation authority has no version-capable complete generation",
-            ));
-        }
         let (http, mut session) = self.rotation_http(&expected).await?;
         let current_team = self
             .rotation_current_team(&expected, &http, &mut session, &cancellation)
@@ -316,8 +297,7 @@ impl Runtime {
                     .visible_vaults
                     .into_iter()
                     .find(|vault| {
-                        vault.id == plan.vault_id
-                            && vault.key_version == Some(plan.expected_key_version)
+                        vault.id == plan.vault_id && vault.key_version == plan.expected_key_version
                     })
                     .ok_or_else(rotation_changed)?;
                 if vault.encrypted_vault_key.is_empty() {
@@ -689,9 +669,7 @@ impl Runtime {
                             attempt.plans.iter().all(|plan| {
                                 visible.iter().any(|vault| {
                                     vault.id == plan.vault_id
-                                        && vault.key_version.is_some_and(|version| {
-                                            version >= plan.expected_key_version
-                                        })
+                                        && vault.key_version >= plan.expected_key_version
                                         && !vault.encrypted_vault_key.is_empty()
                                 })
                             })
@@ -799,7 +777,7 @@ impl Runtime {
                     .visible_vaults
                     .iter()
                     .find(|vault| vault.id == plan.vault_id)
-                    .is_none_or(|vault| vault.key_version != Some(plan.expected_key_version))
+                    .is_none_or(|vault| vault.key_version != plan.expected_key_version)
             }) {
                 return Err(rotation_changed());
             }
@@ -1154,8 +1132,7 @@ impl Runtime {
                 .visible_vaults
                 .iter()
                 .find(|vault| {
-                    vault.id == plan.vault_id
-                        && vault.key_version == Some(plan.expected_key_version)
+                    vault.id == plan.vault_id && vault.key_version == plan.expected_key_version
                 })
                 .ok_or_else(rotation_changed)?;
             let old_key = Zeroizing::new(super::vault_key::unwrap_vault_key(
@@ -1442,8 +1419,7 @@ impl Runtime {
             let vault = vaults
                 .iter()
                 .find(|vault| {
-                    vault.id == plan.vault_id
-                        && vault.key_version == Some(plan.expected_key_version)
+                    vault.id == plan.vault_id && vault.key_version == plan.expected_key_version
                 })
                 .ok_or_else(rotation_changed)?;
             let initiator_role = match vault.role {

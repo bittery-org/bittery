@@ -37,8 +37,6 @@ export interface PlatformContextValue {
 	/** The platform's crypto backend. Every key it hands out is an opaque `KeyRef`. */
 	crypto: CryptoPort;
 
-	/** Copies of session credentials held outside AccountStore, if any. */
-
 	/** Shared framework-agnostic business logic services */
 	core: CoreContext;
 
@@ -69,8 +67,6 @@ export interface PlatformProviderProps {
 	 * every `KeyRef` in the process comes from the same key table.
 	 */
 	crypto: CryptoPort;
-
-	/** Platform-owned credential copies that must be purged before a failed unlock locks. */
 
 	/** The ceremonies over {@link crypto}, built against the same `storage`. */
 	vaultCrypto: VaultCrypto;

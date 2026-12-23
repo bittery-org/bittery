@@ -221,7 +221,6 @@ async function observeRotation(
 		status: number;
 		afterFinalize: boolean;
 		accept: string | null;
-		versionOptIn: boolean;
 		versionIncluded: boolean | null;
 		bodyReadError: string | null;
 	}> = [];
@@ -312,7 +311,7 @@ async function observeRotation(
 					bodyReadError = String(error).slice(0, 300);
 					return null;
 				})) as {
-					vaultKeyVersionIncluded?: boolean;
+					vaults?: { keyVersion?: number }[];
 				} | null;
 				sync.push({
 					order: requestOrder,
@@ -320,10 +319,8 @@ async function observeRotation(
 					status: response.status(),
 					afterFinalize: requestAfterFinalize,
 					accept: request.headers().accept ?? null,
-					versionOptIn:
-						request.headers().accept ===
-						"application/vnd.bittery.sync-vault-key-version+json",
-					versionIncluded: body?.vaultKeyVersionIncluded ?? null,
+					versionIncluded:
+						body?.vaults?.every((vault) => (vault.keyVersion ?? 0) > 0) ?? null,
 					bodyReadError,
 				});
 			} else if (isCatchUp) {
@@ -333,7 +330,6 @@ async function observeRotation(
 					status: response.status(),
 					afterFinalize: requestAfterFinalize,
 					accept: request.headers().accept ?? null,
-					versionOptIn: false,
 					versionIncluded: null,
 					bodyReadError: null,
 				});
@@ -511,10 +507,7 @@ for (const loseFinalizeResponse of [false, true]) {
 					);
 					expect(
 						preflightPages.some(
-							(item) =>
-								item.status === 200 &&
-								item.versionOptIn &&
-								item.versionIncluded,
+							(item) => item.status === 200 && item.versionIncluded,
 						),
 					).toBe(true);
 					const preflightCatchUps = syncAtPreparation.filter(
@@ -693,7 +686,6 @@ for (const loseFinalizeResponse of [false, true]) {
 							item.afterFinalize &&
 							item.order > finalized.order &&
 							item.status === 200 &&
-							item.versionOptIn &&
 							item.versionIncluded,
 					);
 					expect(postTerminalPages.length).toBeGreaterThan(0);

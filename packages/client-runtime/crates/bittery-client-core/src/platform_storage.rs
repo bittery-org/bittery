@@ -1480,10 +1480,6 @@ impl PlatformStorage {
             .await
     }
 
-    pub(crate) async fn remove_device_key(&self) -> Result<(), RuntimeError> {
-        self.delete(PlatformStorageValue::DeviceKey).await
-    }
-
     pub(crate) async fn load_quick_unlock(
         &self,
         account_id: &AccountId,

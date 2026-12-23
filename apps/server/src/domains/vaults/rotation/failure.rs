@@ -45,37 +45,3 @@ impl From<AppError> for RotationFailure {
         Self::Infrastructure(value)
     }
 }
-
-// Old mechanism/policy tests exercise the same transaction functions without constructing an HTTP
-// Operation. Their adapter preserves the legacy AppError assertions, never a production writer.
-#[cfg(test)]
-impl From<RotationFailure> for AppError {
-    fn from(value: RotationFailure) -> Self {
-        match value {
-            RotationFailure::Infrastructure(error) => error,
-            RotationFailure::Rejected {
-                stale: Some((_, reason)),
-                ..
-            } => AppError::rotation_stale(reason),
-            RotationFailure::Rejected { code, .. } => match code {
-                OperationRejectionCode::SelfRemovalForbidden
-                | OperationRejectionCode::SharedVaultRequired
-                | OperationRejectionCode::PersonalTeamDepartureForbidden
-                | OperationRejectionCode::TeamOwnerLeaveForbidden
-                | OperationRejectionCode::RotationPlanMismatch
-                | OperationRejectionCode::RotationPlanSetMismatch => {
-                    AppError::bad_request(code.as_str())
-                }
-                OperationRejectionCode::VaultMemberNotFound
-                | OperationRejectionCode::TeamMemberNotFound => AppError::not_found(code.as_str()),
-                OperationRejectionCode::VaultMembershipChanged
-                | OperationRejectionCode::TeamMembershipChanged
-                | OperationRejectionCode::RotationPlanUnavailable
-                | OperationRejectionCode::RotationPlanIncomplete => {
-                    AppError::conflict(code.as_str())
-                }
-                _ => AppError::forbidden(code.as_str()),
-            },
-        }
-    }
-}

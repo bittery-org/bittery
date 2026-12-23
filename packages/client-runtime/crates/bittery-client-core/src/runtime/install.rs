@@ -188,6 +188,8 @@ impl Runtime {
         Ok(())
     }
 
+    /// Installs an Account without authentication, for tests here and in the Desktop host.
+    #[cfg(any(test, feature = "binding-test-harness"))]
     #[doc(hidden)]
     pub async fn install_or_replace_account(
         &self,

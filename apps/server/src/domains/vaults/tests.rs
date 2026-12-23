@@ -4896,8 +4896,6 @@ async fn vault_handlers_require_authentication() {
             ),
             (Method::DELETE, "/api/v1/vaults/vault_test", None),
             (Method::GET, "/api/v1/vaults/vault_test/items", None),
-            (Method::GET, "/api/v1/items", None),
-            (Method::GET, "/api/v1/items/trashed", None),
             (Method::GET, "/api/v1/items/item_test", None),
             (
                 Method::PUT,
@@ -4916,7 +4914,6 @@ async fn vault_handlers_require_authentication() {
                 Some(json!({})),
             ),
             (Method::DELETE, "/api/v1/items/item_test", None),
-            (Method::GET, "/api/v1/vaults/vault_test/items/trashed", None),
             (Method::POST, "/api/v1/items/item_test/restore", None),
             (
                 Method::POST,
@@ -4924,7 +4921,6 @@ async fn vault_handlers_require_authentication() {
                 Some(json!({})),
             ),
             (Method::DELETE, "/api/v1/items/item_test/permanent", None),
-            (Method::GET, "/api/v1/vault-stats", None),
             (Method::GET, "/api/v1/vaults/vault_test/members", None),
             (
                 Method::GET,
@@ -5128,26 +5124,10 @@ async fn vault_query_handlers_return_expected_results() {
             assert_eq!(tampered_page.status, StatusCode::BAD_REQUEST);
             assert_eq!(tampered_page.body["code"], json!("INVALID_CURSOR"));
 
-            let list_all_items_response = app
-                .api_json(Method::GET, "/api/v1/items", None, owner_headers.clone())
-                .await;
-            list_all_items_response.assert_contract_status();
-            let all_items = list_all_items_response
-                .body
-                .get("items")
-                .and_then(Value::as_array)
-                .expect("item collection should contain items");
-            assert_eq!(all_items.len(), 3);
-            let personal_item = find_entry_by_id(all_items, &fixture.personal_item_id);
-            assert_eq!(
-                personal_item["vault"]["id"],
-                json!(fixture.owner_personal_vault_id)
-            );
-
             let invalid_query = app
                 .api_json(
                     Method::GET,
-                    "/api/v1/items?unknown=true",
+                    "/api/v1/vaults?unknown=true",
                     None,
                     owner_headers.clone(),
                 )
@@ -5159,40 +5139,6 @@ async fn vault_query_handlers_return_expected_results() {
                 Some(&HeaderValue::from_static("application/problem+json"))
             );
 
-            let list_all_deleted_response = app
-                .api_json(
-                    Method::GET,
-                    "/api/v1/items/trashed",
-                    None,
-                    owner_headers.clone(),
-                )
-                .await;
-            list_all_deleted_response.assert_contract_status();
-            let all_deleted_items = list_all_deleted_response
-                .body
-                .get("items")
-                .and_then(Value::as_array)
-                .expect("trashed item collection should contain items");
-            assert_eq!(all_deleted_items.len(), 1);
-            assert_eq!(all_deleted_items[0]["id"], json!(fixture.deleted_item_id));
-
-            let list_deleted_response = app
-                .api_json(
-                    Method::GET,
-                    &format!("/api/v1/vaults/{}/items/trashed", fixture.main_vault_id),
-                    None,
-                    owner_headers.clone(),
-                )
-                .await;
-            list_deleted_response.assert_contract_status();
-            let deleted_items = list_deleted_response
-                .body
-                .get("items")
-                .and_then(Value::as_array)
-                .expect("trashed vault item collection should contain items");
-            assert_eq!(deleted_items.len(), 1);
-            assert_eq!(deleted_items[0]["id"], json!(fixture.deleted_item_id));
-
             let get_item_response = app
                 .api_json(
                     Method::GET,
@@ -5203,14 +5149,6 @@ async fn vault_query_handlers_return_expected_results() {
                 .await;
             get_item_response.assert_contract_status();
             assert_eq!(get_item_response.body["id"], json!(fixture.active_item_id));
-
-            let stats_response = app
-                .api_json(Method::GET, "/api/v1/vault-stats", None, owner_headers)
-                .await;
-            stats_response.assert_contract_status();
-            assert_eq!(stats_response.body["teamCount"], json!(1));
-            assert_eq!(stats_response.body["vaultCount"], json!("3"));
-            assert_eq!(stats_response.body["itemCount"], json!("3"));
         },
     )
     .await;
@@ -10472,245 +10410,6 @@ async fn import_items_refuses_a_batch_beyond_its_item_bound() {
             .await;
         accepted.assert_contract_status();
         assert_eq!(accepted.body["result"]["importedCount"], json!(200));
-    })
-    .await;
-}
-
-/// The Item authority page answers exactly the identities asked for, and pages them.
-#[tokio::test]
-async fn vault_item_authority_pages_answer_the_requested_identities_only() {
-    with_api_test_app("vault_item_authority_pages", |app| async move {
-        let fixture = build_vault_router_fixture(&app.pool).await;
-        let owner = app.issue_session(&fixture.owner_user_id).await;
-        let outsider = app.issue_session(&fixture.outsider_user_id).await;
-        let vault_id = fixture.owner_personal_vault_id.clone();
-        let authority_path = format!("/api/v1/vaults/{vault_id}/item-authority-pages");
-        let ids = ["authority_item_a", "authority_item_b", "authority_item_c"];
-
-        let imported = app
-            .api_json(
-                Method::POST,
-                &format!("/api/v1/vaults/{vault_id}/item-imports"),
-                Some(json!({ "items": ids
-                    .iter()
-                    .map(|id| import_item(id, "login", false, "enc"))
-                    .collect::<Vec<_>>() })),
-                idempotency_headers(&owner.token, "authority-seed-import"),
-            )
-            .await;
-        imported.assert_contract_status();
-
-        // One complete page: exactly the requested identities, in a body that is a bare array.
-        let complete = app
-            .api_json(
-                Method::POST,
-                &authority_path,
-                Some(json!({ "itemIds": ["authority_item_c", "authority_item_a", "authority_item_b"] })),
-                authenticated_json_headers(&owner.token),
-            )
-            .await;
-        complete.assert_contract_status();
-        let returned: Vec<String> = complete
-            .body
-            .as_array()
-            .expect("the authority page is a bare Item array")
-            .iter()
-            .map(|item| item["id"].as_str().expect("id").to_owned())
-            .collect();
-        assert_eq!(
-            returned,
-            vec!["authority_item_a", "authority_item_b", "authority_item_c"]
-        );
-        assert!(
-            complete.body[0].get("attachments").is_none(),
-            "the authority page must carry the attachment-free Item shape"
-        );
-        assert_eq!(complete.body[0]["vaultId"], json!(vault_id));
-        assert_eq!(complete.body[0]["version"], json!(1));
-        assert!(
-            complete.headers.get("bittery-next-cursor").is_none(),
-            "a complete page may not offer another"
-        );
-
-        // Paged: every page carries Items, and the cursor strictly advances.
-        let mut cursor: Option<String> = None;
-        let mut paged = Vec::new();
-        for _ in 0..3 {
-            let mut request = json!({ "itemIds": ids, "limit": 1 });
-            if let Some(cursor) = cursor.as_deref() {
-                request["cursor"] = json!(cursor);
-            }
-            let page = app
-                .api_json(
-                    Method::POST,
-                    &authority_path,
-                    Some(request),
-                    authenticated_json_headers(&owner.token),
-                )
-                .await;
-            page.assert_contract_status();
-            let values = page.body.as_array().expect("page array").clone();
-            assert_eq!(values.len(), 1);
-            paged.push(values[0]["id"].as_str().expect("id").to_owned());
-            cursor = page
-                .headers
-                .get("bittery-next-cursor")
-                .map(|value| value.to_str().expect("cursor is ASCII").to_owned());
-            if cursor.is_none() {
-                break;
-            }
-        }
-        assert_eq!(
-            paged,
-            vec!["authority_item_a", "authority_item_b", "authority_item_c"]
-        );
-        assert!(cursor.is_none(), "the last page may not offer another");
-
-        // A cursor that cannot advance is refused rather than answered with an empty page.
-        let exhausted = app
-            .api_json(
-                Method::POST,
-                &authority_path,
-                Some(json!({ "itemIds": ["authority_item_a"], "limit": 1 })),
-                authenticated_json_headers(&owner.token),
-            )
-            .await;
-        exhausted.assert_contract_status();
-        assert!(exhausted.headers.get("bittery-next-cursor").is_none());
-
-        let stale = app
-            .api_json(
-                Method::POST,
-                &authority_path,
-                Some(json!({ "itemIds": ["authority_item_a"], "limit": 1, "cursor": "not-a-cursor" })),
-                authenticated_json_headers(&owner.token),
-            )
-            .await;
-        assert_eq!(stale.status, StatusCode::BAD_REQUEST);
-
-        let first = app
-            .api_json(
-                Method::POST,
-                &authority_path,
-                Some(json!({ "itemIds": ids, "limit": 1 })),
-                authenticated_json_headers(&owner.token),
-            )
-            .await;
-        let issued = first
-            .headers
-            .get("bittery-next-cursor")
-            .expect("a truncated page offers a cursor")
-            .to_str()
-            .expect("cursor is ASCII")
-            .to_owned();
-        let non_advancing = app
-            .api_json(
-                Method::POST,
-                &authority_path,
-                Some(json!({ "itemIds": ["authority_item_a"], "limit": 1, "cursor": issued })),
-                authenticated_json_headers(&owner.token),
-            )
-            .await;
-        assert_eq!(non_advancing.status, StatusCode::BAD_REQUEST);
-        assert_eq!(non_advancing.body["code"], json!("INVALID_CURSOR"));
-
-        // Identities outside the Vault, and Vaults outside the caller's access, stay invisible.
-        let foreign = app
-            .api_json(
-                Method::POST,
-                &authority_path,
-                Some(json!({ "itemIds": [fixture.active_item_id, "authority_item_a"] })),
-                authenticated_json_headers(&owner.token),
-            )
-            .await;
-        foreign.assert_contract_status();
-        assert_eq!(
-            foreign.body.as_array().expect("array").len(),
-            1,
-            "an Item in another Vault must not answer this Vault's authority page"
-        );
-
-        let denied = app
-            .api_json(
-                Method::POST,
-                &authority_path,
-                Some(json!({ "itemIds": ["authority_item_a"] })),
-                authenticated_json_headers(&outsider.token),
-            )
-            .await;
-        assert_eq!(denied.status, StatusCode::FORBIDDEN);
-
-        // The published `maxItems` is the bound a request actually hits.
-        let over_bound: Vec<String> = (0..=200).map(|index| format!("bulk_{index}")).collect();
-        let too_many = app
-            .api_json(
-                Method::POST,
-                &authority_path,
-                Some(json!({ "itemIds": over_bound })),
-                authenticated_json_headers(&owner.token),
-            )
-            .await;
-        assert_eq!(too_many.status, StatusCode::BAD_REQUEST);
-        assert_eq!(too_many.body["code"], json!("INVALID_REQUEST"));
-
-        let at_bound: Vec<String> = (0..200).map(|index| format!("bulk_{index}")).collect();
-        let bounded = app
-            .api_json(
-                Method::POST,
-                &authority_path,
-                Some(json!({ "itemIds": at_bound })),
-                authenticated_json_headers(&owner.token),
-            )
-            .await;
-        bounded.assert_contract_status();
-
-        // A cursor names one identity set. Replayed against another it must not advance past
-        // Items the second caller asked for, so the cursor's filters carry the set.
-        let issued_for_three = app
-            .api_json(
-                Method::POST,
-                &authority_path,
-                Some(json!({ "itemIds": ids, "limit": 1 })),
-                authenticated_json_headers(&owner.token),
-            )
-            .await;
-        let cursor = issued_for_three
-            .headers
-            .get("bittery-next-cursor")
-            .expect("a truncated page offers a cursor")
-            .to_str()
-            .expect("cursor is ASCII")
-            .to_owned();
-        let foreign_set = app
-            .api_json(
-                Method::POST,
-                &authority_path,
-                Some(json!({
-                    "itemIds": ["authority_item_a", "authority_item_b"],
-                    "limit": 1,
-                    "cursor": cursor,
-                })),
-                authenticated_json_headers(&owner.token),
-            )
-            .await;
-        assert_eq!(foreign_set.status, StatusCode::BAD_REQUEST);
-        assert_eq!(foreign_set.body["code"], json!("INVALID_CURSOR"));
-
-        // The same set in a different order is the same set, so its cursor still works.
-        let reordered = app
-            .api_json(
-                Method::POST,
-                &authority_path,
-                Some(json!({
-                    "itemIds": ["authority_item_c", "authority_item_b", "authority_item_a"],
-                    "limit": 1,
-                    "cursor": cursor,
-                })),
-                authenticated_json_headers(&owner.token),
-            )
-            .await;
-        reordered.assert_contract_status();
-        assert_eq!(reordered.body[0]["id"], json!("authority_item_b"));
     })
     .await;
 }

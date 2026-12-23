@@ -387,7 +387,6 @@ fn full_bootstrap_commit_carries_move_witness_and_erasure_with_promoted_authorit
             raw_response_fingerprint: Sha256Fingerprint::of_bytes(b"fresh-vaults"),
             pinned_watermark: SyncCursor::CapturedEmpty,
             continuation: BootstrapContinuation::Final,
-            vault_key_version_included: false,
             vaults: vec![crate::test_fixtures::personal_vault("visible", "user-1")],
             items: vec![],
         })
@@ -401,7 +400,6 @@ fn full_bootstrap_commit_carries_move_witness_and_erasure_with_promoted_authorit
             raw_response_fingerprint: Sha256Fingerprint::of_bytes(b"fresh-items"),
             pinned_watermark: SyncCursor::CapturedEmpty,
             continuation: BootstrapContinuation::Final,
-            vault_key_version_included: false,
             vaults: vec![],
             items: vec![],
         })
@@ -487,7 +485,6 @@ fn share_capabilities_follow_receipt_vault_identity_not_current_item_location() 
             plan(
                 &before,
                 vec![PlanMutation::ReconcileShareOutcome {
-                    cursor: None,
                     outcome: ObservedOutcome {
                         operation_id: "share".into(),
                         request_fingerprint: share.request_fingerprint,
@@ -515,10 +512,7 @@ fn share_capabilities_follow_receipt_vault_identity_not_current_item_location() 
         plan(
             &pending,
             vec![
-                PlanMutation::ReconcileShareOutcome {
-                    cursor: None,
-                    outcome,
-                },
+                PlanMutation::ReconcileShareOutcome { outcome },
                 PlanMutation::RetireVaults {
                     vault_ids: vec!["hidden".into()],
                 },

@@ -197,29 +197,14 @@ pub(crate) enum PlanMutation {
     RescheduleOperation(OperationRecord),
     /// Advances only the closed create-Vault checkpoint while preserving its immutable intent.
     CheckpointCreateVault(OperationRecord),
-    /// Enriches only accepted local image evidence after protected publication, retaining raw
-    /// cleanup until the physical deletion finalizer has acknowledged it.
-    ProtectVaultImage {
-        operation_id: String,
-        witness: crate::vault_image::protected::ProtectedImageWitness,
-    },
-    CompleteVaultImageRawCleanup {
-        operation_id: String,
-        witness: crate::vault_image::protected::ProtectedImageWitness,
-    },
-    RemoveOperation {
-        operation_id: String,
-    },
     /// Completes one applied create in the single transaction the outcome slice owes.
     ///
     /// Authority, receipt, Operation removal, and overlay removal are one mutation because they
-    /// are one fact: the Server decided, and this Device now agrees. The optional Cursor remains
-    /// for compatible stored plans; Bootstrap page progress uses `AdvanceSyncPageCursor`.
+    /// are one fact: the Server decided, and this Device now agrees.
     ReconcileAppliedCreate {
         outcome: ObservedOutcome,
         /// Boxed only because an authoritative Item dwarfs every other mutation's payload.
         item: Box<AuthorityItemRecord>,
-        cursor: Option<CursorAdvance>,
     },
     /// Reconciles an Item mutation against the authority fetched after its retained outcome.
     ///
@@ -230,7 +215,6 @@ pub(crate) enum PlanMutation {
     ReconcileItemMutation {
         outcome: ObservedOutcome,
         item: Option<Box<AuthorityItemRecord>>,
-        cursor: Option<CursorAdvance>,
     },
     /// Publishes a foreground Attachment mutation only with the freshly fetched owning Item.
     CommitAttachmentAuthority {
@@ -241,17 +225,11 @@ pub(crate) enum PlanMutation {
     /// Retains one terminal rejection: retry stops, the receipt says why, the ciphertext stays.
     RetainRejection {
         outcome: ObservedOutcome,
-        cursor: Option<CursorAdvance>,
     },
     /// Ends a CreateShare and either retains its once-only applied delivery or destroys the
     /// capability after a terminal rejection, in the same transaction as its receipt.
     ReconcileShareOutcome {
         outcome: ObservedOutcome,
-        cursor: Option<CursorAdvance>,
-    },
-    ReconcileCreateVault {
-        outcome: ObservedOutcome,
-        vault: Option<AuthorityVaultRecord>,
     },
     /// Retain the confirmed action and require current Server authority before changing metadata.
     ReconcileVaultMutation {
@@ -260,12 +238,6 @@ pub(crate) enum PlanMutation {
     /// Records an exact historical result without installing or deleting current authority.
     ReconcileRetainedResult {
         outcome: ObservedOutcome,
-    },
-    /// Installs one complete authoritative Import batch, its compact receipt, and removes the
-    /// accepted request/progress effect in one guarded Replica commit.
-    ReconcileImportItems {
-        outcome: ObservedOutcome,
-        items: Vec<AuthorityItemRecord>,
     },
     CompleteCreateVaultCleanup {
         operation_id: String,
@@ -663,8 +635,6 @@ pub(crate) struct CreateVaultImageRecord {
     pub object_key: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub protected_witness: Option<crate::vault_image::protected::ProtectedImageWitness>,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub raw_cleanup_pending: bool,
 }
 
 #[derive(Serialize)]
@@ -1036,10 +1006,6 @@ fn initial_item_version() -> i32 {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[allow(
-    dead_code,
-    reason = "the closed Replica state schema is implemented in slices"
-)]
 pub(crate) enum ReplicaState {
     #[default]
     Cold,
@@ -1054,10 +1020,6 @@ pub(crate) enum ReplicaState {
     rename_all = "camelCase",
     rename_all_fields = "camelCase",
     deny_unknown_fields
-)]
-#[allow(
-    dead_code,
-    reason = "the persistence wire consumes this closed model next"
 )]
 pub(crate) enum SyncCursor {
     #[default]
@@ -1074,10 +1036,6 @@ pub(crate) enum SyncCursor {
     rename_all = "camelCase",
     rename_all_fields = "camelCase",
     deny_unknown_fields
-)]
-#[allow(
-    dead_code,
-    reason = "the persistence wire consumes this closed model next"
 )]
 pub(crate) enum BootstrapPageCursor {
     #[default]
@@ -1121,10 +1079,6 @@ impl BootstrapPageCursor {
     rename_all_fields = "camelCase",
     deny_unknown_fields
 )]
-#[allow(
-    dead_code,
-    reason = "the persistence wire consumes this closed model next"
-)]
 pub(crate) enum BootstrapContinuation {
     Final,
     More { next_cursor: String },
@@ -1132,18 +1086,10 @@ pub(crate) enum BootstrapContinuation {
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
-#[allow(
-    dead_code,
-    reason = "the persistence wire consumes this closed model next"
-)]
 pub(crate) struct BootstrapGenerationId(pub(crate) String);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[allow(
-    dead_code,
-    reason = "the persistence wire consumes this closed model next"
-)]
 pub(crate) struct BootstrapPageIdentity {
     pub(crate) phase: BootstrapPhase,
     #[serde(with = "decimal_u64")]
@@ -1175,10 +1121,6 @@ impl BootstrapPageIdentity {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(
-    dead_code,
-    reason = "the persistence wire consumes this closed model next"
-)]
 pub(crate) struct Sha256Fingerprint(pub(crate) [u8; 32]);
 
 impl Sha256Fingerprint {
@@ -1228,10 +1170,6 @@ impl<'de> Deserialize<'de> for Sha256Fingerprint {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[allow(
-    dead_code,
-    reason = "the authority schema mirrors every current Server value"
-)]
 pub(crate) enum AuthorityVaultType {
     Personal,
     Team,
@@ -1239,10 +1177,6 @@ pub(crate) enum AuthorityVaultType {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[allow(
-    dead_code,
-    reason = "the authority schema mirrors every current Server value"
-)]
 pub(crate) enum AuthorityVaultRole {
     Owner,
     Admin,
@@ -1252,10 +1186,6 @@ pub(crate) enum AuthorityVaultRole {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[allow(
-    dead_code,
-    reason = "the authority schema mirrors every current Server value"
-)]
 pub(crate) enum AuthorityItemCategory {
     Login,
     SecureNote,
@@ -1279,10 +1209,6 @@ impl From<crate::server_contract::ItemCategory> for AuthorityItemCategory {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[allow(
-    dead_code,
-    reason = "the persistence wire consumes this closed model next"
-)]
 pub(crate) struct AuthorityVaultRecord {
     pub id: String,
     pub name: String,
@@ -1291,17 +1217,11 @@ pub(crate) struct AuthorityVaultRecord {
     pub image_url: Option<String>,
     pub encrypted_vault_key: String,
     pub role: AuthorityVaultRole,
-    /// Missing in old Server responses and old Replica rows; never infer it from a wrapper.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub key_version: Option<i32>,
+    pub key_version: i32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[allow(
-    dead_code,
-    reason = "the persistence wire consumes this closed model next"
-)]
 pub(crate) struct AuthorityAttachmentRecord {
     pub id: String,
     pub item_id: String,
@@ -1323,10 +1243,6 @@ pub(crate) struct AuthorityAttachmentRecord {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[allow(
-    dead_code,
-    reason = "the persistence wire consumes this closed model next"
-)]
 pub(crate) struct AuthorityItemRecord {
     pub id: String,
     pub vault_id: String,
@@ -1346,10 +1262,6 @@ pub(crate) struct AuthorityItemRecord {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(
-    dead_code,
-    reason = "the persistence wire consumes this closed model next"
-)]
 pub(crate) struct BootstrapGuard {
     pub account_id: AccountId,
     pub user_id: String,
@@ -1359,29 +1271,17 @@ pub(crate) struct BootstrapGuard {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(
-    dead_code,
-    reason = "the persistence wire consumes this closed model next"
-)]
 pub(crate) struct BeginBootstrapPlan {
     pub guard: BootstrapGuard,
     pub generation_id: BootstrapGenerationId,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(
-    dead_code,
-    reason = "the persistence wire consumes this closed model next"
-)]
 pub(crate) struct MarkRefreshRequiredPlan {
     pub guard: BootstrapGuard,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(
-    dead_code,
-    reason = "the persistence wire consumes this closed model next"
-)]
 pub(crate) struct StageBootstrapPagePlan {
     pub guard: BootstrapGuard,
     pub generation_id: BootstrapGenerationId,
@@ -1390,17 +1290,11 @@ pub(crate) struct StageBootstrapPagePlan {
     pub raw_response_fingerprint: Sha256Fingerprint,
     pub pinned_watermark: SyncCursor,
     pub continuation: BootstrapContinuation,
-    /// Authenticated page-level capability marker; absent on old Servers and synthetic sources.
-    pub vault_key_version_included: bool,
     pub vaults: Vec<AuthorityVaultRecord>,
     pub items: Vec<AuthorityItemRecord>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(
-    dead_code,
-    reason = "the persistence wire consumes this closed model next"
-)]
 pub(crate) struct PromoteBootstrapPlan {
     /// Key-only Vault identities absent from this complete staged authority.
     pub additional_retired_vault_ids: Vec<String>,
@@ -1409,30 +1303,12 @@ pub(crate) struct PromoteBootstrapPlan {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(
-    dead_code,
-    reason = "the persistence wire consumes this closed model next"
-)]
 pub(crate) struct AbandonBootstrapPlan {
     pub guard: BootstrapGuard,
     pub generation_id: BootstrapGenerationId,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(
-    dead_code,
-    reason = "the persistence wire consumes this closed model next"
-)]
-pub(crate) struct CleanupBootstrapGenerationPlan {
-    pub guard: BootstrapGuard,
-    pub generation_id: BootstrapGenerationId,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(
-    dead_code,
-    reason = "the persistence wire consumes this closed model next"
-)]
 pub(crate) enum StageBootstrapPageResult {
     Applied,
     Replayed,
@@ -1441,24 +1317,8 @@ pub(crate) enum StageBootstrapPageResult {
     Missing,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(
-    dead_code,
-    reason = "the persistence wire consumes this closed model next"
-)]
-pub(crate) enum CleanupBootstrapGenerationResult {
-    Applied,
-    Protected,
-    Stale { actual_revision: u64 },
-    Missing,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[allow(
-    dead_code,
-    reason = "the persistence wire consumes this closed model next"
-)]
 pub(crate) struct BootstrapGenerationRecord {
     pub generation_id: BootstrapGenerationId,
     pub fallback_state: ReplicaState,
@@ -1466,18 +1326,10 @@ pub(crate) struct BootstrapGenerationRecord {
     pub next_page_identity: BootstrapPageIdentity,
     pub next_page_cursor: BootstrapPageCursor,
     pub final_page_staged: bool,
-    /// Aggregate proof for every Vault page in this generation, persisted with staged pages.
-    /// Old rows default to false and cannot satisfy Rotation preflight.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub vault_key_version_proved: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[allow(
-    dead_code,
-    reason = "the persistence wire consumes this closed model next"
-)]
 pub(crate) struct BootstrapPageReceipt {
     pub generation_id: BootstrapGenerationId,
     pub page_identity: BootstrapPageIdentity,
@@ -1488,10 +1340,6 @@ pub(crate) struct BootstrapPageReceipt {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(
-    dead_code,
-    reason = "the persistence wire consumes this closed model next"
-)]
 pub(crate) struct BootstrapAuthoritySnapshot {
     pub state: ReplicaState,
     pub active_generation: Option<BootstrapGenerationId>,
@@ -1507,10 +1355,6 @@ pub(crate) struct BootstrapAuthoritySnapshot {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-#[allow(
-    dead_code,
-    reason = "the persistence wire consumes this closed model next"
-)]
 pub(crate) struct BootstrapAuthority {
     pub(crate) policy_verification_pending: bool,
     pub(crate) pending_vault_retirements: Vec<String>,
@@ -1684,51 +1528,6 @@ pub(super) struct AccountReplica {
 }
 
 impl AccountReplica {
-    fn transition_image_protection(
-        &mut self,
-        operation_id: String,
-        witness: crate::vault_image::protected::ProtectedImageWitness,
-        cleanup_complete: bool,
-    ) -> Result<(), RuntimeError> {
-        let mut operation = self.operations.get(&operation_id).cloned().ok_or_else(|| {
-            replica_invariant("Cannot protect an unknown accepted image Operation")
-        })?;
-        let image = operation
-            .create_vault
-            .as_mut()
-            .and_then(|intent| intent.image.as_mut())
-            .or_else(|| {
-                operation
-                    .update_vault
-                    .as_mut()
-                    .map(|intent| &mut intent.image)
-            })
-            .ok_or_else(|| replica_invariant("Operation has no accepted image"))?;
-        crate::vault_image::protected::validate_witness(&witness, image.byte_length)?;
-        match &image.protected_witness {
-            Some(existing) if existing != &witness => {
-                return Err(replica_invariant(
-                    "Accepted protected image witness is immutable",
-                ));
-            }
-            None if cleanup_complete => {
-                return Err(replica_invariant(
-                    "Raw cleanup cannot complete before protection",
-                ));
-            }
-            None => {
-                image.protected_witness = Some(witness);
-                image.raw_cleanup_pending = true;
-            }
-            Some(_) if cleanup_complete => image.raw_cleanup_pending = false,
-            Some(_) => {} // A replay cannot resurrect an already acknowledged cleanup duty.
-        }
-        check_immutable_request(&operation)?;
-        validate_create_vault_operation_context(&operation, &self.account_id, &self.user_id)?;
-        self.operations.insert(operation_id, operation);
-        Ok(())
-    }
-
     pub(super) fn from_snapshot(snapshot: ReplicaSnapshot) -> Self {
         Self {
             account_id: snapshot.account_id,
@@ -1890,7 +1689,6 @@ impl AccountReplica {
         Ok(())
     }
 
-    #[allow(dead_code, reason = "the persistence wire invokes this model next")]
     pub(super) fn begin_bootstrap(
         &mut self,
         plan: BeginBootstrapPlan,
@@ -1941,7 +1739,6 @@ impl AccountReplica {
                 next_page_identity: BootstrapPageIdentity::vaults(0),
                 next_page_cursor: BootstrapPageCursor::VaultsInitial,
                 final_page_staged: false,
-                vault_key_version_proved: true,
             },
         );
         next.state = ReplicaState::Bootstrapping;
@@ -2004,7 +1801,6 @@ impl AccountReplica {
         })
     }
 
-    #[allow(dead_code, reason = "the persistence wire invokes this model next")]
     pub(super) fn stage_bootstrap_page(
         &mut self,
         plan: StageBootstrapPagePlan,
@@ -2064,11 +1860,6 @@ impl AccountReplica {
             }
             _ => {}
         }
-        if plan.request_cursor.phase() == BootstrapPhase::Items && plan.vault_key_version_included {
-            return Err(replica_invariant(
-                "Item Bootstrap page cannot prove Vault key versions",
-            ));
-        }
         validate_authority_page(&plan.vaults, &plan.items)?;
         for item in &plan.items {
             if self
@@ -2114,10 +1905,6 @@ impl AccountReplica {
             .get_mut(&plan.generation_id)
             .expect("staging generation was checked above");
         generation.pinned_watermark = plan.pinned_watermark;
-        if plan.request_cursor.phase() == BootstrapPhase::Vaults {
-            generation.vault_key_version_proved &= plan.vault_key_version_included
-                && plan.vaults.iter().all(|vault| vault.key_version.is_some());
-        }
         match plan.continuation {
             BootstrapContinuation::Final
                 if plan.request_cursor.phase() == BootstrapPhase::Vaults =>
@@ -2149,7 +1936,6 @@ impl AccountReplica {
         Ok(StageBootstrapPageResult::Applied)
     }
 
-    #[allow(dead_code, reason = "the persistence wire invokes this model next")]
     pub(super) fn promote_bootstrap(
         &mut self,
         plan: PromoteBootstrapPlan,
@@ -2230,7 +2016,6 @@ impl AccountReplica {
         })
     }
 
-    #[allow(dead_code, reason = "the persistence wire invokes this model next")]
     pub(super) fn abandon_bootstrap(
         &mut self,
         plan: AbandonBootstrapPlan,
@@ -2260,38 +2045,6 @@ impl AccountReplica {
         Ok(PlanResult::Applied {
             replica_revision: self.revision,
         })
-    }
-
-    #[allow(dead_code, reason = "the persistence wire invokes this model next")]
-    pub(super) fn cleanup_bootstrap_generation(
-        &mut self,
-        plan: CleanupBootstrapGenerationPlan,
-    ) -> Result<CleanupBootstrapGenerationResult, RuntimeError> {
-        if self.account_id != plan.guard.account_id {
-            return Ok(CleanupBootstrapGenerationResult::Missing);
-        }
-        if !self.matches_guard(&plan.guard) {
-            return Ok(CleanupBootstrapGenerationResult::Stale {
-                actual_revision: self.revision,
-            });
-        }
-        self.bootstrap.validate()?;
-        if self.bootstrap.active_generation.as_ref() == Some(&plan.generation_id)
-            || self.bootstrap.staging_generation.as_ref() == Some(&plan.generation_id)
-        {
-            return Ok(CleanupBootstrapGenerationResult::Protected);
-        }
-        let mut next = self.bootstrap.clone();
-        next.generations.remove(&plan.generation_id);
-        next.pages
-            .retain(|(generation_id, _), _| generation_id != &plan.generation_id);
-        next.vaults
-            .retain(|(generation_id, _), _| generation_id != &plan.generation_id);
-        next.items
-            .retain(|(generation_id, _), _| generation_id != &plan.generation_id);
-        next.validate()?;
-        self.bootstrap = next;
-        Ok(CleanupBootstrapGenerationResult::Applied)
     }
 
     pub(super) fn apply_authoritative_item(
@@ -2371,7 +2124,6 @@ impl AccountReplica {
         })
     }
 
-    #[allow(dead_code, reason = "the persistence wire invokes this model next")]
     fn matches_guard(&self, guard: &BootstrapGuard) -> bool {
         self.account_id == guard.account_id
             && self.user_id == guard.user_id
@@ -2380,7 +2132,6 @@ impl AccountReplica {
             && self.lock_epoch == guard.expected_lock_epoch
     }
 
-    #[allow(dead_code, reason = "the persistence wire invokes this model next")]
     fn guard_result(&self, guard: &BootstrapGuard) -> Option<PlanResult> {
         if self.account_id != guard.account_id {
             Some(PlanResult::Missing)
@@ -2393,7 +2144,6 @@ impl AccountReplica {
         }
     }
 
-    #[allow(dead_code, reason = "the persistence wire invokes this model next")]
     fn stage_guard_result(&self, guard: &BootstrapGuard) -> Option<StageBootstrapPageResult> {
         if self.account_id != guard.account_id {
             Some(StageBootstrapPageResult::Missing)
@@ -2775,14 +2525,6 @@ impl AccountReplica {
                 self.operations
                     .insert(operation.operation_id.clone(), operation);
             }
-            PlanMutation::ProtectVaultImage {
-                operation_id,
-                witness,
-            } => self.transition_image_protection(operation_id, witness, false)?,
-            PlanMutation::CompleteVaultImageRawCleanup {
-                operation_id,
-                witness,
-            } => self.transition_image_protection(operation_id, witness, true)?,
             PlanMutation::CheckpointCreateVault(operation) => {
                 let existing = self
                     .operations
@@ -2799,28 +2541,7 @@ impl AccountReplica {
                 self.operations
                     .insert(operation.operation_id.clone(), operation);
             }
-            PlanMutation::RemoveOperation { operation_id } => {
-                if self
-                    .operations
-                    .get(&operation_id)
-                    .is_some_and(|operation| operation.kind.is_rotation())
-                {
-                    return Err(replica_invariant(
-                        "Rotation work requires its atomic reconciliation",
-                    ));
-                }
-                if self.operations.remove(&operation_id).is_none() {
-                    return Err(RuntimeError::new(
-                        RuntimeErrorCode::InvariantViolation,
-                        "cannot remove an unknown operation",
-                    ));
-                }
-            }
-            PlanMutation::ReconcileAppliedCreate {
-                outcome,
-                item,
-                cursor,
-            } => {
+            PlanMutation::ReconcileAppliedCreate { outcome, item } => {
                 let operation = self.operation_for(&outcome)?;
                 if operation.kind != OperationKind::CreateItem
                     || operation.target.item_id().is_none()
@@ -2849,13 +2570,8 @@ impl AccountReplica {
                 self.operations.remove(&operation.operation_id);
                 self.items
                     .retain(|_, overlay| overlay.operation_id != operation.operation_id);
-                self.advance_matching_cursor(cursor)?;
             }
-            PlanMutation::ReconcileItemMutation {
-                outcome,
-                item,
-                cursor,
-            } => {
+            PlanMutation::ReconcileItemMutation { outcome, item } => {
                 let operation = self.operation_for(&outcome)?;
                 let applied_create_absence = operation.kind == OperationKind::CreateItem
                     && item.is_none()
@@ -2900,7 +2616,6 @@ impl AccountReplica {
                 self.operations.remove(&operation.operation_id);
                 self.items
                     .retain(|_, overlay| overlay.operation_id != operation.operation_id);
-                self.advance_matching_cursor(cursor)?;
             }
             PlanMutation::CommitAttachmentAuthority {
                 attachment_id,
@@ -2917,7 +2632,7 @@ impl AccountReplica {
                 }
                 self.write_authoritative_item(*item)?;
             }
-            PlanMutation::RetainRejection { outcome, cursor } => {
+            PlanMutation::RetainRejection { outcome } => {
                 let operation = self.operation_for(&outcome)?;
                 if !matches!(outcome.result, OperationOutcomeResult::Rejected { .. }) {
                     return Err(replica_invariant(
@@ -2928,9 +2643,8 @@ impl AccountReplica {
                 // Retry stops here. The encrypted optimistic Item stays exactly as the user
                 // created it: a rejection is not permission to destroy their ciphertext.
                 self.operations.remove(&operation.operation_id);
-                self.advance_matching_cursor(cursor)?;
             }
-            PlanMutation::ReconcileShareOutcome { outcome, cursor } => {
+            PlanMutation::ReconcileShareOutcome { outcome } => {
                 let operation = self.operation_for(&outcome)?;
                 if operation.kind != OperationKind::CreateShare {
                     return Err(replica_invariant(
@@ -2985,7 +2699,6 @@ impl AccountReplica {
                     // Operation; an applied result simply has no plaintext delivery to publish.
                     (None, _) => {}
                 }
-                self.advance_matching_cursor(cursor)?;
             }
             PlanMutation::ReconcileRetainedResult { outcome } => {
                 let operation = self.operation_for(&outcome)?;
@@ -3134,110 +2847,6 @@ impl AccountReplica {
                 self.bootstrap.state = ReplicaState::RefreshRequired;
                 self.bootstrap.validate()?;
             }
-            PlanMutation::ReconcileCreateVault { outcome, vault } => {
-                let operation = self.operation_for(&outcome)?;
-                if operation.kind != OperationKind::CreateVault {
-                    return Err(replica_invariant(
-                        "a Vault reconciliation needs a create-Vault Operation",
-                    ));
-                }
-                let intent = operation
-                    .create_vault
-                    .as_ref()
-                    .ok_or_else(|| replica_invariant("create-Vault intent is missing"))?;
-                if intent.checkpoint != CreateVaultCheckpoint::FinalRequestFrozen {
-                    return Err(replica_invariant(
-                        "create-Vault cannot reconcile before its final request is frozen",
-                    ));
-                }
-                match (&outcome.result, vault) {
-                    (OperationOutcomeResult::VaultApplied { vault_id }, Some(authority))
-                        if vault_id == operation.vault_id()
-                            && authority.id == operation.vault_id()
-                            && authority.name == intent.name
-                            && authority.encrypted_vault_key == intent.encrypted_vault_key
-                            && authority.role == AuthorityVaultRole::Owner
-                            && authority.icon.as_deref() == Some(intent.icon.as_str())
-                            && authority.vault_type
-                                == match intent.vault_type {
-                                    crate::CreateVaultType::Personal => {
-                                        AuthorityVaultType::Personal
-                                    }
-                                    crate::CreateVaultType::Shared => AuthorityVaultType::Team,
-                                }
-                            && authority.image_url.is_some() == intent.image.is_some() =>
-                    {
-                        self.write_authoritative_vault(authority)?;
-                    }
-                    (OperationOutcomeResult::VaultRejected { .. }, None) => {}
-                    _ => {
-                        return Err(replica_invariant(
-                            "authoritative Vault does not match the create-Vault outcome",
-                        ));
-                    }
-                }
-                self.retain_receipt(&operation, &outcome)?;
-                if let Some(image) = intent.image.clone() {
-                    let receipt =
-                        self.receipts
-                            .get_mut(&operation.operation_id)
-                            .ok_or_else(|| {
-                                replica_invariant("create-Vault reconciliation kept no receipt")
-                            })?;
-                    receipt.create_vault_cleanup = Some(CreateVaultCleanupObligation {
-                        image,
-                        local_artifact_pending: true,
-                        remote_staging_pending: matches!(
-                            outcome.result,
-                            OperationOutcomeResult::VaultRejected { .. }
-                        ),
-                    });
-                    validate_operation_receipt(receipt, &self.user_id)?;
-                }
-                self.operations.remove(&operation.operation_id);
-            }
-            PlanMutation::ReconcileImportItems { outcome, items } => {
-                let operation = self.operation_for(&outcome)?;
-                if operation.kind != OperationKind::ImportItems
-                    || !matches!(operation.target, ResourceRef::ImportBatch { .. })
-                {
-                    return Err(replica_invariant(
-                        "an Import reconciliation needs an import-Items Operation",
-                    ));
-                }
-                match &outcome.result {
-                    OperationOutcomeResult::ImportApplied {
-                        vault_id,
-                        imported_count,
-                    } if vault_id == operation.vault_id()
-                        && usize::from(*imported_count) == items.len() =>
-                    {
-                        let mut seen = std::collections::HashSet::new();
-                        for item in &items {
-                            if item.vault_id != *vault_id
-                                || item.version != 1
-                                || item.encryption_version != 1
-                                || !seen.insert(item.id.clone())
-                            {
-                                return Err(replica_invariant(
-                                    "authoritative Import Item does not match the batch outcome",
-                                ));
-                            }
-                        }
-                        for item in items {
-                            self.write_authoritative_item(item)?;
-                        }
-                    }
-                    OperationOutcomeResult::ImportRejected { .. } if items.is_empty() => {}
-                    _ => {
-                        return Err(replica_invariant(
-                            "authoritative Import batch does not match its outcome",
-                        ));
-                    }
-                }
-                self.retain_receipt(&operation, &outcome)?;
-                self.operations.remove(&operation.operation_id);
-            }
             PlanMutation::CompleteCreateVaultCleanup {
                 operation_id,
                 local_artifact_done,
@@ -3296,7 +2905,9 @@ impl AccountReplica {
                 {
                     return Err(replica_invariant("Sync page Cursor advance is not exact"));
                 }
-                self.advance_matching_cursor(Some(cursor))?;
+                validate_captured_cursor(&cursor.next)?;
+                self.bootstrap.active_cursor = cursor.next;
+                self.bootstrap.validate()?;
             }
             PlanMutation::AcknowledgeShareResult { operation_id } => {
                 let capability = self
@@ -3542,26 +3153,6 @@ impl AccountReplica {
         Ok(())
     }
 
-    fn write_authoritative_vault(
-        &mut self,
-        vault: AuthorityVaultRecord,
-    ) -> Result<(), RuntimeError> {
-        if self.bootstrap.state != ReplicaState::Ready {
-            return Err(replica_invariant(
-                "Vault authority can only be written to a ready Replica",
-            ));
-        }
-        let generation_id =
-            self.bootstrap.active_generation.clone().ok_or_else(|| {
-                replica_invariant("ready Replica has no active Bootstrap generation")
-            })?;
-        validate_authority_page(std::slice::from_ref(&vault), &[])?;
-        self.bootstrap
-            .vaults
-            .insert((generation_id, vault.id.clone()), vault);
-        self.bootstrap.validate()
-    }
-
     fn remove_authoritative_item(&mut self, item_id: &str) -> Result<(), RuntimeError> {
         if self.bootstrap.state != ReplicaState::Ready {
             return Err(replica_invariant(
@@ -3575,22 +3166,6 @@ impl AccountReplica {
         self.bootstrap
             .items
             .remove(&(generation, item_id.to_owned()));
-        self.bootstrap.validate()
-    }
-
-    /// Applies optional guarded Sync page progress only from its exact expected Cursor.
-    fn advance_matching_cursor(
-        &mut self,
-        cursor: Option<CursorAdvance>,
-    ) -> Result<(), RuntimeError> {
-        let Some(cursor) = cursor else {
-            return Ok(());
-        };
-        if self.bootstrap.active_cursor != cursor.expected || cursor.next == cursor.expected {
-            return Ok(());
-        }
-        validate_captured_cursor(&cursor.next)?;
-        self.bootstrap.active_cursor = cursor.next;
         self.bootstrap.validate()
     }
 
@@ -4846,11 +4421,6 @@ fn validate_create_vault_image(
             "create-Vault image is not canonical for its owner",
         ));
     }
-    if image.raw_cleanup_pending && image.protected_witness.is_none() {
-        return Err(replica_invariant(
-            "Raw image cleanup has no protected replacement witness",
-        ));
-    }
     if let Some(witness) = &image.protected_witness {
         crate::vault_image::protected::validate_witness(witness, image.byte_length)?;
     }
@@ -4972,7 +4542,6 @@ fn validate_create_vault_transition(
     check_immutable_request(next)
 }
 
-#[allow(dead_code, reason = "the persistence wire invokes this model next")]
 impl BootstrapAuthority {
     pub(super) fn has_control_state(&self) -> bool {
         self.policy_verification_pending
@@ -5240,14 +4809,12 @@ impl BootstrapAuthority {
     }
 }
 
-#[allow(dead_code, reason = "the persistence wire invokes this model next")]
 fn increment_revision(revision: u64) -> Result<u64, RuntimeError> {
     revision
         .checked_add(1)
         .ok_or_else(|| replica_invariant("Replica revision overflowed"))
 }
 
-#[allow(dead_code, reason = "the persistence wire invokes this model next")]
 fn validate_identifier(value: &str, label: &str) -> Result<(), RuntimeError> {
     if value.is_empty() {
         Err(replica_invariant(format!("{label} must not be empty")))
@@ -5256,7 +4823,6 @@ fn validate_identifier(value: &str, label: &str) -> Result<(), RuntimeError> {
     }
 }
 
-#[allow(dead_code, reason = "the persistence wire invokes this model next")]
 fn validate_captured_cursor(cursor: &SyncCursor) -> Result<(), RuntimeError> {
     match cursor {
         SyncCursor::Cold => Err(replica_invariant(
@@ -5267,7 +4833,6 @@ fn validate_captured_cursor(cursor: &SyncCursor) -> Result<(), RuntimeError> {
     }
 }
 
-#[allow(dead_code, reason = "the persistence wire invokes this model next")]
 fn validate_continuation(continuation: &BootstrapContinuation) -> Result<(), RuntimeError> {
     match continuation {
         BootstrapContinuation::Final => Ok(()),
@@ -5277,7 +4842,6 @@ fn validate_continuation(continuation: &BootstrapContinuation) -> Result<(), Run
     }
 }
 
-#[allow(dead_code, reason = "the persistence wire invokes this model next")]
 pub(crate) fn validate_authority_page(
     vaults: &[AuthorityVaultRecord],
     items: &[AuthorityItemRecord],
@@ -5285,7 +4849,7 @@ pub(crate) fn validate_authority_page(
     let mut vault_ids = HashSet::new();
     for vault in vaults {
         validate_identifier(&vault.id, "Vault")?;
-        if vault.key_version.is_some_and(|version| version <= 0) {
+        if vault.key_version <= 0 {
             return Err(replica_invariant("Vault key version must be positive"));
         }
         if !vault_ids.insert(&vault.id) {
@@ -5321,7 +4885,6 @@ pub(crate) fn validate_authority_page(
     Ok(())
 }
 
-#[allow(dead_code, reason = "the persistence wire invokes this model next")]
 fn replica_invariant(message: impl Into<String>) -> RuntimeError {
     RuntimeError::new(RuntimeErrorCode::InvariantViolation, message)
 }
@@ -5331,57 +4894,19 @@ mod bootstrap_head_invariant_tests {
     use super::*;
 
     #[test]
-    fn vault_authority_keeps_positive_versions_and_old_rows_remain_unknown() {
-        let old_row = serde_json::json!({
-            "id": "vault-1",
-            "name": "Team Vault",
-            "vaultType": "team",
-            "icon": null,
-            "imageUrl": null,
-            "encryptedVaultKey": "wrapped",
-            "role": "owner"
-        });
-        let old: AuthorityVaultRecord = serde_json::from_value(old_row.clone()).unwrap();
-        assert_eq!(serde_json::to_value(&old).unwrap(), old_row);
-
-        let mut versioned_row = old_row;
-        versioned_row["keyVersion"] = 7.into();
-        let current: AuthorityVaultRecord = serde_json::from_value(versioned_row.clone()).unwrap();
-        assert_eq!(serde_json::to_value(&current).unwrap(), versioned_row);
-        assert!(validate_authority_page(&[current], &[]).is_ok());
-
-        versioned_row["keyVersion"] = 0.into();
-        let invalid: AuthorityVaultRecord = serde_json::from_value(versioned_row).unwrap();
-        assert!(validate_authority_page(&[invalid], &[]).is_err());
-    }
-
-    fn cold_replica() -> AccountReplica {
-        AccountReplica {
-            account_id: AccountId::from("account-1"),
-            user_id: "user-1".into(),
-            incarnation: Incarnation::from("incarnation-1"),
-            revision: 0,
-            lock_epoch: 0,
-            items: HashMap::new(),
-            operations: HashMap::new(),
-            cross_account_moves: HashMap::new(),
-            share_capabilities: HashMap::new(),
-            attachment_move_preparations: HashMap::new(),
-            receipts: HashMap::new(),
-            rotation_attempts: HashMap::new(),
-            failure: None,
-            bootstrap: BootstrapAuthority::default(),
-        }
-    }
-
-    fn guard(replica: &AccountReplica) -> BootstrapGuard {
-        BootstrapGuard {
-            account_id: replica.account_id.clone(),
-            user_id: replica.user_id.clone(),
-            incarnation: replica.incarnation.clone(),
-            expected_replica_revision: replica.revision,
-            expected_lock_epoch: replica.lock_epoch,
-        }
+    fn a_vault_key_version_must_be_positive() {
+        let vault = |key_version| AuthorityVaultRecord {
+            id: "vault-1".into(),
+            name: "Team Vault".into(),
+            vault_type: AuthorityVaultType::Team,
+            icon: None,
+            image_url: None,
+            encrypted_vault_key: "wrapped".into(),
+            role: AuthorityVaultRole::Owner,
+            key_version,
+        };
+        assert!(validate_authority_page(&[vault(7)], &[]).is_ok());
+        assert!(validate_authority_page(&[vault(0)], &[]).is_err());
     }
 
     fn generation_record(id: &str) -> BootstrapGenerationRecord {
@@ -5392,84 +4917,6 @@ mod bootstrap_head_invariant_tests {
             next_page_identity: BootstrapPageIdentity::vaults(0),
             next_page_cursor: BootstrapPageCursor::VaultsInitial,
             final_page_staged: false,
-            vault_key_version_proved: false,
-        }
-    }
-
-    #[test]
-    fn old_generation_has_no_version_proof_and_new_proof_survives_restart() {
-        let old_row = serde_json::to_value(generation_record("generation-1")).unwrap();
-        assert!(old_row.get("vaultKeyVersionProved").is_none());
-        let old: BootstrapGenerationRecord = serde_json::from_value(old_row.clone()).unwrap();
-        assert_eq!(serde_json::to_value(old).unwrap(), old_row);
-
-        let mut new_row = old_row;
-        new_row["vaultKeyVersionProved"] = true.into();
-        let current: BootstrapGenerationRecord = serde_json::from_value(new_row.clone()).unwrap();
-        assert_eq!(serde_json::to_value(current).unwrap(), new_row);
-    }
-
-    #[test]
-    fn every_vault_page_must_prove_version_capability_including_an_empty_page() {
-        for (first_version, second_marker, expected_proof) in [
-            (Some(7), true, true),
-            (Some(7), false, false),
-            (None, true, false),
-        ] {
-            let mut replica = cold_replica();
-            let generation_id = BootstrapGenerationId("versioned-generation".into());
-            replica
-                .begin_bootstrap(BeginBootstrapPlan {
-                    guard: guard(&replica),
-                    generation_id: generation_id.clone(),
-                })
-                .unwrap();
-            let vault = AuthorityVaultRecord {
-                id: "vault-1".into(),
-                name: "Team Vault".into(),
-                vault_type: AuthorityVaultType::Team,
-                icon: None,
-                image_url: None,
-                encrypted_vault_key: "wrapped".into(),
-                role: AuthorityVaultRole::Owner,
-                key_version: first_version,
-            };
-            replica
-                .stage_bootstrap_page(StageBootstrapPagePlan {
-                    guard: guard(&replica),
-                    generation_id: generation_id.clone(),
-                    page_identity: BootstrapPageIdentity::vaults(0),
-                    request_cursor: BootstrapPageCursor::VaultsInitial,
-                    raw_response_fingerprint: Sha256Fingerprint([1; 32]),
-                    pinned_watermark: SyncCursor::CapturedEmpty,
-                    continuation: BootstrapContinuation::More {
-                        next_cursor: "next".into(),
-                    },
-                    vault_key_version_included: true,
-                    vaults: vec![vault],
-                    items: Vec::new(),
-                })
-                .unwrap();
-            replica
-                .stage_bootstrap_page(StageBootstrapPagePlan {
-                    guard: guard(&replica),
-                    generation_id: generation_id.clone(),
-                    page_identity: BootstrapPageIdentity::vaults(1),
-                    request_cursor: BootstrapPageCursor::VaultsAfter {
-                        cursor: "next".into(),
-                    },
-                    raw_response_fingerprint: Sha256Fingerprint([2; 32]),
-                    pinned_watermark: SyncCursor::CapturedEmpty,
-                    continuation: BootstrapContinuation::Final,
-                    vault_key_version_included: second_marker,
-                    vaults: Vec::new(),
-                    items: Vec::new(),
-                })
-                .unwrap();
-            assert_eq!(
-                replica.bootstrap.generations[&generation_id].vault_key_version_proved,
-                expected_proof
-            );
         }
     }
 
@@ -5894,7 +5341,6 @@ mod attachment_move_reconciliation_tests {
         operation.operation_id = "operation-image-final".into();
         operation.create_vault.as_mut().unwrap().image = Some(CreateVaultImageRecord {
             protected_witness: None,
-            raw_cleanup_pending: false,
             byte_length: 11,
             content_type: "image/png".into(),
             sha256: digest.clone(),
@@ -5915,90 +5361,6 @@ mod attachment_move_reconciliation_tests {
         }
         operation.request_fingerprint = canonical.fingerprint;
         operation
-    }
-
-    #[test]
-    fn accepted_image_protection_commits_witness_and_cleanup_duty_without_changing_http() {
-        let account = AccountId::from("image-protection-upgrade");
-        let state = InMemoryReplica::default();
-        state
-            .install(
-                account.clone(),
-                "user-final-request".into(),
-                Incarnation::from("image-upgrade-incarnation"),
-            )
-            .unwrap();
-        let commit = |mutation| {
-            let current = state.snapshot(&account).unwrap();
-            state.execute(GuardedCommitPlan::new(
-                account.clone(),
-                current.incarnation,
-                current.revision,
-                current.lock_epoch,
-                vec![mutation],
-            ))
-        };
-        let operation = image_vault_operation(&account, CreateVaultCheckpoint::FinalRequestFrozen);
-        commit(PlanMutation::AcceptOperation(operation.clone())).unwrap();
-        let witness = crate::ProtectedImageWitness {
-            format_version: 1,
-            publication_id: "protected-publication".into(),
-            ciphertext_sha256: "e".repeat(64),
-            ciphertext_byte_length: 300,
-            chunk_count: 1,
-        };
-        commit(PlanMutation::ProtectVaultImage {
-            operation_id: operation.operation_id.clone(),
-            witness: witness.clone(),
-        })
-        .unwrap();
-        let protected = state.snapshot(&account).unwrap().operations[0].clone();
-        assert_eq!(protected.request, operation.request);
-        assert_eq!(protected.request_fingerprint, operation.request_fingerprint);
-        assert_eq!(
-            protected.vault_image_checkpoint(),
-            operation.vault_image_checkpoint()
-        );
-        assert_eq!(
-            protected.vault_image().unwrap().protected_witness.as_ref(),
-            Some(&witness)
-        );
-        assert!(protected.vault_image().unwrap().raw_cleanup_pending);
-        let mut wrong = witness.clone();
-        wrong.publication_id = "different-publication".into();
-        let before = state.snapshot(&account).unwrap();
-        assert!(commit(PlanMutation::CompleteVaultImageRawCleanup {
-            operation_id: operation.operation_id.clone(),
-            witness: wrong.clone()
-        })
-        .is_err());
-        assert!(commit(PlanMutation::ProtectVaultImage {
-            operation_id: operation.operation_id.clone(),
-            witness: wrong
-        })
-        .is_err());
-        assert_eq!(state.snapshot(&account).unwrap(), before);
-        commit(PlanMutation::CompleteVaultImageRawCleanup {
-            operation_id: operation.operation_id.clone(),
-            witness: witness.clone(),
-        })
-        .unwrap();
-        commit(PlanMutation::ProtectVaultImage {
-            operation_id: operation.operation_id.clone(),
-            witness: witness.clone(),
-        })
-        .unwrap();
-        let after = state.snapshot(&account).unwrap();
-        assert!(
-            !after.operations[0]
-                .vault_image()
-                .unwrap()
-                .raw_cleanup_pending
-        );
-        assert_eq!(after.operations[0].request, operation.request);
-        AccountReplica::from_snapshot(after)
-            .validate_durable_work()
-            .unwrap();
     }
 
     #[test]
@@ -6197,12 +5559,10 @@ mod attachment_move_reconciliation_tests {
                     vault_id: "vault-new".into(),
                     ..authority_item(1)
                 }),
-                cursor: None,
             },
             PlanMutation::ReconcileItemMutation {
                 outcome: outcome.clone(),
                 item: None,
-                cursor: None,
             },
         ] {
             let error = state
@@ -6236,7 +5596,6 @@ mod attachment_move_reconciliation_tests {
         valid.operation_id = "operation-image-context".into();
         valid.create_vault.as_mut().unwrap().image = Some(CreateVaultImageRecord {
             protected_witness: None,
-            raw_cleanup_pending: false,
             byte_length: 2_097_152,
             content_type: "image/webp".into(),
             sha256: digest.clone(),
@@ -6362,7 +5721,6 @@ mod attachment_move_reconciliation_tests {
                 valid.operation_id
             ),
             protected_witness: Some(witness.clone()),
-            raw_cleanup_pending: false,
         });
         let canonical =
             canonical_create_vault_request(valid.vault_id(), valid.create_vault.as_ref().unwrap())
@@ -6413,26 +5771,6 @@ mod attachment_move_reconciliation_tests {
                 .is_err());
             assert_eq!(state.snapshot(&account_id).unwrap(), initial);
         }
-        let mut orphaned_cleanup = valid.clone();
-        let image = orphaned_cleanup
-            .create_vault
-            .as_mut()
-            .unwrap()
-            .image
-            .as_mut()
-            .unwrap();
-        image.protected_witness = None;
-        image.raw_cleanup_pending = true;
-        assert!(state
-            .execute(GuardedCommitPlan::new(
-                account_id.clone(),
-                initial.incarnation.clone(),
-                initial.revision,
-                initial.lock_epoch,
-                vec![PlanMutation::AcceptOperation(orphaned_cleanup)]
-            ))
-            .is_err());
-        assert_eq!(state.snapshot(&account_id).unwrap(), initial);
         state
             .execute(GuardedCommitPlan::new(
                 account_id.clone(),
@@ -6516,7 +5854,6 @@ mod attachment_move_reconciliation_tests {
                 vec![PlanMutation::ReconcileItemMutation {
                     outcome: outcome.clone(),
                     item: Some(Box::new(authority_item(1))),
-                    cursor: None,
                 }],
             ));
             assert!(mismatched.is_err());
@@ -6532,7 +5869,6 @@ mod attachment_move_reconciliation_tests {
                 vec![PlanMutation::ReconcileItemMutation {
                     outcome: outcome.clone(),
                     item: reconciliation_item.clone(),
-                    cursor: None,
                 }],
             ));
             assert!(failed_commit.is_err());
@@ -6550,7 +5886,6 @@ mod attachment_move_reconciliation_tests {
                     vec![PlanMutation::ReconcileItemMutation {
                         outcome,
                         item: reconciliation_item.clone(),
-                        cursor: None,
                     }],
                 ))
                 .unwrap();

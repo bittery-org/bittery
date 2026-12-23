@@ -48,7 +48,6 @@ const MAX_ATTACHMENT_AUTHORITY_BYTES: usize = MAX_AUTH_VAULT_KEY_BYTES;
 /// One Operation outcome is a small closed document, never an entity page.
 const OPERATION_OUTCOME_RESPONSE_BYTES: u32 = 64 * 1024;
 const VAULT_KEY_RESPONSE_BYTES: u32 = 4 * 1024 * 1024;
-const VAULT_KEY_VERSION_ACCEPT: &str = "application/vnd.bittery.sync-vault-key-version+json";
 const VAULT_IMAGE_STAGING_RESPONSE_BYTES: u32 = 256 * 1024;
 
 pub(crate) fn decode_sha256_hex(value: &str) -> Option<[u8; 32]> {
@@ -717,17 +716,8 @@ impl<'transport> AuthHttpClient<'transport> {
                 }
             }
         }
-        // Every new Core Bootstrap generation requests this additive authority fact. An old
-        // Server ignores Accept and returns the ordinary response, which still decodes here.
-        self.get_authenticated_json_with_transport_policy(
-            url,
-            VAULT_KEY_RESPONSE_BYTES,
-            token,
-            cancellation,
-            false,
-            (phase == "vaults").then_some(VAULT_KEY_VERSION_ACCEPT),
-        )
-        .await
+        self.get_authenticated_json(url, VAULT_KEY_RESPONSE_BYTES, token, cancellation)
+            .await
     }
 
     pub(crate) async fn sync_changes(
@@ -746,21 +736,6 @@ impl<'transport> AuthHttpClient<'transport> {
                 query.append_pair("sinceId", since_id);
             }
         }
-        Ok(self
-            .get_authenticated_json(url, VAULT_KEY_RESPONSE_BYTES, token, cancellation)
-            .await?
-            .map(|page| page.value))
-    }
-
-    pub(crate) async fn fetch_item(
-        &self,
-        token: &str,
-        item_id: &str,
-        cancellation: RequestCancellation,
-    ) -> Result<AuthenticatedOutcome<crate::server_contract::ItemResponseDto>, RuntimeError> {
-        validate_bearer(token)?;
-        validate_identifier(item_id, "Item")?;
-        let url = self.endpoint(&["api", "v1", "items", item_id])?;
         Ok(self
             .get_authenticated_json(url, VAULT_KEY_RESPONSE_BYTES, token, cancellation)
             .await?
@@ -1560,7 +1535,6 @@ impl<'transport> AuthHttpClient<'transport> {
                 token,
                 cancellation,
                 true,
-                None,
             )
             .await?
         {
@@ -1934,34 +1908,6 @@ impl<'transport> AuthHttpClient<'transport> {
         }
     }
 
-    async fn authenticated_json_response<T: DeserializeOwned>(
-        &self,
-        token: &str,
-        url: Url,
-        cancellation: RequestCancellation,
-    ) -> Result<AuthenticatedOutcome<T>, RuntimeError> {
-        let raw = self
-            .execute_raw(
-                HttpMethod::Get,
-                url,
-                self.headers(Some(token))?,
-                Vec::new(),
-                VAULT_KEY_RESPONSE_BYTES,
-                cancellation,
-            )
-            .await?;
-        match raw.status {
-            200 => {
-                require_json_content_type(&raw.headers)?;
-                let response = serde_json::from_slice(&raw.body)
-                    .map_err(|_| authentication_failure("Authority returned invalid JSON"))?;
-                Ok(AuthenticatedOutcome::Ok(response))
-            }
-            401 => Ok(AuthenticatedOutcome::ReauthenticationRequired),
-            _ => Ok(AuthenticatedOutcome::Transient),
-        }
-    }
-
     /// Replays one accepted Operation's immutable bytes and attaches what is deliberately not
     /// durable: the Session credential, and the `Idempotency-Key` that carries the Operation ID.
     ///
@@ -2031,7 +1977,6 @@ impl<'transport> AuthHttpClient<'transport> {
             token,
             cancellation,
             false,
-            None,
         )
         .await
     }
@@ -2043,20 +1988,12 @@ impl<'transport> AuthHttpClient<'transport> {
         token: &str,
         cancellation: RequestCancellation,
         transport_is_transient: bool,
-        accept: Option<&'static str>,
     ) -> Result<AuthenticatedOutcome<RawJsonPage<T>>, RuntimeError> {
-        let mut headers = self.headers(Some(token))?;
-        if let Some(value) = accept {
-            headers.push(HttpHeader {
-                name: "Accept".to_owned(),
-                value: value.to_owned(),
-            });
-        }
         let raw = match self
             .execute_raw(
                 HttpMethod::Get,
                 url,
-                headers,
+                self.headers(Some(token))?,
                 Vec::new(),
                 max_response_bytes,
                 cancellation,
@@ -2817,69 +2754,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn bootstrap_vault_pages_request_exact_version_capability_even_from_an_old_server() {
-        let old_vault_page = json!({
-            "phase": "vaults",
-            "hasMore": false,
-            "nextCursor": null,
-            "syncCursor": null,
-            "vaults": []
-        });
-        let old_item_page = json!({
-            "phase": "items",
-            "hasMore": false,
-            "nextCursor": null,
-            "syncCursor": null,
-            "items": []
-        });
-        let executor = Arc::new(ScriptedExecutor::new(vec![
-            completed(200, "application/json", old_vault_page.clone()),
-            completed(200, "application/json", old_vault_page),
-            completed(200, "application/json", old_item_page),
-        ]));
-        let transport = HttpTransport::new(executor.clone());
-        let client =
-            AuthHttpClient::new(&transport, "https://server.test", false, metadata()).unwrap();
-        for (phase, cursor) in [("vaults", None), ("vaults", Some("next")), ("items", None)] {
-            assert!(matches!(
-                client
-                    .bootstrap_page(
-                        "session-7",
-                        phase,
-                        cursor,
-                        None,
-                        false,
-                        RequestCancellation::new(),
-                    )
-                    .await
-                    .unwrap(),
-                AuthenticatedOutcome::Ok(_)
-            ));
-        }
-        let requests = executor.requests();
-        assert_eq!(requests.len(), 3);
-        for request in requests.iter().take(2) {
-            let headers = request["headers"].as_array().unwrap();
-            let accept: Vec<_> = headers
-                .iter()
-                .filter(|header| header["name"] == "Accept")
-                .collect();
-            assert_eq!(
-                accept,
-                vec![&json!({
-                    "name": "Accept",
-                    "value": "application/vnd.bittery.sync-vault-key-version+json"
-                })]
-            );
-        }
-        assert!(requests[2]["headers"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|header| header["name"] != "Accept"));
-    }
-
-    #[tokio::test]
     async fn retained_item_read_distinguishes_access_refusal_without_changing_other_readers() {
         for (response, expected) in [
             (
@@ -2935,18 +2809,11 @@ mod tests {
                 "application/problem+json",
                 json!({})
             );
-            3
+            2
         ]));
         let transport = HttpTransport::new(executor.clone());
         let client =
             AuthHttpClient::new(&transport, "https://server.test", false, metadata()).unwrap();
-        assert!(matches!(
-            client
-                .fetch_item("session-7", "item-7", RequestCancellation::new())
-                .await
-                .unwrap(),
-            AuthenticatedOutcome::Transient
-        ));
         assert!(matches!(
             client
                 .fetch_item_or_absent_for_attachment(
@@ -2965,7 +2832,7 @@ mod tests {
                 .unwrap(),
             AuthenticatedOutcome::Transient
         ));
-        assert_eq!(executor.requests().len(), 3);
+        assert_eq!(executor.requests().len(), 2);
     }
 
     #[tokio::test]

@@ -1052,7 +1052,6 @@ mod tests {
             encrypted_vault_key: "wrapped".into(),
             image: Some(CreateVaultImageRecord {
                 protected_witness: None,
-                raw_cleanup_pending: false,
                 byte_length: image_bytes.len() as u64,
                 content_type: "image/png".into(),
                 sha256: sha256.clone(),

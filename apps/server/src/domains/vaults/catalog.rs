@@ -11,8 +11,8 @@ use super::pagination::{bounded_page_ids, ItemPageWeight, VAULT_PAGE_QUERY_BYTES
 use super::{
     ByteBoundedPage, ConvertVaultTypeInput, ConvertVaultTypeResponse, CreateVaultImageUploadInput,
     CreateVaultInput, SuccessResponse, UpdateVaultInput, UpdateVaultResponse, VaultDetailsResponse,
-    VaultIdInput, VaultListEntryResponse, VaultStatsResponse, VAULT_ICON_MAX_CHARS,
-    VAULT_NAME_MAX_CHARS, VAULT_NAME_MIN_CHARS,
+    VaultIdInput, VaultListEntryResponse, VAULT_ICON_MAX_CHARS, VAULT_NAME_MAX_CHARS,
+    VAULT_NAME_MIN_CHARS,
 };
 use crate::{
     config::{format_timestamp, DeploymentMode},
@@ -681,39 +681,6 @@ pub(crate) async fn convert_vault_type(
         vault_id: input.vault_id,
         previous_type,
         new_type: input.target_type,
-    })
-}
-
-pub(crate) async fn get_vault_stats(
-    pool: &PgPool,
-    user_id: &str,
-) -> Result<VaultStatsResponse, AppError> {
-    let team_count = query_scalar::<_, i64>(
-		"SELECT CASE WHEN team_id IS NULL THEN 0 ELSE 1 END::bigint FROM \"user\" WHERE id = $1 LIMIT 1",
-	)
-	.bind(user_id)
-	.fetch_optional(pool)
-	.await
-	.map_err(|error| database_error(error, "Failed to load user team info"))?
-	.unwrap_or(0) as i32;
-    let vault_count =
-        query_scalar::<_, i64>("SELECT COUNT(*)::bigint FROM vault_key WHERE user_id = $1")
-            .bind(user_id)
-            .fetch_one(pool)
-            .await
-            .map_err(|error| database_error(error, "Failed to count user vaults"))?;
-    let item_count = query_scalar::<_, i64>(
-		"SELECT COUNT(*)::bigint FROM item i INNER JOIN vault_key vk ON vk.vault_id = i.vault_id WHERE vk.user_id = $1 AND i.deleted_at IS NULL",
-	)
-	.bind(user_id)
-	.fetch_one(pool)
-	.await
-	.map_err(|error| database_error(error, "Failed to count vault items"))?;
-
-    Ok(VaultStatsResponse {
-        team_count,
-        vault_count,
-        item_count,
     })
 }
 

@@ -31,12 +31,10 @@
 
 import type {
 	Attachment,
-	DeletedVaultItem,
 	ItemCategory,
 	ItemPayload,
 	SyncBootstrapItem,
 	VaultItem,
-	VaultItemDetails,
 } from "@bittery/api-contract";
 import type {
 	CachedAttachment,
@@ -57,15 +55,13 @@ import type { DecryptedItemData } from "./types";
 type ServerItemAttachment = Attachment;
 
 /**
- * The wire shape shared by every server Item payload — `items.get`, `items.listInVault`,
- * `items.listTrashed` and `sync.bootstrap`.
+ * The wire shape shared by every server Item payload: `items.get`, `items.listInVault` and
+ * `sync.bootstrap`.
  *
  * The item's own fields are the contract's {@link ItemPayload} verbatim, so a field added
- * server-side arrives here without anyone retyping it. Only `attachments` is widened, and
- * only because the four endpoints genuinely disagree about it: the details and bootstrap
- * payloads always send it, the vault listing sends it optionally and nullably, the trash
- * listing omits it entirely. A mapper reading it has to cope with all four. The assertions
- * at the foot of this file check that in both directions.
+ * server-side arrives here without anyone retyping it. Only `attachments` is widened, because
+ * `items.get` omits it and the other two always send it. The assertions at the foot of this file
+ * check that in both directions.
  */
 export type ServerEncryptedItem = ItemPayload & {
 	readonly attachments?: readonly ServerItemAttachment[] | null;
@@ -429,33 +425,18 @@ type ItemCiphertextKey =
 	"encryptedData" | "encryptionIv" | "encryptionAlgorithm";
 
 /** (1) Every endpoint payload still carries the whole canonical set, attachments included. */
-const _detailsMatchServer = (item: VaultItemDetails): ServerEncryptedItem =>
-	item;
 const _listEntryMatchesServer = (item: VaultItem): ServerEncryptedItem => item;
-const _trashedMatchesServer = (item: DeletedVaultItem): ServerEncryptedItem =>
-	item;
 const _bootstrapMatchesServer = (
 	item: SyncBootstrapItem,
 ): ServerEncryptedItem => item;
 
-void _detailsMatchServer;
 void _listEntryMatchesServer;
-void _trashedMatchesServer;
 void _bootstrapMatchesServer;
 
 /** (2) Nothing has grown a field this module fails to place. Parameters are `never`. */
 const _noUnhandledField = (
-	vaultItemDetails: NoUnhandledField<
-		Exclude<keyof VaultItemDetails, keyof ServerEncryptedItem>
-	>,
 	vaultItem: NoUnhandledField<
-		Exclude<keyof VaultItem, keyof ServerEncryptedItem | EndpointOnlyItemKey>
-	>,
-	deletedVaultItem: NoUnhandledField<
-		Exclude<
-			keyof DeletedVaultItem,
-			keyof ServerEncryptedItem | EndpointOnlyItemKey
-		>
+		Exclude<keyof VaultItem, keyof ServerEncryptedItem>
 	>,
 	syncBootstrapItem: NoUnhandledField<
 		Exclude<
@@ -469,12 +450,6 @@ const _noUnhandledField = (
 			ItemCiphertextKey | (typeof ITEM_METADATA_KEYS)[number]
 		>
 	>,
-) => [
-	vaultItemDetails,
-	vaultItem,
-	deletedVaultItem,
-	syncBootstrapItem,
-	itemPayloadClassification,
-];
+) => [vaultItem, syncBootstrapItem, itemPayloadClassification];
 
 void _noUnhandledField;
