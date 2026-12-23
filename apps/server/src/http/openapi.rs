@@ -11,7 +11,7 @@ use utoipa::{openapi::RefOr, OpenApi};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
-    domains::{auth, billing, operations, shares, sync, teams, vaults},
+    domains::{auth, operations, shares, sync, teams, vaults},
     AppState,
 };
 
@@ -60,11 +60,7 @@ async fn get_meta(State(state): State<AppState>) -> Result<Json<ApiMetadata>, Ap
     let registration = auth::registration_status(&state).await?;
     Ok(Json(ApiMetadata::current(
         RegistrationMetadata {
-            mode: registration.mode,
-            billing_enabled: registration.billing_enabled,
             allow_public_signup: registration.allow_public_signup,
-            requires_email_verification: registration.requires_email_verification,
-            reason: registration.reason,
         },
         state.config.server.allow_insecure_http,
     )))
@@ -82,7 +78,6 @@ pub(crate) fn openapi_router() -> OpenApiRouter<AppState> {
                 .merge(sync::http::router())
                 .merge(teams::routes::router())
                 .merge(shares::http::router())
-                .merge(billing::routes::router())
                 .merge(vaults::http::travel_mode::router())
                 .merge(teams::audit::routes::router()),
         ),
@@ -195,8 +190,8 @@ mod tests {
             })
             .sum::<usize>();
 
-        assert_eq!(paths.len(), 86);
-        assert_eq!(operation_count, 103);
+        assert_eq!(paths.len(), 77);
+        assert_eq!(operation_count, 93);
     }
 
     #[test]
@@ -343,10 +338,6 @@ mod tests {
             ),
             ("auth", crate::domains::auth::http::router().into_openapi()),
             (
-                "billing",
-                crate::domains::billing::routes::router().into_openapi(),
-            ),
-            (
                 "share",
                 crate::domains::shares::http::router().into_openapi(),
             ),
@@ -452,8 +443,8 @@ mod tests {
             .filter(|operation| operation["security"] == json!([{ "bearerAuth": [] }]))
             .count();
 
-        assert_eq!(public, 17);
-        assert_eq!(bearer, 86);
+        assert_eq!(public, 15);
+        assert_eq!(bearer, 78);
         assert_eq!(public + bearer, operations.len());
 
         for operation_id in [

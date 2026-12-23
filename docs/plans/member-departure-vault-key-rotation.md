@@ -2,6 +2,7 @@
 
 > Outdated since 2026-12-23. [ADR 0013](../adr/0013-rotation-plans-coordinate-vault-key-rotation.md) describes
 > what is built: losing access is immediate, and replacing a Vault key is a separate step.
+> Paid seats are gone too ([ADR 0016](../adr/0016-bittery-is-only-self-hosted.md)).
 
 ## Outcome
 

@@ -6,12 +6,11 @@ use time::{Duration, OffsetDateTime};
 use crate::{
     config::{AuthConfig, RateLimitConfig},
     db::events::{generate_resource_id, hash_token},
-    db::models::{DbRecoveryVerificationRow, DbShareEmailVerificationRow, DbSignupVerificationRow},
+    db::models::{DbRecoveryVerificationRow, DbShareEmailVerificationRow},
     domains::auth::email::deliver_code,
     error::AppError,
     shared::rate_limit::{
-        self, recovery_verify_lock_duration, recovery_verify_max_attempts,
-        signup_verify_lock_duration, signup_verify_max_attempts, RateLimiter,
+        self, recovery_verify_lock_duration, recovery_verify_max_attempts, RateLimiter,
     },
     shared::transaction::database_error,
 };
@@ -20,7 +19,6 @@ const VERIFICATION_CODE_TTL: Duration = Duration::minutes(15);
 
 #[derive(Clone, Copy)]
 pub(crate) enum VerificationPurpose<'a> {
-    Signup { invitation_token: Option<&'a str> },
     Recovery,
     ShareEmail { share_link_id: &'a str },
 }
@@ -91,7 +89,6 @@ impl<'a> VerificationCodeService<'a> {
     ) -> Result<(String, String), AppError> {
         let code = generate_code();
         let verification_id = generate_resource_id(match purpose {
-            VerificationPurpose::Signup { .. } => "signup_verify",
             VerificationPurpose::Recovery => "recovery_verification",
             VerificationPurpose::ShareEmail { .. } => "share_verification",
         });
@@ -99,44 +96,6 @@ impl<'a> VerificationCodeService<'a> {
         let expires_at = now + VERIFICATION_CODE_TTL;
 
         match purpose {
-            VerificationPurpose::Signup { invitation_token } => {
-                let invitation_token_hash = invitation_token.map(hash_token);
-                match invitation_token_hash.as_deref() {
-                    Some(invitation_token_hash) => {
-                        query(
-                            "UPDATE signup_verification SET used_at = $1, updated_at = $1 WHERE email = $2 AND invitation_token_hash = $3 AND used_at IS NULL",
-                        )
-                        .bind(now)
-                        .bind(email)
-                        .bind(invitation_token_hash)
-                        .execute(self.pool)
-                        .await
-                        .map_err(|error| database_error(error, "Failed to invalidate signup verification"))?;
-                    }
-                    None => {
-                        query(
-                            "UPDATE signup_verification SET used_at = $1, updated_at = $1 WHERE email = $2 AND invitation_token_hash IS NULL AND used_at IS NULL",
-                        )
-                        .bind(now)
-                        .bind(email)
-                        .execute(self.pool)
-                        .await
-                        .map_err(|error| database_error(error, "Failed to invalidate signup verification"))?;
-                    }
-                }
-
-                query(
-                    "INSERT INTO signup_verification (id, email, invitation_token_hash, code_hash, expires_at) VALUES ($1, $2, $3, $4, $5)",
-                )
-                .bind(&verification_id)
-                .bind(email)
-                .bind(invitation_token_hash)
-                .bind(hash_token(&code))
-                .bind(expires_at)
-                .execute(self.pool)
-                .await
-                .map_err(|error| database_error(error, "Failed to create signup verification"))?;
-            }
             VerificationPurpose::Recovery => {
                 query("UPDATE recovery_verification SET used_at = $1 WHERE email = $2 AND used_at IS NULL")
                     .bind(now)
@@ -185,9 +144,6 @@ impl<'a> VerificationCodeService<'a> {
         }
 
         match purpose {
-            VerificationPurpose::Signup { invitation_token } => {
-                self.verify_signup(email, code, invitation_token).await
-            }
             VerificationPurpose::Recovery => self.verify_recovery(email, code).await,
             VerificationPurpose::ShareEmail { share_link_id } => {
                 self.verify_share_email(share_link_id, email, code).await
@@ -283,15 +239,6 @@ impl<'a> VerificationCodeService<'a> {
     ) -> Result<bool, AppError> {
         let now = OffsetDateTime::now_utc();
         let rows_affected = match purpose {
-            VerificationPurpose::Signup { .. } => query(
-                "UPDATE signup_verification SET attempts = attempts + 1, used_at = $1, updated_at = $1 WHERE id = $2 AND expires_at > $1 AND used_at IS NULL AND attempts < max_attempts",
-            )
-            .bind(now)
-            .bind(verification_id)
-            .execute(self.pool)
-            .await
-            .map_err(|error| database_error(error, "Failed to consume signup verification"))?
-            .rows_affected(),
             VerificationPurpose::Recovery => query(
                 "UPDATE recovery_verification SET used_at = $1 WHERE id = $2 AND expires_at > $1 AND used_at IS NULL",
             )
@@ -331,71 +278,6 @@ impl<'a> VerificationCodeService<'a> {
         .rows_affected();
 
         Ok(rows_affected == 1)
-    }
-
-    async fn verify_signup(
-        &self,
-        email: &str,
-        code: &str,
-        invitation_token: Option<&str>,
-    ) -> Result<VerificationCodeOutcome, AppError> {
-        let now = OffsetDateTime::now_utc();
-        let invitation_token_hash = invitation_token.map(hash_token);
-        let code_hash = hash_token(code);
-        let valid = match invitation_token_hash.as_deref() {
-            Some(invitation_token_hash) => query_as::<_, DbSignupVerificationRow>(
-                "SELECT id, email, invitation_token_hash, code_hash, attempts, max_attempts, expires_at, used_at, created_at FROM signup_verification WHERE email = $1 AND invitation_token_hash = $2 AND code_hash = $3 AND expires_at > $4 AND used_at IS NULL ORDER BY created_at DESC LIMIT 1",
-            )
-            .bind(email)
-            .bind(invitation_token_hash)
-            .bind(code_hash)
-            .bind(now)
-            .fetch_optional(self.pool)
-            .await,
-            None => query_as::<_, DbSignupVerificationRow>(
-                "SELECT id, email, invitation_token_hash, code_hash, attempts, max_attempts, expires_at, used_at, created_at FROM signup_verification WHERE email = $1 AND invitation_token_hash IS NULL AND code_hash = $2 AND expires_at > $3 AND used_at IS NULL ORDER BY created_at DESC LIMIT 1",
-            )
-            .bind(email)
-            .bind(code_hash)
-            .bind(now)
-            .fetch_optional(self.pool)
-            .await,
-        }
-        .map_err(|error| database_error(error, "Failed to load signup verification"))?;
-
-        if let Some(verification) = valid {
-            if verification.attempts >= verification.max_attempts {
-                return Ok(VerificationCodeOutcome::Exhausted);
-            }
-            return Ok(VerificationCodeOutcome::Valid {
-                verification_id: verification.id,
-            });
-        }
-
-        let active = match invitation_token_hash.as_deref() {
-            Some(invitation_token_hash) => query_as::<_, DbSignupVerificationRow>(
-                "SELECT id, email, invitation_token_hash, code_hash, attempts, max_attempts, expires_at, used_at, created_at FROM signup_verification WHERE email = $1 AND invitation_token_hash = $2 AND expires_at > $3 AND used_at IS NULL ORDER BY created_at DESC LIMIT 1",
-            )
-            .bind(email)
-            .bind(invitation_token_hash)
-            .bind(now)
-            .fetch_optional(self.pool)
-            .await,
-            None => query_as::<_, DbSignupVerificationRow>(
-                "SELECT id, email, invitation_token_hash, code_hash, attempts, max_attempts, expires_at, used_at, created_at FROM signup_verification WHERE email = $1 AND invitation_token_hash IS NULL AND expires_at > $2 AND used_at IS NULL ORDER BY created_at DESC LIMIT 1",
-            )
-            .bind(email)
-            .bind(now)
-            .fetch_optional(self.pool)
-            .await,
-        }
-        .map_err(|error| database_error(error, "Failed to load active signup verification"))?;
-
-        if let Some(verification) = active {
-            self.record_failed_signup_attempt(verification, now).await?;
-        }
-
-        Ok(VerificationCodeOutcome::Invalid)
     }
 
     async fn verify_recovery(
@@ -485,26 +367,6 @@ impl<'a> VerificationCodeService<'a> {
         Ok(VerificationCodeOutcome::Invalid)
     }
 
-    async fn record_failed_signup_attempt(
-        &self,
-        verification: DbSignupVerificationRow,
-        now: OffsetDateTime,
-    ) -> Result<(), AppError> {
-        let next_attempts = verification.attempts + 1;
-        let used_at = (next_attempts >= verification.max_attempts).then_some(now);
-        query(
-            "UPDATE signup_verification SET attempts = $1, used_at = $2, updated_at = $3 WHERE id = $4",
-        )
-        .bind(next_attempts)
-        .bind(used_at)
-        .bind(now)
-        .bind(verification.id)
-        .execute(self.pool)
-        .await
-        .map_err(|error| database_error(error, "Failed to update signup verification attempts"))?;
-        Ok(())
-    }
-
     async fn record_failed_recovery_attempt(
         &self,
         verification: DbRecoveryVerificationRow,
@@ -550,13 +412,6 @@ impl<'a> VerificationCodeService<'a> {
     ) -> Result<bool, AppError> {
         let now = OffsetDateTime::now_utc();
         let exists = match purpose {
-            VerificationPurpose::Signup { .. } => query_scalar::<_, bool>(
-                "SELECT EXISTS(SELECT 1 FROM signup_verification WHERE email = $1 AND expires_at > $2 AND used_at IS NULL)",
-            )
-            .bind(email)
-            .bind(now)
-            .fetch_one(self.pool)
-            .await,
             VerificationPurpose::Recovery => query_scalar::<_, bool>(
                 "SELECT EXISTS(SELECT 1 FROM recovery_verification WHERE email = $1 AND expires_at > $2 AND used_at IS NULL)",
             )
@@ -584,13 +439,6 @@ impl<'a> VerificationCodeService<'a> {
     ) -> Result<(), AppError> {
         let now = OffsetDateTime::now_utc();
         match purpose {
-            VerificationPurpose::Signup { .. } => query(
-                "UPDATE signup_verification SET used_at = $1, updated_at = $1 WHERE email = $2 AND used_at IS NULL",
-            )
-            .bind(now)
-            .bind(email)
-            .execute(self.pool)
-            .await,
             VerificationPurpose::Recovery => {
                 query("UPDATE recovery_verification SET used_at = $1 WHERE email = $2 AND used_at IS NULL")
                     .bind(now)
@@ -625,7 +473,7 @@ fn lockout_key(purpose: VerificationPurpose<'_>, email: &str) -> String {
         VerificationPurpose::ShareEmail { share_link_id } => {
             hash_email(&format!("{share_link_id}:{email}"))
         }
-        VerificationPurpose::Signup { .. } | VerificationPurpose::Recovery => hash_email(email),
+        VerificationPurpose::Recovery => hash_email(email),
     }
 }
 
@@ -634,11 +482,6 @@ fn lockout_settings(
     purpose: VerificationPurpose<'_>,
 ) -> Option<(&'static str, i64, std::time::Duration)> {
     match purpose {
-        VerificationPurpose::Signup { .. } => Some((
-            rate_limit::SCOPE_SIGNUP_VERIFY,
-            signup_verify_max_attempts(config),
-            signup_verify_lock_duration(config),
-        )),
         VerificationPurpose::Recovery => Some((
             rate_limit::SCOPE_RECOVERY_VERIFY,
             recovery_verify_max_attempts(config),

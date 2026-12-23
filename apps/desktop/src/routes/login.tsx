@@ -77,11 +77,8 @@ export function LoginPage() {
 	const { m } = useI18n();
 	const { prefillEmail } = Route.useSearch();
 	const queryClient = useQueryClient();
-	const fallbackServerUrl =
-		normalizeServerUrl(import.meta.env.VITE_SERVER_URL ?? "") ??
-		"http://localhost:3000";
 
-	const [serverUrl, setServerUrl] = useState(fallbackServerUrl);
+	const [serverUrl, setServerUrl] = useState("");
 	const [email, setEmail] = useState("");
 	const [password, setPassword] = useState("");
 	const [secretKey, setSecretKey] = useState("");
@@ -91,7 +88,12 @@ export function LoginPage() {
 	const [insecureTransportConfirmed, setInsecureTransportConfirmed] =
 		useState(false);
 	const [isPrefilled, setIsPrefilled] = useState(false);
-	const requiresInsecureTransportConfirmation = isRemoteHttpServer(serverUrl);
+	const normalizedCandidate = normalizeServerUrl(serverUrl, {
+		operatorEnabled: true,
+		accountConfirmed: true,
+	});
+	const requiresInsecureTransportConfirmation =
+		normalizedCandidate !== null && isRemoteHttpServer(normalizedCandidate);
 
 	const { data: biometricAvailable } = useQuery({
 		queryKey: ["biometry-available"],
@@ -134,7 +136,7 @@ export function LoginPage() {
 					}
 				} else {
 					const resolvedServerUrl = await resolveActiveAuthServerUrl();
-					if (active) {
+					if (active && resolvedServerUrl) {
 						setServerUrl(resolvedServerUrl);
 					}
 				}
@@ -142,7 +144,7 @@ export function LoginPage() {
 				setIsPrefilled(true);
 			} else {
 				const resolvedServerUrl = await resolveActiveAuthServerUrl();
-				if (active) {
+				if (active && resolvedServerUrl) {
 					setServerUrl(resolvedServerUrl);
 				}
 			}
@@ -240,6 +242,18 @@ export function LoginPage() {
 				</div>
 
 				<form onSubmit={handleLogin} className="space-y-4">
+					<div className="grid gap-1.5">
+						<Label htmlFor="serverUrl">{m.auth_footer_server_title()}</Label>
+						<Input
+							id="serverUrl"
+							type="url"
+							value={serverUrl}
+							onChange={(e) => setServerUrl(e.target.value)}
+							required
+							placeholder={m.auth_footer_server_placeholder()}
+						/>
+					</div>
+
 					<div className="grid gap-1.5">
 						<Label htmlFor="email">{m.auth_signin_label_email()}</Label>
 						<Input

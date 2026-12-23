@@ -35,52 +35,6 @@ impl fmt::Debug for InvitationToken {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct InvitationComposerVault {
-    pub id: String,
-    pub name: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct InvitationSeatPreviewLine {
-    pub id: String,
-    pub description: String,
-    pub amount_cents: String,
-    pub currency: String,
-    pub period_start: String,
-    pub period_end: String,
-    pub quantity: Option<String>,
-    pub unit_amount_cents: Option<String>,
-    pub is_proration: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct InvitationSeatPreview {
-    pub currency: String,
-    pub current_quantity: String,
-    pub next_quantity: String,
-    pub estimated_next_payment_cents: String,
-    pub total_line_items_cents: String,
-    pub lines: Vec<InvitationSeatPreviewLine>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct InvitationComposerData {
-    pub team_id: String,
-    pub vaults: Vec<InvitationComposerVault>,
-    pub billing_enabled: bool,
-    pub team_plan_active: bool,
-    pub seat_preview: Option<InvitationSeatPreview>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct InvitationCandidate {
     pub recipient_user_id: String,
     pub public_key: String,

@@ -6,24 +6,17 @@ use super::{
     access::{find_vault_access, load_vault_access},
     catalog::{
         insert_vault_audit_log_with_metadata, insert_vault_member_sync_event,
-        insert_vault_updated_sync_event, resolve_vault_sharing_entitlement, DbVaultOwnerAccessRow,
+        insert_vault_updated_sync_event, DbVaultOwnerAccessRow,
     },
     AddVaultMemberInput, RemoveVaultMemberInput, SuccessResponse, UpdateVaultMemberRoleInput,
     VaultAvailableMemberResponse, VaultIdInput, VaultMemberResponse,
 };
 use crate::{
-    config::DeploymentMode,
+    db::enums::{SyncEventType, VaultRole, VaultType},
     db::events::{begin_sync_event_transaction, generate_resource_id},
-    db::{
-        enums::{BillingPlan, BillingStatus, SyncEventType, VaultRole, VaultType},
-        models::DbTeamBillingEntitlementRow,
-    },
-    domains::{
-        billing::entitlements::load_team_billing_entitlement,
-        vaults::{
-            departure::end_vault_access,
-            key::{require_current_vault_key, validate_encrypted_vault_key},
-        },
+    domains::vaults::{
+        departure::end_vault_access,
+        key::{require_current_vault_key, validate_encrypted_vault_key},
     },
     error::AppError,
     shared::transaction::database_error,
@@ -71,7 +64,6 @@ pub(crate) async fn list_vault_members(
 
 pub(crate) async fn available_team_members(
     pool: &PgPool,
-    deployment_mode: DeploymentMode,
     user_id: &str,
     input: VaultIdInput,
 ) -> Result<Vec<VaultAvailableMemberResponse>, AppError> {
@@ -80,7 +72,6 @@ pub(crate) async fn available_team_members(
         .await
         .map_err(|error| database_error(error, "Failed to load team members"))?;
     let actor = load_managed_team_vault_actor(&mut connection, &input.vault_id, user_id).await?;
-    require_sharing_plan(&mut connection, deployment_mode, user_id).await?;
     drop(connection);
     let team_members = query_as::<_, DbVaultAvailableMemberRow>(
 			"SELECT id AS user_id, name, email, public_key FROM \"user\" WHERE team_id = $1 ORDER BY created_at ASC",
@@ -111,7 +102,6 @@ pub(crate) async fn available_team_members(
 
 pub(crate) async fn update_vault_member_role(
     pool: &PgPool,
-    deployment_mode: DeploymentMode,
     user_id: &str,
     request_client_id: Option<&str>,
     input: UpdateVaultMemberRoleInput,
@@ -121,12 +111,7 @@ pub(crate) async fn update_vault_member_role(
         return Err(AppError::bad_request("Cannot change your own role"));
     }
     let (mut transaction, actor) = begin_member_change(pool, &input.vault_id, user_id).await?;
-    let current =
-        authorize_member_change(&mut transaction, &actor, &input.vault_id, &input.user_id).await?;
-    // The roles are declared from the most powerful one down.
-    if (role as u8) < (current as u8) {
-        require_sharing_plan(&mut transaction, deployment_mode, user_id).await?;
-    }
+    authorize_member_change(&mut transaction, &actor, &input.vault_id, &input.user_id).await?;
     query("UPDATE vault_key SET role = $1::vault_role WHERE vault_id = $2 AND user_id = $3")
         .bind(role)
         .bind(&input.vault_id)
@@ -158,7 +143,6 @@ pub(crate) async fn update_vault_member_role(
 
 pub(crate) async fn add_vault_member(
     pool: &PgPool,
-    deployment_mode: DeploymentMode,
     user_id: &str,
     request_client_id: Option<&str>,
     input: AddVaultMemberInput,
@@ -166,7 +150,6 @@ pub(crate) async fn add_vault_member(
     validate_encrypted_vault_key(&input.encrypted_vault_key)?;
     let role = validate_vault_member_role(input.role)?;
     let (mut transaction, actor) = begin_member_change(pool, &input.vault_id, user_id).await?;
-    require_sharing_plan(&mut transaction, deployment_mode, user_id).await?;
     require_current_vault_key(&mut transaction, &input.vault_id, input.vault_key_version).await?;
     let target_team =
         query_scalar::<_, Option<String>>("SELECT team_id FROM \"user\" WHERE id = $1")
@@ -303,18 +286,6 @@ async fn authorize_member_change(
     }
 }
 
-/// Giving somebody access, or more of it, needs a plan. Taking it away never does.
-async fn require_sharing_plan(
-    connection: &mut PgConnection,
-    deployment_mode: DeploymentMode,
-    user_id: &str,
-) -> Result<(), AppError> {
-    let billing =
-        load_team_billing_entitlement(connection, user_id, "Failed to load billing entitlements")
-            .await?;
-    assert_vault_sharing_available(deployment_mode, billing.as_ref())
-}
-
 async fn load_managed_team_vault_actor(
     connection: &mut PgConnection,
     vault_id: &str,
@@ -345,31 +316,6 @@ async fn load_managed_team_vault_actor(
     })
 }
 
-fn assert_vault_sharing_available(
-    deployment_mode: DeploymentMode,
-    billing: Option<&DbTeamBillingEntitlementRow>,
-) -> Result<(), AppError> {
-    if deployment_mode.is_self_hosted() {
-        return Ok(());
-    }
-    let Some(billing) = billing else {
-        return Err(AppError::forbidden(
-				"Shared vault management is only available on Family or Team plans with active billing.",
-			));
-    };
-    let entitlement = resolve_vault_sharing_entitlement(
-        deployment_mode,
-        billing.billing_plan.unwrap_or(BillingPlan::Free),
-        billing.billing_status.unwrap_or(BillingStatus::None),
-    );
-    if !entitlement.allowed {
-        return Err(AppError::forbidden(
-				"Shared vault management is only available on Family or Team plans with active billing.",
-			));
-    }
-    Ok(())
-}
-
 /// A vault has exactly one owner — created with the vault — so `owner` is not grantable.
 fn validate_vault_member_role(role: VaultRole) -> Result<VaultRole, AppError> {
     match role {
@@ -380,11 +326,7 @@ fn validate_vault_member_role(role: VaultRole) -> Result<VaultRole, AppError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        assert_vault_sharing_available, resolve_vault_sharing_entitlement,
-        validate_vault_member_role, BillingPlan, BillingStatus, DeploymentMode, VaultRole,
-    };
-    use crate::db::models::DbTeamBillingEntitlementRow;
+    use super::{validate_vault_member_role, VaultRole};
     use crate::error::AppErrorCode;
 
     #[test]
@@ -400,73 +342,5 @@ mod tests {
 
         assert_eq!(error.code, AppErrorCode::BadRequest);
         assert_eq!(error.message, "Invalid member role");
-    }
-
-    #[test]
-    fn resolve_vault_sharing_entitlement_respects_plan_status_and_mode() {
-        let family = resolve_vault_sharing_entitlement(
-            DeploymentMode::Cloud,
-            BillingPlan::Family,
-            BillingStatus::Active,
-        );
-        assert!(family.allowed);
-        assert_eq!(family.shared_vault_limit, Some(5));
-
-        let team = resolve_vault_sharing_entitlement(
-            DeploymentMode::Cloud,
-            BillingPlan::Team,
-            BillingStatus::Trialing,
-        );
-        assert!(team.allowed);
-        assert_eq!(team.shared_vault_limit, None);
-
-        let free = resolve_vault_sharing_entitlement(
-            DeploymentMode::Cloud,
-            BillingPlan::Free,
-            BillingStatus::Active,
-        );
-        assert!(!free.allowed);
-        assert_eq!(free.shared_vault_limit, Some(0));
-
-        let entitlement = resolve_vault_sharing_entitlement(
-            DeploymentMode::SelfHosted,
-            BillingPlan::Free,
-            BillingStatus::None,
-        );
-        assert!(entitlement.allowed);
-        assert_eq!(entitlement.shared_vault_limit, None);
-    }
-
-    #[test]
-    fn assert_vault_sharing_available_requires_cloud_entitlement() {
-        assert!(assert_vault_sharing_available(
-            DeploymentMode::Cloud,
-            Some(&DbTeamBillingEntitlementRow {
-                team_id: Some("team_123".to_string()),
-                billing_plan: Some(BillingPlan::Family),
-                billing_status: Some(BillingStatus::Active),
-            }),
-        )
-        .is_ok());
-
-        let missing = assert_vault_sharing_available(DeploymentMode::Cloud, None).unwrap_err();
-        assert_eq!(missing.code, AppErrorCode::Forbidden);
-        assert_eq!(
-					missing.message,
-					"Shared vault management is only available on Family or Team plans with active billing."
-				);
-
-        let free_plan = assert_vault_sharing_available(
-            DeploymentMode::Cloud,
-            Some(&DbTeamBillingEntitlementRow {
-                team_id: Some("team_123".to_string()),
-                billing_plan: Some(BillingPlan::Free),
-                billing_status: Some(BillingStatus::Active),
-            }),
-        )
-        .unwrap_err();
-        assert_eq!(free_plan.code, AppErrorCode::Forbidden);
-
-        assert!(assert_vault_sharing_available(DeploymentMode::SelfHosted, None).is_ok());
     }
 }

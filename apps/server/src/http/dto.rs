@@ -103,12 +103,8 @@ impl ApiMetadata {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct RegistrationMetadata {
-    pub mode: String,
-    pub billing_enabled: bool,
+    /// True until the first person has signed up.
     pub allow_public_signup: bool,
-    pub requires_email_verification: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub reason: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
@@ -300,11 +296,7 @@ mod tests {
 
     fn registration_metadata() -> RegistrationMetadata {
         RegistrationMetadata {
-            mode: "self-hosted".to_string(),
-            billing_enabled: false,
             allow_public_signup: true,
-            requires_email_verification: false,
-            reason: None,
         }
     }
 

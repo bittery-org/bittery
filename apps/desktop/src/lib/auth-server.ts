@@ -13,9 +13,10 @@ function normalizeAuthServerUrl(value: string): string | null {
 	});
 }
 
-function getFallbackServerUrl(): string {
+/** Only for development. Everybody else enters the address of their Server. */
+function getConfiguredServerUrl(): string | null {
 	const configured = import.meta.env.VITE_SERVER_URL;
-	if (!configured?.trim()) return "http://localhost:3000";
+	if (!configured?.trim()) return null;
 	const normalized = normalizeAuthServerUrl(configured);
 	if (!normalized) {
 		throw new TypeError(
@@ -97,8 +98,8 @@ export function subscribeActiveAuthServerUrl(
 	};
 }
 
-export function readCurrentAuthServerUrl(): string {
-	return readStoredActiveServerUrl() ?? getFallbackServerUrl();
+export function readCurrentAuthServerUrl(): string | null {
+	return readStoredActiveServerUrl() ?? getConfiguredServerUrl();
 }
 
 export function readKnownServerUrls(): string[] {
@@ -148,7 +149,8 @@ export async function setActiveAuthServerUrl(
 	return normalized;
 }
 
-export async function resolveActiveAuthServerUrl(): Promise<string> {
+/** The remembered Server, or `null` until somebody has entered one. */
+export async function resolveActiveAuthServerUrl(): Promise<string | null> {
 	const activeAccount = await storage.getActiveAccount();
 	if (activeAccount) {
 		const activeAccountServerUrl = normalizeAuthServerUrl(
@@ -169,8 +171,7 @@ export async function resolveActiveAuthServerUrl(): Promise<string> {
 	}
 
 	// When nothing is active yet (first paint after a restart, or straight after a
-	// sign-out), fall back to the first account that has a server URL rather than jumping
-	// to the build default.
+	// sign-out), fall back to the first account that has a server URL.
 	for (const account of await storage.getAccountsList()) {
 		const accountServerUrl = normalizeAuthServerUrl(
 			(await storage.getServerUrl(account.accountId)) ?? "",
@@ -182,8 +183,10 @@ export async function resolveActiveAuthServerUrl(): Promise<string> {
 		}
 	}
 
-	const fallback = getFallbackServerUrl();
-	storeActiveServerUrl(fallback);
-	rememberServerUrl(fallback);
-	return fallback;
+	const configured = getConfiguredServerUrl();
+	if (configured) {
+		storeActiveServerUrl(configured);
+		rememberServerUrl(configured);
+	}
+	return configured;
 }

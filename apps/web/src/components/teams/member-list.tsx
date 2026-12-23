@@ -20,7 +20,6 @@ interface MemberListProps {
 	members: readonly TeamMember[];
 	currentUserId?: string;
 	canManageMembers: boolean;
-	isSelfHostedMode?: boolean;
 }
 
 export function MemberList({
@@ -28,7 +27,6 @@ export function MemberList({
 	members,
 	currentUserId,
 	canManageMembers,
-	isSelfHostedMode = false,
 }: MemberListProps) {
 	const invalidator = useQueryInvalidator();
 	const removal = useRuntimeRemoveTeamMember(VAULT_MEMBER_KEYS);
@@ -70,12 +68,9 @@ export function MemberList({
 			.slice(0, 2);
 
 	const getRoleLabel = (role: TeamMember["role"]) => {
-		if (isSelfHostedMode && role === "owner") {
-			return m.team_members_role_owner_self_hosted();
-		}
 		switch (role) {
 			case "owner":
-				return m.team_role_owner();
+				return m.team_members_role_owner();
 			case "admin":
 				return m.team_role_admin();
 			default:

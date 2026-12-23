@@ -60,10 +60,6 @@ export function useCreateShare() {
 					shareUrl: answer.link.shareUrl,
 				};
 			switch (answer.reason) {
-				case "limitReached":
-					return { problem: m.sharing_item_dialog_problem_limit_reached() };
-				case "notInPlan":
-					return { problem: m.sharing_item_dialog_problem_not_in_plan() };
 				case "readOnly":
 					return { problem: m.error_read_only() };
 				case "itemMissing":

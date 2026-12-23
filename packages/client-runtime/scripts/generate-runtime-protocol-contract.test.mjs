@@ -311,7 +311,6 @@ test("Team results keep Server invitation statuses and problem codes closed", ()
 				team: null,
 				members: [],
 				invitations: [invitation],
-				teamManagementEnabled: false,
 			},
 		},
 	};
@@ -548,10 +547,7 @@ test("a created share link carries its URL and a refusal only its reason", () =>
 		outcome({ ...created, link: { ...link, shareUrl: undefined } }),
 		false,
 	);
-	assert.equal(
-		outcome({ type: "shareLinkRefused", reason: "limitReached" }),
-		true,
-	);
+	assert.equal(outcome({ type: "shareLinkRefused", reason: "readOnly" }), true);
 	assert.equal(outcome({ type: "shareLinkRefused", reason: "other" }), false);
 });
 

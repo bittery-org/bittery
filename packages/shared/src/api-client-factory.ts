@@ -5,7 +5,7 @@ import {
 } from "@bittery/api-contract";
 import { createSessionRefreshingApiClient } from "./api-session-refresh";
 import { resolveInsecureTransportPolicy } from "./server-transport-policy";
-import { normalizeServerUrl } from "./server-url";
+import { NO_SERVER_URL, normalizeServerUrl } from "./server-url";
 import type { RefreshResult, SessionSnapshot } from "./session-refresh";
 
 export interface AccountApiClientMetadataOptions {
@@ -72,6 +72,10 @@ function getClientVersion(value?: string): string {
 	);
 }
 
+/**
+ * `VITE_SERVER_URL` in development. Otherwise a web page uses the Server it was loaded from, and
+ * nobody else has a default: Desktop and the Extension ask for the address.
+ */
 export function getDefaultServerUrl(): string {
 	const configuredServerUrl = import.meta.env?.VITE_SERVER_URL;
 	if (configuredServerUrl?.trim()) {
@@ -85,10 +89,9 @@ export function getDefaultServerUrl(): string {
 	}
 	const windowOrigin =
 		typeof window !== "undefined" ? window.location?.origin : null;
-	if (windowOrigin?.trim()) {
-		return resolveServerUrl(windowOrigin);
-	}
-	return normalizeServerUrl("http://localhost:3000") ?? "http://localhost:3000";
+	return windowOrigin?.startsWith("http")
+		? resolveServerUrl(windowOrigin)
+		: NO_SERVER_URL;
 }
 
 function resolveServerUrl(serverUrl?: string | null): string {

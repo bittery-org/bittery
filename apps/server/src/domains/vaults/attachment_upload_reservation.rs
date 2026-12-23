@@ -1,24 +1,19 @@
-//! One reservation holds the quota and the scope of one Attachment upload until it is registered.
+//! One reservation holds the scope and the size of one Attachment upload until it is registered.
 use super::*;
-use crate::domains::{
-    billing::entitlements::load_team_billing_entitlement_locked,
-    vaults::key::{is_storable_ciphertext, ENCRYPTED_VAULT_KEY_MAX_BYTES},
-};
+use crate::domains::vaults::key::{is_storable_ciphertext, ENCRYPTED_VAULT_KEY_MAX_BYTES};
 use sqlx::{Postgres, Transaction};
 
 struct UploadAuthority<'a> {
     transaction: Transaction<'a, Postgres>,
-    actor: AttachmentActor,
     item: DbBootstrapItemRow,
 }
 
 /// Both steps of an upload name the Vault and the key that wraps the file key. If the Item is in
 /// another Vault by now, that is a conflict.
 ///
-/// Sync -> billing -> quota -> Vault membership/Item -> reservation.
+/// Sync -> Vault membership/Item -> reservation.
 async fn authority<'a>(
     pool: &'a PgPool,
-    deployment_mode: DeploymentMode,
     user_id: &str,
     item_id: &str,
     vault_id: &str,
@@ -38,19 +33,6 @@ async fn authority<'a>(
         .await
         .map_err(|e| database_error(e, "Failed to lock Attachment Sync order"))?;
     let item = load_item_row(&mut *transaction, item_id).await?;
-    let entitlement = load_team_billing_entitlement_locked(
-        &mut transaction,
-        user_id,
-        "Failed to lock Attachment billing",
-    )
-    .await?;
-    let actor = resolve_attachment_actor(entitlement, deployment_mode, user_id)?;
-    acquire_advisory_lock(
-        &mut *transaction,
-        &attachment_quota_lock_key(&actor.team_id),
-        "Failed to lock Attachment quota",
-    )
-    .await?;
     let role = query_scalar::<_, VaultRole>(
         "SELECT vk.role FROM vault v JOIN vault_key vk ON vk.vault_id=v.id WHERE v.id=$1 AND vk.user_id=$2 FOR UPDATE OF v,vk",
     )
@@ -78,11 +60,7 @@ async fn authority<'a>(
     }
     require_current_vault_key(&mut transaction, vault_id, vault_key_version).await?;
     let item = load_item_row(&mut *transaction, item_id).await?;
-    Ok(UploadAuthority {
-        transaction,
-        actor,
-        item,
-    })
+    Ok(UploadAuthority { transaction, item })
 }
 
 #[derive(sqlx::FromRow)]
@@ -95,7 +73,6 @@ struct Reservation {
     created_by: String,
     item_id: String,
     vault_id: String,
-    team_id: String,
     expires_at: OffsetDateTime,
     consumed_at: Option<OffsetDateTime>,
 }
@@ -104,7 +81,7 @@ async fn load(
     transaction: &mut Transaction<'_, Postgres>,
     attachment_id: &str,
 ) -> Result<Option<Reservation>, AppError> {
-    query_as::<_, Reservation>("SELECT id,attachment_id,storage_key,file_size,storage_size,created_by,item_id,vault_id,team_id,expires_at,consumed_at FROM pending_attachment_upload WHERE attachment_id=$1 FOR UPDATE")
+    query_as::<_, Reservation>("SELECT id,attachment_id,storage_key,file_size,storage_size,created_by,item_id,vault_id,expires_at,consumed_at FROM pending_attachment_upload WHERE attachment_id=$1 FOR UPDATE")
         .bind(attachment_id).fetch_optional(&mut **transaction).await
         .map_err(|e| database_error(e, "Failed to load Attachment reservation"))
 }
@@ -114,44 +91,10 @@ fn storage_size(file_size: i32) -> Result<i32, AppError> {
         .map_err(|_| AppError::bad_request("Attachment encrypted size is too large"))
 }
 
-async fn check_quota(
-    scope: &mut UploadAuthority<'_>,
-    file_size: i32,
-    storage_size: i32,
-    reservation_id: Option<&str>,
-) -> Result<(), AppError> {
-    if scope
-        .actor
-        .attachment_max_file_size_bytes
-        .is_some_and(|max| i64::from(file_size) > max)
-    {
-        return Err(AppError::bad_request(
-            "Attachment file exceeds the maximum allowed size for your current plan.",
-        ));
-    }
-    let Some(quota) = scope.actor.attachment_storage_bytes else {
-        return Ok(());
-    };
-    let committed = query_scalar::<_, i64>("SELECT COALESCE(SUM(ia.storage_size),0)::bigint FROM item_attachment ia JOIN \"user\" u ON ia.uploaded_by=u.id WHERE u.team_id=$1")
-        .bind(&scope.actor.team_id).fetch_one(&mut *scope.transaction).await
-        .map_err(|e| database_error(e, "Failed to read Attachment usage"))?;
-    let pending = query_scalar::<_, i64>("SELECT COALESCE(SUM(storage_size),0)::bigint FROM pending_attachment_upload WHERE team_id=$1 AND consumed_at IS NULL AND expires_at>$2 AND ($3::text IS NULL OR id<>$3)")
-        .bind(&scope.actor.team_id).bind(OffsetDateTime::now_utc()).bind(reservation_id)
-        .fetch_one(&mut *scope.transaction).await
-        .map_err(|e| database_error(e, "Failed to read Attachment reservations"))?;
-    if committed + pending + i64::from(storage_size) > quota {
-        return Err(AppError::attachment_quota_exceeded(
-            "Attachment storage quota has been reached for your current plan.",
-        ));
-    }
-    Ok(())
-}
-
 pub(super) async fn grant(
     pool: &PgPool,
     object_storage: &dyn storage::ObjectStorage,
     signing_secret: &str,
-    mode: DeploymentMode,
     user_id: &str,
     input: CreateAttachmentUploadInput,
 ) -> Result<CreateAttachmentUploadResponse, AppError> {
@@ -164,14 +107,12 @@ pub(super) async fn grant(
     let size = storage_size(input.file_size)?;
     let mut scope = authority(
         pool,
-        mode,
         user_id,
         &input.item_id,
         &input.vault_id,
         input.vault_key_version,
     )
     .await?;
-    check_quota(&mut scope, input.file_size, size, None).await?;
     let key = create_attachment_key(signing_secret, user_id, &input.item_id, &input.file_name)
         .map_err(|_| AppError::internal("Attachment upload signing failed"))?;
     let upload = object_storage
@@ -181,8 +122,8 @@ pub(super) async fn grant(
     let attachment_id = generate_resource_id("attachment");
     // Signing may await the provider, so the lease starts after it.
     let now = OffsetDateTime::now_utc();
-    query("INSERT INTO pending_attachment_upload (id,attachment_id,team_id,vault_id,item_id,storage_key,file_size,storage_size,content_type,created_by,expires_at,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)")
-        .bind(generate_resource_id("attachment_pending")).bind(&attachment_id).bind(&scope.actor.team_id)
+    query("INSERT INTO pending_attachment_upload (id,attachment_id,vault_id,item_id,storage_key,file_size,storage_size,content_type,created_by,expires_at,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)")
+        .bind(generate_resource_id("attachment_pending")).bind(&attachment_id)
         .bind(&scope.item.vault_id).bind(&input.item_id).bind(&key).bind(input.file_size).bind(size)
         .bind(&input.content_type).bind(user_id).bind(pending_attachment_upload_expiry(now)).bind(now)
         .execute(&mut *scope.transaction).await
@@ -238,7 +179,6 @@ pub(super) async fn register(
     pool: &PgPool,
     object_storage: &dyn storage::ObjectStorage,
     signing_secret: &str,
-    mode: DeploymentMode,
     user_id: &str,
     request_client_id: Option<&str>,
     input: CreateAttachmentInput,
@@ -246,7 +186,6 @@ pub(super) async fn register(
     let seen = look_at_upload(pool, object_storage, user_id, &input.attachment_id).await?;
     let mut scope = authority(
         pool,
-        mode,
         user_id,
         &input.item_id,
         &input.vault_id,
@@ -293,7 +232,6 @@ pub(super) async fn register(
         || reservation.expires_at <= OffsetDateTime::now_utc()
         || reservation.created_by != user_id
         || reservation.item_id != input.item_id
-        || reservation.team_id != scope.actor.team_id
     {
         return Err(AppError::bad_request(
             "Invalid or expired attachment upload reservation",
@@ -307,13 +245,6 @@ pub(super) async fn register(
             "Attachment metadata does not match the reserved upload.",
         ));
     }
-    check_quota(
-        &mut scope,
-        input.file_size,
-        reservation.storage_size,
-        Some(&reservation.id),
-    )
-    .await?;
     // The file that was seen must belong to the reservation that is consumed now.
     let uploaded_object = seen
         .filter(|seen| {
@@ -338,7 +269,6 @@ pub(super) async fn register(
         user_id,
         request_client_id,
         &reservation.id,
-        reservation.storage_size,
     )
     .await?;
     scope

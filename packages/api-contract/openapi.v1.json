@@ -1182,142 +1182,6 @@
         ]
       }
     },
-    "/api/v1/auth/signup-verifications": {
-      "post": {
-        "operationId": "requestSignupVerification",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SignupVerificationRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "202": {
-            "description": "Accepted",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SuccessResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too Many Requests",
-            "headers": {
-              "Retry-After": {
-                "schema": {
-                  "type": "string"
-                },
-                "description": "Seconds before retrying"
-              }
-            },
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {}
-        ]
-      }
-    },
-    "/api/v1/auth/signup-verifications/verify": {
-      "post": {
-        "operationId": "verifySignupVerification",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/VerifySignupVerificationRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/VerifySignupVerificationResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too Many Requests",
-            "headers": {
-              "Retry-After": {
-                "schema": {
-                  "type": "string"
-                },
-                "description": "Seconds before retrying"
-              }
-            },
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {}
-        ]
-      }
-    },
     "/api/v1/auth/signups": {
       "post": {
         "operationId": "signup",
@@ -1344,16 +1208,6 @@
           },
           "400": {
             "description": "Bad Request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Signup verification token is missing or invalid",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1413,505 +1267,6 @@
         },
         "security": [
           {}
-        ]
-      }
-    },
-    "/api/v1/billing/attachment-usage": {
-      "get": {
-        "tags": [
-          "billing"
-        ],
-        "operationId": "getAttachmentUsage",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AttachmentUsageResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
-      }
-    },
-    "/api/v1/billing/checkout-sessions": {
-      "post": {
-        "tags": [
-          "billing"
-        ],
-        "operationId": "createBillingCheckoutSession",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CheckoutSessionRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CheckoutSessionResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
-      }
-    },
-    "/api/v1/billing/entitlements": {
-      "get": {
-        "tags": [
-          "billing"
-        ],
-        "operationId": "getBillingEntitlements",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BillingEntitlementsResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
-      }
-    },
-    "/api/v1/billing/portal-sessions": {
-      "post": {
-        "tags": [
-          "billing"
-        ],
-        "operationId": "createBillingPortalSession",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PortalSessionResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
-      }
-    },
-    "/api/v1/billing/status": {
-      "get": {
-        "tags": [
-          "billing"
-        ],
-        "operationId": "getBillingStatus",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BillingStatusResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
-      }
-    },
-    "/api/v1/billing/team-seats/addition-preview": {
-      "get": {
-        "tags": [
-          "billing"
-        ],
-        "operationId": "previewAdditionalTeamSeat",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "type": "object",
-                      "required": [
-                        "currency",
-                        "currentQuantity",
-                        "nextQuantity",
-                        "estimatedNextPaymentCents",
-                        "totalLineItemsCents",
-                        "lines"
-                      ],
-                      "properties": {
-                        "currency": {
-                          "type": "string"
-                        },
-                        "currentQuantity": {
-                          "$ref": "#/components/schemas/DecimalString"
-                        },
-                        "estimatedNextPaymentCents": {
-                          "$ref": "#/components/schemas/DecimalString"
-                        },
-                        "lines": {
-                          "type": "array",
-                          "items": {
-                            "$ref": "#/components/schemas/TeamSeatInvoicePreviewLineResponse"
-                          },
-                          "maxItems": 500
-                        },
-                        "nextQuantity": {
-                          "$ref": "#/components/schemas/DecimalString"
-                        },
-                        "totalLineItemsCents": {
-                          "$ref": "#/components/schemas/DecimalString"
-                        }
-                      }
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
         ]
       }
     },
@@ -5416,129 +4771,6 @@
         ]
       }
     },
-    "/api/v1/teams": {
-      "post": {
-        "tags": [
-          "teams"
-        ],
-        "operationId": "createTeam",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateTeamRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SuccessResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflict",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "415": {
-            "description": "Unsupported media type",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Rate limited",
-            "headers": {
-              "Retry-After": {
-                "schema": {
-                  "type": "string"
-                },
-                "description": "Seconds before retrying"
-              }
-            },
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
-      }
-    },
     "/api/v1/teams/current": {
       "get": {
         "tags": [
@@ -5675,127 +4907,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TeamDetailsResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflict",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "415": {
-            "description": "Unsupported media type",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Rate limited",
-            "headers": {
-              "Retry-After": {
-                "schema": {
-                  "type": "string"
-                },
-                "description": "Seconds before retrying"
-              }
-            },
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
-      },
-      "delete": {
-        "tags": [
-          "teams"
-        ],
-        "operationId": "deleteTeam",
-        "parameters": [
-          {
-            "name": "teamId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SuccessResponse"
                 }
               }
             }
@@ -12539,35 +11650,6 @@
           }
         }
       },
-      "AttachmentUsageResponse": {
-        "type": "object",
-        "required": [
-          "mode",
-          "attachmentsEnabled",
-          "committedStorageBytes"
-        ],
-        "properties": {
-          "attachmentsEnabled": {
-            "type": "boolean"
-          },
-          "committedStorageBytes": {
-            "$ref": "#/components/schemas/DecimalString"
-          },
-          "mode": {
-            "type": "string"
-          },
-          "quotaBytes": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/DecimalString"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        }
-      },
       "AuditActionGroup": {
         "type": "string",
         "enum": [
@@ -12706,161 +11788,6 @@
           },
           "vaultType": {
             "$ref": "#/components/schemas/VaultType"
-          }
-        }
-      },
-      "BillingEntitlements": {
-        "type": "object",
-        "required": [
-          "sentinel",
-          "teamManagement",
-          "vaultSharing",
-          "shareLinks",
-          "billingPortal",
-          "attachments"
-        ],
-        "properties": {
-          "attachments": {
-            "type": "boolean"
-          },
-          "billingPortal": {
-            "type": "boolean"
-          },
-          "sentinel": {
-            "type": "boolean"
-          },
-          "shareLinks": {
-            "type": "boolean"
-          },
-          "teamManagement": {
-            "type": "boolean"
-          },
-          "vaultSharing": {
-            "type": "boolean"
-          }
-        }
-      },
-      "BillingEntitlementsResponse": {
-        "type": "object",
-        "required": [
-          "mode",
-          "billingEnabled",
-          "plan",
-          "status",
-          "isActive",
-          "entitlements",
-          "limits"
-        ],
-        "properties": {
-          "billingEnabled": {
-            "type": "boolean"
-          },
-          "entitlements": {
-            "$ref": "#/components/schemas/BillingEntitlements"
-          },
-          "isActive": {
-            "type": "boolean"
-          },
-          "limits": {
-            "$ref": "#/components/schemas/EntitlementLimits"
-          },
-          "mode": {
-            "type": "string"
-          },
-          "plan": {
-            "$ref": "#/components/schemas/BillingPlan"
-          },
-          "status": {
-            "$ref": "#/components/schemas/BillingStatus"
-          }
-        }
-      },
-      "BillingPlan": {
-        "type": "string",
-        "description": "Billing plan — maps to PostgreSQL `billing_plan` enum.",
-        "enum": [
-          "free",
-          "personal",
-          "family",
-          "team"
-        ]
-      },
-      "BillingStatus": {
-        "type": "string",
-        "description": "Billing status — maps to PostgreSQL `billing_status` enum.",
-        "enum": [
-          "none",
-          "incomplete",
-          "trialing",
-          "active",
-          "past_due",
-          "canceled",
-          "unpaid"
-        ]
-      },
-      "BillingStatusResponse": {
-        "type": "object",
-        "required": [
-          "enabled",
-          "plan",
-          "status",
-          "isActive",
-          "requiresPayment",
-          "isStripeConfigured",
-          "cancelAtPeriodEnd"
-        ],
-        "properties": {
-          "cancelAtPeriodEnd": {
-            "type": "boolean"
-          },
-          "currentPeriodEnd": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "enabled": {
-            "type": "boolean"
-          },
-          "isActive": {
-            "type": "boolean"
-          },
-          "isStripeConfigured": {
-            "type": "boolean"
-          },
-          "plan": {
-            "$ref": "#/components/schemas/BillingPlan"
-          },
-          "requiresPayment": {
-            "type": "boolean"
-          },
-          "seatsPurchased": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32"
-          },
-          "status": {
-            "$ref": "#/components/schemas/BillingStatus"
-          },
-          "stripeCustomerId": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "stripePriceId": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "stripeSubscriptionId": {
-            "type": [
-              "string",
-              "null"
-            ]
           }
         }
       },
@@ -13209,45 +12136,6 @@
         },
         "additionalProperties": false
       },
-      "CheckoutPlan": {
-        "type": "string",
-        "enum": [
-          "personal",
-          "family",
-          "team"
-        ]
-      },
-      "CheckoutSessionRequest": {
-        "type": "object",
-        "properties": {
-          "plan": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/CheckoutPlan"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "additionalProperties": false
-      },
-      "CheckoutSessionResponse": {
-        "type": "object",
-        "required": [
-          "url",
-          "sessionId"
-        ],
-        "properties": {
-          "sessionId": {
-            "type": "string"
-          },
-          "url": {
-            "type": "string"
-          }
-        }
-      },
       "ConvertVaultBody": {
         "type": "object",
         "required": [
@@ -13425,9 +12313,7 @@
         "type": "string",
         "enum": [
           "item_not_found",
-          "vault_read_only",
-          "share_entitlement_denied",
-          "share_limit_reached"
+          "vault_read_only"
         ]
       },
       "CreateShareOperationResult": {
@@ -13479,28 +12365,6 @@
         ],
         "description": "The non-secret answer retained for Share creation. The raw token and Share key exist only in\nthe Client that asked, and can never be reconstructed from this value."
       },
-      "CreateTeamRequest": {
-        "type": "object",
-        "required": [
-          "name"
-        ],
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "teamType": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/TeamType"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "additionalProperties": false
-      },
       "CreateVaultBody": {
         "type": "object",
         "required": [
@@ -13534,9 +12398,7 @@
         "type": "string",
         "enum": [
           "vault_id_conflict",
-          "team_membership_required",
-          "vault_sharing_entitlement_denied",
-          "shared_vault_limit_reached"
+          "team_membership_required"
         ]
       },
       "CreateVaultOperationResult": {
@@ -14603,51 +13465,6 @@
         },
         "additionalProperties": false
       },
-      "EntitlementLimits": {
-        "type": "object",
-        "properties": {
-          "attachmentMaxFileSizeBytes": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/DecimalString"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "attachmentStorageBytes": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/DecimalString"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "shareLinks": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/DecimalString"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "sharedVaults": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/DecimalString"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        }
-      },
       "ErrorCode": {
         "type": "string",
         "description": "A stable, machine-readable Bittery error code.",
@@ -14685,7 +13502,6 @@
           "INVALID_OPERATION_ID",
           "OPERATION_ID_REUSED",
           "OPERATION_OUTCOME_NOT_FOUND",
-          "ATTACHMENT_QUOTA_EXCEEDED",
           "VAULT_KEY_SUPERSEDED",
           "RECENT_SIGN_IN_REQUIRED"
         ]
@@ -15907,17 +14723,6 @@
         },
         "additionalProperties": false
       },
-      "PortalSessionResponse": {
-        "type": "object",
-        "required": [
-          "url"
-        ],
-        "properties": {
-          "url": {
-            "type": "string"
-          }
-        }
-      },
       "PreparationPage": {
         "type": "object",
         "required": [
@@ -16198,58 +15003,24 @@
       "RegistrationMetadata": {
         "type": "object",
         "required": [
-          "mode",
-          "billingEnabled",
-          "allowPublicSignup",
-          "requiresEmailVerification"
+          "allowPublicSignup"
         ],
         "properties": {
           "allowPublicSignup": {
-            "type": "boolean"
-          },
-          "billingEnabled": {
-            "type": "boolean"
-          },
-          "mode": {
-            "type": "string"
-          },
-          "reason": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "requiresEmailVerification": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "True until the first person has signed up."
           }
         }
       },
       "RegistrationStatusResponse": {
         "type": "object",
         "required": [
-          "mode",
-          "billingEnabled",
-          "allowPublicSignup",
-          "requiresEmailVerification"
+          "allowPublicSignup"
         ],
         "properties": {
           "allowPublicSignup": {
-            "type": "boolean"
-          },
-          "billingEnabled": {
-            "type": "boolean"
-          },
-          "mode": {
-            "type": "string"
-          },
-          "reason": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "requiresEmailVerification": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "True until the first person has signed up."
           }
         }
       },
@@ -16714,7 +15485,6 @@
         "type": "object",
         "required": [
           "email",
-          "signupVerificationToken",
           "name",
           "secretKeyHint",
           "srpSalt",
@@ -16752,18 +15522,6 @@
           "name": {
             "type": "string"
           },
-          "organizationName": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "plan": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "publicKey": {
             "type": "string"
           },
@@ -16771,9 +15529,6 @@
             "type": "string"
           },
           "secretKeyHint": {
-            "type": "string"
-          },
-          "signupVerificationToken": {
             "type": "string"
           },
           "srpSalt": {
@@ -16831,24 +15586,6 @@
             "$ref": "#/components/schemas/CursorPage_AuthVaultKeyResponse"
           }
         }
-      },
-      "SignupVerificationRequest": {
-        "type": "object",
-        "required": [
-          "email"
-        ],
-        "properties": {
-          "email": {
-            "type": "string"
-          },
-          "invitationToken": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "additionalProperties": false
       },
       "StageRequest": {
         "type": "object",
@@ -17068,13 +15805,6 @@
           "memberCount": {
             "$ref": "#/components/schemas/DecimalString"
           },
-          "memberLimit": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32"
-          },
           "name": {
             "type": "string"
           },
@@ -17259,61 +15989,6 @@
           "member"
         ]
       },
-      "TeamSeatInvoicePreviewLineResponse": {
-        "type": "object",
-        "required": [
-          "id",
-          "description",
-          "amountCents",
-          "currency",
-          "periodStart",
-          "periodEnd",
-          "isProration"
-        ],
-        "properties": {
-          "amountCents": {
-            "$ref": "#/components/schemas/DecimalString"
-          },
-          "currency": {
-            "type": "string"
-          },
-          "description": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "isProration": {
-            "type": "boolean"
-          },
-          "periodEnd": {
-            "type": "string"
-          },
-          "periodStart": {
-            "type": "string"
-          },
-          "quantity": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/DecimalString"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "unitAmountCents": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/DecimalString"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        }
-      },
       "TeamSummaryResponse": {
         "type": "object",
         "required": [
@@ -17341,13 +16016,6 @@
           "memberCount": {
             "$ref": "#/components/schemas/DecimalString"
           },
-          "memberLimit": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32"
-          },
           "name": {
             "type": "string"
           },
@@ -17367,7 +16035,6 @@
         "description": "Team type — maps to PostgreSQL `team_type` enum.",
         "enum": [
           "personal",
-          "family",
           "organization"
         ]
       },
@@ -17970,45 +16637,6 @@
         ],
         "properties": {
           "recoveryToken": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "success": {
-            "type": "boolean"
-          }
-        }
-      },
-      "VerifySignupVerificationRequest": {
-        "type": "object",
-        "required": [
-          "email",
-          "code"
-        ],
-        "properties": {
-          "code": {
-            "type": "string"
-          },
-          "email": {
-            "type": "string"
-          },
-          "invitationToken": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "additionalProperties": false
-      },
-      "VerifySignupVerificationResponse": {
-        "type": "object",
-        "required": [
-          "success"
-        ],
-        "properties": {
-          "signupVerificationToken": {
             "type": [
               "string",
               "null"

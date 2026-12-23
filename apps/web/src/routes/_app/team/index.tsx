@@ -3,8 +3,7 @@ import {
 	useRuntimeSession,
 } from "@bittery/client-runtime/react";
 import { m as messages } from "@bittery/i18n/paraglide/messages";
-import { useApiClient } from "@bittery/shared/api";
-import { apiQueries, apiQueryKeys } from "@bittery/shared/api-query";
+import { apiQueryKeys } from "@bittery/shared/api-query";
 import {
 	Avatar,
 	AvatarFallback,
@@ -27,7 +26,6 @@ import { InviteDialog } from "@/components/teams/invite-dialog";
 import { MemberList } from "@/components/teams/member-list";
 import { PendingInvitationsList } from "@/components/teams/pending-invitations-list";
 import { TeamSettings } from "@/components/teams/team-settings";
-import { getTeamPageAccess } from "@/lib/team-access";
 import { useI18n } from "@/providers/i18n-provider";
 
 export const Route = createFileRoute("/_app/team/")({
@@ -38,7 +36,6 @@ export const Route = createFileRoute("/_app/team/")({
 });
 
 function TeamPage() {
-	const api = useApiClient();
 	const runtime = useRuntimeClient();
 	const session = useRuntimeSession();
 	const { m } = useI18n();
@@ -57,21 +54,8 @@ function TeamPage() {
 	const page = teamPageQuery.data;
 	const team = page?.team;
 	const teamId = team?.id;
-	const registrationStatusQuery = useQuery(
-		apiQueries.auth.registrationStatus(api),
-	);
-	const { teamManagementEnabled, canManageTeam, canEndAccess } =
-		getTeamPageAccess({
-			userRole: team?.userRole,
-			entitlements: page
-				? { teamManagement: page.teamManagementEnabled }
-				: null,
-		});
-	const canViewInvitations =
-		canManageTeam || (canEndAccess && !!page?.invitations.length);
-
-	const isSelfHostedMode = registrationStatusQuery.data?.mode === "self-hosted";
-	const isCloudMode = registrationStatusQuery.data?.mode === "cloud";
+	const canManageTeam =
+		team?.userRole === "owner" || team?.userRole === "admin";
 	const currentUserId = page?.user.id;
 
 	if (teamPageQuery.isLoading || !accountId) {
@@ -180,12 +164,6 @@ function TeamPage() {
 				)}
 			</div>
 
-			{isCloudMode && !teamManagementEnabled ? (
-				<div className="rounded-lg border bg-card px-4 py-3 text-muted-foreground text-sm">
-					{m.team_page_notice_management_unavailable()}
-				</div>
-			) : null}
-
 			{/* Tabs Area */}
 			<Tabs defaultValue="members">
 				<TabsList className="w-full sm:w-fit">
@@ -195,7 +173,7 @@ function TeamPage() {
 							{m.team_page_tab_members()}
 						</span>
 					</TabsTrigger>
-					{canViewInvitations ? (
+					{canManageTeam ? (
 						<TabsTrigger value="invitations" className="flex-1 sm:flex-none">
 							<Mail className="h-4 w-4 sm:mr-2" />
 							<span className="hidden sm:inline">
@@ -233,14 +211,13 @@ function TeamPage() {
 								teamId={teamId}
 								members={[...(page?.members || [])]}
 								currentUserId={currentUserId}
-								canManageMembers={canEndAccess}
-								isSelfHostedMode={isSelfHostedMode}
+								canManageMembers={canManageTeam}
 							/>
 						) : null}
 					</div>
 				</TabsContent>
 
-				{canViewInvitations ? (
+				{canManageTeam ? (
 					<TabsContent value="invitations" className="mt-4">
 						<div className="space-y-3">
 							<div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
@@ -254,7 +231,6 @@ function TeamPage() {
 							{teamId ? (
 								<PendingInvitationsList
 									invitations={[...(page?.invitations || [])]}
-									canResend={canManageTeam}
 									accountId={accountId}
 									teamId={teamId}
 								/>
@@ -272,7 +248,6 @@ function TeamPage() {
 							imageUrl={team.imageUrl}
 							createdAt={team.createdAt}
 							updatedAt={team.updatedAt}
-							isSelfHostedMode={isSelfHostedMode}
 						/>
 					)}
 				</TabsContent>

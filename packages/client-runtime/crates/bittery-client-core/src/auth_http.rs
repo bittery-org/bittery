@@ -15,7 +15,6 @@ use serde::{de::DeserializeOwned, Serialize};
 use std::collections::HashSet;
 use url::{Host, Url};
 mod account_setup;
-mod billing;
 mod device_sessions;
 mod invitations;
 mod my_invitations;
@@ -26,7 +25,6 @@ mod team_admin;
 mod team_page;
 mod vault_members;
 pub(crate) use account_setup::{CredentialChangeRequest, DeletionAnswer, SubmissionAnswer};
-pub(crate) use billing::{billing_redirect_url, BillingRedirectRoute};
 pub(crate) use device_sessions::DeviceSessionMutation;
 pub(crate) use invitations::InvitationMutationAnswer;
 pub(crate) use my_invitations::MyInvitationMutationAnswer;
@@ -129,7 +127,6 @@ pub(crate) enum AttachmentDeleteAnswer {
 pub(crate) enum AttachmentUploadGrantAnswer {
     Grant(crate::server_contract::AttachmentUploadResponse),
     AccessDenied,
-    QuotaRejected,
     SizeRejected,
     Conflict,
 }
@@ -138,7 +135,6 @@ pub(crate) enum AttachmentMetadataCreateAnswer {
     Created(crate::server_contract::CreateAttachmentResponse),
     Ambiguous,
     AccessDenied,
-    QuotaRejected,
     Conflict,
     Missing,
     Rejected,
@@ -912,22 +908,8 @@ impl<'transport> AuthHttpClient<'transport> {
             HttpResponse::Completed { status: 401, .. } => {
                 AuthenticatedOutcome::ReauthenticationRequired
             }
-            HttpResponse::Completed {
-                status: 403,
-                headers,
-                body,
-            } => {
-                require_problem_json_content_type(&headers)?;
-                let problem: ProblemDetails = serde_json::from_slice(&body).map_err(|_| {
-                    authentication_failure(
-                        "Attachment Upload grant returned invalid Problem Details",
-                    )
-                })?;
-                AuthenticatedOutcome::Ok(if problem.code == ErrorCode::AttachmentQuotaExceeded {
-                    AttachmentUploadGrantAnswer::QuotaRejected
-                } else {
-                    AttachmentUploadGrantAnswer::AccessDenied
-                })
+            HttpResponse::Completed { status: 403, .. } => {
+                AuthenticatedOutcome::Ok(AttachmentUploadGrantAnswer::AccessDenied)
             }
             HttpResponse::Completed {
                 status: 409,
@@ -1018,22 +1000,8 @@ impl<'transport> AuthHttpClient<'transport> {
             HttpResponse::Completed { status: 401, .. } => {
                 AuthenticatedOutcome::ReauthenticationRequired
             }
-            HttpResponse::Completed {
-                status: 403,
-                headers,
-                body,
-            } => {
-                require_problem_json_content_type(&headers)?;
-                let problem: ProblemDetails = serde_json::from_slice(&body).map_err(|_| {
-                    authentication_failure(
-                        "Attachment metadata refusal returned invalid Problem Details",
-                    )
-                })?;
-                AuthenticatedOutcome::Ok(if problem.code == ErrorCode::AttachmentQuotaExceeded {
-                    AttachmentMetadataCreateAnswer::QuotaRejected
-                } else {
-                    AttachmentMetadataCreateAnswer::AccessDenied
-                })
+            HttpResponse::Completed { status: 403, .. } => {
+                AuthenticatedOutcome::Ok(AttachmentMetadataCreateAnswer::AccessDenied)
             }
             HttpResponse::Completed {
                 status: 409,
@@ -2559,7 +2527,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn attachment_registration_distinguishes_access_quota_and_conflict() {
+    async fn attachment_registration_distinguishes_access_and_conflict() {
         let problem = |status, code| {
             completed(
                 status,
@@ -2573,7 +2541,6 @@ mod tests {
         };
         let executor = Arc::new(ScriptedExecutor::new(vec![
             problem(403, "FORBIDDEN"),
-            problem(403, "ATTACHMENT_QUOTA_EXCEEDED"),
             problem(409, "CONFLICT"),
             problem(409, "CONFLICT"),
         ]));
@@ -2587,7 +2554,7 @@ mod tests {
             "encryptedName":"name", "encryptedContentType":"type", "encryptionIv":"iv", "encryptedContentTypeIv":"iv",
             "encryptionAlgorithm":"AES-GCM-AAD-V1", "fileSize":7
         })).unwrap();
-        for index in 0..3 {
+        for index in 0..2 {
             let answer = client
                 .create_attachment_metadata("token", "item-7", &body, RequestCancellation::new())
                 .await
@@ -2599,9 +2566,6 @@ mod tests {
                     AuthenticatedOutcome::Ok(AttachmentMetadataCreateAnswer::AccessDenied)
                 ) | (
                     1,
-                    AuthenticatedOutcome::Ok(AttachmentMetadataCreateAnswer::QuotaRejected)
-                ) | (
-                    2,
                     AuthenticatedOutcome::Ok(AttachmentMetadataCreateAnswer::Conflict),
                 )
             ));
@@ -2620,69 +2584,6 @@ mod tests {
         assert!(matches!(
             answer,
             AuthenticatedOutcome::Ok(AttachmentUploadGrantAnswer::Conflict)
-        ));
-    }
-
-    #[tokio::test]
-    async fn attachment_upload_quota_classification_uses_only_the_stable_code() {
-        let problem = |code: &str, detail: &str| {
-            json!({
-                "type": "https://bittery.com/problems/attachment-upload",
-                "title": "Upload rejected",
-                "status": 403,
-                "code": code,
-                "detail": detail,
-                "instance": "urn:bittery:request:request-1",
-                "requestId": "request-1",
-                "retryable": false,
-                "errors": null
-            })
-        };
-        let executor = Arc::new(ScriptedExecutor::new(vec![
-            completed(
-                403,
-                "application/problem+json",
-                problem("FORBIDDEN", "quota quota quota"),
-            ),
-            completed(
-                403,
-                "application/problem+json",
-                problem("ATTACHMENT_QUOTA_EXCEEDED", "Speicherplatz nicht verfugbar"),
-            ),
-        ]));
-        let transport = HttpTransport::new(executor);
-        let client =
-            AuthHttpClient::new(&transport, "https://server.test", false, metadata()).unwrap();
-        let body = crate::server_contract::AttachmentUploadBody {
-            vault_id: "vault-7".into(),
-            vault_key_version: 1,
-            file_name: "opaque.enc".into(),
-            content_type: "application/octet-stream".into(),
-            file_size: 7,
-        };
-        assert!(matches!(
-            client
-                .create_attachment_upload_grant(
-                    "token",
-                    "item-7",
-                    &body,
-                    RequestCancellation::new(),
-                )
-                .await
-                .unwrap(),
-            AuthenticatedOutcome::Ok(AttachmentUploadGrantAnswer::AccessDenied)
-        ));
-        assert!(matches!(
-            client
-                .create_attachment_upload_grant(
-                    "token",
-                    "item-7",
-                    &body,
-                    RequestCancellation::new(),
-                )
-                .await
-                .unwrap(),
-            AuthenticatedOutcome::Ok(AttachmentUploadGrantAnswer::QuotaRejected)
         ));
     }
 

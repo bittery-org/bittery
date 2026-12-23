@@ -12,7 +12,6 @@ pub(super) async fn create_attachment_upload(
         pool,
         state.object_storage.as_ref(),
         &state.config.storage.attachment_upload_secret,
-        state.config.server.mode,
         &auth.session.user_id,
         vault::CreateAttachmentUploadInput {
             item_id,
@@ -43,7 +42,6 @@ pub(super) async fn create_attachment(
         pool,
         state.object_storage.as_ref(),
         &state.config.storage.attachment_upload_secret,
-        state.config.server.mode,
         &auth.session.user_id,
         auth.effective_client_id().as_deref(),
         vault::CreateAttachmentInput {
@@ -90,7 +88,6 @@ pub(super) async fn list_attachments(
     .transpose()?;
     let values = vault::list_vault_attachments_page(
         pool,
-        state.config.server.mode,
         &auth.session.user_id,
         vault::ItemIdInput {
             item_id: item_id.clone(),
@@ -124,7 +121,6 @@ pub(super) async fn create_attachment_download_url(
         vault::get_attachment_download_url(
             pool,
             state.object_storage.as_ref(),
-            state.config.server.mode,
             &auth.session.user_id,
             vault::AttachmentIdInput { attachment_id },
         )
@@ -143,7 +139,6 @@ pub(super) async fn update_attachment(
     let pool = &state.db_pool;
     let result = vault::update_vault_attachment(
         pool,
-        state.config.server.mode,
         &auth.session.user_id,
         auth.effective_client_id().as_deref(),
         vault::UpdateAttachmentInput {
@@ -169,7 +164,6 @@ pub(super) async fn delete_attachment(
     let pool = &state.db_pool;
     let result = vault::delete_vault_attachment(
         pool,
-        state.config.server.mode,
         &auth.session.user_id,
         auth.effective_client_id().as_deref(),
         vault::AttachmentIdInput { attachment_id },

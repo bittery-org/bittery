@@ -5,17 +5,11 @@ import type {
 	RuntimeClient,
 	RuntimeMemberRemoval,
 	RuntimeTeamAdmin,
-	RuntimeTeamDeleted,
 	RuntimeTeamMemberAccess,
 	RuntimeTeamUpdated,
 	RuntimeVaultMemberRoleUpdated,
 } from "../../client";
-import { billingServerReadKeys } from "../../presentation/billing";
-import { CURRENT_USER_RESOURCE } from "../../presentation/current-user";
-import {
-	type ServerReadState,
-	serverReadKey,
-} from "../../presentation/server-read";
+import type { ServerReadState } from "../../presentation/server-read";
 import {
 	readAuditLog,
 	readTeamAdmin,
@@ -90,29 +84,6 @@ export function useRuntimeSetTeamImage(hostKeys: readonly QueryKey[] = []) {
 		send: (runtime, accountId, input, signal) =>
 			runtime.setTeamImage({ accountId, ...input }, { signal }),
 		invalidates: () => [...teamAdminServerReadKeys(), ...hostKeys],
-	});
-}
-
-/**
- * Deletes the current Team. Online-only. The Account's new personal Team changes its plan,
- * entitlements and role, so those reads refresh too; its access changes arrive through
- * Sync. A lost reply leaves the deletion unknown and nothing can be re-read offline, so
- * after `CONNECTION_REQUIRED` the same reads refresh once the host is online again.
- */
-export function useRuntimeDeleteTeam(hostKeys: readonly QueryKey[] = []) {
-	return useRuntimeServerCommand<
-		CommandInput<"deleteTeam">,
-		RuntimeTeamDeleted
-	>({
-		send: (runtime, accountId, input, signal) =>
-			runtime.deleteTeam({ accountId, ...input }, { signal }),
-		invalidates: () => [
-			...teamAdminServerReadKeys(),
-			...billingServerReadKeys(),
-			serverReadKey(CURRENT_USER_RESOURCE),
-			...hostKeys,
-		],
-		invalidateAfterReconnect: true,
 	});
 }
 

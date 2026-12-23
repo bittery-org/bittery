@@ -74,7 +74,6 @@ pub(super) async fn create_vault(
     let operation_id = crate::domains::operations::http::required_operation_id(&headers)?;
     let result = vault::execute_create_vault_operation(
         pool,
-        state.config.server.mode,
         &auth.session,
         vault::CreateVaultOperationInput {
             operation_id,
@@ -186,7 +185,6 @@ pub(super) async fn convert_vault(
     let pool = &state.db_pool;
     let result = vault::convert_vault_type(
         pool,
-        state.config.server.mode,
         &auth.session.user_id,
         auth.effective_client_id().as_deref(),
         vault::ConvertVaultTypeInput {

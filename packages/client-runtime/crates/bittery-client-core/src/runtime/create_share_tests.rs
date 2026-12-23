@@ -176,8 +176,6 @@ async fn offline_a_share_link_needs_a_connection_and_nothing_waits() {
 #[tokio::test]
 async fn a_refusal_says_why() {
     for (code, reason) in [
-        ("share_limit_reached", crate::ShareRefusal::LimitReached),
-        ("share_entitlement_denied", crate::ShareRefusal::NotInPlan),
         ("vault_read_only", crate::ShareRefusal::ReadOnly),
         ("item_not_found", crate::ShareRefusal::ItemMissing),
     ] {

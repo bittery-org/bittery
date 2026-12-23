@@ -8,11 +8,11 @@
  * opened connections against the old database.
  *
  * Everything is taken from the environment the config passes in, so one script
- * serves both the cloud and the self-hosted API entries:
+ * serves both API entries:
  *   DATABASE_URL             - reset with `migrate --fresh` (guarded server-side
  *                              to `bittery_e2e*` / `bittery_test*` names)
  *   BITTERY_DEV_MAIL_OUTBOX  - truncated so a run never reads a stale code
- * plus every variable the server itself reads (PORT, BITTERY_MODE, ...).
+ * plus every variable the server itself reads (PORT, WEB_APP_URL, ...).
  */
 import { spawnSync } from "node:child_process";
 import {

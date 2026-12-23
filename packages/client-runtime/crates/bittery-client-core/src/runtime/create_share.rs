@@ -103,12 +103,6 @@ impl Runtime {
                 reason: match code {
                     CreateShareOperationRejectionCode::ItemNotFound => ShareRefusal::ItemMissing,
                     CreateShareOperationRejectionCode::VaultReadOnly => ShareRefusal::ReadOnly,
-                    CreateShareOperationRejectionCode::ShareEntitlementDenied => {
-                        ShareRefusal::NotInPlan
-                    }
-                    CreateShareOperationRejectionCode::ShareLimitReached => {
-                        ShareRefusal::LimitReached
-                    }
                 },
             },
         };

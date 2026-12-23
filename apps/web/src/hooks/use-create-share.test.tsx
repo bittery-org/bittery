@@ -118,12 +118,12 @@ for (const [name, outcome, text] of [
 		/needs a connection to the server/,
 	],
 	[
-		"at the limit of the plan",
+		"in a Vault that is only for reading",
 		{
 			type: "succeeded",
-			value: { type: "shareLinkRefused", reason: "limitReached" },
+			value: { type: "shareLinkRefused", reason: "readOnly" },
 		},
-		/no more active share links/,
+		/only view this vault/,
 	],
 ] as [string, RuntimeOutcome, RegExp][])
 	test(`${name} the person reads what to do`, async () => {

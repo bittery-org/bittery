@@ -234,7 +234,6 @@ test("every authenticated Web legacy caller has an accepted owner", () => {
 		"apps/web/src/components/dashboard/vaults-card.tsx",
 		"apps/web/src/components/dashboard/devices-card.tsx",
 		"apps/web/src/components/settings/device-management.tsx",
-		"apps/web/src/routes/_app/billing.tsx",
 		"apps/web/src/routes/_app/admin/index.tsx",
 		"apps/web/src/routes/_app/home.tsx",
 		"apps/web/src/components/layout/sidebar.tsx",

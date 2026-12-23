@@ -127,22 +127,6 @@ impl Runtime {
                     "Team page returned inconsistent Team authority",
                 ));
             }
-            let billing: server_contract::BillingEntitlementsResponse = self
-                .team_read(
-                    &http,
-                    &expected,
-                    &mut session,
-                    TeamPageHttpRoute::Entitlements,
-                    &mut lifetime,
-                )
-                .await?
-                .ok_or_else(|| {
-                    RuntimeError::new(
-                        RuntimeErrorCode::AuthorityMissing,
-                        "Team entitlements are missing",
-                    )
-                })?;
-            // An open Invitation can be cancelled without a plan, so it has to be visible.
             let can_view_invitations = matches!(
                 details.user_role,
                 server_contract::TeamRole::Owner | server_contract::TeamRole::Admin
@@ -190,7 +174,6 @@ impl Runtime {
                 team: Some(team_details(details)),
                 members: members.into_iter().map(team_member).collect(),
                 invitations,
-                team_management_enabled: billing.entitlements.team_management,
             }
         } else {
             TeamPageData {
@@ -202,7 +185,6 @@ impl Runtime {
                 team: None,
                 members: Vec::new(),
                 invitations: Vec::new(),
-                team_management_enabled: false,
             }
         };
         self.require_team_page_session(&expected, &session, &cancellation)
@@ -495,7 +477,6 @@ pub(super) fn team_details(details: server_contract::TeamDetailsResponse) -> Tea
         owner_name: details.owner_name,
         user_role: role(details.user_role),
         member_count: details.member_count,
-        member_limit: details.member_limit,
         created_at: details.created_at,
         updated_at: details.updated_at,
     }

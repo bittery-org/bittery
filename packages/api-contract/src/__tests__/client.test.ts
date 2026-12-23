@@ -576,64 +576,6 @@ describe("Bittery API facade", () => {
 		).toEqual([null, null]);
 	});
 
-	test("converts billing decimal strings before exposing entitlement limits", async () => {
-		const client = createApiClient({
-			serverUrl: "https://api.example.test",
-			supportedApiMajors: [1],
-			getClientMetadata: () => ({
-				id: "client-123",
-				platform: "desktop",
-				version: "0.5.1",
-			}),
-			fetch: async (request) =>
-				new Response(
-					JSON.stringify(
-						request.url.endsWith("/entitlements")
-							? {
-									billingEnabled: true,
-									entitlements: {
-										attachments: true,
-										billingPortal: true,
-										sentinel: false,
-										shareLinks: true,
-										teamManagement: false,
-										vaultSharing: true,
-									},
-									isActive: true,
-									limits: {
-										attachmentMaxFileSizeBytes: "1048576",
-										attachmentStorageBytes: "9007199254740993",
-										shareLinks: null,
-										sharedVaults: "5",
-									},
-									mode: "cloud",
-									plan: "personal",
-									status: "active",
-								}
-							: {
-									attachmentsEnabled: true,
-									committedStorageBytes: "9007199254740993",
-									mode: "cloud",
-									quotaBytes: "10000000000000000",
-								},
-					),
-					{ headers: { "Content-Type": "application/json" } },
-				),
-		});
-
-		const [entitlements, usage] = await Promise.all([
-			client.billing.entitlements(),
-			client.billing.attachmentUsage(),
-		]);
-
-		expect(entitlements.data.limits.attachmentStorageBytes).toBe(
-			9_007_199_254_740_993n,
-		);
-		expect(entitlements.data.limits.shareLinks).toBeNull();
-		expect(usage.data.committedStorageBytes).toBe(9_007_199_254_740_993n);
-		expect(usage.data.quotaBytes).toBe(10_000_000_000_000_000n);
-	});
-
 	test("drains cursor pages for exhaustive collection methods", async () => {
 		const requests: Request[] = [];
 		const client = createApiClient({

@@ -67,7 +67,7 @@ export interface LoginPayload {
 	email: string;
 	password: string;
 	secretKey: string;
-	serverUrl?: string;
+	serverUrl: string;
 	insecureTransportConfirmed?: boolean;
 }
 

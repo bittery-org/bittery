@@ -118,8 +118,6 @@ async fn pending_attachment_cleanup_deletes_expired_reservations_and_storage_obj
             "Jobs Attachment Team",
             "user_jobs_attachment",
             "organization",
-            "team",
-            "active",
         )
         .await;
         seed_vault(
@@ -163,10 +161,9 @@ async fn pending_attachment_cleanup_deletes_expired_reservations_and_storage_obj
             ),
         ] {
             query(
-                "INSERT INTO pending_attachment_upload (id, team_id, vault_id, item_id, storage_key, file_size, storage_size, content_type, created_by, expires_at, consumed_at, attachment_id) VALUES ($1, $2, $3, $4, $5, 1, 1, 'text/plain', $6, $7, $8, $9)",
+                "INSERT INTO pending_attachment_upload (id, vault_id, item_id, storage_key, file_size, storage_size, content_type, created_by, expires_at, consumed_at, attachment_id) VALUES ($1, $2, $3, $4, 1, 1, 'text/plain', $5, $6, $7, $8)",
             )
             .bind(id)
-            .bind("team_jobs_attachment")
             .bind("vault_jobs_attachment")
             .bind("item_jobs_attachment")
             .bind(key)

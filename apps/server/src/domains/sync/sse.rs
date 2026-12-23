@@ -23,12 +23,8 @@ use crate::{
         SYNC_STREAM_HEARTBEAT_INTERVAL_MS,
     },
     http::error::ApiError,
-    shared::connection_registry::{resolve_connection_limit, ConnectionGuard},
     AppState,
 };
-
-/// Interval for refreshing the Redis connection TTL (60s).
-const CONN_TTL_REFRESH_INTERVAL_MS: u64 = 60_000;
 
 pub(crate) async fn sync_events(
     State(state): State<AppState>,
@@ -38,62 +34,6 @@ pub(crate) async fn sync_events(
         return ApiError::unauthorized("A valid bearer session is required.").into_response();
     };
     let pool = &state.db_pool;
-
-    // Determine device identity for connection tracking
-    let device_id = session
-        .client_id
-        .clone()
-        .unwrap_or_else(|| session.session_id.clone());
-
-    // Enforce per-plan connection limit via Redis (if available)
-    if state.connection_registry.is_active() {
-        let plan_limit = resolve_connection_limit(
-            &state.redis,
-            pool,
-            &session.user_id,
-            state.config.server.mode,
-        )
-        .await;
-
-        match state
-            .connection_registry
-            .try_register(&session.user_id, &device_id, &state.instance_id, plan_limit)
-            .await
-        {
-            Ok(true) => { /* registered successfully */ }
-            Ok(false) => {
-                let user_id = session.user_id.clone();
-                let rejection_stream = stream! {
-                    match sse_json_event("limit_exceeded", &json!({
-                        "type": "limit_exceeded",
-                        "userId": user_id,
-                        "limit": plan_limit,
-                        "timestamp": timestamp_millis(OffsetDateTime::now_utc()),
-                    })) {
-                        Ok(event) => yield Ok::<Event, Infallible>(event),
-                        Err(error) => {
-                            warn!(error = %error.message, "failed to encode limit_exceeded event");
-                        }
-                    }
-                };
-                return Sse::new(rejection_stream).into_response();
-            }
-            Err(error) => {
-                warn!(error = %error, "Redis connection registry error, allowing connection");
-            }
-        }
-    }
-
-    // Create connection guard that unregisters on drop
-    let _connection_guard = if state.connection_registry.is_active() {
-        Some(ConnectionGuard::new(
-            state.connection_registry.clone(),
-            session.user_id.clone(),
-            device_id.clone(),
-        ))
-    } else {
-        None
-    };
 
     // Check for persisted session revocation before establishing stream
     match load_session_revocation(pool, &session.user_id, &session.session_id).await {
@@ -122,21 +62,15 @@ pub(crate) async fn sync_events(
     let (mut sync_rx, mut control_rx) = state.sync_pubsub.subscribe(&session.user_id).await;
 
     let sync_pubsub = state.sync_pubsub.clone();
-    let connection_registry = state.connection_registry.clone();
     let sessions = state.sessions.clone();
     let session_user_id = session.user_id.clone();
     let session_id = session.session_id.clone();
     let session_token = session.token.clone();
     let connection_id = generate_sync_connection_id();
     let heartbeat_interval = Duration::from_millis(SYNC_STREAM_HEARTBEAT_INTERVAL_MS);
-    let ttl_refresh_interval = Duration::from_millis(CONN_TTL_REFRESH_INTERVAL_MS);
 
     let stream = stream! {
-        // Move connection guard into the stream so it's dropped when the stream ends
-        let _guard = _connection_guard;
-
         let mut last_heartbeat_at = std::time::Instant::now();
-        let mut last_ttl_refresh_at = std::time::Instant::now();
 
         // Send connected event
         match sse_json_event(
@@ -181,12 +115,6 @@ pub(crate) async fn sync_events(
                     }
                 }
                 last_heartbeat_at = std::time::Instant::now();
-            }
-
-            // Redis connection TTL refresh
-            if connection_registry.is_active() && last_ttl_refresh_at.elapsed() >= ttl_refresh_interval {
-                connection_registry.refresh_ttl(&session_user_id).await;
-                last_ttl_refresh_at = std::time::Instant::now();
             }
 
             // Wait for a notification or heartbeat timeout
@@ -251,7 +179,7 @@ pub(crate) async fn sync_events(
                     }
                 }
                 _ = tokio::time::sleep(heartbeat_interval) => {
-                    // Heartbeat timeout — loop back to top for heartbeat/TTL handling
+                    // Heartbeat timeout — loop back to top for the heartbeat
                 }
             }
         }

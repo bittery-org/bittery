@@ -1,9 +1,13 @@
 import { writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { BrowserContext, Page } from "@playwright/test";
-import { generateTestUser, signIn, type TestUser } from "./auth";
+import {
+	generateTestUser,
+	signIn,
+	signUpFromInvite,
+	type TestUser,
+} from "./auth";
 import type { RecipientIdentity } from "./native-member-device";
-import { signUpFromInvite } from "./team";
 import { createVault } from "./vault";
 
 interface FixtureAccount {

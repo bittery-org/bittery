@@ -18,7 +18,7 @@ Finished tickets and older specifications are in Git under the tag `planning-arc
 
 | Topic | Decision |
 | --- | --- |
-| Hosting | Self-hosted only (maintainer, 2026-12-23). Bittery Cloud, plans and billing go away with [135](issues/135-self-hosted-only.md). |
+| Hosting | Self-hosted only, without plans ([ADR 0016](../../docs/adr/0016-bittery-is-only-self-hosted.md)). The hosted service is still to be switched off: [135](issues/135-self-hosted-only.md). |
 | Web | Runtime and crypto share one Worker with IndexedDB. Each tab has its own Session; locking one tab locks all. |
 | Desktop | One Runtime in the Tauri process with SQLite and the OS keychain. The renderer never holds keys. |
 | Extension | Chrome 116+. One offscreen document owns the Runtime; the service worker only passes messages. Firefox and Safari are later work. |
@@ -26,11 +26,11 @@ Finished tickets and older specifications are in Git under the tag `planning-arc
 | Desktop and Extension | Desktop decides the lock state and hands keys to the connected Extension. The Extension keeps its own data and pending work. |
 | Writes to Items and Vaults | Stored locally first, then sent until the Server gives a final answer; exactly one Server effect. The Server keeps that answer until the Account is deleted. |
 | Rejected changes | Stay visible as "Not saved" until the person saves them as a new Item or discards them. |
-| Online only, never queued | Team, billing, settings, Vault images, share links, Key rotation, and moving an Item to another Account. |
+| Online only, never queued | Team, settings, Vault images, share links, Key rotation, and moving an Item to another Account. |
 | Moving to another Account | Copies the Item, checks the copy, then moves the original to the Trash. |
 | Damaged local data | "Reset local data" and a fresh Sync. There is no export of unsent changes. |
 | Sharing | The recipient's key is verified out of band before the first share. No trust on first use. |
-| Losing access | Leaving or being removed takes effect at once, also for share links the person made, and needs no paid plan. An owner or admin who stays then replaces the Vault key ([ADR 0013](../../docs/adr/0013-rotation-plans-coordinate-vault-key-rotation.md)). |
+| Losing access | Leaving or being removed takes effect at once, also for share links the person made. An owner or admin who stays then replaces the Vault key ([ADR 0013](../../docs/adr/0013-rotation-plans-coordinate-vault-key-rotation.md)). |
 | Passkeys | The counter is stored locally before an assertion is released. |
 | Travel mode | Hidden Vaults lose keys, cached data and projections on the device. Only encrypted pending work stays. Desktop does not wait for the Extension, and an unreadable policy keeps the previous one. |
 | Biometrics | Local unlock only ([ADR 0015](../../docs/adr/0015-keep-biometric-unlock-local.md)). |
@@ -41,9 +41,8 @@ Finished tickets and older specifications are in Git under the tag `planning-arc
 ## Order
 
 1. Done: a green build with fast tests, and current dependencies.
-2. Review fixes and a simpler Core: [123](issues/123-server-review-fixes.md),
-   [124](issues/124-simplify-core.md)
-3. Web: [135](issues/135-self-hosted-only.md), then [132](issues/132-existing-users-join-a-team.md),
+2. Review fixes and a simpler Core: [124](issues/124-simplify-core.md)
+3. Web: [132](issues/132-existing-users-join-a-team.md),
    [133](issues/133-web-leftovers.md), [134](issues/134-confirm-a-new-email.md), [114](issues/114-web-legacy-client-removal.md)
    Then [136](issues/136-new-design.md), the new look, before the other clients take over the shared components, and
    [137](issues/137-data-leaks.md), the check for data leaks, and [138](issues/138-vault-short-form.md), a short form for
@@ -53,5 +52,7 @@ Finished tickets and older specifications are in Git under the tag `planning-arc
 6. Clean up: [78](issues/78-delete-typescript-owners.md), [131](issues/131-one-cargo-workspace.md)
 7. Native apps: [128](issues/128-android-app.md), [129](issues/129-ios-app.md)
 8. Last: [126](issues/126-windows-acceptance.md)
+
+Before this branch reaches `main`: [135](issues/135-self-hosted-only.md).
 
 Later and separate: [102](issues/102-authenticated-invitations.md).

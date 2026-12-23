@@ -39,7 +39,6 @@ pub use http::openapi::openapi_json;
 pub(crate) use http::openapi::response_headers as api_response_headers;
 pub use http::public::create_public_http_router;
 pub use jobs::JobRunner;
-pub use shared::connection_registry::ConnectionRegistry;
 pub use shared::rate_limit::{build_rate_limiter, RateLimiter};
 pub use shared::redis::{init_redis, validate_sync_fanout_requirement};
 

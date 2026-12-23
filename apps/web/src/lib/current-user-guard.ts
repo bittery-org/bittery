@@ -5,7 +5,7 @@ import { runtimeClient } from "@/lib/crypto";
 import { requireServerRead, settleServerRead } from "@/lib/server-read-guard";
 
 /**
- * Admin and Billing belong to Team owners and admins. The role is Server-only, so it is read
+ * Admin belongs to Team owners and admins. The role is Server-only, so it is read
  * through the Runtime's closed `ReadCurrentUser` and shares the sidebar's cache entry. No
  * role is ever assumed: a failed read rejects the navigation with the Runtime's error, and
  * the route's `ServerReadRouteError` renders it as offline-unavailable

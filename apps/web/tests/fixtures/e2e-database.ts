@@ -3,11 +3,11 @@
  *
  * WHY THIS EXISTS - please do not "clean this up":
  *
- * A handful of states cannot be reached through the product at all: a Stripe
- * webhook's plan columns (see `./billing`), or a share link whose `expires_at`
- * has passed - the UI's shortest expiry option is one hour, and sleeping an
- * hour is not a test. Writing the column is the only way to assert what the
- * recipient sees after a link expires.
+ * A handful of states cannot be reached through the product at all, such as a
+ * share link whose `expires_at` has passed - the UI's shortest expiry option is
+ * one hour, and sleeping an hour is not a test. Others are only cheap this way:
+ * nearly every test needs a Team of its own, and signing one up takes an
+ * Invitation (see `createInvitation()` in `./auth`).
  *
  * The database is the one the API servers are pointed at, reached on the port
  * below. Every caller goes through the guard below, so no fixture can ever
@@ -24,10 +24,12 @@ export const E2E_POSTGRES_BASE_URL =
 /** The container `pnpm db:start` runs; only present on a dev machine. */
 const POSTGRES_CONTAINER = "bittery-postgres";
 
-/** Only ever the E2E databases; the dev database must survive a suite run. */
-const E2E_DATABASES = new Set(["bittery_e2e", "bittery_e2e_selfhosted"]);
-
 export const DEFAULT_E2E_DATABASE = "bittery_e2e";
+/** Belongs to `first-signup.spec.ts` alone, which empties it. */
+export const EMPTY_E2E_DATABASE = "bittery_e2e_empty";
+
+/** Only ever these; the dev database must survive a suite run. */
+const E2E_DATABASES = new Set([DEFAULT_E2E_DATABASE, EMPTY_E2E_DATABASE]);
 
 let hasLocalPsql: boolean | undefined;
 

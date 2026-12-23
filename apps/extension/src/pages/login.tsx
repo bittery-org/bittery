@@ -1,10 +1,8 @@
-import { getDefaultServerUrl } from "@bittery/shared/api-client-factory";
 import { isRemoteHttpServer } from "@bittery/shared/server-transport-policy";
 import { normalizeServerUrl } from "@bittery/shared/server-url";
 import { Button, Checkbox, toast } from "@bittery/ui";
 import {
 	IconArrowLeft,
-	IconChevronRight,
 	IconEye,
 	IconEyeOff,
 	IconPasskey,
@@ -37,8 +35,6 @@ export function LoginPage() {
 	const [insecureTransportConfirmed, setInsecureTransportConfirmed] =
 		useState(false);
 
-	const defaultServerUrl = getDefaultServerUrl();
-
 	// Load any previously-stored server URL. Kept in a query so we don't need an
 	// effect to hydrate the controlled input.
 	const { data: storedServerUrl } = useQuery({
@@ -49,7 +45,11 @@ export function LoginPage() {
 	const [serverUrlOverride, setServerUrlOverride] = useState<string | null>(
 		null,
 	);
-	const serverUrl = serverUrlOverride ?? storedServerUrl ?? defaultServerUrl;
+	const serverUrl =
+		serverUrlOverride ??
+		storedServerUrl ??
+		import.meta.env.VITE_SERVER_URL ??
+		"";
 	const normalizedCandidate = normalizeServerUrl(serverUrl, {
 		operatorEnabled: true,
 		accountConfirmed: true,
@@ -57,13 +57,6 @@ export function LoginPage() {
 	const requiresInsecureTransportConfirmation = normalizedCandidate
 		? isRemoteHttpServer(normalizedCandidate)
 		: false;
-
-	// The self-hosted disclosure auto-expands whenever an active non-default
-	// server URL is present, so we never hide a value the user relies on.
-	const hasCustomServer =
-		normalizeServerUrl(serverUrl) !== normalizeServerUrl(defaultServerUrl);
-	const [advOpenOverride, setAdvOpenOverride] = useState<boolean | null>(null);
-	const advOpen = advOpenOverride ?? hasCustomServer;
 
 	const persistServerUrl = async () => {
 		const normalized = normalizedCandidate;
@@ -201,6 +194,27 @@ export function LoginPage() {
 						form.handleSubmit();
 					}}
 				>
+					<div className="mb-3">
+						<label htmlFor="serverUrl" className={labelClass}>
+							{m.ext_login_label_server_url()}
+						</label>
+						<div className={fieldClass}>
+							<input
+								id="serverUrl"
+								name="serverUrl"
+								type="url"
+								placeholder="https://bittery.example.com"
+								value={serverUrl}
+								onChange={(e) => setServerUrlOverride(e.target.value)}
+								required
+								className={fieldInputClass}
+							/>
+						</div>
+						<p className="mt-1.5 text-[11px] text-muted-foreground">
+							{m.ext_login_server_url_hint()}
+						</p>
+					</div>
+
 					<form.Field name="email">
 						{(field) => (
 							<div className="mb-3">
@@ -288,42 +302,6 @@ export function LoginPage() {
 							</div>
 						)}
 					</form.Field>
-
-					<button
-						type="button"
-						onClick={() => setAdvOpenOverride(!advOpen)}
-						className="mb-3 inline-flex items-center gap-1.5 text-[11.5px] text-muted-foreground transition-colors hover:text-foreground"
-						aria-expanded={advOpen}
-					>
-						<IconChevronRight
-							className={`size-3 transition-transform ${
-								advOpen ? "rotate-90" : ""
-							}`}
-						/>
-						{m.ext_login_self_hosted_server()}
-					</button>
-
-					{advOpen && (
-						<div className="mb-3">
-							<label htmlFor="serverUrl" className={labelClass}>
-								{m.ext_login_label_server_url()}
-							</label>
-							<div className={fieldClass}>
-								<input
-									id="serverUrl"
-									name="serverUrl"
-									type="url"
-									placeholder="https://bittery.example.com"
-									value={serverUrl}
-									onChange={(e) => setServerUrlOverride(e.target.value)}
-									className={fieldInputClass}
-								/>
-							</div>
-							<p className="mt-1.5 text-[11px] text-muted-foreground">
-								{m.ext_login_server_url_hint()}
-							</p>
-						</div>
-					)}
 
 					{requiresInsecureTransportConfirmation ? (
 						<label

@@ -30,20 +30,15 @@ async fn codes_expire_exhaust_and_consume_once_for_each_purpose() {
             &app.state.config.rate_limit,
         );
 
-        let signup = VerificationPurpose::Signup {
-            invitation_token: None,
-        };
         let recovery = VerificationPurpose::Recovery;
         let share_email = VerificationPurpose::ShareEmail {
             share_link_id: SHARE_LINK_ID,
         };
 
-        assert_exhausts_after_five_wrong_attempts(&codes, signup, "signup_verification").await;
         assert_exhausts_after_five_wrong_attempts(&codes, recovery, "recovery_verification").await;
         assert_exhausts_after_five_wrong_attempts(&codes, share_email, "share_email_verification")
             .await;
 
-        assert_consumes_once(&codes, signup).await;
         assert_consumes_once(&codes, recovery).await;
         assert_consumes_once(&codes, share_email).await;
 
@@ -69,15 +64,15 @@ async fn codes_expire_exhaust_and_consume_once_for_each_purpose() {
 }
 
 #[tokio::test]
-async fn signup_lockout_burns_pending_codes() {
+async fn a_lockout_burns_pending_codes() {
     with_api_test_app_state(
-        "verification_code_signup_lockout",
+        "verification_code_lockout",
         |state| {
             with_test_config(
                 state,
                 &[
-                    ("RATE_LIMIT_SIGNUP_VERIFY_MAX", "2"),
-                    ("RATE_LIMIT_SIGNUP_VERIFY_LOCK_MINUTES", "15"),
+                    ("RATE_LIMIT_RECOVERY_VERIFY_MAX", "2"),
+                    ("RATE_LIMIT_RECOVERY_LOCK_MINUTES", "15"),
                 ],
             )
         },
@@ -87,9 +82,7 @@ async fn signup_lockout_burns_pending_codes() {
                 &app.state.config.auth,
                 &app.state.config.rate_limit,
             );
-            let purpose = VerificationPurpose::Signup {
-                invitation_token: None,
-            };
+            let purpose = VerificationPurpose::Recovery;
             let (_, code) = codes
                 .issue(purpose, EMAIL)
                 .await
@@ -135,12 +128,6 @@ async fn a_code_that_could_not_be_delivered_is_not_left_active() {
             );
 
             for (purpose, table) in [
-                (
-                    VerificationPurpose::Signup {
-                        invitation_token: None,
-                    },
-                    "signup_verification",
-                ),
                 (VerificationPurpose::Recovery, "recovery_verification"),
                 (
                     VerificationPurpose::ShareEmail {

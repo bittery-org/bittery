@@ -14,7 +14,7 @@ use std::{sync::Arc, time::Duration};
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\nfixture";
 const VAULT_IMAGE: &str = "/api/v1/vaults/vault_main_team_vault/image";
-const TEAM_IMAGE: &str = "/api/v1/teams/vault_paid_team/image";
+const TEAM_IMAGE: &str = "/api/v1/teams/vault_team/image";
 
 /// Runs `test` with a Vault, a Team and the given storage service.
 async fn with_storage<F: std::future::Future<Output = ()>>(
@@ -98,7 +98,7 @@ async fn a_picture_is_stored_replaced_and_removed() {
     with_storage(cdn, |app, storage| async move {
         for (path, folder) in [
             (VAULT_IMAGE, "vaults/vault_main_team_vault/"),
-            (TEAM_IMAGE, "teams/vault_paid_team/"),
+            (TEAM_IMAGE, "teams/vault_team/"),
         ] {
             let known = uploads(&storage).len();
             for bytes in [PNG, b"GIF89afixture"] {
@@ -548,17 +548,7 @@ async fn a_deleted_team_takes_its_picture_along() {
     with_storage(
         RecordingObjectStorage::succeeding(None),
         |app, storage| async move {
-            let (plan, status) = ("team", "active");
-            seed_team(
-                &app.pool,
-                "team",
-                "Team",
-                "vault_solo_user",
-                "organization",
-                plan,
-                status,
-            )
-            .await;
+            seed_team(&app.pool, "team", "Team", "vault_solo_user", "organization").await;
             for change in [
                 "UPDATE team SET image_key = 'teams/team/picture' WHERE id = 'team'",
                 "DELETE FROM team WHERE id = 'team'",

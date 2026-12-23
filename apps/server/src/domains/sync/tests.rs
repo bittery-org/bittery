@@ -1,4 +1,4 @@
-use std::{future::Future, sync::Arc, time::Duration as StdDuration};
+use std::{future::Future, time::Duration as StdDuration};
 
 use axum::{
     body::{to_bytes, Body},
@@ -18,38 +18,42 @@ use crate::db::{
 };
 use crate::error::AppErrorCode;
 use crate::{
-    config::DeploymentMode,
     domains::sessions::control::record_session_revocations,
     test_support::{
         authenticated_json_headers, seed_item, seed_user, seed_vault, seed_vault_key,
-        with_api_test_app, with_api_test_app_state, ApiTestApp,
+        with_api_test_app, ApiTestApp,
     },
     AppState,
 };
 
 #[tokio::test]
-async fn item_authority_preserves_bootstrap_visibility_and_paid_attachment_policy() {
+async fn item_authority_equals_the_item_in_bootstrap() {
     with_sync_test_app("item_authority_visibility", |app| async move {
         let fixture = build_sync_router_fixture(&app.pool).await;
         let session = app.issue_session(&fixture.owner_user_id).await;
-        let headers = authenticated_json_headers(&session.token);
-        crate::test_support::seed_team(&app.pool, "team_sync_authority", "Authority", &fixture.owner_user_id, "family", "free", "active").await;
-        crate::test_support::assign_user_to_team(&app.pool, &fixture.owner_user_id, "team_sync_authority", "owner").await;
-        for (plan, status, attachment_count) in [("free", "active", 0), ("family", "active", 1), ("family", "canceled", 0)] {
-            query("UPDATE team SET billing_plan = $1::billing_plan, billing_status = $2::billing_status WHERE id = 'team_sync_authority'")
-                .bind(plan).bind(status).execute(&app.pool).await.unwrap();
-            let authority = app.api_json(Method::GET, &format!("/api/v1/items/{}/authority", fixture.primary_item_id), None, headers.clone()).await;
-            assert_eq!(authority.status, StatusCode::OK, "{plan}/{status}: {}", authority.body);
-            let bootstrap = app.api_json(Method::GET, "/api/v1/sync/bootstrap?phase=items", None, headers.clone()).await;
-            assert_eq!(bootstrap.status, StatusCode::OK);
-            let expected = bootstrap.body["items"].as_array().unwrap().iter().find(|item| item["id"] == fixture.primary_item_id).unwrap();
-            assert_eq!(&authority.body, expected, "complete Item authority must use the Bootstrap visibility contract");
-            assert_eq!(authority.body["attachments"].as_array().unwrap().len(), attachment_count);
-            assert!(authority.body.get("vault").is_none());
-            let paid_list = app.api_json(Method::GET, &format!("/api/v1/items/{}/attachments", fixture.primary_item_id), None, headers.clone()).await;
-            assert_eq!(paid_list.status, if attachment_count == 0 { StatusCode::FORBIDDEN } else { StatusCode::OK });
-        }
-    }).await;
+        let get = |path: String| {
+            let headers = authenticated_json_headers(&session.token);
+            let app = &app;
+            async move { app.api_json(Method::GET, &path, None, headers).await }
+        };
+
+        let authority = get(format!(
+            "/api/v1/items/{}/authority",
+            fixture.primary_item_id
+        ))
+        .await;
+
+        let bootstrap = get("/api/v1/sync/bootstrap?phase=items".into()).await;
+        let expected = bootstrap.body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["id"] == fixture.primary_item_id)
+            .unwrap();
+        assert_eq!(&authority.body, expected);
+        assert_eq!(authority.body["attachments"].as_array().unwrap().len(), 1);
+    })
+    .await;
 }
 
 #[tokio::test]
@@ -97,8 +101,8 @@ async fn item_authority_requires_authentication_and_exact_item_access() {
 }
 
 #[tokio::test]
-async fn item_authority_self_hosted_is_complete_and_refuses_oversized_answers() {
-    with_self_hosted_sync_test_app("item_authority_bound", |app| async move {
+async fn item_authority_is_complete_and_refuses_oversized_answers() {
+    with_sync_test_app("item_authority_bound", |app| async move {
         let fixture = build_sync_router_fixture(&app.pool).await;
         let session = app.issue_session(&fixture.owner_user_id).await;
         let headers = authenticated_json_headers(&session.token);
@@ -336,23 +340,6 @@ where
 {
     let unique_name = format!("{test_name}_{:016x}", random::<u64>());
     with_api_test_app(&unique_name, test_fn).await
-}
-
-async fn with_self_hosted_sync_test_app<T, F, Fut>(test_name: &str, test_fn: F) -> T
-where
-    F: FnOnce(ApiTestApp) -> Fut,
-    Fut: Future<Output = T>,
-{
-    let unique_name = format!("{test_name}_{:016x}", random::<u64>());
-    with_api_test_app_state(
-        &unique_name,
-        |mut state| {
-            Arc::make_mut(&mut state.config).server.mode = DeploymentMode::SelfHosted;
-            state
-        },
-        test_fn,
-    )
-    .await
 }
 
 async fn build_sync_router_fixture(pool: &PgPool) -> SyncRouterFixture {
@@ -604,7 +591,7 @@ async fn seed_attachment(
     created_at: OffsetDateTime,
 ) {
     query(
-			"INSERT INTO item_attachment (id, item_id, vault_id, blob_vault_id, storage_key, encrypted_attachment_key, attachment_key_iv, attachment_key_algorithm, envelope_version, encrypted_name, encrypted_content_type, encryption_iv, encrypted_content_type_iv, encryption_algorithm, file_size, storage_size, uploaded_by, created_at) VALUES ($1, $2, $3, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
+			"INSERT INTO item_attachment (id, item_id, vault_id, blob_vault_id, storage_key, encrypted_attachment_key, attachment_key_iv, attachment_key_algorithm, envelope_version, encrypted_name, encrypted_content_type, encryption_iv, encrypted_content_type_iv, encryption_algorithm, file_size, uploaded_by, created_at) VALUES ($1, $2, $3, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
 		)
 		.bind(attachment_id)
 		.bind(item_id)
@@ -619,7 +606,6 @@ async fn seed_attachment(
 		.bind("attachment-iv")
 		.bind(Some("attachment-content-type-iv"))
 		.bind("AES-GCM-AAD-V1")
-		.bind(128_i32)
 		.bind(128_i32)
 		.bind(uploaded_by)
 		.bind(created_at)
@@ -1378,7 +1364,7 @@ async fn large_sync_event_pages_stay_byte_bounded_and_continue() {
 
 #[tokio::test]
 async fn bootstrap_vault_phase_returns_an_accessible_personal_vault_with_zero_items() {
-    with_self_hosted_sync_test_app("sync_bootstrap_empty_vault", |app| async move {
+    with_sync_test_app("sync_bootstrap_empty_vault", |app| async move {
         let user_id = "user_sync_empty_vault";
         let vault_id = "vault_sync_empty_personal";
         seed_user(
@@ -1434,7 +1420,7 @@ async fn bootstrap_vault_phase_returns_an_accessible_personal_vault_with_zero_it
 
 #[tokio::test]
 async fn bootstrap_reports_the_current_key_version_of_every_vault() {
-    with_self_hosted_sync_test_app("sync_bootstrap_vault_key_version", |app| async move {
+    with_sync_test_app("sync_bootstrap_vault_key_version", |app| async move {
         let fixture = build_sync_router_fixture(&app.pool).await;
         let session = app.issue_session(&fixture.owner_user_id).await;
         query("UPDATE vault SET key_version = 7 WHERE id = $1")
@@ -1470,7 +1456,7 @@ async fn bootstrap_reports_the_current_key_version_of_every_vault() {
 
 #[tokio::test]
 async fn bootstrap_phases_paginate_vaults_then_items_with_one_pinned_watermark() {
-    with_self_hosted_sync_test_app("sync_bootstrap_items_success", |app| async move {
+    with_sync_test_app("sync_bootstrap_items_success", |app| async move {
         let fixture = build_sync_router_fixture(&app.pool).await;
         let session = app.issue_session(&fixture.owner_user_id).await;
         let headers = authenticated_json_headers(&session.token);
@@ -1611,7 +1597,7 @@ async fn bootstrap_phases_paginate_vaults_then_items_with_one_pinned_watermark()
 
 #[tokio::test]
 async fn bootstrap_rejects_invalid_or_inaccessible_sync_cursors() {
-    with_self_hosted_sync_test_app("sync_bootstrap_cursor_visibility", |app| async move {
+    with_sync_test_app("sync_bootstrap_cursor_visibility", |app| async move {
         let fixture = build_sync_router_fixture(&app.pool).await;
         let session = app.issue_session(&fixture.owner_user_id).await;
         let headers = authenticated_json_headers(&session.token);
@@ -1638,7 +1624,7 @@ async fn bootstrap_rejects_invalid_or_inaccessible_sync_cursors() {
 
 #[tokio::test]
 async fn bootstrap_captures_sync_cursor_before_fetching_the_first_item_page() {
-    with_self_hosted_sync_test_app("sync_bootstrap_capture_order", |app| async move {
+    with_sync_test_app("sync_bootstrap_capture_order", |app| async move {
             let fixture = build_sync_router_fixture(&app.pool).await;
             let session = app.issue_session(&fixture.owner_user_id).await;
             let headers = authenticated_json_headers(&session.token);
@@ -1708,7 +1694,7 @@ async fn bootstrap_captures_sync_cursor_before_fetching_the_first_item_page() {
 
 #[tokio::test]
 async fn bootstrap_pins_an_empty_sync_cursor_across_item_pages() {
-    with_self_hosted_sync_test_app("sync_bootstrap_empty_cursor", |app| async move {
+    with_sync_test_app("sync_bootstrap_empty_cursor", |app| async move {
         let fixture = build_sync_router_fixture(&app.pool).await;
         query("DELETE FROM sync_event")
             .execute(&app.pool)
@@ -1768,7 +1754,7 @@ async fn bootstrap_pins_an_empty_sync_cursor_across_item_pages() {
 
 #[tokio::test]
 async fn max_ciphertext_bootstrap_pages_stay_byte_bounded_and_continue() {
-    with_self_hosted_sync_test_app("sync_bootstrap_byte_budget", |app| async move {
+    with_sync_test_app("sync_bootstrap_byte_budget", |app| async move {
         let fixture = build_sync_router_fixture(&app.pool).await;
         let session = app.issue_session(&fixture.owner_user_id).await;
         let headers = authenticated_json_headers(&session.token);
@@ -1854,7 +1840,7 @@ async fn max_ciphertext_bootstrap_pages_stay_byte_bounded_and_continue() {
 
 #[tokio::test]
 async fn large_vault_metadata_bootstrap_pages_stay_bounded_and_continue() {
-    with_self_hosted_sync_test_app("sync_bootstrap_vault_metadata_budget", |app| async move {
+    with_sync_test_app("sync_bootstrap_vault_metadata_budget", |app| async move {
         let fixture = build_sync_router_fixture(&app.pool).await;
         let session = app.issue_session(&fixture.owner_user_id).await;
         let headers = authenticated_json_headers(&session.token);

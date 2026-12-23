@@ -34,7 +34,6 @@ const attachment: AttachmentItem = {
 };
 const props: Omit<ItemAttachmentsProps, "attachments"> = {
 	isLoading: false,
-	attachmentMaxFileSizeBytes: null,
 	canEdit: true,
 	onDecryptMeta: async (item) => ({ name: item.name ?? "legacy.txt" }),
 	onUpload: async () => undefined,
@@ -44,7 +43,6 @@ const props: Omit<ItemAttachmentsProps, "attachments"> = {
 	}),
 	onRename: async () => undefined,
 	onDelete: async () => undefined,
-	getUploadErrorCode: () => "unknown",
 };
 afterEach(cleanup);
 

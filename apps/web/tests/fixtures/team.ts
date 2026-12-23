@@ -1,15 +1,5 @@
-/**
- * Team helpers: the `/team` page, the invite dialog and the one signup that
- * has to run *through* an invitation link.
- *
- * `signUpFromInvite()` lives here rather than in a spec because it is the only
- * way to put a second account on a team at all: `send_invitation`
- * (`apps/server/src/services/team.rs`) refuses any address whose user already
- * has a `team_id`, and every ordinary signup creates a team of one.
- */
+/** Team helpers: the `/team` page and the invite dialog. */
 import { expect, type Locator, type Page } from "@playwright/test";
-import { saveEmergencyKit, type TestUser, waitForAppReady } from "./auth";
-import { mailOutboxNow, waitForCode } from "./mail-outbox";
 import { uiText } from "./messages";
 import { cssAttributeValue, gotoRoute, VAULT_READY_TIMEOUT_MS } from "./vault";
 
@@ -97,58 +87,6 @@ export async function inviteMember(
 		.click();
 	await expect(dialog).toBeHidden();
 	return inviteUrl;
-}
-
-/**
- * Sign a brand-new account up through an invitation link.
- *
- * An invitation signup renders `SelfHostedSignUpForm` even in cloud mode, so
- * this is a different form from the one `signUp()` drives: the email is fixed
- * by the invitation, and the code is confirmed in a dialog rather than a step.
- * The server accepts the invitation as part of the signup, which is what puts
- * the new account on the inviter's team.
- */
-export async function signUpFromInvite(
-	page: Page,
-	inviteUrl: string,
-	invitee: TestUser,
-	/** Runs before the Account exists, for tests that must be able to delete it whatever happens. */
-	onKitSaved?: (invitee: TestUser) => Promise<void>,
-): Promise<TestUser> {
-	const form = page.getByTestId("signup-form");
-	await openInviteLink(page, inviteUrl, form);
-	await expect(form.locator("#email")).toHaveValue(invitee.email);
-
-	await form.locator("#name").fill(invitee.name);
-	await form.locator("#password").fill(invitee.password);
-
-	const registered = {
-		...invitee,
-		...(await saveEmergencyKit(
-			page,
-			page.getByTestId("emergency-kit-download-button"),
-		)),
-	};
-	await onKitSaved?.(registered);
-
-	const since = mailOutboxNow();
-	await page.getByTestId("signup-submit-button").click();
-	const verification = page.getByTestId("signup-verification-dialog");
-	await expect(verification).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
-
-	const code = await waitForCode({
-		purpose: "signup",
-		email: invitee.email,
-		since,
-	});
-	await verification.locator("#signup-verification-code").fill(code);
-	await page.getByTestId("signup-verification-submit").click();
-
-	// The server accepts the invitation during signup, so the new member lands
-	// on the team page rather than back on the invitation.
-	await page.waitForURL("**/team", { timeout: VAULT_READY_TIMEOUT_MS });
-	await waitForAppReady(page);
-	return registered;
 }
 
 /** The sharing key fingerprint a member reads out to whoever adds them to a Vault. */

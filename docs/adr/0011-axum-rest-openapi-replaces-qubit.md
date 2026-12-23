@@ -10,7 +10,7 @@ TypeScript client. Bittery has already vendored and patched Qubit after dependen
 correctness failures.
 
 There are 45 queries, 68 mutations and no subscriptions. Realtime sync already uses
-authenticated SSE outside Qubit. Four clients share `packages/core` and connect to cloud or
+authenticated SSE outside Qubit. Four clients share `packages/core` and connect to
 arbitrary self-hosted servers. There are currently no users or deployed compatibility
 obligations, so a coordinated pre-launch cutover is possible.
 
@@ -24,7 +24,7 @@ Bittery will replace `/rpc` with a versioned HTTP API rooted at `/api/v1`.
 
 Runtime routing, extraction and middleware will use Axum and Tower directly. The API will
 use resource-oriented HTTP methods where their semantics are honest and explicit command
-resources for sign-in ceremonies, recovery, invitations, key rotation, billing and other
+resources for sign-in ceremonies, recovery, invitations, key rotation and other
 workflows.
 
 The Rust transport module is the API authoring source. It owns dedicated Serde

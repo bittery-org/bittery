@@ -323,7 +323,6 @@ async fn bootstrap(
     let mut response: BootstrapItemsResponse = sync::bootstrap_items(
         pool,
         state.object_storage.as_ref(),
-        state.config.server.mode,
         &auth.session.user_id,
         query.into(),
     )
@@ -424,14 +423,10 @@ async fn item_authority(
     auth: AuthenticatedRequest,
     Path(item_id): Path<String>,
 ) -> Result<Json<BootstrapItemResponse>, ApiError> {
-    let response: BootstrapItemResponse = sync::item_authority(
-        &state.db_pool,
-        state.config.server.mode,
-        &auth.session.user_id,
-        &item_id,
-    )
-    .await?
-    .into();
+    let response: BootstrapItemResponse =
+        sync::item_authority(&state.db_pool, &auth.session.user_id, &item_id)
+            .await?
+            .into();
     // One complete authority record cannot be truncated. The query bounds materialization;
     // this exact wire check also accounts for JSON escaping before any response is published.
     if serde_json::to_vec(&response)

@@ -51,10 +51,10 @@ describe("stored Account Quick Unlock client", () => {
 			if (normalized.url.endsWith("/api/meta")) {
 				return Response.json({ capabilities: ["insecure-http"] });
 			}
-			return new Response(
-				JSON.stringify({ mode: "self-hosted", allowPublicSignup: false }),
-				{ status: 200, headers: { "Content-Type": "application/json" } },
-			);
+			return new Response(JSON.stringify({ allowPublicSignup: false }), {
+				status: 200,
+				headers: { "Content-Type": "application/json" },
+			});
 		}) as typeof fetch;
 
 		const client = await createStoredAccountUnlockApiClient(store, "account-b");

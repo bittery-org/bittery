@@ -38,7 +38,7 @@ enum InvitationScenario {
     LostAddExecutorReply,
     RefusedAvailable,
     RenewAddSession,
-    NoPlan,
+    Member,
 }
 
 #[async_trait]
@@ -202,25 +202,11 @@ impl SerializedHttpExecutor for InvitationServer {
             }),
             ("GET", "/api/v1/teams/team-1") => json!({
                 "id": "team-1", "name": "Runtime Team", "teamType": "organization",
-                "ownerId": USER, "ownerName": "Owner", "userRole": "owner",
+                "ownerId": USER, "ownerName": "Owner",
+                "userRole": if self.scenario == InvitationScenario::Member { "member" } else { "owner" },
                 "memberCount": "1", "createdAt": "2026-01-01T00:00:00Z",
                 "updatedAt": "2026-01-01T00:00:00Z"
             }),
-            ("GET", "/api/v1/billing/entitlements") => json!({
-                "mode": "cloud", "billingEnabled": true, "plan": "team", "status": "active",
-                "isActive": true,
-                "entitlements": {"sentinel": true,
-                    "teamManagement": self.scenario != InvitationScenario::NoPlan,
-                    "vaultSharing": true,
-                    "shareLinks": true, "billingPortal": true, "attachments": true},
-                "limits": {}
-            }),
-            ("GET", "/api/v1/billing/status") => json!({
-                "enabled": true, "plan": "team", "isActive": true,
-                "status": "active", "requiresPayment": true,
-                "isStripeConfigured": true, "cancelAtPeriodEnd": false
-            }),
-            ("GET", "/api/v1/billing/team-seats/addition-preview") => Value::Null,
             ("GET", "/api/v1/teams/team-1/vaults") => {
                 let mut items = vec![json!({
                     "id": TEST_VAULT_ID, "name": "Shared",
@@ -846,19 +832,6 @@ async fn existing_recipient_invitation_uses_one_bound_verified_continuation() {
         .unwrap();
     runtime.unlock_account(&seed.account_id).await.unwrap();
 
-    let composer: RuntimeRequest = serde_json::from_value(json!({
-        "type": "readInvitationComposer", "accountId": seed.account_id, "teamId": "team-1"
-    }))
-    .expect("Invitation composer must be a closed Runtime request");
-    let composer = runtime
-        .request(composer, RequestCancellation::new())
-        .await
-        .unwrap();
-    let composer = serde_json::to_value(composer).unwrap();
-    assert_eq!(composer["type"], "invitationComposer");
-    assert_eq!(composer["composer"]["teamId"], "team-1");
-    assert_eq!(composer["composer"]["vaults"][0]["id"], TEST_VAULT_ID);
-
     let create: RuntimeRequest = serde_json::from_value(json!({
         "type": "createTeamInvitation", "accountId": seed.account_id,
         "teamId": "team-1", "email": "  RECIPIENT@EXAMPLE.TEST  ", "role": "member"
@@ -1146,38 +1119,34 @@ async fn admin_cancel_and_resend_use_current_team_and_one_time_token_outcomes() 
 }
 
 #[tokio::test]
-async fn without_a_plan_an_invitation_is_withdrawn_but_not_sent_again() {
+async fn a_member_can_neither_send_withdraw_nor_repeat_an_invitation() {
     let (runtime, server, account_id, _, _, _) =
-        prepared_invitation(InvitationScenario::NoPlan).await;
-    let resent = runtime
-        .request(
-            RuntimeRequest::ResendTeamInvitation {
-                account_id: account_id.clone(),
-                team_id: "team-1".into(),
-                invitation_id: "invitation-original".into(),
-            },
-            RequestCancellation::new(),
-        )
-        .await;
-    assert!(resent.is_err());
+        prepared_invitation(InvitationScenario::Member).await;
+    for request in [
+        RuntimeRequest::CreateTeamInvitation {
+            account_id: account_id.clone(),
+            team_id: "team-1".into(),
+            email: "recipient@example.test".into(),
+            role: crate::server_contract::TeamRole::Member,
+        },
+        RuntimeRequest::ResendTeamInvitation {
+            account_id: account_id.clone(),
+            team_id: "team-1".into(),
+            invitation_id: "invitation-original".into(),
+        },
+        RuntimeRequest::CancelTeamInvitation {
+            account_id: account_id.clone(),
+            team_id: "team-1".into(),
+            invitation_id: "invitation-original".into(),
+        },
+    ] {
+        let refused = runtime
+            .request(request, RequestCancellation::new())
+            .await
+            .unwrap_err();
+        assert_eq!(refused.code, RuntimeErrorCode::AccessDenied);
+    }
     assert!(mutation_methods(&server).is_empty());
-
-    let cancelled = runtime
-        .request(
-            RuntimeRequest::CancelTeamInvitation {
-                account_id,
-                team_id: "team-1".into(),
-                invitation_id: "invitation-original".into(),
-            },
-            RequestCancellation::new(),
-        )
-        .await
-        .unwrap();
-    assert!(matches!(
-        cancelled,
-        RuntimeResponse::TeamInvitationCancelled { .. }
-    ));
-    assert_eq!(mutation_methods(&server), ["DELETE"]);
     runtime.close().await;
 }
 

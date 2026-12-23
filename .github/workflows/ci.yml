@@ -308,9 +308,8 @@ jobs:
       - name: Version sync
         run: pnpm run version:check
 
-      # Closed issue #31 asked for this and only the one-off grep was done, which
-      # is how three RATE_LIMIT_SIGNUP_VERIFY_* variables reached .env.example and
-      # docker-compose.yml without ever reaching the self-hosting docs.
+      # Without this, variables reached .env.example and docker-compose.yml but
+      # never the self-hosting docs.
       - name: Env var docs
         run: pnpm run env:check
 
@@ -479,7 +478,7 @@ jobs:
       DATABASE_URL: postgresql://postgres:password@localhost:5432/bittery_test
       JWT_SECRET: ci-test-secret
       CORS_ORIGIN: http://localhost:3001
-      BITTERY_MODE: self-hosted
+      WEB_APP_URL: http://localhost:3001
       RUSTC_WRAPPER: sccache
     steps:
       - uses: actions/checkout@v7
@@ -574,18 +573,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: cloud 1/2
-            project: cloud
+          - name: 1/2
             shard: --shard=1/2
-            artifact: cloud-1-of-2
-          - name: cloud 2/2
-            project: cloud
+            artifact: 1-of-2
+          - name: 2/2
             shard: --shard=2/2
-            artifact: cloud-2-of-2
-          - name: self-hosted
-            project: self-hosted
-            shard: ""
-            artifact: self-hosted
+            artifact: 2-of-2
     runs-on: ubuntu-latest
     # A cache-cold debug build of the server is many minutes before a single
     # spec runs, and CI runs 2 workers with 2 retries, so a bad-luck run can be
@@ -719,7 +712,6 @@ jobs:
           set -euo pipefail
           start="$(date +%s)"
           pnpm --filter web exec playwright test \
-            --project=${{ matrix.project }} \
             ${{ matrix.shard }} \
             --reporter=blob
           elapsed="$(( $(date +%s) - start ))"
@@ -776,7 +768,7 @@ jobs:
       DATABASE_URL: postgresql://postgres:password@localhost:5436/postgres
       JWT_SECRET: ci-test-secret
       CORS_ORIGIN: http://localhost:3001
-      BITTERY_MODE: self-hosted
+      WEB_APP_URL: http://localhost:3001
     steps:
       - uses: actions/checkout@v7
 

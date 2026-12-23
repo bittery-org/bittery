@@ -5,9 +5,7 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 
 use crate::{
-    config::DeploymentMode,
     db::models::*,
-    domains::billing::entitlements::attachments_enabled_for_user,
     domains::sync::records::{
         fetch_bootstrap_item, fetch_bootstrap_items, fetch_bootstrap_vaults,
         fetch_latest_visible_event_id, fetch_user_vault_ids, fetch_visible_cursor_event,
@@ -196,7 +194,6 @@ pub(crate) async fn get_events_since(
 pub(crate) async fn bootstrap_items(
     pool: &PgPool,
     object_storage: &dyn storage::ObjectStorage,
-    deployment_mode: DeploymentMode,
     user_id: &str,
     input: BootstrapItemsInput,
 ) -> Result<BootstrapItemsResponse, AppError> {
@@ -276,7 +273,6 @@ pub(crate) async fn bootstrap_items(
         BootstrapPhase::Items => {}
     }
 
-    let attachments_enabled = attachments_enabled_for_user(pool, user_id, deployment_mode).await?;
     let paged_items = fetch_bootstrap_items(pool, user_id, input.cursor.as_deref(), limit).await?;
     let count_has_more = paged_items.rows.len() > limit as usize;
     let has_more = paged_items.has_more || count_has_more;
@@ -296,7 +292,7 @@ pub(crate) async fn bootstrap_items(
     };
 
     Ok(BootstrapItemsResponse::Items {
-        items: compose_bootstrap_items(pool, result_items, attachments_enabled).await?,
+        items: compose_bootstrap_items(pool, result_items).await?,
         next_cursor,
         sync_cursor,
         has_more,
@@ -306,14 +302,12 @@ pub(crate) async fn bootstrap_items(
 /// Complete authority for one changed Item, with the same visibility as Bootstrap.
 pub(crate) async fn item_authority(
     pool: &PgPool,
-    deployment_mode: DeploymentMode,
     user_id: &str,
     item_id: &str,
 ) -> Result<BootstrapItemResponse, AppError> {
     validate_resource_id(item_id)?;
     let item = fetch_bootstrap_item(pool, user_id, item_id).await?;
-    let attachments_enabled = attachments_enabled_for_user(pool, user_id, deployment_mode).await?;
-    compose_bootstrap_items(pool, vec![item], attachments_enabled)
+    compose_bootstrap_items(pool, vec![item])
         .await?
         .pop()
         .ok_or_else(|| AppError::not_found("Item not found"))
@@ -322,12 +316,11 @@ pub(crate) async fn item_authority(
 async fn compose_bootstrap_items(
     pool: &PgPool,
     items: Vec<DbBootstrapItemRow>,
-    attachments_enabled: bool,
 ) -> Result<Vec<BootstrapItemResponse>, AppError> {
-    let attachments_by_item = if attachments_enabled && !items.is_empty() {
-        load_bootstrap_attachments(pool, &items).await?
-    } else {
+    let attachments_by_item = if items.is_empty() {
         std::collections::HashMap::new()
+    } else {
+        load_bootstrap_attachments(pool, &items).await?
     };
     Ok(items
         .into_iter()

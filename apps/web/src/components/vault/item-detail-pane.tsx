@@ -36,14 +36,10 @@ import {
 } from "@bittery/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useCallback, useState } from "react";
-import { AttachmentsNotInPlan } from "@/components/vault/attachments-not-in-plan";
 import { Favicon } from "@/components/vault/favicon";
 import { MoveItemDialog } from "@/components/vault/move-item-dialog";
 import { useCreateShare } from "@/hooks/use-create-share";
-import {
-	getRuntimeAttachmentUploadErrorCode,
-	useRuntimeItemAttachments,
-} from "@/hooks/use-runtime-item-attachments";
+import { useRuntimeItemAttachments } from "@/hooks/use-runtime-item-attachments";
 import {
 	useMoveItem,
 	useToggleFavorite,
@@ -353,9 +349,6 @@ export function ItemDetailPane({
 						<ItemAttachments
 							attachments={itemAttachments.attachments}
 							isLoading={itemAttachments.isLoading}
-							attachmentMaxFileSizeBytes={
-								itemAttachments.attachmentMaxFileSizeBytes
-							}
 							onDecryptMeta={itemAttachments.decryptMeta}
 							onUpload={(file) => itemAttachments.upload.mutateAsync(file)}
 							onPrepareUpload={itemAttachments.prepareUpload}
@@ -368,12 +361,8 @@ export function ItemDetailPane({
 							onDelete={(attachmentId) =>
 								itemAttachments.remove.mutateAsync(attachmentId)
 							}
-							getUploadErrorCode={getRuntimeAttachmentUploadErrorCode}
 							canEdit={canWriteItems}
 							canUpload={itemAttachments.attachmentUploadAvailable}
-							uploadNotice={
-								itemAttachments.notInPlan ? <AttachmentsNotInPlan /> : undefined
-							}
 							handleDownloadedFile={handleDownloadedFile}
 						/>
 					</div>

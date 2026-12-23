@@ -1,6 +1,5 @@
 import { nanoid } from "nanoid";
 import { expect, generateTestUser, signUp, test } from "../fixtures/auth";
-import { activateTeamPlan } from "../fixtures/billing";
 import { uiText } from "../fixtures/messages";
 import { inviteMember, openTeamPage } from "../fixtures/team";
 import { toastWithText, VAULT_READY_TIMEOUT_MS } from "../fixtures/vault";
@@ -10,11 +9,10 @@ test("current User sees and declines a pending Team invitation through Runtime",
 	browser,
 }) => {
 	test.setTimeout(480000);
-	const owner = await signUp(page, generateTestUser(), { plan: "team" });
-	activateTeamPlan(owner.email);
+	const owner = await signUp(page, generateTestUser());
 	await openTeamPage(page);
 
-	// An ordinary signup creates a personal Team, so accepting this invitation is
+	// Every Account in these tests has a Team, so accepting this invitation is
 	// refused by the Server; declining is the available authenticated gesture.
 	const invitee = {
 		...generateTestUser(),

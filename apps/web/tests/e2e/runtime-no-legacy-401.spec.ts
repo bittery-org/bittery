@@ -7,22 +7,18 @@ import {
 	type TestUser,
 	test,
 } from "../fixtures/auth";
-import { activateTeamPlan } from "../fixtures/billing";
 import { uiText } from "../fixtures/messages";
 import { openTeamTab } from "../fixtures/team";
 import { gotoRoute, VAULT_READY_TIMEOUT_MS } from "../fixtures/vault";
 
 /**
  * Ticket 114: after Runtime Sign-in, a signed-in session across Dashboard, Settings (Account,
- * Security, Devices), Billing, Admin and Team answers no request with 401. Runtime Sign-in
+ * Security, Devices), Admin and Team answers no request with 401. Runtime Sign-in
  * never fills the legacy token store, so any screen still on the legacy authenticated client
  * would show up here.
  *
  * Only rendering is exercised. The dialogs that change the credentials are not opened here;
  * `settings.spec.ts` does that.
- *
- * One Team-plan owner: `/admin` needs the `teamManagement` entitlement, the Team plan and a
- * manager role, and `/billing` needs a manager role on a cloud plan.
  */
 
 const TEST_BUDGET_MS = 300_000;
@@ -33,13 +29,10 @@ test.beforeAll(async ({ browser }) => {
 	test.setTimeout(300_000);
 	const context = await browser.newContext();
 	try {
-		owner = await signUp(await context.newPage(), generateTestUser(), {
-			plan: "team",
-		});
+		owner = await signUp(await context.newPage(), generateTestUser());
 	} finally {
 		await context.close();
 	}
-	activateTeamPlan(owner.email);
 });
 
 /** The Sync event stream stays open for the whole session; it never "finishes". */
@@ -123,13 +116,6 @@ test("a Runtime-signed-in session across every signed-in screen answers no reque
 	await expect(page.getByTestId("device-row").first()).toBeVisible({
 		timeout: VAULT_READY_TIMEOUT_MS,
 	});
-
-	// Billing: plan, status and Attachment usage.
-	await openRoute(
-		page,
-		"/billing",
-		page.getByRole("heading", { name: uiText("billing_page_heading") }),
-	);
 
 	// Admin: People, then the audit log.
 	await openRoute(

@@ -13,6 +13,9 @@ function ensureProtocol(value: string): string {
 	return `${protocol}://${value}`;
 }
 
+/** Where requests go while no Server is known: nowhere. `.invalid` never resolves (RFC 2606). */
+export const NO_SERVER_URL = "https://server.invalid";
+
 export function normalizeServerUrl(
 	value?: string | null,
 	insecureTransport?: InsecureTransportPolicy,

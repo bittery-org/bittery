@@ -9,8 +9,7 @@ import { join, relative, resolve } from "node:path";
 //
 //  2. Every variable the server reads is documented, so a new knob cannot ship
 //     to .env.example and docker-compose.yml while the docs never learn about
-//     it. This is the direction that failed for the three
-//     `RATE_LIMIT_SIGNUP_VERIFY_*` variables.
+//     it.
 //
 //  3. The rate-limit table is duplicated in configuration.mdx and
 //     docker-compose.mdx, so every `RATE_LIMIT_*` variable must appear in both.
@@ -43,10 +42,6 @@ const DOCS_ONLY_VARS = new Map([
 	["POSTGRES_DB", "read by the built-in postgres image, not by the server"],
 	["POSTGRES_USER", "read by the built-in postgres image, not by the server"],
 	["VITE_SERVER_URL", "build-time variable for the web SPA (apps/web)"],
-	[
-		"VITE_BILLING_MARKETING_ENABLED",
-		"build-time variable for the web SPA (apps/web)",
-	],
 ]);
 
 // Read by the server, but deliberately absent from the self-hosting docs.
@@ -75,30 +70,6 @@ const UNDOCUMENTED_SERVER_VARS = new Map([
 		"REDIS_POOL_SIZE",
 		"connection-pool tuning; defaults to 4 and is not part of the supported surface",
 	],
-	[
-		"STRIPE_SECRET_KEY",
-		"cloud-only billing; self-hosted builds have no billing",
-	],
-	[
-		"STRIPE_WEBHOOK_SECRET",
-		"cloud-only billing; self-hosted builds have no billing",
-	],
-	[
-		"STRIPE_PRICE_PERSONAL_MONTHLY",
-		"cloud-only billing; self-hosted builds have no billing",
-	],
-	[
-		"STRIPE_PRICE_FAMILY_MONTHLY",
-		"cloud-only billing; self-hosted builds have no billing",
-	],
-	[
-		"STRIPE_PRICE_TEAM_SEAT_MONTHLY",
-		"cloud-only billing; self-hosted builds have no billing",
-	],
-	[
-		"WEB_APP_URL",
-		"cloud-only base URL for share links; the self-hosted Compose stack does not set it",
-	],
 ]);
 
 // Matches the accessors the server reads environment variables through:
@@ -108,9 +79,8 @@ const UNDOCUMENTED_SERVER_VARS = new Map([
 const ENV_ACCESSOR =
 	/\benv(?:::var(?:_os)?|_[a-z0-9_]+)\s*\(\s*"([A-Z][A-Z0-9_]*)"/g;
 
-// Some variables are reached indirectly - `STRIPE_PRICE_*` for instance is
-// looked up through a plan-to-variable table, so the name and the `env::var`
-// call sit in different places. Any env-var-shaped literal in the server that
+// Some variables are reached indirectly, so the name and the `env::var` call sit
+// in different places. Any env-var-shaped literal in the server that
 // .env.example also lists counts as a read: that pair is not a coincidence, and
 // .env.example is one of the two places the undocumented variables were hiding.
 const ENV_SHAPED_LITERAL = /"([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)"/g;

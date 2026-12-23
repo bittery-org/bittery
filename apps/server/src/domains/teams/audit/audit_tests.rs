@@ -1,4 +1,4 @@
-use std::{collections::HashMap, sync::Arc};
+use std::collections::HashMap;
 
 use axum::http::{header::CONTENT_TYPE, HeaderMap, HeaderValue, Method};
 use serde_json::json;
@@ -6,14 +6,11 @@ use sqlx::{query, PgPool};
 use time::{macros::datetime, OffsetDateTime};
 
 use super::*;
-use crate::config::DeploymentMode;
-use crate::db::enums::{BillingPlan, BillingStatus};
 use crate::db::events::hash_token;
-use crate::domains::billing::entitlements::team_management_enabled;
 use crate::error::AppErrorCode;
 use crate::test_support::{
     assign_user_to_team, authenticated_json_headers, seed_item, seed_team, seed_user, seed_vault,
-    seed_vault_key, with_api_test_app, with_api_test_app_state,
+    seed_vault_key, with_api_test_app,
 };
 
 fn sample_event(id: &str, timestamp: &str, source: EventSource) -> TeamEvent {
@@ -240,30 +237,6 @@ fn mask_user_agent_handles_common_browsers_and_fallbacks() {
 }
 
 #[test]
-fn team_management_enabled_respects_billing_state_and_mode() {
-    // The console gate resolves entitlement on the team plan; these assertions pin
-    // the billing states it accepts. The gate itself lives in `domains::teams::admin`.
-    let console_gate = |mode: DeploymentMode, billing_status: Option<BillingStatus>| {
-        team_management_enabled(mode.as_str(), Some(BillingPlan::Team), billing_status)
-    };
-
-    assert!(!console_gate(DeploymentMode::Cloud, None));
-    assert!(!console_gate(
-        DeploymentMode::Cloud,
-        Some(BillingStatus::PastDue)
-    ));
-    assert!(console_gate(
-        DeploymentMode::Cloud,
-        Some(BillingStatus::Active)
-    ));
-    assert!(console_gate(
-        DeploymentMode::Cloud,
-        Some(BillingStatus::Trialing)
-    ));
-    assert!(console_gate(DeploymentMode::SelfHosted, None));
-}
-
-#[test]
 fn to_audit_event_maps_actor_entity_network_and_metadata() {
     let row = AuditEventRow {
         id: "audit_1".to_string(),
@@ -459,38 +432,6 @@ async fn team_events_enforce_access_control_and_team_not_found_paths() {
             "Only team owner or admin can access this console",
         );
 
-        let personal_session = app.issue_session(&fixture.personal_owner_user_id).await;
-        let personal_response = app
-            .api_json(
-                Method::GET,
-                "/api/v1/audit-events",
-                None,
-                authenticated_json_headers(&personal_session.token),
-            )
-            .await;
-        personal_response.assert_contract_status();
-        assert_handler_error(
-            &personal_response.body,
-            "FORBIDDEN",
-            "This console is only available on Team plans",
-        );
-
-        let inactive_session = app.issue_session(&fixture.inactive_owner_user_id).await;
-        let inactive_response = app
-            .api_json(
-                Method::GET,
-                "/api/v1/audit-events",
-                None,
-                authenticated_json_headers(&inactive_session.token),
-            )
-            .await;
-        inactive_response.assert_contract_status();
-        assert_handler_error(
-            &inactive_response.body,
-            "FORBIDDEN",
-            "Team management is unavailable until billing is active",
-        );
-
         let no_team_session = app.issue_session(&fixture.no_team_user_id).await;
         let no_team_response = app
             .api_json(
@@ -503,37 +444,6 @@ async fn team_events_enforce_access_control_and_team_not_found_paths() {
         no_team_response.assert_contract_status();
         assert_handler_error(&no_team_response.body, "NOT_FOUND", "Team not found");
     })
-    .await;
-}
-
-#[tokio::test]
-async fn team_events_allow_self_hosted_admins_without_team_plan() {
-    with_api_test_app_state(
-        "audit_team_events_self_hosted",
-        |mut state| {
-            Arc::make_mut(&mut state.config).server.mode = DeploymentMode::SelfHosted;
-            state
-        },
-        |app| async move {
-            let fixture = build_audit_router_fixture(&app.pool).await;
-            let session = app.issue_session(&fixture.personal_owner_user_id).await;
-            let response = app
-                .api_json(
-                    Method::GET,
-                    &format!("/api/v1/audit-events?limit={}", 1),
-                    None,
-                    authenticated_json_headers(&session.token),
-                )
-                .await;
-
-            response.assert_contract_status();
-            assert!(
-                response.body["events"].is_array(),
-                "expected team events payload, got {:?}",
-                response.body
-            );
-        },
-    )
     .await;
 }
 
@@ -815,8 +725,6 @@ async fn team_events_apply_share_other_and_actor_filters() {
 struct AuditRouterFixture {
     owner_user_id: String,
     member_user_id: String,
-    personal_owner_user_id: String,
-    inactive_owner_user_id: String,
     no_team_user_id: String,
     team_id: String,
     share_link_id: String,
@@ -849,8 +757,6 @@ fn assert_transport_error(body: &serde_json::Value, code: &str, message: &str) {
 async fn build_audit_router_fixture(pool: &PgPool) -> AuditRouterFixture {
     let owner_user_id = "audit_owner_user".to_string();
     let member_user_id = "audit_member_user".to_string();
-    let personal_owner_user_id = "audit_personal_owner".to_string();
-    let inactive_owner_user_id = "audit_inactive_owner".to_string();
     let no_team_user_id = "audit_no_team_user".to_string();
     let team_id = "audit_team_main".to_string();
     let share_link_id = "audit_share_link".to_string();
@@ -869,70 +775,11 @@ async fn build_audit_router_fixture(pool: &PgPool) -> AuditRouterFixture {
         "audit-member@example.com",
     )
     .await;
-    seed_user(
-        pool,
-        &personal_owner_user_id,
-        "Personal Owner",
-        "personal-owner@example.com",
-    )
-    .await;
-    seed_user(
-        pool,
-        &inactive_owner_user_id,
-        "Inactive Owner",
-        "inactive-owner@example.com",
-    )
-    .await;
     seed_user(pool, &no_team_user_id, "No Team", "no-team@example.com").await;
 
-    seed_team(
-        pool,
-        &team_id,
-        "Audit Team",
-        &owner_user_id,
-        "organization",
-        "team",
-        "active",
-    )
-    .await;
+    seed_team(pool, &team_id, "Audit Team", &owner_user_id, "organization").await;
     assign_user_to_team(pool, &owner_user_id, &team_id, "owner").await;
     assign_user_to_team(pool, &member_user_id, &team_id, "member").await;
-
-    seed_team(
-        pool,
-        "audit_team_personal",
-        "Personal Team",
-        &personal_owner_user_id,
-        "organization",
-        "personal",
-        "active",
-    )
-    .await;
-    assign_user_to_team(
-        pool,
-        &personal_owner_user_id,
-        "audit_team_personal",
-        "owner",
-    )
-    .await;
-
-    seed_team(
-        pool,
-        "audit_team_inactive",
-        "Inactive Team",
-        &inactive_owner_user_id,
-        "organization",
-        "team",
-        "past_due",
-    )
-    .await;
-    assign_user_to_team(
-        pool,
-        &inactive_owner_user_id,
-        "audit_team_inactive",
-        "owner",
-    )
-    .await;
 
     let vault_id = "audit_vault".to_string();
     let item_id = "audit_item".to_string();
@@ -969,8 +816,6 @@ async fn build_audit_router_fixture(pool: &PgPool) -> AuditRouterFixture {
     AuditRouterFixture {
         owner_user_id,
         member_user_id,
-        personal_owner_user_id,
-        inactive_owner_user_id,
         no_team_user_id,
         team_id,
         share_link_id,

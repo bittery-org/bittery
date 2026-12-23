@@ -138,7 +138,7 @@ impl Write {
             ),
             Self::Invite => (
                 Method::POST,
-                "/api/v1/teams/vault_paid_team/invitations".into(),
+                "/api/v1/teams/vault_team/invitations".into(),
                 json!({ "email": "new@example.com", "pendingVaultKeys": [{ "vaultId": TEAM_VAULT, "encryptedVaultKey": KEPT, "vaultKeyVersion": key_version }] }),
             ),
             Self::ChangePassword => (

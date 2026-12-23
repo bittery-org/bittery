@@ -87,7 +87,7 @@ Located at `packages/crypto/src/storage-tauri.ts`, provides:
 
 ## Environment Variables
 
-Create `.env` file:
+The sign-in page asks for the address of the Server. For development, a `.env` file can fill it in:
 
 ```bash
 VITE_SERVER_URL=http://localhost:3000

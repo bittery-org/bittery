@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use fred::prelude::Pool as RedisPool;
 use sqlx::PgPool;
 
 use crate::{
@@ -9,27 +8,19 @@ use crate::{
     integrations::{
         favicon::{RemoteDocumentFetcher, ReqwestRemoteDocumentFetcher},
         storage::{ObjectStorage, UnavailableObjectStorage},
-        stripe::BillingGateway,
     },
-    shared::{
-        connection_registry::ConnectionRegistry,
-        rate_limit::{PostgresRateLimiter, RateLimiter},
-    },
+    shared::rate_limit::{PostgresRateLimiter, RateLimiter},
 };
 
 #[derive(Clone)]
 pub struct AppState {
     pub(crate) config: Arc<Config>,
     pub db_pool: PgPool,
-    pub redis: Option<RedisPool>,
     pub sessions: SessionService,
-    pub connection_registry: ConnectionRegistry,
     pub sync_pubsub: SyncPubSub,
-    pub instance_id: String,
     pub rate_limiter: Arc<dyn RateLimiter>,
     pub object_storage: Arc<dyn ObjectStorage>,
     pub remote_documents: Arc<dyn RemoteDocumentFetcher>,
-    pub billing_gateway: Option<Arc<dyn BillingGateway>>,
 }
 
 impl AppState {
@@ -37,15 +28,11 @@ impl AppState {
         Self {
             config,
             db_pool: pool.clone(),
-            redis: None,
             sessions: SessionService::from_pool(pool.clone()),
-            connection_registry: ConnectionRegistry::none(),
             sync_pubsub: SyncPubSub::new(),
-            instance_id: uuid::Uuid::new_v4().to_string(),
             rate_limiter: Arc::new(PostgresRateLimiter::new(pool)),
             object_storage: Arc::new(UnavailableObjectStorage::new(None)),
             remote_documents: Arc::new(ReqwestRemoteDocumentFetcher::new()),
-            billing_gateway: None,
         }
     }
 
@@ -56,14 +43,6 @@ impl AppState {
 
     pub fn with_rate_limiter(mut self, rate_limiter: Arc<dyn RateLimiter>) -> Self {
         self.rate_limiter = rate_limiter;
-        self
-    }
-
-    pub fn with_redis(mut self, redis: Option<RedisPool>) -> Self {
-        if let Some(ref pool) = redis {
-            self.connection_registry = ConnectionRegistry::new(pool.clone());
-        }
-        self.redis = redis;
         self
     }
 
@@ -79,11 +58,6 @@ impl AppState {
 
     pub fn with_remote_documents(mut self, fetcher: Arc<dyn RemoteDocumentFetcher>) -> Self {
         self.remote_documents = fetcher;
-        self
-    }
-
-    pub fn with_billing_gateway(mut self, gateway: Arc<dyn BillingGateway>) -> Self {
-        self.billing_gateway = Some(gateway);
         self
     }
 

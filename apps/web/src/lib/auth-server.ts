@@ -1,4 +1,4 @@
-import { normalizeServerUrl } from "@bittery/shared/server-url";
+import { NO_SERVER_URL, normalizeServerUrl } from "@bittery/shared/server-url";
 
 const BOOTSTRAP_TRANSPORT_POLICY = {
 	operatorEnabled: true,
@@ -14,8 +14,7 @@ export function resolveAuthBootstrapServerUrl(value: string): string {
 }
 
 /**
- * Returns the server URL from the VITE_SERVER_URL environment variable.
- * Falls back to the current origin or localhost if not set.
+ * The Server this page was loaded from, or `VITE_SERVER_URL` in development.
  */
 export function getServerUrl(): string {
 	const configured = import.meta.env.VITE_SERVER_URL;
@@ -25,5 +24,6 @@ export function getServerUrl(): string {
 	if (typeof window !== "undefined") {
 		return resolveAuthBootstrapServerUrl(window.location.origin);
 	}
-	return "http://localhost:3000";
+	// A prerender asks no Server.
+	return NO_SERVER_URL;
 }

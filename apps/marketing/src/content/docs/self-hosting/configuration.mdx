@@ -14,12 +14,13 @@ All configuration is done through environment variables on the **server** servic
 | Variable | Description |
 |----------|-------------|
 | `DATABASE_URL` | PostgreSQL connection string. When using built-in Postgres: `postgresql://bittery:${DB_PASSWORD}@postgres:5432/bittery` |
-| `JWT_SECRET` | Secret key for signing authentication tokens. Generate with `openssl rand -hex 32` |
+| `JWT_SECRET` | Secret that signs short-lived tokens, for example for recovery and for uploads. Generate with `openssl rand -hex 32` |
+| `WEB_APP_URL` | Address people open in the browser. Share links lead there. The Compose stack sets it to `https://${DOMAIN}` |
 | `DOMAIN` | Your domain name (used by Caddy for TLS) |
 | `BITTERY_RELEASE` | Exact release tag used by both the server and web images |
 
 <Callout type="danger">
-Never reuse `JWT_SECRET` across instances or commit it to version control. Rotating this secret will invalidate all active sessions.
+Never reuse `JWT_SECRET` across instances or commit it to version control. Rotating it ends account recoveries and uploads that are under way. Sessions stay valid.
 </Callout>
 
 ## Transport security
@@ -34,9 +35,6 @@ are managed outside Bittery.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `BITTERY_MODE` | `self-hosted` | Operating mode. Use `self-hosted` for self-hosted deployments |
-| `BITTERY_CLOUD_PUBLIC_SIGNUP` | `true` | Cloud-only flag. Set `false` on hosted Bittery Cloud to make signup invite-only |
-| `BITTERY_CLOUD_BILLING_ENABLED` | `true` | Cloud-only flag. Set `false` on hosted Bittery Cloud to disable Stripe billing |
 | `BITTERY_ALLOW_INSECURE_HTTP` | `false` | Advertise operator permission for non-loopback HTTP. Each client account must still confirm before sending credentials |
 | `CORS_ORIGIN` | `https://${DOMAIN}` | Comma-separated list of allowed origins for API requests |
 | `REQUEST_TIMEOUT_SECONDS` | `30` | Maximum duration for ordinary HTTP requests. The long-lived sync event stream is exempt |
@@ -81,9 +79,6 @@ Override the maximum request counts below. The time windows are fixed in code; o
 | `RATE_LIMIT_LOGIN_EMAIL` | `10` | Login attempts per 15 minutes per email |
 | `RATE_LIMIT_SIGNUP_IP` | `10` | Signups per hour per IP |
 | `RATE_LIMIT_SIGNUP_EMAIL` | `5` | Signups per hour per email |
-| `RATE_LIMIT_SIGNUP_VERIFY_REQUEST` | `5` | Signup verification code requests per hour, counted independently per email and per IP |
-| `RATE_LIMIT_SIGNUP_VERIFY_MAX` | `10` | Failed signup verification code guesses per email before lockout |
-| `RATE_LIMIT_SIGNUP_VERIFY_LOCK_MINUTES` | `15` | Signup verification lockout duration in minutes |
 | `RATE_LIMIT_RECOVERY_REQUEST` | `5` | Recovery requests per hour |
 | `RATE_LIMIT_RECOVERY_VERIFY_MAX` | `5` | Recovery verification attempts before lockout |
 | `RATE_LIMIT_RECOVERY_LOCK_MINUTES` | `15` | Recovery lockout duration in minutes |
@@ -94,10 +89,6 @@ Override the maximum request counts below. The time windows are fixed in code; o
 | `RATE_LIMIT_KEY_ROTATION` | `100` | Started vault key replacements per hour per user. Removing a member starts one for each vault the person manages |
 | `RATE_LIMIT_DEVICE_REVOKE` | `10` | Session revocations per 15 minutes per authenticated device |
 | `RATE_LIMIT_DEVICE_RENAME` | `30` | Session renames per 15 minutes per authenticated device |
-
-<Callout type="info">
-`RATE_LIMIT_SIGNUP_VERIFY_MAX` counts failed guesses against the email address, not against a single code, and **requesting a new verification code does not reset it**. That is deliberate: the per-code counter in the database does reset with every new code, so without this an attacker could buy a fresh set of guesses just by asking for another email. The count clears only on a successful verification or once the `RATE_LIMIT_SIGNUP_VERIFY_LOCK_MINUTES` lockout has elapsed — a locked-out user has to wait the window out, and sending themselves another code will not help.
-</Callout>
 
 ## Object storage (S3-compatible)
 
@@ -136,7 +127,6 @@ These apply when using the `builtin-db` profile:
 | Variable | Description |
 |----------|-------------|
 | `VITE_SERVER_URL` | API server URL. Inlined at build time by Vite |
-| `VITE_BILLING_MARKETING_ENABLED` | Marketing-site flag for hosted pricing and billing documentation. Defaults to disabled |
 
 <Callout type="info">
 Since `VITE_SERVER_URL` is inlined at build time, changing it requires rebuilding the web image. For Docker Compose deployments with Caddy, the web app and server share the same domain, so this is not needed.

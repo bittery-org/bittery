@@ -1173,7 +1173,6 @@ impl Runtime {
             let grant = match grant {
                 AuthenticatedOutcome::Ok(AttachmentUploadGrantAnswer::Grant(grant)) => grant,
                 AuthenticatedOutcome::Ok(AttachmentUploadGrantAnswer::AccessDenied) => return Err(RuntimeError::new(RuntimeErrorCode::AccessDenied, "Attachment Upload was denied")),
-                AuthenticatedOutcome::Ok(AttachmentUploadGrantAnswer::QuotaRejected) => return Err(RuntimeError::new(RuntimeErrorCode::QuotaExceeded, "Attachment quota was exceeded")),
                 AuthenticatedOutcome::Ok(AttachmentUploadGrantAnswer::SizeRejected) => return Err(size_rejected("Attachment size was rejected")),
                 AuthenticatedOutcome::Ok(AttachmentUploadGrantAnswer::Conflict) | AuthenticatedOutcome::Transient => return Err(retryable("Attachment Upload grant failed")),
                 AuthenticatedOutcome::ReauthenticationRequired => { self.mark_reauthentication_required(&account_id); return Err(authentication_required()); }
@@ -1312,7 +1311,6 @@ impl Runtime {
                 AuthenticatedOutcome::Ok(AttachmentMetadataCreateAnswer::Created(created)) if created.attachment_id == grant.attachment_id => {},
                 AuthenticatedOutcome::Ok(AttachmentMetadataCreateAnswer::Created(_)) => return Err(invariant("Attachment metadata returned a foreign identity")),
                 AuthenticatedOutcome::Ok(AttachmentMetadataCreateAnswer::AccessDenied) => return Err(RuntimeError::new(RuntimeErrorCode::AccessDenied, "Attachment metadata creation was denied")),
-                AuthenticatedOutcome::Ok(AttachmentMetadataCreateAnswer::QuotaRejected) => return Err(RuntimeError::new(RuntimeErrorCode::QuotaExceeded, "Attachment quota was exceeded")),
                 AuthenticatedOutcome::Ok(AttachmentMetadataCreateAnswer::Missing) => return Err(RuntimeError::new(RuntimeErrorCode::AuthorityMissing, "Item authority is missing")),
                 AuthenticatedOutcome::Ok(AttachmentMetadataCreateAnswer::Rejected) if !upload_was_ambiguous => return Err(retryable("Attachment metadata was rejected")),
                 AuthenticatedOutcome::Ok(AttachmentMetadataCreateAnswer::Rejected) => {},

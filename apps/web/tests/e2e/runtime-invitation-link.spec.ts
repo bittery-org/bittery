@@ -7,7 +7,6 @@ import {
 	type TestUser,
 	test,
 } from "../fixtures/auth";
-import { activateTeamPlan } from "../fixtures/billing";
 import { runE2eSql, sqlString } from "../fixtures/e2e-database";
 import { uiText } from "../fixtures/messages";
 import { inviteMember, memberRow, openTeamPage } from "../fixtures/team";
@@ -40,8 +39,7 @@ test.beforeAll(async ({ browser }) => {
 	const context = await browser.newContext();
 	try {
 		const page = await context.newPage();
-		owner = await signUp(page, generateTestUser(), { plan: "team" });
-		activateTeamPlan(owner.email);
+		owner = await signUp(page, generateTestUser());
 		await openTeamPage(page);
 		// Before their signup: the Server invites nobody who has an Account.
 		for (const { email } of [accepting, declining])

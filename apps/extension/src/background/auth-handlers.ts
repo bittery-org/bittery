@@ -51,8 +51,6 @@ import {
 import { reconcileClientRuntime } from "./vault-runtime";
 import { vaultSession } from "./vault-session";
 
-const DEFAULT_SERVER_URL = "http://localhost:3000";
-
 /**
  * Handle LOGIN message - Full SRP authentication
  */
@@ -61,8 +59,7 @@ export async function handleLogin(
 	runtime: ClientRuntime,
 ): Promise<Acknowledgement> {
 	const publication = await localMaterialPublication.capture();
-	const { email, password, secretKey } = payload;
-	const serverUrl = payload.serverUrl ?? DEFAULT_SERVER_URL;
+	const { email, password, secretKey, serverUrl } = payload;
 
 	// Perform SRP login using shared utility
 	const loginApiClient = createApiClientForServer(serverUrl, undefined, {

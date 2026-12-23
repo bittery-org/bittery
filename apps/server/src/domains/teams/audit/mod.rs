@@ -6,12 +6,7 @@ use serde_json::{json, Value};
 use sqlx::{query_as, PgPool};
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
-use crate::{
-    config::DeploymentMode,
-    db::enums::{BillingPlan, BillingStatus, TeamRole},
-    error::AppError,
-    shared::transaction::database_error,
-};
+use crate::{db::enums::TeamRole, error::AppError, shared::transaction::database_error};
 
 use super::admin::authorize_team_admin;
 
@@ -21,8 +16,6 @@ pub(crate) mod routes;
 pub(super) struct AuditActorRow {
     pub(super) team_id: Option<String>,
     pub(super) role: TeamRole,
-    pub(super) billing_plan: Option<BillingPlan>,
-    pub(super) billing_status: Option<BillingStatus>,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -70,13 +63,13 @@ struct AuditEventFilter<'a> {
 
 pub(super) async fn load_actor(pool: &PgPool, user_id: &str) -> Result<AuditActorRow, AppError> {
     query_as::<_, AuditActorRow>(
-		"SELECT u.team_id, u.role::text AS role, t.billing_plan::text AS billing_plan, t.billing_status::text AS billing_status FROM \"user\" u LEFT JOIN team t ON u.team_id = t.id WHERE u.id = $1 LIMIT 1",
-	)
-	.bind(user_id)
-	.fetch_optional(pool)
-	.await
-	.map_err(|error| database_error(error, "Failed to load team actor"))?
-	.ok_or_else(|| AppError::not_found("Team not found"))
+        "SELECT team_id, role::text AS role FROM \"user\" WHERE id = $1 LIMIT 1",
+    )
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|error| database_error(error, "Failed to load team actor"))?
+    .ok_or_else(|| AppError::not_found("Team not found"))
 }
 
 async fn load_team_members(pool: &PgPool, team_id: &str) -> Result<Vec<TeamMemberRow>, AppError> {
@@ -300,12 +293,9 @@ struct CursorPayload {
 pub(crate) async fn get_team_events(
     pool: &sqlx::PgPool,
     user_id: &str,
-    deployment_mode: DeploymentMode,
     input: TeamEventsInput,
 ) -> Result<TeamEventsResponse, AppError> {
-    let team_id = authorize_team_admin(pool, user_id, deployment_mode)
-        .await?
-        .team_id;
+    let team_id = authorize_team_admin(pool, user_id).await?.team_id;
 
     let members = load_team_members(pool, &team_id).await?;
     let member_map = HashMap::<String, TeamMemberRow>::from_iter(

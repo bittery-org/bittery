@@ -29,15 +29,6 @@ use crate::http::{
 };
 
 request_dto!(EmailCheckRequest { email: String });
-request_dto!(SignupVerificationRequest {
-    email: String,
-    invitation_token: Option<String>,
-});
-request_dto!(VerifySignupVerificationRequest {
-    email: String,
-    code: String,
-    invitation_token: Option<String>,
-});
 request_dto!(KdfParamsRequest {
     schema_version: u32,
     algorithm: String,
@@ -47,11 +38,8 @@ request_dto!(SignupRequest {
     user_id: Option<String>,
     vault_id: Option<String>,
     email: String,
-    signup_verification_token: String,
     invitation_token: Option<String>,
     name: String,
-    plan: Option<String>,
-    organization_name: Option<String>,
     secret_key_hint: String,
     srp_salt: String,
     srp_verifier: String,
@@ -136,12 +124,8 @@ request_dto!(RenameSessionRequest {
 });
 
 response_dto!(RegistrationStatusResponse {
-    mode: String,
-    billing_enabled: bool,
+    /// True until the first person has signed up.
     allow_public_signup: bool,
-    requires_email_verification: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    reason: Option<String>,
 });
 response_dto!(DeleteAccountResponse {
     request_id: String,
@@ -150,11 +134,6 @@ response_dto!(DeleteAccountResponse {
 response_dto!(EmailCheckResponse {
     exists: bool,
     secret_key_hint: String,
-});
-response_dto!(VerifySignupVerificationResponse {
-    success: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    signup_verification_token: Option<String>,
 });
 response_dto!(KdfParamsResponse {
     schema_version: u32,
@@ -328,60 +307,11 @@ async fn registration_status(
 ) -> Result<Json<RegistrationStatusResponse>, ApiError> {
     let response = auth::registration_status(&state).await?;
     Ok(Json(RegistrationStatusResponse {
-        mode: response.mode,
-        billing_enabled: response.billing_enabled,
         allow_public_signup: response.allow_public_signup,
-        requires_email_verification: response.requires_email_verification,
-        reason: response.reason,
     }))
 }
 
-#[utoipa::path(post, path = "/auth/signup-verifications", operation_id = "requestSignupVerification", request_body = SignupVerificationRequest, responses((status = 202, body = SuccessResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 403, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying")))))]
-async fn request_signup_verification(
-    State(state): State<AppState>,
-    request: PublicRequest,
-    ApiJson(input): ApiJson<SignupVerificationRequest>,
-) -> Result<(axum::http::StatusCode, Json<SuccessResponse>), ApiError> {
-    let response = auth::request_signup_verification(
-        &state,
-        &request.metadata,
-        auth::RequestSignupVerificationInput {
-            email: input.email,
-            invitation_token: input.invitation_token,
-        },
-    )
-    .await?;
-    Ok((
-        axum::http::StatusCode::ACCEPTED,
-        Json(SuccessResponse {
-            success: response.success,
-        }),
-    ))
-}
-
-#[utoipa::path(post, path = "/auth/signup-verifications/verify", operation_id = "verifySignupVerification", request_body = VerifySignupVerificationRequest, responses((status = 200, body = VerifySignupVerificationResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 404, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying")))))]
-async fn verify_signup_verification(
-    State(state): State<AppState>,
-    request: PublicRequest,
-    ApiJson(input): ApiJson<VerifySignupVerificationRequest>,
-) -> Result<Json<VerifySignupVerificationResponse>, ApiError> {
-    let response = auth::verify_signup_verification(
-        &state,
-        &request.metadata,
-        auth::VerifySignupVerificationInput {
-            email: input.email,
-            code: input.code,
-            invitation_token: input.invitation_token,
-        },
-    )
-    .await?;
-    Ok(Json(VerifySignupVerificationResponse {
-        success: response.success,
-        signup_verification_token: response.signup_verification_token,
-    }))
-}
-
-#[utoipa::path(post, path = "/auth/signups", operation_id = "signup", request_body = SignupRequest, responses((status = 201, body = SignupResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, description = "Signup verification token is missing or invalid", body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 403, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 404, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 409, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, description = "Signup rate limit exceeded", body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying")))))]
+#[utoipa::path(post, path = "/auth/signups", operation_id = "signup", request_body = SignupRequest, responses((status = 201, body = SignupResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 403, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 404, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 409, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, description = "Signup rate limit exceeded", body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying")))))]
 async fn signup(
     State(state): State<AppState>,
     request: PublicRequest,
@@ -396,7 +326,6 @@ async fn signup(
                 user_id: input.user_id,
                 vault_id: input.vault_id,
                 email: input.email,
-                signup_verification_token: input.signup_verification_token,
                 name: input.name,
                 secret_key_hint: input.secret_key_hint,
                 srp_salt: input.srp_salt,
@@ -418,10 +347,7 @@ async fn signup(
                 user_id: input.user_id,
                 vault_id: input.vault_id,
                 email: input.email,
-                signup_verification_token: input.signup_verification_token,
                 name: input.name,
-                plan: input.plan,
-                organization_name: input.organization_name,
                 secret_key_hint: input.secret_key_hint,
                 srp_salt: input.srp_salt,
                 srp_verifier: input.srp_verifier,
@@ -815,8 +741,6 @@ pub(crate) fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(registration_status))
         .routes(routes!(check_email))
-        .routes(routes!(request_signup_verification))
-        .routes(routes!(verify_signup_verification))
         .routes(routes!(signup))
         .routes(routes!(start_login))
         .routes(routes!(finish_login))
@@ -997,8 +921,6 @@ mod tests {
         let expected = [
             ("/auth/registration-status", "get"),
             ("/auth/email-checks", "post"),
-            ("/auth/signup-verifications", "post"),
-            ("/auth/signup-verifications/verify", "post"),
             ("/auth/signups", "post"),
             ("/auth/login-attempts", "post"),
             ("/auth/login-attempts/{attemptId}/finish", "post"),
@@ -1050,7 +972,6 @@ mod tests {
         );
 
         for (path, method, status) in [
-            ("/auth/signups", "post", "401"),
             ("/auth/signups", "post", "429"),
             ("/users/me/password-changes", "post", "500"),
             ("/sessions/{sessionId}", "delete", "400"),

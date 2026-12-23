@@ -11,7 +11,10 @@
 import { AccountResolver } from "@bittery/core/services/account-resolver";
 import { handleTravelModeSyncEvent } from "@bittery/core/services/travel-mode-sync";
 import type { VaultRepository } from "@bittery/core/services/vault-repository";
-import { createAccountApiClient } from "@bittery/shared/api-client-factory";
+import {
+	createAccountApiClient,
+	getDefaultServerUrl,
+} from "@bittery/shared/api-client-factory";
 import type { ActiveAccountId } from "@bittery/storage/types";
 import type {
 	SyncApiClient,
@@ -25,8 +28,6 @@ import { vaultRepository } from "../../lib/vault-runtime";
 import { desktopClient } from "../desktop-client";
 import { nativeMessagingClient } from "../native-messaging-client";
 import { reconcileOutboundOperationOutcome } from "../outbound-drain";
-
-const DEFAULT_SERVER_URL = "http://localhost:3000";
 
 export type SyncConnectionContext = {
 	accountId: string | null;
@@ -261,7 +262,9 @@ export function createSyncCacheService(
 	}
 
 	async function getServerUrlForAccountId(accountId: string): Promise<string> {
-		return (await deps.storage.getServerUrl(accountId)) ?? DEFAULT_SERVER_URL;
+		return (
+			(await deps.storage.getServerUrl(accountId)) ?? getDefaultServerUrl()
+		);
 	}
 
 	async function getAccountClientForAccountId(

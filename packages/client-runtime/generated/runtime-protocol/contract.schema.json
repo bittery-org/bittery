@@ -329,40 +329,6 @@
         "createdAt"
       ]
     },
-    "AttachmentUsageData": {
-      "type": "object",
-      "properties": {
-        "attachmentsEnabled": {
-          "type": "boolean"
-        },
-        "committedStorageBytes": {
-          "type": "string",
-          "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$"
-        },
-        "mode": {
-          "$ref": "#/$defs/BillingDeploymentMode"
-        },
-        "quotaBytes": {
-          "description": "`None` is unlimited.",
-          "anyOf": [
-            {
-              "type": "string",
-              "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "mode",
-        "attachmentsEnabled",
-        "committedStorageBytes",
-        "quotaBytes"
-      ]
-    },
     "AuditActionGroup": {
       "type": "string",
       "enum": [
@@ -725,224 +691,6 @@
         "name",
         "email",
         "publicKey"
-      ]
-    },
-    "BillingCheckoutPlan": {
-      "description": "The paid plans a checkout may target; the free plan never needs one.",
-      "type": "string",
-      "enum": [
-        "personal",
-        "family",
-        "team"
-      ]
-    },
-    "BillingDeploymentMode": {
-      "type": "string",
-      "enum": [
-        "cloud",
-        "self-hosted"
-      ]
-    },
-    "BillingEntitlementFlags": {
-      "type": "object",
-      "properties": {
-        "attachments": {
-          "type": "boolean"
-        },
-        "billingPortal": {
-          "type": "boolean"
-        },
-        "sentinel": {
-          "type": "boolean"
-        },
-        "shareLinks": {
-          "type": "boolean"
-        },
-        "teamManagement": {
-          "type": "boolean"
-        },
-        "vaultSharing": {
-          "type": "boolean"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "sentinel",
-        "teamManagement",
-        "vaultSharing",
-        "shareLinks",
-        "billingPortal",
-        "attachments"
-      ]
-    },
-    "BillingEntitlementLimits": {
-      "description": "`None` is unlimited. Byte and count limits are canonical decimal strings on the wire.",
-      "type": "object",
-      "properties": {
-        "attachmentMaxFileSizeBytes": {
-          "anyOf": [
-            {
-              "type": "string",
-              "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "attachmentStorageBytes": {
-          "anyOf": [
-            {
-              "type": "string",
-              "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "shareLinks": {
-          "anyOf": [
-            {
-              "type": "string",
-              "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "sharedVaults": {
-          "anyOf": [
-            {
-              "type": "string",
-              "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "attachmentMaxFileSizeBytes",
-        "attachmentStorageBytes",
-        "shareLinks",
-        "sharedVaults"
-      ]
-    },
-    "BillingEntitlementsData": {
-      "type": "object",
-      "properties": {
-        "billingEnabled": {
-          "type": "boolean"
-        },
-        "entitlements": {
-          "$ref": "#/$defs/BillingEntitlementFlags"
-        },
-        "isActive": {
-          "type": "boolean"
-        },
-        "limits": {
-          "$ref": "#/$defs/BillingEntitlementLimits"
-        },
-        "mode": {
-          "$ref": "#/$defs/BillingDeploymentMode"
-        },
-        "plan": {
-          "$ref": "#/$defs/BillingPlanId"
-        },
-        "status": {
-          "$ref": "#/$defs/BillingSubscriptionStatus"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "mode",
-        "billingEnabled",
-        "plan",
-        "status",
-        "isActive",
-        "entitlements",
-        "limits"
-      ]
-    },
-    "BillingPlanId": {
-      "type": "string",
-      "enum": [
-        "free",
-        "personal",
-        "family",
-        "team"
-      ]
-    },
-    "BillingStatusData": {
-      "description": "The subscription as the owner or an admin sees it. Payment-provider customer, price and\nsubscription identifiers stay on the Server; only whether a customer exists is exposed.",
-      "type": "object",
-      "properties": {
-        "cancelAtPeriodEnd": {
-          "type": "boolean"
-        },
-        "currentPeriodEnd": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "enabled": {
-          "type": "boolean"
-        },
-        "hasBillingCustomer": {
-          "type": "boolean"
-        },
-        "isActive": {
-          "type": "boolean"
-        },
-        "plan": {
-          "$ref": "#/$defs/BillingPlanId"
-        },
-        "providerConfigured": {
-          "type": "boolean"
-        },
-        "requiresPayment": {
-          "type": "boolean"
-        },
-        "seatsPurchased": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "minimum": 0
-        },
-        "status": {
-          "$ref": "#/$defs/BillingSubscriptionStatus"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "enabled",
-        "providerConfigured",
-        "plan",
-        "status",
-        "isActive",
-        "requiresPayment",
-        "cancelAtPeriodEnd",
-        "currentPeriodEnd",
-        "seatsPurchased",
-        "hasBillingCustomer"
-      ]
-    },
-    "BillingSubscriptionStatus": {
-      "type": "string",
-      "enum": [
-        "none",
-        "incomplete",
-        "trialing",
-        "active",
-        "past_due",
-        "canceled",
-        "unpaid"
       ]
     },
     "BiometricAccountAvailability": {
@@ -1736,7 +1484,6 @@
         "INVALID_OPERATION_ID",
         "OPERATION_ID_REUSED",
         "OPERATION_OUTCOME_NOT_FOUND",
-        "ATTACHMENT_QUOTA_EXCEEDED",
         "VAULT_KEY_SUPERSEDED",
         "RECENT_SIGN_IN_REQUIRED"
       ]
@@ -1920,145 +1667,6 @@
         "recipientUserId",
         "publicKey",
         "fingerprint"
-      ]
-    },
-    "InvitationComposerData": {
-      "type": "object",
-      "properties": {
-        "billingEnabled": {
-          "type": "boolean"
-        },
-        "seatPreview": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/InvitationSeatPreview"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "teamId": {
-          "type": "string"
-        },
-        "teamPlanActive": {
-          "type": "boolean"
-        },
-        "vaults": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/InvitationComposerVault"
-          }
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "teamId",
-        "vaults",
-        "billingEnabled",
-        "teamPlanActive",
-        "seatPreview"
-      ]
-    },
-    "InvitationComposerVault": {
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "name": {
-          "type": "string"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "id",
-        "name"
-      ]
-    },
-    "InvitationSeatPreview": {
-      "type": "object",
-      "properties": {
-        "currency": {
-          "type": "string"
-        },
-        "currentQuantity": {
-          "type": "string"
-        },
-        "estimatedNextPaymentCents": {
-          "type": "string"
-        },
-        "lines": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/InvitationSeatPreviewLine"
-          }
-        },
-        "nextQuantity": {
-          "type": "string"
-        },
-        "totalLineItemsCents": {
-          "type": "string"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "currency",
-        "currentQuantity",
-        "nextQuantity",
-        "estimatedNextPaymentCents",
-        "totalLineItemsCents",
-        "lines"
-      ]
-    },
-    "InvitationSeatPreviewLine": {
-      "type": "object",
-      "properties": {
-        "amountCents": {
-          "type": "string"
-        },
-        "currency": {
-          "type": "string"
-        },
-        "description": {
-          "type": "string"
-        },
-        "id": {
-          "type": "string"
-        },
-        "isProration": {
-          "type": "boolean"
-        },
-        "periodEnd": {
-          "type": "string"
-        },
-        "periodStart": {
-          "type": "string"
-        },
-        "quantity": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "unitAmountCents": {
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "id",
-        "description",
-        "amountCents",
-        "currency",
-        "periodStart",
-        "periodEnd",
-        "quantity",
-        "unitAmountCents",
-        "isProration"
       ]
     },
     "InvitationStatus": {
@@ -3711,27 +3319,6 @@
             "accountId": {
               "type": "string"
             },
-            "teamId": {
-              "type": "string"
-            },
-            "type": {
-              "type": "string",
-              "const": "readInvitationComposer"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "accountId",
-            "teamId"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "accountId": {
-              "type": "string"
-            },
             "email": {
               "type": "string"
             },
@@ -3889,95 +3476,6 @@
             },
             "type": {
               "type": "string",
-              "const": "readEntitlements"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "accountId"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "accountId": {
-              "type": "string"
-            },
-            "type": {
-              "type": "string",
-              "const": "readBillingStatus"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "accountId"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "accountId": {
-              "type": "string"
-            },
-            "type": {
-              "type": "string",
-              "const": "readAttachmentUsage"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "accountId"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "accountId": {
-              "type": "string"
-            },
-            "plan": {
-              "$ref": "#/$defs/BillingCheckoutPlan"
-            },
-            "type": {
-              "type": "string",
-              "const": "startBillingCheckout"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "accountId",
-            "plan"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "accountId": {
-              "type": "string"
-            },
-            "type": {
-              "type": "string",
-              "const": "openBillingPortal"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "accountId"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "accountId": {
-              "type": "string"
-            },
-            "type": {
-              "type": "string",
               "const": "readDeviceSessions"
             }
           },
@@ -4117,27 +3615,6 @@
             "accountId",
             "teamId",
             "name"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "accountId": {
-              "type": "string"
-            },
-            "teamId": {
-              "type": "string"
-            },
-            "type": {
-              "type": "string",
-              "const": "deleteTeam"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "accountId",
-            "teamId"
           ]
         },
         {
@@ -4624,27 +4101,7 @@
             "name": {
               "type": "string"
             },
-            "organizationName": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "plan": {
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/SignupPlan"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
             "serverUrl": {
-              "type": "string"
-            },
-            "signupVerificationToken": {
-              "description": "Empty on a Server that does not verify the email address.",
               "type": "string"
             },
             "type": {
@@ -4659,10 +4116,7 @@
             "email",
             "name",
             "masterPassword",
-            "signupVerificationToken",
             "invitationToken",
-            "plan",
-            "organizationName",
             "insecureTransportConfirmed"
           ]
         },
@@ -6022,23 +5476,6 @@
         {
           "type": "object",
           "properties": {
-            "composer": {
-              "$ref": "#/$defs/InvitationComposerData"
-            },
-            "type": {
-              "type": "string",
-              "const": "invitationComposer"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "composer"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
             "candidate": {
               "anyOf": [
                 {
@@ -6253,75 +5690,6 @@
         {
           "type": "object",
           "properties": {
-            "entitlements": {
-              "$ref": "#/$defs/BillingEntitlementsData"
-            },
-            "type": {
-              "type": "string",
-              "const": "billingEntitlements"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "entitlements"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "status": {
-              "$ref": "#/$defs/BillingStatusData"
-            },
-            "type": {
-              "type": "string",
-              "const": "billingStatus"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "status"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "type": {
-              "type": "string",
-              "const": "attachmentUsage"
-            },
-            "usage": {
-              "$ref": "#/$defs/AttachmentUsageData"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "usage"
-          ]
-        },
-        {
-          "description": "An absolute `https` payment-provider URL the host navigates to at top level.",
-          "type": "object",
-          "properties": {
-            "type": {
-              "type": "string",
-              "const": "billingRedirect"
-            },
-            "url": {
-              "type": "string"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "url"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
             "sessions": {
               "type": "array",
               "items": {
@@ -6480,24 +5848,6 @@
           "required": [
             "type",
             "vaultId"
-          ]
-        },
-        {
-          "description": "The Server deleted the Team. The Account's new Team and any lost access arrive through\nSync and fresh reads, never through a local write.",
-          "type": "object",
-          "properties": {
-            "teamId": {
-              "type": "string"
-            },
-            "type": {
-              "type": "string",
-              "const": "teamDeleted"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "teamId"
           ]
         },
         {
@@ -7699,19 +7049,7 @@
       "type": "string",
       "enum": [
         "itemMissing",
-        "readOnly",
-        "notInPlan",
-        "limitReached"
-      ]
-    },
-    "SignupPlan": {
-      "description": "The plan a cloud signup starts with. The checkout of a paid one follows the signup.",
-      "type": "string",
-      "enum": [
-        "free",
-        "personal",
-        "family",
-        "team"
+        "readOnly"
       ]
     },
     "TeamAdminData": {
@@ -7920,9 +7258,6 @@
             }
           ]
         },
-        "teamManagementEnabled": {
-          "type": "boolean"
-        },
         "user": {
           "$ref": "#/$defs/TeamPageUser"
         }
@@ -7932,8 +7267,7 @@
         "user",
         "team",
         "members",
-        "invitations",
-        "teamManagementEnabled"
+        "invitations"
       ]
     },
     "TeamPageDetails": {
@@ -7953,13 +7287,6 @@
         },
         "memberCount": {
           "type": "string"
-        },
-        "memberLimit": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "minimum": 0
         },
         "name": {
           "type": "string"
@@ -7986,7 +7313,6 @@
         "ownerName",
         "userRole",
         "memberCount",
-        "memberLimit",
         "createdAt",
         "updatedAt"
       ]

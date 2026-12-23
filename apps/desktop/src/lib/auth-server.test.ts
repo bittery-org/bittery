@@ -174,27 +174,18 @@ describe("resolving the active server", () => {
 		expect(await resolveActiveAuthServerUrl()).toBe("https://stored.example");
 	});
 
-	/**
-	 * The documented reason this branch exists: after a restart or a sign-out
-	 * there is no active account and no active URL, and jumping to the build
-	 * default would silently point the sign-in at the wrong server for anyone
-	 * self-hosting.
-	 */
-	test("falls back to the first account that has a server, not the build default", async () => {
+	test("falls back to the first account that has a server", async () => {
 		accounts.push({ accountId: "no-server" }, { accountId: "has-server" });
-		serverUrlByAccount.set("has-server", "https://self-hosted.example");
+		serverUrlByAccount.set("has-server", "https://vault.example");
 
-		expect(await resolveActiveAuthServerUrl()).toBe(
-			"https://self-hosted.example",
-		);
-		expect(readKnownServerUrls()).toContain("https://self-hosted.example");
+		expect(await resolveActiveAuthServerUrl()).toBe("https://vault.example");
+		expect(readKnownServerUrls()).toContain("https://vault.example");
 	});
 
-	test("uses the build default only when nothing else is known", async () => {
-		const resolved = await resolveActiveAuthServerUrl();
-
-		expect(resolved).toBe("http://localhost:3000");
-		expect(localStorageBacking.get(ACTIVE_KEY)).toBe("http://localhost:3000");
+	test("suggests no server and remembers none before somebody entered one", async () => {
+		expect(await resolveActiveAuthServerUrl()).toBeNull();
+		expect(readCurrentAuthServerUrl()).toBeNull();
+		expect(localStorageBacking.size).toBe(0);
 	});
 
 	test("ignores an account whose stored server URL is unusable", async () => {

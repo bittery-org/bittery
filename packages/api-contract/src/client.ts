@@ -25,7 +25,6 @@ import type {
 	CreateAttachmentResponse,
 	CreateItemInput,
 	CreateItemWriteOptions,
-	CreateTeamInput,
 	CreateVaultInput,
 	CreateVaultResponse,
 	CreateVaultWriteOptions,
@@ -50,7 +49,6 @@ import type {
 	SendTeamInvitationInput,
 	SendTeamInvitationResponse,
 	Session,
-	SignupVerificationInput,
 	StartLoginInput,
 	SyncBootstrapPage,
 	SyncBootstrapRequest,
@@ -72,8 +70,6 @@ import type {
 	VaultDetails,
 	VaultItem,
 	VaultMember,
-	VerifySignupVerificationInput,
-	VerifySignupVerificationResponse,
 } from "./facade-types.ts";
 import {
 	type ApiAccessTokenProvider,
@@ -138,12 +134,6 @@ export interface ApiClient {
 		requestRecoveryVerification(
 			input: RecoveryVerificationInput,
 		): Promise<ApiResult<unknown>>;
-		requestSignupVerification(
-			input: SignupVerificationInput,
-		): Promise<ApiResult<unknown>>;
-		verifySignupVerification(
-			input: VerifySignupVerificationInput,
-		): Promise<ApiResult<VerifySignupVerificationResponse>>;
 		me(): Promise<ApiResult<AuthUser>>;
 		sessions: {
 			list(): Promise<ApiResult<readonly Session[]>>;
@@ -268,19 +258,11 @@ export interface ApiClient {
 		): Promise<ApiResult<AttachmentDownload>>;
 	};
 	readonly teams: {
-		create(
-			input: CreateTeamInput,
-			options?: ApiWriteOptions,
-		): Promise<ApiResult<unknown>>;
 		current(): Promise<ApiResult<TeamSummary>>;
 		get(teamId: string): Promise<ApiResult<TeamDetails>>;
 		update(
 			teamId: string,
 			input: UpdateTeamInput,
-			options?: ApiWriteOptions,
-		): Promise<ApiResult<unknown>>;
-		remove(
-			teamId: string,
 			options?: ApiWriteOptions,
 		): Promise<ApiResult<unknown>>;
 		availableMembersForVault(
@@ -354,18 +336,6 @@ export interface ApiClient {
 			token: string,
 			input: Final.EmailShareVerificationInput,
 		): Promise<ApiResult<Final.EmailShareVerification>>;
-	};
-	readonly billing: {
-		entitlements(): Promise<ApiResult<Final.BillingEntitlements>>;
-		status(): Promise<ApiResult<Final.BillingStatusSummary>>;
-		attachmentUsage(): Promise<ApiResult<Final.AttachmentUsage>>;
-		checkout(
-			input: Final.CheckoutSessionInput,
-		): Promise<ApiResult<Final.CheckoutSession>>;
-		portal(): Promise<ApiResult<Final.PortalSession>>;
-		seatAdditionPreview(): Promise<
-			ApiResult<Final.TeamSeatInvoicePreview | null>
-		>;
 	};
 	readonly travelMode: {
 		get(): Promise<ApiResult<Final.TravelMode>>;
@@ -547,69 +517,6 @@ function validateSessions(value: unknown): readonly Session[] {
 			),
 		};
 	});
-}
-
-function parseOptionalDecimalString(
-	value: unknown,
-	path: string,
-): bigint | null | undefined {
-	if (value === null || value === undefined) {
-		return value;
-	}
-	return parseDecimalString(value, path);
-}
-
-function validateBillingEntitlements(
-	value: unknown,
-): Final.BillingEntitlements {
-	const entitlements = object(value, "/billing/entitlements");
-	const limits = object(entitlements.limits, "/billing/entitlements/limits");
-	return {
-		...(value as Omit<Final.BillingEntitlements, "limits">),
-		limits: {
-			...(limits as Omit<
-				Final.BillingEntitlements["limits"],
-				| "attachmentMaxFileSizeBytes"
-				| "attachmentStorageBytes"
-				| "shareLinks"
-				| "sharedVaults"
-			>),
-			attachmentMaxFileSizeBytes: parseOptionalDecimalString(
-				limits.attachmentMaxFileSizeBytes,
-				"/billing/entitlements/limits/attachmentMaxFileSizeBytes",
-			),
-			attachmentStorageBytes: parseOptionalDecimalString(
-				limits.attachmentStorageBytes,
-				"/billing/entitlements/limits/attachmentStorageBytes",
-			),
-			shareLinks: parseOptionalDecimalString(
-				limits.shareLinks,
-				"/billing/entitlements/limits/shareLinks",
-			),
-			sharedVaults: parseOptionalDecimalString(
-				limits.sharedVaults,
-				"/billing/entitlements/limits/sharedVaults",
-			),
-		},
-	};
-}
-
-function validateAttachmentUsage(value: unknown): Final.AttachmentUsage {
-	const usage = object(value, "/billing/attachment-usage");
-	return {
-		...(value as Omit<
-			Final.AttachmentUsage,
-			"committedStorageBytes" | "quotaBytes"
-		>),
-		committedStorageBytes: parseDecimalString(
-			usage.committedStorageBytes,
-			"/billing/attachment-usage/committedStorageBytes",
-		),
-		quotaBytes: parseOptionalDecimalString(
-			usage.quotaBytes,
-			"/billing/attachment-usage/quotaBytes",
-		),
-	};
 }
 
 /**
@@ -816,12 +723,6 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
 			drainVaultKeys: drainIssuedVaultKeys,
 			requestRecoveryVerification: (input) =>
 				call("POST", "/api/v1/auth/recovery-verifications", { body: input }),
-			requestSignupVerification: (input) =>
-				call("POST", "/api/v1/auth/signup-verifications", { body: input }),
-			verifySignupVerification: (input) =>
-				call("POST", "/api/v1/auth/signup-verifications/verify", {
-					body: input,
-				}),
 			me: () => call("GET", "/api/v1/users/me"),
 			sessions: {
 				async list() {
@@ -1013,11 +914,6 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
 				}),
 		},
 		teams: {
-			create: (input, write) =>
-				call("POST", "/api/v1/teams", {
-					body: input,
-					headers: writeHeaders(write),
-				}),
 			current: () => call("GET", "/api/v1/teams/current"),
 			get: (teamId) =>
 				call("GET", "/api/v1/teams/{teamId}", {
@@ -1027,11 +923,6 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
 				call("PATCH", "/api/v1/teams/{teamId}", {
 					params: { path: { teamId } },
 					body: input,
-					headers: writeHeaders(write),
-				}),
-			remove: (teamId, write) =>
-				call("DELETE", "/api/v1/teams/{teamId}", {
-					params: { path: { teamId } },
 					headers: writeHeaders(write),
 				}),
 			availableMembersForVault: (vaultId) =>
@@ -1154,22 +1045,6 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
 					params: { path: { token } },
 					body: input,
 				}),
-		},
-		billing: {
-			async entitlements() {
-				const result = await call("GET", "/api/v1/billing/entitlements");
-				return { ...result, data: validateBillingEntitlements(result.data) };
-			},
-			status: () => call("GET", "/api/v1/billing/status"),
-			async attachmentUsage() {
-				const result = await call("GET", "/api/v1/billing/attachment-usage");
-				return { ...result, data: validateAttachmentUsage(result.data) };
-			},
-			checkout: (input) =>
-				call("POST", "/api/v1/billing/checkout-sessions", { body: input }),
-			portal: () => call("POST", "/api/v1/billing/portal-sessions"),
-			seatAdditionPreview: () =>
-				call("GET", "/api/v1/billing/team-seats/addition-preview"),
 		},
 		travelMode: {
 			get: () => call("GET", "/api/v1/travel-mode"),

@@ -40,7 +40,7 @@ Generation is only as good as its enforcement, so the drift checks are part of t
 rather than a consequence of it. CI runs `check:generated` for the TypeScript API types,
 diffs freshly generated uniffi and ts-rs bindings against the committed ones, and rejects
 breaking changes to `/api/v1`. Closed sets — roles, item categories, sync event types,
-billing status, error codes — are Rust enums that reach OpenAPI as string enums, so the
+error codes — are Rust enums that reach OpenAPI as string enums, so the
 client unions are generated rather than typed twice; `apps/server/src/db/enums.rs` is their
 single home.
 
