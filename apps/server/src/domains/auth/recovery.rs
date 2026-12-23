@@ -447,13 +447,10 @@ async fn verify_recovery_token(jwt_secret: &str, token: &str) -> Option<Recovery
     validation.set_audience(&[RECOVERY_JWT_AUDIENCE]);
     validation.set_issuer(&[JWT_ISSUER]);
 
-    decode::<RecoveryTokenClaims>(
-        token,
-        &DecodingKey::from_secret(jwt_secret.as_bytes()),
-        &validation,
-    )
-    .ok()
-    .and_then(|data| (data.claims.token_type == "recovery").then_some(data.claims))
+    let key = DecodingKey::from_secret(jwt_secret.as_bytes()).ok()?;
+    decode::<RecoveryTokenClaims>(token, &key, &validation)
+        .ok()
+        .and_then(|data| (data.claims.token_type == "recovery").then_some(data.claims))
 }
 #[derive(Clone, Debug, FromRow)]
 struct DbRecoveryUserDataRow {

@@ -937,19 +937,16 @@ pub async fn verify_signup_verification_token(
     validation.set_audience(&[SIGNUP_VERIFICATION_JWT_AUDIENCE]);
     validation.set_issuer(&[JWT_ISSUER]);
 
-    decode::<SignupVerificationTokenClaims>(
-        token,
-        &DecodingKey::from_secret(jwt_secret.as_bytes()),
-        &validation,
-    )
-    .ok()
-    .and_then(|data| {
-        if data.claims.token_type != "signup_verification" {
-            None
-        } else {
-            Some((data.claims.email, data.claims.invitation_token))
-        }
-    })
+    let key = DecodingKey::from_secret(jwt_secret.as_bytes()).ok()?;
+    decode::<SignupVerificationTokenClaims>(token, &key, &validation)
+        .ok()
+        .and_then(|data| {
+            if data.claims.token_type != "signup_verification" {
+                None
+            } else {
+                Some((data.claims.email, data.claims.invitation_token))
+            }
+        })
 }
 #[derive(Clone, Debug, FromRow)]
 struct DbSignupInvitationRow {

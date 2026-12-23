@@ -476,15 +476,12 @@ fn encode_hs256_token(
     jwt_secret: &str,
     error_message: &'static str,
 ) -> Result<String, AppError> {
-    encode(
-        &Header::new(Algorithm::HS256),
-        claims,
-        &EncodingKey::from_secret(jwt_secret.as_bytes()),
-    )
-    .map_err(|error| {
-        tracing::error!(error = %error, "{error_message}");
-        AppError::internal(error_message)
-    })
+    EncodingKey::from_secret(jwt_secret.as_bytes())
+        .and_then(|key| encode(&Header::new(Algorithm::HS256), claims, &key))
+        .map_err(|error| {
+            tracing::error!(error = %error, "{error_message}");
+            AppError::internal(error_message)
+        })
 }
 
 fn validate_hex_string(value: &str, message: &str) -> Result<(), AppError> {
