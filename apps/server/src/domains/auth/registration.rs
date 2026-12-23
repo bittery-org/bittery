@@ -340,7 +340,10 @@ pub(crate) async fn signup(
         .await
         .map_err(|error| database_error(error, "Failed to commit signup"))?;
 
-    let session = app_state.sessions.create_session(&user_id, request).await?;
+    let session = app_state
+        .sessions
+        .create_session(&user_id, &input.srp_verifier, request)
+        .await?;
     let vault_keys =
         load_auth_vault_keys_page(pool, app_state.object_storage.as_ref(), &user_id, None, 101)
             .await?;
@@ -495,7 +498,10 @@ pub(crate) async fn signup_with_invitation(
     )
     .await;
 
-    let session = app_state.sessions.create_session(&user_id, request).await?;
+    let session = app_state
+        .sessions
+        .create_session(&user_id, &input.srp_verifier, request)
+        .await?;
     let vault_keys =
         load_auth_vault_keys_page(pool, app_state.object_storage.as_ref(), &user_id, None, 101)
             .await?;

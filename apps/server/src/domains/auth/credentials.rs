@@ -261,7 +261,6 @@ async fn update_user_email_data(
     kdf_profile: ValidatedKdfProfile,
 ) -> Result<Vec<String>, AppError> {
     let mut transaction = begin_credential_change(pool, session).await?;
-    let ended_sessions = end_sessions(&mut transaction, &session.user_id, None).await?;
     query(
         "UPDATE \"user\" SET email = $1, srp_salt = $2, srp_verifier = $3, encrypted_private_key = $4, encrypted_master_key = NULL, recovery_key_hint = NULL, kdf_algorithm = $5, kdf_iterations = $6, kdf_schema_version = $7 WHERE id = $8",
     )
@@ -276,6 +275,7 @@ async fn update_user_email_data(
     .execute(transaction.as_mut())
     .await
     .map_err(|error| database_error(error, "Failed to update email"))?;
+    let ended_sessions = end_sessions(&mut transaction, &session.user_id, None).await?;
     apply_encrypted_vault_key_updates(
         &mut transaction,
         &session.user_id,
@@ -296,7 +296,6 @@ async fn update_user_password_data(
     kdf_profile: ValidatedKdfProfile,
 ) -> Result<Vec<String>, AppError> {
     let mut transaction = begin_credential_change(pool, session).await?;
-    let ended_sessions = end_sessions(&mut transaction, &session.user_id, None).await?;
     query(
         "UPDATE \"user\" SET srp_salt = $1, srp_verifier = $2, encrypted_private_key = $3, encrypted_master_key = NULL, recovery_key_hint = NULL, kdf_algorithm = $4, kdf_iterations = $5, kdf_schema_version = $6 WHERE id = $7",
     )
@@ -310,6 +309,7 @@ async fn update_user_password_data(
     .execute(transaction.as_mut())
     .await
     .map_err(|error| database_error(error, "Failed to update password"))?;
+    let ended_sessions = end_sessions(&mut transaction, &session.user_id, None).await?;
     apply_encrypted_vault_key_updates(
         &mut transaction,
         &session.user_id,
@@ -330,12 +330,6 @@ async fn update_user_secret_key_data(
     kdf_profile: ValidatedKdfProfile,
 ) -> Result<Vec<String>, AppError> {
     let mut transaction = begin_credential_change(pool, session).await?;
-    let ended_sessions = end_sessions(
-        &mut transaction,
-        &session.user_id,
-        Some(&session.session_id),
-    )
-    .await?;
     query(
         "UPDATE \"user\" SET secret_key_hint = $1, srp_salt = $2, srp_verifier = $3, encrypted_private_key = $4, encrypted_master_key = NULL, recovery_key_hint = NULL, kdf_algorithm = $5, kdf_iterations = $6, kdf_schema_version = $7 WHERE id = $8",
     )
@@ -350,6 +344,12 @@ async fn update_user_secret_key_data(
     .execute(transaction.as_mut())
     .await
     .map_err(|error| database_error(error, "Failed to regenerate secret key"))?;
+    let ended_sessions = end_sessions(
+        &mut transaction,
+        &session.user_id,
+        Some(&session.session_id),
+    )
+    .await?;
     apply_encrypted_vault_key_updates(
         &mut transaction,
         &session.user_id,

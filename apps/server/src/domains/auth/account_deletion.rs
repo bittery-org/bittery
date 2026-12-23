@@ -294,7 +294,7 @@ async fn live_authority(
         JOIN "user" u ON u.id = s.user_id
         LEFT JOIN team t ON t.id = u.team_id
         WHERE s.id = $1 AND s.expires_at > NOW()
-        FOR UPDATE OF s, u
+        FOR UPDATE OF u, s
         "#,
     )
     .bind(hash_token(bearer))

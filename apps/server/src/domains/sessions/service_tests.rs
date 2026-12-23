@@ -263,11 +263,11 @@ async fn create_session_reuses_existing_desktop_client_id() {
     };
 
     let first = sessions
-        .create_session("user-desktop", &request)
+        .create_session("user-desktop", "verifier", &request)
         .await
         .expect("first session should be created");
     let second = sessions
-        .create_session("user-desktop", &request)
+        .create_session("user-desktop", "verifier", &request)
         .await
         .expect("second session should be created");
 
