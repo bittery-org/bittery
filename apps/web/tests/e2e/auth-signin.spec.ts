@@ -9,6 +9,7 @@ import {
 	test,
 	waitForAppReady,
 } from "../fixtures/auth";
+import { runE2eSql, sqlString } from "../fixtures/e2e-database";
 
 /**
  * Sign-in, quick unlock, sign-out and the states the login screen shows in
@@ -121,16 +122,86 @@ async function removedAccountStorageShape(
 	);
 }
 
+/** Every value the app keeps in this browser profile, by the store that holds it. */
+async function browserStorage(page: Page) {
+	return page.evaluate(() => {
+		const copy = (store: Storage): Record<string, string> =>
+			Object.fromEntries(Object.entries(store));
+		return { local: copy(localStorage), session: copy(sessionStorage) };
+	});
+}
+
 let user: TestUser;
+let signedUpStorage: Awaited<ReturnType<typeof browserStorage>>;
 
 test.beforeAll(async ({ browser }) => {
 	test.setTimeout(300000);
 	const context = await browser.newContext();
 	try {
-		user = await signUp(await context.newPage(), generateTestUser());
+		const page = await context.newPage();
+		user = await signUp(page, generateTestUser());
+		signedUpStorage = await browserStorage(page);
 	} finally {
 		await context.close();
 	}
+});
+
+test("each stored value lives in the store that owns it, and no legacy credential remains", () => {
+	const { local, session } = signedUpStorage;
+	const accountId = local.bittery_active_account ?? "";
+	expect(accountId).not.toBe("");
+	const accountsDocument = JSON.parse(local.bittery_accounts_list ?? "") as {
+		version: number;
+		accounts: Array<{ accountId: string }>;
+	};
+	const webAccountId = local.bittery_web_account_id ?? null;
+	const runtimeAccountId = local.bittery_runtime_account_id ?? "";
+
+	// Signup may reuse the pre-login id as its transitional Account. Runtime
+	// authentication owns a distinct Account id and does not mirror its Session.
+	expect(webAccountId === null || webAccountId === accountId).toBe(true);
+	expect(accountsDocument.version).toBe(2);
+	expect(accountsDocument.accounts.map((account) => account.accountId)).toEqual(
+		[accountId],
+	);
+	expect(runtimeAccountId).not.toBe("");
+	expect(runtimeAccountId).not.toBe(accountId);
+	// Deletion recovery state is absent in an ordinary signed-in profile.
+	expect(local).not.toHaveProperty("bittery_account_deletion");
+	expect(local).toHaveProperty("bittery_device_key");
+
+	for (const store of [local, session]) {
+		expect(
+			Object.keys(store)
+				.filter((key) => key.startsWith("bittery_account_"))
+				.filter((key) =>
+					TRANSITIONAL_CREDENTIAL_SUFFIXES.some((suffix) =>
+						key.endsWith(suffix),
+					),
+				),
+		).toEqual([]);
+	}
+	for (const name of ["biometric_enabled", "server_url", "travel_mode_cache"]) {
+		expect(local).toHaveProperty(`bittery_account_${accountId}_${name}`);
+	}
+
+	const runtimeAccountPrefix = `${RUNTIME_STORAGE_PREFIX}account:${new TextEncoder().encode(runtimeAccountId).byteLength}:${runtimeAccountId}:incarnation:`;
+	const runtimeKeys = (store: Record<string, string>) =>
+		Object.keys(store).filter((key) => key.startsWith(RUNTIME_STORAGE_PREFIX));
+	const runtimeLocalKeys = runtimeKeys(local);
+	expect(runtimeLocalKeys).toContain(`${RUNTIME_STORAGE_PREFIX}device-catalog`);
+	expect(runtimeLocalKeys).toContain(`${RUNTIME_STORAGE_PREFIX}device-key`);
+	expect(runtimeLocalKeys).toHaveLength(4);
+	expect(
+		runtimeLocalKeys
+			.filter((key) => key.startsWith(runtimeAccountPrefix))
+			.map((key) => key.split(":").at(-1))
+			.sort(),
+	).toEqual(["metadata", "quick-unlock"]);
+	const runtimeSessionKeys = runtimeKeys(session);
+	expect(runtimeSessionKeys).toHaveLength(1);
+	expect(runtimeSessionKeys[0]?.startsWith(runtimeAccountPrefix)).toBe(true);
+	expect(runtimeSessionKeys[0]?.endsWith(":current-session")).toBe(true);
 });
 
 test("a fresh device signs in with email, Secret Key and password, and is offered the Secret Key hint", async ({
@@ -271,29 +342,21 @@ test("an expired session keeps password-only Quick Unlock available", async ({
 	test.setTimeout(SIGN_IN_MS + COLD_START_MS);
 
 	await signIn(page, user);
-	const accountId = (await accountStorageShape(page)).activeAccountId;
-	expect(accountId).not.toBeNull();
-
-	// Backdate both legacy Session expiry fields without deleting the Device-bound
-	// Secret Key or pinned KDF profile used by the fresh online SRP ceremony.
-	const expired = await page.evaluate((activeAccountId) => {
-		const past = Date.now() - 24 * 60 * 60 * 1000;
-		const key = `bittery_account_${activeAccountId}_session_data`;
-		const raw = localStorage.getItem(key);
-		if (!raw) return false;
-		const session = JSON.parse(raw);
-		session.expiresAt = past;
-		session.serverExpiresAt = past;
-		localStorage.setItem(key, JSON.stringify(session));
-		return true;
-	}, accountId);
-	expect(expired).toBe(true);
+	// The Server decides when a Session ends, and a Session lives longer than a test.
+	runE2eSql(
+		`UPDATE session SET expires_at = now() - interval '1 day' WHERE user_id = (SELECT id FROM "user" WHERE email = '${sqlString(user.email)}')`,
+	);
 
 	await page.goto("/login");
 	const form = page.getByTestId("signin-form");
 	await expect(form.locator("#email")).toBeDisabled({ timeout: COLD_START_MS });
 	await expect(form.locator("#email")).toHaveValue(user.email);
 	await expect(form.locator("#secretKey")).toHaveCount(0);
+
+	await form.locator("#password").fill(user.password);
+	await page.getByTestId("signin-submit-button").click();
+	await page.waitForURL("**/home", { timeout: SIGN_IN_MS });
+	await waitForAppReady(page);
 });
 
 test("an unauthenticated deep link bounces to /login, and ?redirect= lands there after sign-in", async ({
