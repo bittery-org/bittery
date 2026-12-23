@@ -12,7 +12,10 @@ use crate::{
     db::events::{begin_sync_event_transaction, generate_resource_id, insert_audit_event},
     domains::{
         sessions::{control::record_session_revocations, service::VerifiedSession},
-        vaults::{key::validate_encrypted_vault_key, rotation::abandon_open_plans},
+        vaults::{
+            key::{require_current_vault_key, validate_encrypted_vault_key},
+            rotation::abandon_open_plans,
+        },
     },
     error::AppError,
     shared::{
@@ -370,13 +373,27 @@ pub(super) async fn apply_encrypted_vault_key_updates(
     abandon_open_plans(transaction, user_id).await?;
     for vault_key in encrypted_vault_keys {
         validate_encrypted_vault_key(&vault_key.encrypted_vault_key)?;
-        query("UPDATE vault_key SET encrypted_vault_key = $1 WHERE vault_id = $2 AND user_id = $3")
-            .bind(&vault_key.encrypted_vault_key)
-            .bind(&vault_key.vault_id)
-            .bind(user_id)
-            .execute(&mut **transaction)
-            .await
-            .map_err(|error| database_error(error, "Failed to update vault keys"))?;
+        let stored = query(
+            "UPDATE vault_key SET encrypted_vault_key = $1 WHERE vault_id = $2 AND user_id = $3",
+        )
+        .bind(&vault_key.encrypted_vault_key)
+        .bind(&vault_key.vault_id)
+        .bind(user_id)
+        .execute(&mut **transaction)
+        .await
+        .map_err(|error| database_error(error, "Failed to update vault keys"))?;
+        // Somebody who has lost access to a Vault since then can still change their password.
+        if stored.rows_affected() == 0 {
+            continue;
+        }
+        // A replaced key opens nothing any more. Keeping it would lock the User out of the Vault, so
+        // the whole change is undone.
+        require_current_vault_key(
+            transaction,
+            &vault_key.vault_id,
+            vault_key.vault_key_version,
+        )
+        .await?;
     }
     Ok(())
 }

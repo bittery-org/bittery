@@ -10,7 +10,7 @@ use super::{
         load_vault_access,
     },
     attachments::load_item_attachments,
-    key::{is_storable_ciphertext, ENCRYPTED_VAULT_KEY_MAX_BYTES},
+    key::{is_current_vault_key, is_storable_ciphertext, ENCRYPTED_VAULT_KEY_MAX_BYTES},
     pagination::{bounded_page_ids, ByteBoundedPage, ItemPageWeight, ITEM_PAGE_QUERY_BYTES},
 };
 use super::{
@@ -165,12 +165,11 @@ pub(crate) async fn apply_create_item(
     ) {
         Some(OperationRejectionCode::InvalidCiphertext)
     } else {
-        writable_vault_rejection(
-            &mut **transaction,
+        sealed_write_rejection(
+            transaction,
             &input.vault_id,
             user_id,
-            OperationRejectionCode::VaultAccessDenied,
-            OperationRejectionCode::VaultReadOnly,
+            input.vault_key_version,
         )
         .await?
     };
@@ -286,12 +285,11 @@ async fn apply_import_items(
     }) {
         Some(OperationRejectionCode::InvalidCiphertext)
     } else {
-        writable_vault_rejection(
-            &mut **transaction,
+        sealed_write_rejection(
+            transaction,
             &input.vault_id,
             user_id,
-            OperationRejectionCode::VaultAccessDenied,
-            OperationRejectionCode::VaultReadOnly,
+            input.vault_key_version,
         )
         .await?
     };
@@ -429,20 +427,25 @@ pub(crate) async fn apply_update_item(
         )
         .await;
     };
-    let refused = match writable_vault_rejection(
-        &mut **transaction,
-        &existing_item.vault_id,
-        user_id,
-        OperationRejectionCode::VaultAccessDenied,
-        OperationRejectionCode::VaultReadOnly,
-    )
-    .await?
-    {
-        // The ciphertext belongs to the Vault that the request names.
-        None if existing_item.vault_id != input.vault_id => {
-            Some(OperationRejectionCode::ItemVersionConflict)
-        }
-        refused => refused,
+    let refused = if existing_item.vault_id == input.vault_id {
+        sealed_write_rejection(
+            transaction,
+            &input.vault_id,
+            user_id,
+            input.vault_key_version,
+        )
+        .await?
+    } else {
+        // The Item is in another Vault by now. That is a change like any other.
+        writable_vault_rejection(
+            &mut **transaction,
+            &existing_item.vault_id,
+            user_id,
+            OperationRejectionCode::VaultAccessDenied,
+            OperationRejectionCode::VaultReadOnly,
+        )
+        .await?
+        .or(Some(OperationRejectionCode::ItemVersionConflict))
     };
     if let Some(code) = refused {
         return reject_item_operation(
@@ -521,6 +524,27 @@ async fn writable_vault_rejection<'e>(
             Some(_) => None,
         },
     )
+}
+
+/// The same for a write that carries ciphertext: first the access, then the key it is sealed under.
+async fn sealed_write_rejection(
+    transaction: &mut Transaction<'_, Postgres>,
+    vault_id: &str,
+    user_id: &str,
+    key_version: i32,
+) -> Result<Option<OperationRejectionCode>, AppError> {
+    let refused = writable_vault_rejection(
+        &mut **transaction,
+        vault_id,
+        user_id,
+        OperationRejectionCode::VaultAccessDenied,
+        OperationRejectionCode::VaultReadOnly,
+    )
+    .await?;
+    if refused.is_some() || is_current_vault_key(transaction, vault_id, key_version).await? {
+        return Ok(refused);
+    }
+    Ok(Some(OperationRejectionCode::VaultKeySuperseded))
 }
 
 /// Records the rejection audit that proves the Server decided, and reports the closed code.
@@ -983,6 +1007,16 @@ async fn move_rejection(
         {
             return Ok(Some((Some(vault_id.clone()), code)));
         }
+    }
+    if !is_current_vault_key(
+        transaction,
+        &input.target_vault_id,
+        input.target_vault_key_version,
+    )
+    .await?
+    {
+        let code = OperationRejectionCode::VaultKeySuperseded;
+        return Ok(Some((Some(input.target_vault_id.clone()), code)));
     }
 
     let current = query_as::<_, (String, i32)>(

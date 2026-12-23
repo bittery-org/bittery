@@ -203,12 +203,13 @@ export async function grantReadOnlyVault(
 			});
 			const verified = await runtimeClient.verifiedRecipientKey(keyRequest);
 			phase = "member-key-envelope";
-			const vaultKey = await device.vaultCrypto.getVaultKey({
+			const versioned = await device.vaultCrypto.getVersionedVaultKey({
 				vaultId,
 				accountId: device.accountId,
 				userId: device.userId,
 			});
-			if (!vaultKey) throw new Error("Fixture owner has no shared Vault key");
+			if (!versioned) throw new Error("Fixture owner has no shared Vault key");
+			const { key: vaultKey, keyVersion } = versioned;
 			let encryptedVaultKey: string;
 			try {
 				encryptedVaultKey = await crypto.encryptVaultKeyForMember(
@@ -222,6 +223,7 @@ export async function grantReadOnlyVault(
 			phase = "read-only-membership";
 			await device.api.vaults.members.add(vaultId, member.userId, {
 				encryptedVaultKey,
+				vaultKeyVersion: keyVersion,
 				role: "read-only",
 			});
 			const { data: granted } = await device.api.vaults.members.list(vaultId);

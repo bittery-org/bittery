@@ -1,11 +1,14 @@
 //! Existing Vault wrappers opened under one live Account key lifetime.
 
 use crate::{
-    account_keys::{is_owner_vault_key, open_owner_vault_key},
-    replica::AuthorityVaultRecord,
+    account_keys::{is_owner_vault_key, open_owner_vault_key, open_private_key},
+    replica::{AuthorityVaultRecord, SealedUnder},
     RuntimeError, RuntimeErrorCode,
 };
-use bittery_crypto_core::{decrypt_rsa_wrapped_key, EncryptedData};
+use bittery_crypto_core::{
+    decrypt_rsa_wrapped_key, encrypt_vault_key_for_member, rsa::rsa_public_key_from_private,
+    EncryptedData,
+};
 use zeroize::Zeroizing;
 
 pub(super) struct VaultKeyMaterial {
@@ -42,6 +45,13 @@ pub(super) fn unwrap_vault_key(
         }
         return Ok(std::mem::take(&mut *vault_key));
     }
+    unwrap_for_this_account(&vault.encrypted_vault_key, material)
+}
+
+fn unwrap_for_this_account(
+    wrapped: &str,
+    material: &VaultKeyMaterial,
+) -> Result<Vec<u8>, RuntimeError> {
     let encrypted_private_key: EncryptedData = serde_json::from_str(
         material
             .encrypted_private_key
@@ -50,12 +60,61 @@ pub(super) fn unwrap_vault_key(
     )
     .map_err(|_| unavailable())?;
     decrypt_rsa_wrapped_key(
-        &vault.encrypted_vault_key,
+        wrapped,
         &encrypted_private_key,
         &*material.master_unlock_key,
         None,
     )
     .map_err(|_| unavailable())
+}
+
+/// The current Vault key as accepted work keeps it: wrapped for this Account's own public key, in
+/// the format of a Member. A Member already has it like that.
+///
+/// `None` when the private key of this Account does not open. Its work is accepted all the same and
+/// only cannot be sealed again.
+pub(super) fn wrap_sealing_key(
+    vault: &AuthorityVaultRecord,
+    vault_key: &[u8],
+    material: &VaultKeyMaterial,
+) -> Option<SealedUnder> {
+    let encrypted_vault_key = if is_owner_vault_key(&vault.encrypted_vault_key) {
+        wrap_for_this_account(vault_key, material)?
+    } else {
+        vault.encrypted_vault_key.clone()
+    };
+    Some(SealedUnder {
+        key_version: vault.key_version,
+        encrypted_vault_key,
+    })
+}
+
+pub(super) fn wrap_for_this_account(
+    vault_key: &[u8],
+    material: &VaultKeyMaterial,
+) -> Option<String> {
+    let private_key = open_private_key(
+        material.encrypted_private_key.as_deref()?,
+        &material.master_unlock_key,
+    )
+    .ok()?;
+    let public_key = rsa_public_key_from_private(&private_key).ok()?;
+    encrypt_vault_key_for_member(vault_key, &public_key).ok()
+}
+
+pub(super) fn open_sealing_key(
+    sealed_under: &SealedUnder,
+    material: &VaultKeyMaterial,
+) -> Result<Zeroizing<Vec<u8>>, RuntimeError> {
+    unwrap_for_this_account(&sealed_under.encrypted_vault_key, material).map(Zeroizing::new)
+}
+
+/// The Server already has another wrapped key than this Device.
+pub(super) fn outdated_here() -> RuntimeError {
+    RuntimeError::new(
+        RuntimeErrorCode::VaultKeySuperseded,
+        "The Vault key on this Device is not current",
+    )
 }
 
 fn unavailable() -> RuntimeError {

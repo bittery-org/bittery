@@ -61,7 +61,7 @@ impl SetupServer {
         let master_unlock_key = person.master_unlock_key(self);
         let mut state = self.state.lock().unwrap();
         let user = state.users.values_mut().next().unwrap();
-        let (vault_id, wrapped) = user.vault_keys[0].clone();
+        let (vault_id, wrapped, _) = user.vault_keys[0].clone();
         let context = VaultKeyWrapContext::new(&vault_id, &user.id, 1);
         let vault_key = decrypt_vault_key_with_muk(&wrapped, &master_unlock_key, &context).unwrap();
         let sealed = encrypt_with_aad(
@@ -82,9 +82,9 @@ impl SetupServer {
             &VaultKeyWrapContext::new(ROTATED_VAULT, &user.id, 4),
         );
         user.vault_keys
-            .push((ROTATED_VAULT.into(), rotated.unwrap()));
+            .push((ROTATED_VAULT.into(), rotated.unwrap(), 4));
         user.vault_keys
-            .push((SHARED_VAULT.into(), "sealed-for-the-public-key".into()));
+            .push((SHARED_VAULT.into(), "sealed-for-the-public-key".into(), 9));
         let item = json!({
             "attachments": [], "category": "login", "createdAt": "2026-08-23T00:00:00Z",
             "deletedAt": null, "encryptedByUserId": user.id, "encryptedData": sealed.ciphertext,
@@ -106,7 +106,7 @@ impl SetupServer {
                     &master_unlock_key,
                     &VaultKeyWrapContext::new(&id, &user_id, 1),
                 );
-                (id, wrapped.unwrap())
+                (id, wrapped.unwrap(), 1)
             })
             .collect();
     }

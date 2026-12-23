@@ -1724,6 +1724,7 @@ struct ExpectedUpdateBody<'a> {
     encryption_algorithm: &'a str,
     encryption_iv: &'a str,
     vault_id: &'a str,
+    vault_key_version: i32,
 }
 
 #[derive(Serialize)]
@@ -1735,6 +1736,7 @@ struct ExpectedMoveBody<'a> {
     encryption_iv: &'a str,
     source_vault_id: &'a str,
     target_vault_id: &'a str,
+    target_vault_key_version: i32,
 }
 
 impl RemainingKindCase {
@@ -2154,7 +2156,8 @@ async fn remaining_item_kinds_are_durably_accepted_under_explicit_account_scope(
                         encrypted_data: &overlay.encrypted_data,
                         encryption_algorithm: &overlay.encryption_algorithm,
                         encryption_iv: &overlay.encryption_iv,
-                        vault_id: TEST_VAULT_ID,
+                        vault_id: &overlay.vault_id,
+                        vault_key_version: 1,
                     })
                     .unwrap()
                 );
@@ -2181,6 +2184,7 @@ async fn remaining_item_kinds_are_durably_accepted_under_explicit_account_scope(
                         encryption_iv: &overlay.encryption_iv,
                         source_vault_id: TEST_VAULT_ID,
                         target_vault_id: "vault-2",
+                        target_vault_key_version: 1,
                     })
                     .unwrap()
                 );

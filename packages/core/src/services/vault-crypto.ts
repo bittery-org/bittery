@@ -257,9 +257,11 @@ export function isOwnerWrappedVaultKey(encryptedVaultKey: string): boolean {
  * that this module can be exercised without one and cannot reach for anything else.
  */
 export interface VaultCryptoStore {
-	getVaultKeys(
-		accountId?: string,
-	): Promise<Array<{ vaultId: string; encryptedVaultKey: string }> | null>;
+	getVaultKeys(accountId?: string): Promise<Array<{
+		vaultId: string;
+		encryptedVaultKey: string;
+		keyVersion: number;
+	}> | null>;
 	/** The store owns this ref: borrow it, never destroy it. */
 	getMasterUnlockKey(accountId?: string): Promise<KeyRef | null>;
 	getEncryptedPrivateKey(accountId?: string): Promise<string | null>;
@@ -362,6 +364,16 @@ export interface VaultCrypto {
 		userId?: string;
 		accountId?: string;
 	}): Promise<KeyRef | null>;
+
+	/**
+	 * As {@link getVaultKey}, with the version of the key. Whatever is sealed under the key
+	 * names this version, and the Server refuses it once the key has been replaced.
+	 */
+	getVersionedVaultKey(input: {
+		vaultId: string;
+		userId?: string;
+		accountId?: string;
+	}): Promise<{ key: KeyRef; keyVersion: number } | null>;
 
 	/** As {@link getVaultKey}, for a wrapped key the caller already holds. */
 	unwrapStoredVaultKey(input: StoredVaultKeyInput): Promise<KeyRef>;
@@ -534,6 +546,29 @@ export function createVaultCrypto(deps: VaultCryptoDeps): VaultCrypto {
 		);
 	}
 
+	async function getVersionedVaultKey({
+		vaultId,
+		userId,
+		accountId,
+	}: {
+		vaultId: string;
+		userId?: string;
+		accountId?: string;
+	}): Promise<{ key: KeyRef; keyVersion: number } | null> {
+		const vaultKeys = await storage.getVaultKeys(accountId);
+		const entry = vaultKeys?.find((vaultKey) => vaultKey.vaultId === vaultId);
+		if (!entry) {
+			return null;
+		}
+		const key = await unwrapStoredVaultKey({
+			encryptedVaultKey: entry.encryptedVaultKey,
+			vaultId,
+			userId,
+			accountId,
+		});
+		return { key, keyVersion: entry.keyVersion };
+	}
+
 	async function unwrapStoredVaultKey({
 		encryptedVaultKey,
 		vaultId,
@@ -611,20 +646,11 @@ export function createVaultCrypto(deps: VaultCryptoDeps): VaultCrypto {
 			}
 		},
 
-		async getVaultKey({ vaultId, userId, accountId }): Promise<KeyRef | null> {
-			const vaultKeys = await storage.getVaultKeys(accountId);
-			const entry = vaultKeys?.find((vaultKey) => vaultKey.vaultId === vaultId);
-			if (!entry) {
-				return null;
-			}
-
-			return unwrapStoredVaultKey({
-				encryptedVaultKey: entry.encryptedVaultKey,
-				vaultId,
-				userId,
-				accountId,
-			});
+		async getVaultKey(input): Promise<KeyRef | null> {
+			return (await getVersionedVaultKey(input))?.key ?? null;
 		},
+
+		getVersionedVaultKey,
 
 		unwrapStoredVaultKey,
 

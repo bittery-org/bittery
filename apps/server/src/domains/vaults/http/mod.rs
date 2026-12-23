@@ -107,6 +107,9 @@ struct ConvertVaultBody {
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct CreateItemBody {
+    /// The version of the Vault key the ciphertext is encrypted with.
+    #[schema(minimum = 1)]
+    vault_key_version: i32,
     category: ItemCategory,
     #[schema(max_length = 1048576)]
     encrypted_data: String,
@@ -117,6 +120,9 @@ struct CreateItemBody {
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct BulkImportBody {
+    /// The version of the Vault key every Item is encrypted with.
+    #[schema(minimum = 1)]
+    vault_key_version: i32,
     #[schema(max_items = 200)]
     items: Vec<BulkImportItemInput>,
 }
@@ -135,6 +141,8 @@ bulk_import_item_shape!(shape_from {
 struct UpdateItemBody {
     /// The Vault the ciphertext is encrypted for.
     vault_id: String,
+    #[schema(minimum = 1)]
+    vault_key_version: i32,
     #[serde(default)]
     #[schema(value_type = Option<String>, nullable = true, max_length = 1048576)]
     encrypted_data: PatchField<String>,
@@ -157,6 +165,9 @@ struct FavoriteBody {
 struct MoveItemBody {
     source_vault_id: String,
     target_vault_id: String,
+    /// The version of the target Vault's key. It encrypts the Item and wraps the key of each file.
+    #[schema(minimum = 1)]
+    target_vault_key_version: i32,
     #[schema(max_length = 1048576)]
     encrypted_data: String,
     encryption_iv: String,
@@ -184,6 +195,8 @@ struct MoveAttachmentBody {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct AttachmentUploadBody {
     vault_id: String,
+    #[schema(minimum = 1)]
+    vault_key_version: i32,
     file_name: String,
     content_type: String,
     file_size: i32,
@@ -193,6 +206,8 @@ struct AttachmentUploadBody {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct CreateAttachmentBody {
     vault_id: String,
+    #[schema(minimum = 1)]
+    vault_key_version: i32,
     attachment_id: String,
     storage_key: String,
     encrypted_attachment_key: String,
@@ -219,6 +234,8 @@ struct AttachmentUploadResponse {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct UpdateAttachmentBody {
     vault_id: String,
+    #[schema(minimum = 1)]
+    vault_key_version: i32,
     encrypted_name: String,
     encryption_iv: String,
     encryption_algorithm: String,
@@ -230,6 +247,8 @@ struct AddVaultMemberBody {
     role: VaultRole,
     #[schema(max_length = 65536)]
     encrypted_vault_key: String,
+    #[schema(minimum = 1)]
+    vault_key_version: i32,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -688,6 +707,7 @@ mod tests {
     #[test]
     fn bulk_import_refuses_only_a_batch_beyond_its_item_bound() {
         let batch = |count: usize| BulkImportBody {
+            vault_key_version: 1,
             items: (0..count)
                 .map(|index| {
                     let mut value = item("ciphertext".to_string());
@@ -699,6 +719,7 @@ mod tests {
         assert!(check_bulk_import(&batch(201)).is_err());
         assert!(check_bulk_import(&batch(200)).is_ok());
         assert!(check_bulk_import(&BulkImportBody {
+            vault_key_version: 1,
             items: vec![item("a".repeat(1_048_577))],
         })
         .is_ok());
@@ -707,6 +728,7 @@ mod tests {
     #[test]
     fn vault_request_dtos_reject_unknown_nested_fields() {
         assert!(serde_json::from_value::<BulkImportBody>(json!({
+            "vaultKeyVersion": 1,
             "items": [{
                 "itemId": "item_test",
                 "category": "login",

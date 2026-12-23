@@ -20,16 +20,17 @@ and 30,000 lines. The maintainer agreed to the product changes on 2026-12-23; th
 Each step leaves the tree green and goes through Core, bindings, TypeScript, hosts, Server and tests.
 
 1. Done: dead code and the unused native bindings are gone. They return with 128 in a much smaller form.
-2. Members can be removed and Vault keys replaced. Now make Key rotation safe for work accepted before it
-   (with 123): the Server compares the Vault and the key version, and Core seals refused work again.
+2. Done: the Server stores nothing sealed under a replaced Vault key, and Core seals accepted work again.
 3. Done: "Reset local data" replaced recovery export and repair.
 4. Done: the durable cross-Account Move is gone. Desktop keeps its TypeScript one until step 12 and 66.
 5. Done: a Move is one request and keeps the stored files.
 6. Done: a Vault or Team picture is one request.
 7. Done: share links are created online.
 8. Done: replacing a Vault key is one online command.
-9. The new store.
-10. The worker, the error rule and request deadlines. `network-failures.spec.ts` has a test that waits for them.
+9. The new store. While refused work waits, a refresh keeps the older Items, because Core confirms a new key
+   with them. Work that could not be saved must not block other changes of the same Item.
+10. The worker, the error rule, early Session renewal and request deadlines. A real conflict after sealing
+    again becomes "Not saved" instead of dropping the edit. Editing an Item that is not confirmed yet works. `network-failures.spec.ts` has a test that waits for them.
 11. The Session object and the new Lock.
 12. Cross-Account Move as an online copy.
 13. Desktop to Extension as one message with the full state.

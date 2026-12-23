@@ -7,7 +7,7 @@ const FILE: &str = "move_attachment";
 
 fn move_body(source: &str, target: &str, files: &[(&str, i32)]) -> Value {
     json!({
-        "sourceVaultId": source, "targetVaultId": target,
+        "sourceVaultId": source, "targetVaultId": target, "targetVaultKeyVersion": 1,
         "encryptedData": "moved-item", "encryptionIv": "moved-iv",
         "encryptionAlgorithm": "AES-GCM-AAD-V1",
         "attachments": files.iter().map(|(id, version)| json!({
@@ -52,7 +52,7 @@ async fn a_file_keeps_its_object_and_upload_vault_through_moves_and_a_deleted_va
                     Method::POST,
                     &format!("{item}/attachment-uploads"),
                     Some(json!({
-                        "vaultId": first, "fileName": "file", "fileSize": 4,
+                        "vaultId": first, "vaultKeyVersion": 1, "fileName": "file", "fileSize": 4,
                         "contentType": "application/octet-stream"
                     })),
                     headers.clone(),
@@ -65,7 +65,7 @@ async fn a_file_keeps_its_object_and_upload_vault_through_moves_and_a_deleted_va
                     Method::POST,
                     &format!("{item}/attachments"),
                     Some(json!({
-                        "vaultId": first, "attachmentId": file, "fileSize": 4,
+                        "vaultId": first, "vaultKeyVersion": 1, "attachmentId": file, "fileSize": 4,
                         "storageKey": grant.body["key"], "envelopeVersion": 1,
                         "encryptedAttachmentKey": "key", "attachmentKeyIv": "iv",
                         "attachmentKeyAlgorithm": "AES-GCM-AAD-V1",
@@ -304,7 +304,7 @@ async fn a_change_encrypted_for_the_vault_an_item_left_is_a_conflict() {
             let uploads = format!("/api/v1/items/{item}/attachment-uploads");
             let upload = |vault: &str| {
                 json!({
-                    "vaultId": vault, "fileName": "file", "fileSize": 4,
+                    "vaultId": vault, "vaultKeyVersion": 1, "fileName": "file", "fileSize": 4,
                     "contentType": "application/octet-stream"
                 })
             };
@@ -333,7 +333,7 @@ async fn a_change_encrypted_for_the_vault_an_item_left_is_a_conflict() {
                     Method::POST,
                     format!("/api/v1/items/{item}/attachments"),
                     json!({
-                        "vaultId": source, "attachmentId": grant.body["attachmentId"],
+                        "vaultId": source, "vaultKeyVersion": 1, "attachmentId": grant.body["attachmentId"],
                         "storageKey": grant.body["key"], "fileSize": 4, "envelopeVersion": 1,
                         "encryptedAttachmentKey": "key", "attachmentKeyIv": "iv",
                         "attachmentKeyAlgorithm": "AES-GCM-AAD-V1",
@@ -346,7 +346,7 @@ async fn a_change_encrypted_for_the_vault_an_item_left_is_a_conflict() {
                     Method::PATCH,
                     format!("/api/v1/attachments/{FILE}"),
                     json!({
-                        "vaultId": source, "encryptedName": "outdated", "encryptionIv": "iv",
+                        "vaultId": source, "vaultKeyVersion": 1, "encryptedName": "outdated", "encryptionIv": "iv",
                         "encryptionAlgorithm": "AES-GCM-AAD-V1"
                     }),
                 ),
@@ -365,7 +365,7 @@ async fn a_change_encrypted_for_the_vault_an_item_left_is_a_conflict() {
                 .api_json(
                     Method::PATCH,
                     &format!("/api/v1/items/{item}"),
-                    Some(json!({ "vaultId": source, "encryptedData": "outdated" })),
+                    Some(json!({ "vaultId": source, "vaultKeyVersion": 1, "encryptedData": "outdated" })),
                     idempotent_item_headers(&session.token, 2, "outdated-update"),
                 )
                 .await;

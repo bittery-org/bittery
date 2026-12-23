@@ -224,6 +224,8 @@ Each vault that others still use is then due for a new key, because the person m
 
 Data written under the new key cannot be decrypted with a copy of the old one.
 
+Every request that carries something encrypted or wrapped with a vault key names the version of that key, and the server stores nothing under a replaced one. A change that was made offline under the old key is refused once. The web app then encrypts it again with the new key; the desktop app and the extension show it as failed instead. For a shared vault the server hands out your wrapped copy of the new key, so the web app first checks that this key opens items your device already had, with the same content. If it cannot confirm that, it keeps the change on your device and shows it as not saved.
+
 ## Secure Sharing (Share Links)
 
 Items can be shared via encrypted links:

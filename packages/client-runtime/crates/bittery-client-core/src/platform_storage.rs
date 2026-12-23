@@ -2142,6 +2142,7 @@ mod tests {
             1_000,
             Some(2_000),
             vec![crate::server_contract::AuthVaultKeyResponse {
+                key_version: 1,
                 encrypted_vault_key: "encrypted-vault-key".into(),
                 role: crate::server_contract::VaultRole::Owner,
                 vault_icon: Some("key".into()),
@@ -2235,6 +2236,7 @@ mod tests {
             &session["vaultKeys"][0],
             &[
                 "encryptedVaultKey",
+                "keyVersion",
                 "role",
                 "vaultIcon",
                 "vaultId",
@@ -2556,6 +2558,7 @@ mod tests {
             "serverExpiresAtMs": 2_000,
             "vaultKeys": [{
                 "encryptedVaultKey": "encrypted-vault-key",
+                "keyVersion": 1,
                 "role": "owner",
                 "vaultIcon": "key",
                 "vaultId": "vault",

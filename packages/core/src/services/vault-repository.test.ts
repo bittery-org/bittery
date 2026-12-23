@@ -448,6 +448,7 @@ describe("VaultRepository", () => {
 					algorithm: "a",
 					encryptionVersion: 1,
 					encryptedByUserId: "user-b",
+					vaultKeyVersion: 1,
 				},
 			);
 

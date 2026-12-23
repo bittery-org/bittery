@@ -84,6 +84,9 @@ mod outcome;
 mod outcome_tests;
 mod private_item_commands;
 mod recipient_keys;
+mod reseal;
+#[cfg(test)]
+mod reseal_tests;
 mod rotation;
 #[cfg(test)]
 mod rotation_tests;
@@ -232,11 +235,6 @@ struct RecoveryAccountStatus {
 }
 
 impl LiveMasterUnlockKey {
-    #[cfg(any(test, feature = "binding-test-harness"))]
-    fn new(value: Zeroizing<[u8; 32]>) -> Self {
-        Self(value, None)
-    }
-
     fn with_private_key(value: Zeroizing<[u8; 32]>, encrypted_private_key: Option<String>) -> Self {
         Self(value, encrypted_private_key)
     }
@@ -1288,16 +1286,26 @@ impl Runtime {
             }
             request @ (RuntimeRequest::ReadInvitationComposer { .. }
             | RuntimeRequest::CreateTeamInvitation { .. }
-            | RuntimeRequest::ProvisionTeamInvitation { .. }
             | RuntimeRequest::ReleaseInvitationContinuation { .. }
             | RuntimeRequest::CancelTeamInvitation { .. }
             | RuntimeRequest::ResendTeamInvitation { .. }) => {
                 self.request_team_invitation(request, cancellation).await
             }
             request @ (RuntimeRequest::ListAvailableVaultMembers { .. }
-            | RuntimeRequest::ListVaultMembers { .. }
-            | RuntimeRequest::AddVaultMember { .. }) => {
+            | RuntimeRequest::ListVaultMembers { .. }) => {
                 self.request_vault_membership(request, cancellation).await
+            }
+            RuntimeRequest::AddVaultMember { ref account_id, .. } => {
+                self.with_current_vault_keys(account_id, &cancellation, || {
+                    self.request_vault_membership(request.clone(), cancellation.clone())
+                })
+                .await
+            }
+            RuntimeRequest::ProvisionTeamInvitation { ref account_id, .. } => {
+                self.with_current_vault_keys(account_id, &cancellation, || {
+                    self.request_team_invitation(request.clone(), cancellation.clone())
+                })
+                .await
             }
             RuntimeRequest::CreateShare {
                 account_id,
@@ -2069,9 +2077,10 @@ impl Runtime {
             .expect("live master unlock key lock poisoned")
             .insert(
                 (account_id.clone(), incarnation.clone()),
-                LiveMasterUnlockKey::new(Zeroizing::new(
-                    crate::test_fixtures::TEST_MASTER_UNLOCK_KEY,
-                )),
+                LiveMasterUnlockKey::with_private_key(
+                    Zeroizing::new(crate::test_fixtures::TEST_MASTER_UNLOCK_KEY),
+                    Some(crate::test_fixtures::encrypted_private_key().to_owned()),
+                ),
             );
     }
 
@@ -2283,7 +2292,10 @@ impl Runtime {
             .expect("live master unlock key lock poisoned")
             .insert(
                 (account_id.clone(), incarnation.clone()),
-                LiveMasterUnlockKey::new(Zeroizing::new(TEST_MASTER_UNLOCK_KEY)),
+                LiveMasterUnlockKey::with_private_key(
+                    Zeroizing::new(TEST_MASTER_UNLOCK_KEY),
+                    Some(crate::test_fixtures::encrypted_private_key().to_owned()),
+                ),
             );
         self.account_access
             .lock()
@@ -2389,7 +2401,10 @@ impl Runtime {
             .expect("live master unlock key lock poisoned")
             .insert(
                 (account_id.clone(), snapshot.incarnation.clone()),
-                LiveMasterUnlockKey::new(Zeroizing::new(TEST_MASTER_UNLOCK_KEY)),
+                LiveMasterUnlockKey::with_private_key(
+                    Zeroizing::new(TEST_MASTER_UNLOCK_KEY),
+                    Some(crate::test_fixtures::encrypted_private_key().to_owned()),
+                ),
             );
         self.account_access
             .lock()
@@ -2589,7 +2604,11 @@ impl Runtime {
                     .operations
                     .iter()
                     .map(|operation| crate::OperationProjection {
-                        operation_id: operation.operation_id.clone(),
+                        operation_id: operation
+                            .accepted_as
+                            .as_ref()
+                            .unwrap_or(&operation.operation_id)
+                            .clone(),
                         kind: operation.kind.into(),
                         attempt_count: Some(operation.scheduling.attempt_count.to_string()),
                         next_attempt_at_ms: Some(operation.scheduling.not_before_ms.to_string()),
@@ -2640,7 +2659,11 @@ impl Runtime {
                         }
                     };
                     crate::OperationProjection {
-                        operation_id: receipt.operation_id.clone(),
+                        operation_id: receipt
+                            .accepted_as
+                            .as_ref()
+                            .unwrap_or(&receipt.operation_id)
+                            .clone(),
                         kind: receipt.kind.into(),
                         attempt_count: None,
                         next_attempt_at_ms: None,

@@ -5,12 +5,12 @@ use crate::jobs::sql::cleanup_pending_attachment_uploads;
 const FILE_SIZE: i32 = 4;
 
 fn grant_body(vault_id: &str) -> Value {
-    json!({"vaultId":vault_id,"fileName":"opaque.enc","contentType":"application/octet-stream","fileSize":FILE_SIZE})
+    json!({"vaultId":vault_id,"vaultKeyVersion":1,"fileName":"opaque.enc","contentType":"application/octet-stream","fileSize":FILE_SIZE})
 }
 
 fn metadata(vault_id: &str, grant: &Value) -> Value {
     json!({
-        "vaultId":vault_id,
+        "vaultId":vault_id,"vaultKeyVersion":1,
         "attachmentId":grant["attachmentId"],"storageKey":grant["key"],"fileSize":FILE_SIZE,
         "encryptedAttachmentKey":"key","attachmentKeyIv":"iv",
         "attachmentKeyAlgorithm":"AES-GCM-AAD-V1","envelopeVersion":1,

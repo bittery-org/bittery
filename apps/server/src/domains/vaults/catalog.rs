@@ -59,6 +59,7 @@ struct DbVaultListRow {
     image_key: Option<String>,
     role: VaultRole,
     encrypted_vault_key: String,
+    key_version: i32,
     created_by_id: String,
     item_count: i64,
 }
@@ -145,7 +146,7 @@ pub(crate) async fn list_vaults_page(
         });
     }
     let vault_rows = query_as::<_, DbVaultListRow>(
-        "SELECT v.id, v.name, v.type::text AS vault_type, v.icon, v.image_key, vk.role::text AS role, vk.encrypted_vault_key, v.created_by_id, (SELECT COUNT(*)::bigint FROM item i WHERE i.vault_id = v.id AND i.deleted_at IS NULL) AS item_count FROM vault_key vk INNER JOIN vault v ON vk.vault_id = v.id WHERE vk.user_id = $1 AND v.id = ANY($2) ORDER BY array_position($2::text[], v.id)",
+        "SELECT v.id, v.name, v.type::text AS vault_type, v.icon, v.image_key, vk.role::text AS role, vk.encrypted_vault_key, v.key_version, v.created_by_id, (SELECT COUNT(*)::bigint FROM item i WHERE i.vault_id = v.id AND i.deleted_at IS NULL) AS item_count FROM vault_key vk INNER JOIN vault v ON vk.vault_id = v.id WHERE vk.user_id = $1 AND v.id = ANY($2) ORDER BY array_position($2::text[], v.id)",
     )
     .bind(user_id)
     .bind(&vault_ids)
@@ -166,6 +167,7 @@ pub(crate) async fn list_vaults_page(
             role: vault.role,
             item_count: vault.item_count.to_string(),
             encrypted_vault_key: vault.encrypted_vault_key,
+            key_version: vault.key_version,
             created_by_id: vault.created_by_id,
         })
         .collect();

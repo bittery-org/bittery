@@ -20,7 +20,10 @@ use crate::{
     },
     domains::{
         billing::entitlements::load_team_billing_entitlement,
-        vaults::{departure::end_vault_access, key::validate_encrypted_vault_key},
+        vaults::{
+            departure::end_vault_access,
+            key::{require_current_vault_key, validate_encrypted_vault_key},
+        },
     },
     error::AppError,
     shared::transaction::database_error,
@@ -164,6 +167,7 @@ pub(crate) async fn add_vault_member(
     let role = validate_vault_member_role(input.role)?;
     let (mut transaction, actor) = begin_member_change(pool, &input.vault_id, user_id).await?;
     require_sharing_plan(&mut transaction, deployment_mode, user_id).await?;
+    require_current_vault_key(&mut transaction, &input.vault_id, input.vault_key_version).await?;
     let target_team =
         query_scalar::<_, Option<String>>("SELECT team_id FROM \"user\" WHERE id = $1")
             .bind(&input.user_id)
@@ -194,6 +198,12 @@ pub(crate) async fn add_vault_member(
 		.execute(&mut *transaction)
 		.await
 		.map_err(|error| database_error(error, "Failed to add vault member"))?;
+    query("DELETE FROM vault_access_skipped WHERE vault_id = $1 AND user_id = $2")
+        .bind(&input.vault_id)
+        .bind(&input.user_id)
+        .execute(&mut *transaction)
+        .await
+        .map_err(|error| database_error(error, "Failed to settle a skipped Vault"))?;
     insert_vault_member_sync_event(
         &mut transaction,
         SyncEventType::VaultMemberAdded,

@@ -19,6 +19,7 @@ function serverEntry(
 		icon: "lock",
 		imageUrl: null,
 		encryptedVaultKey: "ZW5jcnlwdGVk",
+		keyVersion: 3,
 		role: "owner",
 		...overrides,
 	};
@@ -34,6 +35,7 @@ function authVaultKey(
 		vaultIcon: "lock",
 		vaultImageUrl: null,
 		encryptedVaultKey: "ZW5jcnlwdGVk",
+		keyVersion: 3,
 		role: "owner",
 		...overrides,
 	};
@@ -52,6 +54,7 @@ describe("toVaultKeyEntry", () => {
 			vaultIcon: "lock",
 			vaultImageUrl: null,
 			encryptedVaultKey: "ZW5jcnlwdGVk",
+			keyVersion: 3,
 			role: "owner",
 		});
 	});
@@ -66,6 +69,7 @@ describe("toAuthVaultKeyEntry", () => {
 			vaultIcon: "lock",
 			vaultImageUrl: null,
 			encryptedVaultKey: "ZW5jcnlwdGVk",
+			keyVersion: 3,
 			role: "owner",
 		});
 	});

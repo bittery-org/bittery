@@ -885,6 +885,7 @@ export class ItemSyncEngine {
 					mutation.vaultId,
 					mutation.entityId,
 					{
+						vaultKeyVersion: payload.vaultKeyVersion,
 						category: mutation.category,
 						encryptedData: payload.encryptedData,
 						encryptionIv: payload.encryptionIv,
@@ -917,6 +918,7 @@ export class ItemSyncEngine {
 					mutation.entityId,
 					{
 						vaultId: mutation.vaultId,
+						vaultKeyVersion: payload.vaultKeyVersion,
 						encryptedData: payload.encryptedData,
 						encryptionIv: payload.encryptionIv,
 						encryptionAlgorithm: payload.encryptionAlgorithm,
@@ -971,6 +973,7 @@ export class ItemSyncEngine {
 					{
 						sourceVaultId: mutation.vaultId,
 						targetVaultId: mutation.targetVaultId,
+						targetVaultKeyVersion: payload.vaultKeyVersion,
 						encryptedData: payload.encryptedData,
 						encryptionIv: payload.encryptionIv,
 						encryptionAlgorithm: payload.encryptionAlgorithm,

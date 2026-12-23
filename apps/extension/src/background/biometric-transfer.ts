@@ -170,6 +170,7 @@ function decodeVaultKey(value: unknown): DecodeResult<VaultKeyData> {
 
 	const {
 		encryptedVaultKey,
+		keyVersion,
 		role,
 		vaultIcon,
 		vaultId,
@@ -181,6 +182,7 @@ function decodeVaultKey(value: unknown): DecodeResult<VaultKeyData> {
 	const decodedImageUrl = optionalStringOrNull(vaultImageUrl);
 	if (
 		!nonEmptyString(encryptedVaultKey) ||
+		typeof keyVersion !== "number" ||
 		!isVaultRole(role) ||
 		!decodedIcon.ok ||
 		!nonEmptyString(vaultId) ||
@@ -195,6 +197,7 @@ function decodeVaultKey(value: unknown): DecodeResult<VaultKeyData> {
 		ok: true,
 		value: {
 			encryptedVaultKey,
+			keyVersion,
 			role,
 			...(decodedIcon.value === undefined
 				? {}

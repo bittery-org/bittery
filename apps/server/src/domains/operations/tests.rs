@@ -405,6 +405,7 @@ async fn import_items_persistence_lookup_and_rollback_are_closed() {
             "vault_access_denied",
             "vault_read_only",
             "item_id_conflict",
+            "vault_key_superseded",
         ]
         .into_iter()
         .enumerate()

@@ -127,6 +127,9 @@ impl ResealedAccountKeys {
                 Ok(EncryptedVaultKeyRequest {
                     vault_id: context.vault_id,
                     encrypted_vault_key,
+                    // The Server refuses a key that was replaced since it was read.
+                    vault_key_version: i32::try_from(context.key_version)
+                        .map_err(|_| failure("a Vault key names an impossible version"))?,
                 })
             })
             .collect::<Result<_, RuntimeError>>()?;
@@ -203,7 +206,7 @@ fn seal_private_key(
     write_envelope(&encrypted)
 }
 
-fn open_private_key(
+pub(crate) fn open_private_key(
     encrypted_private_key: &str,
     master_unlock_key: &[u8; 32],
 ) -> Result<Zeroizing<String>, RuntimeError> {
@@ -242,7 +245,7 @@ pub(crate) fn open_owner_vault_key(
 
 /// Seals an owner's Vault key for a new master unlock key. The Vault, the User and the key version stay,
 /// because the Vault is read with them. The context comes back with the key: it names that version.
-pub(crate) fn reseal_owner_vault_key(
+fn reseal_owner_vault_key(
     encrypted_vault_key: &str,
     vault_id: &str,
     user_id: &str,

@@ -32,7 +32,10 @@ use crate::{
         },
         billing::{self, entitlements::team_management_enabled},
         sessions::service::{format_rfc3339, now_utc, RequestMetadata},
-        teams::{assert_invitation_pending_vault_keys_are_authorized, parse_pending_vault_keys},
+        teams::{
+            assert_invitation_pending_vault_keys_are_authorized, grant_invited_vaults,
+            parse_pending_vault_keys,
+        },
         vaults::key::validate_encrypted_vault_key,
     },
     error::AppError,
@@ -437,8 +440,6 @@ pub(crate) async fn signup_with_invitation(
         &pending_keys,
     )
     .await?;
-    let vault_role = invitation.role.vault_role();
-
     insert_user_account(
         &mut transaction,
         CreateUserParams {
@@ -472,20 +473,7 @@ pub(crate) async fn signup_with_invitation(
     )
     .await?;
 
-    for pending_key in &pending_keys {
-        validate_encrypted_vault_key(&pending_key.encrypted_vault_key)?;
-        query(
-			"INSERT INTO vault_key (id, vault_id, user_id, encrypted_vault_key, role) VALUES ($1, $2, $3, $4, $5::vault_role)",
-		)
-		.bind(generate_resource_id("vault_key"))
-		.bind(&pending_key.vault_id)
-		.bind(&user_id)
-		.bind(&pending_key.encrypted_vault_key)
-		.bind(vault_role)
-		.execute(transaction.as_mut())
-		.await
-		.map_err(|error| database_error(error, "Failed to provision invited vault access"))?;
-    }
+    grant_invited_vaults(&mut transaction, &user_id, invitation.role, &pending_keys).await?;
 
     query("UPDATE team_invitation SET status = 'accepted', accepted_at = $1 WHERE id = $2")
         .bind(now_utc())

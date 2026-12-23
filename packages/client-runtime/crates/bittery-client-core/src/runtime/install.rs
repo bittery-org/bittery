@@ -210,11 +210,10 @@ impl Runtime {
     pub(crate) async fn install_verified_authentication_with(
         &self,
         verified: VerifiedAuthentication,
-        mut evidence: AuthenticationInstallationEvidence,
+        evidence: AuthenticationInstallationEvidence,
         clock: &dyn Clock,
         entropy: &dyn InstallationEntropy,
     ) -> Result<RuntimeResponse, RuntimeError> {
-        let replaced_master_unlock_key = evidence.replaced_master_unlock_key.take();
         let vaults_on_server = verified
             .vault_keys
             .iter()
@@ -357,12 +356,16 @@ impl Runtime {
             )
             .await;
         // Before the publication below, so that nothing sends this work with its old key.
-        let installed = match (installed, &replaced_master_unlock_key) {
-            (Ok(snapshot), Some(replaced)) => self
+        let installed = match installed {
+            Ok(snapshot) => self
                 .reseal_waiting_vault_creations(
                     snapshot.clone(),
-                    replaced,
-                    &prepared.master_unlock_key,
+                    &super::vault_key::VaultKeyMaterial {
+                        master_unlock_key: prepared.master_unlock_key.clone(),
+                        encrypted_private_key: Some(
+                            prepared.current_session.encrypted_private_key.clone(),
+                        ),
+                    },
                     &vaults_on_server,
                 )
                 .await
@@ -370,7 +373,7 @@ impl Runtime {
                     error,
                     snapshot: Some(Box::new(snapshot)),
                 }),
-            (installed, _) => installed,
+            Err(failure) => Err(failure),
         };
         let installed_snapshot = match installed {
             Ok(snapshot) => snapshot,

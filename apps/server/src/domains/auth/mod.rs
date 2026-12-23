@@ -194,6 +194,7 @@ pub struct AuthVaultKeyResponse {
     pub vault_icon: Option<String>,
     pub vault_image_url: Option<String>,
     pub encrypted_vault_key: String,
+    pub key_version: i32,
     pub role: VaultRole,
     #[serde(skip)]
     pub created_at: OffsetDateTime,
@@ -331,6 +332,7 @@ pub struct GetRecoveryDataResponse {
 pub struct EncryptedVaultKeyInput {
     pub vault_id: String,
     pub encrypted_vault_key: String,
+    pub vault_key_version: i32,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]

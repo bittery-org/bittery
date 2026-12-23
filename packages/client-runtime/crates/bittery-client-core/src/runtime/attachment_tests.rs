@@ -1249,10 +1249,10 @@ impl AttachmentUploadSource for TestUploadSource {
 }
 type UploadSourceClaims = Arc<Mutex<Vec<(String, String, String, String, String, u64)>>>;
 
-struct TestUploadSourcePort {
-    bytes: Vec<u8>,
-    claims: UploadSourceClaims,
-    closed: Arc<AtomicUsize>,
+pub(super) struct TestUploadSourcePort {
+    pub(super) bytes: Vec<u8>,
+    pub(super) claims: UploadSourceClaims,
+    pub(super) closed: Arc<AtomicUsize>,
 }
 
 struct HeldRetryUploadSource {
@@ -5277,8 +5277,9 @@ async fn repeated_rename_uses_exact_patch_and_preserves_readable_key_authority()
             Some("Bearer session-token-1")
         );
         let body: Value = serde_json::from_slice(&patch.body).unwrap();
-        assert_eq!(body.as_object().unwrap().len(), 4);
+        assert_eq!(body.as_object().unwrap().len(), 5);
         assert_eq!(body["vaultId"], TEST_VAULT_ID);
+        assert_eq!(body["vaultKeyVersion"], 1);
         assert!(body.get("encryptedName").is_some());
         assert!(body.get("encryptionIv").is_some());
         assert_eq!(body["encryptionAlgorithm"], "AES-GCM-AAD-V1");

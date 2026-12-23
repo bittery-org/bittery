@@ -1,4 +1,6 @@
-use crate::error::AppError;
+use sqlx::{query_scalar, Postgres, Transaction};
+
+use crate::{error::AppError, shared::transaction::database_error};
 
 pub(crate) const ENCRYPTED_VAULT_KEY_MAX_BYTES: usize = 64 * 1024;
 
@@ -20,6 +22,36 @@ pub(crate) fn is_storable_ciphertext(data: &str, limit: usize, labels: [&str; 2]
         && labels
             .iter()
             .all(|label| !label.is_empty() && label.len() <= CIPHERTEXT_LABEL_MAX_BYTES)
+}
+
+/// Whether something sealed or wrapped under this version of the Vault's key may still be stored.
+///
+/// Every writer asks this in the transaction that writes. That transaction and the one that
+/// replaces a key both begin with the Sync order, so the answer holds until the writer commits.
+pub(crate) async fn is_current_vault_key(
+    transaction: &mut Transaction<'_, Postgres>,
+    vault_id: &str,
+    key_version: i32,
+) -> Result<bool, AppError> {
+    let current = query_scalar::<_, i32>("SELECT key_version FROM vault WHERE id = $1")
+        .bind(vault_id)
+        .fetch_optional(&mut **transaction)
+        .await
+        .map_err(|error| database_error(error, "Failed to load the Vault key version"))?;
+    Ok(current == Some(key_version))
+}
+
+/// The answer for a request that a person waits for. Nothing of it is stored.
+pub(crate) async fn require_current_vault_key(
+    transaction: &mut Transaction<'_, Postgres>,
+    vault_id: &str,
+    key_version: i32,
+) -> Result<(), AppError> {
+    if is_current_vault_key(transaction, vault_id, key_version).await? {
+        Ok(())
+    } else {
+        Err(AppError::vault_key_superseded())
+    }
 }
 
 #[cfg(test)]

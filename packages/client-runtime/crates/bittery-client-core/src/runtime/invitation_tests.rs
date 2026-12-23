@@ -2,7 +2,8 @@ use super::operation_fixtures::*;
 use super::*;
 use crate::http_transport::SerializedHttpExecutor;
 use crate::protocol::Incarnation;
-use crate::test_fixtures::TEST_VAULT_ID;
+use crate::replica::AuthorityVaultRecord;
+use crate::test_fixtures::{TEST_MASTER_UNLOCK_KEY, TEST_VAULT_ID};
 use async_trait::async_trait;
 use bittery_crypto_core::rsa::rsa_public_key_fingerprint;
 use serde_json::{json, Value};
@@ -11,7 +12,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 struct InvitationServer {
     requests: Mutex<Vec<Value>>,
     recipient_public_key: String,
-    wrapped_vault_key: String,
+    vault: Mutex<AuthorityVaultRecord>,
+    /// Another device gives the Vault this key right before the next Add Member arrives.
+    next_vault: Mutex<Option<AuthorityVaultRecord>>,
     scenario: InvitationScenario,
 }
 
@@ -144,7 +147,49 @@ impl SerializedHttpExecutor for InvitationServer {
             self.requests.lock().unwrap().push(request);
             return Ok(json!({"type": "networkFailure"}).to_string());
         }
+        if method == "PUT" && path == "/api/v1/vaults/vault-1/members/recipient-1" {
+            if let Some(next) = self.next_vault.lock().unwrap().take() {
+                *self.vault.lock().unwrap() = next;
+            }
+            let body: Vec<u8> = serde_json::from_value(request["body"].clone()).unwrap();
+            let body: Value = serde_json::from_slice(&body).unwrap();
+            if body["vaultKeyVersion"] != self.vault.lock().unwrap().key_version {
+                self.requests.lock().unwrap().push(request);
+                let mut response = completed(
+                    409,
+                    serde_json::to_vec(&json!({
+                        "type":"about:blank", "title":"Conflict", "status":409,
+                        "code":"VAULT_KEY_SUPERSEDED", "detail":"Vault key was replaced",
+                        "instance":path, "requestId":"member-409", "retryable":false
+                    }))
+                    .unwrap(),
+                );
+                response["headers"][0]["value"] = json!("application/problem+json");
+                return Ok(response.to_string());
+            }
+        }
+        let wrapped_vault_key = self.vault.lock().unwrap().encrypted_vault_key.clone();
         let body = match (method, path) {
+            ("GET", "/api/v1/travel-mode") => json!({
+                "enabled": false, "hiddenVaultIds": [], "enabledAt": null,
+                "updatedAt": "2023-11-14T22:13:20Z"
+            }),
+            ("GET", "/api/v1/sync/changes") => json!({
+                "events": [], "cursor": null, "hasMore": false, "requiresFullRefresh": false
+            }),
+            ("GET", "/api/v1/sync/bootstrap") => {
+                let vaults = url.query().unwrap().contains("phase=vaults");
+                let phase = if vaults { "vaults" } else { "items" };
+                let mut page = json!({
+                    "phase": phase, "nextCursor": null, "syncCursor": null, "hasMore": false
+                });
+                page[phase] = if vaults {
+                    json!([*self.vault.lock().unwrap()])
+                } else {
+                    json!([])
+                };
+                page
+            }
             ("GET", "/api/v1/users/me") => json!({
                 "id": USER, "email": "owner@example.test", "name": "Owner", "role": "owner",
                 "publicKey": "owner-key", "encryptedPrivateKey": "private-not-for-host",
@@ -182,7 +227,7 @@ impl SerializedHttpExecutor for InvitationServer {
                     "encryptedVaultKey": if self.scenario == InvitationScenario::ChangedVaultWrap {
                         "changed-wrap"
                     } else {
-                        &self.wrapped_vault_key
+                        &wrapped_vault_key
                     }
                 })];
                 if self.scenario == InvitationScenario::PartiallyAccessibleVaults {
@@ -196,7 +241,7 @@ impl SerializedHttpExecutor for InvitationServer {
                         items.push(json!({
                             "id": format!("additional-team-vault-{index}"),
                             "name": "Additional Team Vault",
-                            "encryptedVaultKey": &self.wrapped_vault_key
+                            "encryptedVaultKey": &wrapped_vault_key
                         }));
                     }
                 }
@@ -280,7 +325,8 @@ async fn vault_member_requires_exact_verified_current_candidate_and_seals_inside
     let server = Arc::new(InvitationServer {
         requests: Mutex::new(Vec::new()),
         recipient_public_key: recipient.public_key.clone(),
-        wrapped_vault_key: vault.encrypted_vault_key,
+        vault: Mutex::new(vault),
+        next_vault: Mutex::default(),
         scenario: InvitationScenario::ExistingRecipient,
     });
     let account_id = seed.account_id.clone();
@@ -404,6 +450,110 @@ async fn vault_member_changed_key_wrapper_or_permission_refuses_without_put() {
             .any(|r| r["method"] == "PUT"));
         runtime.close().await;
     }
+}
+
+/// The Vault after another device of this person gave it a new key.
+fn with_a_new_key(server: &InvitationServer) -> AuthorityVaultRecord {
+    let vault = server.vault.lock().unwrap().clone();
+    let context = bittery_crypto_core::VaultKeyWrapContext::new(TEST_VAULT_ID, USER, 2);
+    AuthorityVaultRecord {
+        key_version: 2,
+        encrypted_vault_key: bittery_crypto_core::encrypt_vault_key_with_muk(
+            &[41; 32],
+            &TEST_MASTER_UNLOCK_KEY,
+            &context,
+        )
+        .unwrap(),
+        ..vault
+    }
+}
+
+fn sent_bodies(server: &InvitationServer, method: &str) -> Vec<Value> {
+    let requests = server.requests.lock().unwrap();
+    let sent = requests
+        .iter()
+        .filter(|request| request["method"] == method);
+    sent.map(|request| {
+        let body: Vec<u8> = serde_json::from_value(request["body"].clone()).unwrap();
+        serde_json::from_slice(&body).unwrap_or(Value::Null)
+    })
+    .collect()
+}
+
+fn opens_for_the_recipient(encrypted_vault_key: &Value) -> Vec<u8> {
+    let private_key = serde_json::from_str(crate::test_fixtures::encrypted_private_key()).unwrap();
+    bittery_crypto_core::decrypt_rsa_wrapped_key(
+        encrypted_vault_key.as_str().unwrap(),
+        &private_key,
+        &TEST_MASTER_UNLOCK_KEY,
+        None,
+    )
+    .unwrap()
+}
+
+#[tokio::test]
+async fn a_new_member_gets_the_key_that_the_vault_has_now() {
+    for while_adding in [false, true] {
+        let (runtime, server, account, key, fingerprint, _) =
+            prepared_invitation(InvitationScenario::ExistingRecipient).await;
+        verify_recipient(&runtime, &account, &key, &fingerprint).await;
+        let vault = with_a_new_key(&server);
+        if while_adding {
+            *server.next_vault.lock().unwrap() = Some(vault);
+        } else {
+            *server.vault.lock().unwrap() = vault;
+        }
+
+        let response = runtime
+            .request(add_member_request(&account), RequestCancellation::new())
+            .await
+            .unwrap();
+
+        assert!(matches!(response, RuntimeResponse::VaultMemberAdded { .. }));
+        let sent = sent_bodies(&server, "PUT");
+        assert_eq!(sent.len(), 1 + usize::from(while_adding));
+        let last = sent.last().unwrap();
+        assert_eq!(last["vaultKeyVersion"], 2);
+        assert_eq!(
+            opens_for_the_recipient(&last["encryptedVaultKey"]),
+            [41; 32]
+        );
+        runtime.close().await;
+    }
+}
+
+#[tokio::test]
+async fn an_invitation_carries_the_key_that_the_vault_has_now() {
+    let (runtime, server, account, key, fingerprint, _) =
+        prepared_invitation(InvitationScenario::ExistingRecipient).await;
+    let created = create_invitation(&runtime, &account).await;
+    verify_recipient(&runtime, &account, &key, &fingerprint).await;
+    let vault = with_a_new_key(&server);
+    *server.vault.lock().unwrap() = vault;
+
+    let response = runtime
+        .request(
+            RuntimeRequest::ProvisionTeamInvitation {
+                account_id: account,
+                continuation_id: created["continuationId"].as_str().unwrap().to_owned(),
+            },
+            RequestCancellation::new(),
+        )
+        .await
+        .unwrap();
+
+    assert!(matches!(
+        response,
+        RuntimeResponse::TeamInvitationProvisioned { .. }
+    ));
+    assert_eq!(mutation_methods(&server), ["POST", "DELETE", "POST"]);
+    let sent = &sent_bodies(&server, "POST")[1]["pendingVaultKeys"][0];
+    assert_eq!(sent["vaultKeyVersion"], 2);
+    assert_eq!(
+        opens_for_the_recipient(&sent["encryptedVaultKey"]),
+        [41; 32]
+    );
+    runtime.close().await;
 }
 
 #[tokio::test]
@@ -539,7 +689,8 @@ async fn vault_member_held_after_sealing_retires_on_caller_loss_lock_and_replace
         let inner = Arc::new(InvitationServer {
             requests: Mutex::new(Vec::new()),
             recipient_public_key: recipient.public_key.clone(),
-            wrapped_vault_key: vault.encrypted_vault_key,
+            vault: Mutex::new(vault),
+            next_vault: Mutex::default(),
             scenario: InvitationScenario::ExistingRecipient,
         });
         let gate = Arc::new(HoldSecondAvailableRead {
@@ -658,7 +809,8 @@ async fn existing_recipient_invitation_uses_one_bound_verified_continuation() {
     let server = Arc::new(InvitationServer {
         requests: Mutex::new(Vec::new()),
         recipient_public_key: recipient.public_key.clone(),
-        wrapped_vault_key: vault.encrypted_vault_key,
+        vault: Mutex::new(vault),
+        next_vault: Mutex::default(),
         scenario: InvitationScenario::ExistingRecipient,
     });
     let runtime = Runtime::with_test_dispatch_environment(
@@ -828,7 +980,8 @@ async fn prepared_invitation(
     let server = Arc::new(InvitationServer {
         requests: Mutex::new(Vec::new()),
         recipient_public_key: recipient.public_key.clone(),
-        wrapped_vault_key: vault.encrypted_vault_key,
+        vault: Mutex::new(vault),
+        next_vault: Mutex::default(),
         scenario,
     });
     let clock = seed.clock.clone();

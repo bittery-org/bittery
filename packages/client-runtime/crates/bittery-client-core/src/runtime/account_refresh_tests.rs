@@ -931,6 +931,7 @@ async fn stale_session_refresh_cannot_restore_a_retired_vault_key() {
         .map(|vault_id| {
             let authority = crate::test_fixtures::personal_vault(vault_id, USER);
             crate::server_contract::AuthVaultKeyResponse {
+                key_version: 1,
                 encrypted_vault_key: authority.encrypted_vault_key,
                 role: crate::server_contract::VaultRole::Owner,
                 vault_icon: None,

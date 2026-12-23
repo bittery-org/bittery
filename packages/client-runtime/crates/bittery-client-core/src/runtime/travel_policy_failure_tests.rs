@@ -217,11 +217,10 @@ async fn failed_policy_proof_is_retried_and_retired_before_a_newer_disabled_repl
     }
     let current = setup.runtime.replica.snapshot(&setup.account).unwrap();
     assert_eq!(
-        current
-            .operations
-            .iter()
+        crate::test_fixtures::accepted_content(&current.operations)
+            .into_iter()
             .find(|operation| operation.operation_id == operation_id),
-        Some(&accepted)
+        crate::test_fixtures::accepted_content(&[accepted]).pop()
     );
     assert!(!current.bootstrap.policy_verification_pending);
     assert!(
@@ -480,7 +479,10 @@ async fn lost_pending_true_ack_never_dispatches_settings_and_sync_reloads_the_co
         "Sync must reload the committed head before retrying the pending marker, without a hint"
     );
     assert!(!after.bootstrap.policy_verification_pending);
-    assert_eq!(after.operations, before.operations);
+    assert_eq!(
+        crate::test_fixtures::accepted_content(&after.operations),
+        crate::test_fixtures::accepted_content(&before.operations)
+    );
     assert!(
         setup
             .server
@@ -590,7 +592,10 @@ async fn lost_pending_false_ack_flushes_committed_policy_to_ready_observers_with
         "a lost false ACK is a durability flush, not a new verification episode"
     );
     assert!(!after.bootstrap.policy_verification_pending);
-    assert_eq!(after.operations, before.operations);
+    assert_eq!(
+        crate::test_fixtures::accepted_content(&after.operations),
+        crate::test_fixtures::accepted_content(&before.operations)
+    );
     assert_eq!(
         setup.server.policy_settings_requests.lock().unwrap().len(),
         1
@@ -768,7 +773,8 @@ async fn additional_verified_restriction_survives_caller_loss_while_older_export
     );
     assert!(after.bootstrap.pending_vault_retirements.is_empty());
     assert_eq!(
-        after.operations, before.operations,
+        crate::test_fixtures::accepted_content(&after.operations),
+        crate::test_fixtures::accepted_content(&before.operations),
         "selected accepted ciphertext intent survives both erasures"
     );
     assert!(first_export.begin_vault_export_output().is_err());
@@ -1275,7 +1281,8 @@ async fn assert_complete_stage_policy_caller_loss(history: CompleteStageHistory)
     );
     assert!(after.bootstrap.pending_vault_retirements.is_empty());
     assert_eq!(
-        after.operations, before.operations,
+        crate::test_fixtures::accepted_content(&after.operations),
+        crate::test_fixtures::accepted_content(&before.operations),
         "the selected accepted ciphertext survives both histories"
     );
     assert!(selected_export.begin_vault_export_output().is_err());
@@ -1857,7 +1864,10 @@ async fn complete_stage_omissions_survive_a_selected_vaults_different_policy_pro
         after.bootstrap.active_cursor,
         before.bootstrap.active_cursor
     );
-    assert_eq!(after.operations, before.operations);
+    assert_eq!(
+        crate::test_fixtures::accepted_content(&after.operations),
+        crate::test_fixtures::accepted_content(&before.operations)
+    );
     assert_eq!(
         setup.server.policy_settings_requests.lock().unwrap().len(),
         1

@@ -86,7 +86,11 @@ describe("stored Item encryption context", () => {
 });
 
 interface StoreState {
-	vaultKeys: Array<{ vaultId: string; encryptedVaultKey: string }> | null;
+	vaultKeys: Array<{
+		vaultId: string;
+		encryptedVaultKey: string;
+		keyVersion: number;
+	}> | null;
 	masterUnlockKey: KeyRef | null;
 	encryptedPrivateKey: string | null;
 	userId: string | null;
@@ -164,7 +168,7 @@ async function seedOwnerWrappedVault(
 		options.keyVersion ?? 1,
 	);
 	state.vaultKeys = [
-		{ vaultId: options.vaultId ?? VAULT_ID, encryptedVaultKey },
+		{ keyVersion: 1, vaultId: options.vaultId ?? VAULT_ID, encryptedVaultKey },
 	];
 	return { vaultKey, encryptedVaultKey };
 }
@@ -542,6 +546,7 @@ describe("a vault key shared through RSA", () => {
 		const vaultKey = await crypto.generateEncryptionKey();
 		state.vaultKeys = [
 			{
+				keyVersion: 1,
 				vaultId: VAULT_ID,
 				encryptedVaultKey: await crypto.encryptVaultKeyForMember(
 					vaultKey,

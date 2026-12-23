@@ -59,6 +59,8 @@ macro_rules! vault_list_entry_shape {
             @schema(pattern = r"^(0|[1-9][0-9]*)$")
             item_count: String,
             encrypted_vault_key: String,
+            @schema(minimum = 1)
+            key_version: i32,
             created_by_id: String,
         } }
     };

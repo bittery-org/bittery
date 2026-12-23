@@ -31,7 +31,7 @@ use domain::AccountReplica;
 pub(crate) use domain::{
     create_item_fingerprint, create_vault_fingerprint, create_vault_request,
     import_items_fingerprint, import_items_path, item_operation_fingerprint,
-    resealed_vault_creation, validate_authority_page, validate_create_vault_text_fields,
+    rewrapped_vault_creation, validate_authority_page, validate_create_vault_text_fields,
     validate_vault_update_fields, vault_deletion_fingerprint, vault_update_fields,
     vault_update_fingerprint, AbandonBootstrapPlan, AuthorityAttachmentRecord,
     AuthorityItemCategory, AuthorityItemRecord, AuthorityVaultRecord, AuthorityVaultRole,
@@ -43,8 +43,8 @@ pub(crate) use domain::{
     ObservedOutcome, OperationKind, OperationOutcomeResult, OperationReceiptRecord,
     OperationRecord, OperationRejectionCode, OperationSchedulingState, PlanMutation, PlanResult,
     PromoteBootstrapPlan, RecomputedPlanResult, ReplicaItemRecord, ReplicaSnapshot, ReplicaState,
-    ResourceRef, Sha256Fingerprint, StageBootstrapPagePlan, StageBootstrapPageResult, SyncCursor,
-    VaultMutationOperationRejectionCode, MAX_IMPORT_ITEMS,
+    ResourceRef, SealedUnder, Sha256Fingerprint, StageBootstrapPagePlan, StageBootstrapPageResult,
+    SyncCursor, VaultMutationOperationRejectionCode, MAX_IMPORT_ITEMS,
 };
 
 #[cfg(feature = "generators")]

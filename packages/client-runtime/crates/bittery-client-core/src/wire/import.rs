@@ -18,5 +18,6 @@ pub(crate) struct ImportRequestItem {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct ImportRequestBody {
+    pub vault_key_version: i32,
     pub items: Vec<ImportRequestItem>,
 }
