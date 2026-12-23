@@ -1,6 +1,7 @@
 import { errorText } from "@bittery/client-runtime/presentation";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { formatDate } from "@bittery/i18n/format/browser";
+import { apiQueryKeys } from "@bittery/shared/api-query";
 import { Badge, Button, cn, copyWithToast, toast } from "@bittery/ui";
 import {
 	IconClock as Clock,
@@ -8,10 +9,9 @@ import {
 	IconArrowLeftRight as RefreshCw,
 	IconX as X,
 } from "@bittery/ui/icons";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "@/providers/i18n-provider";
-import { useQueryInvalidator } from "../../providers/transitional-sync-provider";
 
 interface Invitation {
 	id: string;
@@ -35,7 +35,7 @@ export function PendingInvitationsList({
 	teamId,
 }: PendingInvitationsListProps) {
 	const runtime = useRuntimeClient();
-	const invalidator = useQueryInvalidator();
+	const queryClient = useQueryClient();
 	const { m } = useI18n();
 	const inFlight = useRef(new Map<string, Set<AbortController>>());
 	useEffect(
@@ -95,11 +95,11 @@ export function PendingInvitationsList({
 			if (data.type === "teamInvitationAdminUncertain")
 				toast.warning(m.team_invitations_action_incomplete());
 			else toast.success(m.team_invitations_toast_cancelled());
-			await invalidator.invalidateTeamInvitations();
+			await queryClient.invalidateQueries({ queryKey: apiQueryKeys.teams.all });
 		},
 		onError: (error: Error) => {
 			toast.error(errorText(error));
-			void invalidator.invalidateTeamInvitations();
+			void queryClient.invalidateQueries({ queryKey: apiQueryKeys.teams.all });
 		},
 	});
 
@@ -122,12 +122,12 @@ export function PendingInvitationsList({
 				});
 				toast.success(m.team_invitations_toast_resent());
 			}
-			await invalidator.invalidateTeamInvitations();
+			await queryClient.invalidateQueries({ queryKey: apiQueryKeys.teams.all });
 		},
 		onError: (error: Error) => {
 			setResentLink(null);
 			toast.error(errorText(error));
-			void invalidator.invalidateTeamInvitations();
+			void queryClient.invalidateQueries({ queryKey: apiQueryKeys.teams.all });
 		},
 	});
 

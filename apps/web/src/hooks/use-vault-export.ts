@@ -8,7 +8,7 @@ import {
 	useRuntimeSession,
 } from "@bittery/client-runtime/react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { attachmentDownloadSinks } from "@/lib/crypto";
+import { attachmentDownloadSinks } from "@/lib/runtime";
 import {
 	createRuntimeVaultArchive,
 	type ExportProgress,

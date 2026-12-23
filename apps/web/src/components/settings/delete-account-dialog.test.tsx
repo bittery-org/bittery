@@ -38,23 +38,12 @@ mock.module("@/providers/i18n-provider", () => ({
 		m: new Proxy({}, { get: (_target, key) => () => String(key) }),
 	}),
 }));
-mock.module("@/providers/account-runtime-provider", () => ({
-	useAccountRuntime: () => ({ manager: { refresh: async () => {} } }),
-}));
 mock.module("@tanstack/react-router", () => ({
 	useNavigate:
 		() =>
 		async ({ to }: { to: string }) => {
 			calls.push(`navigate ${to}`);
 		},
-}));
-mock.module("@/lib/storage", () => ({
-	getTransitionalAccountId: async () => "web-account",
-	clearActiveAccountData: async (accountId: string) => {
-		calls.push(`clear ${accountId}`);
-		return { failures: [] };
-	},
-	forgetWebAccountId: () => {},
 }));
 const { DeleteAccountDialog } = await import("./delete-account-dialog");
 
@@ -130,13 +119,7 @@ test("an unknown outcome says so, and the same input asks again", async () => {
 	deletion = () => ({ type: "deleted", failures: [] });
 	await press("delete-account-confirm");
 
-	expect(calls).toEqual([
-		DELETE,
-		DELETE,
-		"clear web-account",
-		"select null",
-		"navigate /",
-	]);
+	expect(calls).toEqual([DELETE, DELETE, "select null", "navigate /"]);
 	expect(screen.queryByTestId("delete-account-dialog")).toBeNull();
 });
 
@@ -149,7 +132,6 @@ test("what is left on the device is named until it is gone", async () => {
 		screen.getByTestId("delete-account-incomplete-areas").textContent;
 	expect(areas()).toBe("teardown_area_replica");
 	expect(calls).toEqual([DELETE]);
-	expect(screen.queryByTestId("delete-account-clear-browser-data")).toBeNull();
 
 	// Closing the dialog forgets nothing, and the Server is not asked again.
 	await press("delete-account-cancel");
@@ -159,12 +141,14 @@ test("what is left on the device is named until it is gone", async () => {
 	expect(areas()).toBe("teardown_area_platform_storage");
 	expect(calls).toEqual([DELETE, "remove account-1"]);
 
-	await press("delete-account-clear-browser-data");
-	expect(
-		screen
-			.getByTestId("delete-account-dialog")
-			.getAttribute("data-teardown-status"),
-	).toBe("browserDataCleared");
-	expect(screen.queryByTestId("delete-account-confirm")).toBeNull();
-	expect(calls).toEqual([DELETE, "remove account-1", "clear web-account"]);
+	removal = () => ({ status: "complete", failures: [] });
+	await press("delete-account-confirm");
+	expect(screen.queryByTestId("delete-account-dialog")).toBeNull();
+	expect(calls).toEqual([
+		DELETE,
+		"remove account-1",
+		"remove account-1",
+		"select null",
+		"navigate /",
+	]);
 });

@@ -1,5 +1,5 @@
 import type { VaultNavEntry } from "@bittery/client-runtime/presentation";
-import type { VaultItemCounts } from "@bittery/core/hooks";
+import type { VaultItemCounts } from "@bittery/client-runtime/react";
 import {
 	ActiveRail,
 	activeRailTarget,

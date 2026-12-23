@@ -3,6 +3,7 @@ import {
 	useRuntimeClient,
 	useRuntimeSession,
 } from "@bittery/client-runtime/react";
+import { apiQueryKeys } from "@bittery/shared/api-query";
 import {
 	Button,
 	copyWithToast,
@@ -23,11 +24,10 @@ import {
 	toast,
 } from "@bittery/ui";
 import { IconCopy as Copy, IconUsers as UserPlus } from "@bittery/ui/icons";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "@/providers/i18n-provider";
 import { useRecipientKeyVerification } from "@/providers/recipient-key-verification-provider";
-import { useQueryInvalidator } from "../../providers/transitional-sync-provider";
 
 interface InviteDialogProps {
 	teamId: string;
@@ -49,7 +49,7 @@ export function InviteDialog({ teamId }: InviteDialogProps) {
 	const runtime = useRuntimeClient();
 	const session = useRuntimeSession();
 	const verification = useRecipientKeyVerification();
-	const invalidator = useQueryInvalidator();
+	const queryClient = useQueryClient();
 	const { m } = useI18n();
 	const active = useRef<{
 		controller: AbortController;
@@ -179,19 +179,21 @@ export function InviteDialog({ teamId }: InviteDialogProps) {
 					data.type === "createdUnprovisioned" ? data.invitationId : null,
 				);
 				toast.warning(m.recipient_key_invite_incomplete());
-				await invalidator.invalidateTeamInvitations();
+				await queryClient.invalidateQueries({
+					queryKey: apiQueryKeys.teams.all,
+				});
 				return;
 			}
 			setUnprovisionedInvitationId(null);
 			const url = `${window.location.origin}/invite/${data.token}`;
 			setInviteLink(url);
 			toast.success(m.team_invite_dialog_toast_created());
-			await invalidator.invalidateTeamInvitations();
+			await queryClient.invalidateQueries({ queryKey: apiQueryKeys.teams.all });
 		},
 		onError: (error: Error) => {
 			toast.error(errorText(error, m.team_invite_dialog_error_refused()));
 			// A lost first-send reply can still have created a pending Invitation.
-			void invalidator.invalidateTeamInvitations();
+			void queryClient.invalidateQueries({ queryKey: apiQueryKeys.teams.all });
 		},
 	});
 

@@ -7,10 +7,17 @@ import {
 	IconLock,
 } from "@bittery/ui/icons";
 import { createFileRoute, Outlet } from "@tanstack/react-router";
+import { StorageAvailabilityBoundary } from "@/components/storage-availability-boundary";
+import { startRuntime } from "@/lib/runtime";
 import { useI18n } from "@/providers/i18n-provider";
 
 export const Route = createFileRoute("/_auth")({
-	component: AuthLayout,
+	component: () => (
+		<StorageAvailabilityBoundary>
+			<AuthLayout />
+		</StorageAvailabilityBoundary>
+	),
+	beforeLoad: startRuntime,
 });
 
 function AuthLayout() {

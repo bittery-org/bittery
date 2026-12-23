@@ -19,13 +19,9 @@
 	"dependencies": {
 		"@bittery/api-contract": "workspace:*",
 		"@bittery/client-runtime": "workspace:*",
-		"@bittery/core": "workspace:*",
-		"@bittery/crypto-port": "workspace:*",
 		"@bittery/crypto-wasm": "workspace:*",
 		"@bittery/i18n": "workspace:*",
 		"@bittery/shared": "workspace:*",
-		"@bittery/storage": "workspace:*",
-		"@bittery/sync": "workspace:*",
 		"@bittery/ui": "workspace:*",
 		"@dnd-kit/core": "catalog:",
 		"@tailwindcss/vite": "catalog:",

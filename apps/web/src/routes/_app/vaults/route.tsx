@@ -3,12 +3,13 @@ import {
 	vaultNavEntries,
 } from "@bittery/client-runtime/presentation";
 import {
+	useAvailableTags,
 	useCreateVault,
+	useItemCounts,
 	useRuntimeClient,
 	useRuntimeItemsView,
 	useRuntimeSession,
 } from "@bittery/client-runtime/react";
-import { useAvailableTags, useItemCounts } from "@bittery/core/hooks";
 import {
 	Button,
 	CreateVaultDialog,

@@ -24,7 +24,6 @@ import {
 	IconUsers as Users,
 } from "@bittery/ui/icons";
 import { useI18n } from "@/providers/i18n-provider";
-import { useQueryInvalidator } from "../../providers/transitional-sync-provider";
 
 /** The vault page lists members under `["runtime", "vaultMembers", accountId, vaultId]`. */
 export const VAULT_MEMBER_KEYS = [["runtime", "vaultMembers"]];
@@ -40,7 +39,6 @@ export function VaultMemberList({
 	members,
 	userRole,
 }: VaultMemberListProps) {
-	const invalidator = useQueryInvalidator();
 	const { m } = useI18n();
 	const canManage = userRole === "owner" || userRole === "admin";
 
@@ -70,14 +68,13 @@ export function VaultMemberList({
 		removal.mutate(
 			{ vaultId, userId },
 			{
-				onSuccess: async ({ vaultIdsDue, vaultsDueForOthers }) => {
+				onSuccess: ({ vaultIdsDue, vaultsDueForOthers }) => {
 					toast.success(
 						m.vaults_member_list_toast_member_removed(),
 						vaultIdsDue.length + vaultsDueForOthers > 0
 							? { description: m.vaults_member_list_toast_key_due() }
 							: undefined,
 					);
-					await invalidator.invalidateVaultMembers(vaultId);
 				},
 				onError: (error) => {
 					toast.error(errorText(error));
