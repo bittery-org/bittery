@@ -141,7 +141,7 @@ impl Device {
         let platform = Arc::new(InstallationPlatform::default());
         let runtime = Runtime::with_configured_serialized_executors(
             replica.clone(),
-            Arc::new(crate::runtime::other_tabs_tests::TabStorage {
+            Arc::new(crate::runtime::test_runtime::TabStorage {
                 browser: browser.clone(),
                 tab: platform.clone(),
             }),
