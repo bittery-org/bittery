@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { StrictMode } from "react";
 import {
@@ -14,6 +14,7 @@ import {
 	RuntimeProvider,
 	useCreateItem,
 	useCreateVault,
+	useRuntimeDeviceSessions,
 	useRuntimeItems,
 	useRuntimeQuickUnlock,
 	useRuntimeSession,
@@ -325,6 +326,76 @@ describe("Device session", () => {
 			});
 		});
 		expect(screen.getByTestId("session").textContent).toBe("locked:account-1");
+		view.unmount();
+	});
+});
+
+describe("signed-in devices", () => {
+	function DeviceCount() {
+		const devices = useRuntimeDeviceSessions();
+		return (
+			<p data-testid="devices">
+				{devices.status === "ready" ? devices.data.length : devices.status}
+			</p>
+		);
+	}
+
+	test("are read again whenever a screen opens, so an offline screen shows no old count", async () => {
+		const transport = createFakeRuntimeTransport();
+		const client = createRuntimeClient({ transport });
+		// The host caches ordinary queries for a minute.
+		const queries = new QueryClient({
+			defaultOptions: { queries: { staleTime: 60_000 } },
+		});
+		const screenWith = (children: ReactNode) => (
+			<QueryClientProvider client={queries}>
+				<RuntimeProvider client={client}>{children}</RuntimeProvider>
+			</QueryClientProvider>
+		);
+		const view = render(screenWith(<DeviceCount />));
+		await flush(transport);
+		await act(async () => {
+			transport.publish({
+				type: "runtimeStatus",
+				value: {
+					accountId: null,
+					accounts: [
+						{
+							accountId: "account-1",
+							access: "unlocked",
+							failure: null,
+							replicaRevision: "3",
+							unlockCapabilities: {
+								password: true,
+								desktop: false,
+								signIn: true,
+							},
+						},
+					],
+					closed: false,
+					revision: "2",
+				},
+			});
+			transport.answer({
+				type: "succeeded",
+				value: { type: "deviceSessions", sessions: [] },
+			});
+		});
+		await waitFor(() =>
+			expect(screen.getByTestId("devices").textContent).toBe("0"),
+		);
+
+		view.rerender(screenWith(null));
+		view.rerender(screenWith(<DeviceCount />));
+		await act(async () => {
+			transport.answer({
+				type: "failed",
+				value: { code: "CONNECTION_REQUIRED", message: "unreachable" },
+			});
+		});
+		await waitFor(() =>
+			expect(screen.getByTestId("devices").textContent).toBe("offline"),
+		);
 		view.unmount();
 	});
 });

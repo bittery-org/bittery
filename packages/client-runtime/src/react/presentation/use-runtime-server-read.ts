@@ -14,12 +14,14 @@ import { useRuntimeSession } from "../hooks";
  * and captured by `read`. `enabled: false` holds a read whose input is not chosen yet; it
  * stays `loading`. `keepPreviousOfAccount` keeps showing the last answer while new variables
  * are read (so "Load more" extends a list instead of blanking it) - but only an answer of the
- * same Account, never another Account's, even for a moment.
+ * same Account, never another Account's, even for a moment. `rereadOnOpen` asks the Server every
+ * time a screen shows the read, however fresh the host's cache considers the last answer.
  */
 export interface ServerReadOptions {
 	variables?: unknown;
 	enabled?: boolean;
 	keepPreviousOfAccount?: boolean;
+	rereadOnOpen?: boolean;
 }
 
 /** Whether a newer attempt of the read is in flight, e.g. behind a kept previous answer. */
@@ -54,6 +56,7 @@ export function useRuntimeServerRead<T>(
 		retry: definition?.retry ?? false,
 		networkMode: "always",
 		enabled: definition !== null && (options.enabled ?? true),
+		refetchOnMount: options.rereadOnOpen ? "always" : true,
 		// The Account id is the key's third segment: a kept answer never crosses Accounts.
 		placeholderData: options.keepPreviousOfAccount
 			? (previous, previousQuery) =>

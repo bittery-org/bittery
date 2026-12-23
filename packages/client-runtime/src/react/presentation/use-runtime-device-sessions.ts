@@ -15,13 +15,14 @@ export const DEVICE_SESSIONS_RESOURCE = "deviceSessions";
 
 /**
  * This Account's signed-in Sessions. Online-only: an unreachable Server is `offline`,
- * never an empty list.
+ * never an empty list and never an old one, because other Devices change it.
  */
 export function useRuntimeDeviceSessions(): ServerReadState<RuntimeDeviceSessions> {
 	return useRuntimeServerRead(
 		DEVICE_SESSIONS_RESOURCE,
 		(runtime, accountId, signal) =>
 			runtime.readDeviceSessions({ accountId }, { signal }),
+		{ rereadOnOpen: true },
 	);
 }
 
