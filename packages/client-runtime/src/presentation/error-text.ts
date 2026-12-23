@@ -7,7 +7,7 @@ import { RuntimeRequestError, transportErrorCode } from "../client/transport";
  * What a person reads for each code. A new code without a text fails the type check.
  *
  * A lost answer looks like a failure although the Server may have applied the change. So these
- * texts name what is wrong now and what to do next, and never claim that something was not done.
+ * texts name what is wrong now and what to do next, and only `NOT_APPLIED` says that nothing was done.
  */
 const TEXTS: Record<RuntimeErrorCode, () => string> = {
 	RECIPIENT_KEY_UNVERIFIED: m.error_recipient_key_unverified,
@@ -20,6 +20,8 @@ const TEXTS: Record<RuntimeErrorCode, () => string> = {
 	ACCOUNT_FAILED: m.error_account_unavailable,
 	AUTHENTICATION_REQUIRED: m.error_unlock_again,
 	AUTHENTICATION_UNAVAILABLE: m.error_unexpected,
+	NOT_APPLIED: m.error_not_applied,
+	OUTCOME_UNKNOWN: m.error_outcome_unknown,
 	CREDENTIAL_UNAVAILABLE: m.error_secret_key_needed,
 	STORAGE_UNAVAILABLE: m.error_storage,
 	RETRYABLE_TRANSPORT: m.error_server_problem,

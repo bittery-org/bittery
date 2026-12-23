@@ -223,7 +223,7 @@ test("Share history uses the existing named closed schemas and rejects page item
 	);
 	const summary = generated.slice(
 		generated.indexOf("pub struct ShareLinkListEntryResponse"),
-		generated.indexOf("pub struct StartLoginRequest"),
+		generated.indexOf("pub enum ShareLinkStatus"),
 	);
 	assert.doesNotMatch(summary, /token|share_key|encrypted/i);
 	document.components.schemas.CursorPage_ShareAccessLogResponse.properties.items.items.properties.extra =

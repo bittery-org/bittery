@@ -227,10 +227,16 @@ impl Runtime {
     pub(crate) async fn install_verified_authentication_with(
         &self,
         verified: VerifiedAuthentication,
-        evidence: AuthenticationInstallationEvidence,
+        mut evidence: AuthenticationInstallationEvidence,
         clock: &dyn Clock,
         entropy: &dyn InstallationEntropy,
     ) -> Result<RuntimeResponse, RuntimeError> {
+        let replaced_master_unlock_key = evidence.replaced_master_unlock_key.take();
+        let vaults_on_server = verified
+            .vault_keys
+            .iter()
+            .map(|key| key.vault_id.clone())
+            .collect();
         let catalog_guard = self.catalog_transition.lock().await;
         self.ensure_open()?;
         self.require_native_identity_local_unlock_allowed(
@@ -357,6 +363,22 @@ impl Runtime {
                 },
             )
             .await;
+        // Before the publication below, so that nothing sends this work with its old key.
+        let installed = match (installed, &replaced_master_unlock_key) {
+            (Ok(snapshot), Some(replaced)) => self
+                .reseal_waiting_vault_creations(
+                    snapshot.clone(),
+                    replaced,
+                    &prepared.master_unlock_key,
+                    &vaults_on_server,
+                )
+                .await
+                .map_err(|error| InstallationCommitFailure::AfterReplica {
+                    error,
+                    snapshot: Some(Box::new(snapshot)),
+                }),
+            (installed, _) => installed,
+        };
         let installed_snapshot = match installed {
             Ok(snapshot) => snapshot,
             Err(InstallationCommitFailure::BeforeReplica(error)) => {

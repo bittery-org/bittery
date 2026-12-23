@@ -46,22 +46,16 @@ import type {
 	PasswordChangeInput,
 	PendingTeamInvitation,
 	PublicTeamInvitation,
-	RecoveryData,
 	RecoveryKeyInput,
-	RecoverySessionInput,
 	RecoveryVerificationInput,
 	RefreshSessionResponse,
 	RegistrationStatus,
 	RenameSessionInput,
 	ResendTeamInvitationResponse,
-	ResetPasswordInput,
-	ResetPasswordResponse,
 	SecretKeyRotationInput,
 	SendTeamInvitationInput,
 	SendTeamInvitationResponse,
 	Session,
-	SignupInput,
-	SignupResponse,
 	SignupVerificationInput,
 	StartLoginInput,
 	SyncBootstrapPage,
@@ -84,8 +78,6 @@ import type {
 	VaultDetails,
 	VaultItem,
 	VaultMember,
-	VerifyRecoveryInput,
-	VerifyRecoveryResponse,
 	VerifySignupVerificationInput,
 	VerifySignupVerificationResponse,
 } from "./facade-types.ts";
@@ -149,27 +141,15 @@ export interface ApiClient {
 			initialPage: ApiPage<AuthVaultKey>,
 			requestOrigin: ApiRequestOrigin,
 		): Promise<ApiResult<readonly AuthVaultKey[]>>;
-		recoveryData(input: RecoverySessionInput): Promise<ApiResult<RecoveryData>>;
-		resetPassword(
-			input: ResetPasswordInput,
-			options?: ApiWriteOptions,
-		): Promise<ApiResult<ResetPasswordResponse>>;
 		requestRecoveryVerification(
 			input: RecoveryVerificationInput,
 		): Promise<ApiResult<unknown>>;
-		verifyRecovery(
-			input: VerifyRecoveryInput,
-		): Promise<ApiResult<VerifyRecoveryResponse>>;
 		requestSignupVerification(
 			input: SignupVerificationInput,
 		): Promise<ApiResult<unknown>>;
 		verifySignupVerification(
 			input: VerifySignupVerificationInput,
 		): Promise<ApiResult<VerifySignupVerificationResponse>>;
-		signUp(
-			input: SignupInput,
-			requestOrigin: ApiRequestOrigin,
-		): Promise<ApiResult<SignupResponse>>;
 		me(): Promise<ApiResult<AuthUser>>;
 		deleteAccount(
 			input: DeleteAccountInput,
@@ -860,45 +840,14 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
 				return { ...result, data: validateFinishLogin(result.data) };
 			},
 			drainVaultKeys: drainIssuedVaultKeys,
-			recoveryData: (input) =>
-				call("POST", "/api/v1/auth/recovery-sessions/data", { body: input }),
-			resetPassword: (input, write) =>
-				call("POST", "/api/v1/auth/recovery-sessions/reset-password", {
-					body: input,
-					headers: writeHeaders(write),
-				}),
 			requestRecoveryVerification: (input) =>
 				call("POST", "/api/v1/auth/recovery-verifications", { body: input }),
-			verifyRecovery: (input) =>
-				call("POST", "/api/v1/auth/recovery-verifications/verify", {
-					body: input,
-				}),
 			requestSignupVerification: (input) =>
 				call("POST", "/api/v1/auth/signup-verifications", { body: input }),
 			verifySignupVerification: (input) =>
 				call("POST", "/api/v1/auth/signup-verifications/verify", {
 					body: input,
 				}),
-			async signUp(input, requestOrigin) {
-				const result = await call("POST", "/api/v1/auth/signups", {
-					body: input,
-				});
-				const signup = object(result.data, "/signup");
-				const token = string(signup.token, "/signup/token");
-				const initialPage = validateVaultKeyPage(
-					signup.vaultKeys,
-					"/signup/vaultKeys",
-				);
-				const vaultKeys = await drainIssuedVaultKeys(
-					token,
-					initialPage,
-					requestOrigin,
-				);
-				return {
-					...result,
-					data: { ...signup, vaultKeys: vaultKeys.data } as SignupResponse,
-				};
-			},
 			me: () => call("GET", "/api/v1/users/me"),
 			deleteAccount: (input, write) =>
 				call("DELETE", "/api/v1/users/me", {

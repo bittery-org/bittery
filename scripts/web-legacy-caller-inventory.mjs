@@ -52,17 +52,13 @@ export const OWNERS = new Map([
 	],
 	["apps/web/src/components/settings/regenerate-secret-key-dialog.tsx", "115"],
 	["apps/web/src/components/settings/setup-recovery-key-dialog.tsx", "115"],
-	// 116: Signup (including its checkout) and Recovery.
-	["apps/web/src/hooks/use-signup-form.ts", "116"],
-	["apps/web/src/routes/_auth/recover.tsx", "116"],
-	["apps/web/src/lib/recovery-session.ts", "116"],
 	// 120: Travel Mode unlock-policy check (`AccountSessionManager.verifyUnlockPolicy`).
 	["apps/web/src/providers/account-runtime-provider.tsx", "120"],
-	// The `ApiProvider` client itself, retained while 115, 116 and public routes use it.
+	// The `ApiProvider` client itself, retained while 115 and public routes use it.
 	["apps/web/src/router.tsx", "wiring"],
 ]);
 
-export const ACCEPTED_OWNERS = new Set(["115", "116", "120", "wiring"]);
+export const ACCEPTED_OWNERS = new Set(["115", "120", "wiring"]);
 
 /**
  * `ApiClient` operations the Server serves without a Session. Each was checked against the
@@ -72,6 +68,9 @@ export const ACCEPTED_OWNERS = new Set(["115", "116", "120", "wiring"]);
 export const PUBLIC_OPERATIONS = new Set([
 	"auth.registrationStatus",
 	"auth.checkEmail",
+	"auth.requestSignupVerification",
+	"auth.verifySignupVerification",
+	"auth.requestRecoveryVerification",
 	"teams.invitations.public",
 	"share.public",
 	"share.access",

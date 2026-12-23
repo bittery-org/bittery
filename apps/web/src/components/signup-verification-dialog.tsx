@@ -25,7 +25,6 @@ type SignupVerificationContentProps = {
 	onResend: () => void;
 	isVerifying: boolean;
 	isRequesting: boolean;
-	verifyLabel?: string;
 };
 
 function SignupVerificationContent(props: SignupVerificationContentProps) {
@@ -110,7 +109,7 @@ export function SignupVerificationDialog(
 								{m.auth_signup_button_verifying()}
 							</>
 						) : (
-							(props.verifyLabel ?? m.auth_signup_button_verify_and_continue())
+							m.auth_signup_button_verify_and_continue()
 						)}
 					</Button>
 				</DialogFooter>
@@ -127,25 +126,14 @@ export function SignupVerificationStep(
 		planName: string;
 		planPrice: string;
 		organizationName?: string;
-		isVerified: boolean;
 	},
 ) {
 	const { m } = useI18n();
-	const verifyButtonLabel = props.isFinishing
-		? props.isPaidPlan
+	const loadingButtonLabel = !props.isFinishing
+		? m.auth_signup_button_verifying()
+		: props.isPaidPlan
 			? m.auth_signup_button_creating_account_and_opening_checkout()
-			: m.auth_signup_button_creating_account()
-		: props.isVerified
-			? props.isPaidPlan
-				? m.auth_signup_button_continue_to_checkout()
-				: m.auth_signup_button_create_account()
-			: (props.verifyLabel ??
-				(props.isPaidPlan
-					? m.auth_signup_button_verify_code()
-					: m.auth_signup_button_verify_code()));
-	const loadingButtonLabel = props.isFinishing
-		? verifyButtonLabel
-		: m.auth_signup_button_verifying();
+			: m.auth_signup_button_creating_account();
 
 	return (
 		<div className="space-y-4" data-testid="signup-verification-dialog">
@@ -193,7 +181,7 @@ export function SignupVerificationStep(
 				</div>
 			</div>
 
-			{props.isVerified ? (
+			{props.isFinishing ? (
 				<div className="rounded-2xl border border-emerald-300/70 bg-emerald-50/50 p-4 dark:border-emerald-800/50 dark:bg-emerald-950/20">
 					<p className="font-medium text-sm">
 						{m.auth_signup_verify_verified_title()}
@@ -214,9 +202,7 @@ export function SignupVerificationStep(
 								variant="ghost"
 								onClick={props.onResend}
 								className="h-6 px-2 text-muted-foreground text-xs"
-								disabled={
-									props.isRequesting || props.isVerifying || props.isFinishing
-								}
+								disabled={props.isRequesting || props.isVerifying}
 							>
 								{props.isRequesting ? (
 									<>
@@ -281,7 +267,7 @@ export function SignupVerificationStep(
 							{loadingButtonLabel}
 						</>
 					) : (
-						verifyButtonLabel
+						m.auth_signup_button_verify_code()
 					)}
 				</Button>
 			</div>

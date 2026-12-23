@@ -130,6 +130,33 @@ export type SignInInput = Omit<
 	Extract<RuntimeRequest, { type: "signIn" }>,
 	"type"
 >;
+/** The two keys of the Emergency Kit. Core answers with them only once. */
+export type RuntimeSignupKit = Omit<
+	Extract<RuntimeResponse, { type: "signupPrepared" }>,
+	"type"
+>;
+export type CompleteSignupInput = Omit<
+	Extract<RuntimeRequest, { type: "completeSignup" }>,
+	"type"
+>;
+/** `accountId: null`: the Account exists, but this Device could not open it. */
+export type RuntimeSignupCompleted = Omit<
+	Extract<RuntimeResponse, { type: "signupCompleted" }>,
+	"type"
+>;
+export type VerifyRecoveryInput = Omit<
+	Extract<RuntimeRequest, { type: "verifyRecovery" }>,
+	"type"
+>;
+export type RecoverAccountInput = Omit<
+	Extract<RuntimeRequest, { type: "recoverAccount" }>,
+	"type"
+>;
+/** `accountId: null`: the Account has the new credentials, but this Device could not open it. */
+export type RuntimeAccountRecovery = Extract<
+	RuntimeResponse,
+	{ type: "accountRecovered" | "recoveryKeyRejected" }
+>;
 export type QuickUnlockInput = Omit<
 	Extract<RuntimeRequest, { type: "quickUnlock" }>,
 	"type"
@@ -672,6 +699,32 @@ export interface RuntimeClient {
 		input: SignInInput,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeSignedIn>;
+	/** Starts a signup. It replaces an earlier signup or recovery that did not end. */
+	prepareSignup(options?: RuntimeCallOptions): Promise<RuntimeSignupKit>;
+	/**
+	 * Registers the prepared Account and opens it. After any error the prepared keys are gone.
+	 * `OUTCOME_UNKNOWN` is the only one after which the Account may exist.
+	 */
+	completeSignup(
+		input: CompleteSignupInput,
+		options?: RuntimeCallOptions,
+	): Promise<RuntimeSignupCompleted>;
+	/** Whether the emailed code was right. */
+	verifyRecovery(
+		input: VerifyRecoveryInput,
+		options?: RuntimeCallOptions,
+	): Promise<boolean>;
+	/**
+	 * Replaces the master password and the Secret Key. After `CONNECTION_REQUIRED` and
+	 * `RETRYABLE_TRANSPORT` nothing was sent and the call can be repeated; any other error ends
+	 * the recovery. `OUTCOME_UNKNOWN` is the only one after which the credentials may be new.
+	 */
+	recoverAccount(
+		input: RecoverAccountInput,
+		options?: RuntimeCallOptions,
+	): Promise<RuntimeAccountRecovery>;
+	/** Forgets a prepared signup or recovery. */
+	discardAccountSetup(options?: RuntimeCallOptions): Promise<void>;
 	quickUnlock(
 		input: QuickUnlockInput,
 		options?: RuntimeCallOptions,
@@ -1174,6 +1227,48 @@ export function createRuntimeClient(
 			// The Account a ceremony just installed is the one the host is looking at.
 			session.select(accountId);
 			return { accountId, userId };
+		},
+		async prepareSignup(callOptions) {
+			const { secretKey, recoveryKey } = await call(
+				{ type: "prepareSignup" },
+				"signupPrepared",
+				callOptions,
+			);
+			return { secretKey, recoveryKey };
+		},
+		async completeSignup(input, callOptions) {
+			const { accountId } = await call(
+				{ type: "completeSignup", ...input },
+				"signupCompleted",
+				callOptions,
+			);
+			if (accountId !== null) session.select(accountId);
+			return { accountId };
+		},
+		async verifyRecovery(input, callOptions) {
+			const { accepted } = await call(
+				{ type: "verifyRecovery", ...input },
+				"recoveryCodeChecked",
+				callOptions,
+			);
+			return accepted;
+		},
+		async recoverAccount(input, callOptions) {
+			const answer = await call(
+				{ type: "recoverAccount", ...input },
+				["accountRecovered", "recoveryKeyRejected"] as const,
+				callOptions,
+			);
+			if (answer.type === "accountRecovered" && answer.accountId !== null)
+				session.select(answer.accountId);
+			return answer;
+		},
+		async discardAccountSetup(callOptions) {
+			await call(
+				{ type: "discardAccountSetup" },
+				"accountSetupDiscarded",
+				callOptions,
+			);
 		},
 		async quickUnlock(input, callOptions) {
 			const { accountId, userId } = await call(

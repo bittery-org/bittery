@@ -1,9 +1,11 @@
 //! Existing Vault wrappers opened under one live Account key lifetime.
 
-use crate::{replica::AuthorityVaultRecord, RuntimeError, RuntimeErrorCode};
-use bittery_crypto_core::{
-    decrypt_rsa_wrapped_key, decrypt_vault_key_with_muk, EncryptedData, WrappedVaultKeyData,
+use crate::{
+    account_keys::{is_owner_vault_key, open_owner_vault_key},
+    replica::AuthorityVaultRecord,
+    RuntimeError, RuntimeErrorCode,
 };
+use bittery_crypto_core::{decrypt_rsa_wrapped_key, EncryptedData};
 use zeroize::Zeroizing;
 
 pub(super) struct VaultKeyMaterial {
@@ -18,29 +20,27 @@ impl std::ops::Deref for VaultKeyMaterial {
     }
 }
 
-/// RSA member wrappers are bare base64; owner wrappers are JSON with authenticated context. That
-/// context names the version of the key, so an outdated one cannot pass for the current key.
+/// An owner wrapper names the version of its key, so an outdated one cannot pass for the current key.
 /// The caller already holds current verified Vault authority for this Account incarnation.
 pub(super) fn unwrap_vault_key(
     vault: &AuthorityVaultRecord,
     user_id: &str,
     material: &VaultKeyMaterial,
 ) -> Result<Vec<u8>, RuntimeError> {
-    if vault.encrypted_vault_key.trim_start().starts_with('{') {
-        let wrapped: WrappedVaultKeyData = serde_json::from_str(&vault.encrypted_vault_key)
-            .map_err(|_| invalid("wrapped Vault key is invalid"))?;
-        if wrapped.context.vault_id != vault.id || wrapped.context.user_id != user_id {
-            return Err(invalid("wrapped Vault key context does not match"));
-        }
-        if i32::try_from(wrapped.context.key_version) != Ok(vault.key_version) {
-            return Err(invalid("wrapped Vault key belongs to another version"));
-        }
-        return decrypt_vault_key_with_muk(
+    if is_owner_vault_key(&vault.encrypted_vault_key) {
+        let (mut vault_key, context) = open_owner_vault_key(
             &vault.encrypted_vault_key,
-            &*material.master_unlock_key,
-            &wrapped.context,
-        )
-        .map_err(|_| unavailable());
+            &vault.id,
+            user_id,
+            &material.master_unlock_key,
+        )?;
+        if i32::try_from(context.key_version) != Ok(vault.key_version) {
+            return Err(RuntimeError::new(
+                RuntimeErrorCode::InvariantViolation,
+                "wrapped Vault key belongs to another version",
+            ));
+        }
+        return Ok(std::mem::take(&mut *vault_key));
     }
     let encrypted_private_key: EncryptedData = serde_json::from_str(
         material
@@ -56,10 +56,6 @@ pub(super) fn unwrap_vault_key(
         None,
     )
     .map_err(|_| unavailable())
-}
-
-fn invalid(message: &str) -> RuntimeError {
-    RuntimeError::new(RuntimeErrorCode::InvariantViolation, message)
 }
 
 fn unavailable() -> RuntimeError {

@@ -19,7 +19,7 @@ import {
 	IconUsers as Users,
 	IconX as X,
 } from "@bittery/ui/icons";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import {
 	type ComponentType,
@@ -31,6 +31,7 @@ import {
 import SignInForm from "@/components/sign-in-form";
 import SignUpForm from "@/components/sign-up-form";
 import { useAnswerInvitation } from "@/hooks/use-answer-invitation";
+import { SIGNUP_MUTATION_KEY } from "@/hooks/use-signup-form";
 import { signOutAccount } from "@/lib/sign-out-account";
 import { useI18n } from "@/providers/i18n-provider";
 
@@ -121,6 +122,8 @@ function InvitationPage() {
 	const { m } = useI18n();
 	const sessionMode = invitationSessionMode(session);
 	const [view, setView] = useState<"signup" | "signin" | null>(null);
+	// The Account opens before its signup has left this page, and the signup accepts the Invitation.
+	const signingUp = useIsMutating({ mutationKey: SIGNUP_MUTATION_KEY }) > 0;
 
 	// The link itself is the permission to read this, so it needs no Session.
 	const invitationQuery = useQuery({
@@ -152,6 +155,25 @@ function InvitationPage() {
 		},
 		onError: (error) => toast.error(errorText(error)),
 	});
+
+	const authForm = (form: "signup" | "signin") => (
+		<div className="w-full">
+			{form === "signup" ? (
+				<SignUpForm
+					onSwitchToSignIn={() => setView("signin")}
+					invitationToken={token}
+					redirectTo={`/invite/${token}`}
+				/>
+			) : (
+				<SignInForm
+					onSwitchToSignUp={() => setView("signup")}
+					redirectTo={`/invite/${token}`}
+				/>
+			)}
+		</div>
+	);
+
+	if (signingUp) return authForm("signup");
 
 	if (sessionMode === "loading" || invitationQuery.isLoading) {
 		return (
@@ -263,24 +285,8 @@ function InvitationPage() {
 		);
 	}
 
-	if (sessionMode !== "signedIn") {
-		return (
-			<div className="w-full">
-				{invitationAuthView(sessionMode, view) === "signup" ? (
-					<SignUpForm
-						onSwitchToSignIn={() => setView("signin")}
-						invitationToken={token}
-						redirectTo={`/invite/${token}`}
-					/>
-				) : (
-					<SignInForm
-						onSwitchToSignUp={() => setView("signup")}
-						redirectTo={`/invite/${token}`}
-					/>
-				)}
-			</div>
-		);
-	}
+	if (sessionMode !== "signedIn")
+		return authForm(invitationAuthView(sessionMode, view));
 
 	return (
 		<Notice

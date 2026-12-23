@@ -138,15 +138,13 @@ test("Sidebar Log out confirms before destruction, cancels, then clears cache an
 	test.setTimeout(300000);
 	await signUpWithoutCredentialArtifacts(page, generateTestUser());
 	const names = await accountNames(page);
-	expect(names.listedAccountIds).toContain(names.loginAccountId);
-	if (names.syntheticAccountId !== null) {
-		expect(names.loginAccountId).not.toBe(names.syntheticAccountId);
-		expect(names.listedAccountIds).not.toContain(names.syntheticAccountId);
-	}
+	// The Account belongs to the Runtime. The transitional store lists none, and its pointer still
+	// names the id from before the first sign-in.
+	expect(names.listedAccountIds).toEqual([]);
+	expect(names.loginAccountId).toBe(names.syntheticAccountId);
 	const loginSecretKey = `bittery_account_${names.loginAccountId}_secret_key`;
-	// The signup fixture's Runtime handoff legitimately consumes its temporary
-	// transitional Secret Key. Put an explicitly non-secret sentinel under the real
-	// listed Account's key name so this proof cannot expose or sweep the old seed.
+	// A signup leaves no transitional Secret Key. Put an explicitly non-secret sentinel under
+	// the name one would have, so that this proves the sweep without exposing a secret.
 	await page.evaluate(({ key, value }) => localStorage.setItem(key, value), {
 		key: loginSecretKey,
 		value: TRANSITIONAL_SENTINEL,

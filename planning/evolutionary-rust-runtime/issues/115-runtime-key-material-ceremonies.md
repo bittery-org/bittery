@@ -1,10 +1,10 @@
 # 115 — Password, email, Secret Key and Recovery Key changes in Core
 
 Status: ready-for-agent
-Blocked by: 116
+Blocked by: none
 
 Five settings dialogs re-wrap keys in TypeScript from legacy storage. Move the work into Core and
-share the key creation and re-wrapping code with 116.
+reuse the key creation and re-wrapping in `account_keys.rs`, which signup and recovery use.
 
 - Core reads the private key and all Vault keys fresh right before it submits.
 - After a lost reply, Core signs in with the new credentials, then with the old ones, to learn which

@@ -1,0 +1,800 @@
+//! Signup and recovery through `Runtime::request`, against a fake Server that stores what it is sent and
+//! checks real SRP proofs.
+use super::*;
+use crate::{replica::OperationKind, InvitationToken, SignupPlan};
+use bittery_crypto_core::{
+    decrypt, decrypt_master_key, decrypt_vault_key_with_muk, derive_keys_from_master_key,
+    derive_master_key, EncryptedData, WrappedVaultKeyData,
+};
+
+const EMAIL: &str = "alice@example.com";
+const PASSWORD: &str = "first master password";
+const NEW_PASSWORD: &str = "second master password";
+const CODE: &str = "123456";
+/// Its key was replaced three times.
+const ROTATED_VAULT: &str = "rotated-vault";
+/// Somebody else owns it, so its key is sealed for the User's public key.
+const SHARED_VAULT: &str = "shared-vault";
+
+#[derive(Clone)]
+struct StoredUser {
+    id: String,
+    name: String,
+    public_key: String,
+    encrypted_private_key: String,
+    encrypted_master_key: String,
+    srp_salt: String,
+    srp_verifier: String,
+    secret_key_hint: String,
+    vault_keys: Vec<(String, String)>,
+}
+
+/// What happens to the next signup or password reset.
+#[derive(Clone, Copy, PartialEq)]
+enum Fate {
+    Answered,
+    AppliedReplyLost,
+    /// The network delivers it twice, and the answer belongs to the second delivery.
+    DeliveredTwice,
+    NeverArrived,
+    AppliedThenOffline,
+}
+
+#[derive(Default)]
+struct SetupState {
+    users: HashMap<String, StoredUser>,
+    attempts: HashMap<String, (String, bittery_crypto_core::srp6a::Ephemeral)>,
+    recovery_token: Option<String>,
+    requests: Vec<(String, Value)>,
+    offline: bool,
+}
+
+struct SetupServer {
+    state: Mutex<SetupState>,
+    fate: Mutex<Fate>,
+}
+
+impl SetupServer {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            state: Mutex::default(),
+            fate: Mutex::new(Fate::Answered),
+        })
+    }
+
+    fn next_submission(&self, fate: Fate) {
+        *self.fate.lock().unwrap() = fate;
+    }
+
+    fn set_offline(&self, offline: bool) {
+        self.state.lock().unwrap().offline = offline;
+    }
+
+    fn user(&self) -> StoredUser {
+        self.state.lock().unwrap().users[EMAIL].clone()
+    }
+
+    fn sent(&self, path: &str) -> Vec<Value> {
+        let state = self.state.lock().unwrap();
+        state
+            .requests
+            .iter()
+            .filter(|(sent, _)| sent == path)
+            .map(|(_, body)| body.clone())
+            .collect()
+    }
+
+    fn all_sent(&self) -> String {
+        format!("{:?}", self.state.lock().unwrap().requests)
+    }
+
+    fn answer(state: &mut SetupState, path: &str, body: &Value) -> (u16, Value) {
+        let srp = SrpServer::new(HashAlgorithm::Sha256, PrimeGroup::G4096);
+        let text = |name: &str| body[name].as_str().unwrap().to_owned();
+        if let Some(id) = path
+            .strip_prefix("auth/login-attempts/")
+            .and_then(|rest| rest.strip_suffix("/finish"))
+        {
+            let (email, ephemeral) = state.attempts.remove(id).unwrap();
+            let Some(user) = state.users.get(&email) else {
+                return (401, json!({}));
+            };
+            let Ok(session) = srp.derive_session(
+                &ephemeral.secret,
+                &text("clientPublicKey"),
+                &user.srp_salt,
+                "",
+                &user.srp_verifier,
+                &text("clientProof"),
+            ) else {
+                return (401, json!({}));
+            };
+            let vault_keys: Vec<_> = user
+                .vault_keys
+                .iter()
+                .map(|(id, key)| {
+                    json!({
+                        "vaultId": id, "vaultName": "Personal", "vaultType": "personal",
+                        "encryptedVaultKey": key, "role": "owner"
+                    })
+                })
+                .collect();
+            return (
+                200,
+                json!({
+                    "expiresAt": "2099-01-01T00:00:00Z",
+                    "serverProof": session.proof,
+                    "sessionId": "session-1",
+                    "token": "session-token-secret",
+                    "user": {
+                        "id": user.id, "email": email, "name": user.name,
+                        "publicKey": user.public_key,
+                        "encryptedPrivateKey": user.encrypted_private_key,
+                        "secretKeyHint": user.secret_key_hint
+                    },
+                    "vaultKeys": { "hasMore": false, "items": vault_keys, "nextCursor": null }
+                }),
+            );
+        }
+        if let Some(query) = path.strip_prefix("sync/bootstrap?") {
+            let phase = if query.contains("phase=vaults") {
+                "vaults"
+            } else {
+                "items"
+            };
+            return (
+                200,
+                json!({
+                    "phase": phase, phase: [], "hasMore": false, "nextCursor": null,
+                    "syncCursor": null
+                }),
+            );
+        }
+        match path {
+            "auth/signups" if text("signupVerificationToken") == "expired" => {
+                (401, problem(401, "Invalid signup verification"))
+            }
+            "auth/signups" => {
+                let email = text("email");
+                if state.users.contains_key(&email) {
+                    return (400, problem(400, "Unable to create account"));
+                }
+                state.users.insert(
+                    email,
+                    StoredUser {
+                        id: text("userId"),
+                        name: text("name"),
+                        public_key: text("publicKey"),
+                        encrypted_private_key: text("encryptedPrivateKey"),
+                        encrypted_master_key: text("encryptedMasterKey"),
+                        srp_salt: text("srpSalt"),
+                        srp_verifier: text("srpVerifier"),
+                        secret_key_hint: text("secretKeyHint"),
+                        vault_keys: vec![(text("vaultId"), text("encryptedVaultKey"))],
+                    },
+                );
+                (201, json!({}))
+            }
+            "auth/login-attempts" => {
+                let email = text("email");
+                let (salt, verifier) = state
+                    .users
+                    .get(&email)
+                    .map_or((SRP_SALT.to_owned(), "12".to_owned()), |user| {
+                        (user.srp_salt.clone(), user.srp_verifier.clone())
+                    });
+                let ephemeral = srp.generate_ephemeral(&verifier).unwrap();
+                let id = format!("attempt-{}", state.requests.len());
+                let public = ephemeral.public.clone();
+                state.attempts.insert(id.clone(), (email, ephemeral));
+                let kdf = current_kdf_profile();
+                (
+                    201,
+                    json!({
+                        "attemptId": id, "salt": salt, "serverPublicKey": public,
+                        "kdfParams": {
+                            "algorithm": kdf.algorithm, "iterations": kdf.iterations,
+                            "schemaVersion": kdf.schema_version
+                        }
+                    }),
+                )
+            }
+            "auth/recovery-verifications/verify" => {
+                if text("code") != CODE {
+                    return (200, json!({ "success": false }));
+                }
+                state.recovery_token = Some("recovery-token-secret".into());
+                (
+                    200,
+                    json!({ "success": true, "recoveryToken": "recovery-token-secret" }),
+                )
+            }
+            "auth/recovery-sessions/data" => {
+                if state.recovery_token != Some(text("recoveryToken")) {
+                    return (401, problem(401, "Invalid recovery session"));
+                }
+                let user = &state.users[EMAIL];
+                let vault_keys: Vec<_> = user
+                    .vault_keys
+                    .iter()
+                    .map(|(id, key)| {
+                        json!({ "vaultId": id, "encryptedVaultKey": key, "createdById": user.id })
+                    })
+                    .collect();
+                (
+                    200,
+                    json!({
+                        "userId": user.id,
+                        "encryptedMasterKey": user.encrypted_master_key,
+                        "encryptedPrivateKey": user.encrypted_private_key,
+                        "vaultKeys": vault_keys
+                    }),
+                )
+            }
+            "auth/recovery-sessions/reset-password" => {
+                if state.recovery_token.take() != Some(text("recoveryToken")) {
+                    return (401, problem(401, "Invalid recovery session"));
+                }
+                let user = state.users.get_mut(EMAIL).unwrap();
+                user.srp_salt = text("srpSalt");
+                user.srp_verifier = text("srpVerifier");
+                user.encrypted_private_key = text("encryptedPrivateKey");
+                user.encrypted_master_key = text("encryptedMasterKey");
+                user.secret_key_hint = text("secretKeyHint");
+                for key in body["encryptedVaultKeys"].as_array().unwrap() {
+                    let id = key["vaultId"].as_str().unwrap();
+                    let stored = user.vault_keys.iter_mut().find(|(known, _)| known == id);
+                    stored.unwrap().1 = key["encryptedVaultKey"].as_str().unwrap().to_owned();
+                }
+                (200, json!({}))
+            }
+            "travel-mode" => (
+                200,
+                json!({
+                    "enabled": false, "enabledAt": null, "hiddenVaultIds": [],
+                    "updatedAt": "2029-01-02T00:00:00Z"
+                }),
+            ),
+            _ => (503, json!({})),
+        }
+    }
+}
+
+fn problem(status: u16, detail: &str) -> Value {
+    json!({
+        "type": "about:blank", "title": "Refused", "status": status, "detail": detail,
+        "instance": "/", "code": if status == 401 { "UNAUTHORIZED" } else { "BAD_REQUEST" },
+        "requestId": "request-1", "retryable": false
+    })
+}
+
+#[async_trait]
+impl SerializedHttpExecutor for SetupServer {
+    async fn invoke(&self, request_json: Zeroizing<String>) -> Result<String, RuntimeError> {
+        let lost = || Ok(json!({ "type": "networkFailure" }).to_string());
+        let request: Value = serde_json::from_str(&request_json).unwrap();
+        let url = request["url"].as_str().unwrap();
+        let path = url.split_once("/api/v1/").unwrap().1.to_owned();
+        let bytes: Vec<u8> = serde_json::from_value(request["body"].clone()).unwrap();
+        let body: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        let mut state = self.state.lock().unwrap();
+        if state.offline {
+            return lost();
+        }
+        state.requests.push((path.clone(), body.clone()));
+        let submission = path == "auth/signups" || path.ends_with("/reset-password");
+        let fate = if submission {
+            std::mem::replace(&mut *self.fate.lock().unwrap(), Fate::Answered)
+        } else {
+            Fate::Answered
+        };
+        if fate == Fate::NeverArrived {
+            return lost();
+        }
+        let (mut status, mut answer) = Self::answer(&mut state, &path, &body);
+        if fate == Fate::DeliveredTwice {
+            (status, answer) = Self::answer(&mut state, &path, &body);
+            assert!(status >= 400);
+        } else if fate != Fate::Answered {
+            state.offline = fate == Fate::AppliedThenOffline;
+            return lost();
+        }
+        Ok(if status >= 400 {
+            routing_problem_completed(status, answer)
+        } else {
+            routing_completed(status, answer)
+        })
+    }
+
+    fn cancel(&self, _dispatch_id: &str) {}
+}
+
+struct Device {
+    runtime: Arc<Runtime>,
+}
+
+struct Kit {
+    secret_key: String,
+    recovery_key: String,
+}
+
+impl Device {
+    async fn new(server: &Arc<SetupServer>) -> Self {
+        let (runtime, _, _) = routing_harness(server.clone()).await;
+        Self { runtime }
+    }
+
+    async fn request(&self, request: RuntimeRequest) -> Result<RuntimeResponse, RuntimeError> {
+        self.runtime
+            .request(request, RequestCancellation::new())
+            .await
+    }
+
+    async fn prepare(&self) -> Kit {
+        let RuntimeResponse::SignupPrepared {
+            secret_key,
+            recovery_key,
+        } = self.request(RuntimeRequest::PrepareSignup).await.unwrap()
+        else {
+            panic!("the kit must be answered")
+        };
+        Kit {
+            secret_key: secret_key.to_string(),
+            recovery_key: recovery_key.to_string(),
+        }
+    }
+
+    async fn signed_up(server: &Arc<SetupServer>) -> (Self, Kit, AccountId) {
+        let device = Self::new(server).await;
+        let kit = device.prepare().await;
+        let RuntimeResponse::SignupCompleted {
+            account_id: Some(account_id),
+        } = device.request(signup()).await.unwrap()
+        else {
+            panic!("the signup must open the Account")
+        };
+        (device, kit, account_id)
+    }
+
+    async fn verify(&self, code: &str) -> RuntimeResponse {
+        self.request(RuntimeRequest::VerifyRecovery {
+            server_url: "https://vault.example.com".into(),
+            email: EMAIL.into(),
+            code: code.into(),
+            insecure_transport_confirmed: false,
+        })
+        .await
+        .unwrap()
+    }
+
+    async fn recover(&self, recovery_key: &str) -> Result<RuntimeResponse, RuntimeError> {
+        self.request(RuntimeRequest::RecoverAccount {
+            recovery_key: recovery_key.into(),
+            new_master_password: NEW_PASSWORD.into(),
+        })
+        .await
+    }
+
+    async fn sign_in(
+        &self,
+        password: &str,
+        secret_key: &str,
+    ) -> Result<RuntimeResponse, RuntimeError> {
+        self.request(RuntimeRequest::SignIn {
+            server_url: "https://vault.example.com".into(),
+            email: EMAIL.into(),
+            master_password: password.into(),
+            secret_key: secret_key.into(),
+            insecure_transport_confirmed: false,
+        })
+        .await
+    }
+
+    fn access(&self) -> Vec<AccountAccessState> {
+        runtime_status(&self.runtime)
+            .accounts
+            .iter()
+            .map(|account| account.access)
+            .collect()
+    }
+}
+
+fn signup_with(token: &str, invitation: Option<&str>, plan: Option<SignupPlan>) -> RuntimeRequest {
+    RuntimeRequest::CompleteSignup {
+        server_url: "https://vault.example.com".into(),
+        email: "  Alice@Example.com ".into(),
+        name: "Alice".into(),
+        master_password: PASSWORD.into(),
+        signup_verification_token: token.into(),
+        invitation_token: invitation.map(|token| InvitationToken::from(token.to_owned())),
+        plan,
+        organization_name: None,
+        insecure_transport_confirmed: false,
+    }
+}
+
+fn signup() -> RuntimeRequest {
+    signup_with("signup-token-secret", None, Some(SignupPlan::Free))
+}
+
+/// Opens what the Server stores exactly as `vault-crypto.ts` does, and returns the master unlock key.
+fn open_as_the_person(user: &StoredUser, password: &str, kit: &Kit) -> [u8; 32] {
+    let envelope = |json: &str| serde_json::from_str::<EncryptedData>(json).unwrap();
+    let master_key =
+        derive_master_key(password, &kit.secret_key, EMAIL, &current_kdf_profile()).unwrap();
+    assert_eq!(
+        decrypt_master_key(
+            &envelope(&user.encrypted_master_key),
+            &kit.recovery_key,
+            EMAIL
+        )
+        .unwrap(),
+        master_key
+    );
+    let keys = derive_keys_from_master_key(&master_key, EMAIL).unwrap();
+    let private_key = decrypt(
+        &envelope(&user.encrypted_private_key),
+        &keys.master_unlock_key,
+    )
+    .unwrap();
+    assert_eq!(
+        bittery_crypto_core::rsa::rsa_public_key_from_private(&private_key).unwrap(),
+        user.public_key
+    );
+    for (vault_id, encrypted) in &user.vault_keys {
+        if vault_id == SHARED_VAULT {
+            continue;
+        }
+        let version = if vault_id == ROTATED_VAULT { 4 } else { 1 };
+        let wrapped: WrappedVaultKeyData = serde_json::from_str(encrypted).unwrap();
+        assert_eq!(
+            wrapped.context,
+            VaultKeyWrapContext::new(vault_id, &user.id, version)
+        );
+        decrypt_vault_key_with_muk(encrypted, &keys.master_unlock_key, &wrapped.context).unwrap();
+    }
+    assert_eq!(user.secret_key_hint, kit.secret_key[..9]);
+    keys.master_unlock_key
+}
+
+#[tokio::test]
+async fn every_way_to_sign_up_ends_in_an_unlocked_account() {
+    for (token, invitation, plan) in [
+        ("signup-token-secret", None, Some(SignupPlan::Team)),
+        ("signup-token-secret", Some("invitation-token-secret"), None),
+        // The first administrator of a self-hosted Server verifies no email address.
+        ("", None, None),
+    ] {
+        let server = SetupServer::new();
+        let device = Device::new(&server).await;
+        let kit = device.prepare().await;
+        let response = device
+            .request(signup_with(token, invitation, plan))
+            .await
+            .unwrap();
+
+        assert!(matches!(
+            response,
+            RuntimeResponse::SignupCompleted {
+                account_id: Some(_)
+            }
+        ));
+        assert_eq!(device.access(), [AccountAccessState::Unlocked]);
+        let sent = &server.sent("auth/signups")[0];
+        assert_eq!(sent["email"], EMAIL);
+        assert_eq!(sent["signupVerificationToken"], token);
+        assert_eq!(sent["invitationToken"].as_str(), invitation);
+        assert_eq!(sent["plan"].as_str(), plan.map(SignupPlan::as_str));
+        assert_eq!(sent["recoveryKeyHint"], kit.recovery_key[..9]);
+        open_as_the_person(&server.user(), PASSWORD, &kit);
+    }
+}
+
+#[tokio::test]
+async fn no_secret_leaves_core_except_the_two_keys_of_the_kit() {
+    let server = SetupServer::new();
+    let (device, kit, _) = Device::signed_up(&server).await;
+    device.verify(CODE).await;
+    let recovered = device.recover(&kit.recovery_key).await.unwrap();
+    let RuntimeResponse::AccountRecovered { secret_key, .. } = &recovered else {
+        panic!("the recovery must succeed")
+    };
+
+    let sent = server.all_sent();
+    let status = serde_json::to_string(&runtime_status(&device.runtime)).unwrap();
+    let debug = format!(
+        "{recovered:?} {:?} {:?} {:?}",
+        signup_with("signup-token-secret", Some("invitation-token-secret"), None),
+        RuntimeRequest::RecoverAccount {
+            recovery_key: kit.recovery_key.as_str().into(),
+            new_master_password: NEW_PASSWORD.into(),
+        },
+        RuntimeResponse::SignupPrepared {
+            secret_key: kit.secret_key.as_str().into(),
+            recovery_key: kit.recovery_key.as_str().into(),
+        }
+    );
+    for secret in [
+        &*kit.secret_key,
+        &*kit.recovery_key,
+        secret_key,
+        PASSWORD,
+        NEW_PASSWORD,
+        "PRIVATE KEY",
+    ] {
+        assert!(!sent.contains(secret));
+        assert!(!status.contains(secret));
+        assert!(!debug.contains(secret));
+    }
+    assert!(!debug.contains("token-secret"));
+    let answered = serde_json::to_string(&recovered).unwrap();
+    assert!(!answered.contains("token-secret") && !answered.contains(&kit.recovery_key));
+}
+
+#[tokio::test]
+async fn a_refused_signup_creates_nothing_and_drops_the_prepared_keys() {
+    let server = SetupServer::new();
+    Device::signed_up(&server).await;
+    let device = Device::new(&server).await;
+    device.prepare().await;
+
+    let error = device.request(signup()).await.unwrap_err();
+    assert_eq!(error.message, "Unable to create account");
+    assert!(device.access().is_empty());
+    let again = device.request(signup()).await.unwrap_err();
+    assert_eq!(again.code, RuntimeErrorCode::AuthorityMissing);
+    assert_eq!(server.sent("auth/signups").len(), 2);
+
+    device.prepare().await;
+    let expired = device
+        .request(signup_with("expired", None, None))
+        .await
+        .unwrap_err();
+    assert_eq!(expired.team_page_problem.unwrap().status, 401);
+}
+
+#[tokio::test]
+async fn lock_cancel_and_close_drop_a_prepared_signup() {
+    let server = SetupServer::new();
+    let device = Device::new(&server).await;
+    for drop_it in [
+        RuntimeRequest::DiscardAccountSetup,
+        RuntimeRequest::Lock {
+            account_id: AccountId::from("another-account"),
+        },
+    ] {
+        device.prepare().await;
+        device.request(drop_it).await.unwrap();
+        let error = device.request(signup()).await.unwrap_err();
+        assert_eq!(error.code, RuntimeErrorCode::AuthorityMissing);
+    }
+    device.prepare().await;
+    device.runtime.close().await;
+    assert!(!device.runtime.holds_account_setup());
+    assert!(server.sent("auth/signups").is_empty());
+}
+
+#[tokio::test]
+async fn a_lost_signup_reply_is_settled_by_signing_in() {
+    for (fate, expected) in [
+        (Fate::AppliedReplyLost, None),
+        (Fate::DeliveredTwice, None),
+        (Fate::NeverArrived, Some(RuntimeErrorCode::NotApplied)),
+        (
+            Fate::AppliedThenOffline,
+            Some(RuntimeErrorCode::OutcomeUnknown),
+        ),
+    ] {
+        let server = SetupServer::new();
+        let device = Device::new(&server).await;
+        device.prepare().await;
+        server.next_submission(fate);
+        let result = device.request(signup()).await;
+
+        assert_eq!(result.as_ref().err().map(|error| error.code), expected);
+        assert_eq!(server.sent("auth/signups").len(), 1);
+        assert_eq!(
+            device.access(),
+            if expected.is_none() {
+                vec![AccountAccessState::Unlocked]
+            } else {
+                vec![]
+            }
+        );
+    }
+}
+
+#[tokio::test]
+async fn recovery_replaces_the_credentials_and_keeps_the_recovery_key() {
+    let server = SetupServer::new();
+    let (_, kit, _) = Device::signed_up(&server).await;
+    let master_unlock_key = open_as_the_person(&server.user(), PASSWORD, &kit);
+    let shared_key = "sealed-for-the-public-key";
+    {
+        let mut state = server.state.lock().unwrap();
+        let user = state.users.get_mut(EMAIL).unwrap();
+        let rotated = encrypt_vault_key_with_muk(
+            &generate_encryption_key(),
+            &master_unlock_key,
+            &VaultKeyWrapContext::new(ROTATED_VAULT, &user.id, 4),
+        );
+        user.vault_keys
+            .push((ROTATED_VAULT.into(), rotated.unwrap()));
+        user.vault_keys
+            .push((SHARED_VAULT.into(), shared_key.into()));
+    }
+    let device = Device::new(&server).await;
+
+    assert_eq!(
+        device.verify("000000").await,
+        RuntimeResponse::RecoveryCodeChecked { accepted: false }
+    );
+    assert_eq!(
+        device.recover(&kit.recovery_key).await.unwrap_err().code,
+        RuntimeErrorCode::AuthorityMissing
+    );
+    assert_eq!(
+        device.verify(CODE).await,
+        RuntimeResponse::RecoveryCodeChecked { accepted: true }
+    );
+    // A malformed key, somebody else's key, and a lost connection leave the recovery in place.
+    let another = bittery_crypto_core::generate_recovery_key();
+    for wrong in ["R1-ABC", &another] {
+        assert_eq!(
+            device.recover(wrong).await.unwrap(),
+            RuntimeResponse::RecoveryKeyRejected
+        );
+    }
+    server.set_offline(true);
+    assert_eq!(
+        device.recover(&kit.recovery_key).await.unwrap_err().code,
+        RuntimeErrorCode::ConnectionRequired
+    );
+    server.set_offline(false);
+    assert!(server
+        .sent("auth/recovery-sessions/reset-password")
+        .is_empty());
+
+    let RuntimeResponse::AccountRecovered {
+        account_id: Some(_),
+        secret_key,
+    } = device.recover(&kit.recovery_key).await.unwrap()
+    else {
+        panic!("the recovery must open the Account")
+    };
+    assert_eq!(device.access(), [AccountAccessState::Unlocked]);
+    let new_kit = Kit {
+        secret_key: secret_key.to_string(),
+        recovery_key: kit.recovery_key.clone(),
+    };
+    assert_ne!(new_kit.secret_key, kit.secret_key);
+    open_as_the_person(&server.user(), NEW_PASSWORD, &new_kit);
+    let sent = &server.sent("auth/recovery-sessions/reset-password")[0];
+    assert_eq!(sent["encryptedVaultKeys"].as_array().unwrap().len(), 2);
+    assert_eq!(server.user().vault_keys[2].1, shared_key);
+
+    let other = Device::new(&server).await;
+    assert!(other.sign_in(PASSWORD, &kit.secret_key).await.is_err());
+    other
+        .sign_in(NEW_PASSWORD, &new_kit.secret_key)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_lost_reset_reply_is_settled_by_signing_in() {
+    let signed_up = SetupServer::new();
+    let (_, kit, _) = Device::signed_up(&signed_up).await;
+    for (fate, expected) in [
+        (Fate::AppliedReplyLost, None),
+        (Fate::DeliveredTwice, None),
+        (Fate::NeverArrived, Some(RuntimeErrorCode::NotApplied)),
+        (
+            Fate::AppliedThenOffline,
+            Some(RuntimeErrorCode::OutcomeUnknown),
+        ),
+    ] {
+        let server = SetupServer::new();
+        let user = signed_up.user();
+        let verifier = user.srp_verifier.clone();
+        server
+            .state
+            .lock()
+            .unwrap()
+            .users
+            .insert(EMAIL.into(), user);
+        let device = Device::new(&server).await;
+        device.verify(CODE).await;
+        server.next_submission(fate);
+        let result = device.recover(&kit.recovery_key).await;
+
+        assert_eq!(result.as_ref().err().map(|error| error.code), expected);
+        assert_eq!(
+            server.user().srp_verifier != verifier,
+            fate != Fate::NeverArrived
+        );
+        assert_eq!(device.access().len(), usize::from(expected.is_none()));
+        // The submission ended this recovery. The person starts again with the same Recovery Key.
+        assert_eq!(
+            device.recover(&kit.recovery_key).await.unwrap_err().code,
+            RuntimeErrorCode::AuthorityMissing
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_account_on_the_device_keeps_its_unsent_changes_through_a_recovery() {
+    let server = SetupServer::new();
+    let (device, kit, account_id) = Device::signed_up(&server).await;
+    device
+        .request(RuntimeRequest::CreateVault {
+            account_id: account_id.clone(),
+            name: "Made offline".into(),
+            vault_type: crate::CreateVaultType::Personal,
+            icon: "lock".into(),
+        })
+        .await
+        .unwrap();
+    let before = device.runtime.replica.snapshot(&account_id).unwrap();
+    let edit = crate::test_fixtures::test_operation("offline-edit", "item-1");
+    device
+        .runtime
+        .replica
+        .execute(GuardedCommitPlan::new(
+            account_id.clone(),
+            before.incarnation.clone(),
+            before.revision,
+            before.lock_epoch,
+            vec![PlanMutation::AcceptOperation(edit.clone())],
+        ))
+        .await
+        .unwrap();
+    device
+        .request(RuntimeRequest::SignOut {
+            account_id: account_id.clone(),
+        })
+        .await
+        .unwrap();
+
+    device.verify(CODE).await;
+    let RuntimeResponse::AccountRecovered {
+        account_id: recovered,
+        secret_key,
+    } = device.recover(&kit.recovery_key).await.unwrap()
+    else {
+        panic!("the recovery must succeed")
+    };
+
+    assert_eq!(recovered, Some(account_id.clone()));
+    assert_eq!(device.access(), [AccountAccessState::Unlocked]);
+    let after = device.runtime.replica.snapshot(&account_id).unwrap();
+    assert_eq!(after.operations.len(), 2);
+    assert!(after.operations.contains(&edit));
+    let creation = |snapshot: &ReplicaSnapshot| {
+        snapshot
+            .operations
+            .iter()
+            .find(|operation| operation.kind == OperationKind::CreateVault)
+            .unwrap()
+            .clone()
+    };
+    let (old, new) = (creation(&before), creation(&after));
+    assert_eq!(new.target, old.target);
+    assert_ne!(new.operation_id, old.operation_id);
+    let master_unlock_key = open_as_the_person(
+        &server.user(),
+        NEW_PASSWORD,
+        &Kit {
+            secret_key: secret_key.to_string(),
+            recovery_key: kit.recovery_key,
+        },
+    );
+    let body: Value = serde_json::from_slice(&new.request.body).unwrap();
+    assert_eq!(body["name"], "Made offline");
+    decrypt_vault_key_with_muk(
+        body["encryptedVaultKey"].as_str().unwrap(),
+        &master_unlock_key,
+        &VaultKeyWrapContext::new(new.vault_id(), &server.user().id, 1),
+    )
+    .expect("the waiting Vault opens with the new credentials");
+}

@@ -103,6 +103,7 @@ impl Runtime {
     }
 
     pub(super) async fn wipe_device(&self) -> Result<RuntimeResponse, RuntimeError> {
+        self.discard_account_setup();
         self.teardown(TeardownScope::Device).await
     }
 

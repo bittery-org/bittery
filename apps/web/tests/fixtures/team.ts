@@ -8,11 +8,7 @@
  * has a `team_id`, and every ordinary signup creates a team of one.
  */
 import { expect, type Locator, type Page } from "@playwright/test";
-import {
-	completeRuntimeSignupHandoff,
-	readSecretKey,
-	type TestUser,
-} from "./auth";
+import { saveEmergencyKit, type TestUser, waitForAppReady } from "./auth";
 import { mailOutboxNow, waitForCode } from "./mail-outbox";
 import { uiText } from "./messages";
 import { cssAttributeValue, gotoRoute, VAULT_READY_TIMEOUT_MS } from "./vault";
@@ -116,26 +112,8 @@ export async function signUpFromInvite(
 	page: Page,
 	inviteUrl: string,
 	invitee: TestUser,
-	afterRegistration?: (registered: TestUser) => Promise<void>,
-): Promise<TestUser> {
-	const registered = await registerFromInvite(page, inviteUrl, invitee);
-	await afterRegistration?.(registered);
-	return {
-		...registered,
-		secretKey: await completeRuntimeSignupHandoff(
-			page,
-			registered,
-			VAULT_READY_TIMEOUT_MS,
-			"/team",
-		),
-	};
-}
-
-/** Complete invitation registration before the separate Runtime sign-in ceremony. */
-export async function registerFromInvite(
-	page: Page,
-	inviteUrl: string,
-	invitee: TestUser,
+	/** Runs before the Account exists, for tests that must be able to delete it whatever happens. */
+	onKitSaved?: (invitee: TestUser) => Promise<void>,
 ): Promise<TestUser> {
 	const form = page.getByTestId("signup-form");
 	await openInviteLink(page, inviteUrl, form);
@@ -144,9 +122,14 @@ export async function registerFromInvite(
 	await form.locator("#name").fill(invitee.name);
 	await form.locator("#password").fill(invitee.password);
 
-	const download = page.waitForEvent("download").catch(() => null);
-	await page.getByTestId("emergency-kit-download-button").click();
-	await download;
+	const registered = {
+		...invitee,
+		...(await saveEmergencyKit(
+			page,
+			page.getByTestId("emergency-kit-download-button"),
+		)),
+	};
+	await onKitSaved?.(registered);
 
 	const since = mailOutboxNow();
 	await page.getByTestId("signup-submit-button").click();
@@ -164,7 +147,8 @@ export async function registerFromInvite(
 	// The server accepts the invitation during signup, so the new member lands
 	// on the team page rather than back on the invitation.
 	await page.waitForURL("**/team", { timeout: VAULT_READY_TIMEOUT_MS });
-	return { ...invitee, secretKey: await readSecretKey(page) };
+	await waitForAppReady(page);
+	return registered;
 }
 
 /** The sharing key fingerprint a member reads out to whoever adds them to a Vault. */

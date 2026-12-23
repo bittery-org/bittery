@@ -1,0 +1,197 @@
+//! Creates an Account's keys, and opens and seals existing ones for new credentials.
+//!
+//! The algorithms and formats belong to `bittery-crypto-core`. This module only decides what is sealed
+//! under what. That has to match `packages/core/src/services/vault-crypto.ts` until Desktop and the
+//! Extension have moved to Core.
+
+use bittery_crypto_core::{
+    current_kdf_profile, decrypt, decrypt_master_key, decrypt_vault_key_with_muk,
+    derive_keys_from_master_key, derive_master_key, encrypt, encrypt_master_key,
+    encrypt_vault_key_with_muk, generate_encryption_key, EncryptedData, KdfProfile,
+    VaultKeyWrapContext, WrappedVaultKeyData,
+};
+use zeroize::Zeroizing;
+
+use crate::{
+    authentication::{srp_client, srp_private_key},
+    RuntimeError, RuntimeErrorCode,
+};
+
+pub(crate) type MasterUnlockKey = Zeroizing<[u8; 32]>;
+
+/// Everything that follows from a master password, a Secret Key and a Recovery Key. It has no `Debug`,
+/// because it owns the master unlock key.
+pub(crate) struct AccountCredentials {
+    pub(crate) kdf_profile: KdfProfile,
+    pub(crate) srp_salt: String,
+    pub(crate) srp_verifier: String,
+    /// The master key, sealed under the Recovery Key.
+    pub(crate) encrypted_master_key: String,
+    pub(crate) master_unlock_key: MasterUnlockKey,
+}
+
+impl AccountCredentials {
+    pub(crate) fn create(
+        email: &str,
+        master_password: &str,
+        secret_key: &str,
+        recovery_key: &str,
+    ) -> Result<Self, RuntimeError> {
+        let kdf_profile = current_kdf_profile();
+        let master_key = Zeroizing::new(
+            derive_master_key(master_password, secret_key, email, &kdf_profile)
+                .map_err(|_| failure("Account keys could not be derived"))?,
+        );
+        let keys = derive_keys_from_master_key(master_key.as_slice(), email)
+            .map_err(|_| failure("Account keys could not be derived"))?;
+        let srp = srp_client();
+        let srp_salt = srp.generate_salt();
+        let srp_verifier = srp_private_key(&srp, &srp_salt, &keys.auth_key)
+            .and_then(|private_key| srp.derive_verifier(&private_key))
+            .map_err(|_| failure("SRP verifier could not be derived"))?;
+        let encrypted_master_key = encrypt_master_key(master_key.as_slice(), recovery_key, email)
+            .map_err(|_| failure("Master key could not be sealed"))?;
+        Ok(Self {
+            kdf_profile,
+            srp_salt,
+            srp_verifier,
+            encrypted_master_key: write_envelope(&encrypted_master_key)?,
+            master_unlock_key: Zeroizing::new(keys.master_unlock_key),
+        })
+    }
+}
+
+/// The key pair and the first Vault key of a new Account, sealed under its master unlock key.
+pub(crate) struct NewAccountKeys {
+    pub(crate) public_key: String,
+    pub(crate) encrypted_private_key: String,
+    pub(crate) encrypted_vault_key: String,
+}
+
+impl NewAccountKeys {
+    pub(crate) fn create(
+        user_id: &str,
+        vault_id: &str,
+        master_unlock_key: &[u8; 32],
+    ) -> Result<Self, RuntimeError> {
+        let pair = new_key_pair()?;
+        let vault_key = Zeroizing::new(generate_encryption_key());
+        Ok(Self {
+            public_key: pair.public_key.clone(),
+            encrypted_private_key: seal_private_key(&pair.private_key, master_unlock_key)?,
+            encrypted_vault_key: encrypt_vault_key_with_muk(
+                vault_key.as_slice(),
+                master_unlock_key,
+                &VaultKeyWrapContext::new(vault_id, user_id, 1),
+            )
+            .map_err(|_| failure("Vault key could not be sealed"))?,
+        })
+    }
+}
+
+#[cfg(not(test))]
+fn new_key_pair() -> Result<bittery_crypto_core::RsaKeyPair, RuntimeError> {
+    bittery_crypto_core::generate_rsa_key_pair()
+        .map_err(|_| failure("Key pair could not be created"))
+}
+
+/// Creating 4096-bit keys takes many seconds without optimisation.
+#[cfg(test)]
+fn new_key_pair() -> Result<bittery_crypto_core::RsaKeyPair, RuntimeError> {
+    Ok(crate::test_fixtures::rsa_identity().clone())
+}
+
+/// The master unlock key behind a Recovery Key. `None` means that this Recovery Key does not open the
+/// Account.
+pub(crate) fn open_with_recovery_key(
+    encrypted_master_key: &str,
+    recovery_key: &str,
+    email: &str,
+) -> Result<Option<MasterUnlockKey>, RuntimeError> {
+    let encrypted = read_envelope(encrypted_master_key)?;
+    let Ok(master_key) = decrypt_master_key(&encrypted, recovery_key, email).map(Zeroizing::new)
+    else {
+        return Ok(None);
+    };
+    let keys = derive_keys_from_master_key(master_key.as_slice(), email)
+        .map_err(|_| failure("Account keys could not be derived"))?;
+    Ok(Some(Zeroizing::new(keys.master_unlock_key)))
+}
+
+pub(crate) fn seal_private_key(
+    private_key: &str,
+    master_unlock_key: &[u8; 32],
+) -> Result<String, RuntimeError> {
+    let encrypted = encrypt(private_key, master_unlock_key)
+        .map_err(|_| failure("Private key could not be sealed"))?;
+    write_envelope(&encrypted)
+}
+
+pub(crate) fn open_private_key(
+    encrypted_private_key: &str,
+    master_unlock_key: &[u8; 32],
+) -> Result<Zeroizing<String>, RuntimeError> {
+    decrypt(&read_envelope(encrypted_private_key)?, master_unlock_key)
+        .map(Zeroizing::new)
+        .map_err(|_| failure("Private key could not be opened"))
+}
+
+/// An owner's Vault key is a JSON envelope. A member's is bare base64 for their public key, and does
+/// not depend on the master unlock key.
+pub(crate) fn is_owner_vault_key(encrypted_vault_key: &str) -> bool {
+    encrypted_vault_key.trim_start().starts_with('{')
+}
+
+pub(crate) fn open_owner_vault_key(
+    encrypted_vault_key: &str,
+    vault_id: &str,
+    user_id: &str,
+    master_unlock_key: &[u8; 32],
+) -> Result<(Zeroizing<Vec<u8>>, VaultKeyWrapContext), RuntimeError> {
+    let wrapped: WrappedVaultKeyData = serde_json::from_str(encrypted_vault_key)
+        .map_err(|_| failure("wrapped Vault key is invalid"))?;
+    let expected = VaultKeyWrapContext::new(vault_id, user_id, wrapped.context.key_version);
+    if wrapped.context != expected {
+        return Err(failure("wrapped Vault key context does not match"));
+    }
+    let vault_key = decrypt_vault_key_with_muk(encrypted_vault_key, master_unlock_key, &expected)
+        .map_err(|_| {
+        RuntimeError::new(
+            RuntimeErrorCode::AuthenticationRequired,
+            "Vault key could not be unwrapped",
+        )
+    })?;
+    Ok((Zeroizing::new(vault_key), expected))
+}
+
+/// Seals an owner's Vault key for a new master unlock key. The Vault, the User and the key version stay,
+/// because the Vault is read with them. The context comes back with the key: it names that version.
+pub(crate) fn reseal_owner_vault_key(
+    encrypted_vault_key: &str,
+    vault_id: &str,
+    user_id: &str,
+    old_master_unlock_key: &[u8; 32],
+    new_master_unlock_key: &[u8; 32],
+) -> Result<(String, VaultKeyWrapContext), RuntimeError> {
+    let (vault_key, context) = open_owner_vault_key(
+        encrypted_vault_key,
+        vault_id,
+        user_id,
+        old_master_unlock_key,
+    )?;
+    let resealed = encrypt_vault_key_with_muk(&vault_key, new_master_unlock_key, &context)
+        .map_err(|_| failure("Vault key could not be sealed"))?;
+    Ok((resealed, context))
+}
+
+fn read_envelope(value: &str) -> Result<EncryptedData, RuntimeError> {
+    serde_json::from_str(value).map_err(|_| failure("Encrypted key is malformed"))
+}
+
+fn write_envelope(value: &EncryptedData) -> Result<String, RuntimeError> {
+    serde_json::to_string(value).map_err(|_| failure("Encrypted key could not be written"))
+}
+
+fn failure(message: &'static str) -> RuntimeError {
+    RuntimeError::new(RuntimeErrorCode::InvariantViolation, message)
+}

@@ -5,11 +5,13 @@ import { activateTeamPlan } from "../fixtures/billing";
 import { runE2eSql, sqlString } from "../fixtures/e2e-database";
 import { uiText } from "../fixtures/messages";
 import {
+	appShell,
 	createItem,
 	createVault,
 	itemRow,
 	openItem,
 	openItemMenu,
+	reloadRoute,
 	VAULT_READY_TIMEOUT_MS,
 } from "../fixtures/vault";
 
@@ -19,10 +21,10 @@ test("an Item with a file moves offline and the file opens in its new Vault", as
 }) => {
 	test.setTimeout(240_000);
 	const user = generateTestUser();
-	// The app keeps the plan's limits it read once, so the plan has to be there first.
-	await signUp(page, user, {
-		beforeRuntimeSignIn: async () => activateTeamPlan(user.email),
-	});
+	// The app keeps the plan's limits it read once. A new document reads them again.
+	await signUp(page, user);
+	activateTeamPlan(user.email);
+	await reloadRoute(page, "/home", user.password, appShell(page));
 	const title = `Item with file ${nanoid(6)}`;
 	const targetName = `Move target ${nanoid(6)}`;
 	const targetVaultId = await createVault(page, targetName);

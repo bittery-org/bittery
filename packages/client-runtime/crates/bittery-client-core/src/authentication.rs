@@ -9,11 +9,27 @@ use crate::{
 use bittery_crypto_core::{
     derive_keys,
     srp6a::{HashAlgorithm, PrimeGroup},
-    validate_kdf_profile, validate_secret_key, KdfProfile, SrpClient,
+    validate_kdf_profile, validate_secret_key, CryptoError, KdfProfile, SrpClient,
 };
 use zeroize::Zeroizing;
 
 const SRP_USERNAME: &str = "";
+
+pub(crate) fn srp_client() -> SrpClient {
+    SrpClient::new(HashAlgorithm::Sha256, PrimeGroup::G4096)
+}
+
+/// The SRP password is the auth key read as lossy UTF-8, as the Web client has always done it.
+/// `None` keeps SHA-256's default of 310,000 PBKDF2 iterations.
+pub(crate) fn srp_private_key(
+    srp: &SrpClient,
+    salt: &str,
+    auth_key: &[u8; 32],
+) -> Result<Zeroizing<String>, CryptoError> {
+    let password = Zeroizing::new(String::from_utf8_lossy(auth_key).into_owned());
+    srp.derive_safe_private_key(salt, &password, None)
+        .map(Zeroizing::new)
+}
 
 /// Credentials and local downgrade evidence for one complete authentication ceremony.
 pub(crate) struct AuthenticationInput<'input> {
@@ -64,7 +80,7 @@ pub(crate) async fn prepare_password_proof(
     }
     ensure_not_cancelled(&cancellation)?;
 
-    let srp = SrpClient::new(HashAlgorithm::Sha256, PrimeGroup::G4096);
+    let srp = srp_client();
     let client_ephemeral = srp.generate_ephemeral();
     let attempt = http
         .start_login(
@@ -98,13 +114,8 @@ pub(crate) async fn prepare_password_proof(
     .map_err(|_| authentication_failure("Account keys could not be derived"))?;
     ensure_not_cancelled(&cancellation)?;
 
-    // The legacy Web path decoded arbitrary auth-key bytes lossily before SRP.
-    let srp_password = Zeroizing::new(String::from_utf8_lossy(&derived.auth_key).into_owned());
-    // `None` retains SHA-256's legacy default of 310,000 PBKDF2 iterations.
-    let private_key = Zeroizing::new(
-        srp.derive_safe_private_key(&attempt.salt, &srp_password, None)
-            .map_err(|_| authentication_failure("SRP challenge is invalid"))?,
-    );
+    let private_key = srp_private_key(&srp, &attempt.salt, &derived.auth_key)
+        .map_err(|_| authentication_failure("SRP challenge is invalid"))?;
     let client_session = srp
         .derive_session(
             &client_ephemeral.secret,
@@ -132,8 +143,20 @@ pub(crate) async fn authenticate(
     input: AuthenticationInput<'_>,
     cancellation: RequestCancellation,
 ) -> Result<VerifiedAuthentication, RuntimeError> {
+    try_authenticate(http, input, cancellation)
+        .await?
+        .ok_or_else(|| authentication_failure("The Server refused the credentials"))
+}
+
+/// The same ceremony, for a caller that asks whether these credentials exist. `None` is the Server's
+/// own answer that they do not; every other failure leaves the question open.
+pub(crate) async fn try_authenticate(
+    http: &AuthHttpClient<'_>,
+    input: AuthenticationInput<'_>,
+    cancellation: RequestCancellation,
+) -> Result<Option<VerifiedAuthentication>, RuntimeError> {
     let prepared = prepare_password_proof(http, input, cancellation.clone()).await?;
-    let finish = http
+    let Some(finish) = http
         .finish_login(
             &prepared.attempt_id,
             &FinishLoginRequest {
@@ -142,7 +165,10 @@ pub(crate) async fn authenticate(
             },
             cancellation.clone(),
         )
-        .await?;
+        .await?
+    else {
+        return Ok(None);
+    };
     // Take ownership immediately so every proof, follow-up, and cancellation failure zeroizes it.
     let token = Zeroizing::new(finish.token);
     ensure_not_cancelled(&cancellation)?;
@@ -163,7 +189,7 @@ pub(crate) async fn authenticate(
     let travel_mode = http.get_travel_mode(&token, cancellation.clone()).await?;
     ensure_not_cancelled(&cancellation)?;
 
-    Ok(VerifiedAuthentication {
+    Ok(Some(VerifiedAuthentication {
         normalized_server_url: http.normalized_server_url(),
         kdf_profile: prepared.kdf_profile,
         master_unlock_key: prepared.master_unlock_key,
@@ -173,7 +199,7 @@ pub(crate) async fn authenticate(
         user: finish.user,
         vault_keys,
         travel_mode,
-    })
+    }))
 }
 
 fn ensure_not_cancelled(cancellation: &RequestCancellation) -> Result<(), RuntimeError> {

@@ -1,28 +1,24 @@
-import { usePlatformCrypto } from "@bittery/core/hooks";
-import { storeLoginSessionOwned } from "@bittery/core/services/auth-service";
-import { createAccountKeys } from "@bittery/core/services/vault-crypto";
-import type { KdfProfile } from "@bittery/crypto-port";
-import { m } from "@bittery/i18n/paraglide/messages";
-import { useApiClient } from "@bittery/shared/api";
+import {
+	RuntimeRequestError,
+	type RuntimeSignupKit,
+} from "@bittery/client-runtime/client";
+import { mayHaveBeenApplied } from "@bittery/client-runtime/presentation";
+import { useRuntimeClient } from "@bittery/client-runtime/react";
 import {
 	createApiClientForServer,
 	getDefaultServerUrl,
 } from "@bittery/shared/api-client-factory";
 import { apiQueryKeys } from "@bittery/shared/api-query";
+import type { CloudPlanId } from "@bittery/shared/pricing";
 import { isRemoteHttpServer } from "@bittery/shared/server-transport-policy";
-import { toAuthVaultKeyEntry } from "@bittery/shared/vault-mapping";
 import { toast } from "@bittery/ui";
 import { useForm } from "@tanstack/react-form";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
-import { downloadRecoveryKit } from "@/lib/recovery-kit";
-import { itemCache, storage } from "@/lib/storage";
-import { useAccountRuntime } from "@/providers/account-runtime-provider";
-
-export type { CloudPlanId } from "@bittery/shared/pricing";
-
-type CloudPlanId = import("@bittery/shared/pricing").CloudPlanId;
+import { useEffect, useMemo, useState } from "react";
+import { assertRuntimeAuthenticationAllowed } from "@/lib/runtime-authentication";
+import { downloadSignupKit } from "@/lib/signup-kit";
+import { useI18n } from "@/providers/i18n-provider";
 
 type SignupFormValues = {
 	email: string;
@@ -32,60 +28,88 @@ type SignupFormValues = {
 	organizationName: string;
 };
 
-/**
- * Message to surface for a thrown value. The API client rejects with `ApiError`, the crypto
- * seam and storage with plain `Error`s; anything else carries nothing worth showing, so the
- * caller's fallback wins.
- */
-function errorMessage(error: unknown): string {
-	return error instanceof Error ? error.message : "";
+/** Runs from the request until the new Account's page is open. It outlives the form. */
+export const SIGNUP_MUTATION_KEY = ["signup"];
+
+export type SignupStep = "plan" | "account" | "verify";
+type PendingStep = "requestingCode" | "verifyingCode" | "creatingAccount";
+export type SignupForm = ReturnType<typeof useSignupForm>;
+
+/** What the Server said about its refusal, or the caller's own words. */
+function refusalMessage(error: unknown, fallback: string): string {
+	if (error instanceof RuntimeRequestError)
+		return error.teamPageProblem?.message ?? fallback;
+	return (error instanceof Error && error.message) || fallback;
 }
 
-type SignupMutationInput = {
-	userId?: string;
-	vaultId?: string;
-	email: string;
-	name: string;
-	plan?: CloudPlanId;
-	signupVerificationToken: string;
-	secretKeyHint: string;
-	srpSalt: string;
-	srpVerifier: string;
-	publicKey: string;
-	encryptedPrivateKey: string;
-	encryptedMasterKey: string;
-	recoveryKeyHint: string;
-	encryptedVaultKey: string;
-	kdfProfile: KdfProfile;
-	organizationName?: string;
-	token?: string;
-};
+/**
+ * The keys of the Account to be. Core creates and keeps them, and this page only shows them in the
+ * Emergency Kit. A signup that ended without an Account needs new ones.
+ */
+function useSignupKit(onFailed: () => void) {
+	const runtimeClient = useRuntimeClient();
+	const [attempt, setAttempt] = useState(0);
+	const [kit, setKit] = useState<RuntimeSignupKit | null>(null);
+	const [downloaded, setDownloaded] = useState(false);
 
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a new attempt asks for new keys
+	useEffect(() => {
+		let left = false;
+		setKit(null);
+		setDownloaded(false);
+		runtimeClient.prepareSignup().then(
+			(prepared) => {
+				if (!left) setKit(prepared);
+			},
+			() => {
+				if (!left) onFailed();
+			},
+		);
+		return () => {
+			left = true;
+			void runtimeClient.discardAccountSetup().catch(() => undefined);
+		};
+	}, [runtimeClient, attempt]);
+
+	return {
+		ready: kit !== null,
+		downloaded,
+		async download() {
+			if (!kit) return;
+			const result = await downloadSignupKit(kit);
+			setDownloaded(true);
+			toast.success(
+				result === "pdf-downloaded"
+					? "Emergency Kit PDF downloaded."
+					: "PDF failed. Emergency Kit downloaded as text backup.",
+			);
+		},
+		replace: () => setAttempt((current) => current + 1),
+	};
+}
+
+/** One signup, for the cloud form and for the form of invitations and self-hosted Servers. */
 export function useSignupForm({
 	invitationToken,
 	redirectTo,
 	initialPlan,
-	verificationMode = "dialog",
-	onVerificationRequested,
-	initialInsecureTransportConfirmed = false,
+	onSwitchToSignIn,
 }: {
 	invitationToken?: string;
 	redirectTo?: string;
 	initialPlan?: CloudPlanId;
-	verificationMode?: "dialog" | "inline";
-	onVerificationRequested?: () => void;
-	initialInsecureTransportConfirmed?: boolean;
+	onSwitchToSignIn: () => void;
 }) {
-	const { manager } = useAccountRuntime();
+	const { m } = useI18n();
+	const runtimeClient = useRuntimeClient();
 	const navigate = useNavigate();
-	const apiClient = useApiClient();
-	const crypto = usePlatformCrypto();
 	const serverUrl = getDefaultServerUrl();
 	const requiresInsecureTransportConfirmation = isRemoteHttpServer(serverUrl);
-	const [insecureTransportConfirmed, setInsecureTransportConfirmed] = useState(
-		initialInsecureTransportConfirmed,
-	);
-	const ceremonyApiClient = useMemo(
+	const [insecureTransportConfirmed, setInsecureTransportConfirmed] =
+		useState(false);
+	const transportAllowed =
+		!requiresInsecureTransportConfirmation || insecureTransportConfirmed;
+	const publicApi = useMemo(
 		() =>
 			createApiClientForServer(serverUrl, undefined, {
 				insecureTransportConfirmed,
@@ -93,45 +117,22 @@ export function useSignupForm({
 			}),
 		[insecureTransportConfirmed, serverUrl],
 	);
-	const [keyMaterialQueryId] = useState(() => globalThis.crypto.randomUUID());
-	const keyMaterialQuery = useQuery({
-		queryKey: ["signup-key-material", keyMaterialQueryId],
-		queryFn: async () => {
-			const [secretKey, recoveryKey] = await Promise.all([
-				crypto.generateSecretKey(),
-				crypto.generateRecoveryKey(),
-			]);
-			return { secretKey, recoveryKey };
-		},
-		staleTime: Number.POSITIVE_INFINITY,
-	});
-	const secretKey = keyMaterialQuery.data?.secretKey ?? "";
-	const recoveryKey = keyMaterialQuery.data?.recoveryKey ?? "";
-	const [hasDownloadedKit, setHasDownloadedKit] = useState(false);
-	const [showPassword, setShowPassword] = useState(false);
-	const [isEncrypting, setIsEncrypting] = useState(false);
-	const [verificationDialogOpen, setVerificationDialogOpen] = useState(false);
-	const [verificationCode, setVerificationCode] = useState("");
-	const [verificationEmail, setVerificationEmail] = useState("");
-	const [pendingSubmission, setPendingSubmission] =
-		useState<SignupFormValues | null>(null);
-	const [signupVerificationToken, setSignupVerificationToken] = useState<
-		string | null
-	>(null);
-	const [verifiedEmail, setVerifiedEmail] = useState<string | null>(null);
-	const [verifiedInvitationToken, setVerifiedInvitationToken] = useState<
-		string | null
-	>(null);
+	const kit = useSignupKit(() =>
+		toast.error(m.auth_signup_error_keys_unavailable()),
+	);
+	const [step, setStep] = useState<SignupStep>(
+		initialPlan ? "account" : "plan",
+	);
+	const [pending, setPending] = useState<PendingStep | null>(null);
+	const [code, setCode] = useState("");
+	/** The address that the last code went to. */
+	const [codeSentTo, setCodeSentTo] = useState("");
+	const [verified, setVerified] = useState({ email: "", token: "" });
+	/** How the last attempt to create the Account ended. */
+	const [ended, setEnded] = useState<"notCreated" | "outcomeUnknown" | null>(
+		null,
+	);
 
-	const requireInsecureTransportConfirmation = () => {
-		if (requiresInsecureTransportConfirmation && !insecureTransportConfirmed) {
-			toast.error(m.auth_insecure_http_confirmation_required());
-			return false;
-		}
-		return true;
-	};
-
-	// Query invitation details if token is provided
 	const invitationQuery = useQuery({
 		queryKey: [
 			"api",
@@ -143,11 +144,8 @@ export function useSignupForm({
 			insecureTransportConfirmed,
 		],
 		queryFn: async () =>
-			(await ceremonyApiClient.teams.invitations.public(invitationToken || ""))
-				.data,
-		enabled:
-			!!invitationToken &&
-			(!requiresInsecureTransportConfirmation || insecureTransportConfirmed),
+			(await publicApi.teams.invitations.public(invitationToken || "")).data,
+		enabled: !!invitationToken && transportAllowed,
 	});
 	const registrationStatusQuery = useQuery({
 		queryKey: [
@@ -155,363 +153,135 @@ export function useSignupForm({
 			serverUrl,
 			insecureTransportConfirmed,
 		],
-		queryFn: async () =>
-			(await ceremonyApiClient.auth.registrationStatus()).data,
-		enabled:
-			!requiresInsecureTransportConfirmation || insecureTransportConfirmed,
+		queryFn: async () => (await publicApi.auth.registrationStatus()).data,
+		enabled: transportAllowed,
 	});
-
-	const invitation = invitationQuery.data;
-	const hasInvitationToken = !!invitationToken;
-	const isInvitationSignup = hasInvitationToken && !!invitation;
+	const invitation = invitationToken ? invitationQuery.data : undefined;
 	const registrationStatus = registrationStatusQuery.data;
+	const isInvitationSignup = invitation !== undefined;
 	const isSelfHostedMode = registrationStatus?.mode === "self-hosted";
-	const isCloudMode = registrationStatus?.mode !== "self-hosted";
-	const isCloudSelfServeSignup = isCloudMode && !isInvitationSignup;
+	const isCloudSelfServeSignup = !isSelfHostedMode && !isInvitationSignup;
 	const isCloudBillingEnabled = registrationStatus?.billingEnabled ?? true;
-	const allowPublicSignup = registrationStatus?.allowPublicSignup ?? true;
 	const requiresEmailVerification =
 		registrationStatus?.requiresEmailVerification ?? true;
 
-	const getSignupEmail = (value: SignupFormValues) => {
-		if (isInvitationSignup) {
-			return invitation?.email.trim().toLowerCase() ?? "";
+	const signupEmail = (value: SignupFormValues) =>
+		(invitation?.email ?? value.email).trim().toLowerCase();
+
+	/** Runs one Server step, or tells why it failed. */
+	const attempt = async <T>(
+		current: PendingStep,
+		fallback: string,
+		action: () => Promise<T>,
+	): Promise<T | undefined> => {
+		setPending(current);
+		try {
+			return await action();
+		} catch (error) {
+			toast.error(refusalMessage(error, fallback));
+			return undefined;
+		} finally {
+			setPending(null);
 		}
-
-		return value.email.trim().toLowerCase();
 	};
-
-	const resetVerifiedSignup = () => {
-		setSignupVerificationToken(null);
-		setVerifiedEmail(null);
-		setVerifiedInvitationToken(null);
-	};
-
-	const requestSignupVerificationMutation = useMutation({
-		mutationFn: async (input: { email: string }) => {
-			if (!requireInsecureTransportConfirmation()) {
-				throw new Error(m.auth_insecure_http_confirmation_required());
-			}
-			return (
-				await ceremonyApiClient.auth.requestSignupVerification({
-					email: input.email,
-					invitationToken: invitationToken ?? null,
-				})
-			).data;
-		},
-		onError: (error) => {
-			toast.error(error.message || "Failed to send verification code");
-		},
-	});
-
-	const verifySignupVerificationMutation = useMutation({
-		mutationFn: async (input: { email: string; code: string }) => {
-			if (!requireInsecureTransportConfirmation()) {
-				throw new Error(m.auth_insecure_http_confirmation_required());
-			}
-			return (
-				await ceremonyApiClient.auth.verifySignupVerification({
-					email: input.email,
-					code: input.code,
-					invitationToken: invitationToken ?? null,
-				})
-			).data;
-		},
-		onError: (error) => {
-			toast.error(error.message || "Failed to verify code");
-		},
-	});
-
-	const signupMutation = useMutation({
-		mutationFn: async (input: SignupMutationInput) => {
-			if (!requireInsecureTransportConfirmation()) {
-				throw new Error(m.auth_insecure_http_confirmation_required());
-			}
-			if (isInvitationSignup) {
-				return (
-					await ceremonyApiClient.auth.signUp(
-						{
-							invitationToken: input.token || "",
-							userId: input.userId ?? null,
-							vaultId: input.vaultId ?? null,
-							email: input.email,
-							signupVerificationToken: input.signupVerificationToken,
-							name: input.name,
-							secretKeyHint: input.secretKeyHint,
-							srpSalt: input.srpSalt,
-							srpVerifier: input.srpVerifier,
-							publicKey: input.publicKey,
-							encryptedPrivateKey: input.encryptedPrivateKey,
-							encryptedMasterKey: input.encryptedMasterKey,
-							recoveryKeyHint: input.recoveryKeyHint,
-							encryptedVaultKey: input.encryptedVaultKey,
-							kdfParams: input.kdfProfile,
-						},
-						{
-							kind: "authCeremony",
-							serverUrl,
-							insecureTransportConfirmed,
-						},
-					)
-				).data;
-			}
-
-			return (
-				await ceremonyApiClient.auth.signUp(
-					{
-						userId: input.userId ?? null,
-						vaultId: input.vaultId ?? null,
-						email: input.email,
-						signupVerificationToken: input.signupVerificationToken,
-						name: input.name,
-						plan: input.plan ?? null,
-						organizationName: input.organizationName ?? null,
-						secretKeyHint: input.secretKeyHint,
-						srpSalt: input.srpSalt,
-						srpVerifier: input.srpVerifier,
-						publicKey: input.publicKey,
-						encryptedPrivateKey: input.encryptedPrivateKey,
-						encryptedMasterKey: input.encryptedMasterKey,
-						recoveryKeyHint: input.recoveryKeyHint,
-						encryptedVaultKey: input.encryptedVaultKey,
-						kdfParams: input.kdfProfile,
-					},
-					{
-						kind: "authCeremony",
-						serverUrl,
-						insecureTransportConfirmed,
-					},
-				)
-			).data;
-		},
-		onError: (error) => {
-			toast.error(error.message || "Failed to create account");
-		},
-	});
 
 	/** Where a finished signup lands. Billing takes over when a paid plan was chosen. */
-	const goAfterSignup = async (value: SignupFormValues) => {
-		if (
-			isCloudSelfServeSignup &&
-			!isInvitationSignup &&
-			isCloudBillingEnabled &&
-			value.plan &&
-			value.plan !== "free"
-		) {
+	const goAfterSignup = async (accountId: string, plan: CloudPlanId) => {
+		if (isCloudSelfServeSignup && isCloudBillingEnabled && plan !== "free") {
 			try {
-				const checkout = (
-					await apiClient.billing.checkout({
-						plan: value.plan,
-					})
-				).data;
-				if (checkout.url) {
-					window.location.href = checkout.url;
-					return;
-				}
-			} catch (error) {
+				const { url } = await runtimeClient.startBillingCheckout({
+					accountId,
+					plan,
+				});
+				window.location.assign(url);
+			} catch {
 				toast.error(
-					errorMessage(error) ||
-						"Account created, but checkout could not be started. Open billing to continue.",
+					"Account created, but checkout could not be started. Open billing to continue.",
 				);
-				navigate({ to: "/billing" });
-				return;
+				await navigate({ to: "/billing" });
 			}
-		}
-
-		// Invitation signup is accepted server-side.
-		if (isInvitationSignup) {
-			navigate({ to: "/team" });
-		} else if (redirectTo) {
-			navigate({ to: redirectTo });
-		} else {
-			navigate({ to: "/home" });
-		}
-	};
-
-	const completeSignupSubmission = async (
-		value: SignupFormValues,
-		verificationToken: string,
-	) => {
-		if (!requireInsecureTransportConfirmation()) {
 			return;
 		}
+		// The Server accepts the invitation during the signup.
+		await navigate({
+			to: isInvitationSignup ? "/team" : (redirectTo ?? "/home"),
+		});
+	};
+
+	const register = async (value: SignupFormValues, token: string) => {
 		const teamName = value.organizationName.trim();
-		const email = getSignupEmail(value);
-		if (!email) {
-			toast.error("Unable to determine the signup email.");
-			return;
-		}
-
-		setIsEncrypting(true);
+		setPending("creatingAccount");
+		let accountId: string | null;
 		try {
-			const { keys, result } = await createAccountKeys(
-				{ email, password: value.password, secretKey, recoveryKey },
-				{
-					crypto,
-					commit: (payload) =>
-						signupMutation.mutateAsync({
-							userId: payload.userId,
-							vaultId: payload.vaultId,
-							email,
-							name: value.name,
-							plan: isCloudBillingEnabled ? value.plan : "free",
-							signupVerificationToken: verificationToken,
-							...(isCloudSelfServeSignup && value.plan === "team" && teamName
-								? { organizationName: teamName }
-								: {}),
-							...(isInvitationSignup ? { token: invitationToken } : {}),
-							secretKeyHint: payload.secretKeyHint,
-							srpSalt: payload.srpSalt,
-							srpVerifier: payload.srpVerifier,
-							publicKey: payload.publicKey,
-							encryptedPrivateKey: payload.encryptedPrivateKey,
-							encryptedMasterKey: payload.encryptedMasterKey,
-							recoveryKeyHint: payload.recoveryKeyHint,
-							encryptedVaultKey: payload.encryptedVaultKey,
-							kdfProfile: payload.kdfProfile,
-						}),
-				},
-			);
-
-			// The same path a sign-in takes: it registers the account, points the active
-			// account at it and clears any cache left under a reused id — none of which a
-			// hand-rolled sequence of writes here ever did.
-			await storeLoginSessionOwned(
-				{
-					token: result.token,
-					sessionId: result.sessionId,
-					expiresAt: result.expiresAt,
-					user: {
-						id: result.user.id,
-						email: result.user.email,
-						name: result.user.name,
-						teamName: result.user.teamName ?? undefined,
-						teamAvatarUrl: result.user.teamAvatarUrl,
-						encryptedPrivateKey: keys.encryptedPrivateKey,
-					},
-					vaultKeys: result.vaultKeys.map((vault) =>
-						toAuthVaultKeyEntry({
-							...vault,
-							vaultIcon: vault.vaultIcon ?? null,
-							vaultImageUrl: vault.vaultImageUrl ?? null,
-						}),
-					),
-					masterUnlockKey: keys.masterUnlockKey,
-					kdfParams: keys.kdfProfile,
-					serverUrl,
-				},
-				secretKey,
-				storage,
-				itemCache,
-				crypto,
-				email,
-				{
-					serverUrl,
-					insecureTransportConfirmed,
-					onSessionStored: () => manager.refresh(),
-				},
-			);
-
-			toast.success(m.auth_signup_toast_account_created());
-			toast.success(m.auth_signup_toast_quick_unlock());
-
-			await goAfterSignup(value);
+			assertRuntimeAuthenticationAllowed();
+			({ accountId } = await runtimeClient.completeSignup({
+				serverUrl,
+				insecureTransportConfirmed,
+				email: signupEmail(value),
+				name: value.name,
+				masterPassword: value.password,
+				signupVerificationToken: token,
+				invitationToken: isInvitationSignup ? (invitationToken ?? null) : null,
+				plan: isCloudBillingEnabled ? value.plan : "free",
+				organizationName:
+					isCloudSelfServeSignup && value.plan === "team" && teamName
+						? teamName
+						: null,
+			}));
 		} catch (error) {
-			console.error("Signup error:", error);
-			toast.error(errorMessage(error) || "Failed to create account");
-		} finally {
-			setIsEncrypting(false);
+			const unknown = mayHaveBeenApplied(error);
+			setEnded(unknown ? "outcomeUnknown" : "notCreated");
+			if (!unknown)
+				toast.error(refusalMessage(error, m.auth_signup_error_not_created()));
+			// The emailed code is used up. What it proved holds until the Server says otherwise.
+			setCodeSentTo("");
+			if (
+				error instanceof RuntimeRequestError &&
+				error.teamPageProblem?.status === 401
+			)
+				setVerified({ email: "", token: "" });
+			kit.replace();
+			setStep("account");
+			setPending(null);
+			return;
 		}
+		if (accountId === null) {
+			toast.warning(m.auth_signup_toast_created_sign_in_again());
+			onSwitchToSignIn();
+			return;
+		}
+		toast.success(m.auth_signup_toast_account_created());
+		toast.success(m.auth_signup_toast_quick_unlock());
+		await goAfterSignup(accountId, value.plan);
 	};
 
-	const beginSignupVerification = async (value: SignupFormValues) => {
-		const email = getSignupEmail(value);
-		if (!email) {
-			toast.error("Unable to determine the signup email.");
-			return;
-		}
+	const registration = useMutation({
+		mutationKey: SIGNUP_MUTATION_KEY,
+		// Core refuses at once without a connection. A paused request would look like a slow one.
+		networkMode: "always",
+		// The input holds the master password.
+		gcTime: 0,
+		mutationFn: (input: { value: SignupFormValues; token: string }) =>
+			register(input.value, input.token),
+	});
+	const createAccount = (value: SignupFormValues, token: string) =>
+		registration.mutateAsync({ value, token });
 
-		resetVerifiedSignup();
-		try {
-			await requestSignupVerificationMutation.mutateAsync({ email });
-		} catch {
-			return;
-		}
-		setPendingSubmission(value);
-		setVerificationEmail(email);
-		setVerificationCode("");
-		if (verificationMode === "dialog") {
-			setVerificationDialogOpen(true);
-		}
-		onVerificationRequested?.();
-		toast.success("Verification code sent. Check your inbox.");
-	};
-
-	const submitSignupVerificationCode = async () => {
-		const currentValues = form.state.values;
-		const currentEmail = getSignupEmail(currentValues);
-		const hasMatchingVerification =
-			signupVerificationToken &&
-			verifiedEmail === currentEmail &&
-			verifiedInvitationToken === (invitationToken ?? null);
-
-		if (hasMatchingVerification && signupVerificationToken) {
-			await completeSignupSubmission(currentValues, signupVerificationToken);
-			return;
-		}
-
-		if (!pendingSubmission) {
-			return;
-		}
-
-		const code = verificationCode.trim();
-		if (code.length !== 6) {
-			toast.error("Enter the 6-digit verification code.");
-			return;
-		}
-
-		try {
-			const result = await verifySignupVerificationMutation.mutateAsync({
-				email: verificationEmail,
-				code,
-			});
-
-			if (!result.success || !result.signupVerificationToken) {
-				toast.error("Invalid or expired verification code.");
-				return;
-			}
-
-			setSignupVerificationToken(result.signupVerificationToken);
-			setVerifiedEmail(verificationEmail.trim().toLowerCase());
-			setVerifiedInvitationToken(invitationToken ?? null);
-			if (verificationMode === "dialog") {
-				setVerificationDialogOpen(false);
-			}
-			setVerificationCode("");
-			const submission = pendingSubmission;
-			setPendingSubmission(null);
-			await completeSignupSubmission(
-				submission,
-				result.signupVerificationToken,
-			);
-		} catch {
-			return;
-		}
-	};
-
-	const resendSignupVerificationCode = async () => {
-		if (!verificationEmail) {
-			return;
-		}
-
-		try {
-			await requestSignupVerificationMutation.mutateAsync({
-				email: verificationEmail,
-			});
-		} catch {
-			return;
-		}
-		toast.success("A new verification code has been sent.");
+	const requestCode = async (email: string, sentMessage: string) => {
+		const sent = await attempt(
+			"requestingCode",
+			"Failed to send verification code",
+			() =>
+				publicApi.auth.requestSignupVerification({
+					email,
+					invitationToken: invitationToken ?? null,
+				}),
+		);
+		if (!sent) return;
+		setCodeSentTo(email);
+		setCode("");
+		setStep("verify");
+		toast.success(sentMessage);
 	};
 
 	const form = useForm({
@@ -519,134 +289,85 @@ export function useSignupForm({
 			email: "",
 			password: "",
 			name: "",
-			plan: (initialPlan ?? "free") as CloudPlanId,
+			plan: initialPlan ?? "free",
 			organizationName: "",
-		},
+		} as SignupFormValues,
 		onSubmit: async ({ value }) => {
-			if (!hasDownloadedKit) {
+			if (!kit.downloaded) {
 				toast.error("Please download your Emergency Kit before continuing");
 				return;
 			}
-
-			const teamName = value.organizationName.trim();
-			if (isCloudSelfServeSignup && value.plan === "team" && !teamName) {
-				toast.error("Please enter a team or business name to continue");
+			if (
+				isCloudSelfServeSignup &&
+				value.plan === "team" &&
+				!value.organizationName.trim()
+			) {
+				toast.error(m.auth_signup_error_team_name_required());
 				return;
 			}
-			const email = getSignupEmail(value);
-			const hasMatchingVerification =
-				signupVerificationToken &&
-				verifiedEmail === email &&
-				verifiedInvitationToken === (invitationToken ?? null);
-			const hasMatchingPendingVerification =
-				pendingSubmission && verificationEmail.trim().toLowerCase() === email;
-
-			if (!requiresEmailVerification) {
-				await completeSignupSubmission(value, "");
-				return;
-			}
-
-			if (!hasMatchingVerification || !signupVerificationToken) {
-				if (hasMatchingPendingVerification) {
-					setPendingSubmission(value);
-					onVerificationRequested?.();
-					return;
-				}
-
-				await beginSignupVerification(value);
-				return;
-			}
-
-			await completeSignupSubmission(value, signupVerificationToken);
+			const email = signupEmail(value);
+			if (!requiresEmailVerification) await createAccount(value, "");
+			else if (verified.email === email)
+				await createAccount(value, verified.token);
+			else if (codeSentTo === email) setStep("verify");
+			else
+				await requestCode(email, "Verification code sent. Check your inbox.");
 		},
 	});
 
-	const hasPendingVerification = Boolean(pendingSubmission);
-	const currentSignupEmail = getSignupEmail(form.state.values);
-	const hasVerifiedSignup =
-		Boolean(signupVerificationToken) &&
-		verifiedEmail === currentSignupEmail &&
-		verifiedInvitationToken === (invitationToken ?? null);
-
-	const downloadEmergencyKit = async () => {
-		if (!secretKey || !recoveryKey) {
-			toast.error("Still generating account keys. Please try again.");
+	const submitCode = async () => {
+		if (code.length !== 6) {
+			toast.error("Enter the 6-digit verification code.");
 			return;
 		}
-
-		const result = await downloadRecoveryKit({
-			fileName: "bittery-emergency-kit",
-			title: "Bittery Emergency Kit",
-			subtitle:
-				"Contains your Secret Key and Recovery Key for offline storage.",
-			entries: [
-				{
-					label: "Secret Key",
-					value: secretKey,
-					description:
-						"Required with your master password to unlock your account.",
-				},
-				{
-					label: "Recovery Key",
-					value: recoveryKey,
-					description: "Required to reset your password if forgotten.",
-				},
-			],
-			cautions: [
-				"Store this kit offline in a secure location you trust.",
-				"Do not save this file in shared folders or chats.",
-				"If Secret Key, Recovery Key, and password are all lost, your vault cannot be recovered.",
-			],
-			footerNote:
-				"Bittery is zero-knowledge: recovery material is generated and handled locally in your browser.",
-			includeHandwrittenPasswordSection: true,
-		});
-
-		setHasDownloadedKit(true);
-		if (result === "pdf-downloaded") {
-			toast.success("Emergency Kit PDF downloaded.");
+		const checked = await attempt(
+			"verifyingCode",
+			"Failed to verify code",
+			async () =>
+				(
+					await publicApi.auth.verifySignupVerification({
+						email: codeSentTo,
+						code,
+						invitationToken: invitationToken ?? null,
+					})
+				).data,
+		);
+		if (!checked) return;
+		if (!checked.success || !checked.signupVerificationToken) {
+			toast.error("Invalid or expired verification code.");
 			return;
 		}
-
-		toast.success("PDF failed. Emergency Kit downloaded as text backup.");
+		setVerified({ email: codeSentTo, token: checked.signupVerificationToken });
+		setCode("");
+		await createAccount(form.state.values, checked.signupVerificationToken);
 	};
-
-	const hasAllKeyMaterial = Boolean(secretKey) && Boolean(recoveryKey);
 
 	return {
 		form,
-		signupMutation,
-		secretKey,
-		recoveryKey,
-		hasDownloadedKit,
-		showPassword,
-		setShowPassword,
-		isEncrypting,
-		verificationDialogOpen,
-		setVerificationDialogOpen,
-		verificationCode,
-		setVerificationCode,
-		verificationEmail,
-		hasPendingVerification,
-		hasVerifiedSignup,
-		requestSignupVerificationMutation,
-		verifySignupVerificationMutation,
-		submitSignupVerificationCode,
-		resendSignupVerificationCode,
-		downloadEmergencyKit,
-		invitationQuery,
-		registrationStatusQuery,
+		kit,
+		step,
+		setStep,
+		pending,
+		code,
+		setCode,
+		codeSentTo,
+		submitCode,
+		resendCode: () =>
+			requestCode(codeSentTo, "A new verification code has been sent."),
+		ended,
+		isEmailVerified: (value: SignupFormValues) =>
+			verified.email !== "" && verified.email === signupEmail(value),
 		invitation,
-		hasInvitationToken,
 		isInvitationSignup,
+		isInvitationLoading: !!invitationToken && invitationQuery.isLoading,
+		isInvitationInvalid: !!invitationToken && invitationQuery.isError,
 		isSelfHostedMode,
-		isCloudMode,
-		isCloudSelfServeSignup,
 		isCloudBillingEnabled,
-		allowPublicSignup,
-		requiresEmailVerification,
-		hasAllKeyMaterial,
-		requiresInsecureTransportConfirmation,
+		isSignupClosed:
+			!invitationToken &&
+			!registrationStatusQuery.isLoading &&
+			registrationStatus?.allowPublicSignup === false,
+		transportAllowed,
 		insecureTransportConfirmed,
 		setInsecureTransportConfirmed,
 	};
