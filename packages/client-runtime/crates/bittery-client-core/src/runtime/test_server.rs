@@ -507,9 +507,7 @@ impl ServerState {
                 .items
                 .iter()
                 .filter(|item| self.vault(&item.vault_id).is_some());
-            readable
-                .map(|item| serde_json::to_value(item).unwrap())
-                .collect()
+            readable.map(as_sent).collect()
         };
         let start: usize = query.get("cursor").map_or(0, |cursor| {
             cursor.strip_prefix("row-").unwrap().parse().unwrap()
@@ -563,7 +561,7 @@ impl ServerState {
         if self.vault(&item.vault_id).is_none() {
             return problem(403, "FORBIDDEN");
         }
-        let mut value = serde_json::to_value(item).unwrap();
+        let mut value = as_sent(item);
         if !with_files {
             value.as_object_mut().unwrap().remove("attachments");
         }
@@ -1002,4 +1000,16 @@ impl SerializedHttpExecutor for TestServer {
         self.streams.lock().unwrap().remove(dispatch_id);
         self.changed.notify_waiters();
     }
+}
+
+/// An Item in the spelling of the Server.
+fn as_sent(item: &AuthorityItemRecord) -> Value {
+    let mut sent = serde_json::to_value(item).unwrap();
+    let category = match item.category {
+        AuthorityItemCategory::SecureNote => "secure-note",
+        AuthorityItemCategory::CreditCard => "credit-card",
+        _ => return sent,
+    };
+    sent["category"] = json!(category);
+    sent
 }

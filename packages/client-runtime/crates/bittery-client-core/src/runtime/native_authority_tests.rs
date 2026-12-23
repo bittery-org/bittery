@@ -1,8 +1,5 @@
 use super::*;
 
-#[path = "native_authority_travel_tests.rs"]
-mod travel;
-
 struct SqliteOwner {
     runtime: Arc<Runtime>,
     platform: Arc<InstallationPlatform>,
@@ -109,9 +106,7 @@ async fn sqlite_owner_with_clock(
         )
         .await
         .unwrap();
-    // Installation attempts Bootstrap. This scenario intentionally has no membership HTTP,
-    // so its post-watermark verification duty remains pending until a real policy read wins.
-    // Resolve only that setup duty through the public command before testing offline behavior.
+    // This scenario has no membership HTTP, so the first Sync fails. Only the policy is read here.
     let response = runtime
         .request(
             RuntimeRequest::RefreshTravelMode {
@@ -127,11 +122,6 @@ async fn sqlite_owner_with_clock(
             result: crate::TravelModeCommandResult::Confirmed { .. },
             ..
         }
-    ));
-    assert!(!runtime.travel_policy_verification_pending(
-        &runtime
-            .require_snapshot(&AccountId::from("account-1"))
-            .unwrap(),
     ));
     initial_http.policy.lock().unwrap().take();
     owner
@@ -159,7 +149,6 @@ async fn empty_sqlite_owner(
         false,
         clock,
         Arc::new(SystemDeviceTimer),
-        None,
     );
     runtime.open().await.unwrap();
     SqliteOwner {
@@ -206,21 +195,10 @@ async fn existing_account_transfer_preserves_independent_session_and_pending_sql
         )
         .await
         .unwrap();
-    let snapshot = destination.runtime.require_snapshot(&account).unwrap();
     let pending = crate::test_fixtures::test_operation("accepted-before-transfer", "pending-item");
-    let result = destination
-        .runtime
-        .replica
-        .execute_recomputing(GuardedCommitPlan::new(
-            account.clone(),
-            incarnation.clone(),
-            snapshot.revision,
-            snapshot.lock_epoch,
-            vec![PlanMutation::AcceptOperation(pending.clone())],
-        ))
-        .await
-        .unwrap();
-    assert!(matches!(result, RecomputedPlanResult::Applied { .. }));
+    destination.runtime.edit_account(&account, |state| {
+        state.accept(pending.clone()).unwrap();
+    });
     let source_control = source.runtime.native_authority();
     let destination_control = destination.runtime.native_authority();
     let crate::NativeAuthorityResponse::Source {
@@ -340,12 +318,11 @@ async fn existing_account_transfer_preserves_independent_session_and_pending_sql
         .runtime
         .replace_borrowed_session(&renewed, invalid_replacement)
         .is_err());
-    assert!(!renewed.vault_keys.is_empty());
-    let mut pruned = renewed.clone();
-    pruned.vault_keys.clear();
+    let mut newer = renewed.clone();
+    newer.token = "desktop-S2-newer".to_owned().into();
     destination
         .runtime
-        .replace_borrowed_session(&renewed, pruned)
+        .replace_borrowed_session(&renewed, newer)
         .unwrap();
     let stale_refresh = destination
         .runtime
@@ -362,17 +339,13 @@ async fn existing_account_transfer_preserves_independent_session_and_pending_sql
         stale_refresh.err().unwrap().code,
         RuntimeErrorCode::Cancelled
     );
-    assert!(
-        destination
-            .runtime
-            .effective_session(&account, &incarnation)
-            .await
-            .unwrap()
-            .unwrap()
-            .vault_keys
-            .is_empty(),
-        "a stale network clone cannot restore pruned borrowed Vault keys"
-    );
+    let current = destination
+        .runtime
+        .effective_session(&account, &incarnation)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(current.token.as_ref(), "desktop-S2-newer");
     let stored = destination
         .runtime
         .platform_storage
@@ -381,14 +354,8 @@ async fn existing_account_transfer_preserves_independent_session_and_pending_sql
         .unwrap()
         .unwrap();
     assert_eq!(serde_json::to_string(&stored).unwrap(), original_bytes);
-    assert_eq!(
-        destination
-            .runtime
-            .require_snapshot(&account)
-            .unwrap()
-            .operations,
-        vec![pending.clone()]
-    );
+    let kept = destination.runtime.require_snapshot(&account).unwrap();
+    assert_eq!(kept.operation("accepted-before-transfer"), Some(&pending));
     destination_control.retire_channel(&channel).await.unwrap();
     assert_eq!(
         destination
@@ -429,14 +396,8 @@ async fn existing_account_transfer_preserves_independent_session_and_pending_sql
         .unwrap();
     assert_eq!(standalone.token.as_ref(), "standalone-S1");
     assert_eq!(serde_json::to_string(&standalone).unwrap(), original_bytes);
-    assert_eq!(
-        destination
-            .runtime
-            .require_snapshot(&account)
-            .unwrap()
-            .operations,
-        vec![pending]
-    );
+    let kept = destination.runtime.require_snapshot(&account).unwrap();
+    assert_eq!(kept.operation("accepted-before-transfer"), Some(&pending));
     let reopened = crate::SqliteReplica::open(&destination.path).unwrap();
     let durable = crate::replica::Replica::new(Arc::new(reopened))
         .load(&account)
@@ -490,20 +451,9 @@ async fn native_import_refuses_unverified_offline_travel_without_publishing_keys
     let destination = sqlite_owner("standalone-S1", ClientPlatform::Extension).await;
     let account = AccountId::from("account-1");
     let incarnation = Incarnation::from("generation-1");
-    let mut metadata = destination
-        .runtime
-        .platform_storage
-        .load_account_metadata(&account, &incarnation)
-        .await
-        .unwrap()
-        .unwrap();
-    metadata.verified_travel_mode = None;
     destination
         .runtime
-        .platform_storage
-        .store_account_metadata(&metadata)
-        .await
-        .unwrap();
+        .edit_account(&account, |state| state.travel_policy = None);
     let source_control = source.runtime.native_authority();
     let destination_control = destination.runtime.native_authority();
     let authority = source_control
@@ -942,31 +892,12 @@ async fn offline_native_import_cannot_ignore_source_verified_travel_authority() 
     let destination = sqlite_owner("standalone-S1", ClientPlatform::Extension).await;
     let account = AccountId::from("account-1");
     let incarnation = Incarnation::from("generation-1");
-    let mut metadata = destination
-        .runtime
-        .platform_storage
-        .load_account_metadata(&account, &incarnation)
-        .await
-        .unwrap()
-        .unwrap();
-    metadata.verified_travel_mode.as_mut().unwrap().enabled = false;
-    metadata
-        .verified_travel_mode
-        .as_mut()
-        .unwrap()
-        .server_enabled_at_ms = None;
-    metadata
-        .verified_travel_mode
-        .as_mut()
-        .unwrap()
-        .hidden_vault_ids
-        .clear();
-    destination
-        .runtime
-        .platform_storage
-        .store_account_metadata(&metadata)
-        .await
-        .unwrap();
+    destination.runtime.edit_account(&account, |state| {
+        let policy = state.travel_policy.as_mut().unwrap();
+        policy.enabled = false;
+        policy.server_enabled_at_ms = None;
+        policy.hidden_vault_ids.clear();
+    });
     let source_control = source.runtime.native_authority();
     let destination_control = destination.runtime.native_authority();
     let authority = source_control
@@ -1220,13 +1151,6 @@ async fn later_native_retirement_progresses_while_another_account_is_still_drain
         assert!(matches!(response, RuntimeResponse::TravelMode {
             account_id, result: crate::TravelModeCommandResult::Confirmed { .. },
         } if account_id == AccountId::from("another-account")));
-        let verified = runtime
-            .replica
-            .load_uncached(&AccountId::from("another-account"))
-            .await
-            .unwrap()
-            .unwrap();
-        assert!(!verified.bootstrap.policy_verification_pending);
     }
     // The original retirement scenario is offline only after each installed Account has
     // completed its initial policy verification through the public command.
@@ -1632,190 +1556,6 @@ async fn native_source_channel_account_and_owner_loss_cancel_the_shared_biometri
 }
 
 #[tokio::test]
-async fn native_source_key_authority_change_retires_old_replies_and_grants_without_desktop_lock() {
-    let source = sqlite_owner("desktop-S2", ClientPlatform::Desktop).await;
-    let destination = sqlite_owner("standalone-S1", ClientPlatform::Extension).await;
-    let pending_destination = sqlite_owner("another-S1", ClientPlatform::Extension).await;
-    let account = AccountId::from("account-1");
-    let source_control = source.runtime.native_authority();
-    let destination_control = destination.runtime.native_authority();
-    let pending_control = pending_destination.runtime.native_authority();
-    let authority = source_control
-        .attach_source("allowed-extension".into(), "source-port".into())
-        .unwrap();
-    let source_channel = authority.channel_id.clone();
-    let channel = destination_control
-        .attach_desktop(authority.clone(), "destination-port".into())
-        .await
-        .unwrap();
-    let pending_channel = pending_control
-        .attach_desktop(authority, "pending-port".into())
-        .await
-        .unwrap();
-    let challenge = destination_control
-        .prepare_import(&channel, &account, &account)
-        .await
-        .unwrap();
-    destination_control
-        .complete_import(source_control.export(challenge).await.unwrap())
-        .await
-        .unwrap();
-    let pending = pending_control
-        .prepare_import(&pending_channel, &account, &account)
-        .await
-        .unwrap();
-    let retained_reply = source_control.export(pending).await.unwrap();
-    let snapshot = source.runtime.require_snapshot(&account).unwrap();
-    source
-        .runtime
-        .advance_native_retirement_authority(&snapshot, &[])
-        .unwrap();
-    assert!(
-        source_control.encode_reply(retained_reply.clone()).is_err(),
-        "old key authority must fail final encoding even without a Desktop Lock"
-    );
-    assert!(source.runtime.generation_is_preparation_eligible(&snapshot));
-    assert_eq!(
-        source
-            .runtime
-            .require_snapshot(&account)
-            .unwrap()
-            .lock_epoch,
-        snapshot.lock_epoch
-    );
-    let changed = source_control.source_snapshot(&source_channel).unwrap();
-    destination_control
-        .apply_authority(&channel, changed.clone())
-        .await
-        .unwrap();
-    pending_control
-        .apply_authority(&pending_channel, changed)
-        .await
-        .unwrap();
-    assert!(!destination
-        .runtime
-        .native_authority
-        .has_borrowed_session(&account));
-    assert!(pending_control
-        .complete_import(retained_reply)
-        .await
-        .is_err());
-    assert!(
-        destination
-            .runtime
-            .effective_session(&account, &Incarnation::from("generation-1"))
-            .await
-            .unwrap()
-            .is_none(),
-        "source key retirement cannot fall back to dormant S1"
-    );
-    source
-        .runtime
-        .advance_native_retirement_authority(&snapshot, &[])
-        .unwrap();
-    destination_control
-        .apply_authority(
-            &channel,
-            source_control.source_snapshot(&source_channel).unwrap(),
-        )
-        .await
-        .unwrap();
-    let challenge = destination_control
-        .prepare_import(&channel, &account, &account)
-        .await
-        .unwrap();
-    destination_control
-        .complete_import(source_control.export(challenge).await.unwrap())
-        .await
-        .unwrap();
-    destination_control
-        .apply_authority(
-            &channel,
-            source_control.source_snapshot(&source_channel).unwrap(),
-        )
-        .await
-        .unwrap();
-    assert!(
-        destination
-            .runtime
-            .native_authority
-            .has_borrowed_session(&account),
-        "ordinary newer snapshots do not replace still-valid key authority"
-    );
-    source.runtime.close().await;
-    destination.runtime.close().await;
-    pending_destination.runtime.close().await;
-}
-
-#[tokio::test]
-async fn native_export_and_retained_encoding_refuse_the_durable_vault_cleanup_journal() {
-    let source = sqlite_owner("desktop-S2", ClientPlatform::Desktop).await;
-    let destination = sqlite_owner("standalone-S1", ClientPlatform::Extension).await;
-    let account = AccountId::from("account-1");
-    let source_control = source.runtime.native_authority();
-    let destination_control = destination.runtime.native_authority();
-    let authority = source_control
-        .attach_source("allowed-extension".into(), "source-port".into())
-        .unwrap();
-    let source_channel = authority.channel_id.clone();
-    let channel = destination_control
-        .attach_desktop(authority, "destination-port".into())
-        .await
-        .unwrap();
-    let challenge = destination_control
-        .prepare_import(&channel, &account, &account)
-        .await
-        .unwrap();
-    let retained = source_control.export(challenge.clone()).await.unwrap();
-    let snapshot = source.runtime.require_snapshot(&account).unwrap();
-    let result = source
-        .runtime
-        .replica
-        .execute_exact(GuardedCommitPlan::new(
-            account.clone(),
-            snapshot.incarnation.clone(),
-            snapshot.revision,
-            snapshot.lock_epoch,
-            vec![PlanMutation::RetireVaults {
-                vault_ids: vec!["visible".into()],
-            }],
-        ))
-        .await
-        .unwrap();
-    assert!(matches!(result, crate::replica::PlanResult::Applied { .. }));
-    assert_eq!(
-        source
-            .runtime
-            .require_snapshot(&account)
-            .unwrap()
-            .bootstrap
-            .pending_vault_retirements,
-        vec!["visible"]
-    );
-    let unavailable = source_control.source_snapshot(&source_channel).unwrap();
-    let source_account = unavailable
-        .accounts
-        .iter()
-        .find(|entry| entry.scope.account_id == account)
-        .unwrap();
-    assert!(
-        source_account.unlocked,
-        "Vault cleanup does not claim Desktop is locked"
-    );
-    assert!(!source_account.key_authorization_available);
-    assert!(
-        source_control.encode_reply(retained).is_err(),
-        "durable cleanup must fence retained encoding before the native generation hook runs"
-    );
-    assert!(
-        source_control.export(challenge).await.is_err(),
-        "pending cleanup has no exportable key authority"
-    );
-    source.runtime.close().await;
-    destination.runtime.close().await;
-}
-
-#[tokio::test]
 async fn source_based_import_reserves_a_new_account_without_persisting_borrowed_credentials() {
     let source = sqlite_owner("desktop-S2", ClientPlatform::Desktop).await;
     let destination = empty_sqlite_owner(
@@ -1964,7 +1704,6 @@ async fn reopen_sqlite_owner(owner: &SqliteOwner) -> Arc<Runtime> {
         false,
         Arc::new(FixedClock(NOW_MS)),
         Arc::new(SystemDeviceTimer),
-        None,
     );
     reopened.open().await.unwrap();
     reopened
@@ -2238,6 +1977,8 @@ async fn shared_installation_refuses_credentials_for_another_account_or_incarnat
             quick.incarnation = "another-incarnation".into();
         }
         owner.platform.clear_events();
+        let installed = owner.runtime.require_snapshot(&metadata.account_id);
+        let travel_policy = installed.unwrap().travel_policy.clone().unwrap();
         let result = owner
             .runtime
             .persist_account_installation(
@@ -2248,6 +1989,7 @@ async fn shared_installation_refuses_credentials_for_another_account_or_incarnat
                     quick_unlock: Some(&quick),
                     biometric_unlock: None,
                     current_session: Some(&session),
+                    travel_policy: &travel_policy,
                 },
             )
             .await;
@@ -2778,106 +2520,4 @@ async fn native_source_retired_by_initial_wake_cannot_return_a_live_subscription
         observers_before
     );
     source.runtime.close().await;
-}
-
-#[tokio::test]
-async fn native_vault_retirement_intent_fences_source_delivery_before_durable_journal() {
-    use crate::runtime::foreground_attachment_lifecycle::VaultRetirementProof;
-    let source = sqlite_owner("desktop-S2", ClientPlatform::Desktop).await;
-    let destination = sqlite_owner("standalone-S1", ClientPlatform::Extension).await;
-    let account = AccountId::from("account-1");
-    let source_control = source.runtime.native_authority();
-    let destination_control = destination.runtime.native_authority();
-    let authority = source_control
-        .attach_source("allowed-extension".into(), "source-port".into())
-        .unwrap();
-    let source_channel = authority.channel_id.clone();
-    let channel = destination_control
-        .attach_desktop(authority, "destination-port".into())
-        .await
-        .unwrap();
-    let challenge = destination_control
-        .prepare_import(&channel, &account, &account)
-        .await
-        .unwrap();
-    let retained_reply = source_control.export(challenge.clone()).await.unwrap();
-    let snapshot = source.runtime.require_snapshot(&account).unwrap();
-    assert!(snapshot.bootstrap.pending_vault_retirements.is_empty());
-    let retirement = source
-        .runtime
-        .foreground_attachments
-        .begin_vault_retirement(
-            &account,
-            &snapshot.incarnation,
-            &["visible".into()],
-            VaultRetirementProof::CompleteBootstrap(crate::replica::BootstrapGenerationId(
-                "retirement-stage".into(),
-            )),
-        )
-        .unwrap();
-    let during = source_control.source_snapshot(&source_channel).unwrap();
-    assert!(
-        during.accounts[0].unlocked,
-        "Vault retirement does not become Desktop Lock"
-    );
-    assert!(!during.accounts[0].key_authorization_available);
-    assert!(source_control.encode_reply(retained_reply).is_err());
-    assert!(source_control.export(challenge).await.is_err());
-    assert!(source
-        .runtime
-        .require_snapshot(&account)
-        .unwrap()
-        .bootstrap
-        .pending_vault_retirements
-        .is_empty());
-    source
-        .runtime
-        .foreground_attachments
-        .acknowledge_vault_retirement(&retirement)
-        .unwrap();
-    assert!(source.runtime.foreground_attachments.is_vault_fenced(
-        &account,
-        &snapshot.incarnation,
-        "visible"
-    ));
-    assert!(
-        source_control
-            .source_snapshot(&source_channel)
-            .unwrap()
-            .accounts[0]
-            .key_authorization_available,
-        "A permanent retired Vault fence must not disable every remaining source Vault"
-    );
-    destination.runtime.close().await;
-    source.runtime.close().await;
-}
-
-#[tokio::test]
-async fn native_source_key_generation_can_advance_in_private_startup_without_public_admission() {
-    let source = sqlite_owner("desktop-S2", ClientPlatform::Desktop).await;
-    let snapshot = source
-        .runtime
-        .require_snapshot(&AccountId::from("account-1"))
-        .unwrap();
-    source.runtime.ready.store(false, Ordering::SeqCst);
-    assert!(source
-        .runtime
-        .native_authority()
-        .attach_source("allowed-extension".into(), "too-early-port".into())
-        .is_err());
-    assert!(source
-        .runtime
-        .advance_native_retirement_authority(&snapshot, &[])
-        .is_ok());
-    let mut stale = snapshot.clone();
-    stale.lock_epoch += 1;
-    assert!(source
-        .runtime
-        .advance_native_retirement_authority(&stale, &[])
-        .is_err());
-    source.runtime.close().await;
-    assert!(source
-        .runtime
-        .advance_native_retirement_authority(&snapshot, &[])
-        .is_err());
 }

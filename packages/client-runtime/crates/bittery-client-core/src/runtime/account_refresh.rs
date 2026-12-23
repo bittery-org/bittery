@@ -47,8 +47,8 @@ impl Runtime {
                 let id = snapshot.account_id.clone();
                 let incarnation = snapshot.incarnation.clone();
                 tasks.push((
-                    snapshot.account_id,
-                    snapshot.incarnation,
+                    id.clone(),
+                    incarnation.clone(),
                     Box::pin(async move {
                         self.run_account_refresh_scope(id, incarnation).await;
                     }),
@@ -130,7 +130,7 @@ impl Runtime {
         }
     }
 
-    fn refresh_scope_current(&self, snapshot: &ReplicaSnapshot, unlocked: bool) -> bool {
+    fn refresh_scope_current(&self, snapshot: &AccountState, unlocked: bool) -> bool {
         self.refresh_eligible(&snapshot.account_id, &snapshot.incarnation)
             && !self.account_access_retirement_is_pending(&snapshot.account_id)
             && self
@@ -332,7 +332,7 @@ impl Runtime {
 
     async fn refresh_session_current(
         &self,
-        snapshot: &ReplicaSnapshot,
+        snapshot: &AccountState,
         unlocked: bool,
         expected: &crate::platform_storage::CurrentSessionDocument,
     ) -> Result<bool, RuntimeError> {

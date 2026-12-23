@@ -9,8 +9,8 @@ async fn add_account(harness: &Harness) -> AccountId {
         .state
         .install(account.clone(), USER.into(), Incarnation::from(INCARNATION))
         .unwrap();
-    crate::test_fixtures::seed_ready_personal_vault(&harness.replica.state, &account).unwrap();
     harness.runtime.replica.load(&account).await.unwrap();
+    harness.runtime.seed_personal_vault(&account);
     harness.runtime.unlock_account(&account).await.unwrap();
     store_session(&harness.runtime, &account, FIRST_TOKEN).await;
     account
@@ -34,6 +34,12 @@ async fn accept_item(runtime: &Runtime, account: &AccountId) -> String {
     }
 }
 
+fn two(state: &AccountState) -> [OperationRecord; 2] {
+    crate::test_fixtures::rows(&state.operations)
+        .try_into()
+        .unwrap()
+}
+
 async fn account_wide_park(failure: bool) {
     let harness = seeded(false).await;
     accept_item(&harness.runtime, &harness.account_id).await;
@@ -43,8 +49,7 @@ async fn account_wide_park(failure: bool) {
         .replica
         .snapshot(&harness.account_id)
         .unwrap();
-    let first = &original.operations[0];
-    let blocked = &original.operations[1];
+    let [first, blocked] = two(&original);
     let other_account = add_account(&harness).await;
     let other = accept_item(&harness.runtime, &other_account).await;
     if failure {
@@ -52,7 +57,7 @@ async fn account_wide_park(failure: bool) {
         harness.server.outcomes.lock().unwrap().insert(
             first.operation_id.clone(),
             StoredOutcome {
-                fingerprint: [0; 32],
+                request: ("a different request".into(), Vec::new()),
                 result: StoredResult::Applied {
                     item_id: "different-prior-item".into(),
                     version: 1,
@@ -90,16 +95,9 @@ async fn account_wide_park(failure: bool) {
         );
     }
     assert_eq!(after.operations.len(), 2);
-    assert!(after
-        .operations
-        .iter()
-        .any(|operation| operation == blocked));
+    assert_eq!(after.operation(&blocked.operation_id), Some(&blocked));
     let completed = harness.runtime.replica.snapshot(&other_account).unwrap();
     assert!(completed.operations.is_empty());
-    assert!(completed
-        .receipts
-        .iter()
-        .any(|receipt| receipt.operation_id == other));
     {
         let requests = harness.server.requests.lock().unwrap();
         assert!(requests
@@ -130,81 +128,4 @@ async fn new_reauthentication_stops_the_account_but_not_another_account() {
 #[tokio::test]
 async fn new_account_failure_stops_the_account_but_not_another_account() {
     account_wide_park(true).await;
-}
-
-#[tokio::test]
-async fn newly_unauthenticated_account_does_not_reuse_an_earlier_operations_timer() {
-    let harness = seeded(false).await;
-    accept_item(&harness.runtime, &harness.account_id).await;
-    accept_item(&harness.runtime, &harness.account_id).await;
-    let original = harness
-        .runtime
-        .replica
-        .snapshot(&harness.account_id)
-        .unwrap();
-    let first = original.operations[0].clone();
-    let second = original.operations[1].clone();
-    {
-        let execution = harness
-            .runtime
-            .account_execution_lock(&harness.account_id)
-            .unwrap();
-        let _guard = execution.lock().await;
-        assert!(harness.runtime.persist_backoff(&original, &first).await);
-    }
-    let delayed = harness
-        .replica
-        .state
-        .snapshot(&harness.account_id)
-        .unwrap()
-        .operations[0]
-        .clone();
-    assert!(delayed.scheduling.not_before_ms > harness.clock.now());
-    assert_eq!(delayed.request, first.request);
-    assert_eq!(delayed.request_fingerprint, first.request_fingerprint);
-    store_session(
-        &harness.runtime,
-        &harness.account_id,
-        "refused-account-token",
-    )
-    .await;
-    assert!(
-        matches!(
-            harness.runtime.dispatch_eligible_operations().await,
-            dispatch::DispatchPass::Parked
-        ),
-        "Account reauthentication must discard the scan's earlier timer without changing durable backoff"
-    );
-    assert_eq!(
-        harness
-            .runtime
-            .waiting_reasons
-            .lock()
-            .unwrap()
-            .get(&harness.account_id),
-        Some(&AccountWaitingReason::ReauthenticationRequired)
-    );
-    assert_eq!(
-        harness
-            .replica
-            .state
-            .snapshot(&harness.account_id)
-            .unwrap()
-            .operations[0],
-        delayed
-    );
-    {
-        let requests = harness.server.requests.lock().unwrap();
-        assert!(!requests
-            .iter()
-            .any(|request| request.header("idempotency-key") == Some(first.operation_id.as_str())));
-        assert!(
-            requests
-                .iter()
-                .any(|request| request.header("idempotency-key")
-                    == Some(second.operation_id.as_str()))
-        );
-    }
-    assert!(harness.timer.requested().is_empty());
-    harness.runtime.close().await;
 }

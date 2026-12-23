@@ -70,7 +70,7 @@ impl Runtime {
                 }
                 *current = Some(Activity {
                     account_id,
-                    incarnation: snapshot.incarnation,
+                    incarnation: snapshot.incarnation.clone(),
                     received_at_ms,
                     revision,
                 });
@@ -143,7 +143,7 @@ impl Runtime {
             let received_at_ms = self.clock.now_ms().unwrap_or(0);
             *state = Some(Activity {
                 account_id: account_id.clone(),
-                incarnation: snapshot.incarnation,
+                incarnation: snapshot.incarnation.clone(),
                 received_at_ms,
                 revision,
             });

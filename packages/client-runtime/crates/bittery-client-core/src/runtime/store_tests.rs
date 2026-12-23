@@ -173,8 +173,7 @@ async fn a_lost_reply_never_repeats_a_change() {
 /// arrives after the next start, and it arrives once.
 #[tokio::test]
 async fn accepted_work_survives_a_crash_between_any_two_writes() {
-    // An Import ends with a refresh. It joins once a refresh is one write.
-    for work in [Work::Create, Work::Edit, Work::Favorite, Work::Move] {
+    for work in EVERY_WORK {
         for writes in 0.. {
             assert!(writes < 200, "the work never settles");
             let device = device().await;
@@ -406,4 +405,238 @@ async fn a_locked_account_keeps_its_work_and_shows_nothing() {
         OperationResolution::Applied
     );
     assert_eq!(device.server.contents().len(), 5);
+}
+
+#[tokio::test]
+async fn a_vault_comes_back_with_its_items_when_travel_mode_ends() {
+    let device = device().await;
+    device.server.hide_vaults(&[WORK]);
+    device.wait_a_while().await;
+    assert_eq!(device.vault_ids(), [HOME]);
+
+    device.server.hide_vaults(&[]);
+    device.wait_a_while().await;
+
+    assert_eq!(device.vault_ids(), [HOME, WORK]);
+    assert_eq!(
+        device.titles(),
+        confirmed(&["Bank", "Chat", "Mail", "Wiki"])
+    );
+}
+
+/// The Server hid a Vault, and this Device cannot ask about it any more. What it knows still holds.
+#[tokio::test]
+async fn an_unreadable_travel_policy_keeps_the_previous_one() {
+    let device = device().await;
+    device.server.hide_vaults(&[WORK]);
+    device.wait_a_while().await;
+
+    device.server.change(|state| {
+        state.travel_policy_unreadable = true;
+        state.hidden_vaults.clear();
+    });
+    device.server.replace_key(HOME, NEW_KEY);
+    device.wait_a_while().await;
+    let device = device.crash_and_restart().await;
+    device.unlock().await;
+    assert_eq!(device.vault_ids(), [HOME]);
+    assert_eq!(device.titles(), confirmed(&["Bank", "Mail"]));
+
+    device
+        .server
+        .change(|state| state.travel_policy_unreadable = false);
+    device.wait_a_while().await;
+    assert_eq!(device.vault_ids(), [HOME, WORK]);
+}
+
+/// Everything has to be fetched again, and there is no connection to do it.
+#[tokio::test]
+async fn everything_works_while_a_refresh_is_waiting() {
+    for work in EVERY_WORK {
+        let device = device().await;
+        device.server.state().offline = true;
+        device.server.replace_key(HOME, NEW_KEY);
+        let state = device.runtime.require_snapshot(&account()).unwrap();
+        device
+            .runtime
+            .change_account(&changes::AccountScope::from(&state), |state| {
+                state.needs_refresh = true;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            device.titles(),
+            confirmed(&["Bank", "Chat", "Mail", "Wiki"])
+        );
+
+        work.accept(&device).await;
+        device.server.change(|state| state.offline = false);
+        device.wait_a_while().await;
+
+        work.assert_happened_once(&device.server);
+    }
+}
+
+fn unsaved(response: RuntimeResponse) -> Vec<crate::UnsavedChange> {
+    match response {
+        RuntimeResponse::UnsavedChanges { changes, .. } => changes,
+        other => panic!("not a list of changes: {other:?}"),
+    }
+}
+
+async fn list_unsaved(device: &TestRuntime) -> Vec<crate::UnsavedChange> {
+    let account_id = account();
+    let request = RuntimeRequest::ListUnsavedChanges { account_id };
+    unsaved(device.request(request).await.unwrap())
+}
+
+/// An edit that the Server refuses, because another Device changed the Item first.
+async fn device_with_a_refused_edit() -> (TestRuntime, Accepted) {
+    let device = device().await;
+    device.server.state().offline = true;
+    let refused = device.accept(device.edit("mail", "Offline")).await;
+    device.server.edit_item("mail", &login("Mail, changed"));
+    device.server.change(|state| state.offline = false);
+    device.wait_a_while().await;
+    assert_eq!(
+        device.resolution(&refused.operation_id),
+        OperationResolution::Rejected
+    );
+    (device, refused)
+}
+
+#[tokio::test]
+async fn work_that_could_not_be_saved_stays_until_the_person_lets_it_go() {
+    let (device, refused) = device_with_a_refused_edit().await;
+    let device = device.crash_and_restart().await;
+    device.unlock().await;
+
+    let changes = list_unsaved(&device).await;
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].operation_id, refused.operation_id);
+    assert_eq!(changes[0].rejection_code, "item_version_conflict");
+    assert_eq!(changes[0].items[0].item_id, "mail");
+    assert_eq!(changes[0].items[0].title.as_deref(), Some("Offline"));
+
+    let dismiss = RuntimeRequest::DismissUnsavedChange {
+        account_id: account(),
+        operation_id: refused.operation_id,
+    };
+    device.request(dismiss).await.unwrap();
+    assert!(list_unsaved(&device).await.is_empty());
+    let device = device.crash_and_restart().await;
+    device.unlock().await;
+    assert!(list_unsaved(&device).await.is_empty());
+}
+
+#[tokio::test]
+async fn work_that_could_not_be_saved_blocks_no_other_change() {
+    let (device, refused) = device_with_a_refused_edit().await;
+
+    let edit = device.accept(device.edit("mail", "Second try")).await;
+    device.deliver().await;
+
+    assert_eq!(
+        device.resolution(&edit.operation_id),
+        OperationResolution::Applied
+    );
+    assert!(device.server.contents()["mail"].contains("Second try"));
+    let changes = list_unsaved(&device).await;
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].operation_id, refused.operation_id);
+}
+
+#[tokio::test]
+async fn work_that_still_waits_cannot_be_let_go() {
+    let device = device().await;
+    device.server.state().offline = true;
+    let accepted = device.accept(create(HOME, "Offline")).await;
+
+    let dismiss = RuntimeRequest::DismissUnsavedChange {
+        account_id: account(),
+        operation_id: accepted.operation_id.clone(),
+    };
+
+    assert!(device.request(dismiss).await.is_err());
+    assert!(list_unsaved(&device).await.is_empty());
+    assert!(device.has_pending_work());
+}
+
+#[tokio::test]
+async fn nothing_about_a_hidden_vault_is_listed() {
+    let (device, _) = device_with_a_refused_edit().await;
+
+    device.server.hide_vaults(&[HOME]);
+    device.wait_a_while().await;
+
+    assert!(list_unsaved(&device).await.is_empty());
+    device.server.hide_vaults(&[]);
+    device.wait_a_while().await;
+    assert_eq!(list_unsaved(&device).await.len(), 1);
+}
+
+/// The other tab never hears about the Lock and finds it in the store.
+#[tokio::test]
+async fn a_tab_that_missed_a_lock_can_no_longer_write() {
+    let first = device().await;
+    let second = first.another_tab().await;
+
+    first.lock().await;
+    let refused = second.request(create(HOME, "Too late")).await;
+
+    assert!(refused.is_err());
+    assert_eq!(second.status().access, AccountAccessState::Locked);
+    second.wait_a_while().await;
+    assert_eq!(second.server.contents().len(), 4);
+}
+
+/// The old rows are what proves the new key after the unlock.
+#[tokio::test]
+async fn a_refresh_of_a_locked_account_keeps_what_waiting_work_needs() {
+    for work in EVERY_WORK {
+        let device = TestRuntime::start(&server(Holds::AsMember)).await;
+        device.server.state().offline = true;
+        let accepted = work.accept(&device).await;
+        for vault_id in [HOME, WORK] {
+            device.server.replace_key(vault_id, NEW_KEY);
+        }
+        device.lock().await;
+        device.server.change(|state| state.offline = false);
+        let _ = device
+            .runtime
+            .bootstrap_account(&account(), RequestCancellation::new())
+            .await;
+
+        device.unlock().await;
+        device.wait_a_while().await;
+
+        work.assert_happened_once(&device.server);
+        assert_eq!(
+            device.resolution(&accepted.operation_id),
+            OperationResolution::Applied,
+            "{work:?}"
+        );
+    }
+}
+
+/// The change arrived, its answer did not, and meanwhile the Item is gone.
+#[tokio::test]
+async fn an_answer_about_an_item_that_is_gone_still_ends_the_work() {
+    let device = device().await;
+    device.server.state().lose_replies = 1;
+    let accepted = device.accept(favorite("mail")).await;
+    device.settle().await;
+    assert_eq!(device.server.state().effects.len(), 1);
+    device
+        .server
+        .change(|state| state.items.retain(|item| item.id != "mail"));
+
+    device.wait_a_while().await;
+
+    assert!(!device.has_pending_work());
+    assert_eq!(
+        device.resolution(&accepted.operation_id),
+        OperationResolution::Applied
+    );
 }

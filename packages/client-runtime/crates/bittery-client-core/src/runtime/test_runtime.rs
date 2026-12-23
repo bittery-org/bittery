@@ -205,7 +205,7 @@ async fn installed_disk(rows: Arc<dyn SerializedReplicaExecutor>) -> Arc<TestDis
     let incarnation = crate::Incarnation::from(INCARNATION);
     let replica = Replica::new(Arc::new(SerializedReplicaPersistence::new(disk.clone())));
     replica
-        .install_or_replace(account(), USER.into(), incarnation.clone())
+        .install(account(), USER.into(), incarnation.clone(), None)
         .await
         .unwrap();
     let storage = PlatformStorage::for_platform(disk.clone(), crate::ClientPlatform::Web);
@@ -222,9 +222,7 @@ async fn installed_disk(rows: Arc<dyn SerializedReplicaExecutor>) -> Arc<TestDis
         START_MS,
         START_MS,
         false,
-        false,
         bittery_crypto_core::current_kdf_profile(),
-        None,
     );
     storage
         .store_account_metadata(&metadata.unwrap())
@@ -238,7 +236,6 @@ async fn installed_disk(rows: Arc<dyn SerializedReplicaExecutor>) -> Arc<TestDis
         Some("session-1".into()),
         expires,
         Some(expires),
-        Vec::new(),
         "encrypted-private-key".into(),
     );
     storage
@@ -285,7 +282,6 @@ impl TestRuntime {
             false,
             clock.clone(),
             clock.clone(),
-            None,
         );
         runtime.open().await.unwrap();
         let device = Self {

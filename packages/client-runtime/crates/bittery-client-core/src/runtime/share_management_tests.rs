@@ -406,17 +406,12 @@ async fn share_management_scopes_the_server_and_private_session_to_the_explicit_
         .state
         .install(other.clone(), "user-2".into(), incarnation.clone())
         .unwrap();
-    let authority = seed
-        .replica
-        .state
-        .snapshot(&seed.account_id)
-        .unwrap()
-        .bootstrap
-        .snapshot();
-    seed.replica
-        .state
-        .seed_ready_authority(&other, authority.visible_vaults, authority.visible_items)
-        .unwrap();
+    let stored = seed.replica.state.snapshot(&seed.account_id).unwrap();
+    seed.replica.state.seed_cache(
+        &other,
+        crate::test_fixtures::rows(&stored.vaults),
+        crate::test_fixtures::rows(&stored.items),
+    );
     let server = Arc::new(ShareServer {
         replies: Mutex::new(vec![answer(200, links()), answer(200, links())].into()),
         requests: Mutex::new(Vec::new()),
@@ -457,7 +452,6 @@ async fn share_management_scopes_the_server_and_private_session_to_the_explicit_
         Some("other-session-id".into()),
         START_MS + 3_600_000,
         Some(START_MS + 3_600_000),
-        Vec::new(),
         "other-encrypted-key".into(),
     )
     .unwrap();
@@ -553,17 +547,8 @@ async fn selective_share_retirement_cancels_its_parent_vault_before_http_returns
         }
     });
     server.entered.acquire().await.unwrap().forget();
-    let retirement = runtime
-        .foreground_attachments
-        .begin_vault_retirement(
-            &account,
-            &runtime.replica.snapshot(&account).unwrap().incarnation,
-            &[crate::test_fixtures::TEST_VAULT_ID.into()],
-            super::foreground_attachment_lifecycle::VaultRetirementProof::DurableJournal {
-                revision: runtime.replica.snapshot(&account).unwrap().revision,
-            },
-        )
-        .unwrap();
+    runtime.edit_account(&account, |state| state.vaults.clear());
+    runtime.foreground_attachments.end_running_work(&account);
     let result = tokio::time::timeout(std::time::Duration::from_secs(1), &mut request).await;
     if result.is_err() {
         request.abort();
@@ -577,5 +562,4 @@ async fn selective_share_retirement_cancels_its_parent_vault_before_http_returns
             .code,
         RuntimeErrorCode::Cancelled
     );
-    retirement.drain().await;
 }

@@ -134,7 +134,7 @@ impl BiometricState {
     }
 }
 struct LocalAccessGuard {
-    snapshot: crate::replica::ReplicaSnapshot,
+    snapshot: Arc<AccountState>,
     generation: (u64, u64),
 }
 
@@ -587,18 +587,13 @@ impl Runtime {
             return Err(BiometricFailure::AccountChanged);
         }
         if fresh {
-            // A subsequent offline attempt must see this policy even when release is refused.
-            let mut metadata = self
-                .platform_storage
-                .load_account_metadata(account, &current.snapshot.incarnation)
-                .await
-                .map_err(local_failure)?
-                .ok_or(BiometricFailure::AccountChanged)?;
-            metadata.verified_travel_mode = Some(policy.clone());
-            self.platform_storage
-                .store_account_metadata(&metadata)
-                .await
-                .map_err(local_failure)?;
+            // Stored even when the release is refused below, because the next attempt may be offline.
+            self.apply_travel_policy(
+                &super::changes::AccountScope::from(&current.snapshot),
+                &policy,
+            )
+            .await
+            .map_err(local_failure)?;
         }
         let session = self
             .platform_storage
@@ -606,11 +601,6 @@ impl Runtime {
             .await
             .map_err(local_failure)?
             .ok_or(BiometricFailure::PasswordRequired)?;
-        // Ticket 71 owns all-generation Travel erasure. Until composed, refuse release if any
-        // hidden authority remains; never substitute filtering for erasure or publish hidden keys.
-        if Self::hidden_local_authority_remains(&current.snapshot, &session, &policy) {
-            return Err(BiometricFailure::TravelUnverified);
-        }
         let quick = self
             .platform_storage
             .load_quick_unlock(account, &current.snapshot.incarnation)

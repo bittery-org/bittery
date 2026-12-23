@@ -50,6 +50,7 @@ impl InstallationEntropy for SystemInstallationEntropy {
 /// Fully prepared generation documents. Construction validates all authenticated timestamps and
 /// filters hidden Travel Mode Vault keys before any installation write starts.
 pub(crate) struct PreparedAuthenticatedInstallation {
+    pub(crate) travel_policy: VerifiedTravelModePolicy,
     pub(crate) metadata: AccountMetadataDocument,
     pub(crate) quick_unlock: QuickUnlockDocument,
     pub(crate) biometric_unlock: Option<BiometricUnlockDocument>,
@@ -59,6 +60,7 @@ pub(crate) struct PreparedAuthenticatedInstallation {
 
 /// Fully prepared writes for re-authenticating one existing Account generation.
 pub(crate) struct PreparedQuickUnlock {
+    pub(crate) travel_policy: VerifiedTravelModePolicy,
     pub(crate) metadata: AccountMetadataDocument,
     pub(crate) quick_unlock: QuickUnlockDocument,
     pub(crate) biometric_unlock: Option<BiometricUnlockDocument>,
@@ -115,7 +117,6 @@ struct ValidatedAuthentication {
     token: Zeroizing<String>,
     session_id: String,
     user: crate::server_contract::LoginUserResponse,
-    vault_keys: Vec<crate::server_contract::AuthVaultKeyResponse>,
     verified_travel_mode: VerifiedTravelModePolicy,
     expires_at_ms: u64,
     server_expires_at_ms: u64,
@@ -166,17 +167,6 @@ fn validate_authenticated_session(
         })?;
 
     let verified_travel_mode = prepare_verified_travel_policy(&verified.travel_mode, now_ms)?;
-    let vault_keys = verified
-        .vault_keys
-        .into_iter()
-        .filter(|vault_key| {
-            !verified_travel_mode.enabled
-                || !verified_travel_mode
-                    .hidden_vault_ids
-                    .contains(&vault_key.vault_id)
-        })
-        .collect();
-
     Ok(ValidatedAuthentication {
         now_ms,
         normalized_server_url: verified.normalized_server_url,
@@ -185,7 +175,6 @@ fn validate_authenticated_session(
         token: verified.token,
         session_id: verified.session_id,
         user: verified.user,
-        vault_keys,
         verified_travel_mode,
         expires_at_ms,
         server_expires_at_ms,
@@ -228,7 +217,6 @@ pub(crate) fn prepare_authenticated_installation(
         authenticated.now_ms,
         evidence.insecure_transport_confirmed,
         authenticated.kdf_profile,
-        Some(authenticated.verified_travel_mode),
     )?;
     let quick_unlock = QuickUnlockDocument::new(
         account_id.clone(),
@@ -244,11 +232,11 @@ pub(crate) fn prepare_authenticated_installation(
         Some(authenticated.session_id),
         authenticated.expires_at_ms,
         Some(authenticated.server_expires_at_ms),
-        authenticated.vault_keys,
         authenticated.user.encrypted_private_key,
     )?;
 
     Ok(PreparedAuthenticatedInstallation {
+        travel_policy: authenticated.verified_travel_mode,
         metadata,
         quick_unlock,
         biometric_unlock,
@@ -309,7 +297,6 @@ pub(crate) fn prepare_quick_unlock(
         metadata.last_active_at_ms,
         metadata.insecure_transport_confirmed,
         metadata.pinned_kdf_profile,
-        Some(authenticated.verified_travel_mode),
     )?;
     let updated_quick_unlock = quick_unlock.record_master_password_entry(authenticated.now_ms)?;
     // Another Device may have changed the credentials, and with them the master unlock key.
@@ -323,11 +310,11 @@ pub(crate) fn prepare_quick_unlock(
         Some(authenticated.session_id),
         authenticated.expires_at_ms,
         Some(authenticated.server_expires_at_ms),
-        authenticated.vault_keys,
         authenticated.user.encrypted_private_key,
     )?;
 
     Ok(PreparedQuickUnlock {
+        travel_policy: authenticated.verified_travel_mode,
         vaults_on_server,
         metadata: updated_metadata,
         quick_unlock: updated_quick_unlock,
@@ -548,7 +535,6 @@ mod tests {
             456,
             false,
             bittery_crypto_core::current_kdf_profile(),
-            None,
         )
         .unwrap()
     }
@@ -637,12 +623,10 @@ mod tests {
             prepared.quick_unlock.last_master_password_entry_ms,
             Some(1_700_000_000_000)
         );
-        assert_eq!(prepared.current_session.vault_keys.len(), 1);
-        assert_eq!(prepared.current_session.vault_keys[0].vault_id, "visible");
     }
 
     #[test]
-    fn preparation_filters_travel_vaults_and_preserves_replacement_preferences() {
+    fn preparation_names_the_travel_policy_and_preserves_replacement_preferences() {
         let old = AccountMetadataDocument::new(
             AccountId::from("account"),
             Incarnation::from("old"),
@@ -657,7 +641,6 @@ mod tests {
             456,
             false,
             bittery_crypto_core::current_kdf_profile(),
-            None,
         )
         .unwrap();
 
@@ -687,22 +670,20 @@ mod tests {
         );
         assert_eq!(prepared.metadata.name, "Alice");
         assert_eq!(prepared.metadata.last_active_at_ms, 1_700_000_000_000);
-        assert_eq!(prepared.current_session.vault_keys.len(), 1);
-        assert_eq!(prepared.current_session.vault_keys[0].vault_id, "visible");
         assert_eq!(prepared.current_session.expires_at_ms, 1_701_209_600_000);
         assert_eq!(
             prepared.current_session.server_expires_at_ms,
             Some(1_893_456_000_000)
         );
         assert_eq!(
-            prepared.metadata.verified_travel_mode,
-            Some(VerifiedTravelModePolicy {
+            prepared.travel_policy,
+            VerifiedTravelModePolicy {
                 enabled: true,
                 hidden_vault_ids: vec!["hidden".into()],
                 server_enabled_at_ms: Some(1_861_920_000_000),
                 server_updated_at_ms: Some(1_862_006_400_000),
                 verified_at_ms: Some(1_700_000_000_000),
-            })
+            }
         );
     }
 
@@ -748,7 +729,7 @@ mod tests {
     }
 
     #[test]
-    fn hidden_vault_keys_are_validated_before_they_are_filtered() {
+    fn malformed_vault_keys_are_refused_also_for_hidden_vaults() {
         for corrupt in ["duplicate", "empty-id", "empty-key"] {
             let mut value = verified();
             match corrupt {
@@ -767,7 +748,7 @@ mod tests {
                 &FixedClock(1_700_000_000_000),
             )
             .err()
-            .expect("hidden hostile Vault keys must fail before filtering");
+            .expect("malformed Vault keys must fail");
             assert_eq!(error.code, RuntimeErrorCode::AuthenticationUnavailable);
         }
     }
@@ -788,7 +769,6 @@ mod tests {
             2,
             false,
             bittery_crypto_core::current_kdf_profile(),
-            None,
         )
         .unwrap();
         old.pinned_kdf_profile.iterations -= 1;

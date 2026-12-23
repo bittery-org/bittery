@@ -111,7 +111,7 @@ impl crate::ObservationSink for ExportSink {
 }
 
 #[tokio::test]
-async fn export_retirement_notifies_before_waiting_for_zero_attachment_host_cleanup() {
+async fn an_export_ends_when_travel_mode_hides_its_vault() {
     let setup = setup().await;
     let sink = Arc::new(ExportSink::default());
     let handle = setup
@@ -148,31 +148,21 @@ async fn export_retirement_notifies_before_waiting_for_zero_attachment_host_clea
             .unwrap(),
         ),
     }));
-    let runtime = setup.runtime.clone();
-    let account = setup.account.clone();
-    let mut refresh = tokio::spawn(async move {
-        runtime
-            .request(
-                RuntimeRequest::RefreshTravelMode {
-                    account_id: account,
-                },
-                RequestCancellation::new(),
-            )
-            .await
-    });
-    tokio::select! {
-        () = permit(&sink.retired) => {},
-        result = &mut refresh => panic!("retirement completed before Export cleanup ACK: {result:?}"),
-    }
+    setup
+        .runtime
+        .request(
+            RuntimeRequest::RefreshTravelMode {
+                account_id: setup.account.clone(),
+            },
+            RequestCancellation::new(),
+        )
+        .await
+        .unwrap();
     assert_eq!(
         *sink.controls.lock().unwrap(),
         vec![crate::ObservationControl::VaultExportRetired {
             reason: crate::VaultExportRetirementReason::ScopeRetired,
         }]
-    );
-    assert!(
-        !refresh.is_finished(),
-        "the captured host plaintext still owns a foreground loan"
     );
     assert!(
         handle.begin_vault_export_output().is_err(),
@@ -193,7 +183,6 @@ async fn export_retirement_notifies_before_waiting_for_zero_attachment_host_clea
     // Real host ACK follows disposal of the frozen snapshot, ZIP builder and ready output.
     sink.snapshots.lock().unwrap().clear();
     handle.close();
-    refresh.await.unwrap().unwrap();
     assert_eq!(sink.controls.lock().unwrap().len(), 1);
     assert!(handle.begin_vault_export_output().is_err());
     setup.runtime.close().await;
@@ -330,143 +319,10 @@ async fn concurrent_item_publication_cannot_replace_the_captured_export_snapshot
     handle.close();
     setup.runtime.close().await;
 }
+
 #[cfg(not(target_arch = "wasm32"))]
 #[tokio::test]
-async fn paused_export_resumes_its_original_frame_after_policy_verification() {
-    for hide_unrelated_vault in [false, true] {
-        let setup = setup().await;
-        let runner = tokio::spawn(setup.runtime.clone().run_live_sync());
-        permit(&setup.server.changes).await;
-        until(|| setup.server.stream_reads.load(Ordering::SeqCst) == 1).await;
-        let sink = Arc::new(ExportSink::default());
-        let entered = Arc::new(Semaphore::new(0));
-        let released = Arc::new(AtomicBool::new(false));
-        struct ReleaseOnDrop(Arc<AtomicBool>);
-        impl Drop for ReleaseOnDrop {
-            fn drop(&mut self) {
-                self.0.store(true, Ordering::SeqCst);
-            }
-        }
-        let _release_on_failure = ReleaseOnDrop(released.clone());
-        let once = AtomicBool::new(false);
-        setup
-            .runtime
-            .foreground_attachments
-            .set_before_publication_admission_hook(Some(Arc::new({
-                let entered = entered.clone();
-                let released = released.clone();
-                move || {
-                    if !once.swap(true, Ordering::SeqCst) {
-                        entered.add_permits(1);
-                        while !released.load(Ordering::SeqCst) {
-                            std::thread::yield_now();
-                        }
-                    }
-                }
-            })));
-        let observing = std::thread::spawn({
-            let runtime = setup.runtime.clone();
-            let account_id = setup.account.clone();
-            let sink = sink.clone();
-            move || {
-                runtime
-                    .observe(
-                        ObservationRequest::VaultExport {
-                            account_id,
-                            vault_ids: vec![TEST_VAULT_ID.into()],
-                        },
-                        sink,
-                    )
-                    .unwrap()
-            }
-        });
-        permit(&entered).await;
-        let hidden = if hide_unrelated_vault {
-            vec!["vault-2"]
-        } else {
-            vec![]
-        };
-        let gate = Arc::new(PolicyReadGate {
-            entered: Semaphore::new(0), release: Semaphore::new(0),
-            response: completed(200, serde_json::to_vec(&json!({
-                "enabled": hide_unrelated_vault, "hiddenVaultIds": hidden,
-                "enabledAt": if hide_unrelated_vault { Some("2023-11-14T22:13:20Z") } else { None },
-                "updatedAt": "2023-11-14T22:13:20Z"
-            })).unwrap()),
-        });
-        *setup.server.policy_read.lock().unwrap() = Some(gate.clone());
-        let authority = setup
-            .runtime
-            .replica
-            .snapshot(&setup.account)
-            .unwrap()
-            .bootstrap
-            .snapshot();
-        setup.server.bootstrap_pages.lock().unwrap().extend([
-            json!({"phase":"vaults","vaults":authority.visible_vaults,"hasMore":false,"nextCursor":null,"syncCursor":{"id":"export-policy"}}),
-            json!({"phase":"items","items":authority.visible_items,"hasMore":false,"nextCursor":null,"syncCursor":{"id":"export-policy"}}),
-        ]);
-        setup.server.finite.script_sync_page(
-            vec![json!({
-                "id":"export-policy","type":"travel_mode_updated","entityType":"user",
-                "entityId":USER,"userId":USER,"vaultId":null,"clientId":null,
-                "metadata":{"enabled":hide_unrelated_vault,"hiddenVaultIds":hidden},
-                "timestamp":"1700000000001","version":1
-            })],
-            "export-policy",
-            false,
-        );
-        setup.server.hint(b"event: sync\ndata: {}\n\n");
-        permit(&gate.entered).await;
-        released.store(true, Ordering::SeqCst);
-        let handle = observing.join().unwrap();
-        assert!(
-            sink.snapshots.lock().unwrap().is_empty(),
-            "pending verification pauses captured plaintext"
-        );
-        assert!(
-            handle.begin_vault_export_output().is_err(),
-            "capture alone does not admit output before snapshot delivery"
-        );
-        // Incoming verification and the post-Bootstrap-watermark verification must both
-        // observe this same current policy before cursor promotion.
-        gate.release.add_permits(2);
-        until(|| {
-            cursor(&setup)
-                == SyncCursor::CapturedValue {
-                    id: "export-policy".into(),
-                }
-        })
-        .await;
-        {
-            let frames = sink.snapshots.lock().unwrap();
-            let [RuntimeProjection::VaultExport(snapshot)] = frames.as_slice() else {
-                panic!(
-                    "the original paused frame must resume exactly once; unrelated hide={hide_unrelated_vault}"
-                );
-            };
-            let crate::ItemDraft::Login(original) = &snapshot.items[0].data else {
-                unreachable!()
-            };
-            assert_eq!(original.title, "Bank");
-            assert_eq!(original.password.as_deref(), Some("secret"));
-            assert_eq!(snapshot.vaults.len(), 1);
-            assert_eq!(snapshot.vaults[0].vault_id, TEST_VAULT_ID);
-        }
-        assert!(
-            sink.controls.lock().unwrap().is_empty(),
-            "unrelated Vault retirement cannot retire this exact Export scope"
-        );
-        let lease = handle.begin_vault_export_output().unwrap();
-        sink.snapshots.lock().unwrap().clear();
-        handle.finish_vault_export_output(&lease).unwrap();
-        setup.runtime.close().await;
-        runner.await.unwrap();
-    }
-}
-#[cfg(not(target_arch = "wasm32"))]
-#[tokio::test]
-async fn export_of_pending_move_retires_with_its_exact_source_vault() {
+async fn an_export_of_a_waiting_move_ends_when_its_source_is_hidden() {
     let setup = setup().await;
     // Even a zero-Attachment Move retains its exact Operation artifact-cleanup scope.
     // Supply the actual SQLite primitive so retirement can prove that scope has no artifacts.
@@ -487,7 +343,8 @@ async fn export_of_pending_move_retires_with_its_exact_source_vault() {
         .replica
         .snapshot(&setup.account)
         .unwrap()
-        .operations;
+        .operations
+        .clone();
     let sink = Arc::new(ExportSink::default());
     let handle = setup
         .runtime
@@ -520,27 +377,20 @@ async fn export_of_pending_move_retires_with_its_exact_source_vault() {
             .unwrap(),
         ),
     }));
-    let mut refresh = tokio::spawn({
-        let runtime = setup.runtime.clone();
-        let account_id = setup.account.clone();
-        async move {
-            runtime
-                .request(
-                    RuntimeRequest::RefreshTravelMode { account_id },
-                    RequestCancellation::new(),
-                )
-                .await
-        }
-    });
-    tokio::select! {
-        () = permit(&sink.retired) => {},
-        result = &mut refresh => panic!("source retirement passed Export of its pending Move payload: {result:?}"),
-    }
+    setup
+        .runtime
+        .request(
+            RuntimeRequest::RefreshTravelMode {
+                account_id: setup.account.clone(),
+            },
+            RequestCancellation::new(),
+        )
+        .await
+        .unwrap();
+    permit(&sink.retired).await;
     assert!(handle.begin_vault_export_output().is_err());
-    assert!(!refresh.is_finished());
     sink.snapshots.lock().unwrap().clear();
     handle.close();
-    refresh.await.unwrap().unwrap();
     assert_eq!(
         setup
             .runtime

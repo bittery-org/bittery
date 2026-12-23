@@ -97,12 +97,6 @@ async fn check_disable_password(password: &str, accepted: bool) {
         panic!("initial Account installation failed");
     };
     let before = runtime.replica.snapshot(&account_id).unwrap();
-    let original_metadata = runtime
-        .platform_storage
-        .load_account_metadata(&account_id, &before.incarnation)
-        .await
-        .unwrap()
-        .unwrap();
     let original_session = runtime
         .platform_storage
         .load_current_session(&account_id, &before.incarnation)
@@ -165,14 +159,8 @@ async fn check_disable_password(password: &str, accepted: bool) {
         "foreground password proof must not write login credentials"
     );
     if !accepted {
-        let metadata = runtime
-            .platform_storage
-            .load_account_metadata(&account_id, &after.incarnation)
-            .await
-            .unwrap()
-            .unwrap();
-        let policy = metadata.verified_travel_mode.unwrap();
-        let original_policy = original_metadata.verified_travel_mode.unwrap();
+        let policy = after.travel_policy.as_ref().unwrap();
+        let original_policy = before.travel_policy.as_ref().unwrap();
         assert_eq!(policy.enabled, original_policy.enabled);
         assert_eq!(policy.hidden_vault_ids, original_policy.hidden_vault_ids);
         assert_eq!(

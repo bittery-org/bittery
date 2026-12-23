@@ -117,7 +117,7 @@ impl Runtime {
 
     fn require_recipient_admission(
         &self,
-        snapshot: &ReplicaSnapshot,
+        snapshot: &AccountState,
         cancellation: &RequestCancellation,
     ) -> Result<(), RuntimeError> {
         self.ensure_open()?;

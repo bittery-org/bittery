@@ -8,7 +8,6 @@ use crate::{
     http_transport::SerializedHttpExecutor,
     replica::{
         AuthorityAttachmentRecord, AuthorityItemRecord, AuthorityVaultRecord, AuthorityVaultType,
-        ReplicaState,
     },
     test_fixtures::{
         personal_vault, rsa_identity, TEST_MASTER_UNLOCK_KEY, TEST_VAULT_ID, TEST_VAULT_KEY,
@@ -337,7 +336,7 @@ impl SerializedHttpExecutor for KeyServer {
             if url.query().unwrap().contains("phase=vaults") {
                 state.refreshes += 1;
                 page["phase"] = json!("vaults");
-                page["vaults"] = json!(state.vaults);
+                page["vaults"] = crate::test_fixtures::as_sent(&state.vaults);
             } else {
                 page["phase"] = json!("items");
                 page["items"] = json!(state.items);
@@ -529,11 +528,11 @@ impl Setup {
         self.server.0.lock().unwrap()
     }
 
-    fn snapshot(&self) -> ReplicaSnapshot {
+    fn snapshot(&self) -> crate::replica::AccountState {
         let snapshot = self.runtime.replica.snapshot(&self.seed.account_id);
         let snapshot = snapshot.unwrap();
         assert_eq!(snapshot.failure, None);
-        snapshot
+        snapshot.as_ref().clone()
     }
 
     async fn request(&self, request: RuntimeRequest) -> Result<RuntimeResponse, RuntimeError> {
@@ -603,7 +602,7 @@ impl Setup {
                 DispatchPass::Progressed => {}
                 DispatchPass::WaitFor { milliseconds } => self.seed.clock.advance(milliseconds),
                 DispatchPass::Parked => {
-                    if self.snapshot().bootstrap.state != ReplicaState::RefreshRequired {
+                    if !self.snapshot().needs_refresh {
                         return;
                     }
                     self.refresh().await;
@@ -695,7 +694,6 @@ async fn work_is_sealed_again_once_when_a_new_key_comes_first() {
 
             let label = format!("{holds:?} {work:?}");
             assert!(setup.snapshot().operations.is_empty(), "{label}");
-            assert!(setup.snapshot().items.is_empty(), "{label}");
             assert_eq!(setup.resolution(&given), OperationResolution::Applied);
             let title = if work == Work::Move {
                 "Bank"
@@ -753,13 +751,21 @@ async fn work_survives_several_new_keys_and_a_lost_reply() {
     setup.state().lose_replies = 1;
 
     // Refused, and sealed again with the third key.
-    while setup.state().writes.len() < 2 || setup.snapshot().operations[0].superseded {
+    while setup.state().writes.len() < 2
+        || setup
+            .snapshot()
+            .operations
+            .values()
+            .next()
+            .unwrap()
+            .superseded
+    {
         assert!(!matches!(
             setup.runtime.dispatch_eligible_operations().await,
             DispatchPass::WaitFor { milliseconds: 0 }
         ));
         setup.seed.clock.advance(1_000);
-        if setup.snapshot().bootstrap.state == ReplicaState::RefreshRequired {
+        if setup.snapshot().needs_refresh {
             setup.refresh().await;
         }
     }
@@ -788,7 +794,7 @@ async fn a_locked_account_seals_again_after_the_next_unlock() {
         setup.runtime.dispatch_eligible_operations().await;
     }
 
-    let waiting = &setup.snapshot().operations[0];
+    let waiting = crate::test_fixtures::rows(&setup.snapshot().operations).remove(0);
     assert!(waiting.superseded);
     assert_eq!(setup.state().writes.len(), 1);
     assert_eq!(setup.resolution(&given), OperationResolution::Pending);
@@ -815,7 +821,13 @@ async fn the_end_of_a_refresh_wakes_the_work_that_waits_for_it() {
     setup.rotate(TEST_VAULT_ID, &TEST_VAULT_KEY, &NEW_KEY);
     let dispatcher = tokio::spawn(Arc::clone(&setup.runtime).run_operation_dispatch());
     until("the update is refused", || {
-        setup.snapshot().operations[0].superseded
+        setup
+            .snapshot()
+            .operations
+            .values()
+            .next()
+            .unwrap()
+            .superseded
     })
     .await;
     settle().await;
@@ -872,7 +884,7 @@ async fn nothing_is_sealed_under_a_key_the_server_chose() {
 
             setup.deliver().await;
 
-            assert!(setup.snapshot().operations.is_empty(), "{work:?}");
+            assert_eq!(setup.snapshot().waiting().count(), 0, "{work:?}");
             assert_eq!(setup.resolution(&given), OperationResolution::Rejected);
             assert_eq!(
                 setup.state().writes.len(),
@@ -880,8 +892,7 @@ async fn nothing_is_sealed_under_a_key_the_server_chose() {
                 "{work:?} is never sent again"
             );
             if work == Work::Move {
-                // Nothing was written, so there is nothing to keep. The Item did not move.
-                assert!(setup.snapshot().items.is_empty());
+                // Nothing was written, so nothing is lost. The Item did not move.
                 continue;
             }
             // It stays, also through a restart.
@@ -901,7 +912,7 @@ async fn nothing_is_sealed_under_a_key_the_server_chose() {
 
 /// The failed change is the only copy of what the person wrote.
 #[tokio::test]
-async fn another_change_does_not_replace_one_that_could_not_be_saved() {
+async fn a_change_that_could_not_be_saved_blocks_no_other_and_stays() {
     let setup = setup(Holds::AsMember).await;
     setup.accept(Work::Update).await;
     {
@@ -910,15 +921,17 @@ async fn another_change_does_not_replace_one_that_could_not_be_saved() {
     }
     setup.deliver().await;
 
-    let refused = setup
+    setup
         .request(RuntimeRequest::SetItemFavorite {
             account_id: setup.seed.account_id.clone(),
             item_id: "item-existing".into(),
             favorite: true,
         })
-        .await;
+        .await
+        .unwrap();
+    setup.deliver().await;
 
-    assert!(refused.is_err());
+    assert_eq!(setup.state().applied.len(), 1);
     setup.assert_shown("item-existing", "Offline", ItemProjectionStatus::Failed);
 }
 
@@ -957,7 +970,7 @@ async fn a_server_that_contradicts_itself_is_asked_less_and_less_often() {
                 waits.push(milliseconds);
                 setup.seed.clock.advance(milliseconds);
             }
-            _ if setup.snapshot().bootstrap.state == ReplicaState::RefreshRequired => {
+            _ if setup.snapshot().needs_refresh => {
                 setup.refresh().await;
             }
             _ => {}
@@ -981,13 +994,21 @@ async fn refused_work_does_not_hold_up_the_feed() {
             "version": 1 })
     };
     setup.runtime.dispatch_eligible_operations().await;
-    assert!(setup.snapshot().operations[0].superseded);
+    assert!(
+        setup
+            .snapshot()
+            .operations
+            .values()
+            .next()
+            .unwrap()
+            .superseded
+    );
     setup.refresh().await;
     setup.state().events = vec![event("1", "operation_resolved", "operation", &given)];
 
     setup.refresh().await;
 
-    let cursor = setup.snapshot().bootstrap.active_cursor;
+    let cursor = setup.snapshot().cursor;
     assert_eq!(
         cursor,
         crate::replica::SyncCursor::CapturedValue { id: "1".into() }
@@ -1020,7 +1041,7 @@ async fn an_item_under_an_unknown_key_asks_for_a_refresh() {
         }
 
         assert_eq!(setup.state().refreshes, 1);
-        assert_eq!(setup.snapshot().bootstrap.state, ReplicaState::Ready);
+        assert!(!setup.snapshot().needs_refresh);
         setup.assert_shown("item-existing", "Bank", ItemProjectionStatus::Authoritative);
         assert_eq!(setup.shown("item-existing").favorite, own_change);
     }

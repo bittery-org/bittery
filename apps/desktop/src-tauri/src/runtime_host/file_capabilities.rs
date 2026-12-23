@@ -242,91 +242,6 @@ impl NativeFileCapabilities {
         Ok(id)
     }
 
-    async fn retire_vaults(
-        &self,
-        account_id: &AccountId,
-        vault_ids: &[String],
-    ) -> Result<(), SourceError> {
-        if account_id.as_str().is_empty() || vault_ids.iter().any(String::is_empty) {
-            return Err(SourceError::Invariant);
-        }
-        let account_id = account_id.clone();
-        let targets = {
-            let mut state = self.0.lock().map_err(|_| SourceError::Source)?;
-            if state.closed {
-                return Ok(());
-            }
-            let mut targets = HashMap::new();
-            for vault_id in vault_ids {
-                let epoch = state
-                    .vaults
-                    .entry((account_id.clone(), vault_id.clone()))
-                    .or_insert_with(vault_epoch);
-                epoch.retired = true;
-                targets.insert(vault_id.clone(), epoch.identity.clone());
-            }
-            targets
-        };
-        self.run(move |state| {
-            // Blocking IO/finalization already owns this same mutex until it finishes. Removing
-            // entries closes their OS files before acknowledging drain, even if the awaiter drops.
-            // Captured identities keep an older queued cleanup from touching a re-admitted scope.
-            state.entries.retain(|_, entry| {
-                entry.scope.account_id != account_id
-                    || targets.get(&entry.scope.vault_id) != Some(&entry.scope.vault_epoch)
-            });
-            for (vault_id, expected) in targets {
-                if let Some(epoch) = state.vaults.get_mut(&(account_id.clone(), vault_id)) {
-                    if epoch.identity == expected {
-                        epoch.drained = true;
-                    }
-                }
-            }
-            Ok(())
-        })
-        .await
-    }
-
-    fn complete_vault_retirement(
-        &self,
-        account_id: &AccountId,
-        vault_ids: &[String],
-    ) -> Result<(), SourceError> {
-        if account_id.as_str().is_empty() || vault_ids.iter().any(String::is_empty) {
-            return Err(SourceError::Invariant);
-        }
-        let mut state = self.0.lock().map_err(|_| SourceError::Source)?;
-        if state.closed
-            || state
-                .accounts
-                .get(account_id)
-                .is_some_and(|epoch| epoch.retired)
-        {
-            return Err(SourceError::Cancelled);
-        }
-        if vault_ids.iter().any(|vault_id| {
-            state
-                .vaults
-                .get(&(account_id.clone(), vault_id.clone()))
-                .is_some_and(|epoch| epoch.retired && !epoch.drained)
-        }) {
-            return Err(SourceError::Source);
-        }
-        // Only Core's fresh authority admission calls this primitive. Replays are idempotent;
-        // rotating a generation never makes a captured dialog scope or a prior handle valid.
-        for vault_id in vault_ids {
-            if let Some(epoch) = state
-                .vaults
-                .get_mut(&(account_id.clone(), vault_id.clone()))
-            {
-                if epoch.retired {
-                    *epoch = vault_epoch();
-                }
-            }
-        }
-        Ok(())
-    }
-
     fn forget_vaults(&self, account_id: &AccountId) -> Result<(), SourceError> {
         let mut state = self.0.lock().map_err(|_| SourceError::Source)?;
         if !state.closed
@@ -496,26 +411,7 @@ impl AttachmentUploadSourcePort for NativeFileCapabilities {
     async fn complete_account_retirement(&self, account_id: &AccountId) -> Result<(), SourceError> {
         self.complete(account_id)
     }
-    async fn retire_vaults(
-        &self,
-        account_id: &AccountId,
-        vault_ids: &[String],
-    ) -> Result<(), SourceError> {
-        NativeFileCapabilities::retire_vaults(self, account_id, vault_ids).await
-    }
-    async fn complete_vault_retirement(
-        &self,
-        account_id: &AccountId,
-        vault_ids: &[String],
-    ) -> Result<(), SourceError> {
-        NativeFileCapabilities::complete_vault_retirement(self, account_id, vault_ids)
-    }
-    async fn forget_account_vault_retirements(
-        &self,
-        account_id: &AccountId,
-    ) -> Result<(), SourceError> {
-        self.forget_vaults(account_id)
-    }
+
     async fn retire_runtime(&self) -> Result<(), SourceError> {
         self.retire(None).await
     }
@@ -630,29 +526,7 @@ impl AttachmentDownloadSinkPort for NativeFileCapabilities {
     async fn complete_account_retirement(&self, account_id: &AccountId) -> Result<(), SinkError> {
         self.complete(account_id).map_err(sink_error)
     }
-    async fn retire_vaults(
-        &self,
-        account_id: &AccountId,
-        vault_ids: &[String],
-    ) -> Result<(), SinkError> {
-        NativeFileCapabilities::retire_vaults(self, account_id, vault_ids)
-            .await
-            .map_err(sink_error)
-    }
-    async fn complete_vault_retirement(
-        &self,
-        account_id: &AccountId,
-        vault_ids: &[String],
-    ) -> Result<(), SinkError> {
-        NativeFileCapabilities::complete_vault_retirement(self, account_id, vault_ids)
-            .map_err(sink_error)
-    }
-    async fn forget_account_vault_retirements(
-        &self,
-        account_id: &AccountId,
-    ) -> Result<(), SinkError> {
-        self.forget_vaults(account_id).map_err(sink_error)
-    }
+
     async fn retire_runtime(&self) -> Result<(), SinkError> {
         self.retire(None).await.map_err(sink_error)
     }

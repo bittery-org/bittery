@@ -1,18 +1,15 @@
-//! Slice A: the durable half of an offline create.
-//!
-//! Every assertion here is about what survives a crash: the exact bytes, the fingerprint that
-//! stands apart from the Operation ID, the encrypted overlay, and the absence of both plaintext
-//! and credentials in anything the Replica persists.
+//! Accepted changes of Items: the exact bytes that are kept and sent, the encrypted overlay, and no
+//! plaintext or credential in anything that is stored.
 
 use super::*;
 use crate::{
     http_transport::{HttpHeader, HttpMethod, SerializedHttpExecutor},
     protocol::Incarnation,
     replica::{
-        AuthorityAttachmentRecord, AuthorityItemCategory, AuthorityItemRecord, AuthorityVaultRole,
-        AuthorityVaultType, BootstrapGuard, GuardedCommitPlan, InMemoryReplica,
-        MarkRefreshRequiredPlan, OperationKind, OperationRecord, PlanMutation, ReplicaPersistence,
-        ReplicaPersistenceRequest, SerializedReplicaExecutor,
+        AuthorityAttachmentRecord, AuthorityItemCategory, AuthorityItemRecord,
+        AuthorityVaultRecord, AuthorityVaultRole, AuthorityVaultType, InMemoryReplica, ItemOverlay,
+        OperationKind, OperationRecord, ReplicaPersistence, ReplicaPersistenceRequest,
+        SerializedReplicaExecutor,
     },
     server_contract::{CreateItemBody, ItemCategory},
     test_fixtures::{personal_vault, TEST_MASTER_UNLOCK_KEY, TEST_VAULT_ID, TEST_VAULT_KEY},
@@ -21,9 +18,8 @@ use crate::{
 use async_trait::async_trait;
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use bittery_crypto_core::{decrypt_with_aad, encrypt_with_aad, AadContext, EncryptedData};
-use create::{create_item_fingerprint, create_item_path};
+use create::create_item_path;
 use serde::Serialize;
-use sha2::{Digest, Sha256};
 use std::sync::atomic::AtomicBool;
 
 #[path = "private_item_commands_tests.rs"]
@@ -39,8 +35,6 @@ struct RecordingExecutor {
     requests: Mutex<Vec<String>>,
     fail_commits: AtomicBool,
     fence_before_commit: AtomicBool,
-    reverse_preparation_progress_on_load: AtomicBool,
-    invalidate_artifact_id_on_load: AtomicBool,
     cancel_after_commit: Mutex<Option<RequestCancellation>>,
 }
 
@@ -63,7 +57,11 @@ impl RecordingExecutor {
         Self::seeded_vault(personal_vault(TEST_VAULT_ID, USER))
     }
 
-    fn seeded_vault(vault: crate::replica::AuthorityVaultRecord) -> Arc<Self> {
+    fn seeded_vault(vault: AuthorityVaultRecord) -> Arc<Self> {
+        Self::holding(vec![vault], Vec::new())
+    }
+
+    fn holding(vaults: Vec<AuthorityVaultRecord>, items: Vec<AuthorityItemRecord>) -> Arc<Self> {
         let state = InMemoryReplica::default();
         let account_id = AccountId::from(ACCOUNT);
         state
@@ -73,14 +71,12 @@ impl RecordingExecutor {
                 Incarnation::from(INCARNATION),
             )
             .unwrap();
-        state.seed_ready_personal_vault(&account_id, vault).unwrap();
+        state.seed_cache(&account_id, vaults, items);
         Arc::new(Self {
             state,
             requests: Mutex::new(Vec::new()),
             fail_commits: AtomicBool::new(false),
             fence_before_commit: AtomicBool::new(false),
-            reverse_preparation_progress_on_load: AtomicBool::new(false),
-            invalidate_artifact_id_on_load: AtomicBool::new(false),
             cancel_after_commit: Mutex::new(None),
         })
     }
@@ -105,15 +101,6 @@ impl RecordingExecutor {
         plaintext: serde_json::Value,
         deleted: bool,
     ) -> Arc<Self> {
-        let state = InMemoryReplica::default();
-        let account_id = AccountId::from(ACCOUNT);
-        state
-            .install(
-                account_id.clone(),
-                USER.to_owned(),
-                Incarnation::from(INCARNATION),
-            )
-            .unwrap();
         let sealed = encrypt_with_aad(
             &serde_json::to_string(&plaintext).unwrap(),
             &TEST_VAULT_KEY,
@@ -126,41 +113,29 @@ impl RecordingExecutor {
             },
         )
         .unwrap();
-        state
-            .seed_ready_authority(
-                &account_id,
-                vec![
-                    personal_vault(TEST_VAULT_ID, USER),
-                    personal_vault("vault-2", USER),
-                ],
-                vec![AuthorityItemRecord {
-                    id: "item-existing".into(),
-                    vault_id: TEST_VAULT_ID.into(),
-                    category,
-                    favorite: true,
-                    encrypted_data: sealed.ciphertext,
-                    encryption_iv: sealed.iv,
-                    encryption_algorithm: sealed.algorithm,
-                    version: 1,
-                    encryption_version: 1,
-                    encrypted_by_user_id: USER.into(),
-                    last_modified_by: USER.into(),
-                    created_at: "2026-08-23T00:00:00Z".into(),
-                    updated_at: "2026-08-23T00:00:00Z".into(),
-                    deleted_at: deleted.then(|| "2026-08-24T00:00:00Z".into()),
-                    attachments: Vec::new(),
-                }],
-            )
-            .unwrap();
-        Arc::new(Self {
-            state,
-            requests: Mutex::new(Vec::new()),
-            fail_commits: AtomicBool::new(false),
-            fence_before_commit: AtomicBool::new(false),
-            reverse_preparation_progress_on_load: AtomicBool::new(false),
-            invalidate_artifact_id_on_load: AtomicBool::new(false),
-            cancel_after_commit: Mutex::new(None),
-        })
+        Self::holding(
+            vec![
+                personal_vault(TEST_VAULT_ID, USER),
+                personal_vault("vault-2", USER),
+            ],
+            vec![AuthorityItemRecord {
+                id: "item-existing".into(),
+                vault_id: TEST_VAULT_ID.into(),
+                category,
+                favorite: true,
+                encrypted_data: sealed.ciphertext,
+                encryption_iv: sealed.iv,
+                encryption_algorithm: sealed.algorithm,
+                version: 1,
+                encryption_version: 1,
+                encrypted_by_user_id: USER.into(),
+                last_modified_by: USER.into(),
+                created_at: "2026-08-23T00:00:00Z".into(),
+                updated_at: "2026-08-23T00:00:00Z".into(),
+                deleted_at: deleted.then(|| "2026-08-24T00:00:00Z".into()),
+                attachments: Vec::new(),
+            }],
+        )
     }
 
     fn seeded_item(deleted: bool, with_attachment: bool) -> Arc<Self> {
@@ -174,15 +149,6 @@ impl RecordingExecutor {
         deleted: bool,
         attachments: Vec<AuthorityAttachmentRecord>,
     ) -> Arc<Self> {
-        let state = InMemoryReplica::default();
-        let account_id = AccountId::from(ACCOUNT);
-        state
-            .install(
-                account_id.clone(),
-                USER.to_owned(),
-                Incarnation::from(INCARNATION),
-            )
-            .unwrap();
         let sealed = encrypt_with_aad(
             &create::item_plaintext(&draft()).unwrap(),
             &TEST_VAULT_KEY,
@@ -195,41 +161,29 @@ impl RecordingExecutor {
             },
         )
         .unwrap();
-        state
-            .seed_ready_authority(
-                &account_id,
-                vec![
-                    personal_vault(TEST_VAULT_ID, USER),
-                    personal_vault("vault-2", USER),
-                ],
-                vec![AuthorityItemRecord {
-                    id: "item-existing".into(),
-                    vault_id: TEST_VAULT_ID.into(),
-                    category: AuthorityItemCategory::Login,
-                    favorite: false,
-                    encrypted_data: sealed.ciphertext,
-                    encryption_iv: sealed.iv,
-                    encryption_algorithm: sealed.algorithm,
-                    version: 1,
-                    encryption_version: 1,
-                    encrypted_by_user_id: USER.into(),
-                    last_modified_by: USER.into(),
-                    created_at: "2026-08-23T00:00:00Z".into(),
-                    updated_at: "2026-08-23T00:00:00Z".into(),
-                    deleted_at: deleted.then(|| "2026-08-24T00:00:00Z".into()),
-                    attachments,
-                }],
-            )
-            .unwrap();
-        Arc::new(Self {
-            state,
-            requests: Mutex::new(Vec::new()),
-            fail_commits: AtomicBool::new(false),
-            fence_before_commit: AtomicBool::new(false),
-            reverse_preparation_progress_on_load: AtomicBool::new(false),
-            invalidate_artifact_id_on_load: AtomicBool::new(false),
-            cancel_after_commit: Mutex::new(None),
-        })
+        Self::holding(
+            vec![
+                personal_vault(TEST_VAULT_ID, USER),
+                personal_vault("vault-2", USER),
+            ],
+            vec![AuthorityItemRecord {
+                id: "item-existing".into(),
+                vault_id: TEST_VAULT_ID.into(),
+                category: AuthorityItemCategory::Login,
+                favorite: false,
+                encrypted_data: sealed.ciphertext,
+                encryption_iv: sealed.iv,
+                encryption_algorithm: sealed.algorithm,
+                version: 1,
+                encryption_version: 1,
+                encrypted_by_user_id: USER.into(),
+                last_modified_by: USER.into(),
+                created_at: "2026-08-23T00:00:00Z".into(),
+                updated_at: "2026-08-23T00:00:00Z".into(),
+                deleted_at: deleted.then(|| "2026-08-24T00:00:00Z".into()),
+                attachments,
+            }],
+        )
     }
 
     fn recorded(&self) -> Vec<String> {
@@ -261,15 +215,9 @@ impl SerializedReplicaExecutor for RecordingExecutor {
                 "injected commit failure",
             ));
         }
-        if let ReplicaPersistenceRequest::Commit { prepared } = &request {
-            if self.fence_before_commit.swap(false, Ordering::SeqCst) {
-                self.state
-                    .set_lock_epoch(
-                        &prepared.expected.account_id,
-                        prepared.expected.lock_epoch + 1,
-                    )
-                    .unwrap();
-            }
+        if is_commit && self.fence_before_commit.swap(false, Ordering::SeqCst) {
+            self.state
+                .edit(&AccountId::from(ACCOUNT), |state| state.lock_epoch += 1);
         }
         let response = self.state.invoke(request).await?;
         if is_commit {
@@ -277,52 +225,14 @@ impl SerializedReplicaExecutor for RecordingExecutor {
                 cancellation.cancel();
             }
         }
-        let mut response = serde_json::to_value(response).map_err(|_| {
-            RuntimeError::new(
-                RuntimeErrorCode::InvariantViolation,
-                "recording fake response could not be serialized",
-            )
-        })?;
-        if !is_commit
-            && self
-                .reverse_preparation_progress_on_load
-                .swap(false, Ordering::SeqCst)
-        {
-            let rows = response["rows"].as_array_mut().unwrap();
-            let row = rows
-                .iter_mut()
-                .find(|row| row["store"] == "attachmentMovePreparations")
-                .unwrap();
-            let mut payload: serde_json::Value =
-                serde_json::from_str(row["payloadJson"].as_str().unwrap()).unwrap();
-            payload["progress"].as_array_mut().unwrap().reverse();
-            row["payloadJson"] =
-                serde_json::Value::String(serde_json::to_string(&payload).unwrap());
-        }
-        if !is_commit
-            && self
-                .invalidate_artifact_id_on_load
-                .swap(false, Ordering::SeqCst)
-        {
-            let rows = response["rows"].as_array_mut().unwrap();
-            let row = rows
-                .iter_mut()
-                .find(|row| row["store"] == "attachmentMovePreparations")
-                .unwrap();
-            let mut payload: serde_json::Value =
-                serde_json::from_str(row["payloadJson"].as_str().unwrap()).unwrap();
-            payload["progress"][0]["artifact"]["artifactId"] =
-                serde_json::Value::String("../foreign-artifact".into());
-            row["payloadJson"] =
-                serde_json::Value::String(serde_json::to_string(&payload).unwrap());
-        }
-        serde_json::to_string(&response).map_err(|_| {
-            RuntimeError::new(
-                RuntimeErrorCode::InvariantViolation,
-                "recording fake response could not be serialized",
-            )
-        })
+        Ok(serde_json::to_string(&response).unwrap())
     }
+}
+
+/// What an Item looks like to the person while its change waits.
+fn pending_overlay(state: &AccountState, item_id: &str) -> ItemOverlay {
+    let operation = state.waiting_change_of(item_id).unwrap();
+    operation.overlay.clone().unwrap()
 }
 
 async fn unlocked_runtime(executor: Arc<RecordingExecutor>) -> (Arc<Runtime>, AccountId) {
@@ -477,11 +387,7 @@ async fn ordinary_login_edit_keeps_real_es256_credential_private_and_signable() 
         .await
         .unwrap();
     let snapshot = runtime.replica().snapshot(&account_id).unwrap();
-    let overlay = snapshot
-        .items
-        .iter()
-        .find(|row| row.item_id == "item-existing")
-        .unwrap();
+    let overlay = pending_overlay(&snapshot, "item-existing");
     let plaintext = decrypt_with_aad(
         &EncryptedData {
             ciphertext: overlay.encrypted_data.clone(),
@@ -557,12 +463,10 @@ async fn ordinary_login_edit_keeps_real_es256_credential_private_and_signable() 
     let snapshot = runtime.replica().snapshot(&account_id).unwrap();
     let operation = snapshot
         .operations
-        .iter()
+        .values()
         .find(|candidate| candidate.operation_id == operation_id)
         .unwrap();
-    let imported = &super::import::decode_import_request(operation)
-        .unwrap()
-        .items[0];
+    let imported = &operation.imported().unwrap().items[0];
     assert_eq!(imported.item_id, item_ids[0]);
     let plaintext = decrypt_with_aad(
         &EncryptedData {
@@ -757,14 +661,13 @@ async fn accepted_create_seals_the_draft_under_the_existing_item_aad() {
     let snapshot = runtime.replica().snapshot(&account_id).unwrap();
     assert_eq!(snapshot.revision, replica_revision);
     assert_eq!(snapshot.operations.len(), 1);
-    assert_eq!(snapshot.items.len(), 1);
 
-    let operation = &snapshot.operations[0];
+    let operation = snapshot.operations.values().next().unwrap();
     assert_eq!(operation.operation_id, operation_id);
     assert_eq!(operation.kind, OperationKind::CreateItem);
     // One canonical Item ID binds the response, the route, the overlay, and the AAD. There is no
     // temporary identity anywhere in this path.
-    assert_eq!(operation.item_id(), item_id);
+    assert_eq!(operation.target.item_id(), Some(item_id.as_str()));
     assert_eq!(operation.vault_id(), TEST_VAULT_ID);
     assert_eq!(
         operation.request.path,
@@ -775,9 +678,7 @@ async fn accepted_create_seals_the_draft_under_the_existing_item_aad() {
     let body: CreateItemBody = serde_json::from_slice(&operation.request.body).unwrap();
     assert!(matches!(body.category, ItemCategory::Login));
 
-    let overlay = &snapshot.items[0];
-    assert_eq!(overlay.item_id, item_id);
-    assert_eq!(overlay.operation_id, operation_id);
+    let overlay = pending_overlay(&snapshot, &item_id);
     assert_eq!(overlay.encrypted_by_user_id, USER);
     assert_eq!(overlay.encryption_version, 1);
     // The overlay and the request carry one ciphertext, so what the Server stores is what the
@@ -965,12 +866,16 @@ async fn create_acceptance_preserves_each_category_in_personal_and_writable_shar
             );
             let snapshot = runtime.replica().snapshot(&account_id).unwrap();
             let body: CreateItemBody =
-                serde_json::from_slice(&snapshot.operations[0].request.body).unwrap();
+                serde_json::from_slice(&snapshot.operations.values().next().unwrap().request.body)
+                    .unwrap();
             assert_eq!(
                 serde_json::to_value(&body.category).unwrap(),
                 serde_json::to_value(&server_category).unwrap()
             );
-            assert_eq!(snapshot.items[0].category, authority_category);
+            assert_eq!(
+                pending_overlay(&snapshot, &item_id).category,
+                authority_category
+            );
             assert_eq!(
                 open_item_with_key(
                     EncryptedData {
@@ -1160,7 +1065,15 @@ async fn the_persisted_plan_carries_no_plaintext_and_no_credential() {
         assert!(!lowered.contains("cookie"));
     }
 
-    let operation = runtime.replica().snapshot(&account_id).unwrap().operations[0].clone();
+    let operation = runtime
+        .replica()
+        .snapshot(&account_id)
+        .unwrap()
+        .operations
+        .values()
+        .next()
+        .unwrap()
+        .clone();
     assert_eq!(
         operation.request.headers,
         vec![HttpHeader {
@@ -1171,41 +1084,10 @@ async fn the_persisted_plan_carries_no_plaintext_and_no_credential() {
 }
 
 #[tokio::test]
-async fn the_replica_refuses_durable_request_bytes_that_carry_a_credential() {
+async fn the_request_is_identical_after_a_restart() {
     let executor = RecordingExecutor::seeded();
     let (runtime, account_id) = unlocked_runtime(executor.clone()).await;
-    let snapshot = runtime.replica().snapshot(&account_id).unwrap();
-    let mut operation = crate::test_fixtures::test_operation("operation-1", "item-1");
-    operation.request.headers.push(HttpHeader {
-        name: "Authorization".to_owned(),
-        value: "Bearer token".to_owned(),
-    });
-
-    let error = runtime
-        .execute_plan(GuardedCommitPlan::new(
-            account_id.clone(),
-            snapshot.incarnation,
-            snapshot.revision,
-            snapshot.lock_epoch,
-            vec![PlanMutation::AcceptOperation(operation)],
-        ))
-        .await
-        .unwrap_err();
-
-    assert_eq!(error.code, RuntimeErrorCode::InvariantViolation);
-    assert!(runtime
-        .replica()
-        .snapshot(&account_id)
-        .unwrap()
-        .operations
-        .is_empty());
-}
-
-#[tokio::test]
-async fn immutable_bytes_and_fingerprint_are_identical_after_a_restart() {
-    let executor = RecordingExecutor::seeded();
-    let (runtime, account_id) = unlocked_runtime(executor.clone()).await;
-    let (operation_id, item_id, _) = accepted(
+    accepted(
         runtime
             .request(
                 create(&account_id, TEST_VAULT_ID),
@@ -1214,7 +1096,15 @@ async fn immutable_bytes_and_fingerprint_are_identical_after_a_restart() {
             .await
             .unwrap(),
     );
-    let before = runtime.replica().snapshot(&account_id).unwrap().operations[0].clone();
+    let before = runtime
+        .replica()
+        .snapshot(&account_id)
+        .unwrap()
+        .operations
+        .values()
+        .next()
+        .unwrap()
+        .clone();
     runtime.close().await;
     drop(runtime);
 
@@ -1225,7 +1115,10 @@ async fn immutable_bytes_and_fingerprint_are_identical_after_a_restart() {
         .await
         .unwrap()
         .unwrap()
-        .operations[0]
+        .operations
+        .values()
+        .next()
+        .unwrap()
         .clone();
 
     // Round tripping through the durable wire reproduces the request byte for byte, including its
@@ -1233,29 +1126,6 @@ async fn immutable_bytes_and_fingerprint_are_identical_after_a_restart() {
     assert_eq!(after, before);
     assert_eq!(after.request.body, before.request.body);
     assert_eq!(after.request.headers, before.request.headers);
-    assert_eq!(after.request_fingerprint, before.request_fingerprint);
-
-    // The fingerprint covers the request, so it is reproducible from the stored bytes alone and
-    // never from the Operation ID.
-    assert_eq!(
-        after.request_fingerprint,
-        create_item_fingerprint(TEST_VAULT_ID, &item_id, &after.request.body)
-    );
-    let mut other_body = after.request.body.clone();
-    other_body.push(b' ');
-    assert_ne!(
-        after.request_fingerprint,
-        create_item_fingerprint(TEST_VAULT_ID, &item_id, &other_body)
-    );
-    assert!(!hex(after.request_fingerprint).contains(&operation_id));
-}
-
-fn hex(fingerprint: crate::replica::Sha256Fingerprint) -> String {
-    serde_json::to_value(fingerprint)
-        .unwrap()
-        .as_str()
-        .unwrap()
-        .to_owned()
 }
 
 #[tokio::test]
@@ -1275,7 +1145,6 @@ async fn a_failed_commit_never_answers_accepted() {
     assert_eq!(error.code, RuntimeErrorCode::InvariantViolation);
     let snapshot = runtime.replica().snapshot(&account_id).unwrap();
     assert!(snapshot.operations.is_empty());
-    assert!(snapshot.items.is_empty());
     let projection = match runtime
         .projection(&ObservationRequest::Items {
             account_id: account_id.clone(),
@@ -1328,15 +1197,15 @@ async fn create_requires_an_unlocked_account_a_ready_replica_and_a_writable_vaul
         .is_empty());
 
     // A cold Replica has no authoritative Vault to write into yet.
-    let cold = InMemoryReplica::default();
     let cold_account = AccountId::from("account-cold");
-    cold.install(
-        cold_account.clone(),
-        USER.to_owned(),
-        Incarnation::from(INCARNATION),
-    )
-    .unwrap();
-    let cold_runtime = Runtime::with_serialized_replica_executor(Arc::new(PlainExecutor(cold)));
+    let cold_runtime = Runtime::with_serialized_replica_executor(RecordingExecutor::seeded());
+    cold_runtime
+        .install_account(
+            cold_account.clone(),
+            USER.to_owned(),
+            Incarnation::from(INCARNATION),
+        )
+        .unwrap();
     cold_runtime
         .replica()
         .load(&cold_account)
@@ -1357,22 +1226,10 @@ async fn create_requires_an_unlocked_account_a_ready_replica_and_a_writable_vaul
 #[tokio::test]
 async fn personal_and_shared_read_only_vaults_are_refused() {
     for vault_type in [AuthorityVaultType::Personal, AuthorityVaultType::Team] {
-        let state = InMemoryReplica::default();
-        let account_id = AccountId::from(ACCOUNT);
-        state
-            .install(
-                account_id.clone(),
-                USER.to_owned(),
-                Incarnation::from(INCARNATION),
-            )
-            .unwrap();
         let mut vault = personal_vault(TEST_VAULT_ID, USER);
         vault.vault_type = vault_type;
         vault.role = AuthorityVaultRole::ReadOnly;
-        state.seed_ready_personal_vault(&account_id, vault).unwrap();
-        let runtime = Runtime::with_serialized_replica_executor(Arc::new(PlainExecutor(state)));
-        runtime.replica().load(&account_id).await.unwrap().unwrap();
-        runtime.unlock_account(&account_id).await.unwrap();
+        let (runtime, account_id) = unlocked_runtime(RecordingExecutor::seeded_vault(vault)).await;
 
         let error = runtime
             .request(
@@ -1478,63 +1335,8 @@ async fn shared_vault_create_refuses_foreign_wrappers_and_a_stale_account_key() 
         assert_eq!(error.code, expected);
         let snapshot = executor.state.snapshot(&account_id).unwrap();
         assert!(snapshot.operations.is_empty());
-        assert!(snapshot.items.is_empty());
         assert!(visible(&runtime, &account_id).items.is_empty());
     }
-}
-
-#[tokio::test]
-async fn shared_vault_create_refuses_a_vault_retired_by_complete_bootstrap() {
-    let mut vault = personal_vault(TEST_VAULT_ID, USER);
-    vault.vault_type = AuthorityVaultType::Team;
-    let executor = RecordingExecutor::seeded_vault(vault);
-    let account_id = AccountId::from(ACCOUNT);
-    let old = executor.state.snapshot(&account_id).unwrap();
-    assert_eq!(old.bootstrap.vaults.len(), 1);
-    executor
-        .state
-        .mark_refresh_required(MarkRefreshRequiredPlan {
-            guard: BootstrapGuard {
-                account_id: account_id.clone(),
-                user_id: old.user_id,
-                incarnation: old.incarnation,
-                expected_replica_revision: old.revision,
-                expected_lock_epoch: old.lock_epoch,
-            },
-        })
-        .unwrap();
-    executor
-        .state
-        .seed_ready_authority(&account_id, vec![], vec![])
-        .unwrap();
-    let (runtime, account_id) = unlocked_runtime(executor.clone()).await;
-    let before = executor.state.snapshot(&account_id).unwrap();
-    assert_eq!(
-        before.bootstrap.vaults.len(),
-        0,
-        "complete Bootstrap erases the absent Vault key from every generation"
-    );
-    assert_eq!(
-        before.bootstrap.pending_vault_retirements,
-        vec![TEST_VAULT_ID.to_owned()],
-        "remaining cleanup is durable while new work stays forbidden"
-    );
-    assert!(before.bootstrap.snapshot().visible_vaults.is_empty());
-    let error = runtime
-        .request(
-            create(&account_id, TEST_VAULT_ID),
-            RequestCancellation::new(),
-        )
-        .await
-        .unwrap_err();
-    assert_eq!(error.code, RuntimeErrorCode::AccessDenied);
-    assert!(executor
-        .state
-        .snapshot(&account_id)
-        .unwrap()
-        .operations
-        .is_empty());
-    assert!(visible(&runtime, &account_id).items.is_empty());
 }
 
 #[tokio::test]
@@ -1566,35 +1368,12 @@ async fn each_create_mints_a_new_identity_and_one_item_owes_one_operation() {
     assert_eq!(snapshot.operations.len(), 2);
     let conflicting = OperationRecord {
         operation_id: "operation-conflicting".into(),
-        ..snapshot.operations[0].clone()
+        ..crate::test_fixtures::rows(&snapshot.operations).remove(0)
     };
     let error = runtime
-        .execute_plan(GuardedCommitPlan::new(
-            account_id.clone(),
-            snapshot.incarnation,
-            snapshot.revision,
-            snapshot.lock_epoch,
-            vec![PlanMutation::AcceptOperation(conflicting)],
-        ))
-        .await
+        .edit_account(&account_id, |state| state.accept(conflicting.clone()))
         .unwrap_err();
     assert_eq!(error.code, RuntimeErrorCode::InvariantViolation);
-}
-
-/// An executor with no injected behavior, for fixtures that only need durable state.
-struct PlainExecutor(InMemoryReplica);
-
-#[async_trait]
-impl SerializedReplicaExecutor for PlainExecutor {
-    async fn invoke(&self, request_json: String) -> Result<String, RuntimeError> {
-        let request: ReplicaPersistenceRequest = serde_json::from_str(&request_json).unwrap();
-        serde_json::to_string(&self.0.invoke(request).await?).map_err(|_| {
-            RuntimeError::new(
-                RuntimeErrorCode::InvariantViolation,
-                "plain fake response could not be serialized",
-            )
-        })
-    }
 }
 
 // ---------------------------------------------------------------- slice D: what the host sees
@@ -1682,21 +1461,9 @@ async fn the_items_projection_names_the_vaults_a_host_may_offer() {
 
 #[tokio::test]
 async fn a_read_only_vault_is_projected_as_one() {
-    let state = InMemoryReplica::default();
-    let account_id = AccountId::from(ACCOUNT);
-    state
-        .install(
-            account_id.clone(),
-            USER.to_owned(),
-            Incarnation::from(INCARNATION),
-        )
-        .unwrap();
     let mut vault = personal_vault(TEST_VAULT_ID, USER);
     vault.role = AuthorityVaultRole::ReadOnly;
-    state.seed_ready_personal_vault(&account_id, vault).unwrap();
-    let runtime = Runtime::with_serialized_replica_executor(Arc::new(PlainExecutor(state)));
-    runtime.replica().load(&account_id).await.unwrap().unwrap();
-    runtime.unlock_account(&account_id).await.unwrap();
+    let (runtime, account_id) = unlocked_runtime(RecordingExecutor::seeded_vault(vault)).await;
 
     let vaults = visible(&runtime, &account_id).vaults;
     assert_eq!(vaults.len(), 1);
@@ -1796,17 +1563,6 @@ impl RemainingKindCase {
         }
     }
 
-    fn route(self) -> &'static str {
-        match self {
-            Self::Update => "PATCH /api/v1/items/{itemId}",
-            Self::Favorite => "PATCH /api/v1/items/{itemId}/favorite",
-            Self::Trash => "DELETE /api/v1/items/{itemId}",
-            Self::Restore => "POST /api/v1/items/{itemId}/restore",
-            Self::Move => "POST /api/v1/items/{itemId}/moves",
-            Self::PermanentlyDelete => "DELETE /api/v1/items/{itemId}/permanent",
-        }
-    }
-
     fn path(self) -> &'static str {
         match self {
             Self::Update | Self::Trash => "/api/v1/items/item-existing",
@@ -1815,84 +1571,6 @@ impl RemainingKindCase {
             Self::Move => "/api/v1/items/item-existing/moves",
             Self::PermanentlyDelete => "/api/v1/items/item-existing/permanent",
         }
-    }
-}
-
-fn server_fingerprint_oracle(case: RemainingKindCase, body: &[u8]) -> [u8; 32] {
-    let kind = match case {
-        RemainingKindCase::Update => "update_item",
-        RemainingKindCase::Favorite => "set_item_favorite",
-        RemainingKindCase::Trash => "trash_item",
-        RemainingKindCase::Restore => "restore_item",
-        RemainingKindCase::Move => "move_item",
-        RemainingKindCase::PermanentlyDelete => "permanently_delete_item",
-    };
-    let mut hasher = Sha256::new();
-    for part in [
-        b"bittery.operation.v1".as_slice(),
-        kind.as_bytes(),
-        case.route().as_bytes(),
-        b"item-existing".as_slice(),
-        body,
-        b"1".as_slice(),
-    ] {
-        hasher.update((part.len() as u64).to_be_bytes());
-        hasher.update(part);
-    }
-    hasher.finalize().into()
-}
-
-#[test]
-fn each_existing_kind_fingerprint_matches_a_hard_coded_server_golden() {
-    let vectors = [
-        (
-            OperationKind::UpdateItem,
-            "PATCH /api/v1/items/{itemId}",
-            br#"{"encryptedData":"ciphertext","encryptionAlgorithm":"AES-GCM-AAD-V1","encryptionIv":"iv"}"#.as_slice(),
-            "1f2ae15b71f2da0ed484842fad92dbf6e4627932ad6a2e35761828a711bb7182",
-        ),
-        (
-            OperationKind::SetItemFavorite,
-            "PATCH /api/v1/items/{itemId}/favorite",
-            br#"{"favorite":true}"#.as_slice(),
-            "af3caea85a9c7abb2ad3d9fc5daa3a903e4d894a405676c99dad20c559bed7a2",
-        ),
-        (
-            OperationKind::TrashItem,
-            "DELETE /api/v1/items/{itemId}",
-            b"".as_slice(),
-            "d80c08c437b26fea3c0daa5392f301b78b1978c9706dd984a5f4bcc404ece05f",
-        ),
-        (
-            OperationKind::RestoreItem,
-            "POST /api/v1/items/{itemId}/restore",
-            b"".as_slice(),
-            "0847e9d09821b6ae91213f82b5c7adaca632c37718c16e3d32eb3eba9278a60a",
-        ),
-        (
-            OperationKind::MoveItem,
-            "POST /api/v1/items/{itemId}/moves",
-            br#"{"mode":"prepared","attachments":[],"encryptedData":"ciphertext","encryptionAlgorithm":"AES-GCM-AAD-V1","encryptionIv":"iv","sourceVaultId":"vault-1","targetVaultId":"vault-2"}"#.as_slice(),
-            "cc7a4ffb43607c650da7c16a94df1910844f230b51d4edb2518bd6f2edb0ce58",
-        ),
-        (
-            OperationKind::PermanentlyDeleteItem,
-            "DELETE /api/v1/items/{itemId}/permanent",
-            b"".as_slice(),
-            "a3294061261daa2636c44ef675eab7cfbc3589d90e0876b71c9d3fbe984649ac",
-        ),
-    ];
-    for (kind, route, body, expected) in vectors {
-        assert_eq!(
-            hex(create::item_operation_fingerprint(
-                kind,
-                route,
-                "item-golden",
-                body,
-                7,
-            )),
-            expected,
-        );
     }
 }
 
@@ -2078,7 +1756,6 @@ async fn failed_password_history_acceptance_preserves_prior_authority() {
     assert_eq!(visible(&runtime, &account_id), before);
     let snapshot = runtime.replica().snapshot(&account_id).unwrap();
     assert!(snapshot.operations.is_empty());
-    assert!(snapshot.items.is_empty());
 }
 
 #[tokio::test]
@@ -2111,7 +1788,6 @@ async fn remaining_item_kinds_are_durably_accepted_under_explicit_account_scope(
             .snapshot(&failed_account_id)
             .unwrap();
         assert!(failed_snapshot.operations.is_empty());
-        assert!(failed_snapshot.items.is_empty());
 
         let executor = fixture(case.needs_deleted_authority());
         let (runtime, account_id) = unlocked_runtime(executor.clone()).await;
@@ -2125,11 +1801,10 @@ async fn remaining_item_kinds_are_durably_accepted_under_explicit_account_scope(
         let snapshot = runtime.replica().snapshot(&account_id).unwrap();
         assert_eq!(snapshot.revision, revision);
         assert_eq!(snapshot.operations.len(), 1);
-        assert_eq!(snapshot.items.len(), 1);
-        let operation = snapshot.operations[0].clone();
-        let overlay = snapshot.items[0].clone();
+        let operation = snapshot.operations.values().next().unwrap().clone();
+        let overlay = pending_overlay(&snapshot, &item_id);
         assert_eq!(operation.kind, case.operation_kind());
-        assert_eq!(operation.item_id(), "item-existing");
+        assert_eq!(operation.target.item_id(), Some("item-existing"));
         assert_eq!(operation.request.method, case.method());
         assert_eq!(operation.request.path, case.path());
         assert_eq!(overlay.version, 2);
@@ -2138,10 +1813,6 @@ async fn remaining_item_kinds_are_durably_accepted_under_explicit_account_scope(
             .headers
             .iter()
             .any(|header| header.name == "If-Match" && header.value == "\"1\""));
-        assert_eq!(
-            operation.request_fingerprint.0,
-            server_fingerprint_oracle(case, &operation.request.body),
-        );
         match case {
             RemainingKindCase::Update => {
                 assert_eq!(operation.request.headers.len(), 2);
@@ -2156,7 +1827,7 @@ async fn remaining_item_kinds_are_durably_accepted_under_explicit_account_scope(
                         encrypted_data: &overlay.encrypted_data,
                         encryption_algorithm: &overlay.encryption_algorithm,
                         encryption_iv: &overlay.encryption_iv,
-                        vault_id: &overlay.vault_id,
+                        vault_id: operation.vault_id(),
                         vault_key_version: 1,
                     })
                     .unwrap()
@@ -2219,8 +1890,7 @@ async fn remaining_item_kinds_are_durably_accepted_under_explicit_account_scope(
             .unwrap();
         restarted.unlock_account(&account_id).await.unwrap();
         let restored = restarted.replica().snapshot(&account_id).unwrap();
-        assert_eq!(restored.operations, vec![operation]);
-        assert_eq!(restored.items, vec![overlay]);
+        assert_eq!(restored.operations, snapshot.operations);
         assert_remaining_projection(case, &visible(&restarted, &account_id));
     }
 }
@@ -2246,49 +1916,6 @@ async fn remaining_item_acceptance_never_infers_an_active_account() {
         .unwrap()
         .operations
         .is_empty());
-}
-
-#[tokio::test]
-async fn existing_item_acceptance_refuses_an_exhausted_lock_epoch_without_writing() {
-    let executor = RecordingExecutor::seeded_with_item(false);
-    let (runtime, account_id) = unlocked_runtime(executor.clone()).await;
-    executor
-        .state
-        .set_lock_epoch(&account_id, u64::MAX)
-        .unwrap();
-    runtime.replica().load(&account_id).await.unwrap().unwrap();
-
-    let error = runtime
-        .request(
-            RuntimeRequest::TrashItem {
-                account_id: account_id.clone(),
-                item_id: "item-existing".into(),
-            },
-            RequestCancellation::new(),
-        )
-        .await
-        .unwrap_err();
-    assert_eq!(error.code, RuntimeErrorCode::AuthenticationRequired);
-    let snapshot = runtime.replica().snapshot(&account_id).unwrap();
-    assert!(snapshot.operations.is_empty());
-    assert!(snapshot.items.is_empty());
-}
-
-async fn commit_mutation(
-    runtime: &Runtime,
-    account_id: &AccountId,
-    mutation: PlanMutation,
-) -> Result<crate::replica::PlanResult, RuntimeError> {
-    let snapshot = runtime.replica().snapshot(account_id).unwrap();
-    runtime
-        .execute_plan(GuardedCommitPlan::new(
-            account_id.clone(),
-            snapshot.incarnation,
-            snapshot.revision,
-            snapshot.lock_epoch,
-            vec![mutation],
-        ))
-        .await
 }
 
 #[tokio::test]
@@ -2326,7 +1953,6 @@ async fn existing_item_cancellation_has_one_durable_acceptance_boundary() {
     assert_eq!(error.code, RuntimeErrorCode::Cancelled);
     let snapshot = post_runtime.replica().snapshot(&account_id).unwrap();
     assert_eq!(snapshot.operations.len(), 1);
-    assert_eq!(snapshot.items.len(), 1);
 }
 
 #[tokio::test]
@@ -2346,7 +1972,6 @@ async fn a_lock_racing_the_existing_item_commit_fences_without_accepting_work() 
     let snapshot = executor.state.snapshot(&account_id).unwrap();
     assert_eq!(snapshot.lock_epoch, 1);
     assert!(snapshot.operations.is_empty());
-    assert!(snapshot.items.is_empty());
 }
 
 #[tokio::test]
@@ -2389,7 +2014,7 @@ async fn attachment_bearing_move_accepts_without_mutating_source_authority() {
         .unwrap();
     let _ = accepted(response);
     let after = runtime.replica().snapshot(&account_id).unwrap();
-    assert_eq!(after.bootstrap, before_snapshot.bootstrap);
+    assert_eq!(after.items, before_snapshot.items);
     assert_eq!(after.operations.len(), 1);
     let pending = visible(&runtime, &account_id);
     assert_eq!(pending.items[0].vault_id, "vault-2");

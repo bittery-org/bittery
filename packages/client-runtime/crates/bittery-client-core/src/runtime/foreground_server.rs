@@ -48,7 +48,7 @@ pub(super) struct ForegroundServerErrors {
 
 pub(super) struct ForegroundServerFlow<'a> {
     pub(super) runtime: &'a Runtime,
-    pub(super) expected: ReplicaSnapshot,
+    pub(super) expected: Arc<AccountState>,
     pub(super) session: CurrentSessionDocument,
     pub(super) http: AuthHttpClient<'a>,
     pub(super) lifetime: TeamReadLifetime<'a>,
@@ -202,12 +202,10 @@ impl<'a> ForegroundServerFlow<'a> {
             .await
     }
 
-    /// Publishes under the publication lock. A read (`control: false`) is also withheld while
-    /// a policy verification is pending; a control result of an already-sent command is not.
+    /// Publishes under the publication lock.
     pub(super) async fn publish(
         &self,
         response: RuntimeResponse,
-        control: bool,
     ) -> Result<RuntimeResponse, RuntimeError> {
         self.require_current().await?;
         let _publication = self
@@ -217,16 +215,8 @@ impl<'a> ForegroundServerFlow<'a> {
             .expect("publication lock poisoned");
         self.runtime
             .require_team_page_scope(&self.expected, self.lifetime.cancellation)?;
-        let publication = self
-            .runtime
-            .foreground_attachments
-            .publication(&self.foreground);
-        let admitted = if control {
-            publication.begin_control_result()
-        } else {
-            publication.begin()
-        };
-        if !admitted {
+        let foreground = &self.runtime.foreground_attachments;
+        if !foreground.publication(&self.foreground).begin() {
             return Err((self.errors.cancelled)());
         }
         Ok(response)

@@ -57,15 +57,6 @@ where
     Object::<T>::deserialize(deserializer).map(|value| value.0)
 }
 
-fn deserialize_object_vec<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-    T: Deserialize<'de>,
-{
-    Vec::<Object<T>>::deserialize(deserializer)
-        .map(|values| values.into_iter().map(|value| value.0).collect())
-}
-
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize)]
 #[serde(transparent)]
 pub struct SecretString(Zeroizing<String>);
@@ -522,7 +513,6 @@ pub(crate) struct AccountMetadataDocument {
     pub(crate) insecure_transport_confirmed: bool,
     #[serde(deserialize_with = "deserialize_object")]
     pub(crate) pinned_kdf_profile: bittery_crypto_core::KdfProfile,
-    pub(crate) verified_travel_mode: Option<VerifiedTravelModePolicy>,
 }
 
 impl AccountMetadataDocument {
@@ -541,7 +531,6 @@ impl AccountMetadataDocument {
         last_active_at_ms: u64,
         insecure_transport_confirmed: bool,
         pinned_kdf_profile: bittery_crypto_core::KdfProfile,
-        verified_travel_mode: Option<VerifiedTravelModePolicy>,
     ) -> Result<Self, RuntimeError> {
         let document = Self {
             version: DOCUMENT_VERSION,
@@ -559,7 +548,6 @@ impl AccountMetadataDocument {
             native_only: false,
             insecure_transport_confirmed,
             pinned_kdf_profile,
-            verified_travel_mode,
         };
         document.validate()?;
         Ok(document)
@@ -574,9 +562,6 @@ impl AccountMetadataDocument {
         bittery_crypto_core::validate_kdf_profile(&self.pinned_kdf_profile, None).map_err(
             |_| platform_storage_invariant("pinned KDF profile is outside the supported policy"),
         )?;
-        if let Some(policy) = &self.verified_travel_mode {
-            policy.validate()?;
-        }
         Ok(())
     }
 }
@@ -705,26 +690,9 @@ pub(crate) enum SessionProvenance {
     },
 }
 
-/// Test-only lifetime evidence carries no credentials and never changes document equality.
-#[cfg(test)]
-#[derive(Clone, Default)]
-struct SessionLifetimeWitness {
-    _lease: Option<Arc<()>>,
-}
-#[cfg(test)]
-impl PartialEq for SessionLifetimeWitness {
-    fn eq(&self, _other: &Self) -> bool {
-        true
-    }
-}
-
 #[derive(Clone, PartialEq, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
 #[serde(remote = "Self", rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct CurrentSessionDocument {
-    #[cfg(test)]
-    #[serde(skip)]
-    #[zeroize(skip)]
-    lifetime_witness: SessionLifetimeWitness,
     /// Runtime-only authority. Deserialization never grants borrowed authority, and persistence
     /// rejects it before serialization can erase this marker.
     #[serde(skip)]
@@ -743,9 +711,6 @@ pub(crate) struct CurrentSessionDocument {
     pub(crate) expires_at_ms: u64,
     #[zeroize(skip)]
     pub(crate) server_expires_at_ms: Option<u64>,
-    #[zeroize(skip)]
-    #[serde(deserialize_with = "deserialize_object_vec")]
-    pub(crate) vault_keys: Vec<crate::server_contract::AuthVaultKeyResponse>,
     #[zeroize(skip)]
     pub(crate) encrypted_private_key: String,
 }
@@ -769,12 +734,9 @@ impl CurrentSessionDocument {
         session_id: Option<String>,
         expires_at_ms: u64,
         server_expires_at_ms: Option<u64>,
-        vault_keys: Vec<crate::server_contract::AuthVaultKeyResponse>,
         encrypted_private_key: String,
     ) -> Result<Self, RuntimeError> {
         let document = Self {
-            #[cfg(test)]
-            lifetime_witness: SessionLifetimeWitness::default(),
             version: DOCUMENT_VERSION,
             account_id,
             incarnation,
@@ -783,7 +745,6 @@ impl CurrentSessionDocument {
             session_id,
             expires_at_ms,
             server_expires_at_ms,
-            vault_keys,
             encrypted_private_key,
         };
         document.validate()?;
@@ -799,19 +760,6 @@ impl CurrentSessionDocument {
             &self.encrypted_private_key,
             "Current Session encrypted private key",
         )?;
-        let mut vault_ids = HashSet::new();
-        for vault_key in &self.vault_keys {
-            require_non_empty(&vault_key.vault_id, "Current Session Vault identity")?;
-            require_non_empty(
-                &vault_key.encrypted_vault_key,
-                "Current Session encrypted Vault key",
-            )?;
-            if !vault_ids.insert(vault_key.vault_id.as_str()) {
-                return Err(platform_storage_invariant(
-                    "Current Session contains a duplicate Vault key",
-                ));
-            }
-        }
         Ok(())
     }
 }
@@ -1142,16 +1090,6 @@ pub trait SerializedPlatformStorageExecutor {
 pub(crate) struct PlatformStorage {
     executor: Arc<dyn SerializedPlatformStorageExecutor>,
     session_survives_restart: bool,
-    #[cfg(test)]
-    session_lifetime_witness: Arc<std::sync::Mutex<Option<SessionLifetimeRegistration>>>,
-}
-
-#[cfg(test)]
-struct SessionLifetimeRegistration {
-    account_id: AccountId,
-    incarnation: Incarnation,
-    vault_id: String,
-    lifetime: std::sync::Weak<()>,
 }
 
 struct UnavailablePlatformStorageExecutor;
@@ -1173,8 +1111,6 @@ impl PlatformStorage {
     pub(crate) fn new(executor: Arc<dyn SerializedPlatformStorageExecutor>) -> Self {
         Self {
             executor,
-            #[cfg(test)]
-            session_lifetime_witness: Arc::default(),
             session_survives_restart: false,
         }
     }
@@ -1187,8 +1123,6 @@ impl PlatformStorage {
         // reinterprets SessionSecret, and native restart retains no new login credential.
         Self {
             executor,
-            #[cfg(test)]
-            session_lifetime_witness: Arc::default(),
             session_survives_restart: matches!(
                 platform,
                 crate::ClientPlatform::Desktop | crate::ClientPlatform::Mobile
@@ -1607,41 +1541,7 @@ impl PlatformStorage {
                 },
             )
             .await?;
-        #[cfg(test)]
-        let document = {
-            let mut document = document;
-            let registration = self.session_lifetime_witness.lock().unwrap();
-            if let (Some(document), Some(registration)) = (&mut document, registration.as_ref()) {
-                if document.account_id == registration.account_id
-                    && document.incarnation == registration.incarnation
-                    && document
-                        .vault_keys
-                        .iter()
-                        .any(|key| key.vault_id == registration.vault_id)
-                {
-                    document.lifetime_witness._lease = registration.lifetime.upgrade();
-                }
-            }
-            document
-        };
         Ok(document)
-    }
-
-    /// Observe decoded Session snapshots for one fixture cohort, without a global registry.
-    #[cfg(test)]
-    pub(crate) fn observe_session_lifetime_for_test(
-        &self,
-        account_id: AccountId,
-        incarnation: Incarnation,
-        vault_id: String,
-        lifetime: &Arc<()>,
-    ) {
-        *self.session_lifetime_witness.lock().unwrap() = Some(SessionLifetimeRegistration {
-            account_id,
-            incarnation,
-            vault_id,
-            lifetime: Arc::downgrade(lifetime),
-        });
     }
 
     pub(crate) async fn store_current_session(
@@ -2103,7 +2003,6 @@ mod tests {
             20,
             false,
             kdf_profile(),
-            None,
         )
         .expect("metadata must be valid")
     }
@@ -2141,16 +2040,6 @@ mod tests {
             Some("session-id".into()),
             1_000,
             Some(2_000),
-            vec![crate::server_contract::AuthVaultKeyResponse {
-                key_version: 1,
-                encrypted_vault_key: "encrypted-vault-key".into(),
-                role: crate::server_contract::VaultRole::Owner,
-                vault_icon: Some("key".into()),
-                vault_id: "vault".into(),
-                vault_image_url: None,
-                vault_name: "Personal".into(),
-                vault_type: crate::server_contract::VaultType::Personal,
-            }],
             "encrypted-private-key".into(),
         )
         .expect("canonical Current Session must be valid")
@@ -2226,31 +2115,8 @@ mod tests {
         );
         assert!(serde_json::from_value::<AccountMetadataDocument>(positional_kdf).is_err());
 
-        let mut positional_travel = metadata;
-        positional_travel["verifiedTravelMode"] = serde_json::json!([false, [], null, null, 10]);
-        assert!(serde_json::from_value::<AccountMetadataDocument>(positional_travel).is_err());
-
-        let session = serde_json::to_value(current_session_document()).unwrap();
-        let mut positional_vault_key = session.clone();
-        positional_vault_key["vaultKeys"][0] = positional(
-            &session["vaultKeys"][0],
-            &[
-                "encryptedVaultKey",
-                "keyVersion",
-                "role",
-                "vaultIcon",
-                "vaultId",
-                "vaultImageUrl",
-                "vaultName",
-                "vaultType",
-            ],
-        );
-        assert!(serde_json::from_value::<CurrentSessionDocument>(positional_vault_key).is_err());
-
-        // The array itself remains the intended representation for fixed key bytes and Vault-key
-        // collections when their elements retain their object shape.
+        // The array itself remains the intended representation for fixed key bytes.
         assert!(serde_json::from_value::<BiometricUnlockDocument>(biometric_unlock).is_ok());
-        assert!(serde_json::from_value::<CurrentSessionDocument>(session).is_ok());
     }
 
     #[test]
@@ -2261,7 +2127,7 @@ mod tests {
         ))
         .is_err());
         assert!(serde_json::from_str::<AccountMetadataDocument>(
-            r#"{"version":1,"accountId":"account","incarnation":"generation","userId":"user","email":"user@example.com","name":"User","normalizedServerUrl":"https://example.test","teamName":null,"teamAvatarUrl":null,"secretKeyHint":"A3-TEST","addedAtMs":10,"lastActiveAtMs":20,"insecureTransportConfirmed":false,"pinnedKdfProfile":{"schemaVersion":1,"algorithm":"pbkdf2-sha256","algorithm":"pbkdf2-sha512","iterations":600000},"verifiedTravelMode":null}"#,
+            r#"{"version":1,"accountId":"account","incarnation":"generation","userId":"user","email":"user@example.com","name":"User","normalizedServerUrl":"https://example.test","teamName":null,"teamAvatarUrl":null,"secretKeyHint":"A3-TEST","addedAtMs":10,"lastActiveAtMs":20,"insecureTransportConfirmed":false,"pinnedKdfProfile":{"schemaVersion":1,"algorithm":"pbkdf2-sha256","algorithm":"pbkdf2-sha512","iterations":600000}}"#,
         )
         .is_err());
     }
@@ -2556,16 +2422,6 @@ mod tests {
             "sessionId": "session-id",
             "expiresAtMs": 1_000,
             "serverExpiresAtMs": 2_000,
-            "vaultKeys": [{
-                "encryptedVaultKey": "encrypted-vault-key",
-                "keyVersion": 1,
-                "role": "owner",
-                "vaultIcon": "key",
-                "vaultId": "vault",
-                "vaultImageUrl": null,
-                "vaultName": "Personal",
-                "vaultType": "personal",
-            }],
             "encryptedPrivateKey": "encrypted-private-key",
         });
 
@@ -2688,19 +2544,6 @@ mod tests {
     }
 
     #[test]
-    fn current_session_uses_the_canonical_generated_vault_key_shape() {
-        let document = current_session_document();
-
-        let encoded = serde_json::to_value(document).expect("Current Session must serialize");
-        assert_eq!(encoded["vaultKeys"][0]["role"], "owner");
-        assert_eq!(encoded["vaultKeys"][0]["vaultType"], "personal");
-        assert_eq!(
-            encoded["vaultKeys"][0]["encryptedVaultKey"],
-            "encrypted-vault-key"
-        );
-    }
-
-    #[test]
     fn retained_travel_receipt_is_required_nullable_without_changing_existing_values() {
         for receipt in [serde_json::Value::Null, serde_json::json!(300)] {
             let encoded = serde_json::json!({
@@ -2717,84 +2560,27 @@ mod tests {
     }
 
     #[test]
-    fn verified_travel_mode_policy_is_generation_bound_and_fail_closed() {
-        let policy = VerifiedTravelModePolicy {
-            enabled: true,
-            hidden_vault_ids: vec!["vault-a".into(), "vault-b".into()],
-            server_enabled_at_ms: Some(100),
-            server_updated_at_ms: Some(200),
+    fn a_travel_policy_names_each_hidden_vault_once_and_when_it_started() {
+        let policy = |enabled, ids: &[&str], enabled_at| VerifiedTravelModePolicy {
+            enabled,
+            hidden_vault_ids: ids.iter().map(|id| (*id).to_owned()).collect(),
+            server_enabled_at_ms: enabled_at,
+            server_updated_at_ms: None,
             verified_at_ms: Some(300),
         };
-        let mut document = metadata("account", "generation");
-        document.verified_travel_mode = Some(policy);
-        document.validate().expect("verified policy must be valid");
-        let encoded = serde_json::to_value(document).expect("metadata must serialize");
-        assert_eq!(
-            encoded["verifiedTravelMode"]["hiddenVaultIds"],
-            serde_json::json!(["vault-a", "vault-b"])
-        );
-        assert_eq!(encoded["verifiedTravelMode"]["verifiedAtMs"], 300);
-
-        for hidden_vault_ids in [vec!["".into()], vec!["vault-a".into(), "vault-a".into()]] {
-            let mut invalid = metadata("account", "generation");
-            invalid.verified_travel_mode = Some(VerifiedTravelModePolicy {
-                enabled: true,
-                hidden_vault_ids,
-                server_enabled_at_ms: Some(100),
-                server_updated_at_ms: None,
-                verified_at_ms: Some(300),
-            });
-            assert!(invalid.validate().is_err());
-        }
-    }
-
-    #[tokio::test]
-    async fn retained_travel_policy_requires_consistent_activation_but_accepts_legacy_update_time()
-    {
-        for (enabled, enabled_at, accepted) in [
-            (true, Some(100), true),
-            (false, None, true),
-            (true, None, false),
-            (false, Some(100), false),
+        for valid in [
+            policy(true, &["vault-a", "vault-b"], Some(100)),
+            policy(false, &["vault-a"], None),
         ] {
-            let mut document = metadata("account", "generation");
-            document.verified_travel_mode = Some(VerifiedTravelModePolicy {
-                enabled,
-                hidden_vault_ids: vec!["vault-a".into()],
-                server_enabled_at_ms: enabled_at,
-                // Older valid documents need no fabricated Server update timestamp.
-                server_updated_at_ms: None,
-                verified_at_ms: Some(300),
-            });
-            let mut encoded = serde_json::to_value(&document).unwrap();
-            if accepted {
-                encoded["verifiedTravelMode"]
-                    .as_object_mut()
-                    .unwrap()
-                    .remove("serverUpdatedAtMs");
-            }
-            let executor = Arc::new(RecordingExecutor::default());
-            executor
-                .responses
-                .lock()
-                .unwrap()
-                .push(PlatformStorageResponse::Value {
-                    value: Some(encoded.to_string().into()),
-                });
-            let storage = PlatformStorage::new(executor);
-            let loaded = storage
-                .load_account_metadata(&account("account"), &incarnation("generation"))
-                .await;
-            if accepted {
-                assert_eq!(loaded.unwrap(), Some(document));
-            } else {
-                assert_eq!(
-                    loaded
-                        .expect_err("inconsistent retained Travel policy must fail closed")
-                        .code,
-                    RuntimeErrorCode::InvariantViolation,
-                );
-            }
+            valid.validate().unwrap();
+        }
+        for invalid in [
+            policy(true, &[""], Some(100)),
+            policy(true, &["vault-a", "vault-a"], Some(100)),
+            policy(true, &["vault-a"], None),
+            policy(false, &["vault-a"], Some(100)),
+        ] {
+            assert!(invalid.validate().is_err());
         }
     }
 

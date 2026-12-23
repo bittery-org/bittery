@@ -218,7 +218,8 @@ async fn a_change_replaces_the_credentials_and_keeps_the_account_open() {
             .runtime
             .require_snapshot(&account_id)
             .unwrap()
-            .incarnation;
+            .incarnation
+            .clone();
         let (change, after) = device.replacing_changes(&account_id, &before, index).await;
 
         let changed = device.change(&account_id, PASSWORD, change).await.unwrap();
@@ -513,20 +514,10 @@ async fn unsent_changes_survive_and_a_waiting_vault_opens_with_the_new_credentia
     for (index, changed_here) in [(0, true), (1, true), (2, true), (0, false)] {
         let (server, device, account_id, _, before) = open_account().await;
         let old = device.create_vault(&account_id).await;
-        let snapshot = device.runtime.require_snapshot(&account_id).unwrap();
         let edit = crate::test_fixtures::test_operation("offline-edit", "item-1");
-        device
-            .runtime
-            .replica
-            .execute(GuardedCommitPlan::new(
-                account_id.clone(),
-                snapshot.incarnation.clone(),
-                snapshot.revision,
-                snapshot.lock_epoch,
-                vec![PlanMutation::AcceptOperation(edit.clone())],
-            ))
-            .await
-            .unwrap();
+        device.runtime.edit_account(&account_id, |state| {
+            state.accept(edit.clone()).unwrap();
+        });
 
         let (change, after) = device.replacing_changes(&account_id, &before, index).await;
         if changed_here {
@@ -545,9 +536,10 @@ async fn unsent_changes_survive_and_a_waiting_vault_opens_with_the_new_credentia
             .runtime
             .require_snapshot(&account_id)
             .unwrap()
-            .operations;
+            .operations
+            .clone();
         assert_eq!(operations.len(), 2);
-        assert!(operations.contains(&edit));
+        assert!(operations.values().any(|operation| **operation == edit));
         let new = device.waiting_vault(&account_id);
         assert_eq!(new.target, old.target);
         assert_eq!(new.accepted_as, Some(old.operation_id));

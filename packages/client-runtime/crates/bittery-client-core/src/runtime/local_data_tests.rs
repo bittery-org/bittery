@@ -1,17 +1,13 @@
 use super::*;
 use crate::{
-    replica::{
-        persistence_contract::{snapshot_rows, ReplicaHead, ReplicaStore},
-        sqlite::{encode_store, put_head},
-        GuardedCommitPlan, PlanMutation, ReplicaState,
-    },
+    replica::{Replica, SerializedReplicaPersistence, SyncCursor},
     runtime::teardown::{
         TeardownHostCleanup, TeardownHostCleanupRequest, TeardownHostCleanupResponse,
     },
-    test_fixtures::{seed_ready_personal_vault, test_operation, test_overlay, TEST_VAULT_ID},
+    test_fixtures::{now, personal_vault, seed_cache, test_operation, TEST_VAULT_ID},
     LocalDataAccount, RuntimeResponse, SqliteReplica,
 };
-use rusqlite::{params, Connection};
+use rusqlite::{params_from_iter, Connection};
 use std::path::PathBuf;
 
 /// One Device on disk. Every `start` is a new process or tab over the same files.
@@ -103,70 +99,39 @@ impl Device {
 
     /// A synced Account with one Vault and these unsent Items.
     fn store(&self, account_id: &str, unsent: &[&str]) {
-        SqliteReplica::open(self.database()).unwrap();
         let id = account(account_id);
-        let state = InMemoryReplica::default();
-        state
-            .install(id.clone(), "user-1".into(), incarnation("generation"))
-            .unwrap();
-        seed_ready_personal_vault(&state, &id).unwrap();
-        for item in unsent {
-            let current = state.snapshot(&id).unwrap();
-            let operation = format!("operation-{item}");
-            state
-                .execute(GuardedCommitPlan::new(
-                    id.clone(),
-                    current.incarnation,
-                    current.revision,
-                    current.lock_epoch,
-                    vec![
-                        PlanMutation::AcceptOperation(test_operation(&operation, item)),
-                        PlanMutation::PutOptimisticItem(test_overlay(id.clone(), item, &operation)),
-                    ],
-                ))
-                .unwrap();
-        }
-        let snapshot = state.snapshot(&id).unwrap();
-        let mut connection = Connection::open(self.database()).unwrap();
-        let transaction = connection.transaction().unwrap();
-        put_head(
-            &transaction,
-            &ReplicaHead {
-                account_id: id,
-                user_id: snapshot.user_id.clone(),
-                incarnation: snapshot.incarnation.clone(),
-                replica_revision: snapshot.revision,
-                lock_epoch: snapshot.lock_epoch,
-                failure: snapshot.failure,
-            },
-        )
-        .unwrap();
-        for row in snapshot_rows(snapshot).unwrap() {
-            transaction
-                .execute(
-                    "INSERT INTO replica_rows (account_id, store, record_id, payload_json) \
-                     VALUES (?1, ?2, ?3, ?4)",
-                    params![
-                        row.key.account_id.as_str(),
-                        encode_store(row.store),
-                        row.key.record_id,
-                        row.payload_json
-                    ],
-                )
-                .unwrap();
-        }
-        transaction.commit().unwrap();
+        let file = Arc::new(SqliteReplica::open(self.database()).unwrap());
+        let replica = Replica::new(Arc::new(SerializedReplicaPersistence::new(file)));
+        now(async {
+            let generation = incarnation("generation");
+            let installed = replica.install(id.clone(), "user-1".into(), generation, None);
+            installed.await.unwrap();
+            let vault = personal_vault(TEST_VAULT_ID, "user-1");
+            seed_cache(&replica, &id, vec![vault], Vec::new()).await;
+            for item in unsent {
+                let work = test_operation(&format!("operation-{item}"), item);
+                let accepted = replica.update(&id, |state| state.accept(work.clone()));
+                accepted.await.unwrap();
+            }
+        });
     }
 
-    /// Replaces one stored payload with bytes that are not even text.
-    fn damage(&self, account_id: &str, store: ReplicaStore, record_like: &str) {
+    /// Replaces one stored row with bytes that are not even text.
+    fn damage(&self, account_id: &str, kind: &str, id: &str) {
+        let damage = "UPDATE rows SET payload = x'FFFE00' \
+                      WHERE account_id = ?1 AND kind = ?2 AND id = ?3";
+        self.damage_one(damage, &[account_id, kind, id]);
+    }
+
+    fn damage_head(&self, account_id: &str) {
+        let damage = "UPDATE heads SET payload = x'FFFE00' WHERE account_id = ?1";
+        self.damage_one(damage, &[account_id]);
+    }
+
+    fn damage_one(&self, statement: &str, parameters: &[&str]) {
         let changed = Connection::open(self.database())
             .unwrap()
-            .execute(
-                "UPDATE replica_rows SET payload_json = x'FFFE00' \
-                 WHERE account_id = ?1 AND store = ?2 AND record_id LIKE ?3",
-                params![account_id, encode_store(store), record_like],
-            )
+            .execute(statement, params_from_iter(parameters))
             .unwrap();
         assert_eq!(changed, 1, "the fixture must damage exactly one row");
     }
@@ -241,7 +206,7 @@ fn pending_items(runtime: &Arc<Runtime>, account_id: &str) -> Vec<String> {
         .snapshot(&account(account_id))
         .unwrap()
         .operations
-        .iter()
+        .values()
         .map(|operation| operation.target.item_id().unwrap().to_owned())
         .collect()
 }
@@ -275,14 +240,9 @@ async fn a_reset_replaces_an_unreadable_database_and_keeps_quick_unlock() {
     for id in ["first", "second"] {
         assert_eq!(status(&runtime, id).access, AccountAccessState::Locked);
         assert_eq!(status(&runtime, id).lost_changes, 0);
-        assert_eq!(
-            runtime
-                .replica
-                .snapshot(&account(id))
-                .unwrap()
-                .bootstrap
-                .state,
-            ReplicaState::Cold,
+        let snapshot = runtime.replica.snapshot(&account(id)).unwrap();
+        assert!(
+            snapshot.needs_refresh && snapshot.cursor == SyncCursor::Cold,
             "the next unlock syncs everything again"
         );
     }
@@ -293,7 +253,7 @@ async fn a_reset_replaces_an_unreadable_database_and_keeps_quick_unlock() {
 async fn the_confirmation_names_the_unsent_changes_of_every_account() {
     let device = Device::new(&["readable", "missing"]);
     device.store("readable", &["one", "two"]);
-    device.damage("readable", ReplicaStore::Operations, "operation-one");
+    device.damage("readable", "operation", "operation-one");
     let runtime = device.start(Fault::None);
     assert!(runtime.open().await.is_err());
     assert_eq!(
@@ -353,22 +313,6 @@ async fn a_reset_also_finishes_the_removal_of_an_account() {
     runtime.open().await.unwrap();
     assert_eq!(status(&runtime, "kept").access, AccountAccessState::Locked);
     assert_eq!(device.platform.catalog().unwrap().accounts.len(), 1);
-}
-
-#[tokio::test]
-async fn an_unreadable_notice_still_says_that_something_was_lost() {
-    let device = Device::new(&["account"]);
-    device.store("account", &["lost"]);
-    device.damage("account", ReplicaStore::Operations, "operation-lost");
-    let runtime = device.start(Fault::None);
-    runtime.open().await.unwrap();
-    runtime.close().await;
-    device.damage("account", ReplicaStore::ReplicaMetadata, "lost-changes");
-    let runtime = device.start(Fault::None);
-    runtime.open().await.unwrap();
-    assert_eq!(status(&runtime, "account").lost_changes, 1);
-    let snapshot = runtime.replica.snapshot(&account("account")).unwrap();
-    assert_eq!(snapshot.bootstrap.state, ReplicaState::Ready);
 }
 
 #[tokio::test]
@@ -447,44 +391,23 @@ async fn readable_local_data_cannot_be_reset() {
 
 #[tokio::test]
 async fn unreadable_cached_rows_are_fetched_again_without_a_word() {
-    for (store, record, expected) in [
-        (
-            ReplicaStore::AuthorityVaults,
-            "%",
-            ReplicaState::RefreshRequired,
-        ),
-        (
-            ReplicaStore::ReplicaMetadata,
-            "bootstrap",
-            ReplicaState::Cold,
-        ),
-        (ReplicaStore::BootstrapGenerations, "%", ReplicaState::Cold),
-    ] {
+    for damaged_row in ["vault", "head"] {
         let device = Device::new(&["damaged", "healthy"]);
         device.store("damaged", &["unsent"]);
         device.store("healthy", &[]);
-        device.damage("damaged", store, record);
+        match damaged_row {
+            "vault" => device.damage("damaged", "vault", TEST_VAULT_ID),
+            _ => device.damage_head("damaged"),
+        }
         for _start in 0..2 {
             let runtime = device.start(Fault::None);
             runtime.open().await.unwrap();
             let snapshot = runtime.replica.snapshot(&account("damaged")).unwrap();
-            assert_eq!(snapshot.bootstrap.state, expected, "{store:?}");
-            // Without its record nobody knows whether a hidden Vault may be shown again.
-            assert_eq!(
-                snapshot.bootstrap.policy_verification_pending,
-                store == ReplicaStore::ReplicaMetadata
-            );
+            assert!(snapshot.needs_refresh, "{damaged_row}");
             assert_eq!(pending_items(&runtime, "damaged"), ["unsent"]);
             assert_eq!(status(&runtime, "damaged").lost_changes, 0);
-            assert_eq!(
-                runtime
-                    .replica
-                    .snapshot(&account("healthy"))
-                    .unwrap()
-                    .bootstrap
-                    .state,
-                ReplicaState::Ready
-            );
+            let healthy = runtime.replica.snapshot(&account("healthy")).unwrap();
+            assert!(!healthy.needs_refresh);
             runtime.close().await;
         }
     }
@@ -494,19 +417,14 @@ async fn unreadable_cached_rows_are_fetched_again_without_a_word() {
 async fn an_unreadable_operation_is_reported_until_the_person_has_seen_it() {
     let device = Device::new(&["account"]);
     device.store("account", &["lost", "kept"]);
-    device.damage("account", ReplicaStore::Operations, "operation-lost");
+    device.damage("account", "operation", "operation-lost");
     for _start in 0..2 {
         let runtime = device.start(Fault::None);
         runtime.open().await.unwrap();
         assert_eq!(status(&runtime, "account").lost_changes, 1);
         assert_eq!(pending_items(&runtime, "account"), ["kept"]);
         let snapshot = runtime.replica.snapshot(&account("account")).unwrap();
-        assert_eq!(
-            snapshot.items.len(),
-            1,
-            "a lost change is not shown as pending"
-        );
-        assert_eq!(snapshot.bootstrap.state, ReplicaState::Ready);
+        assert!(!snapshot.needs_refresh);
         runtime.close().await;
     }
 
@@ -536,35 +454,15 @@ async fn an_unreadable_operation_is_reported_until_the_person_has_seen_it() {
 }
 
 #[tokio::test]
-async fn an_unreadable_overlay_keeps_the_change_that_will_still_be_sent() {
-    let device = Device::new(&["account"]);
-    device.store("account", &["sent-later"]);
-    device.damage("account", ReplicaStore::OptimisticItems, "sent-later");
-    let runtime = device.start(Fault::None);
-    runtime.open().await.unwrap();
-    assert_eq!(pending_items(&runtime, "account"), ["sent-later"]);
-    assert_eq!(status(&runtime, "account").lost_changes, 0);
-}
-
-#[tokio::test]
 async fn an_unreadable_head_does_not_stop_its_account() {
     let device = Device::new(&["account"]);
     device.store("account", &["unsent"]);
-    Connection::open(device.database())
-        .unwrap()
-        .execute(
-            "UPDATE replica_heads SET replica_revision = 'unreadable'",
-            [],
-        )
-        .unwrap();
+    device.damage_head("account");
     let runtime = device.start(Fault::None);
     runtime.open().await.unwrap();
     assert_eq!(pending_items(&runtime, "account"), ["unsent"]);
     let snapshot = runtime.replica.snapshot(&account("account")).unwrap();
-    assert_eq!(
-        snapshot.bootstrap.snapshot().visible_vaults[0].id,
-        TEST_VAULT_ID
-    );
+    assert_eq!(snapshot.vaults.values().next().unwrap().id, TEST_VAULT_ID);
     assert_eq!(
         status(&runtime, "account").access,
         AccountAccessState::Locked

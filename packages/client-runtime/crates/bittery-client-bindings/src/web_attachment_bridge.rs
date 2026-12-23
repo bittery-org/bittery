@@ -357,55 +357,7 @@ mod wasm {
                 _ => Err(core::AttachmentUploadSourceError::Invariant),
             }
         }
-        async fn retire_vaults(
-            &self,
-            account_id: &core::AccountId,
-            vault_ids: &[String],
-        ) -> Result<(), core::AttachmentUploadSourceError> {
-            match self
-                .invoke(SourceControl::RetireVaults {
-                    account_id: account_id.as_str().to_owned(),
-                    vault_ids: vault_ids.to_vec(),
-                })
-                .await?
-                .0
-            {
-                SourceAnswer::Retired => Ok(()),
-                _ => Err(core::AttachmentUploadSourceError::Invariant),
-            }
-        }
-        async fn complete_vault_retirement(
-            &self,
-            account_id: &core::AccountId,
-            vault_ids: &[String],
-        ) -> Result<(), core::AttachmentUploadSourceError> {
-            match self
-                .invoke(SourceControl::CompleteVaultRetirement {
-                    account_id: account_id.as_str().to_owned(),
-                    vault_ids: vault_ids.to_vec(),
-                })
-                .await?
-                .0
-            {
-                SourceAnswer::RetirementCompleted => Ok(()),
-                _ => Err(core::AttachmentUploadSourceError::Invariant),
-            }
-        }
-        async fn forget_account_vault_retirements(
-            &self,
-            account_id: &core::AccountId,
-        ) -> Result<(), core::AttachmentUploadSourceError> {
-            match self
-                .invoke(SourceControl::ForgetAccountVaultRetirements {
-                    account_id: account_id.as_str().to_owned(),
-                })
-                .await?
-                .0
-            {
-                SourceAnswer::RetirementCompleted => Ok(()),
-                _ => Err(core::AttachmentUploadSourceError::Invariant),
-            }
-        }
+
         async fn retire_runtime(&self) -> Result<(), core::AttachmentUploadSourceError> {
             match self.invoke(SourceControl::RetireRuntime).await?.0 {
                 SourceAnswer::Retired => Ok(()),
@@ -769,61 +721,6 @@ mod wasm {
             }
         }
 
-        async fn retire_vaults(
-            &self,
-            account_id: &core::AccountId,
-            vault_ids: &[String],
-        ) -> Result<(), core::AttachmentDownloadSinkError> {
-            match self
-                .invoke(
-                    SinkControl::RetireVaults {
-                        account_id: account_id.as_str().to_owned(),
-                        vault_ids: vault_ids.to_vec(),
-                    },
-                    None,
-                )
-                .await?
-            {
-                SinkAnswer::Retired => Ok(()),
-                _ => Err(core::AttachmentDownloadSinkError::Invariant),
-            }
-        }
-        async fn complete_vault_retirement(
-            &self,
-            account_id: &core::AccountId,
-            vault_ids: &[String],
-        ) -> Result<(), core::AttachmentDownloadSinkError> {
-            match self
-                .invoke(
-                    SinkControl::CompleteVaultRetirement {
-                        account_id: account_id.as_str().to_owned(),
-                        vault_ids: vault_ids.to_vec(),
-                    },
-                    None,
-                )
-                .await?
-            {
-                SinkAnswer::RetirementCompleted => Ok(()),
-                _ => Err(core::AttachmentDownloadSinkError::Invariant),
-            }
-        }
-        async fn forget_account_vault_retirements(
-            &self,
-            account_id: &core::AccountId,
-        ) -> Result<(), core::AttachmentDownloadSinkError> {
-            match self
-                .invoke(
-                    SinkControl::ForgetAccountVaultRetirements {
-                        account_id: account_id.as_str().to_owned(),
-                    },
-                    None,
-                )
-                .await?
-            {
-                SinkAnswer::RetirementCompleted => Ok(()),
-                _ => Err(core::AttachmentDownloadSinkError::Invariant),
-            }
-        }
         async fn retire_runtime(&self) -> Result<(), core::AttachmentDownloadSinkError> {
             match self.invoke(SinkControl::RetireRuntime, None).await? {
                 SinkAnswer::Retired => Ok(()),

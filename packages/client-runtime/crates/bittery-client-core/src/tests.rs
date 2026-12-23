@@ -1,10 +1,9 @@
 use crate::{
     protocol::Incarnation,
     replica::{
-        GuardedCommitPlan, InMemoryReplica, PlanMutation, PlanResult, ReplicaItemRecord,
-        ReplicaPersistence, ReplicaPersistenceRequest, SerializedReplicaExecutor,
+        InMemoryReplica, ReplicaPersistence, ReplicaPersistenceRequest, SerializedReplicaExecutor,
     },
-    test_fixtures::{seed_ready_personal_vault, test_operation, test_overlay, TEST_VAULT_ID},
+    test_fixtures::{now, personal_vault, rows, test_operation, TEST_VAULT_ID},
     AccountAccessState, AccountId, CustomFieldKind, ItemDraft, LoginItemData, ObservationHandle,
     ObservationRequest, ObservationSink, RequestCancellation, Runtime, RuntimeError,
     RuntimeErrorCode, RuntimeProjection, RuntimeRequest, RuntimeResponse,
@@ -41,230 +40,99 @@ fn block_on_test<F: Future>(future: F) -> F::Output {
     }
 }
 
-struct StaleOnceExecutor {
+type Interference =
+    dyn Fn(&InMemoryReplica, &ReplicaPersistenceRequest) -> Result<(), RuntimeError> + Send + Sync;
+
+/// The memory store, with a chance to interfere before each call.
+struct MemoryExecutor {
     state: InMemoryReplica,
-    remaining_races: AtomicUsize,
-    requested_commits: AtomicUsize,
+    before: Box<Interference>,
 }
 
-impl StaleOnceExecutor {
-    fn seeded() -> Self {
-        let state = InMemoryReplica::default();
+impl Default for MemoryExecutor {
+    fn default() -> Self {
+        Self::with(|_, _| Ok(()))
+    }
+}
+
+impl MemoryExecutor {
+    fn with(
+        before: impl Fn(&InMemoryReplica, &ReplicaPersistenceRequest) -> Result<(), RuntimeError>
+            + Send
+            + Sync
+            + 'static,
+    ) -> Self {
+        Self {
+            state: InMemoryReplica::default(),
+            before: Box::new(before),
+        }
+    }
+
+    /// With an Account that has one personal Vault.
+    fn seeded(self) -> Self {
         let account_id = AccountId::from("account-1");
-        state
+        self.state
             .install(
                 account_id.clone(),
                 "user-1".into(),
                 Incarnation::from("incarnation-1"),
             )
             .unwrap();
-        seed_ready_personal_vault(&state, &account_id).unwrap();
-        Self {
-            state,
-            remaining_races: AtomicUsize::new(9),
-            requested_commits: AtomicUsize::new(0),
-        }
+        seed_vault(&self.state, &account_id);
+        self
     }
 }
 
 #[async_trait]
-impl SerializedReplicaExecutor for StaleOnceExecutor {
+impl SerializedReplicaExecutor for MemoryExecutor {
     async fn invoke(&self, request_json: String) -> Result<String, RuntimeError> {
         let request: ReplicaPersistenceRequest = serde_json::from_str(&request_json).unwrap();
-        if let ReplicaPersistenceRequest::Commit { prepared } = &request {
-            self.requested_commits.fetch_add(1, Ordering::SeqCst);
-            if let Ok(previous) =
-                self.remaining_races
-                    .try_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| {
-                        (remaining > 0).then(|| remaining - 1)
-                    })
-            {
-                let race_number = 10 - previous;
-                let operation_id = format!("competing-operation-{race_number}");
-                let item_id = format!("competing-item-{race_number}");
-                let raced = self.state.execute(GuardedCommitPlan::new(
-                    prepared.expected.account_id.clone(),
-                    prepared.expected.incarnation.clone(),
-                    prepared.expected.replica_revision,
-                    prepared.expected.lock_epoch,
-                    vec![
-                        PlanMutation::AcceptOperation(test_operation(&operation_id, &item_id)),
-                        PlanMutation::PutOptimisticItem(test_overlay(
-                            prepared.expected.account_id.clone(),
-                            &item_id,
-                            &operation_id,
-                        )),
-                    ],
-                ))?;
-                assert!(
-                    matches!(raced, PlanResult::Applied { .. }),
-                    "each race must actually advance the Replica, got {raced:?}"
-                );
-            }
-        }
-        serde_json::to_string(&self.state.invoke(request).await?).map_err(|_| {
-            RuntimeError::new(
-                RuntimeErrorCode::InvariantViolation,
-                "race fake response could not be serialized",
-            )
-        })
-    }
-}
-
-struct RemoveOnCommitExecutor {
-    state: InMemoryReplica,
-    remove_on_commit: AtomicBool,
-}
-
-struct FailFirstLockEpochExecutor {
-    state: InMemoryReplica,
-    fail_next_advance: AtomicBool,
-}
-
-struct PauseBeforeCommitExecutor {
-    state: InMemoryReplica,
-    pause_next_commit: AtomicBool,
-    commit_reached: (Mutex<bool>, Condvar),
-    commit_released: (Mutex<bool>, Condvar),
-}
-
-impl Default for PauseBeforeCommitExecutor {
-    fn default() -> Self {
-        Self {
-            state: InMemoryReplica::default(),
-            pause_next_commit: AtomicBool::new(true),
-            commit_reached: (Mutex::new(false), Condvar::new()),
-            commit_released: (Mutex::new(false), Condvar::new()),
-        }
-    }
-}
-
-impl PauseBeforeCommitExecutor {
-    fn wait_until_commit_reached(&self) {
-        let (reached, changed) = &self.commit_reached;
-        let mut reached = reached.lock().unwrap();
-        while !*reached {
-            reached = changed.wait(reached).unwrap();
-        }
-    }
-
-    fn release_commit(&self) {
-        let (released, changed) = &self.commit_released;
-        *released.lock().unwrap() = true;
-        changed.notify_all();
-    }
-}
-
-#[async_trait]
-impl SerializedReplicaExecutor for PauseBeforeCommitExecutor {
-    async fn invoke(&self, request_json: String) -> Result<String, RuntimeError> {
-        let request: ReplicaPersistenceRequest = serde_json::from_str(&request_json).unwrap();
-        if matches!(request, ReplicaPersistenceRequest::Commit { .. })
-            && self.pause_next_commit.swap(false, Ordering::SeqCst)
-        {
-            let (reached, changed) = &self.commit_reached;
-            *reached.lock().unwrap() = true;
-            changed.notify_all();
-            let (released, changed) = &self.commit_released;
-            let mut released = released.lock().unwrap();
-            while !*released {
-                released = changed.wait(released).unwrap();
-            }
-        }
+        (self.before)(&self.state, &request)?;
         let response = self.state.invoke(request).await?;
-        serde_json::to_string(&response).map_err(|_| {
-            RuntimeError::new(
-                RuntimeErrorCode::InvariantViolation,
-                "in-memory response could not be serialized",
-            )
-        })
+        Ok(serde_json::to_string(&response).unwrap())
     }
 }
 
-impl Default for FailFirstLockEpochExecutor {
-    fn default() -> Self {
-        Self {
-            state: InMemoryReplica::default(),
-            fail_next_advance: AtomicBool::new(true),
-        }
+fn seed_vault(replica: &InMemoryReplica, account_id: &AccountId) {
+    let user_id = replica.snapshot(account_id).unwrap().user_id;
+    replica.seed_cache(
+        account_id,
+        vec![personal_vault(TEST_VAULT_ID, &user_id)],
+        Vec::new(),
+    );
+}
+
+fn is_commit(request: &ReplicaPersistenceRequest) -> bool {
+    matches!(request, ReplicaPersistenceRequest::Commit { .. })
+}
+
+/// Another tab accepts work.
+fn accept_elsewhere(replica: &InMemoryReplica, name: &str) {
+    let work = test_operation(&format!("operation-{name}"), &format!("item-{name}"));
+    replica.edit(&AccountId::from("account-1"), |state| {
+        state.accept(work.clone()).unwrap();
+    });
+}
+
+#[derive(Default)]
+struct Gate {
+    is_open: Mutex<bool>,
+    changed: Condvar,
+}
+
+impl Gate {
+    fn open(&self) {
+        *self.is_open.lock().unwrap() = true;
+        self.changed.notify_all();
     }
-}
 
-#[async_trait]
-impl SerializedReplicaExecutor for FailFirstLockEpochExecutor {
-    async fn invoke(&self, request_json: String) -> Result<String, RuntimeError> {
-        let request: ReplicaPersistenceRequest = serde_json::from_str(&request_json).unwrap();
-        if matches!(request, ReplicaPersistenceRequest::AdvanceLockEpoch { .. })
-            && self.fail_next_advance.swap(false, Ordering::SeqCst)
-        {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::InvariantViolation,
-                "injected lock epoch persistence failure",
-            ));
-        }
-        let response = self.state.invoke(request).await?;
-        serde_json::to_string(&response).map_err(|_| {
-            RuntimeError::new(
-                RuntimeErrorCode::InvariantViolation,
-                "in-memory response could not be serialized",
-            )
-        })
-    }
-}
-
-impl RemoveOnCommitExecutor {
-    fn seeded() -> Self {
-        let state = InMemoryReplica::default();
-        let account_id = AccountId::from("account-1");
-        state
-            .install(
-                account_id.clone(),
-                "user-1".into(),
-                Incarnation::from("incarnation-1"),
-            )
-            .unwrap();
-        seed_ready_personal_vault(&state, &account_id).unwrap();
-        Self {
-            state,
-            remove_on_commit: AtomicBool::new(true),
-        }
-    }
-}
-
-#[async_trait]
-impl SerializedReplicaExecutor for RemoveOnCommitExecutor {
-    async fn invoke(&self, request_json: String) -> Result<String, RuntimeError> {
-        let request: ReplicaPersistenceRequest = serde_json::from_str(&request_json).unwrap();
-        if let ReplicaPersistenceRequest::Commit { prepared } = &request {
-            if self.remove_on_commit.swap(false, Ordering::SeqCst) {
-                self.state.remove(&prepared.expected.account_id);
-            }
-        }
-        serde_json::to_string(&self.state.invoke(request).await?).map_err(|_| {
-            RuntimeError::new(
-                RuntimeErrorCode::InvariantViolation,
-                "removal fake response could not be serialized",
-            )
-        })
-    }
-}
-
-struct AdvanceBeforeLoadExecutor {
-    state: InMemoryReplica,
-    load_calls: AtomicUsize,
-}
-
-struct SerializedInMemoryExecutor {
-    state: InMemoryReplica,
-    lock_epoch_advances: AtomicUsize,
-}
-
-impl Default for SerializedInMemoryExecutor {
-    fn default() -> Self {
-        Self {
-            state: InMemoryReplica::default(),
-            lock_epoch_advances: AtomicUsize::new(0),
-        }
+    fn wait(&self) {
+        let is_open = self.is_open.lock().unwrap();
+        drop(
+            self.changed
+                .wait_while(is_open, |is_open| !*is_open)
+                .unwrap(),
+        );
     }
 }
 
@@ -277,87 +145,6 @@ impl ObservationSink for ProjectionSink {
     }
 }
 
-#[async_trait]
-impl SerializedReplicaExecutor for SerializedInMemoryExecutor {
-    async fn invoke(&self, request_json: String) -> Result<String, RuntimeError> {
-        let request: ReplicaPersistenceRequest = serde_json::from_str(&request_json).unwrap();
-        if matches!(request, ReplicaPersistenceRequest::AdvanceLockEpoch { .. }) {
-            self.lock_epoch_advances.fetch_add(1, Ordering::SeqCst);
-        }
-        let response = self.state.invoke(request).await?;
-        serde_json::to_string(&response).map_err(|_| {
-            RuntimeError::new(
-                RuntimeErrorCode::InvariantViolation,
-                "in-memory response could not be serialized",
-            )
-        })
-    }
-}
-
-impl AdvanceBeforeLoadExecutor {
-    fn seeded() -> Self {
-        let state = InMemoryReplica::default();
-        let account_id = AccountId::from("account-1");
-        state
-            .install(
-                account_id.clone(),
-                "user-1".into(),
-                Incarnation::from("incarnation-1"),
-            )
-            .unwrap();
-        seed_ready_personal_vault(&state, &account_id).unwrap();
-        Self {
-            state,
-            load_calls: AtomicUsize::new(0),
-        }
-    }
-}
-
-#[async_trait]
-impl SerializedReplicaExecutor for AdvanceBeforeLoadExecutor {
-    async fn invoke(&self, request_json: String) -> Result<String, RuntimeError> {
-        let request: ReplicaPersistenceRequest = serde_json::from_str(&request_json).unwrap();
-        if let ReplicaPersistenceRequest::Load { account_id } = &request {
-            if self.load_calls.fetch_add(1, Ordering::SeqCst) == 1 {
-                // A stale race would apply nothing and quietly turn this test green, so the
-                // competing commit reads the revision it is racing and must be applied.
-                let racing_revision = self
-                    .state
-                    .snapshot(account_id)
-                    .expect("the raced Account is installed")
-                    .revision;
-                let raced = self.state.execute(GuardedCommitPlan::new(
-                    account_id.clone(),
-                    Incarnation::from("incarnation-1"),
-                    racing_revision,
-                    0,
-                    vec![
-                        PlanMutation::AcceptOperation(test_operation(
-                            "early-competing-operation",
-                            "early-competing-item",
-                        )),
-                        PlanMutation::PutOptimisticItem(test_overlay(
-                            account_id.clone(),
-                            "early-competing-item",
-                            "early-competing-operation",
-                        )),
-                    ],
-                ))?;
-                assert!(
-                    matches!(raced, PlanResult::Applied { .. }),
-                    "the early race must actually advance the Replica, got {raced:?}"
-                );
-            }
-        }
-        serde_json::to_string(&self.state.invoke(request).await?).map_err(|_| {
-            RuntimeError::new(
-                RuntimeErrorCode::InvariantViolation,
-                "early race fake response could not be serialized",
-            )
-        })
-    }
-}
-
 fn installed_runtime() -> (Arc<Runtime>, AccountId, Incarnation) {
     let runtime = Runtime::new();
     let account_id = AccountId::from("account-1");
@@ -365,7 +152,7 @@ fn installed_runtime() -> (Arc<Runtime>, AccountId, Incarnation) {
     runtime
         .install_account(account_id.clone(), "user-1".into(), incarnation.clone())
         .unwrap();
-    runtime.seed_ready_personal_vault_in_memory(&account_id);
+    runtime.seed_personal_vault(&account_id);
     (runtime, account_id, incarnation)
 }
 
@@ -395,13 +182,9 @@ fn create_request(account_id: AccountId) -> RuntimeRequest {
     }
 }
 
-fn optimistic_item(account_id: AccountId, item_id: &str) -> ReplicaItemRecord {
-    test_overlay(account_id, item_id, "operation-fixture")
-}
-
 #[tokio::test]
 async fn replaced_account_restores_signed_out_and_cannot_create_until_unlocked() {
-    let executor = Arc::new(SerializedInMemoryExecutor::default());
+    let executor = Arc::new(MemoryExecutor::default());
     let account_id = AccountId::from("account-restore");
     let first = Runtime::with_serialized_replica_executor(executor.clone());
     first
@@ -412,7 +195,7 @@ async fn replaced_account_restores_signed_out_and_cannot_create_until_unlocked()
         )
         .await
         .unwrap();
-    seed_ready_personal_vault(&executor.state, &account_id).unwrap();
+    seed_vault(&executor.state, &account_id);
     first.replica().load(&account_id).await.unwrap().unwrap();
     first.unlock_account(&account_id).await.unwrap();
     first
@@ -439,8 +222,6 @@ async fn replaced_account_restores_signed_out_and_cannot_create_until_unlocked()
     let snapshot = restored.replica().snapshot(&account_id).unwrap();
     assert_eq!(snapshot.user_id, "user-restore");
     assert_eq!(snapshot.incarnation, Incarnation::from("incarnation-new"));
-    assert_eq!(snapshot.revision, 2);
-    assert_eq!(snapshot.items.len(), 1);
     assert_eq!(snapshot.operations.len(), 1);
     let status = ProjectionSink::default();
     let status = Arc::new(status);
@@ -484,7 +265,7 @@ async fn replaced_account_restores_signed_out_and_cannot_create_until_unlocked()
     // Sign-out is the only thing that refused the request. The replacement left this Device with a
     // cold Replica too, so a real return of access means Sign-in plus Bootstrap; once both are back
     // the identical request is accepted, which is what "until unlocked" has to mean.
-    seed_ready_personal_vault(&executor.state, &account_id).unwrap();
+    seed_vault(&executor.state, &account_id);
     restored.replica().load(&account_id).await.unwrap().unwrap();
     restored.unlock_account(&account_id).await.unwrap();
     assert!(matches!(
@@ -498,10 +279,8 @@ async fn replaced_account_restores_signed_out_and_cannot_create_until_unlocked()
         RuntimeResponse::Accepted { .. }
     ));
     let snapshot = restored.replica().snapshot(&account_id).unwrap();
-    assert_eq!(snapshot.revision, 3);
     // The Operation the replaced Account accepted is still durable beside the new one.
     assert_eq!(snapshot.operations.len(), 2);
-    assert_eq!(snapshot.items.len(), 2);
 }
 
 #[tokio::test]
@@ -528,8 +307,18 @@ async fn replacement_starts_a_fresh_lock_epoch_while_replay_preserves_it() {
 
 #[tokio::test]
 async fn failed_lock_epoch_persistence_stays_locked_until_a_successful_retry() {
-    let runtime =
-        Runtime::with_serialized_replica_executor(Arc::new(FailFirstLockEpochExecutor::default()));
+    let is_full = Arc::new(AtomicBool::new(false));
+    let disk = is_full.clone();
+    let executor = MemoryExecutor::with(move |_, request| {
+        if is_commit(request) && disk.swap(false, Ordering::SeqCst) {
+            return Err(RuntimeError::new(
+                RuntimeErrorCode::InvariantViolation,
+                "injected lock number persistence failure",
+            ));
+        }
+        Ok(())
+    });
+    let runtime = Runtime::with_serialized_replica_executor(Arc::new(executor));
     let account_id = AccountId::from("account-1");
     runtime
         .install_or_replace_account(
@@ -541,6 +330,7 @@ async fn failed_lock_epoch_persistence_stays_locked_until_a_successful_retry() {
         .unwrap();
     runtime.unlock_account(&account_id).await.unwrap();
 
+    is_full.store(true, Ordering::SeqCst);
     let error = runtime.mark_account_locked(&account_id).await.unwrap_err();
     assert_eq!(error.code, RuntimeErrorCode::InvariantViolation);
     assert_eq!(
@@ -562,7 +352,19 @@ async fn failed_lock_epoch_persistence_stays_locked_until_a_successful_retry() {
 
 #[test]
 fn work_started_before_another_runtime_locks_is_fenced_without_plaintext_publication() {
-    let executor = Arc::new(PauseBeforeCommitExecutor::default());
+    let (reached, released) = (Arc::new(Gate::default()), Arc::new(Gate::default()));
+    let is_armed = Arc::new(AtomicBool::new(false));
+    let executor = {
+        let (reached, released) = (reached.clone(), released.clone());
+        let is_armed = is_armed.clone();
+        Arc::new(MemoryExecutor::with(move |_, request| {
+            if is_commit(request) && is_armed.swap(false, Ordering::SeqCst) {
+                reached.open();
+                released.wait();
+            }
+            Ok(())
+        }))
+    };
     let account_id = AccountId::from("account-1");
     let first = Runtime::with_serialized_replica_executor(executor.clone());
     block_on_test(first.install_or_replace_account(
@@ -571,7 +373,7 @@ fn work_started_before_another_runtime_locks_is_fenced_without_plaintext_publica
         Incarnation::from("incarnation-1"),
     ))
     .unwrap();
-    seed_ready_personal_vault(&executor.state, &account_id).unwrap();
+    seed_vault(&executor.state, &account_id);
     block_on_test(first.replica().load(&account_id))
         .unwrap()
         .unwrap();
@@ -588,6 +390,7 @@ fn work_started_before_another_runtime_locks_is_fenced_without_plaintext_publica
 
     let second = Runtime::with_serialized_replica_executor(executor.clone());
     block_on_test(second.restore_known_accounts(vec![account_id.clone()])).unwrap();
+    is_armed.store(true, Ordering::SeqCst);
     let request_runtime = first.clone();
     let request_account = account_id.clone();
     let request_thread = thread::spawn(move || {
@@ -595,10 +398,10 @@ fn work_started_before_another_runtime_locks_is_fenced_without_plaintext_publica
             request_runtime.request(create_request(request_account), RequestCancellation::new()),
         )
     });
-    executor.wait_until_commit_reached();
+    reached.wait();
 
     block_on_test(second.mark_account_locked(&account_id)).unwrap();
-    executor.release_commit();
+    released.open();
     let error = request_thread.join().unwrap().unwrap_err();
     assert_eq!(error.code, RuntimeErrorCode::AuthenticationRequired);
     assert_eq!(
@@ -612,84 +415,12 @@ fn work_started_before_another_runtime_locks_is_fenced_without_plaintext_publica
     let snapshot = restarted.replica().snapshot(&account_id).unwrap();
     assert_eq!(snapshot.lock_epoch, 1);
     assert!(snapshot.operations.is_empty());
-    assert!(snapshot.items.is_empty());
     let delivered = items.0.lock().unwrap();
     assert_eq!(delivered.len(), 1);
     let RuntimeProjection::Items(projected) = &delivered[0] else {
         panic!("expected Items projection");
     };
     assert!(projected.items.is_empty());
-}
-
-#[tokio::test]
-async fn restore_is_batch_atomic_and_replaces_the_visible_device_catalog() {
-    let executor = Arc::new(SerializedInMemoryExecutor::default());
-    let installer = Runtime::with_serialized_replica_executor(executor.clone());
-    for suffix in ["a", "b"] {
-        installer
-            .install_or_replace_account(
-                AccountId::from(format!("account-{suffix}")),
-                format!("user-{suffix}"),
-                Incarnation::from(format!("incarnation-{suffix}")),
-            )
-            .await
-            .unwrap();
-    }
-
-    let restored = Runtime::with_serialized_replica_executor(executor.clone());
-    restored
-        .restore_known_accounts(vec![
-            AccountId::from("account-a"),
-            AccountId::from("account-b"),
-        ])
-        .await
-        .unwrap();
-    assert_eq!(restored.replica().snapshots().len(), 2);
-    restored
-        .restore_known_accounts(vec![AccountId::from("account-a")])
-        .await
-        .unwrap();
-    assert_eq!(
-        restored
-            .replica()
-            .snapshots()
-            .into_iter()
-            .map(|snapshot| snapshot.account_id)
-            .collect::<Vec<_>>(),
-        vec![AccountId::from("account-a")]
-    );
-
-    let failed =
-        Runtime::with_serialized_replica_executor(Arc::new(SerializedInMemoryExecutor::default()));
-    let error = failed
-        .restore_known_accounts(vec![AccountId::from("missing"), AccountId::from("missing")])
-        .await
-        .unwrap_err();
-    assert_eq!(error.code, RuntimeErrorCode::InvariantViolation);
-    assert!(failed.replica().snapshots().is_empty());
-    let failed_status = Arc::new(ProjectionSink::default());
-    let _failed_observation = failed
-        .observe(
-            ObservationRequest::RuntimeStatus { account_id: None },
-            failed_status.clone(),
-        )
-        .unwrap();
-    let RuntimeProjection::RuntimeStatus(projected) = failed_status.0.lock().unwrap()[0].clone()
-    else {
-        panic!("expected Runtime status projection");
-    };
-    assert!(projected.accounts.is_empty());
-
-    let missing_after_valid = Runtime::with_serialized_replica_executor(executor);
-    let error = missing_after_valid
-        .restore_known_accounts(vec![
-            AccountId::from("account-a"),
-            AccountId::from("missing"),
-        ])
-        .await
-        .unwrap_err();
-    assert_eq!(error.code, RuntimeErrorCode::AccountMissing);
-    assert!(missing_after_valid.replica().snapshots().is_empty());
 }
 
 #[tokio::test]
@@ -722,7 +453,7 @@ async fn runtime_status_projects_unlocked_and_locked_as_closed_states() {
 }
 
 #[tokio::test]
-async fn unlock_delivers_new_epoch_at_the_same_replica_revision() {
+async fn an_unlock_delivers_the_items_again() {
     let (runtime, account_id, _) = installed_runtime();
     let items = Arc::new(ProjectionSink::default());
     let _observation = runtime
@@ -743,7 +474,7 @@ async fn unlock_delivers_new_epoch_at_the_same_replica_revision() {
         .iter()
         .map(RuntimeProjection::revision)
         .collect();
-    assert_eq!(revisions, vec![0, 0]);
+    assert_eq!(revisions.len(), 2);
 }
 
 fn run_request(runtime: Arc<Runtime>, request: RuntimeRequest) {
@@ -755,57 +486,19 @@ fn run_request(runtime: Arc<Runtime>, request: RuntimeRequest) {
 }
 
 #[tokio::test]
-async fn guarded_plan_is_atomic_and_distinguishes_missing_from_stale() {
-    let (runtime, account_id, incarnation) = installed_runtime();
-    let replica = runtime.replica();
-
-    let missing = replica
-        .execute(GuardedCommitPlan::new(
-            AccountId::from("missing"),
-            incarnation.clone(),
-            0,
-            0,
-            vec![],
-        ))
-        .await
-        .unwrap();
-    assert_eq!(missing, PlanResult::Missing);
-
-    let stale = replica
-        .execute(GuardedCommitPlan::new(
-            account_id.clone(),
-            incarnation.clone(),
-            4,
-            0,
-            vec![],
-        ))
-        .await
-        .unwrap();
-    assert_eq!(stale, PlanResult::Stale { actual_revision: 0 });
-
-    let invalid = GuardedCommitPlan::new(
-        account_id.clone(),
-        incarnation,
-        0,
-        0,
-        vec![
-            PlanMutation::PutOptimisticItem(optimistic_item(account_id.clone(), "item-1")),
-            PlanMutation::RescheduleOperation(crate::test_fixtures::test_operation(
-                "never-accepted",
-                "item-1",
-            )),
-        ],
-    );
-    assert!(replica.execute(invalid).await.is_err());
-    let snapshot = replica.snapshot(&account_id).unwrap();
-    assert_eq!(snapshot.revision, 0);
-    assert!(snapshot.items.is_empty());
-}
-
-#[tokio::test]
 async fn durable_stale_keeps_rereading_and_recomputing_while_revisions_advance() {
-    let executor = Arc::new(StaleOnceExecutor::seeded());
-    let runtime = Runtime::with_serialized_replica_executor(executor.clone());
+    let commits = Arc::new(AtomicUsize::new(0));
+    let requested = commits.clone();
+    let executor = MemoryExecutor::with(move |state, request| {
+        if is_commit(request) {
+            let count = requested.fetch_add(1, Ordering::SeqCst);
+            if count < 9 {
+                accept_elsewhere(state, &count.to_string());
+            }
+        }
+        Ok(())
+    });
+    let runtime = Runtime::with_serialized_replica_executor(Arc::new(executor.seeded()));
     let account_id = AccountId::from("account-1");
     runtime.replica().load(&account_id).await.unwrap().unwrap();
     runtime.unlock_account(&account_id).await.unwrap();
@@ -819,17 +512,21 @@ async fn durable_stale_keeps_rereading_and_recomputing_while_revisions_advance()
         .unwrap();
 
     assert!(matches!(response, crate::RuntimeResponse::Accepted { .. }));
-    assert_eq!(executor.requested_commits.load(Ordering::SeqCst), 10);
+    assert_eq!(commits.load(Ordering::SeqCst), 10);
     let snapshot = runtime.replica().snapshot(&account_id).unwrap();
-    assert_eq!(snapshot.revision, 10);
     assert_eq!(snapshot.operations.len(), 10);
-    assert_eq!(snapshot.items.len(), 10);
 }
 
 #[tokio::test]
 async fn durable_missing_clears_the_cache_and_returns_account_missing() {
-    let executor = Arc::new(RemoveOnCommitExecutor::seeded());
-    let runtime = Runtime::with_serialized_replica_executor(executor);
+    let executor = MemoryExecutor::with(|state, request| {
+        if is_commit(request) {
+            let account_id = AccountId::from("account-1");
+            now(state.invoke(ReplicaPersistenceRequest::DeleteAccount { account_id })).unwrap();
+        }
+        Ok(())
+    });
+    let runtime = Runtime::with_serialized_replica_executor(Arc::new(executor.seeded()));
     let account_id = AccountId::from("account-1");
     runtime.replica().load(&account_id).await.unwrap().unwrap();
     runtime.unlock_account(&account_id).await.unwrap();
@@ -847,29 +544,6 @@ async fn durable_missing_clears_the_cache_and_returns_account_missing() {
 }
 
 #[tokio::test]
-async fn create_recomputes_when_revision_advances_before_the_guarded_commit_load() {
-    let executor = Arc::new(AdvanceBeforeLoadExecutor::seeded());
-    let runtime = Runtime::with_serialized_replica_executor(executor);
-    let account_id = AccountId::from("account-1");
-    runtime.replica().load(&account_id).await.unwrap().unwrap();
-    runtime.unlock_account(&account_id).await.unwrap();
-
-    let response = runtime
-        .request(
-            create_request(account_id.clone()),
-            RequestCancellation::new(),
-        )
-        .await
-        .unwrap();
-
-    assert!(matches!(response, crate::RuntimeResponse::Accepted { .. }));
-    let snapshot = runtime.replica().snapshot(&account_id).unwrap();
-    assert_eq!(snapshot.revision, 2);
-    assert_eq!(snapshot.operations.len(), 2);
-    assert_eq!(snapshot.items.len(), 2);
-}
-
-#[tokio::test]
 async fn cancellation_after_acceptance_stops_waiting_but_preserves_operation() {
     let (runtime, account_id, _incarnation) = installed_runtime();
     let cancellation = RequestCancellation::new();
@@ -883,7 +557,6 @@ async fn cancellation_after_acceptance_stops_waiting_but_preserves_operation() {
         .await
         .unwrap_err();
     assert_eq!(error.code, RuntimeErrorCode::Cancelled);
-    assert_eq!(runtime.replica().snapshot(&account_id).unwrap().revision, 1);
     assert_eq!(
         runtime
             .replica()
@@ -1028,21 +701,28 @@ fn close_waits_for_an_inflight_acceptance_before_clearing_runtime_state() {
 
 struct BlockingSink {
     revisions: Mutex<Vec<u64>>,
-    entered_revision_one: (Mutex<bool>, Condvar),
-    release_revision_one: (Mutex<bool>, Condvar),
+    entered_second_frame: (Mutex<bool>, Condvar),
+    release_second_frame: (Mutex<bool>, Condvar),
 }
 
 impl BlockingSink {
+    /// The number of frames so far.
+    fn note(&self, revision: u64) -> usize {
+        let mut revisions = self.revisions.lock().unwrap();
+        revisions.push(revision);
+        revisions.len()
+    }
+
     fn new() -> Self {
         Self {
             revisions: Mutex::new(Vec::new()),
-            entered_revision_one: (Mutex::new(false), Condvar::new()),
-            release_revision_one: (Mutex::new(false), Condvar::new()),
+            entered_second_frame: (Mutex::new(false), Condvar::new()),
+            release_second_frame: (Mutex::new(false), Condvar::new()),
         }
     }
 
     fn wait_until_blocked(&self) {
-        let (entered, changed) = &self.entered_revision_one;
+        let (entered, changed) = &self.entered_second_frame;
         let mut entered = entered.lock().unwrap();
         while !*entered {
             entered = changed.wait(entered).unwrap();
@@ -1050,7 +730,7 @@ impl BlockingSink {
     }
 
     fn release(&self) {
-        let (released, changed) = &self.release_revision_one;
+        let (released, changed) = &self.release_second_frame;
         *released.lock().unwrap() = true;
         changed.notify_all();
     }
@@ -1058,14 +738,12 @@ impl BlockingSink {
 
 impl ObservationSink for BlockingSink {
     fn publish(&self, projection: RuntimeProjection) {
-        let revision = projection.revision();
-        self.revisions.lock().unwrap().push(revision);
-        if revision == 1 {
-            let (entered, entered_changed) = &self.entered_revision_one;
+        if self.note(projection.revision()) == 2 {
+            let (entered, entered_changed) = &self.entered_second_frame;
             *entered.lock().unwrap() = true;
             entered_changed.notify_all();
 
-            let (released, release_changed) = &self.release_revision_one;
+            let (released, release_changed) = &self.release_second_frame;
             let mut released = released.lock().unwrap();
             while !*released {
                 released = release_changed.wait(released).unwrap();
@@ -1100,9 +778,12 @@ impl ReentrantRuntimeCloseSink {
 
 impl ObservationSink for ReentrantRuntimeCloseSink {
     fn publish(&self, projection: RuntimeProjection) {
-        let revision = projection.revision();
-        self.revisions.lock().unwrap().push(revision);
-        if revision != 1 {
+        let frames = {
+            let mut revisions = self.revisions.lock().unwrap();
+            revisions.push(projection.revision());
+            revisions.len()
+        };
+        if frames != 2 {
             return;
         }
         self.handle.lock().unwrap().take().unwrap().close();
@@ -1155,7 +836,7 @@ fn self_closed_callback_awaiting_concurrent_runtime_close_does_not_deadlock() {
     publisher.join().unwrap();
     closer.join().unwrap();
     runtime.publish_all();
-    assert_eq!(*sink.revisions.lock().unwrap(), vec![0, 1]);
+    assert_eq!(*sink.revisions.lock().unwrap(), vec![1, 2]);
 }
 
 #[test]
@@ -1193,7 +874,7 @@ fn concurrent_publications_are_serialized_in_strict_revision_order() {
     sink.release();
     first.join().unwrap();
 
-    assert_eq!(*sink.revisions.lock().unwrap(), vec![0, 1, 2]);
+    assert_eq!(*sink.revisions.lock().unwrap(), vec![1, 2, 3]);
 }
 
 #[test]
@@ -1245,7 +926,7 @@ fn queued_plaintext_from_an_old_lock_epoch_is_dropped_before_delivery() {
         .unwrap();
     locker.join().unwrap();
     runtime.publish_all();
-    assert_eq!(*sink.revisions.lock().unwrap(), vec![0, 1]);
+    assert_eq!(*sink.revisions.lock().unwrap(), vec![1, 2]);
 }
 
 #[test]
@@ -1299,12 +980,12 @@ fn queued_plaintext_from_an_old_incarnation_is_dropped_even_if_epoch_matches() {
         .unwrap();
     replacer.join().unwrap();
     block_on_test(runtime.unlock_account(&account_id)).unwrap();
-    assert_eq!(*sink.revisions.lock().unwrap(), vec![0, 1]);
+    assert_eq!(*sink.revisions.lock().unwrap(), vec![1, 2]);
 }
 
 #[tokio::test]
 async fn exhausted_lock_epoch_stays_fail_closed_across_retry_close_and_restart() {
-    let executor = Arc::new(SerializedInMemoryExecutor::default());
+    let executor = Arc::new(MemoryExecutor::default());
     let account_id = AccountId::from("account-1");
     let runtime = Runtime::with_serialized_replica_executor(executor.clone());
     runtime
@@ -1317,8 +998,7 @@ async fn exhausted_lock_epoch_stays_fail_closed_across_retry_close_and_restart()
         .unwrap();
     executor
         .state
-        .set_lock_epoch(&account_id, u64::MAX)
-        .unwrap();
+        .edit(&account_id, |state| state.lock_epoch = u64::MAX);
     runtime
         .restore_known_accounts(vec![account_id.clone()])
         .await
@@ -1355,7 +1035,6 @@ async fn exhausted_lock_epoch_stays_fail_closed_across_retry_close_and_restart()
         RuntimeErrorCode::AuthenticationRequired
     );
     runtime.close().await;
-    assert_eq!(executor.lock_epoch_advances.load(Ordering::SeqCst), 0);
 
     let restarted = Runtime::with_serialized_replica_executor(executor);
     restarted
@@ -1423,7 +1102,7 @@ fn close_waits_for_inflight_delivery_and_suppresses_every_later_callback() {
     publisher.join().unwrap();
 
     runtime.publish_all();
-    assert_eq!(*sink.revisions.lock().unwrap(), vec![0, 1]);
+    assert_eq!(*sink.revisions.lock().unwrap(), vec![1, 2]);
 }
 
 #[derive(Default)]
@@ -1434,9 +1113,9 @@ struct ReentrantCloseSink {
 
 impl ObservationSink for ReentrantCloseSink {
     fn publish(&self, projection: RuntimeProjection) {
-        let revision = projection.revision();
-        self.revisions.lock().unwrap().push(revision);
-        if revision == 1 {
+        let mut revisions = self.revisions.lock().unwrap();
+        revisions.push(projection.revision());
+        if revisions.len() == 2 {
             if let Some(handle) = self.handle.lock().unwrap().clone() {
                 handle.close();
             }
@@ -1463,7 +1142,7 @@ async fn observation_can_close_itself_reentrantly_without_deadlock() {
         .await
         .unwrap();
     runtime.publish_all();
-    assert_eq!(*sink.revisions.lock().unwrap(), vec![0, 1]);
+    assert_eq!(*sink.revisions.lock().unwrap(), vec![1, 2]);
 }
 
 #[tokio::test]
@@ -1496,8 +1175,8 @@ async fn plaintext_is_redacted_and_never_enters_replica_records() {
         .request(request, RequestCancellation::new())
         .await
         .unwrap();
-    let serialized =
-        serde_json::to_string(&runtime.replica().snapshot(&account_id).unwrap().items).unwrap();
+    let stored = runtime.replica().snapshot(&account_id).unwrap();
+    let serialized = serde_json::to_string(&rows(&stored.operations)).unwrap();
     assert!(!serialized.contains("correct horse"));
     assert!(!serialized.contains("person@example"));
 }
@@ -1513,10 +1192,8 @@ async fn accounts_fail_in_isolation_and_close_stops_runtime_calls() {
             Incarnation::from("incarnation-2"),
         )
         .unwrap();
-    runtime.seed_ready_personal_vault_in_memory(&second_account);
-    runtime
-        .fail_account(&account_id, RuntimeErrorCode::InvariantViolation)
-        .unwrap();
+    runtime.seed_personal_vault(&second_account);
+    runtime.fail_account(&account_id, RuntimeErrorCode::InvariantViolation);
     assert!(runtime
         .request(create_request(account_id), RequestCancellation::new())
         .await
@@ -1770,31 +1447,4 @@ fn all_item_categories_round_trip_every_existing_plaintext_field_and_fail_closed
         "category": "totp", "data": { "title": "x", "totpSecret": "secret" }
     }))
     .is_err());
-}
-
-#[tokio::test]
-async fn accepted_plan_keeps_operation_and_overlay_in_one_revision() {
-    let (runtime, account_id, incarnation) = installed_runtime();
-    let result = runtime
-        .execute_plan(GuardedCommitPlan::new(
-            account_id.clone(),
-            incarnation,
-            0,
-            0,
-            vec![
-                PlanMutation::AcceptOperation(test_operation("operation-fixture", "item-1")),
-                PlanMutation::PutOptimisticItem(optimistic_item(account_id.clone(), "item-1")),
-            ],
-        ))
-        .await
-        .unwrap();
-    assert_eq!(
-        result,
-        PlanResult::Applied {
-            replica_revision: 1
-        }
-    );
-    let snapshot = runtime.replica().snapshot(&account_id).unwrap();
-    assert_eq!(snapshot.operations.len(), 1);
-    assert_eq!(snapshot.items.len(), 1);
 }

@@ -325,7 +325,6 @@ impl Runtime {
                     .await;
                 self.complete_attachment_upload_account_retirement(account_id)
                     .await;
-                self.complete_native_account_teardown(account_id)?;
             }
             let _publication = self.publication.lock().expect("publication lock poisoned");
             if self
@@ -419,7 +418,7 @@ impl Runtime {
             .replica
             .snapshots()
             .into_iter()
-            .map(|snapshot| snapshot.account_id)
+            .map(|snapshot| snapshot.account_id.clone())
             .collect();
         accounts.extend(
             self.account_execution_locks

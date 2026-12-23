@@ -6,14 +6,13 @@ use crate::{
     auth_http::{MyInvitationMutationAnswer, TeamPageHttpRoute},
     platform_storage::CurrentSessionDocument,
     protocol::{MyInvitationAction, MyTeamInvitation},
-    replica::{BootstrapGuard, MarkRefreshRequiredPlan, PlanResult, ReplicaState},
     server_contract,
 };
 use std::collections::HashSet;
 
 struct MyInvitationFlow<'a> {
     runtime: &'a Runtime,
-    expected: ReplicaSnapshot,
+    expected: Arc<AccountState>,
     session: CurrentSessionDocument,
     http: AuthHttpClient<'a>,
     lifetime: TeamReadLifetime<'a>,
@@ -244,35 +243,9 @@ impl<'a> MyInvitationFlow<'a> {
 
     async fn force_fresh_authority_duty(&mut self) -> Result<(), RuntimeError> {
         self.require_current().await?;
-        let current = self.runtime.require_snapshot(&self.expected.account_id)?;
-        if current.bootstrap.staging_generation.is_some() {
-            self.runtime
-                .abandon_staging(&self.expected.account_id)
-                .await?;
-        }
-        let current = self.runtime.require_snapshot(&self.expected.account_id)?;
-        if current.bootstrap.state == ReplicaState::Ready
-            || current.bootstrap.state == ReplicaState::RefreshRequired
-        {
-            match self
-                .runtime
-                .replica
-                .mark_refresh_required(MarkRefreshRequiredPlan {
-                    guard: BootstrapGuard {
-                        account_id: current.account_id.clone(),
-                        user_id: current.user_id.clone(),
-                        incarnation: current.incarnation.clone(),
-                        expected_replica_revision: current.revision,
-                        expected_lock_epoch: current.lock_epoch,
-                    },
-                })
-                .await?
-            {
-                PlanResult::Applied { .. } => {}
-                PlanResult::Stale { .. } => return Err(my_invitation_authority_missing()),
-                PlanResult::Missing => return Err(my_invitation_authority_missing()),
-            }
-        }
+        self.runtime
+            .require_authority_refresh(&self.expected.account_id)
+            .await?;
         self.require_current().await
     }
 
@@ -302,7 +275,7 @@ impl<'a> MyInvitationFlow<'a> {
                 .is_some_and(|snapshot| {
                     snapshot.incarnation == self.expected.incarnation
                         && snapshot.lock_epoch == self.expected.lock_epoch
-                        && snapshot.bootstrap.state == ReplicaState::Ready
+                        && !snapshot.needs_refresh
                 })
     }
 
@@ -357,21 +330,8 @@ impl<'a> MyInvitationFlow<'a> {
             .expect("publication lock poisoned");
         self.runtime
             .require_team_page_scope(&self.expected, self.lifetime.cancellation)?;
-        let publication = self
-            .runtime
-            .foreground_attachments
-            .publication(&self.foreground);
-        let admitted = match &response {
-            RuntimeResponse::MyTeamInvitations { .. } => publication.begin(),
-            RuntimeResponse::MyTeamInvitationAccepted { .. }
-            | RuntimeResponse::MyTeamInvitationAcceptRefreshRequired { .. }
-            | RuntimeResponse::MyTeamInvitationDeclined
-            | RuntimeResponse::MyTeamInvitationUncertain { .. } => {
-                publication.begin_control_result()
-            }
-            _ => unreachable!("only current-User Invitation results enter this module"),
-        };
-        if !admitted {
+        let foreground = &self.runtime.foreground_attachments;
+        if !foreground.publication(&self.foreground).begin() {
             return Err(my_invitation_cancelled());
         }
         Ok(response)

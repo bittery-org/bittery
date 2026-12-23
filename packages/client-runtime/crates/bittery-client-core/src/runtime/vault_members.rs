@@ -14,7 +14,7 @@ use std::collections::HashSet;
 
 struct VaultMemberFlow<'a> {
     runtime: &'a Runtime,
-    expected: ReplicaSnapshot,
+    expected: Arc<AccountState>,
     metadata: AccountMetadataDocument,
     session: CurrentSessionDocument,
     http: AuthHttpClient<'a>,
@@ -50,11 +50,8 @@ impl Runtime {
                 if !flow
                     .runtime
                     .require_snapshot(&flow.expected.account_id)?
-                    .bootstrap
-                    .snapshot()
-                    .visible_vaults
-                    .iter()
-                    .any(|vault| vault.id == vault_id)
+                    .vaults
+                    .contains_key(&vault_id)
                 {
                     return Err(authority_missing());
                 }
@@ -233,27 +230,21 @@ impl<'a> VaultMemberFlow<'a> {
             .encrypted_vault_key
             .as_deref()
             .ok_or_else(authority_missing)?;
-        let visible = self
-            .runtime
-            .require_snapshot(&self.expected.account_id)?
-            .bootstrap
-            .snapshot()
-            .visible_vaults;
-        let mut matching = visible.into_iter().filter(|v| v.id == vault_id);
-        let local = matching.next().ok_or_else(authority_missing)?;
-        if matching.next().is_some()
-            || local.vault_type != AuthorityVaultType::Team
-            || !matches!(
-                local.role,
-                AuthorityVaultRole::Owner | AuthorityVaultRole::Admin
-            )
-        {
-            return Err(authority_missing());
-        }
+        let state = self.runtime.require_snapshot(&self.expected.account_id)?;
+        let local = state
+            .vault(vault_id)
+            .filter(|vault| {
+                vault.vault_type == AuthorityVaultType::Team
+                    && matches!(
+                        vault.role,
+                        AuthorityVaultRole::Owner | AuthorityVaultRole::Admin
+                    )
+            })
+            .ok_or_else(authority_missing)?;
         if local.encrypted_vault_key != wrapped {
             return Err(super::vault_key::outdated_here());
         }
-        Ok(local)
+        Ok(local.clone())
     }
 
     async fn add(

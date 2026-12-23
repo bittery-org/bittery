@@ -703,7 +703,7 @@ async fn close_drains_an_admitted_local_security_write() {
 }
 
 #[tokio::test]
-async fn newly_hidden_authority_refuses_release_and_remains_hidden_on_offline_retry() {
+async fn a_newly_hidden_vault_is_gone_after_the_unlock_and_stays_hidden_offline() {
     let http = Arc::new(OfflineTravel::default());
     let (runtime, _, _) = biometric_harness_with_http(http.clone()).await;
     biometric_request(
@@ -734,15 +734,17 @@ async fn newly_hidden_authority_refuses_release_and_remains_hidden_on_offline_re
         else {
             panic!("Expected result")
         };
-        assert_eq!(
-            accounts[0].failure,
-            Some(crate::BiometricFailure::TravelUnverified)
-        );
-        assert_eq!(
-            runtime_status(&runtime).accounts[0].access,
-            AccountAccessState::Locked
-        );
-        assert!(!runtime.has_live_master_unlock_key(&"account-1".into(), &"incarnation-1".into()));
+        assert_eq!(accounts[0].failure, None);
+        let snapshot = runtime.replica.snapshot(&"account-1".into()).unwrap();
+        assert!(!snapshot.vaults.contains_key("visible"));
+        assert!(snapshot.items.is_empty());
+        biometric_request(
+            &runtime,
+            RuntimeRequest::Lock {
+                account_id: "account-1".into(),
+            },
+        )
+        .await;
     }
 }
 
@@ -1080,9 +1082,7 @@ async fn password_unlock_all_rechecks_its_captured_scope_after_waiting_for_execu
         std::task::Poll::Ready(())
     })
     .await;
-    let mut replacement = runtime.replica.snapshot(&"account-1".into()).unwrap();
-    replacement.lock_epoch += 1;
-    runtime.replica.cache(replacement);
+    runtime.edit_account(&"account-1".into(), |state| state.lock_epoch += 1);
     platform.clear_events();
     drop(guard);
     let RuntimeResponse::AccountsUnlocked { accounts } = request.await.unwrap() else {
@@ -1419,10 +1419,9 @@ async fn biometric_enrollment_cannot_modify_replacement_after_waiting_for_execut
         std::task::Poll::Ready(())
     })
     .await;
-    let mut replacement = original;
-    replacement.incarnation = "replacement".into();
-    metadata.incarnation = replacement.incarnation.clone();
-    quick.incarnation = replacement.incarnation.clone();
+    let replacement = crate::Incarnation::from("replacement");
+    metadata.incarnation = replacement.clone();
+    quick.incarnation = replacement.clone();
     runtime
         .platform_storage
         .store_account_metadata(&metadata)
@@ -1433,7 +1432,7 @@ async fn biometric_enrollment_cannot_modify_replacement_after_waiting_for_execut
         .store_quick_unlock(&quick)
         .await
         .unwrap();
-    runtime.replica.cache(replacement.clone());
+    runtime.edit_account(&account_id, |state| state.incarnation = replacement.clone());
     platform.clear_events();
     drop(held);
     assert!(matches!(
@@ -1446,7 +1445,7 @@ async fn biometric_enrollment_cannot_modify_replacement_after_waiting_for_execut
     assert_eq!(platform.invocation_count(), 0);
     assert!(runtime
         .platform_storage
-        .load_biometric_unlock(&account_id, &replacement.incarnation)
+        .load_biometric_unlock(&account_id, &replacement)
         .await
         .unwrap()
         .is_none());

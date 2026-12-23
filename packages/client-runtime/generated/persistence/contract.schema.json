@@ -15,367 +15,42 @@
     "response"
   ],
   "$defs": {
-    "ExpectedReplicaHead": {
+    "ReplicaCommit": {
       "type": "object",
       "properties": {
         "accountId": {
           "type": "string"
         },
-        "incarnation": {
-          "type": "string"
-        },
-        "lockEpoch": {
-          "type": "string",
-          "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$"
-        },
-        "replicaRevision": {
-          "type": "string",
-          "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$"
-        },
-        "userId": {
-          "type": "string"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "accountId",
-        "incarnation",
-        "userId",
-        "replicaRevision",
-        "lockEpoch"
-      ]
-    },
-    "ExpectedReplicaInstall": {
-      "oneOf": [
-        {
-          "type": "object",
-          "properties": {
-            "accountId": {
-              "type": "string"
-            },
-            "type": {
-              "type": "string",
-              "const": "missing"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "accountId"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "accountId": {
-              "type": "string"
-            },
-            "incarnation": {
-              "type": "string"
-            },
-            "lockEpoch": {
-              "type": "string",
-              "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$"
-            },
-            "replicaRevision": {
-              "type": "string",
-              "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$"
-            },
-            "type": {
-              "type": "string",
-              "const": "present"
-            },
-            "userId": {
-              "type": "string"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "accountId",
-            "userId",
-            "incarnation",
-            "replicaRevision",
-            "lockEpoch"
-          ]
-        }
-      ]
-    },
-    "LockEpochAdvanceResult": {
-      "oneOf": [
-        {
-          "type": "object",
-          "properties": {
-            "lockEpoch": {
-              "type": "string",
-              "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$"
-            },
-            "type": {
-              "type": "string",
-              "const": "applied"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "lockEpoch"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "type": {
-              "type": "string",
-              "const": "stale"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "type": {
-              "type": "string",
-              "const": "missing"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type"
-          ]
-        }
-      ]
-    },
-    "PlanResult": {
-      "oneOf": [
-        {
-          "type": "object",
-          "properties": {
-            "replicaRevision": {
-              "type": "string",
-              "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$"
-            },
-            "type": {
-              "type": "string",
-              "const": "applied"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "replicaRevision"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "actualRevision": {
-              "type": "string",
-              "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$"
-            },
-            "type": {
-              "type": "string",
-              "const": "stale"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "actualRevision"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "type": {
-              "type": "string",
-              "const": "missing"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type"
-          ]
-        }
-      ]
-    },
-    "PreparedLockEpochAdvance": {
-      "type": "object",
-      "properties": {
-        "expected": {
-          "$ref": "#/$defs/ExpectedReplicaHead"
-        },
-        "nextHead": {
-          "$ref": "#/$defs/ReplicaHead"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "expected",
-        "nextHead"
-      ]
-    },
-    "PreparedReplicaCommit": {
-      "type": "object",
-      "properties": {
-        "expected": {
-          "$ref": "#/$defs/ExpectedReplicaHead"
-        },
-        "nextHead": {
-          "$ref": "#/$defs/ReplicaHead"
-        },
-        "writes": {
+        "delete": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/PreparedReplicaWrite"
+            "$ref": "#/$defs/RowKey"
+          }
+        },
+        "expectedMark": {
+          "description": "`null` expects that the Account has no head yet.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "head": {
+          "$ref": "#/$defs/StoredHead"
+        },
+        "put": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StoredRow"
           }
         }
       },
       "additionalProperties": false,
       "required": [
-        "expected",
-        "nextHead",
-        "writes"
-      ]
-    },
-    "PreparedReplicaInstall": {
-      "type": "object",
-      "properties": {
-        "expected": {
-          "$ref": "#/$defs/ExpectedReplicaInstall"
-        },
-        "nextHead": {
-          "$ref": "#/$defs/ReplicaHead"
-        },
-        "writes": {
-          "type": "array",
-          "default": [],
-          "items": {
-            "$ref": "#/$defs/PreparedReplicaWrite"
-          }
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "expected",
-        "nextHead",
-        "writes"
-      ]
-    },
-    "PreparedReplicaWrite": {
-      "oneOf": [
-        {
-          "type": "object",
-          "properties": {
-            "row": {
-              "$ref": "#/$defs/StoredReplicaRow"
-            },
-            "type": {
-              "type": "string",
-              "const": "put"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "row"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "key": {
-              "$ref": "#/$defs/ReplicaRowKey"
-            },
-            "store": {
-              "$ref": "#/$defs/ReplicaStore"
-            },
-            "type": {
-              "type": "string",
-              "const": "delete"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "store",
-            "key"
-          ]
-        }
-      ]
-    },
-    "ReplicaHead": {
-      "type": "object",
-      "properties": {
-        "accountId": {
-          "type": "string"
-        },
-        "failure": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/RuntimeErrorCode"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "incarnation": {
-          "type": "string"
-        },
-        "lockEpoch": {
-          "type": "string",
-          "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$"
-        },
-        "replicaRevision": {
-          "type": "string",
-          "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$"
-        },
-        "userId": {
-          "type": "string"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
         "accountId",
-        "userId",
-        "incarnation",
-        "replicaRevision",
-        "lockEpoch",
-        "failure"
-      ]
-    },
-    "ReplicaInstallResult": {
-      "oneOf": [
-        {
-          "type": "object",
-          "properties": {
-            "type": {
-              "type": "string",
-              "const": "applied"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "type": {
-              "type": "string",
-              "const": "stale"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type"
-          ]
-        }
+        "expectedMark",
+        "head",
+        "put",
+        "delete"
       ]
     },
     "ReplicaPersistenceRequest": {
@@ -400,25 +75,8 @@
         {
           "type": "object",
           "properties": {
-            "prepared": {
-              "$ref": "#/$defs/PreparedReplicaInstall"
-            },
-            "type": {
-              "type": "string",
-              "const": "install"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "prepared"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "prepared": {
-              "$ref": "#/$defs/PreparedReplicaCommit"
+            "commit": {
+              "$ref": "#/$defs/ReplicaCommit"
             },
             "type": {
               "type": "string",
@@ -428,32 +86,14 @@
           "additionalProperties": false,
           "required": [
             "type",
-            "prepared"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "prepared": {
-              "$ref": "#/$defs/PreparedLockEpochAdvance"
-            },
-            "type": {
-              "type": "string",
-              "const": "advanceLockEpoch"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "prepared"
+            "commit"
           ]
         },
         {
           "type": "object",
           "properties": {
             "accountId": {
-              "type": "string",
-              "minLength": 1
+              "type": "string"
             },
             "type": {
               "type": "string",
@@ -489,7 +129,7 @@
             "head": {
               "anyOf": [
                 {
-                  "$ref": "#/$defs/ReplicaHead"
+                  "$ref": "#/$defs/StoredHead"
                 },
                 {
                   "type": "null"
@@ -499,7 +139,7 @@
             "rows": {
               "type": "array",
               "items": {
-                "$ref": "#/$defs/StoredReplicaRow"
+                "$ref": "#/$defs/StoredRow"
               }
             },
             "type": {
@@ -515,27 +155,11 @@
           ]
         },
         {
+          "description": "`applied` is false when somebody else changed the Account since the expected mark.",
           "type": "object",
           "properties": {
-            "result": {
-              "$ref": "#/$defs/ReplicaInstallResult"
-            },
-            "type": {
-              "type": "string",
-              "const": "installed"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "result"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "result": {
-              "$ref": "#/$defs/PlanResult"
+            "applied": {
+              "type": "boolean"
             },
             "type": {
               "type": "string",
@@ -545,24 +169,7 @@
           "additionalProperties": false,
           "required": [
             "type",
-            "result"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "result": {
-              "$ref": "#/$defs/LockEpochAdvanceResult"
-            },
-            "type": {
-              "type": "string",
-              "const": "lockEpochAdvanced"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "result"
+            "applied"
           ]
         },
         {
@@ -570,20 +177,7 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "accountDeleted"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "type": {
-              "type": "string",
-              "const": "deviceWiped"
+              "const": "deleted"
             }
           },
           "additionalProperties": false,
@@ -593,109 +187,65 @@
         }
       ]
     },
-    "ReplicaRowKey": {
+    "RowKey": {
       "type": "object",
       "properties": {
-        "accountId": {
+        "id": {
           "type": "string"
         },
-        "recordId": {
-          "type": "string"
+        "kind": {
+          "$ref": "#/$defs/RowKind"
         }
       },
       "additionalProperties": false,
       "required": [
-        "accountId",
-        "recordId"
+        "kind",
+        "id"
       ]
     },
-    "ReplicaStore": {
+    "RowKind": {
       "type": "string",
       "enum": [
-        "optimisticItems",
-        "operations",
-        "operationReceipts",
-        "replicaMetadata",
-        "bootstrapGenerations",
-        "bootstrapPages",
-        "authorityVaults",
-        "authorityItems"
+        "vault",
+        "item",
+        "operation"
       ]
     },
-    "RuntimeErrorCode": {
-      "oneOf": [
-        {
-          "type": "string",
-          "enum": [
-            "RECIPIENT_KEY_UNVERIFIED",
-            "RECIPIENT_KEY_CHANGED",
-            "RECIPIENT_FINGERPRINT_MISMATCH",
-            "RUNTIME_CLOSED",
-            "CANCELLED",
-            "ACCOUNT_MISSING",
-            "ACCOUNT_ALREADY_INSTALLED",
-            "ACCOUNT_FAILED",
-            "AUTHENTICATION_REQUIRED",
-            "AUTHENTICATION_UNAVAILABLE",
-            "CREDENTIAL_UNAVAILABLE",
-            "STORAGE_UNAVAILABLE",
-            "RETRYABLE_TRANSPORT",
-            "VERSION_EVIDENCE_UNAVAILABLE",
-            "AUTHORITY_MISSING",
-            "ACCESS_DENIED",
-            "READ_ONLY",
-            "QUOTA_EXCEEDED",
-            "SIZE_REJECTED",
-            "SOURCE_FAILURE",
-            "SINK_FAILURE",
-            "INVARIANT_VIOLATION"
-          ]
-        },
-        {
-          "description": "These are not the credentials of an Account. The Server does not say which part is wrong, or\nwhether the email has an Account.",
-          "type": "string",
-          "const": "CREDENTIALS_REJECTED"
-        },
-        {
-          "description": "The answer to a request was lost, and the Server then proved that it did not apply it.",
-          "type": "string",
-          "const": "NOT_APPLIED"
-        },
-        {
-          "description": "The answer to a request was lost, and Core could not find out whether the Server applied it.",
-          "type": "string",
-          "const": "OUTCOME_UNKNOWN"
-        },
-        {
-          "description": "An online-only foreground read or command could not reach the Server. Nothing is queued;\nthe host shows it as unavailable offline, distinct from a failed or absent answer.",
-          "type": "string",
-          "const": "CONNECTION_REQUIRED"
-        },
-        {
-          "description": "The Server holds a newer key of the Vault. It changed nothing.",
-          "type": "string",
-          "const": "VAULT_KEY_SUPERSEDED"
-        }
-      ]
-    },
-    "StoredReplicaRow": {
+    "StoredHead": {
+      "description": "The mark changes with every commit. Whoever wants to write names the one they have seen.",
       "type": "object",
       "properties": {
-        "key": {
-          "$ref": "#/$defs/ReplicaRowKey"
-        },
-        "payloadJson": {
+        "mark": {
           "type": "string"
         },
-        "store": {
-          "$ref": "#/$defs/ReplicaStore"
+        "payload": {
+          "type": "string"
         }
       },
       "additionalProperties": false,
       "required": [
-        "store",
-        "key",
-        "payloadJson"
+        "mark",
+        "payload"
+      ]
+    },
+    "StoredRow": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/RowKind"
+        },
+        "payload": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "id",
+        "payload"
       ]
     }
   },

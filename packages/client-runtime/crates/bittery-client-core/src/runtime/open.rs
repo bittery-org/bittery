@@ -7,7 +7,14 @@ impl Runtime {
         if self.ready.load(Ordering::SeqCst) {
             return Ok(());
         }
+        let opened = self.open_accounts().await;
+        if opened.is_err() {
+            self.replica.replace_cache(&[]);
+        }
+        opened
+    }
 
+    async fn open_accounts(&self) -> Result<(), RuntimeError> {
         self.open_local_databases().await?;
         let Some(catalog) = self.finish_interrupted_removals().await? else {
             let _publication = self.publication.lock().expect("publication lock poisoned");
@@ -18,18 +25,15 @@ impl Runtime {
         };
 
         let mut reconciled_accounts = Vec::with_capacity(catalog.accounts.len());
-        let mut restored: Vec<(
-            crate::replica::ReplicaSnapshot,
-            AccountAccessState,
-            AccountPresentation,
-        )> = Vec::with_capacity(catalog.accounts.len());
+        let mut restored: Vec<(Arc<AccountState>, AccountAccessState, AccountPresentation)> =
+            Vec::with_capacity(catalog.accounts.len());
         let mut orphaned_generations = Vec::new();
         let mut corrected = false;
 
         for account in &catalog.accounts {
             self.ensure_not_closed()?;
             let snapshot = self.load_installed_replica(account).await?;
-            let (active, orphaned) = reconcile_catalog_account(account, snapshot.as_ref())?;
+            let (active, orphaned) = reconcile_catalog_account(account, snapshot.as_deref())?;
             corrected |= active != account.active_incarnation || account.pending_install.is_some();
             if let Some(orphaned) = orphaned {
                 orphaned_generations.push((account.account_id.clone(), orphaned));
@@ -94,39 +98,6 @@ impl Runtime {
             }
         }
 
-        // Install only a private cache until local retirement and orphan cleanup finish. Public
-        // requests and subscriptions remain gated by ready=false throughout all fallible I/O.
-        {
-            let _publication = self.publication.lock().expect("publication lock poisoned");
-            self.ensure_not_closed()?;
-            self.replica.replace_cache(
-                &restored
-                    .iter()
-                    .map(|(snapshot, _, _)| snapshot.clone())
-                    .collect::<Vec<_>>(),
-            );
-        }
-        for (snapshot, _, _) in &mut restored {
-            let execution = self.account_execution_lock_internal(&snapshot.account_id)?;
-            let _execution = execution.lock().await;
-            self.ensure_not_closed()?;
-            if snapshot.bootstrap.policy_verification_pending {
-                let _publication = self.publication.lock().expect("publication lock poisoned");
-                self.foreground_attachments
-                    .restore_policy_verification_pending(
-                        &snapshot.account_id,
-                        &snapshot.incarnation,
-                    )?;
-                self.pause_travel_plaintext_delivery(&snapshot.account_id, true);
-            }
-            if self.has_vault_retirement_work(snapshot) {
-                self.resume_vault_retirements(snapshot).await?;
-            }
-            self.ensure_not_closed()?;
-            // Publishing the original restored vector would resurrect the pre-cleanup cache.
-            *snapshot = self.require_snapshot(&snapshot.account_id)?;
-        }
-
         let _publication = self.publication.lock().expect("publication lock poisoned");
         self.ensure_not_closed()?;
         self.publish_restored_accounts(&restored);
@@ -139,9 +110,9 @@ impl Runtime {
     async fn load_installed_replica(
         &self,
         account: &DeviceCatalogAccount,
-    ) -> Result<Option<crate::replica::ReplicaSnapshot>, RuntimeError> {
+    ) -> Result<Option<Arc<AccountState>>, RuntimeError> {
         let account_id = &account.account_id;
-        let loaded = self.replica.load_uncached(account_id).await;
+        let loaded = self.replica.load(account_id).await;
         let (Err(_), Some(active)) = (&loaded, &account.active_incarnation) else {
             return loaded;
         };
@@ -152,10 +123,8 @@ impl Runtime {
         let Ok(Some(metadata)) = metadata else {
             return loaded;
         };
-        self.replica
-            .restore_missing_head(account_id, &metadata.user_id, active)
-            .await?;
-        self.replica.load_uncached(account_id).await
+        let known = Some((metadata.user_id.as_str(), active));
+        self.replica.load_with_head(account_id, known).await
     }
 
     /// Finishes every removal that stopped in its last stage. An Account that still has its Replica
@@ -218,11 +187,7 @@ impl Runtime {
 
     fn publish_restored_accounts(
         &self,
-        restored: &[(
-            crate::replica::ReplicaSnapshot,
-            AccountAccessState,
-            AccountPresentation,
-        )],
+        restored: &[(Arc<AccountState>, AccountAccessState, AccountPresentation)],
     ) {
         self.recovery_accounts
             .lock()
@@ -295,7 +260,7 @@ impl Runtime {
             .replica
             .snapshots()
             .into_iter()
-            .map(|snapshot| snapshot.account_id)
+            .map(|snapshot| snapshot.account_id.clone())
             .collect();
         lock_ids.extend(account_ids.iter().cloned());
         let mut lock_ids: Vec<_> = lock_ids.into_iter().collect();
@@ -309,7 +274,12 @@ impl Runtime {
             execution_guards.push(lock.lock().await);
         }
         self.ensure_open()?;
-        let restored = self.replica.restore_known_accounts(&account_ids).await?;
+        let mut restored = Vec::new();
+        for account_id in &account_ids {
+            restored.push(self.replica.load(account_id).await?.ok_or_else(|| {
+                RuntimeError::new(RuntimeErrorCode::AccountMissing, "account is not installed")
+            })?);
+        }
         let _publication = self.publication.lock().expect("publication lock poisoned");
         let invalidated_deliveries: Vec<_> = lock_ids
             .iter()

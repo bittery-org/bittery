@@ -1,0 +1,968 @@
+{
+	"description": "What every adapter of the local store does. Each step is a request and its answer; the order of loaded rows does not matter.",
+	"cases": [
+		{
+			"name": "an Account that is not here has nothing",
+			"steps": [
+				{
+					"request": {
+						"type": "load",
+						"accountId": "a"
+					},
+					"response": {
+						"type": "loaded",
+						"head": null,
+						"rows": []
+					}
+				}
+			]
+		},
+		{
+			"name": "a commit writes the head and every row",
+			"steps": [
+				{
+					"request": {
+						"type": "commit",
+						"commit": {
+							"accountId": "a",
+							"expectedMark": null,
+							"head": {
+								"mark": "1",
+								"payload": "head"
+							},
+							"put": [
+								{
+									"kind": "vault",
+									"id": "v",
+									"payload": "vault"
+								},
+								{
+									"kind": "item",
+									"id": "i",
+									"payload": "item"
+								},
+								{
+									"kind": "operation",
+									"id": "o",
+									"payload": "work"
+								}
+							],
+							"delete": []
+						}
+					},
+					"response": {
+						"type": "committed",
+						"applied": true
+					}
+				},
+				{
+					"request": {
+						"type": "load",
+						"accountId": "a"
+					},
+					"response": {
+						"type": "loaded",
+						"head": {
+							"mark": "1",
+							"payload": "head"
+						},
+						"rows": [
+							{
+								"kind": "item",
+								"id": "i",
+								"payload": "item"
+							},
+							{
+								"kind": "operation",
+								"id": "o",
+								"payload": "work"
+							},
+							{
+								"kind": "vault",
+								"id": "v",
+								"payload": "vault"
+							}
+						]
+					}
+				}
+			]
+		},
+		{
+			"name": "a commit replaces, adds and deletes rows and keeps the others",
+			"steps": [
+				{
+					"request": {
+						"type": "commit",
+						"commit": {
+							"accountId": "a",
+							"expectedMark": null,
+							"head": {
+								"mark": "1",
+								"payload": "head"
+							},
+							"put": [
+								{
+									"kind": "vault",
+									"id": "v",
+									"payload": "vault"
+								},
+								{
+									"kind": "item",
+									"id": "i",
+									"payload": "item"
+								},
+								{
+									"kind": "operation",
+									"id": "o",
+									"payload": "work"
+								}
+							],
+							"delete": []
+						}
+					},
+					"response": {
+						"type": "committed",
+						"applied": true
+					}
+				},
+				{
+					"request": {
+						"type": "commit",
+						"commit": {
+							"accountId": "a",
+							"expectedMark": "1",
+							"head": {
+								"mark": "2",
+								"payload": "later"
+							},
+							"put": [
+								{
+									"kind": "item",
+									"id": "i",
+									"payload": "changed"
+								},
+								{
+									"kind": "item",
+									"id": "j",
+									"payload": "new"
+								}
+							],
+							"delete": [
+								{
+									"kind": "operation",
+									"id": "o"
+								}
+							]
+						}
+					},
+					"response": {
+						"type": "committed",
+						"applied": true
+					}
+				},
+				{
+					"request": {
+						"type": "load",
+						"accountId": "a"
+					},
+					"response": {
+						"type": "loaded",
+						"head": {
+							"mark": "2",
+							"payload": "later"
+						},
+						"rows": [
+							{
+								"kind": "item",
+								"id": "i",
+								"payload": "changed"
+							},
+							{
+								"kind": "item",
+								"id": "j",
+								"payload": "new"
+							},
+							{
+								"kind": "vault",
+								"id": "v",
+								"payload": "vault"
+							}
+						]
+					}
+				}
+			]
+		},
+		{
+			"name": "a commit on an outdated mark writes nothing",
+			"steps": [
+				{
+					"request": {
+						"type": "commit",
+						"commit": {
+							"accountId": "a",
+							"expectedMark": null,
+							"head": {
+								"mark": "1",
+								"payload": "head"
+							},
+							"put": [
+								{
+									"kind": "vault",
+									"id": "v",
+									"payload": "vault"
+								}
+							],
+							"delete": []
+						}
+					},
+					"response": {
+						"type": "committed",
+						"applied": true
+					}
+				},
+				{
+					"request": {
+						"type": "commit",
+						"commit": {
+							"accountId": "a",
+							"expectedMark": "1",
+							"head": {
+								"mark": "2",
+								"payload": "head"
+							},
+							"put": [],
+							"delete": []
+						}
+					},
+					"response": {
+						"type": "committed",
+						"applied": true
+					}
+				},
+				{
+					"request": {
+						"type": "commit",
+						"commit": {
+							"accountId": "a",
+							"expectedMark": "1",
+							"head": {
+								"mark": "3",
+								"payload": "lost"
+							},
+							"put": [
+								{
+									"kind": "item",
+									"id": "i",
+									"payload": "item"
+								}
+							],
+							"delete": [
+								{
+									"kind": "vault",
+									"id": "v"
+								}
+							]
+						}
+					},
+					"response": {
+						"type": "committed",
+						"applied": false
+					}
+				},
+				{
+					"request": {
+						"type": "load",
+						"accountId": "a"
+					},
+					"response": {
+						"type": "loaded",
+						"head": {
+							"mark": "2",
+							"payload": "head"
+						},
+						"rows": [
+							{
+								"kind": "vault",
+								"id": "v",
+								"payload": "vault"
+							}
+						]
+					}
+				}
+			]
+		},
+		{
+			"name": "only one of two first commits succeeds",
+			"steps": [
+				{
+					"request": {
+						"type": "commit",
+						"commit": {
+							"accountId": "a",
+							"expectedMark": null,
+							"head": {
+								"mark": "1",
+								"payload": "head"
+							},
+							"put": [
+								{
+									"kind": "vault",
+									"id": "v",
+									"payload": "vault"
+								}
+							],
+							"delete": []
+						}
+					},
+					"response": {
+						"type": "committed",
+						"applied": true
+					}
+				},
+				{
+					"request": {
+						"type": "commit",
+						"commit": {
+							"accountId": "a",
+							"expectedMark": null,
+							"head": {
+								"mark": "other",
+								"payload": "head"
+							},
+							"put": [
+								{
+									"kind": "item",
+									"id": "i",
+									"payload": "item"
+								}
+							],
+							"delete": []
+						}
+					},
+					"response": {
+						"type": "committed",
+						"applied": false
+					}
+				},
+				{
+					"request": {
+						"type": "load",
+						"accountId": "a"
+					},
+					"response": {
+						"type": "loaded",
+						"head": {
+							"mark": "1",
+							"payload": "head"
+						},
+						"rows": [
+							{
+								"kind": "vault",
+								"id": "v",
+								"payload": "vault"
+							}
+						]
+					}
+				}
+			]
+		},
+		{
+			"name": "a commit does not bring back an Account that was deleted",
+			"steps": [
+				{
+					"request": {
+						"type": "commit",
+						"commit": {
+							"accountId": "a",
+							"expectedMark": null,
+							"head": {
+								"mark": "1",
+								"payload": "head"
+							},
+							"put": [
+								{
+									"kind": "vault",
+									"id": "v",
+									"payload": "vault"
+								}
+							],
+							"delete": []
+						}
+					},
+					"response": {
+						"type": "committed",
+						"applied": true
+					}
+				},
+				{
+					"request": {
+						"type": "deleteAccount",
+						"accountId": "a"
+					},
+					"response": {
+						"type": "deleted"
+					}
+				},
+				{
+					"request": {
+						"type": "commit",
+						"commit": {
+							"accountId": "a",
+							"expectedMark": "1",
+							"head": {
+								"mark": "2",
+								"payload": "head"
+							},
+							"put": [
+								{
+									"kind": "item",
+									"id": "i",
+									"payload": "item"
+								}
+							],
+							"delete": []
+						}
+					},
+					"response": {
+						"type": "committed",
+						"applied": false
+					}
+				},
+				{
+					"request": {
+						"type": "load",
+						"accountId": "a"
+					},
+					"response": {
+						"type": "loaded",
+						"head": null,
+						"rows": []
+					}
+				}
+			]
+		},
+		{
+			"name": "rows of different kinds may share an id",
+			"steps": [
+				{
+					"request": {
+						"type": "commit",
+						"commit": {
+							"accountId": "a",
+							"expectedMark": null,
+							"head": {
+								"mark": "1",
+								"payload": "head"
+							},
+							"put": [
+								{
+									"kind": "vault",
+									"id": "x",
+									"payload": "vault"
+								},
+								{
+									"kind": "item",
+									"id": "x",
+									"payload": "item"
+								},
+								{
+									"kind": "operation",
+									"id": "x",
+									"payload": "work"
+								}
+							],
+							"delete": []
+						}
+					},
+					"response": {
+						"type": "committed",
+						"applied": true
+					}
+				},
+				{
+					"request": {
+						"type": "commit",
+						"commit": {
+							"accountId": "a",
+							"expectedMark": "1",
+							"head": {
+								"mark": "2",
+								"payload": "head"
+							},
+							"put": [],
+							"delete": [
+								{
+									"kind": "item",
+									"id": "x"
+								}
+							]
+						}
+					},
+					"response": {
+						"type": "committed",
+						"applied": true
+					}
+				},
+				{
+					"request": {
+						"type": "load",
+						"accountId": "a"
+					},
+					"response": {
+						"type": "loaded",
+						"head": {
+							"mark": "2",
+							"payload": "head"
+						},
+						"rows": [
+							{
+								"kind": "operation",
+								"id": "x",
+								"payload": "work"
+							},
+							{
+								"kind": "vault",
+								"id": "x",
+								"payload": "vault"
+							}
+						]
+					}
+				}
+			]
+		},
+		{
+			"name": "deleting a row that is not here is fine",
+			"steps": [
+				{
+					"request": {
+						"type": "commit",
+						"commit": {
+							"accountId": "a",
+							"expectedMark": null,
+							"head": {
+								"mark": "1",
+								"payload": "head"
+							},
+							"put": [],
+							"delete": []
+						}
+					},
+					"response": {
+						"type": "committed",
+						"applied": true
+					}
+				},
+				{
+					"request": {
+						"type": "commit",
+						"commit": {
+							"accountId": "a",
+							"expectedMark": "1",
+							"head": {
+								"mark": "2",
+								"payload": "head"
+							},
+							"put": [],
+							"delete": [
+								{
+									"kind": "item",
+									"id": "i"
+								}
+							]
+						}
+					},
+					"response": {
+						"type": "committed",
+						"applied": true
+					}
+				},
+				{
+					"request": {
+						"type": "load",
+						"accountId": "a"
+					},
+					"response": {
+						"type": "loaded",
+						"head": {
+							"mark": "2",
+							"payload": "head"
+						},
+						"rows": []
+					}
+				}
+			]
+		},
+		{
+			"name": "Accounts do not touch each other",
+			"steps": [
+				{
+					"request": {
+						"type": "commit",
+						"commit": {
+							"accountId": "a",
+							"expectedMark": null,
+							"head": {
+								"mark": "1",
+								"payload": "head"
+							},
+							"put": [
+								{
+									"kind": "vault",
+									"id": "v",
+									"payload": "vault"
+								},
+								{
+									"kind": "item",
+									"id": "i",
+									"payload": "item"
+								}
+							],
+							"delete": []
+						}
+					},
+					"response": {
+						"type": "committed",
+						"applied": true
+					}
+				},
+				{
+					"request": {
+						"type": "commit",
+						"commit": {
+							"accountId": "ab",
+							"expectedMark": null,
+							"head": {
+								"mark": "1",
+								"payload": "head"
+							},
+							"put": [
+								{
+									"kind": "vault",
+									"id": "v",
+									"payload": "vault"
+								},
+								{
+									"kind": "operation",
+									"id": "o",
+									"payload": "work"
+								}
+							],
+							"delete": []
+						}
+					},
+					"response": {
+						"type": "committed",
+						"applied": true
+					}
+				},
+				{
+					"request": {
+						"type": "commit",
+						"commit": {
+							"accountId": "a",
+							"expectedMark": "1",
+							"head": {
+								"mark": "2",
+								"payload": "head"
+							},
+							"put": [],
+							"delete": [
+								{
+									"kind": "vault",
+									"id": "v"
+								}
+							]
+						}
+					},
+					"response": {
+						"type": "committed",
+						"applied": true
+					}
+				},
+				{
+					"request": {
+						"type": "deleteAccount",
+						"accountId": "a"
+					},
+					"response": {
+						"type": "deleted"
+					}
+				},
+				{
+					"request": {
+						"type": "load",
+						"accountId": "a"
+					},
+					"response": {
+						"type": "loaded",
+						"head": null,
+						"rows": []
+					}
+				},
+				{
+					"request": {
+						"type": "load",
+						"accountId": "ab"
+					},
+					"response": {
+						"type": "loaded",
+						"head": {
+							"mark": "1",
+							"payload": "head"
+						},
+						"rows": [
+							{
+								"kind": "operation",
+								"id": "o",
+								"payload": "work"
+							},
+							{
+								"kind": "vault",
+								"id": "v",
+								"payload": "vault"
+							}
+						]
+					}
+				}
+			]
+		},
+		{
+			"name": "an Account that was deleted can start again",
+			"steps": [
+				{
+					"request": {
+						"type": "commit",
+						"commit": {
+							"accountId": "a",
+							"expectedMark": null,
+							"head": {
+								"mark": "1",
+								"payload": "head"
+							},
+							"put": [
+								{
+									"kind": "vault",
+									"id": "v",
+									"payload": "vault"
+								}
+							],
+							"delete": []
+						}
+					},
+					"response": {
+						"type": "committed",
+						"applied": true
+					}
+				},
+				{
+					"request": {
+						"type": "deleteAccount",
+						"accountId": "a"
+					},
+					"response": {
+						"type": "deleted"
+					}
+				},
+				{
+					"request": {
+						"type": "deleteAccount",
+						"accountId": "a"
+					},
+					"response": {
+						"type": "deleted"
+					}
+				},
+				{
+					"request": {
+						"type": "commit",
+						"commit": {
+							"accountId": "a",
+							"expectedMark": null,
+							"head": {
+								"mark": "1",
+								"payload": "head"
+							},
+							"put": [
+								{
+									"kind": "item",
+									"id": "i",
+									"payload": "item"
+								}
+							],
+							"delete": []
+						}
+					},
+					"response": {
+						"type": "committed",
+						"applied": true
+					}
+				},
+				{
+					"request": {
+						"type": "load",
+						"accountId": "a"
+					},
+					"response": {
+						"type": "loaded",
+						"head": {
+							"mark": "1",
+							"payload": "head"
+						},
+						"rows": [
+							{
+								"kind": "item",
+								"id": "i",
+								"payload": "item"
+							}
+						]
+					}
+				}
+			]
+		},
+		{
+			"name": "a wipe leaves no Account",
+			"steps": [
+				{
+					"request": {
+						"type": "commit",
+						"commit": {
+							"accountId": "a",
+							"expectedMark": null,
+							"head": {
+								"mark": "1",
+								"payload": "head"
+							},
+							"put": [
+								{
+									"kind": "vault",
+									"id": "v",
+									"payload": "vault"
+								}
+							],
+							"delete": []
+						}
+					},
+					"response": {
+						"type": "committed",
+						"applied": true
+					}
+				},
+				{
+					"request": {
+						"type": "commit",
+						"commit": {
+							"accountId": "b",
+							"expectedMark": null,
+							"head": {
+								"mark": "1",
+								"payload": "head"
+							},
+							"put": [
+								{
+									"kind": "item",
+									"id": "i",
+									"payload": "item"
+								}
+							],
+							"delete": []
+						}
+					},
+					"response": {
+						"type": "committed",
+						"applied": true
+					}
+				},
+				{
+					"request": {
+						"type": "wipeDevice"
+					},
+					"response": {
+						"type": "deleted"
+					}
+				},
+				{
+					"request": {
+						"type": "load",
+						"accountId": "a"
+					},
+					"response": {
+						"type": "loaded",
+						"head": null,
+						"rows": []
+					}
+				},
+				{
+					"request": {
+						"type": "load",
+						"accountId": "b"
+					},
+					"response": {
+						"type": "loaded",
+						"head": null,
+						"rows": []
+					}
+				}
+			]
+		},
+		{
+			"name": "a payload comes back exactly as it was",
+			"steps": [
+				{
+					"request": {
+						"type": "commit",
+						"commit": {
+							"accountId": "a",
+							"expectedMark": null,
+							"head": {
+								"mark": "1",
+								"payload": "{\"text\":\"ä\\n\\u0000 😀\"}"
+							},
+							"put": [
+								{
+									"kind": "item",
+									"id": "i 'quoted' %",
+									"payload": "  "
+								},
+								{
+									"kind": "item",
+									"id": "",
+									"payload": ""
+								}
+							],
+							"delete": []
+						}
+					},
+					"response": {
+						"type": "committed",
+						"applied": true
+					}
+				},
+				{
+					"request": {
+						"type": "load",
+						"accountId": "a"
+					},
+					"response": {
+						"type": "loaded",
+						"head": {
+							"mark": "1",
+							"payload": "{\"text\":\"ä\\n\\u0000 😀\"}"
+						},
+						"rows": [
+							{
+								"kind": "item",
+								"id": "",
+								"payload": ""
+							},
+							{
+								"kind": "item",
+								"id": "i 'quoted' %",
+								"payload": "  "
+							}
+						]
+					}
+				}
+			]
+		}
+	]
+}

@@ -114,8 +114,8 @@ impl Runtime {
                 .into_iter()
                 .filter_map(|snapshot| {
                     let identity = SyncIdentity {
-                        account_id: snapshot.account_id,
-                        incarnation: snapshot.incarnation,
+                        account_id: snapshot.account_id.clone(),
+                        incarnation: snapshot.incarnation.clone(),
                         lock_epoch: snapshot.lock_epoch,
                     };
                     self.sync_eligible(&identity).then_some(identity)
@@ -288,12 +288,7 @@ impl Runtime {
                 if self
                     .replica
                     .snapshot(&identity.account_id)
-                    .is_some_and(|snapshot| {
-                        self.travel_policy_sync_work_due(&snapshot)
-                            || (snapshot.bootstrap.state
-                                == crate::replica::ReplicaState::RefreshRequired
-                                && !self.travel_policy_verification_pending(&snapshot))
-                    })
+                    .is_some_and(|snapshot| snapshot.needs_refresh)
                 {
                     self.sync_authority(identity, &http, cancellation.clone())
                         .await?;

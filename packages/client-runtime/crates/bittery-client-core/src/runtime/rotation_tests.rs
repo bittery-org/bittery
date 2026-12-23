@@ -256,7 +256,7 @@ impl SerializedHttpExecutor for VaultServer {
             let mut page = json!({ "nextCursor": null, "syncCursor": null, "hasMore": false });
             if url.query().unwrap().contains("phase=vaults") {
                 page["phase"] = json!("vaults");
-                page["vaults"] = json!([state.vault]);
+                page["vaults"] = crate::test_fixtures::as_sent([&state.vault]);
             } else {
                 page["phase"] = json!("items");
                 page["items"] = json!([state.item]);
@@ -305,10 +305,9 @@ async fn setup(behaviour: Behaviour) -> Setup {
         .await
         .unwrap()
         .unwrap();
-    let authority = snapshot.bootstrap.snapshot();
-    let mut vault = authority.visible_vaults[0].clone();
+    let mut vault = snapshot.vaults.values().next().unwrap().as_ref().clone();
     vault.key_rotation_due = true;
-    let item = &authority.visible_items[0];
+    let item = snapshot.items.values().next().unwrap();
     let sealed = EncryptedData {
         ciphertext: item.encrypted_data.clone(),
         iv: item.encryption_iv.clone(),
@@ -326,7 +325,7 @@ async fn setup(behaviour: Behaviour) -> Setup {
     .unwrap();
     let server = Arc::new(VaultServer {
         state: Mutex::new(State {
-            item: serde_json::to_value(item).unwrap(),
+            item: serde_json::to_value(item.as_ref()).unwrap(),
             vault,
             members: vec![("member-3", other_rsa_identity().public_key.clone())],
             wrapped: HashMap::new(),
@@ -424,7 +423,7 @@ impl Setup {
 
     fn vault(&self) -> AuthorityVaultRecord {
         let snapshot = self.runtime.replica.snapshot(&self.account_id).unwrap();
-        snapshot.bootstrap.snapshot().visible_vaults[0].clone()
+        crate::test_fixtures::rows(&snapshot.vaults).remove(0)
     }
 
     fn server_version(&self) -> i32 {
@@ -492,7 +491,7 @@ async fn replacing_the_key_seals_the_whole_vault_for_exactly_its_members() {
     }
     // What the Account already held opens under the new key without another sign-in.
     let items = setup.runtime.unlocked_items.lock().unwrap()[&setup.account_id].clone();
-    assert_eq!(items.len(), 1);
+    assert_eq!(items.items.len(), 1);
     setup.runtime.close().await;
 }
 

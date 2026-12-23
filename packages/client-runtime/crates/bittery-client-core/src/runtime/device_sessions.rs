@@ -32,7 +32,7 @@ impl Runtime {
         match request {
             RuntimeRequest::ReadDeviceSessions { .. } => {
                 let sessions = list(&mut flow).await?;
-                flow.publish(RuntimeResponse::DeviceSessions { sessions }, false)
+                flow.publish(RuntimeResponse::DeviceSessions { sessions })
                     .await
             }
             RuntimeRequest::RenameDeviceSession {
@@ -124,7 +124,7 @@ async fn rename(
         session_id: session_id.to_owned(),
         device_name: device_name.to_owned(),
     };
-    flow.publish(response, true).await
+    flow.publish(response).await
 }
 
 async fn revoke(
@@ -153,7 +153,7 @@ async fn revoke(
     let response = RuntimeResponse::DeviceSessionRevoked {
         session_id: session_id.to_owned(),
     };
-    flow.publish(response, true).await
+    flow.publish(response).await
 }
 
 async fn refuse_current(
@@ -163,7 +163,7 @@ async fn refuse_current(
     let response = RuntimeResponse::CurrentDeviceSessionRevokeRefused {
         session_id: session_id.to_owned(),
     };
-    flow.publish(response, true).await
+    flow.publish(response).await
 }
 
 /// One command under the shared single-renewal rule: a 401 applied nothing, so the renewed

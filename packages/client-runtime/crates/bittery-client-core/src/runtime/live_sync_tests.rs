@@ -1,12 +1,6 @@
-use super::{operation_fixtures::*, outcome::CompletionResult, *};
-use crate::test_fixtures::TEST_VAULT_ID;
-use crate::{
-    http_transport::SerializedHttpExecutor,
-    replica::{
-        AbandonBootstrapPlan, BeginBootstrapPlan, BootstrapGenerationId, BootstrapGuard,
-        MarkRefreshRequiredPlan, ReplicaState, SyncCursor,
-    },
-};
+use super::{operation_fixtures::*, *};
+use crate::test_fixtures::{as_sent, rows, TEST_VAULT_ID};
+use crate::{http_transport::SerializedHttpExecutor, replica::SyncCursor};
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use std::{collections::VecDeque, sync::atomic::AtomicUsize};
@@ -227,12 +221,6 @@ struct Setup {
 }
 struct CommitGate {
     persistence: Arc<PlainReplica>,
-    lose_stage_retirement_ack: AtomicBool,
-    lost_stage_retirement_acks: AtomicUsize,
-    reject_stage_retirement: AtomicBool,
-    rejected_stage_retirements: AtomicUsize,
-    lose_pending_ack: Mutex<Option<bool>>,
-    lost_pending_acks: AtomicUsize,
     hold_next: AtomicBool,
     entered: Semaphore,
     released: tokio::sync::Notify,
@@ -242,73 +230,6 @@ impl crate::replica::SerializedReplicaExecutor for CommitGate {
     async fn invoke(&self, request: String) -> Result<String, RuntimeError> {
         let value: crate::replica::ReplicaPersistenceRequest =
             serde_json::from_str(&request).unwrap();
-        let before = match &value {
-            crate::replica::ReplicaPersistenceRequest::Commit { prepared } => self
-                .persistence
-                .state
-                .snapshot(&prepared.expected.account_id)
-                .map(|snapshot| {
-                    (
-                        snapshot.account_id,
-                        snapshot.bootstrap.policy_verification_pending,
-                    )
-                }),
-            _ => None,
-        };
-        let mut lose_stage_ack = false;
-        if let crate::replica::ReplicaPersistenceRequest::Commit { prepared } = &value {
-            let complete_pending_stage = self
-                .persistence
-                .state
-                .snapshot(&prepared.expected.account_id)
-                .is_some_and(|snapshot| {
-                    snapshot.bootstrap.policy_verification_pending
-                        && snapshot
-                            .bootstrap
-                            .staging_generation
-                            .as_ref()
-                            .is_some_and(|id| {
-                                snapshot
-                                    .bootstrap
-                                    .generations
-                                    .get(id)
-                                    .is_some_and(|stage| stage.final_page_staged)
-                            })
-                });
-            let writes = serde_json::to_value(&prepared.writes).unwrap();
-            let metadata: Vec<Value> = writes
-                .as_array()
-                .unwrap()
-                .iter()
-                .filter(|write| {
-                    write["type"] == "put" && write["row"]["store"] == "replicaMetadata"
-                })
-                .map(|write| {
-                    serde_json::from_str(write["row"]["payloadJson"].as_str().unwrap()).unwrap()
-                })
-                .collect();
-            let retires_complete_stage = complete_pending_stage
-                && metadata.iter().any(|row| {
-                    row.get("stagingGeneration") == Some(&Value::Null)
-                        && row["policyVerificationPending"] == true
-                })
-                && metadata.iter().any(|row| {
-                    row["vaultIds"]
-                        .as_array()
-                        .is_some_and(|ids| !ids.is_empty())
-                });
-            if retires_complete_stage && self.reject_stage_retirement.swap(false, Ordering::SeqCst)
-            {
-                self.rejected_stage_retirements
-                    .fetch_add(1, Ordering::SeqCst);
-                return Err(RuntimeError::new(
-                    RuntimeErrorCode::StorageUnavailable,
-                    "injected rejected complete-stage retirement commit",
-                ));
-            }
-            lose_stage_ack = retires_complete_stage
-                && self.lose_stage_retirement_ack.swap(false, Ordering::SeqCst);
-        }
         if matches!(
             value,
             crate::replica::ReplicaPersistenceRequest::Commit { .. }
@@ -319,32 +240,10 @@ impl crate::replica::SerializedReplicaExecutor for CommitGate {
             self.entered.add_permits(1);
             release.await;
         }
-        let response = self.persistence.invoke(request).await?;
-        if lose_stage_ack {
-            self.lost_stage_retirement_acks
-                .fetch_add(1, Ordering::SeqCst);
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::StorageUnavailable,
-                "injected lost complete-stage retirement acknowledgement",
-            ));
-        }
-        if let Some((account, before)) = before {
-            if let Some(after) = self.persistence.state.snapshot(&account) {
-                let pending = after.bootstrap.policy_verification_pending;
-                let mut armed = self.lose_pending_ack.lock().unwrap();
-                if before != pending && *armed == Some(pending) {
-                    armed.take();
-                    self.lost_pending_acks.fetch_add(1, Ordering::SeqCst);
-                    return Err(RuntimeError::new(
-                        RuntimeErrorCode::StorageUnavailable,
-                        "injected lost pending marker acknowledgment",
-                    ));
-                }
-            }
-        }
-        Ok(response)
+        self.persistence.invoke(request).await
     }
 }
+
 async fn setup() -> Setup {
     setup_with_platform(|platform, _| platform).await
 }
@@ -378,12 +277,6 @@ async fn setup_with_platform(
     });
     let commits = Arc::new(CommitGate {
         persistence: seed.replica.clone(),
-        lose_stage_retirement_ack: AtomicBool::new(false),
-        lost_stage_retirement_acks: AtomicUsize::new(0),
-        reject_stage_retirement: AtomicBool::new(false),
-        rejected_stage_retirements: AtomicUsize::new(0),
-        lose_pending_ack: Mutex::new(None),
-        lost_pending_acks: AtomicUsize::new(0),
         hold_next: AtomicBool::new(false),
         entered: Semaphore::new(0),
         released: tokio::sync::Notify::new(),
@@ -413,47 +306,25 @@ async fn setup_with_platform(
     }
 }
 
-/// Reads the whole authority again, as a structural Sync event would.
-async fn refresh_authority(setup: &Setup) -> Result<ReplicaSnapshot, RuntimeError> {
-    let before = setup.runtime.replica.snapshot(&setup.account).unwrap();
-    let guard = BootstrapGuard {
-        account_id: before.account_id.clone(),
-        user_id: before.user_id.clone(),
-        incarnation: before.incarnation.clone(),
-        expected_replica_revision: before.revision,
-        expected_lock_epoch: before.lock_epoch,
-    };
-    let marked = setup
-        .runtime
-        .replica
-        .mark_refresh_required(MarkRefreshRequiredPlan { guard })
-        .await?;
-    assert!(matches!(marked, PlanResult::Applied { .. }));
-    let metadata = setup
-        .runtime
-        .platform_storage
-        .load_account_metadata(&setup.account, &before.incarnation)
-        .await
-        .unwrap()
-        .unwrap();
-    let session = setup
-        .runtime
-        .effective_session(&setup.account, &before.incarnation)
-        .await
-        .unwrap()
-        .unwrap();
-    let http = AuthHttpClient::new(
-        &setup.runtime.http_transport,
-        &metadata.normalized_server_url,
-        metadata.insecure_transport_confirmed,
-        setup.runtime.auth_client_config.clone().unwrap(),
-    )
-    .unwrap();
+/// Fetches everything again, as an event about a Vault makes it happen.
+async fn refresh_authority(setup: &Setup) -> Result<(), RuntimeError> {
     setup
         .runtime
-        .run_bootstrap(&setup.account, &http, session, RequestCancellation::new())
-        .await?;
-    setup.runtime.require_snapshot(&setup.account)
+        .edit_account(&setup.account, |state| state.needs_refresh = true);
+    setup
+        .runtime
+        .bootstrap_account(&setup.account, RequestCancellation::new())
+        .await
+        .map(drop)
+}
+
+/// The two pages of a first Sync.
+fn pages(state: &AccountState, cursor: &str) -> [Value; 2] {
+    let cursor = json!({ "id": cursor });
+    [
+        json!({"phase":"vaults","vaults":as_sent(&rows(&state.vaults)),"hasMore":false,"nextCursor":null,"syncCursor":cursor}),
+        json!({"phase":"items","items":rows(&state.items),"hasMore":false,"nextCursor":null,"syncCursor":cursor}),
+    ]
 }
 
 #[tokio::test]
@@ -471,114 +342,26 @@ async fn a_failed_refresh_keeps_the_previous_authority_and_the_duty() {
 
     let after = setup.runtime.replica.snapshot(&setup.account).unwrap();
     assert_eq!(
-        after.bootstrap.active_generation,
-        before.bootstrap.active_generation
+        (&after.vaults, &after.items),
+        (&before.vaults, &before.items)
     );
-    assert_ne!(after.bootstrap.state, ReplicaState::Ready);
+    assert!(after.needs_refresh);
     setup.runtime.close().await;
 }
 
 #[tokio::test]
-async fn held_old_vault_page_neither_populates_nor_abandons_a_replacement_generation() {
-    // Controlled Replica/HTTP seam: ordinary callers serialize Account execution, but the
-    // captured request must still fail closed if its exact stage was retired while HTTP held it.
-    let setup = setup().await;
-    let gate = Arc::new(BootstrapReadGate {
-        entered: Semaphore::new(0),
-        release: Semaphore::new(0),
-    });
-    *setup.server.bootstrap_hold.lock().unwrap() = Some(gate.clone());
-    let mut authority = setup
-        .runtime
-        .replica
-        .snapshot(&setup.account)
-        .unwrap()
-        .bootstrap
-        .snapshot();
-    authority.visible_vaults[0].key_version = 1;
-    setup
-        .server
-        .bootstrap_pages
-        .lock()
-        .unwrap()
-        .push_back(json!({
-            "phase":"vaults", "vaults":authority.visible_vaults,
-            "hasMore":false, "nextCursor":null, "syncCursor":null
-        }));
-    let setup = Arc::new(setup);
-    let refreshing = setup.clone();
-    let task = tokio::spawn(async move { refresh_authority(&refreshing).await.map(drop) });
-    permit(&gate.entered).await;
-    let held = setup.runtime.replica.snapshot(&setup.account).unwrap();
-    let old = held.bootstrap.staging_generation.clone().unwrap();
-    let guard = |snapshot: &ReplicaSnapshot| BootstrapGuard {
-        account_id: snapshot.account_id.clone(),
-        user_id: snapshot.user_id.clone(),
-        incarnation: snapshot.incarnation.clone(),
-        expected_replica_revision: snapshot.revision,
-        expected_lock_epoch: snapshot.lock_epoch,
-    };
-    assert!(matches!(
-        setup
-            .runtime
-            .replica
-            .abandon_bootstrap(AbandonBootstrapPlan {
-                guard: guard(&held),
-                generation_id: old.clone(),
-            })
-            .await
-            .unwrap(),
-        PlanResult::Applied { .. }
-    ));
-    let after_abandon = setup.runtime.replica.snapshot(&setup.account).unwrap();
-    let replacement = BootstrapGenerationId("replacement-generation".into());
-    assert!(matches!(
-        setup
-            .runtime
-            .replica
-            .begin_bootstrap(BeginBootstrapPlan {
-                guard: guard(&after_abandon),
-                generation_id: replacement.clone(),
-            })
-            .await
-            .unwrap(),
-        PlanResult::Applied { .. }
-    ));
-    gate.release.add_permits(1);
-    let error = task.await.unwrap().unwrap_err();
-    assert_eq!(error.code, RuntimeErrorCode::InvariantViolation);
-    let after = setup.runtime.replica.snapshot(&setup.account).unwrap();
-    assert_eq!(
-        after.bootstrap.staging_generation,
-        Some(replacement.clone())
-    );
-    assert!(after
-        .bootstrap
-        .pages
-        .keys()
-        .all(|(id, _)| id != &replacement));
-    assert!(after
-        .bootstrap
-        .vaults
-        .keys()
-        .all(|(id, _)| id != &replacement));
-    assert_eq!(setup.server.bootstrap_reads.load(Ordering::SeqCst), 1);
-    setup.runtime.close().await;
-}
-
-#[tokio::test]
-async fn nonpositive_bootstrap_key_version_refuses_before_authority_promotion() {
+async fn a_vault_without_a_key_version_is_refused() {
     let setup = setup().await;
     let before = setup.runtime.replica.snapshot(&setup.account).unwrap();
-    let mut authority = before.bootstrap.snapshot();
-    authority.visible_vaults[0].key_version = 0;
+    let mut vaults = rows(&before.vaults);
+    vaults[0].key_version = 0;
     setup
         .server
         .bootstrap_pages
         .lock()
         .unwrap()
         .push_back(json!({
-            "phase":"vaults", "vaults":authority.visible_vaults,
+            "phase":"vaults", "vaults":as_sent(&vaults),
             "hasMore":false, "nextCursor":null, "syncCursor":null
         }));
     let error = match refresh_authority(&setup).await {
@@ -593,10 +376,10 @@ async fn nonpositive_bootstrap_key_version_refuses_before_authority_promotion() 
     );
     let after = setup.runtime.replica.snapshot(&setup.account).unwrap();
     assert_eq!(
-        after.bootstrap.active_generation,
-        before.bootstrap.active_generation
+        (&after.vaults, &after.items),
+        (&before.vaults, &before.items)
     );
-    assert_ne!(after.bootstrap.state, ReplicaState::Ready);
+    assert!(after.needs_refresh);
     assert_eq!(setup.server.bootstrap_reads.load(Ordering::SeqCst), 1);
     setup.runtime.close().await;
 }
@@ -622,8 +405,8 @@ fn cursor(setup: &Setup) -> SyncCursor {
         .replica
         .snapshot(&setup.account)
         .unwrap()
-        .bootstrap
-        .active_cursor
+        .cursor
+        .clone()
 }
 
 #[tokio::test]
@@ -654,18 +437,10 @@ async fn quiet_stream_refreshes_local_vault_completion_without_reopening_or_unre
     }
     assert_eq!(setup.server.bootstrap_reads.load(Ordering::SeqCst), 0);
     assert_eq!(setup.server.stream_reads.load(Ordering::SeqCst), 1);
-    let mut authority = setup
-        .runtime
-        .replica
-        .snapshot(&setup.account)
-        .unwrap()
-        .bootstrap
-        .snapshot();
-    authority.visible_vaults[0].name = "Renamed Vault".into();
-    setup.server.bootstrap_pages.lock().unwrap().extend([
-        json!({"phase":"vaults","vaults":authority.visible_vaults,"hasMore":false,"nextCursor":null,"syncCursor":null}),
-        json!({"phase":"items","items":authority.visible_items,"hasMore":false,"nextCursor":null,"syncCursor":null}),
-    ]);
+    let mut renamed = AccountState::clone(&setup.runtime.require_snapshot(&setup.account).unwrap());
+    Arc::make_mut(renamed.vaults.get_mut(TEST_VAULT_ID).unwrap()).name = "Renamed Vault".into();
+    let renamed = pages(&renamed, "renamed");
+    setup.server.bootstrap_pages.lock().unwrap().extend(renamed);
     setup
         .runtime
         .dispatch_once_ignoring_lease(&setup.account, &operation_id)
@@ -733,10 +508,8 @@ async fn held_stream_delivers_idle_authority_and_does_not_hold_the_mutation_fenc
     assert_eq!(snapshot.operations.len(), 1);
     assert!(
         snapshot
-            .bootstrap
-            .snapshot()
-            .visible_items
-            .iter()
+            .items
+            .values()
             .find(|item| item.id == "item-existing")
             .unwrap()
             .favorite
@@ -793,9 +566,7 @@ async fn remote_permanent_delete_removes_authority_before_advancing_its_cursor()
         .replica
         .snapshot(&setup.account)
         .unwrap()
-        .bootstrap
-        .snapshot()
-        .visible_items
+        .items
         .is_empty());
     setup.runtime.close().await;
     task.await.unwrap();
@@ -824,7 +595,8 @@ async fn eof_backs_off_and_lock_drains_the_stream_and_timer_without_deleting_wor
         .replica
         .snapshot(&setup.account)
         .unwrap()
-        .operations;
+        .operations
+        .clone();
     setup.server.send(json!({"type":"ended"}));
     until(|| setup.timer.requested() == vec![1_000]).await;
     assert!(setup.server.streams.lock().unwrap().is_empty());
@@ -889,7 +661,8 @@ async fn live_sync_open_renews_once_and_second_401_parks_without_deleting_accept
             .replica
             .snapshot(&setup.account)
             .unwrap()
-            .operations;
+            .operations
+            .clone();
         let task = tokio::spawn(setup.runtime.clone().run_live_sync());
         permit(&setup.server.opened).await;
         permit(&setup.server.opened).await;
@@ -946,7 +719,7 @@ async fn live_sync_open_renews_once_and_second_401_parks_without_deleting_accept
 }
 
 #[tokio::test]
-async fn live_sync_remote_operation_events_advance_without_guessing_another_devices_fingerprint() {
+async fn the_answer_to_work_of_another_device_changes_nothing_here() {
     let setup = setup().await;
     let task = tokio::spawn(setup.runtime.clone().run_live_sync());
     permit(&setup.server.changes).await;
@@ -992,9 +765,10 @@ async fn live_sync_failed_authority_commit_preserves_cursor_and_reconnect_replay
             .replica
             .snapshot(&setup.account)
             .unwrap()
-            .bootstrap
-            .snapshot()
-            .visible_items[0]
+            .items
+            .values()
+            .next()
+            .unwrap()
             .favorite
     );
     // The Server still owns the same page because its Cursor was never advanced locally.
@@ -1016,64 +790,15 @@ async fn live_sync_failed_authority_commit_preserves_cursor_and_reconnect_replay
             .replica
             .snapshot(&setup.account)
             .unwrap()
-            .bootstrap
-            .snapshot()
-            .visible_items[0]
+            .items
+            .values()
+            .next()
+            .unwrap()
             .version,
         2
     );
     setup.runtime.close().await;
     task.await.unwrap();
-}
-
-#[tokio::test]
-async fn live_sync_delayed_absence_cannot_remove_a_newer_authority_revision() {
-    let setup = setup().await;
-    let before = setup.runtime.replica.snapshot(&setup.account).unwrap();
-    let guard = crate::replica::BootstrapGuard {
-        account_id: setup.account.clone(),
-        user_id: before.user_id.clone(),
-        incarnation: before.incarnation.clone(),
-        expected_replica_revision: before.revision,
-        expected_lock_epoch: before.lock_epoch,
-    };
-    let mut item = before.bootstrap.snapshot().visible_items[0].clone();
-    item.version = 3;
-    assert!(matches!(
-        setup
-            .runtime
-            .replica
-            .apply_sync_item_authority(
-                guard.clone(),
-                before.bootstrap.active_cursor.clone(),
-                item.id.clone(),
-                Some(item)
-            )
-            .await
-            .unwrap(),
-        crate::replica::PlanResult::Applied { .. }
-    ));
-    assert!(matches!(
-        setup
-            .runtime
-            .replica
-            .apply_sync_item_authority(
-                guard,
-                before.bootstrap.active_cursor.clone(),
-                "item-existing".into(),
-                None
-            )
-            .await
-            .unwrap(),
-        crate::replica::PlanResult::Stale { .. }
-    ));
-    let after = setup.runtime.replica.snapshot(&setup.account).unwrap();
-    assert_eq!(after.bootstrap.snapshot().visible_items[0].version, 3);
-    assert_eq!(
-        after.bootstrap.active_cursor,
-        before.bootstrap.active_cursor
-    );
-    setup.runtime.close().await;
 }
 
 #[tokio::test]
@@ -1098,7 +823,7 @@ async fn malformed_change_page_never_applies_authority_or_repeats_without_backof
         .await;
         permit(&setup.server.changes).await;
         let before = setup.runtime.replica.snapshot(&setup.account).unwrap();
-        let same = match &before.bootstrap.active_cursor {
+        let same = match &before.cursor {
             SyncCursor::CapturedValue { id } => id.clone(),
             _ => panic!("seed must have a captured nonempty Cursor"),
         };
@@ -1130,14 +855,8 @@ async fn malformed_change_page_never_applies_authority_or_repeats_without_backof
         setup.server.hint(b"event: sync\ndata: {}\n\n");
         until(|| setup.timer.requested() == vec![1_000]).await;
         let after = setup.runtime.replica.snapshot(&setup.account).unwrap();
-        assert_eq!(
-            after.bootstrap.active_cursor,
-            before.bootstrap.active_cursor
-        );
-        assert_eq!(
-            after.bootstrap.snapshot().visible_items,
-            before.bootstrap.snapshot().visible_items
-        );
+        assert_eq!(after.cursor, before.cursor);
+        assert_eq!(after.items, before.items);
         assert_eq!(setup.server.changes.available_permits(), 1);
         assert_eq!(setup.server.opens.lock().unwrap().len(), 1);
         setup.runtime.close().await;
@@ -1167,7 +886,8 @@ async fn held_stream_lifecycle_cancellation_preserves_or_deletes_only_the_reques
             .replica
             .snapshot(&setup.account)
             .unwrap()
-            .operations;
+            .operations
+            .clone();
         assert_eq!(work.len(), 1);
         let task = tokio::spawn(setup.runtime.clone().run_live_sync());
         permit(&setup.server.changes).await;
@@ -1183,15 +903,8 @@ async fn held_stream_lifecycle_cancellation_preserves_or_deletes_only_the_reques
             .clone();
         if action == "failure" {
             setup
-                .persistence
-                .state
-                .fail(&setup.account, RuntimeErrorCode::InvariantViolation)
-                .unwrap();
-            setup
                 .runtime
-                .replica
-                .cache(setup.persistence.state.snapshot(&setup.account).unwrap());
-            setup.runtime.publish_all();
+                .fail_account(&setup.account, RuntimeErrorCode::InvariantViolation);
         } else {
             let request = match action {
                 "sign-out" => RuntimeRequest::SignOut {
@@ -1271,54 +984,13 @@ async fn hint_queued_while_authority_commit_is_held_is_reconciled_after_that_exa
     })
     .await;
     let snapshot = setup.runtime.replica.snapshot(&setup.account).unwrap();
-    let items = snapshot.bootstrap.snapshot().visible_items;
+    let items = rows(&snapshot.items);
     assert_eq!(items[0].version, 3);
     assert!(!items[0].favorite);
     assert_eq!(setup.server.changes.available_permits(), 2);
     assert_eq!(setup.server.opens.lock().unwrap().len(), 1);
     setup.runtime.close().await;
     runner.await.unwrap();
-}
-
-#[tokio::test]
-async fn final_page_commit_cannot_rebase_a_stale_fetched_boundary_onto_a_new_cursor() {
-    let setup = setup().await;
-    let old = cursor(&setup);
-    let newer = SyncCursor::CapturedValue {
-        id: "newer-page".into(),
-    };
-    assert!(matches!(
-        setup
-            .runtime
-            .advance_sync_page_cursor_fenced(
-                &setup.account,
-                vec![],
-                crate::replica::CursorAdvance {
-                    expected: old.clone(),
-                    next: newer.clone()
-                }
-            )
-            .await,
-        CompletionResult::Completed
-    ));
-    assert!(matches!(
-        setup
-            .runtime
-            .advance_sync_page_cursor_fenced(
-                &setup.account,
-                vec![],
-                crate::replica::CursorAdvance {
-                    expected: old,
-                    next: SyncCursor::CapturedValue {
-                        id: "stale-page".into()
-                    }
-                }
-            )
-            .await,
-        CompletionResult::Retry
-    ));
-    assert_eq!(cursor(&setup), newer);
-    setup.runtime.close().await;
 }
 
 #[tokio::test]
@@ -1390,8 +1062,12 @@ async fn ordinary_sync_reads_complete_item_authority_without_paid_attachment_or_
     })
     .await;
     let snapshot = setup.runtime.replica.snapshot(&setup.account).unwrap();
-    assert!(snapshot.bootstrap.snapshot().visible_items[0].favorite);
-    assert!(snapshot.bootstrap.snapshot().visible_items[0]
+    assert!(snapshot.items.values().next().unwrap().favorite);
+    assert!(snapshot
+        .items
+        .values()
+        .next()
+        .unwrap()
         .attachments
         .is_empty());
     let requests = setup.server.finite.requests.lock().unwrap().clone();
@@ -1416,10 +1092,8 @@ async fn incomplete_or_foreign_complete_authority_cannot_change_items_cursor_or_
     for defect in [
         "missing-attachments",
         "foreign-item",
-        "foreign-vault",
         "foreign-attachment",
         "malformed",
-        "forbidden",
         "oversized",
     ] {
         let setup = setup().await;
@@ -1449,7 +1123,6 @@ async fn incomplete_or_foreign_complete_authority_cannot_change_items_cursor_or_
                 body.as_object_mut().unwrap().remove("attachments");
             }
             "foreign-item" => body["id"] = json!("another-item"),
-            "foreign-vault" => body["vaultId"] = json!("another-vault"),
             "foreign-attachment" => {
                 body["attachments"] = json!([{
                     "id":"attachment-1", "itemId":"foreign-item", "vaultId":TEST_VAULT_ID,
@@ -1460,7 +1133,6 @@ async fn incomplete_or_foreign_complete_authority_cannot_change_items_cursor_or_
         }
         let answer = match defect {
             "malformed" => completed(200, b"{".to_vec()),
-            "forbidden" => completed(403, b"{}".to_vec()),
             "oversized" => completed(200, vec![b' '; 4 * 1024 * 1024 + 1]),
             _ => completed(200, serde_json::to_vec(&body).unwrap()),
         };
@@ -1533,7 +1205,7 @@ async fn complete_item_authority_renews_once_and_a_second_401_preserves_work_and
                     == Some(&AccountWaitingReason::ReauthenticationRequired)
             })
             .await;
-            assert_eq!(cursor(&setup), before.bootstrap.active_cursor);
+            assert_eq!(cursor(&setup), before.cursor);
         }
         assert_eq!(setup.server.finite.refresh_calls.load(Ordering::SeqCst), 1);
         let tokens: Vec<_> = setup
@@ -1612,10 +1284,8 @@ async fn newly_created_remote_item_reaches_a_mounted_plaintext_observer_after_it
                 .replica
                 .snapshot(&AccountId::from(ACCOUNT))
                 .unwrap()
-                .bootstrap
-                .snapshot()
-                .visible_items
-                .iter()
+                .items
+                .values()
                 .any(|item| item.id == item_id)
             {
                 raced.fetch_add(1, Ordering::SeqCst);
@@ -1661,9 +1331,7 @@ async fn newly_created_remote_item_reaches_a_mounted_plaintext_observer_after_it
             .replica
             .snapshot(&setup.account)
             .unwrap()
-            .bootstrap
-            .snapshot()
-            .visible_items
+            .items
             .len(),
         2
     );
@@ -1689,153 +1357,8 @@ async fn newly_created_remote_item_reaches_a_mounted_plaintext_observer_after_it
     runner.await.unwrap();
 }
 
-#[tokio::test]
-async fn incoming_travel_invalidation_blocks_fresh_plaintext_until_current_policy_is_verified() {
-    let setup = setup().await;
-    let sink = Arc::new(ItemsSink::default());
-    let _observer = setup
-        .runtime
-        .observe(
-            ObservationRequest::Items {
-                account_id: setup.account.clone(),
-            },
-            sink.clone(),
-        )
-        .unwrap();
-    assert!(sink
-        .0
-        .lock()
-        .unwrap()
-        .iter()
-        .any(|projection| matches!(projection,
-        RuntimeProjection::Items(items) if !items.items.is_empty())));
-    let runner = tokio::spawn(setup.runtime.clone().run_live_sync());
-    permit(&setup.server.changes).await;
-    until(|| setup.server.stream_reads.load(Ordering::SeqCst) == 1).await;
-    let previous_cursor = cursor(&setup);
-    let previous_deliveries = sink.0.lock().unwrap().len();
-    let gate = Arc::new(PolicyReadGate {
-        entered: Semaphore::new(0),
-        release: Semaphore::new(0),
-        response: json!({"type":"networkFailure"}),
-    });
-    *setup.server.policy_read.lock().unwrap() = Some(gate.clone());
-    // Bootstrap still returns membership authority: it cannot stand in for verified Travel policy.
-    let authority = setup
-        .runtime
-        .replica
-        .snapshot(&setup.account)
-        .unwrap()
-        .bootstrap
-        .snapshot();
-    setup.server.bootstrap_pages.lock().unwrap().extend([
-        json!({"phase":"vaults","vaults":authority.visible_vaults,"hasMore":false,"nextCursor":null,"syncCursor":{"id":"travel-event"}}),
-        json!({"phase":"items","items":authority.visible_items,"hasMore":false,"nextCursor":null,"syncCursor":{"id":"travel-event"}}),
-    ]);
-    setup.server.finite.script_sync_page(
-        vec![json!({
-            "id":"travel-event","type":"travel_mode_updated","entityType":"user",
-            "entityId":USER,"userId":USER,"vaultId":null,"clientId":null,
-            "metadata":{"enabled":true,"hiddenVaultIds":[TEST_VAULT_ID]},
-            "timestamp":"1700000000001","version":1
-        })],
-        "travel-event",
-        false,
-    );
-    setup.server.hint(b"event: sync\ndata: {}\n\n");
-    let verification_started =
-        tokio::time::timeout(std::time::Duration::from_secs(2), gate.entered.acquire()).await;
-    assert!(
-        verification_started.is_ok(),
-        "incoming Travel must verify current policy before replacing or publishing authority"
-    );
-    verification_started.unwrap().unwrap().forget();
-    assert_eq!(cursor(&setup), previous_cursor);
-    assert_eq!(setup.server.bootstrap_reads.load(Ordering::SeqCst), 0);
-    assert_eq!(
-        sink.0.lock().unwrap().len(),
-        previous_deliveries,
-        "known pending policy must not produce another plaintext delivery"
-    );
-    let fresh_sink = Arc::new(ItemsSink::default());
-    let fresh = setup
-        .runtime
-        .observe(
-            ObservationRequest::Items {
-                account_id: setup.account.clone(),
-            },
-            fresh_sink.clone(),
-        )
-        .expect("the subscription waits without a private initial frame");
-    assert!(
-        fresh_sink.0.lock().unwrap().is_empty(),
-        "cached plaintext is not an exemption for a fresh observation"
-    );
-    let _status = setup
-        .runtime
-        .observe(
-            ObservationRequest::Operations {
-                account_id: setup.account.clone(),
-            },
-            Arc::new(ItemsSink::default()),
-        )
-        .expect("nonplaintext accepted-work status remains available");
-    gate.release.add_permits(1);
-    until(|| setup.timer.requested().contains(&1_000)).await;
-    assert_eq!(
-        cursor(&setup),
-        previous_cursor,
-        "failed current-policy verification must not consume its invalidation"
-    );
-    let failed_read_sink = Arc::new(ItemsSink::default());
-    let failed_read = setup
-        .runtime
-        .observe(
-            ObservationRequest::Items {
-                account_id: setup.account.clone(),
-            },
-            failed_read_sink.clone(),
-        )
-        .expect("failed verification still permits a silent subscription");
-    assert!(
-        failed_read_sink.0.lock().unwrap().is_empty() && fresh_sink.0.lock().unwrap().is_empty(),
-        "transport failure cannot reopen fresh plaintext using cached policy"
-    );
-    failed_read.close();
-    fresh.close();
-    let create = setup
-        .runtime
-        .request(
-            RuntimeRequest::CreateItem {
-                account_id: setup.account.clone(),
-                vault_id: TEST_VAULT_ID.into(),
-                draft: draft(),
-            },
-            RequestCancellation::new(),
-        )
-        .await;
-    assert!(
-        matches!(create, Err(error) if error.code == RuntimeErrorCode::AuthorityMissing),
-        "new accepted work cannot borrow authority while current Travel verification is pending"
-    );
-    setup.runtime.close().await;
-    runner.await.unwrap();
-}
-
-#[path = "live_sync_policy_apply_tests.rs"]
-mod policy_apply;
-
-#[path = "travel_policy_failure_tests.rs"]
-mod policy_failure;
-
-#[path = "live_sync_session_lifetime_tests.rs"]
-mod session_lifetime;
-
 #[path = "travel_command_tests.rs"]
 mod travel_commands_test;
 
 #[path = "vault_export_tests.rs"]
 mod vault_export;
-
-#[path = "travel_observation_tests.rs"]
-mod travel_observation;

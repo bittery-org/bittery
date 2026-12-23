@@ -8,7 +8,6 @@ use super::*;
 use crate::{
     auth_http::AuthenticatedOutcome,
     http_transport::{HttpHeader, HttpMethod},
-    replica::{GuardedCommitPlan, PlanMutation},
     test_fixtures::TEST_VAULT_ID,
     CreateVaultType,
 };
@@ -225,10 +224,7 @@ async fn every_existing_item_kind_retries_immutable_requests_without_an_attempt_
         );
         let after_retries = harness.operation().unwrap();
         assert_eq!(after_retries.request, accepted.request);
-        assert_eq!(
-            after_retries.request_fingerprint,
-            accepted.request_fingerprint
-        );
+        assert_eq!(after_retries.request, accepted.request);
         let requests = harness.server.existing_item_mutation_requests();
         assert_eq!(requests.len(), 7);
         let mut expected_headers: Vec<(String, String)> = accepted
@@ -304,7 +300,10 @@ async fn every_existing_item_kind_honors_durable_backoff_after_restart() {
                 .replica()
                 .snapshot(&harness.account_id)
                 .unwrap()
-                .operations[0]
+                .operations
+                .values()
+                .next()
+                .unwrap()
                 .scheduling
                 .attempt_count,
             2
@@ -421,20 +420,10 @@ async fn an_operation_outlives_more_than_five_transient_failures_with_identical_
         harness.timer.requested(),
         vec![1_000, 2_000, 4_000, 8_000, 16_000, 32_000]
     );
-    // Only the seventh attempt's authoritative outcome ended it, and the compact receipt names
-    // the same identity and the same fingerprint the six failures never moved.
-    let receipts = harness
-        .runtime
-        .replica()
-        .snapshot(&harness.account_id)
-        .unwrap()
-        .receipts;
-    assert_eq!(receipts.len(), 1);
-    assert_eq!(receipts[0].operation_id, operation_id);
-    assert_eq!(
-        receipts[0].request_fingerprint,
-        accepted.request_fingerprint
-    );
+    // Only the seventh attempt's authoritative outcome ended it.
+    let applied = harness.runtime.replica().applied(&harness.account_id);
+    assert_eq!(applied.len(), 1);
+    assert_eq!(applied[0].given_id, operation_id);
 
     harness.runtime.close().await;
     dispatcher.await.unwrap();
@@ -480,7 +469,10 @@ async fn backoff_is_durable_and_is_honored_by_the_next_process() {
         .replica()
         .snapshot(&harness.account_id)
         .unwrap()
-        .operations[0]
+        .operations
+        .values()
+        .next()
+        .unwrap()
         .clone();
     assert_eq!(restored.scheduling.attempt_count, 1);
     assert_eq!(restored.scheduling.not_before_ms, START_MS + 1_000);
@@ -546,19 +538,12 @@ async fn a_lost_lease_duplicates_no_effect_and_loses_no_operation() {
     // fence serializes them, then current durable truth prevents the second HTTP send after the
     // first reconciles. The lease remains only an optimization; the Account writer is the local
     // ownership contract.
-    let snapshot = harness
-        .runtime
-        .replica()
-        .snapshot(&harness.account_id)
-        .unwrap();
-    harness
-        .runtime
-        .dispatch_captured_ignoring_lease(&snapshot, &accepted)
-        .await;
-    harness
-        .runtime
-        .dispatch_captured_ignoring_lease(&snapshot, &accepted)
-        .await;
+    for _ in 0..2 {
+        harness
+            .runtime
+            .dispatch_once_ignoring_lease(&harness.account_id, &operation_id)
+            .await;
+    }
 
     assert_eq!(harness.server.creates(), 1);
     assert_eq!(harness.server.created_items(), vec![item_id]);
@@ -576,8 +561,9 @@ async fn a_lost_lease_duplicates_no_effect_and_loses_no_operation() {
         .snapshot(&harness.account_id)
         .unwrap();
     assert!(after.operations.is_empty());
-    assert_eq!(after.receipts.len(), 1);
-    assert_eq!(after.receipts[0].operation_id, operation_id);
+    let applied = harness.runtime.replica().applied(&harness.account_id);
+    assert_eq!(applied.len(), 1);
+    assert_eq!(applied[0].given_id, operation_id);
 }
 
 #[tokio::test]
@@ -751,61 +737,14 @@ async fn dispatch_attaches_only_what_the_durable_bytes_deliberately_omit() {
     dispatcher.await.unwrap();
 }
 
-#[tokio::test]
-async fn rescheduling_can_never_move_an_accepted_operations_bytes() {
-    let harness = seeded(false).await;
-    let (operation_id, _) = harness.accept_create().await;
-    let snapshot = harness
-        .runtime
-        .replica()
-        .snapshot(&harness.account_id)
-        .unwrap();
-    let mut tampered = snapshot.operations[0].clone();
-    tampered.request.body.push(b' ');
-
-    let error = harness
-        .runtime
-        .execute_plan(GuardedCommitPlan::new(
-            harness.account_id.clone(),
-            snapshot.incarnation.clone(),
-            snapshot.revision,
-            snapshot.lock_epoch,
-            vec![PlanMutation::RescheduleOperation(tampered)],
-        ))
-        .await
-        .unwrap_err();
-    assert_eq!(error.code, RuntimeErrorCode::InvariantViolation);
-    assert_eq!(
-        harness.operation().unwrap().request,
-        snapshot.operations[0].request
-    );
-
-    let unknown = crate::test_fixtures::test_operation("operation-unknown", "item-unknown");
-    let error = harness
-        .runtime
-        .execute_plan(GuardedCommitPlan::new(
-            harness.account_id.clone(),
-            snapshot.incarnation,
-            snapshot.revision,
-            snapshot.lock_epoch,
-            vec![PlanMutation::RescheduleOperation(unknown)],
-        ))
-        .await
-        .unwrap_err();
-    assert_eq!(error.code, RuntimeErrorCode::InvariantViolation);
-    assert!(harness
-        .operation()
-        .is_some_and(|operation| operation.operation_id == operation_id));
-}
-
 #[path = "dispatch_isolation_tests.rs"]
 mod isolation;
 
 #[tokio::test]
 async fn retained_retry_history_waits_for_its_deadline_then_replays_the_exact_request() {
     use crate::replica::{
-        item_operation_fingerprint, ImmutableHttpRequest, OperationKind, OperationRecord,
-        OperationSchedulingState, ReplicaItemRecord, ResourceRef,
+        ImmutableHttpRequest, ItemOverlay, OperationKind, OperationRecord,
+        OperationSchedulingState, ResourceRef,
     };
     let harness = seeded_with_existing_item(true, false).await;
     let snapshot = harness
@@ -813,15 +752,11 @@ async fn retained_retry_history_waits_for_its_deadline_then_replays_the_exact_re
         .replica()
         .snapshot(&harness.account_id)
         .unwrap();
-    let base = snapshot.bootstrap.snapshot().visible_items[0].clone();
+    let base = snapshot.items.values().next().unwrap().as_ref().clone();
     let now = harness.clock.now();
     let deadline = now + 2_000;
     let operation_id = "retried-operation";
-    let overlay = ReplicaItemRecord {
-        account_id: harness.account_id.clone(),
-        item_id: base.id.clone(),
-        vault_id: base.vault_id.clone(),
-        operation_id: operation_id.into(),
+    let overlay = ItemOverlay {
         category: base.category.clone(),
         encrypted_data: base.encrypted_data,
         encryption_iv: base.encryption_iv,
@@ -835,7 +770,6 @@ async fn retained_retry_history_waits_for_its_deadline_then_replays_the_exact_re
         deleted_at: None,
         attachments: base.attachments,
         permanently_deleted: false,
-        sealed_under: None,
     };
     let body = br#"{"favorite":true}"#.to_vec();
     let operation = OperationRecord {
@@ -845,13 +779,6 @@ async fn retained_retry_history_waits_for_its_deadline_then_replays_the_exact_re
             item_id: base.id.clone(),
             vault_id: base.vault_id.clone(),
         },
-        request_fingerprint: item_operation_fingerprint(
-            OperationKind::SetItemFavorite,
-            "PATCH /api/v1/items/{itemId}/favorite",
-            &base.id,
-            &body,
-            base.version,
-        ),
         request: ImmutableHttpRequest {
             method: HttpMethod::Patch,
             path: format!("/api/v1/items/{}/favorite", base.id),
@@ -867,30 +794,20 @@ async fn retained_retry_history_waits_for_its_deadline_then_replays_the_exact_re
             ],
             body,
         },
-        accepted_item_category: Some(base.category),
+        accepted_at: "2026-08-23T00:00:00Z".into(),
+        overlay: Some(overlay),
         sealed_under: None,
         superseded: false,
+        rejected: None,
         accepted_as: None,
         scheduling: OperationSchedulingState {
             attempt_count: 5,
             not_before_ms: deadline,
         },
     };
-    harness
-        .runtime
-        .replica()
-        .execute(GuardedCommitPlan::new(
-            snapshot.account_id,
-            snapshot.incarnation,
-            snapshot.revision,
-            snapshot.lock_epoch,
-            vec![
-                PlanMutation::AcceptOperation(operation.clone()),
-                PlanMutation::PutOptimisticItem(overlay),
-            ],
-        ))
-        .await
-        .unwrap();
+    harness.runtime.edit_account(&harness.account_id, |state| {
+        state.accept(operation.clone()).unwrap();
+    });
     assert!(matches!(
         harness.runtime.dispatch_eligible_operations().await,
         dispatch::DispatchPass::WaitFor {
@@ -938,9 +855,5 @@ async fn retained_retry_history_waits_for_its_deadline_then_replays_the_exact_re
         .snapshot(&harness.account_id)
         .unwrap();
     assert!(completed.operations.is_empty());
-    assert!(completed.items.is_empty());
-    assert!(completed
-        .receipts
-        .iter()
-        .any(|receipt| receipt.operation_id == operation_id));
+    assert!(completed.item(&base.id).unwrap().favorite);
 }

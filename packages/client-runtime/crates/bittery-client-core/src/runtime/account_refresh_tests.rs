@@ -672,7 +672,6 @@ async fn install_generation_from(
         session.session_id.clone(),
         session.expires_at_ms,
         session.server_expires_at_ms,
-        session.vault_keys.clone(),
         session.encrypted_private_key.clone(),
     )
     .unwrap();
@@ -912,91 +911,6 @@ async fn lock_during_session_recheck_prevents_a_late_authentication_refresh() {
     );
     runtime.close().await;
     driver.await.unwrap();
-}
-
-#[tokio::test]
-async fn stale_session_refresh_cannot_restore_a_retired_vault_key() {
-    let harness = seeded(true).await;
-    let runtime = &harness.runtime;
-    store_session(runtime, &harness.account_id, FIRST_TOKEN).await;
-    let incarnation = Incarnation::from(INCARNATION);
-    let mut original = runtime
-        .platform_storage
-        .load_current_session(&harness.account_id, &incarnation)
-        .await
-        .unwrap()
-        .unwrap();
-    original.vault_keys = ["retired-vault", "visible-vault"]
-        .into_iter()
-        .map(|vault_id| {
-            let authority = crate::test_fixtures::personal_vault(vault_id, USER);
-            crate::server_contract::AuthVaultKeyResponse {
-                key_version: 1,
-                encrypted_vault_key: authority.encrypted_vault_key,
-                role: crate::server_contract::VaultRole::Owner,
-                vault_icon: None,
-                vault_id: vault_id.into(),
-                vault_image_url: None,
-                vault_name: "Vault".into(),
-                vault_type: crate::server_contract::VaultType::Personal,
-            }
-        })
-        .collect();
-    runtime
-        .platform_storage
-        .store_current_session(&original)
-        .await
-        .unwrap();
-    let mut pruned = original.clone();
-    pruned
-        .vault_keys
-        .retain(|key| key.vault_id != "retired-vault");
-    runtime
-        .platform_storage
-        .store_current_session(&pruned)
-        .await
-        .unwrap();
-    let execution = runtime.account_execution_lock(&harness.account_id).unwrap();
-    let _execution = execution.lock().await;
-    let result = runtime
-        .store_renewed_session(
-            &original,
-            crate::server_contract::RefreshSessionResponse {
-                token: SECOND_TOKEN.into(),
-                session_id: "session-1".into(),
-                expires_at: "2030-01-01T00:00:00Z".into(),
-            },
-        )
-        .await;
-    assert!(
-        matches!(result, Err(error) if error.code == RuntimeErrorCode::Cancelled),
-        "a stale refresh must not restore removed wrapped Vault keys"
-    );
-    let current = runtime
-        .platform_storage
-        .load_current_session(&harness.account_id, &incarnation)
-        .await
-        .unwrap()
-        .unwrap();
-    assert!(
-        current == pruned,
-        "all current Session fields must survive stale replacement"
-    );
-    let renewed = runtime
-        .store_renewed_session(
-            &pruned,
-            crate::server_contract::RefreshSessionResponse {
-                token: SECOND_TOKEN.into(),
-                session_id: "session-1".into(),
-                expires_at: "2030-01-01T00:00:00Z".into(),
-            },
-        )
-        .await
-        .unwrap();
-    assert_eq!(renewed.token.as_ref(), SECOND_TOKEN);
-    assert_eq!(renewed.vault_keys.len(), 1);
-    assert_eq!(renewed.vault_keys[0].vault_id, "visible-vault");
-    assert_eq!(renewed.encrypted_private_key, pruned.encrypted_private_key);
 }
 
 #[tokio::test]

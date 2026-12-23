@@ -43,7 +43,7 @@ impl Runtime {
             _ => unreachable!("only closed Share requests enter this service"),
         };
         let (_, vault) = super::attachment::item_and_vault(&snapshot, &item_id)?;
-        self.require_vault_accepting_work(&snapshot, &vault.id)?;
+        snapshot.require_vault_accepting_work(&vault.id)?;
         let foreground = self.foreground_attachments.register_target(
             &account_id,
             &snapshot.incarnation,
@@ -71,7 +71,7 @@ impl Runtime {
             return Err(cancelled());
         }
         let (_, current_vault) = super::attachment::item_and_vault(&current, &item_id)?;
-        self.require_vault_accepting_work(&current, &current_vault.id)?;
+        current.require_vault_accepting_work(&current_vault.id)?;
         if current_vault.id != vault.id {
             return Err(cancelled());
         }
@@ -155,7 +155,7 @@ impl Runtime {
                 _ => unreachable!("only closed Share requests enter this service"),
             };
             let (_, current_vault) = super::attachment::item_and_vault(&current, item_id)?;
-            self.require_vault_accepting_work(&current, &current_vault.id)?;
+            current.require_vault_accepting_work(&current_vault.id)?;
             if &current.incarnation != incarnation || current_vault.id != expected_vault_id {
                 return Err(cancelled());
             }

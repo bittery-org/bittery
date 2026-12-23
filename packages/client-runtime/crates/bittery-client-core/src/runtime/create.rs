@@ -1,27 +1,19 @@
-use super::vault_key::{unwrap_vault_key, wrap_sealing_key};
+use super::vault_key::{unwrap_vault_key, wrap_sealing_key, VaultKeyMaterial};
 use super::*;
 use crate::{
     http_transport::{HttpHeader, HttpMethod},
     replica::{
-        item_operation_fingerprint as shared_item_operation_fingerprint, AuthorityItemCategory,
-        AuthorityVaultRole, ImmutableHttpRequest, OperationKind, OperationSchedulingState,
-        ReplicaSnapshot, ReplicaState, ResourceRef, Sha256Fingerprint,
+        AuthorityItemCategory, AuthorityVaultRecord, AuthorityVaultRole, ImmutableHttpRequest,
+        ItemOverlay, OperationKind, OperationSchedulingState, ResourceRef,
     },
     server_contract::{
         CreateItemBody, FavoriteBody, ItemCategory, MoveAttachmentBody, MoveItemBody,
         UpdateItemBody,
     },
-    ItemDraft, ItemProjection,
+    ItemDraft,
 };
 use bittery_crypto_core::{decrypt_with_aad, encrypt_with_aad, AadContext, EncryptedData};
 use zeroize::{Zeroize, Zeroizing};
-
-pub(super) const UPDATE_ITEM_ROUTE: &str = "PATCH /api/v1/items/{itemId}";
-const FAVORITE_ITEM_ROUTE: &str = "PATCH /api/v1/items/{itemId}/favorite";
-const TRASH_ITEM_ROUTE: &str = "DELETE /api/v1/items/{itemId}";
-const RESTORE_ITEM_ROUTE: &str = "POST /api/v1/items/{itemId}/restore";
-const MOVE_ITEM_ROUTE: &str = "POST /api/v1/items/{itemId}/moves";
-const PERMANENTLY_DELETE_ITEM_ROUTE: &str = "DELETE /api/v1/items/{itemId}/permanent";
 
 /// Preserve the existing Login history policy at the Core acceptance boundary.
 fn apply_login_password_history(
@@ -60,20 +52,17 @@ fn apply_login_password_history(
 }
 
 fn require_current_edit_selection(
-    snapshot: &ReplicaSnapshot,
+    state: &AccountState,
     item: &crate::replica::AuthorityItemRecord,
     guard: &crate::protocol::ItemEditGuard,
 ) -> Result<(), RuntimeError> {
-    if guard.account_id != snapshot.account_id
-        || guard.incarnation != snapshot.incarnation
-        || guard.lock_epoch != snapshot.lock_epoch
+    if guard.account_id != state.account_id
+        || guard.incarnation != state.incarnation
+        || guard.lock_epoch != state.lock_epoch
         || guard.item_id != item.id
         || guard.vault_id != item.vault_id
         || guard.item_version != item.version
-        || snapshot
-            .items
-            .iter()
-            .any(|overlay| overlay.item_id == item.id)
+        || state.waiting_change_of(&item.id).is_some()
     {
         return Err(RuntimeError::new(
             RuntimeErrorCode::InvariantViolation,
@@ -140,25 +129,7 @@ pub(crate) fn create_item_path(vault_id: &str, item_id: &str) -> String {
     format!("/api/v1/vaults/{vault_id}/items/{item_id}")
 }
 
-pub(crate) use crate::replica::create_item_fingerprint;
-
-pub(super) fn item_operation_fingerprint(
-    kind: OperationKind,
-    route: &str,
-    item_id: &str,
-    body: &[u8],
-    expected_version: i32,
-) -> Sha256Fingerprint {
-    shared_item_operation_fingerprint(kind, route, item_id, body, expected_version)
-}
-
-/// Everything one accepted create owes, computed before any durable write.
-struct PreparedCreate {
-    operation: OperationRecord,
-    overlay: ReplicaItemRecord,
-    projection: ItemProjection,
-}
-
+#[derive(Clone)]
 pub(super) enum ExistingItemIntent {
     Update {
         draft: Box<ItemDraft>,
@@ -192,204 +163,45 @@ impl Runtime {
         cancellation: RequestCancellation,
         accepted: impl FnOnce(),
     ) -> Result<RuntimeResponse, RuntimeError> {
-        self.ensure_open()?;
         if matches!(&draft, ItemDraft::Login(login) if !login.passkeys.is_empty()) {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::InvariantViolation,
+            return Err(invalid(
                 "ordinary Item creation cannot submit private credentials",
             ));
         }
-        self.accept_create_from_current_snapshot(account_id, cancellation, accepted, move |_, _| {
-            Ok((vault_id, draft))
+        self.accept_new_item(account_id, cancellation, accepted, |_, _| {
+            Ok((vault_id.clone(), draft.clone()))
         })
         .await
     }
 
-    /// Semantic private commands select their source after acquiring this same Account execution
-    /// fence, then use the ordinary Create operation/overlay commit without a recursive lock.
-    pub(super) async fn accept_create_from_current_snapshot(
+    /// Creates an Item from a draft that is chosen from what is stored at that moment.
+    pub(super) async fn accept_new_item(
         &self,
         account_id: AccountId,
         cancellation: RequestCancellation,
         accepted: impl FnOnce(),
-        select_draft: impl FnOnce(&Self, &ReplicaSnapshot) -> Result<(String, ItemDraft), RuntimeError>,
+        mut select_draft: impl FnMut(
+            &AccountState,
+            &VaultKeyMaterial,
+        ) -> Result<(String, ItemDraft), RuntimeError>,
     ) -> Result<RuntimeResponse, RuntimeError> {
-        self.ensure_open()?;
-        if cancellation.is_cancelled() {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::Cancelled,
-                "caller cancelled before durable acceptance",
-            ));
-        }
-        let execution_lock = self.account_execution_lock(&account_id)?;
-        let _execution_guard = execution_lock.lock().await;
-        self.ensure_open()?;
-        if self.account_access_retirement_is_pending(&account_id) {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::AuthenticationRequired,
-                "Account lifecycle retirement is pending",
-            ));
-        }
-        let snapshot = self.replica.snapshot(&account_id).ok_or_else(|| {
-            RuntimeError::new(RuntimeErrorCode::AccountMissing, "account is not installed")
-        })?;
-        if snapshot.failure.is_some() {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::AccountFailed,
-                "the selected Account module has failed",
-            ));
-        }
-        if snapshot.lock_epoch == u64::MAX {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::AuthenticationRequired,
-                "Account lock epoch is exhausted",
-            ));
-        }
-        if self
-            .account_access
-            .lock()
-            .expect("Account access lock poisoned")
-            .get(&account_id)
-            != Some(&AccountAccessState::Unlocked)
-        {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::AuthenticationRequired,
-                "the selected Account is signed out or locked",
-            ));
-        }
-        if self
-            .lock_epoch_pending
-            .lock()
-            .expect("pending lock epoch lock poisoned")
-            .contains_key(&account_id)
-        {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::InvariantViolation,
-                "Account lock epoch persistence is pending",
-            ));
-        }
-        let lock_epoch = *self
-            .account_lock_epochs
-            .lock()
-            .expect("Account lock epoch lock poisoned")
-            .entry(account_id.clone())
-            .or_insert(0);
-
-        let (vault_id, draft) = select_draft(self, &snapshot)?;
-        // One instant stamps the Operation's Item, so the overlay and the projection can never
-        // disagree about when this Device accepted it.
-        let accepted_at = rfc3339(self.clock.now_ms()?)?;
-        let prepared = self.prepare_create(&snapshot, &vault_id, draft, &accepted_at)?;
-        let PreparedCreate {
-            operation,
-            overlay,
-            projection,
-        } = prepared;
-        let operation_id = operation.operation_id.clone();
-        let item_id = operation.item_id().to_owned();
-
-        // One transaction carries the Operation, its immutable bytes and fingerprint, its
-        // scheduling state, and the encrypted overlay. `Accepted` is answered only after it
-        // commits, so a partial write can never be reported as accepted work.
-        let result = self
-            .replica
-            .execute_recomputing(GuardedCommitPlan::new(
-                account_id.clone(),
-                snapshot.incarnation,
-                snapshot.revision,
-                lock_epoch,
-                vec![
-                    PlanMutation::AcceptOperation(operation),
-                    PlanMutation::PutOptimisticItem(overlay),
-                ],
-            ))
+        let work = self
+            .accept_work(
+                &account_id,
+                &cancellation,
+                accepted,
+                |state, material, now| {
+                    let (vault_id, draft) = select_draft(state, material)?;
+                    let operation = prepare_create(state, material, &vault_id, &draft, now)?;
+                    let item_id = operation.target.item_id().unwrap_or_default().to_owned();
+                    Ok((operation, item_id))
+                },
+            )
             .await?;
-        let (replica_revision, next_snapshot) = match result {
-            RecomputedPlanResult::Applied { snapshot } => (snapshot.revision, snapshot),
-            RecomputedPlanResult::Fenced { snapshot } => {
-                let _publication = self.publication.lock().expect("publication lock poisoned");
-                let invalidated_delivery = self.invalidate_delivery(&account_id);
-                self.replica.cache(snapshot.clone());
-                self.unlocked_items
-                    .lock()
-                    .expect("unlocked projection lock poisoned")
-                    .remove(&account_id);
-                self.clear_live_master_unlock_keys_for_account(&account_id);
-                self.account_access
-                    .lock()
-                    .expect("Account access lock poisoned")
-                    .insert(account_id.clone(), AccountAccessState::Locked);
-                self.account_lock_epochs
-                    .lock()
-                    .expect("Account lock epoch lock poisoned")
-                    .insert(account_id.clone(), snapshot.lock_epoch);
-                self.device_revision.fetch_add(1, Ordering::SeqCst);
-                drop(_publication);
-                drop(_execution_guard);
-                if let Some(token) = invalidated_delivery {
-                    token.wait_for_other_threads();
-                }
-                self.publish_all();
-                return Err(RuntimeError::new(
-                    RuntimeErrorCode::AuthenticationRequired,
-                    "Account was locked while accepting work",
-                ));
-            }
-            RecomputedPlanResult::Missing => {
-                let _publication = self.publication.lock().expect("publication lock poisoned");
-                self.replica.remove_cached(&account_id);
-                self.recovery_accounts
-                    .lock()
-                    .expect("recovery Account lock poisoned")
-                    .remove(&account_id);
-                self.unlocked_items
-                    .lock()
-                    .expect("unlocked projection lock poisoned")
-                    .remove(&account_id);
-                self.clear_live_master_unlock_keys_for_account(&account_id);
-                self.device_revision.fetch_add(1, Ordering::SeqCst);
-                drop(_publication);
-                drop(_execution_guard);
-                self.publish_all();
-                return Err(RuntimeError::new(
-                    RuntimeErrorCode::AccountMissing,
-                    "account was removed during durable acceptance",
-                ));
-            }
-        };
-        let _publication = self.publication.lock().expect("publication lock poisoned");
-        self.replica.cache(next_snapshot);
-        if self
-            .account_lock_epochs
-            .lock()
-            .expect("Account lock epoch lock poisoned")
-            .get(&account_id)
-            == Some(&lock_epoch)
-        {
-            self.unlocked_items
-                .lock()
-                .expect("unlocked projection lock poisoned")
-                .entry(account_id)
-                .or_default()
-                .push(projection);
-        }
-        self.device_revision.fetch_add(1, Ordering::SeqCst);
-        drop(_publication);
-        accepted();
-        drop(_execution_guard);
-        // The Operation is durable, so the dispatcher may start owing it immediately.
-        self.wake_dispatch();
-        self.publish_all();
-        if cancellation.is_cancelled() {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::Cancelled,
-                "caller cancelled after durable acceptance",
-            ));
-        }
         Ok(RuntimeResponse::Accepted {
-            operation_id,
-            item_id,
-            replica_revision,
+            operation_id: work.operation_id,
+            item_id: work.value,
+            replica_revision: work.replica_revision,
         })
     }
 
@@ -402,16 +214,7 @@ impl Runtime {
         accepted: impl FnOnce(),
     ) -> Result<RuntimeResponse, RuntimeError> {
         self.ensure_open()?;
-        if cancellation.is_cancelled() {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::Cancelled,
-                "caller cancelled before durable acceptance",
-            ));
-        }
-        // Existing-Item Operations and foreground Attachment mutations share this writer. The
-        // writer is acquired before the Account execution fence in both paths: once Rename has
-        // admitted an Item, no optimistic owner can appear behind its authority snapshot, and an
-        // already-durable owner makes Rename fail immediately instead of waiting for reconciliation.
+        // Changes of files hold this lock while they talk to the Server.
         let item_lock = self.item_mutation_lock(&account_id, &item_id);
         let _item_guard = tokio::select! {
             biased;
@@ -423,415 +226,43 @@ impl Runtime {
             }
             guard = item_lock.lock() => guard,
         };
-        let execution_lock = self.account_execution_lock(&account_id)?;
-        let _execution_guard = execution_lock.lock().await;
-        self.ensure_open()?;
-        if self.account_access_retirement_is_pending(&account_id) {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::AuthenticationRequired,
-                "Account lifecycle retirement is pending",
-            ));
-        }
-        let snapshot = self.replica.snapshot(&account_id).ok_or_else(|| {
-            RuntimeError::new(RuntimeErrorCode::AccountMissing, "account is not installed")
-        })?;
-        if snapshot.failure.is_some() {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::AccountFailed,
-                "the selected Account module has failed",
-            ));
-        }
-        if snapshot.lock_epoch == u64::MAX {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::AuthenticationRequired,
-                "Account lock epoch is exhausted",
-            ));
-        }
-        if self
-            .account_access
-            .lock()
-            .expect("Account access lock poisoned")
-            .get(&account_id)
-            != Some(&AccountAccessState::Unlocked)
-        {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::AuthenticationRequired,
-                "the selected Account is signed out or locked",
-            ));
-        }
-        if self
-            .lock_epoch_pending
-            .lock()
-            .expect("pending lock epoch lock poisoned")
-            .contains_key(&account_id)
-        {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::InvariantViolation,
-                "Account lock epoch persistence is pending",
-            ));
-        }
-        let lock_epoch = *self
-            .account_lock_epochs
-            .lock()
-            .expect("Account lock epoch lock poisoned")
-            .entry(account_id.clone())
-            .or_insert(0);
-        let accepted_at = rfc3339(self.clock.now_ms()?)?;
-        let (operation, overlay) =
-            self.prepare_existing_item_operation(&snapshot, &item_id, intent, &accepted_at)?;
-        let operation_id = operation.operation_id.clone();
-        let result = self
-            .replica
-            .execute_recomputing(GuardedCommitPlan::new(
-                account_id.clone(),
-                snapshot.incarnation,
-                snapshot.revision,
-                lock_epoch,
-                vec![
-                    PlanMutation::AcceptOperation(operation),
-                    PlanMutation::PutOptimisticItem(overlay),
-                ],
-            ))
+        let work = self
+            .accept_work(
+                &account_id,
+                &cancellation,
+                accepted,
+                |state, material, now| {
+                    let intent = intent.clone();
+                    let operation = self
+                        .prepare_existing_item_operation(state, material, &item_id, intent, now)?;
+                    Ok((operation, ()))
+                },
+            )
             .await?;
-        let (replica_revision, next_snapshot) = match result {
-            RecomputedPlanResult::Applied { snapshot } => (snapshot.revision, snapshot),
-            RecomputedPlanResult::Fenced { snapshot } => {
-                let _publication = self.publication.lock().expect("publication lock poisoned");
-                let invalidated_delivery = self.invalidate_delivery(&account_id);
-                self.replica.cache(snapshot.clone());
-                self.unlocked_items
-                    .lock()
-                    .expect("unlocked projection lock poisoned")
-                    .remove(&account_id);
-                self.account_access
-                    .lock()
-                    .expect("Account access lock poisoned")
-                    .insert(account_id.clone(), AccountAccessState::Locked);
-                self.clear_live_master_unlock_keys_for_account(&account_id);
-                self.account_lock_epochs
-                    .lock()
-                    .expect("Account lock epoch lock poisoned")
-                    .insert(account_id.clone(), snapshot.lock_epoch);
-                self.device_revision.fetch_add(1, Ordering::SeqCst);
-                drop(_publication);
-                drop(_execution_guard);
-                if let Some(token) = invalidated_delivery {
-                    token.wait_for_other_threads();
-                }
-                self.publish_all();
-                return Err(RuntimeError::new(
-                    RuntimeErrorCode::AuthenticationRequired,
-                    "Account was locked while accepting work",
-                ));
-            }
-            RecomputedPlanResult::Missing => {
-                let _publication = self.publication.lock().expect("publication lock poisoned");
-                self.replica.remove_cached(&account_id);
-                self.recovery_accounts
-                    .lock()
-                    .expect("recovery Account lock poisoned")
-                    .remove(&account_id);
-                self.unlocked_items
-                    .lock()
-                    .expect("unlocked projection lock poisoned")
-                    .remove(&account_id);
-                self.clear_live_master_unlock_keys_for_account(&account_id);
-                self.device_revision.fetch_add(1, Ordering::SeqCst);
-                drop(_publication);
-                drop(_execution_guard);
-                self.publish_all();
-                return Err(RuntimeError::new(
-                    RuntimeErrorCode::AccountMissing,
-                    "account was removed during durable acceptance",
-                ));
-            }
-        };
-        let _publication = self.publication.lock().expect("publication lock poisoned");
-        self.replica.cache(next_snapshot);
-        drop(_publication);
-        self.decrypt_visible_items(&account_id)?;
-        accepted();
-        drop(_execution_guard);
-        self.wake_dispatch();
-        self.publish_all();
-        if cancellation.is_cancelled() {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::Cancelled,
-                "caller cancelled after durable acceptance",
-            ));
-        }
         Ok(RuntimeResponse::Accepted {
-            operation_id,
+            operation_id: work.operation_id,
             item_id,
-            replica_revision,
-        })
-    }
-
-    /// Leaves the in-memory test Runtime as ready for local writes as a real Bootstrap would.
-    #[cfg(test)]
-    pub(crate) fn seed_ready_personal_vault_in_memory(&self, account_id: &AccountId) {
-        let persistence = self
-            .test_persistence
-            .as_ref()
-            .expect("in-memory seeding requires in-memory persistence");
-        crate::test_fixtures::seed_ready_personal_vault(persistence, account_id)
-            .expect("the seeded Vault promotes");
-        self.replica.cache(
-            persistence
-                .snapshot(account_id)
-                .expect("seeded Account has a snapshot"),
-        );
-        self.device_revision.fetch_add(1, Ordering::SeqCst);
-    }
-
-    /// Mints the final Item ID, seals the draft under the existing Item AAD, and builds the exact
-    /// bytes the Operation will replay. Nothing here writes; a failure leaves no durable trace.
-    fn prepare_create(
-        &self,
-        snapshot: &ReplicaSnapshot,
-        vault_id: &str,
-        draft: ItemDraft,
-        accepted_at: &str,
-    ) -> Result<PreparedCreate, RuntimeError> {
-        self.require_vault_accepting_work(snapshot, vault_id)?;
-        if snapshot.bootstrap.state != ReplicaState::Ready {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::InvariantViolation,
-                "the Replica is not ready for local writes",
-            ));
-        }
-        let generation = snapshot
-            .bootstrap
-            .active_generation
-            .clone()
-            .ok_or_else(|| {
-                RuntimeError::new(
-                    RuntimeErrorCode::InvariantViolation,
-                    "a ready Replica has no active Bootstrap generation",
-                )
-            })?;
-        let vault = snapshot
-            .bootstrap
-            .vaults
-            .get(&(generation, vault_id.to_owned()))
-            .ok_or_else(|| {
-                RuntimeError::new(
-                    RuntimeErrorCode::InvariantViolation,
-                    "the selected Vault is not visible in this Replica",
-                )
-            })?;
-        if vault.role == AuthorityVaultRole::ReadOnly {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::InvariantViolation,
-                "the selected Vault is read only",
-            ));
-        }
-        let master_unlock_key = self
-            .copy_live_vault_key_material(&snapshot.account_id, &snapshot.incarnation)
-            .ok_or_else(|| {
-                RuntimeError::new(
-                    RuntimeErrorCode::AuthenticationRequired,
-                    "the selected Account is signed out or locked",
-                )
-            })?;
-
-        // Rust mints the final Item ID before encryption. The same value binds the AAD, the route
-        // path, the overlay, the Server row, and reconciliation, so no remapping ever exists.
-        let item_id = bittery_crypto_core::generate_uuid();
-        let operation_id = bittery_crypto_core::generate_uuid();
-
-        let vault_key = Zeroizing::new(unwrap_vault_key(
-            vault,
-            &snapshot.user_id,
-            &master_unlock_key,
-        )?);
-        let sealed_under = wrap_sealing_key(vault, &vault_key, &master_unlock_key);
-        drop(master_unlock_key);
-        let plaintext = Zeroizing::new(item_plaintext(&draft).map_err(|_| {
-            RuntimeError::new(
-                RuntimeErrorCode::InvariantViolation,
-                "Login draft could not be serialized",
-            )
-        })?);
-        let sealed = encrypt_with_aad(
-            &plaintext,
-            &vault_key,
-            &AadContext {
-                vault_id: vault_id.to_owned(),
-                entity_id: item_id.clone(),
-                entity_type: "item".into(),
-                version: CREATE_ITEM_ENCRYPTION_VERSION as u64,
-                user_id: snapshot.user_id.clone(),
-            },
-        )
-        .map_err(|_| {
-            RuntimeError::new(
-                RuntimeErrorCode::InvariantViolation,
-                "Login draft could not be encrypted",
-            )
-        })?;
-        require_storable_item(&sealed.ciphertext)?;
-        drop(plaintext);
-        drop(vault_key);
-
-        let body = serde_json::to_vec(&CreateItemBody {
-            vault_key_version: vault.key_version,
-            category: server_item_category(draft.category()),
-            encrypted_data: sealed.ciphertext.clone(),
-            encryption_algorithm: sealed.algorithm.clone(),
-            encryption_iv: sealed.iv.clone(),
-        })
-        .map_err(|_| {
-            RuntimeError::new(
-                RuntimeErrorCode::InvariantViolation,
-                "create Item request body could not be serialized",
-            )
-        })?;
-        let path = create_item_path(vault_id, &item_id);
-        let request_fingerprint = create_item_fingerprint(vault_id, &item_id, &body);
-
-        Ok(PreparedCreate {
-            operation: OperationRecord {
-                operation_id: operation_id.clone(),
-                kind: OperationKind::CreateItem,
-                target: ResourceRef::Item {
-                    item_id: item_id.clone(),
-                    vault_id: vault_id.to_owned(),
-                },
-                request: ImmutableHttpRequest {
-                    method: HttpMethod::Put,
-                    path,
-                    // Content headers only. Authorization arrives from the current Session at
-                    // dispatch, and the Idempotency-Key is this Operation's own stored ID.
-                    headers: vec![HttpHeader {
-                        name: "Content-Type".to_owned(),
-                        value: "application/json".to_owned(),
-                    }],
-                    body,
-                },
-                request_fingerprint,
-                accepted_item_category: Some(authority_item_category(draft.category())),
-                sealed_under: sealed_under.clone(),
-                superseded: false,
-                accepted_as: None,
-                scheduling: OperationSchedulingState::default(),
-            },
-            overlay: ReplicaItemRecord {
-                account_id: snapshot.account_id.clone(),
-                item_id: item_id.clone(),
-                vault_id: vault_id.to_owned(),
-                operation_id,
-                category: authority_item_category(draft.category()),
-                encrypted_data: sealed.ciphertext,
-                encryption_iv: sealed.iv,
-                encryption_algorithm: sealed.algorithm,
-                encryption_version: CREATE_ITEM_ENCRYPTION_VERSION,
-                encrypted_by_user_id: snapshot.user_id.clone(),
-                favorite: false,
-                version: 1,
-                created_at: accepted_at.to_owned(),
-                updated_at: accepted_at.to_owned(),
-                deleted_at: None,
-                attachments: Vec::new(),
-                permanently_deleted: false,
-                sealed_under,
-            },
-            projection: ItemProjection {
-                account_id: snapshot.account_id.clone(),
-                item_id,
-                vault_id: vault_id.to_owned(),
-                data: crate::protocol::PublicItemDraft::from(&draft),
-                favorite: false,
-                deleted_at: None,
-                attachments: Vec::new(),
-                // Nothing has changed this Item since this Device wrote it, so the two dates are
-                // the same one. The Server's own dates arrive with authority at reconciliation.
-                created_at: accepted_at.to_owned(),
-                updated_at: accepted_at.to_owned(),
-                status: ItemProjectionStatus::Pending,
-                edit_guard: None,
-                duplicate_source_guard: None,
-            },
+            replica_revision: work.replica_revision,
         })
     }
 
     pub(super) fn prepare_existing_item_operation(
         &self,
-        snapshot: &ReplicaSnapshot,
+        state: &AccountState,
+        master_unlock_key: &VaultKeyMaterial,
         item_id: &str,
         intent: ExistingItemIntent,
         accepted_at: &str,
-    ) -> Result<(OperationRecord, ReplicaItemRecord), RuntimeError> {
-        if snapshot.bootstrap.state != ReplicaState::Ready {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::InvariantViolation,
-                "the Replica is not ready for local writes",
-            ));
-        }
-        let generation = snapshot
-            .bootstrap
-            .active_generation
-            .clone()
-            .ok_or_else(|| {
-                RuntimeError::new(
-                    RuntimeErrorCode::InvariantViolation,
-                    "a ready Replica has no active Bootstrap generation",
-                )
-            })?;
-        let item = snapshot
-            .bootstrap
-            .items
-            .get(&(generation.clone(), item_id.to_owned()))
-            .ok_or_else(|| {
-                RuntimeError::new(
-                    RuntimeErrorCode::InvariantViolation,
-                    "the selected Item is not authoritative in this Replica",
-                )
-            })?;
-        self.require_vault_accepting_work(snapshot, &item.vault_id)?;
-        // Its overlay is the only copy of what the person wrote. Another change would replace it.
-        if snapshot.items.iter().any(|overlay| {
-            overlay.item_id == item_id
-                && !snapshot
-                    .operations
-                    .iter()
-                    .any(|operation| operation.operation_id == overlay.operation_id)
-        }) {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::InvariantViolation,
-                "the selected Item has a change that could not be saved",
-            ));
-        }
+    ) -> Result<OperationRecord, RuntimeError> {
+        let item = state
+            .item(item_id)
+            .ok_or_else(|| invalid("the selected Item is not authoritative in this Replica"))?;
         if item.version <= 0 {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::InvariantViolation,
+            return Err(invalid(
                 "the selected Item cannot use the Item operation contract",
             ));
         }
-        let source_vault = snapshot
-            .bootstrap
-            .vaults
-            .get(&(generation.clone(), item.vault_id.clone()))
-            .ok_or_else(|| {
-                RuntimeError::new(
-                    RuntimeErrorCode::InvariantViolation,
-                    "the selected Item's Vault is not visible in this Replica",
-                )
-            })?;
-        if source_vault.role == AuthorityVaultRole::ReadOnly {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::InvariantViolation,
-                "the selected Item's Vault is read only",
-            ));
-        }
-        let master_unlock_key = self
-            .copy_live_vault_key_material(&snapshot.account_id, &snapshot.incarnation)
-            .ok_or_else(|| {
-                RuntimeError::new(
-                    RuntimeErrorCode::AuthenticationRequired,
-                    "the selected Account is signed out or locked",
-                )
-            })?;
+        let source_vault = writable_vault(state, &item.vault_id)?;
         let intent = match intent {
             ExistingItemIntent::RemovePasskey {
                 guard,
@@ -839,18 +270,18 @@ impl Runtime {
                 credential_id,
                 public_key_fingerprint,
             } => {
-                require_current_edit_selection(snapshot, item, &guard)?;
+                require_current_edit_selection(state, item, &guard)?;
                 if item.category != AuthorityItemCategory::Login {
                     return Err(RuntimeError::new(
                         RuntimeErrorCode::InvariantViolation,
                         "only a Login Item can hold a credential",
                     ));
                 }
-                let ItemDraft::Login(mut login) = super::bootstrap::decrypt_item(
-                    &master_unlock_key,
-                    &snapshot.user_id,
+                let ItemDraft::Login(mut login) = super::item_content::decrypt_item(
+                    master_unlock_key,
+                    &state.user_id,
                     source_vault,
-                    &super::bootstrap::SealedItem::from_authority(item),
+                    &super::item_content::SealedItem::from_authority(item),
                     &item.category,
                 )?
                 else {
@@ -889,12 +320,8 @@ impl Runtime {
             }
             other => other,
         };
-        let operation_id = bittery_crypto_core::generate_uuid();
-        let mut overlay = ReplicaItemRecord {
-            account_id: snapshot.account_id.clone(),
-            item_id: item.id.clone(),
-            vault_id: item.vault_id.clone(),
-            operation_id: operation_id.clone(),
+        let mut sealed_under = None;
+        let mut overlay = ItemOverlay {
             category: item.category.clone(),
             encrypted_data: item.encrypted_data.clone(),
             encryption_iv: item.encryption_iv.clone(),
@@ -913,7 +340,6 @@ impl Runtime {
             deleted_at: item.deleted_at.clone(),
             attachments: item.attachments.clone(),
             permanently_deleted: false,
-            sealed_under: None,
         };
         let expected_version = item.version;
         let if_match = HttpHeader {
@@ -921,10 +347,10 @@ impl Runtime {
             value: format!("\"{expected_version}\""),
         };
         let private_update = matches!(&intent, ExistingItemIntent::PrivateUpdate { .. });
-        let (kind, method, route, path, mut headers, body, operation_vault_id) = match intent {
+        let (kind, method, path, mut headers, body, operation_vault_id) = match intent {
             ExistingItemIntent::Update { mut draft, guard }
             | ExistingItemIntent::PrivateUpdate { mut draft, guard } => {
-                require_current_edit_selection(snapshot, item, &guard)?;
+                require_current_edit_selection(state, item, &guard)?;
                 if authority_item_category(draft.category()) != item.category {
                     return Err(RuntimeError::new(
                         RuntimeErrorCode::InvariantViolation,
@@ -933,8 +359,8 @@ impl Runtime {
                 }
                 let vault_key = Zeroizing::new(unwrap_vault_key(
                     source_vault,
-                    &snapshot.user_id,
-                    &master_unlock_key,
+                    &state.user_id,
+                    master_unlock_key,
                 )?);
                 if let ItemDraft::Login(login) = draft.as_mut() {
                     if !private_update {
@@ -1011,7 +437,7 @@ impl Runtime {
                         entity_id: item.id.clone(),
                         entity_type: "item".into(),
                         version: overlay.version as u64,
-                        user_id: snapshot.user_id.clone(),
+                        user_id: state.user_id.clone(),
                     },
                 )
                 .map_err(|_| {
@@ -1025,9 +451,8 @@ impl Runtime {
                 overlay.encryption_iv = sealed.iv.clone();
                 overlay.encryption_algorithm = sealed.algorithm.clone();
                 overlay.encryption_version = overlay.version;
-                overlay.encrypted_by_user_id = snapshot.user_id.clone();
-                overlay.sealed_under =
-                    wrap_sealing_key(source_vault, &vault_key, &master_unlock_key);
+                overlay.encrypted_by_user_id = state.user_id.clone();
+                sealed_under = wrap_sealing_key(source_vault, &vault_key, master_unlock_key);
                 let body = serde_json::to_vec(&UpdateItemBody {
                     vault_id: item.vault_id.clone(),
                     vault_key_version: source_vault.key_version,
@@ -1039,7 +464,6 @@ impl Runtime {
                 (
                     OperationKind::UpdateItem,
                     HttpMethod::Patch,
-                    UPDATE_ITEM_ROUTE,
                     format!("/api/v1/items/{item_id}"),
                     vec![content_type("application/merge-patch+json")],
                     body,
@@ -1051,7 +475,6 @@ impl Runtime {
                 (
                     OperationKind::SetItemFavorite,
                     HttpMethod::Patch,
-                    FAVORITE_ITEM_ROUTE,
                     format!("/api/v1/items/{item_id}/favorite"),
                     vec![content_type("application/merge-patch+json")],
                     serde_json::to_vec(&FavoriteBody { favorite })
@@ -1064,7 +487,6 @@ impl Runtime {
                 (
                     OperationKind::TrashItem,
                     HttpMethod::Delete,
-                    TRASH_ITEM_ROUTE,
                     format!("/api/v1/items/{item_id}"),
                     Vec::new(),
                     Vec::new(),
@@ -1076,7 +498,6 @@ impl Runtime {
                 (
                     OperationKind::RestoreItem,
                     HttpMethod::Post,
-                    RESTORE_ITEM_ROUTE,
                     format!("/api/v1/items/{item_id}/restore"),
                     Vec::new(),
                     Vec::new(),
@@ -1084,27 +505,11 @@ impl Runtime {
                 )
             }
             ExistingItemIntent::Move { target_vault_id } => {
-                self.require_vault_accepting_work(snapshot, &target_vault_id)?;
-                let target_vault = snapshot
-                    .bootstrap
-                    .vaults
-                    .get(&(generation, target_vault_id.clone()))
-                    .ok_or_else(|| {
-                        RuntimeError::new(
-                            RuntimeErrorCode::InvariantViolation,
-                            "the target Vault is not visible in this Replica",
-                        )
-                    })?;
-                if target_vault.role == AuthorityVaultRole::ReadOnly {
-                    return Err(RuntimeError::new(
-                        RuntimeErrorCode::InvariantViolation,
-                        "the target Vault is read only",
-                    ));
-                }
+                let target_vault = writable_vault(state, &target_vault_id)?;
                 let source_key = Zeroizing::new(unwrap_vault_key(
                     source_vault,
-                    &snapshot.user_id,
-                    &master_unlock_key,
+                    &state.user_id,
+                    master_unlock_key,
                 )?);
                 let plaintext = Zeroizing::new(
                     decrypt_with_aad(
@@ -1129,11 +534,11 @@ impl Runtime {
                         )
                     })?,
                 );
-                super::bootstrap::decode_item_plaintext(&plaintext, &item.category)?;
+                super::item_content::decode_item_plaintext(&plaintext, &item.category)?;
                 let target_key = Zeroizing::new(unwrap_vault_key(
                     target_vault,
-                    &snapshot.user_id,
-                    &master_unlock_key,
+                    &state.user_id,
+                    master_unlock_key,
                 )?);
                 let sealed = encrypt_with_aad(
                     &plaintext,
@@ -1143,7 +548,7 @@ impl Runtime {
                         entity_id: item.id.clone(),
                         entity_type: "item".into(),
                         version: overlay.version as u64,
-                        user_id: snapshot.user_id.clone(),
+                        user_id: state.user_id.clone(),
                     },
                 )
                 .map_err(|_| {
@@ -1152,14 +557,12 @@ impl Runtime {
                         "the selected Item could not be sealed for its target Vault",
                     )
                 })?;
-                overlay.vault_id = target_vault_id.clone();
                 overlay.encrypted_data = sealed.ciphertext.clone();
                 overlay.encryption_iv = sealed.iv.clone();
                 overlay.encryption_algorithm = sealed.algorithm.clone();
                 overlay.encryption_version = overlay.version;
-                overlay.encrypted_by_user_id = snapshot.user_id.clone();
-                overlay.sealed_under =
-                    wrap_sealing_key(target_vault, &target_key, &master_unlock_key);
+                overlay.encrypted_by_user_id = state.user_id.clone();
+                sealed_under = wrap_sealing_key(target_vault, &target_key, master_unlock_key);
                 overlay.attachments = item
                     .attachments
                     .iter()
@@ -1202,7 +605,6 @@ impl Runtime {
                 (
                     OperationKind::MoveItem,
                     HttpMethod::Post,
-                    MOVE_ITEM_ROUTE,
                     format!("/api/v1/items/{item_id}/moves"),
                     vec![content_type("application/json")],
                     body,
@@ -1214,7 +616,6 @@ impl Runtime {
                 (
                     OperationKind::PermanentlyDeleteItem,
                     HttpMethod::Delete,
-                    PERMANENTLY_DELETE_ITEM_ROUTE,
                     format!("/api/v1/items/{item_id}/permanent"),
                     Vec::new(),
                     Vec::new(),
@@ -1225,34 +626,120 @@ impl Runtime {
                 unreachable!("credential removal was normalized to a private Update")
             }
         };
-        drop(master_unlock_key);
         headers.push(if_match);
-        let request_fingerprint =
-            item_operation_fingerprint(kind, route, item_id, &body, expected_version);
-        Ok((
-            OperationRecord {
-                operation_id,
-                kind,
-                target: ResourceRef::Item {
-                    item_id: item_id.to_owned(),
-                    vault_id: operation_vault_id,
-                },
-                request: ImmutableHttpRequest {
-                    method,
-                    path,
-                    headers,
-                    body,
-                },
-                request_fingerprint,
-                accepted_item_category: Some(item.category.clone()),
-                sealed_under: overlay.sealed_under.clone(),
-                superseded: false,
-                accepted_as: None,
-                scheduling: OperationSchedulingState::default(),
+        Ok(OperationRecord {
+            operation_id: bittery_crypto_core::generate_uuid(),
+            accepted_as: None,
+            accepted_at: accepted_at.to_owned(),
+            kind,
+            target: ResourceRef::Item {
+                item_id: item_id.to_owned(),
+                vault_id: operation_vault_id,
             },
-            overlay,
-        ))
+            request: ImmutableHttpRequest {
+                method,
+                path,
+                headers,
+                body,
+            },
+            overlay: Some(overlay),
+            sealed_under,
+            superseded: false,
+            rejected: None,
+            scheduling: OperationSchedulingState::default(),
+        })
     }
+}
+
+/// A Vault that takes new work: visible, not read only, and not about to be deleted.
+pub(super) fn writable_vault<'a>(
+    state: &'a AccountState,
+    vault_id: &str,
+) -> Result<&'a AuthorityVaultRecord, RuntimeError> {
+    let vault = state
+        .vault(vault_id)
+        .ok_or_else(|| invalid("the selected Vault is not visible in this Replica"))?;
+    state.require_vault_accepting_work(vault_id)?;
+    if vault.role == AuthorityVaultRole::ReadOnly {
+        return Err(invalid("the selected Vault is read only"));
+    }
+    Ok(vault)
+}
+
+/// Mints the final Item ID, seals the draft and builds the exact bytes that will be sent.
+fn prepare_create(
+    state: &AccountState,
+    material: &VaultKeyMaterial,
+    vault_id: &str,
+    draft: &ItemDraft,
+    accepted_at: &str,
+) -> Result<OperationRecord, RuntimeError> {
+    let vault = writable_vault(state, vault_id)?;
+    let item_id = bittery_crypto_core::generate_uuid();
+    let vault_key = Zeroizing::new(unwrap_vault_key(vault, &state.user_id, material)?);
+    let plaintext = Zeroizing::new(
+        item_plaintext(draft).map_err(|_| invalid("the Item draft could not be serialized"))?,
+    );
+    let sealed = encrypt_with_aad(
+        &plaintext,
+        &vault_key,
+        &AadContext {
+            vault_id: vault_id.to_owned(),
+            entity_id: item_id.clone(),
+            entity_type: "item".into(),
+            version: CREATE_ITEM_ENCRYPTION_VERSION as u64,
+            user_id: state.user_id.clone(),
+        },
+    )
+    .map_err(|_| invalid("the Item draft could not be encrypted"))?;
+    require_storable_item(&sealed.ciphertext)?;
+    let body = serde_json::to_vec(&CreateItemBody {
+        vault_key_version: vault.key_version,
+        category: server_item_category(draft.category()),
+        encrypted_data: sealed.ciphertext.clone(),
+        encryption_algorithm: sealed.algorithm.clone(),
+        encryption_iv: sealed.iv.clone(),
+    })
+    .map_err(|_| operation_serialization_error())?;
+    Ok(OperationRecord {
+        operation_id: bittery_crypto_core::generate_uuid(),
+        accepted_as: None,
+        accepted_at: accepted_at.to_owned(),
+        kind: OperationKind::CreateItem,
+        request: ImmutableHttpRequest {
+            method: HttpMethod::Put,
+            path: create_item_path(vault_id, &item_id),
+            headers: vec![content_type("application/json")],
+            body,
+        },
+        target: ResourceRef::Item {
+            item_id,
+            vault_id: vault_id.to_owned(),
+        },
+        overlay: Some(ItemOverlay {
+            category: authority_item_category(draft.category()),
+            encrypted_data: sealed.ciphertext,
+            encryption_iv: sealed.iv,
+            encryption_algorithm: sealed.algorithm,
+            encryption_version: CREATE_ITEM_ENCRYPTION_VERSION,
+            encrypted_by_user_id: state.user_id.clone(),
+            favorite: false,
+            version: 1,
+            created_at: accepted_at.to_owned(),
+            updated_at: accepted_at.to_owned(),
+            deleted_at: None,
+            attachments: Vec::new(),
+            permanently_deleted: false,
+        }),
+        sealed_under: wrap_sealing_key(vault, &vault_key, material),
+        superseded: false,
+        rejected: None,
+        scheduling: OperationSchedulingState::default(),
+    })
+}
+
+fn invalid(message: &str) -> RuntimeError {
+    RuntimeError::new(RuntimeErrorCode::InvariantViolation, message)
 }
 
 /// The Server's `ITEM_CIPHERTEXT_BYTES`. A contract test compares it to the published schema.

@@ -337,6 +337,17 @@ pub enum RuntimeRequest {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
+    /// The changes that the Server refused, and what they are about.
+    ListUnsavedChanges {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+    },
+    /// Deletes one of them for good.
+    DismissUnsavedChange {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        operation_id: String,
+    },
     SignIn {
         server_url: String,
         email: String,
@@ -829,6 +840,18 @@ impl fmt::Debug for RuntimeRequest {
                 .debug_struct("AcknowledgeLostChanges")
                 .field("account_id", account_id)
                 .finish(),
+            Self::ListUnsavedChanges { account_id } => formatter
+                .debug_struct("ListUnsavedChanges")
+                .field("account_id", account_id)
+                .finish(),
+            Self::DismissUnsavedChange {
+                account_id,
+                operation_id,
+            } => formatter
+                .debug_struct("DismissUnsavedChange")
+                .field("account_id", account_id)
+                .field("operation_id", operation_id)
+                .finish(),
             Self::SignIn {
                 server_url, email, ..
             } => formatter
@@ -1150,6 +1173,8 @@ impl RuntimeRequest {
             | Self::SetInactivityTimeout { account_id, .. }
             | Self::RecordActivity { account_id, .. } => Some(account_id),
             Self::AcknowledgeLostChanges { account_id }
+            | Self::ListUnsavedChanges { account_id }
+            | Self::DismissUnsavedChange { account_id, .. }
             | Self::PrepareAccountKey { account_id, .. }
             | Self::ChangeCredentials { account_id, .. } => Some(account_id),
             Self::SignIn { .. }
@@ -2268,6 +2293,16 @@ pub enum RuntimeResponse {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
+    UnsavedChanges {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        changes: Vec<UnsavedChange>,
+    },
+    UnsavedChangeDismissed {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        operation_id: String,
+    },
     SignedIn {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
@@ -3373,7 +3408,7 @@ mod server_account_deletion_protocol_tests {
     }
 }
 
-/// Non-secret progress from accepted Operations and their durable terminal receipts.
+/// Non-secret progress of accepted Operations. An applied one is named until the Runtime ends.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
@@ -3395,7 +3430,7 @@ pub struct OperationsProjection {
 pub struct OperationProjection {
     pub operation_id: String,
     pub kind: OperationProjectionKind,
-    /// Terminal receipts do not retain historical scheduling diagnostics.
+    /// Only for work that still waits.
     pub attempt_count: Option<String>,
     pub next_attempt_at_ms: Option<String>,
     pub resolution: OperationResolution,
@@ -3405,6 +3440,39 @@ pub struct OperationProjection {
     )]
     pub imported_count: Option<u16>,
     pub rejection_code: Option<String>,
+}
+
+/// A change that the Server refused for good. It is only on this Device.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UnsavedChange {
+    pub operation_id: String,
+    pub kind: OperationProjectionKind,
+    pub vault_id: String,
+    pub accepted_at: String,
+    pub rejection_code: String,
+    /// Empty when the change is about the Vault itself.
+    pub items: Vec<UnsavedItem>,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UnsavedItem {
+    pub item_id: String,
+    /// Absent when no key on this Device opens the content.
+    pub title: Option<String>,
+}
+
+impl fmt::Debug for UnsavedItem {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("UnsavedItem")
+            .field("item_id", &self.item_id)
+            .field("title", &"[redacted]")
+            .finish()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -25,7 +25,8 @@ impl Runtime {
             .replica
             .snapshot(&account_id)
             .ok_or_else(account_missing)?
-            .incarnation;
+            .incarnation
+            .clone();
         let execution_lock = self.account_execution_lock(&account_id)?;
         let _execution_guard = execution_lock.lock().await;
         self.ensure_open()?;

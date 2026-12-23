@@ -5,8 +5,7 @@ use crate::{
         SerializedPlatformStorageExecutor,
     },
     replica::{
-        GuardedCommitPlan, InMemoryReplica, PlanMutation, ReplicaPersistence,
-        ReplicaPersistenceRequest, ReplicaPersistenceResponse,
+        InMemoryReplica, ReplicaPersistence, ReplicaPersistenceRequest, ReplicaPersistenceResponse,
     },
     test_fixtures::test_operation,
     TeardownPhase, TeardownScope, TeardownStatus,
@@ -328,7 +327,6 @@ fn seed_restartable_catalog(harness: &Harness) {
         1,
         false,
         bittery_crypto_core::current_kdf_profile(),
-        None,
     )
     .unwrap();
     harness.platform.values.lock().unwrap().insert(
@@ -388,20 +386,10 @@ async fn remove_account_is_an_explicit_closed_runtime_request() {
 async fn named_teardown_fences_then_deletes_every_authority_without_crossing_account_scope() {
     let harness = teardown_harness(Fault::None);
     let target = AccountId::from("account-1");
-    let installed = harness.persistence.snapshot(&target).unwrap();
+    let work = test_operation("pending-operation", "pending-item");
     harness
         .persistence
-        .execute(GuardedCommitPlan::new(
-            target.clone(),
-            installed.incarnation,
-            installed.revision,
-            installed.lock_epoch,
-            vec![PlanMutation::AcceptOperation(test_operation(
-                "pending-operation",
-                "pending-item",
-            ))],
-        ))
-        .unwrap();
+        .edit(&target, |state| state.accept(work).unwrap());
     let lock = harness.runtime.account_execution_lock(&target).unwrap();
     let held = lock.lock().await;
     let runtime = Arc::clone(&harness.runtime);
@@ -784,28 +772,11 @@ async fn teardown_serializes_both_an_already_admitted_request_and_a_later_racing
 async fn incomplete_teardown_keeps_the_selected_account_fenced_until_identical_retry_completes() {
     let harness = teardown_harness(Fault::Replica);
     let account = AccountId::from("account-1");
-    let restored = harness
-        .runtime
-        .replica()
-        .restore_known_accounts(std::slice::from_ref(&account))
-        .await
-        .unwrap();
-    harness.runtime.replica().cache(restored[0].clone());
-    let installed = harness.runtime.replica().snapshot(&account).unwrap();
-    harness
-        .runtime
-        .execute_plan(GuardedCommitPlan::new(
-            account.clone(),
-            installed.incarnation,
-            installed.revision,
-            installed.lock_epoch,
-            vec![PlanMutation::AcceptOperation(test_operation(
-                "still-pending",
-                "pending-item",
-            ))],
-        ))
-        .await
-        .unwrap();
+    harness.runtime.replica().load(&account).await.unwrap();
+    let work = test_operation("still-pending", "pending-item");
+    harness.runtime.edit_account(&account, |state| {
+        state.accept(work.clone()).unwrap();
+    });
 
     let first = harness
         .runtime
@@ -926,14 +897,8 @@ async fn account_teardown_closes_and_rejects_only_the_selected_observation_scope
     let harness = teardown_harness(Fault::None);
     let account_one = AccountId::from("account-1");
     let account_two = AccountId::from("account-2");
-    let restored = harness
-        .runtime
-        .replica()
-        .restore_known_accounts(&[account_one.clone(), account_two.clone()])
-        .await
-        .unwrap();
-    for snapshot in restored {
-        harness.runtime.replica().cache(snapshot);
+    for account in [&account_one, &account_two] {
+        harness.runtime.replica().load(account).await.unwrap();
     }
     let target = harness
         .runtime

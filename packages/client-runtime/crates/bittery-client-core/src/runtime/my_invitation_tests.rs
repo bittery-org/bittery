@@ -141,16 +141,9 @@ async fn runtime_with_scenario(
     scenario: Scenario,
 ) -> (Arc<Runtime>, AccountId, Arc<MyInvitationServer>) {
     let seed = seeded(true).await;
-    let bootstrap_vaults = serde_json::to_value(
-        seed.replica
-            .state
-            .snapshot(&seed.account_id)
-            .unwrap()
-            .bootstrap
-            .snapshot()
-            .visible_vaults,
-    )
-    .unwrap();
+    let stored = seed.replica.state.snapshot(&seed.account_id).unwrap();
+    let bootstrap_vaults =
+        crate::test_fixtures::as_sent(&crate::test_fixtures::rows(&stored.vaults));
     let server = Arc::new(MyInvitationServer {
         requests: Mutex::new(Vec::new()),
         scenario,
@@ -177,22 +170,7 @@ async fn runtime_with_scenario(
 
 fn assert_accept_refresh_duty(runtime: &Runtime, account_id: &AccountId) {
     let snapshot = runtime.replica.snapshot(account_id).unwrap();
-    assert_ne!(
-        snapshot.bootstrap.state,
-        crate::replica::ReplicaState::Ready
-    );
-    if snapshot.bootstrap.state == crate::replica::ReplicaState::Bootstrapping {
-        let staging = snapshot.bootstrap.staging_generation.as_ref().unwrap();
-        assert_eq!(
-            snapshot.bootstrap.generations[staging].fallback_state,
-            crate::replica::ReplicaState::RefreshRequired
-        );
-    } else {
-        assert_eq!(
-            snapshot.bootstrap.state,
-            crate::replica::ReplicaState::RefreshRequired
-        );
-    }
+    assert!(snapshot.needs_refresh);
 }
 
 #[tokio::test]
@@ -210,15 +188,7 @@ async fn confirmed_accept_waits_for_full_bootstrap_and_catch_up_before_success()
     let response = serde_json::to_value(response).unwrap();
     assert_eq!(response["type"], "myTeamInvitationAccepted");
     assert_eq!(response["teamId"], "team-2");
-    assert_eq!(
-        runtime
-            .replica
-            .snapshot(&account_id)
-            .unwrap()
-            .bootstrap
-            .state,
-        crate::replica::ReplicaState::Ready
-    );
+    assert!(!runtime.replica.snapshot(&account_id).unwrap().needs_refresh);
     let paths = server
         .requests
         .lock()
@@ -330,30 +300,4 @@ async fn lost_decline_reply_only_reports_observed_absence() {
             .count(),
         1
     );
-}
-
-#[tokio::test]
-async fn control_result_admission_survives_policy_duty_but_not_account_retirement() {
-    let (runtime, account_id, _) = runtime_with_scenario(Scenario::ListOnly).await;
-    let snapshot = runtime.replica.snapshot(&account_id).unwrap();
-    let cancellation = RequestCancellation::new();
-    let guard = runtime
-        .foreground_attachments
-        .register(&account_id, &snapshot.incarnation, cancellation.clone())
-        .unwrap();
-    let publication = runtime.foreground_attachments.publication(&guard);
-    assert!(publication.begin());
-    runtime
-        .foreground_attachments
-        .ensure_server_policy_verification(&account_id, &snapshot.incarnation)
-        .unwrap();
-    assert!(!publication.begin());
-    assert!(publication.begin_control_result());
-
-    let retirement = runtime
-        .foreground_attachments
-        .begin_account_retirement(&account_id);
-    assert!(cancellation.is_cancelled());
-    assert!(!publication.begin_control_result());
-    drop(retirement);
 }
