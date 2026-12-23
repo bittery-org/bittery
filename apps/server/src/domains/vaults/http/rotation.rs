@@ -12,8 +12,9 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 use crate::{
     app::NotifySyncExt,
     db::enums::VaultKeyRotationManifestKind,
-    domains::vaults::rotation::{
-        self, PreparationPage, RotationPlan, RotationResult, StagedOutput,
+    domains::{
+        auth::enforce_window_limit,
+        vaults::rotation::{self, PreparationPage, RotationPlan, RotationResult, StagedOutput},
     },
     http::{
         dto::ProblemDetails,
@@ -22,6 +23,7 @@ use crate::{
         extractors::{ApiJson, AuthenticatedRequest},
         limits::ITEM_CIPHERTEXT_BYTES,
     },
+    shared::rate_limit::{key_rotation_limit, SCOPE_KEY_ROTATION_USER},
     AppState,
 };
 
@@ -77,6 +79,13 @@ enum RotationErrorResponses {
     )]
     Unprocessable(ProblemDetails),
     #[response(
+        status = 429,
+        description = "Too many new plans",
+        content_type = "application/problem+json",
+        headers(("Retry-After" = String, description = "Seconds before retrying"))
+    )]
+    RateLimited(ProblemDetails),
+    #[response(
         status = 500,
         description = "Internal error",
         content_type = "application/problem+json"
@@ -113,6 +122,13 @@ async fn create(
     auth: AuthenticatedRequest,
     Path(vault_id): Path<String>,
 ) -> Result<Json<RotationPlan>, ApiError> {
+    enforce_window_limit(
+        state.rate_limiter.as_ref(),
+        SCOPE_KEY_ROTATION_USER,
+        &auth.session.user_id,
+        key_rotation_limit(&state.config.rate_limit),
+    )
+    .await?;
     Ok(Json(
         rotation::create_plan(&state.db_pool, &auth.session.user_id, &vault_id).await?,
     ))

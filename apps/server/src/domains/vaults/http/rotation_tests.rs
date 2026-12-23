@@ -6,7 +6,8 @@ use sqlx::{query, query_as, query_scalar, PgPool};
 use crate::http::limits::ITEM_CIPHERTEXT_BYTES;
 use crate::test_support::{
     assign_user_to_team, authenticated_json_headers, overtaken_by, seed_item, seed_team, seed_user,
-    seed_vault, seed_vault_key, with_api_test_app, ApiTestApp, ApiTestResponse,
+    seed_vault, seed_vault_key, with_api_test_app, with_api_test_app_state, with_test_config,
+    ApiTestApp, ApiTestResponse,
 };
 
 /// Alice owns the Team and its Vault. Each of the others is named after their role in the Vault.
@@ -251,6 +252,8 @@ async fn a_write_ahead_of_the_finalization_makes_the_plan_stale() {
         "INSERT INTO vault_key (id, vault_id, user_id, encrypted_vault_key, role) VALUES ('late', 'vault', 'outsider', 'old-key', 'member')",
         "WITH gone AS (DELETE FROM vault_key WHERE user_id = 'member') UPDATE vault SET key_rotation_due = true",
         "UPDATE vault_key SET role = 'read-only' WHERE user_id = 'member'",
+        // Alice changed her password. Her new wrapped key must not be replaced by one under the old.
+        "UPDATE vault_key SET encrypted_vault_key = 'rewrapped' WHERE user_id = 'alice'",
     ] {
         with_api_test_app("rotation_stale", |app| async move {
             seed(&app.pool).await;
@@ -514,3 +517,76 @@ async fn items_that_already_exist_pass_in_byte_order() {
     .await;
 }
 
+#[tokio::test]
+async fn a_new_plan_replaces_the_open_one_of_the_same_user_and_vault() {
+    with_api_test_app("rotation_one_plan", |app| async move {
+        seed(&app.pool).await;
+        seed_vault(&app.pool, "second", "Second", "personal", "alice", None).await;
+        seed_vault_key(&app.pool, "second-key", "second", "alice", "key", "owner").await;
+        let done = staged_plan(&app, "alice").await;
+        finalize(&app, "alice", &done).await;
+        let elsewhere = send(
+            &app,
+            "alice",
+            Method::POST,
+            "/api/v1/vaults/second/key-rotation-plans",
+            None,
+        )
+        .await;
+        let of_admin = create(&app, "admin").await;
+        let first = create(&app, "alice").await;
+
+        let second = create(&app, "alice").await;
+
+        let mut left: Vec<String> = query_scalar("SELECT id FROM vault_key_rotation_plan")
+            .fetch_all(&app.pool)
+            .await
+            .unwrap();
+        left.sort();
+        let id = |answer: &ApiTestResponse| answer.body["id"].as_str().unwrap().to_owned();
+        let mut expected = vec![done, id(&elsewhere), id(&of_admin), id(&second)];
+        expected.sort();
+        assert_eq!(left, expected);
+        let stale = read(&app, "alice", &id(&first), "item").await;
+        assert_eq!(stale.status, StatusCode::NOT_FOUND);
+    })
+    .await;
+}
+
+/// Copying a large Vault takes long. It must not hold up every other write on the Server.
+#[tokio::test]
+async fn creating_a_plan_does_not_wait_for_other_writes() {
+    with_api_test_app("rotation_plan_order", |app| async move {
+        seed(&app.pool).await;
+        let ahead = crate::db::events::begin_sync_event_transaction(&app.pool)
+            .await
+            .unwrap();
+        let created =
+            tokio::time::timeout(std::time::Duration::from_secs(5), create(&app, "alice"))
+                .await
+                .expect("a plan needs no turn");
+        assert_eq!(created.status, StatusCode::OK, "{}", created.body);
+        drop(ahead);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn plans_are_limited_for_each_user() {
+    with_api_test_app_state(
+        "rotation_plan_limit",
+        |state| with_test_config(state, &[("RATE_LIMIT_KEY_ROTATION", "2")]),
+        |app| async move {
+            seed(&app.pool).await;
+            for expected in [
+                StatusCode::OK,
+                StatusCode::OK,
+                StatusCode::TOO_MANY_REQUESTS,
+            ] {
+                assert_eq!(create(&app, "alice").await.status, expected);
+            }
+            assert_eq!(create(&app, "admin").await.status, StatusCode::OK);
+        },
+    )
+    .await;
+}

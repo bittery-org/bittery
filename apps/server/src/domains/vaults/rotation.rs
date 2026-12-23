@@ -18,13 +18,12 @@ use crate::{
     db::{
         enums::{SyncEntityType, SyncEventType, VaultKeyRotationManifestKind as RecordKind},
         events::{
-            begin_sync_event_transaction, generate_resource_id, insert_audit_event,
-            insert_sync_event,
+            generate_resource_id, insert_audit_event, insert_sync_event, lock_sync_event_order,
         },
     },
     error::AppError,
     http::limits::ITEM_CIPHERTEXT_BYTES,
-    shared::transaction::database_error,
+    shared::transaction::{acquire_advisory_lock, database_error},
 };
 
 const IDLE_LIFETIME: Duration = Duration::minutes(30);
@@ -39,6 +38,17 @@ const FAILED: &str = "Vault key rotation failed";
 
 fn failed(error: sqlx::Error) -> AppError {
     database_error(error, FAILED)
+}
+
+/// A transaction with a deadline for each statement. Without it, a request that nobody waits for any
+/// more goes on in the database, and a large Vault can keep it busy for long.
+async fn begin_bounded(pool: &PgPool) -> Result<Transaction<'_, Postgres>, AppError> {
+    let mut transaction = pool.begin().await.map_err(failed)?;
+    sqlx::query("SET LOCAL statement_timeout = '30s'")
+        .execute(&mut *transaction)
+        .await
+        .map_err(failed)?;
+    Ok(transaction)
 }
 
 fn stale(reason: &'static str) -> AppError {
@@ -176,40 +186,51 @@ async fn assert_manages_vault(
     }
 }
 
+/// Copies what the new key has to cover. The copy may take long, so it does not hold up other writes:
+/// it is one statement, which sees one state of the Vault, and finalization compares everything.
+///
+/// A User has one open plan for a Vault. A new one replaces it.
 pub(crate) async fn create_plan(
     pool: &PgPool,
     user_id: &str,
     vault_id: &str,
 ) -> Result<RotationPlan, AppError> {
-    let mut transaction = begin_sync_event_transaction(pool).await.map_err(failed)?;
-    assert_manages_vault(&mut transaction, vault_id, user_id).await?;
-    let current = sqlx::query!(
-        "SELECT v.key_version, vk.encrypted_vault_key FROM vault v JOIN vault_key vk ON vk.vault_id = v.id WHERE v.id = $1 AND vk.user_id = $2",
-        vault_id,
-        user_id,
+    let mut transaction = begin_bounded(pool).await?;
+    acquire_advisory_lock(
+        &mut *transaction,
+        &format!("key-rotation-plan:{}:{user_id}:{vault_id}", user_id.len()),
+        FAILED,
     )
-    .fetch_one(&mut *transaction)
-    .await
-    .map_err(failed)?;
-    let id = Uuid::new_v4().to_string();
-    let now = OffsetDateTime::now_utc();
+    .await?;
+    assert_manages_vault(&mut transaction, vault_id, user_id).await?;
     sqlx::query!(
-        "INSERT INTO vault_key_rotation_plan (id, vault_id, initiator_user_id, expected_key_version, idle_expires_at, absolute_expires_at) VALUES ($1, $2, $3, $4, $5, $6)",
-        &id,
-        vault_id,
+        "DELETE FROM vault_key_rotation_plan WHERE initiator_user_id = $1 AND vault_id = $2 AND completed_at IS NULL",
         user_id,
-        current.key_version,
-        now + IDLE_LIFETIME,
-        now + ABSOLUTE_LIFETIME,
+        vault_id,
     )
     .execute(&mut *transaction)
     .await
     .map_err(failed)?;
-    sqlx::query!(
-        r#"INSERT INTO vault_key_rotation_plan_record (plan_id, kind, entity_id, expected_version, input)
-           SELECT $1, 'member'::vault_key_rotation_manifest_kind, vk.user_id, $3,
-                  json_build_object('userId', vk.user_id, 'publicKey', u.public_key, 'role', vk.role)::text
-           FROM vault_key vk JOIN "user" u ON u.id = vk.user_id
+    let id = Uuid::new_v4().to_string();
+    let now = OffsetDateTime::now_utc();
+    let current = sqlx::query!(
+        r#"WITH current AS (
+               SELECT v.key_version, vk.encrypted_vault_key
+               FROM vault v JOIN vault_key vk ON vk.vault_id = v.id
+               WHERE v.id = $2 AND vk.user_id = $3
+           ), plan AS (
+               INSERT INTO vault_key_rotation_plan (id, vault_id, initiator_user_id, expected_key_version, idle_expires_at, absolute_expires_at)
+               SELECT $1, $2, $3, key_version, $4, $5 FROM current
+           ), records AS (
+           INSERT INTO vault_key_rotation_plan_record (plan_id, kind, entity_id, expected_version, input)
+           SELECT $1, 'member'::vault_key_rotation_manifest_kind, vk.user_id, current.key_version,
+                  json_build_object(
+                      'userId', vk.user_id,
+                      'publicKey', u.public_key,
+                      'role', vk.role,
+                      'ownWrappedKey', CASE WHEN vk.user_id = $3 THEN vk.encrypted_vault_key END
+                  )::text
+           FROM vault_key vk JOIN "user" u ON u.id = vk.user_id CROSS JOIN current
            WHERE vk.vault_id = $2
            UNION ALL
            SELECT $1, 'item', i.id, i.version,
@@ -234,12 +255,16 @@ pub(crate) async fn create_plan(
                       'attachmentKeyAlgorithm', a.attachment_key_algorithm,
                       'envelopeVersion', a.envelope_version
                   )::text
-           FROM item_attachment a WHERE a.vault_id = $2"#,
+           FROM item_attachment a WHERE a.vault_id = $2
+           )
+           SELECT key_version, encrypted_vault_key FROM current"#,
         &id,
         vault_id,
-        current.key_version,
+        user_id,
+        now + IDLE_LIFETIME,
+        now + ABSOLUTE_LIFETIME,
     )
-    .execute(&mut *transaction)
+    .fetch_one(&mut *transaction)
     .await
     .map_err(failed)?;
     transaction.commit().await.map_err(failed)?;
@@ -377,7 +402,10 @@ pub(crate) async fn finalize_plan(
     plan_id: &str,
     client_id: Option<&str>,
 ) -> Result<RotationResult, AppError> {
-    let mut transaction = begin_sync_event_transaction(pool).await.map_err(failed)?;
+    let mut transaction = begin_bounded(pool).await?;
+    lock_sync_event_order(&mut transaction)
+        .await
+        .map_err(failed)?;
     let plan = load_plan(&mut transaction, plan_id, user_id).await?;
     let result = RotationResult {
         key_version: plan.expected_key_version + 1,
@@ -390,6 +418,7 @@ pub(crate) async fn finalize_plan(
         &mut transaction,
         plan_id,
         &result.vault_id,
+        user_id,
         plan.expected_key_version,
     )
     .await?
@@ -435,11 +464,13 @@ pub(crate) async fn finalize_plan(
     Ok(result)
 }
 
-/// The first difference between the plan and the Vault as it is now.
+/// The first difference between the plan and the Vault as it is now. The initiator's own wrapped key
+/// counts too: after a password change the plan holds one that they could not open any more.
 async fn find_change(
     transaction: &mut Transaction<'_, Postgres>,
     plan_id: &str,
     vault_id: &str,
+    user_id: &str,
     expected_key_version: i32,
 ) -> Result<Option<&'static str>, AppError> {
     let changed = sqlx::query!(
@@ -447,12 +478,15 @@ async fn find_change(
              (SELECT key_version FROM vault WHERE id = $2) <> $3 AS "key!",
              EXISTS(
                  SELECT 1
-                 FROM (SELECT entity_id, input::jsonb->>'publicKey' AS public_key, input::jsonb->>'role' AS role
+                 FROM (SELECT entity_id, input::jsonb->>'publicKey' AS public_key, input::jsonb->>'role' AS role,
+                              input::jsonb->>'ownWrappedKey' AS own_wrapped_key
                        FROM vault_key_rotation_plan_record WHERE plan_id = $1 AND kind = 'member') planned
-                 FULL JOIN (SELECT vk.user_id, u.public_key, vk.role::text AS role
+                 FULL JOIN (SELECT vk.user_id, u.public_key, vk.role::text AS role,
+                                   CASE WHEN vk.user_id = $4 THEN vk.encrypted_vault_key END AS own_wrapped_key
                             FROM vault_key vk JOIN "user" u ON u.id = vk.user_id WHERE vk.vault_id = $2) current
                    ON current.user_id = planned.entity_id
-                 WHERE (planned.public_key, planned.role) IS DISTINCT FROM (current.public_key, current.role)
+                 WHERE (planned.public_key, planned.role, planned.own_wrapped_key)
+                       IS DISTINCT FROM (current.public_key, current.role, current.own_wrapped_key)
              ) AS "members!",
              EXISTS(
                  SELECT 1
@@ -469,6 +503,7 @@ async fn find_change(
         plan_id,
         vault_id,
         expected_key_version,
+        user_id,
     )
     .fetch_one(&mut **transaction)
     .await

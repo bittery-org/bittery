@@ -449,7 +449,7 @@ fn request_ip_key(request: &RequestMetadata) -> String {
         .unwrap_or_else(|| rate_limit::UNKNOWN_IP_KEY.to_string())
 }
 
-async fn enforce_window_limit(
+pub(crate) async fn enforce_window_limit(
     limiter: &dyn RateLimiter,
     scope: &str,
     key: &str,
