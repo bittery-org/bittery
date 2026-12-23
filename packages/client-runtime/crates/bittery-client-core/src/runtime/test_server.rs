@@ -1,0 +1,1005 @@
+//! The one fake Server of the Runtime tests.
+//!
+//! It decides like the real one: access, then key version, then Item version, and it keeps every
+//! answer under its Operation ID. Tests make it offline, let it lose replies, replace keys, revoke
+//! access and hide Vaults, and then ask what it stored.
+use super::*;
+use crate::{
+    http_transport::SerializedHttpExecutor,
+    replica::{
+        AuthorityAttachmentRecord, AuthorityItemCategory, AuthorityItemRecord,
+        MAX_IMPORT_ITEMS as MAX_IMPORT,
+    },
+    test_fixtures::{rsa_identity, TEST_MASTER_UNLOCK_KEY, TEST_VAULT_KEY},
+    ItemDraft,
+};
+use async_trait::async_trait;
+use bittery_crypto_core::{
+    decrypt_with_aad, encrypt_vault_key_for_member, encrypt_vault_key_with_muk, encrypt_with_aad,
+    rewrap_attachment_key, AadContext, EncryptedData, VaultKeyWrapContext,
+};
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+
+pub(super) const USER: &str = "user-1";
+pub(super) const TOKEN: &str = "session-token-1";
+const CREATED_AT: &str = "2026-08-23T00:00:00Z";
+
+/// How this Account holds the key of a Vault.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Holds {
+    AsOwner,
+    AsMember,
+}
+
+#[derive(Clone)]
+pub(super) struct ServerVault {
+    pub(super) id: String,
+    pub(super) name: String,
+    pub(super) icon: Option<String>,
+    pub(super) shared: bool,
+    pub(super) holds: Holds,
+    pub(super) key: [u8; 32],
+    pub(super) key_version: i32,
+    pub(super) wrapped_key: String,
+}
+
+impl ServerVault {
+    fn json(&self) -> Value {
+        json!({
+            "id": self.id, "name": self.name, "icon": self.icon, "imageUrl": null,
+            "vaultType": if self.shared { "team" } else { "personal" },
+            "role": if self.holds == Holds::AsOwner { "owner" } else { "member" },
+            "encryptedVaultKey": self.wrapped_key,
+            "keyVersion": self.key_version, "keyRotationDue": false,
+        })
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct Received {
+    pub(super) method: String,
+    pub(super) path: String,
+    pub(super) query: String,
+    pub(super) body: Vec<u8>,
+    pub(super) headers: Vec<(String, String)>,
+}
+
+impl Received {
+    pub(super) fn json(&self) -> Value {
+        serde_json::from_slice(&self.body).unwrap_or(Value::Null)
+    }
+
+    fn header(&self, name: &str) -> Option<&str> {
+        let mut headers = self.headers.iter();
+        headers
+            .find(|(header, _)| header.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
+    }
+}
+
+/// What the Server decided about one Operation, for these request bytes only.
+#[derive(Clone)]
+struct Decision {
+    request: (String, Vec<u8>),
+    outcome: Value,
+}
+
+pub(super) struct ServerState {
+    pub(super) vaults: Vec<ServerVault>,
+    pub(super) items: Vec<AuthorityItemRecord>,
+    decisions: BTreeMap<String, Decision>,
+    /// Every Operation that changed something, in order.
+    pub(super) effects: Vec<String>,
+    events: Vec<Value>,
+    pub(super) received: Vec<Received>,
+    pub(super) offline: bool,
+    /// Accepted work gets no answer, everything else does.
+    pub(super) writes_fail: bool,
+    /// Decides, and drops the answer.
+    pub(super) lose_replies: usize,
+    pub(super) page_size: usize,
+    pub(super) refreshes: usize,
+    pub(super) hidden_vaults: Vec<String>,
+    pub(super) travel_policy_unreadable: bool,
+    /// Requests whose path contains this wait until it is cleared.
+    pub(super) stalled: Option<String>,
+    pub(super) refuses_files: bool,
+}
+
+pub(super) struct TestServer {
+    state: Mutex<ServerState>,
+    changed: tokio::sync::Notify,
+    streams: Mutex<HashMap<String, usize>>,
+    calls: AtomicU64,
+}
+
+pub(super) fn seal_scope(vault_id: &str, id: &str, entity_type: &str, version: i32) -> AadContext {
+    AadContext {
+        vault_id: vault_id.into(),
+        entity_id: id.into(),
+        entity_type: entity_type.into(),
+        version: version as u64,
+        user_id: USER.into(),
+    }
+}
+
+pub(super) fn wrapped_vault_key(
+    holds: Holds,
+    vault_id: &str,
+    key: &[u8; 32],
+    version: i32,
+) -> String {
+    match holds {
+        Holds::AsOwner => encrypt_vault_key_with_muk(
+            key,
+            &TEST_MASTER_UNLOCK_KEY,
+            &VaultKeyWrapContext::new(vault_id, USER, version as u64),
+        ),
+        Holds::AsMember => encrypt_vault_key_for_member(key, &rsa_identity().public_key),
+    }
+    .unwrap()
+}
+
+fn completed(status: u16, body: &Value) -> Value {
+    let content_type = if status < 400 {
+        "application/json"
+    } else {
+        "application/problem+json"
+    };
+    json!({
+        "type": "completed",
+        "status": status,
+        "headers": [{ "name": "content-type", "value": content_type }],
+        "body": serde_json::to_vec(body).unwrap(),
+    })
+}
+
+fn problem(status: u16, code: &str) -> Value {
+    completed(
+        status,
+        &json!({
+            "type": "about:blank", "title": code, "status": status, "detail": code, "instance": "/",
+            "requestId": "request-1", "code": code, "retryable": false
+        }),
+    )
+}
+
+fn network_failure() -> Value {
+    json!({ "type": "networkFailure" })
+}
+
+fn rejected(code: &str) -> Value {
+    json!({ "status": "rejected", "code": code })
+}
+
+fn applied(item: &AuthorityItemRecord) -> Value {
+    json!({ "status": "applied", "itemId": item.id, "version": item.version })
+}
+
+fn text(body: &Value, name: &str) -> String {
+    let value = body[name].as_str();
+    value
+        .unwrap_or_else(|| panic!("{name} is missing in {body}"))
+        .into()
+}
+
+fn take_sealed(item: &mut AuthorityItemRecord, body: &Value) {
+    item.encrypted_data = text(body, "encryptedData");
+    item.encryption_iv = text(body, "encryptionIv");
+    item.encryption_version = item.version;
+}
+
+impl ServerState {
+    fn vault(&self, vault_id: &str) -> Option<&ServerVault> {
+        self.vaults.iter().find(|vault| vault.id == vault_id)
+    }
+
+    fn item_mut(&mut self, item_id: &str) -> Option<&mut AuthorityItemRecord> {
+        self.items.iter_mut().find(|item| item.id == item_id)
+    }
+
+    fn event(&mut self, kind: &str, entity: &str, entity_id: &str, vault_id: Option<&str>) {
+        let id = format!("{:08}", self.events.len() + 1);
+        self.events.push(json!({
+            "id": id, "type": kind, "entityType": entity, "entityId": entity_id, "userId": USER,
+            "vaultId": vault_id, "clientId": null, "metadata": null, "timestamp": "1700000000000",
+            "version": 1
+        }));
+    }
+
+    fn cursor(&self) -> Value {
+        match self.events.last() {
+            Some(event) => json!({ "id": event["id"] }),
+            None => Value::Null,
+        }
+    }
+
+    fn refusal(&self, vault_id: &str, key_version: &Value) -> Option<&'static str> {
+        match self.vault(vault_id) {
+            None => Some("vault_access_denied"),
+            Some(vault) if json!(vault.key_version) != *key_version => Some("vault_key_superseded"),
+            Some(_) => None,
+        }
+    }
+
+    fn new_item(&mut self, vault_id: &str, item_id: &str, body: &Value) -> Value {
+        let category = serde_json::from_value::<crate::server_contract::ItemCategory>(
+            body.get("category").cloned().unwrap_or(json!("login")),
+        );
+        let mut item = AuthorityItemRecord {
+            id: item_id.into(),
+            vault_id: vault_id.into(),
+            category: AuthorityItemCategory::from(category.unwrap()),
+            favorite: body["favorite"] == true,
+            encrypted_data: String::new(),
+            encryption_iv: String::new(),
+            encryption_algorithm: text(body, "encryptionAlgorithm"),
+            version: 1,
+            encryption_version: 1,
+            encrypted_by_user_id: USER.into(),
+            last_modified_by: USER.into(),
+            created_at: CREATED_AT.into(),
+            updated_at: CREATED_AT.into(),
+            deleted_at: None,
+            attachments: Vec::new(),
+        };
+        take_sealed(&mut item, body);
+        let answer = applied(&item);
+        self.items.push(item);
+        self.event("item_created", "item", item_id, Some(vault_id));
+        answer
+    }
+
+    /// Answers the kind of the Operation and what became of it.
+    fn decide(&mut self, request: &Received) -> (&'static str, Value) {
+        let body = request.json();
+        let steps: Vec<&str> = request.path.split('/').skip(3).collect();
+        match (request.method.as_str(), &steps[..]) {
+            ("PUT", ["vaults", vault_id]) => ("create_vault", self.create_vault(vault_id, &body)),
+            ("PUT", ["vaults", vault_id, "items", item_id]) => {
+                let result = match self.refusal(vault_id, &body["vaultKeyVersion"]) {
+                    Some(code) => rejected(code),
+                    None => self.new_item(vault_id, item_id, &body),
+                };
+                ("create_item", result)
+            }
+            ("POST", ["vaults", vault_id, "item-imports"]) => {
+                ("import_items", self.import(vault_id, &body))
+            }
+            ("POST", ["vaults", vault_id, "metadata-updates"]) => (
+                "update_vault",
+                self.change_vault(vault_id, |state, index| {
+                    let vault = &mut state.vaults[index];
+                    if let Some(name) = body["name"].as_str() {
+                        vault.name = name.into();
+                    }
+                    "vault_updated"
+                }),
+            ),
+            ("POST", ["vaults", vault_id, "deletions"]) => (
+                "delete_vault",
+                self.change_vault(vault_id, |state, index| {
+                    let vault = state.vaults.remove(index);
+                    state.items.retain(|item| item.vault_id != vault.id);
+                    "vault_deleted"
+                }),
+            ),
+            (method, ["items", item_id, action @ ..]) => {
+                let if_match = request
+                    .header("if-match")
+                    .expect("an Item write is guarded");
+                let version = if_match.trim_matches('"').parse().unwrap();
+                self.change_item(method, item_id, action, version, &body)
+            }
+            _ => panic!("unexpected write {} {}", request.method, request.path),
+        }
+    }
+
+    fn create_vault(&mut self, vault_id: &str, body: &Value) -> Value {
+        if self.vault(vault_id).is_some() {
+            return rejected("vault_id_conflict");
+        }
+        let wrapped_key = text(body, "encryptedVaultKey");
+        let key = crate::account_keys::open_owner_vault_key(
+            &wrapped_key,
+            vault_id,
+            USER,
+            &TEST_MASTER_UNLOCK_KEY,
+        )
+        .expect("a new Vault has a key that its owner opens")
+        .0;
+        self.vaults.push(ServerVault {
+            id: vault_id.into(),
+            name: text(body, "name"),
+            icon: body["icon"].as_str().map(str::to_owned),
+            shared: body["vaultType"] == "team",
+            holds: Holds::AsOwner,
+            key: key.as_slice().try_into().unwrap(),
+            key_version: 1,
+            wrapped_key,
+        });
+        self.event("vault_created", "vault", vault_id, Some(vault_id));
+        json!({ "status": "applied", "vaultId": vault_id })
+    }
+
+    fn change_vault(
+        &mut self,
+        vault_id: &str,
+        change: impl FnOnce(&mut Self, usize) -> &'static str,
+    ) -> Value {
+        match self.vaults.iter().position(|vault| vault.id == vault_id) {
+            None => rejected("vault_access_denied"),
+            Some(index) => {
+                let event = change(self, index);
+                self.event(event, "vault", vault_id, Some(vault_id));
+                json!({ "status": "applied", "vaultId": vault_id })
+            }
+        }
+    }
+
+    fn import(&mut self, vault_id: &str, body: &Value) -> Value {
+        let items = body["items"].as_array().unwrap();
+        assert!(items.len() <= MAX_IMPORT);
+        if let Some(code) = self.refusal(vault_id, &body["vaultKeyVersion"]) {
+            return rejected(code);
+        }
+        for item in items {
+            self.new_item(vault_id, &text(item, "itemId"), item);
+        }
+        json!({ "status": "applied", "vaultId": vault_id, "importedCount": items.len() })
+    }
+
+    fn change_item(
+        &mut self,
+        method: &str,
+        item_id: &str,
+        action: &[&str],
+        expected_version: i32,
+        body: &Value,
+    ) -> (&'static str, Value) {
+        let (kind, event) = match (method, action) {
+            ("PATCH", []) => ("update_item", "item_updated"),
+            ("PATCH", ["favorite"]) => ("set_item_favorite", "item_updated"),
+            ("DELETE", []) => ("trash_item", "item_deleted"),
+            ("POST", ["restore"]) => ("restore_item", "item_restored"),
+            ("POST", ["moves"]) => ("move_item", "item_moved"),
+            ("DELETE", ["permanent"]) => ("permanently_delete_item", "item_permanently_deleted"),
+            _ => panic!("unexpected Item write {method} {action:?}"),
+        };
+        let Some(item) = self.items.iter().find(|item| item.id == item_id).cloned() else {
+            return (kind, rejected("item_not_found"));
+        };
+        let sealed_for = match kind {
+            "update_item" => Some((text(body, "vaultId"), &body["vaultKeyVersion"])),
+            "move_item" => Some((text(body, "targetVaultId"), &body["targetVaultKeyVersion"])),
+            _ => None,
+        };
+        let refusal = match sealed_for {
+            Some((vault_id, version)) => self.refusal(&vault_id, version),
+            None if self.vault(&item.vault_id).is_none() => Some("vault_access_denied"),
+            None => None,
+        };
+        if let Some(code) = refusal {
+            return (kind, rejected(code));
+        }
+        if item.version != expected_version {
+            return (kind, rejected("item_version_conflict"));
+        }
+        let vault_id = item.vault_id.clone();
+        if kind == "permanently_delete_item" {
+            self.items.retain(|item| item.id != item_id);
+            self.event(event, "item", item_id, Some(&vault_id));
+            let version = item.version + 1;
+            return (
+                kind,
+                json!({ "status": "applied", "itemId": item_id, "version": version }),
+            );
+        }
+        let item = self.item_mut(item_id).unwrap();
+        item.version += 1;
+        match kind {
+            "set_item_favorite" => item.favorite = body["favorite"] == true,
+            "trash_item" => item.deleted_at = Some(CREATED_AT.into()),
+            "restore_item" => item.deleted_at = None,
+            "move_item" => {
+                take_sealed(item, body);
+                move_files(item, body);
+            }
+            _ => take_sealed(item, body),
+        }
+        let answer = applied(item);
+        self.event(event, "item", item_id, Some(&vault_id));
+        (kind, answer)
+    }
+
+    /// Answers the same Operation the same way for ever, and refuses its ID for other bytes.
+    fn operation(&mut self, operation_id: &str, request: &Received) -> Value {
+        let bytes = (
+            format!("{} {}", request.method, request.path),
+            request.body.clone(),
+        );
+        if let Some(decision) = self.decisions.get(operation_id) {
+            if decision.request != bytes {
+                return problem(422, "OPERATION_ID_REUSED");
+            }
+            return completed(200, &decision.outcome);
+        }
+        let (kind, result) = self.decide(request);
+        if result["status"] == "applied" {
+            self.effects.push(operation_id.into());
+        }
+        let outcome = json!({ "operationId": operation_id, "kind": kind, "result": result });
+        self.decisions.insert(
+            operation_id.into(),
+            Decision {
+                request: bytes,
+                outcome: outcome.clone(),
+            },
+        );
+        self.event("operation_resolved", "operation", operation_id, None);
+        completed(200, &outcome)
+    }
+
+    /// The online requests about files.
+    fn file_request(&mut self, request: &Received) -> Option<Value> {
+        let body = request.json();
+        let steps: Vec<&str> = request.path.split('/').skip(3).collect();
+        let step = match (request.method.as_str(), &steps[..]) {
+            ("GET", ["items", item_id, "attachments"]) => {
+                let item = self.items.iter().find(|item| item.id == *item_id)?;
+                let page =
+                    json!({ "items": item.attachments, "hasMore": false, "nextCursor": null });
+                return Some(completed(200, &page));
+            }
+            ("POST", ["items", _, "attachment-uploads"]) => "grant",
+            ("POST", ["items", _, "attachments"]) => "register",
+            ("PATCH", ["attachments", _]) => "rename",
+            _ => return None,
+        };
+        let refusal = self.refusal(&text(&body, "vaultId"), &body["vaultKeyVersion"]);
+        if self.refuses_files || refusal.is_some() {
+            return Some(problem(409, "VAULT_KEY_SUPERSEDED"));
+        }
+        let answer = match step {
+            "grant" => json!({
+                "attachmentId": "uploaded", "key": "attachments/uploaded",
+                "uploadUrl": "https://objects.example.test/upload"
+            }),
+            "register" => {
+                let item = self.item_mut(steps[1]).unwrap();
+                item.attachments.push(AuthorityAttachmentRecord {
+                    id: text(&body, "attachmentId"),
+                    storage_key: text(&body, "storageKey"),
+                    encrypted_name: text(&body, "encryptedName"),
+                    encryption_iv: text(&body, "encryptionIv"),
+                    encrypted_attachment_key: text(&body, "encryptedAttachmentKey"),
+                    attachment_key_iv: text(&body, "attachmentKeyIv"),
+                    encrypted_content_type: text(&body, "encryptedContentType"),
+                    encrypted_content_type_iv: text(&body, "encryptedContentTypeIv"),
+                    file_size: i32::try_from(body["fileSize"].as_i64().unwrap()).unwrap(),
+                    ..sealed_file(steps[1], &item.vault_id, &TEST_VAULT_KEY)
+                });
+                json!({ "attachmentId": body["attachmentId"] })
+            }
+            _ => {
+                let mut files = self.items.iter_mut().flat_map(|item| &mut item.attachments);
+                let file = files.find(|file| file.id == steps[1]).unwrap();
+                file.encrypted_name = text(&body, "encryptedName");
+                file.encryption_iv = text(&body, "encryptionIv");
+                json!({ "success": true })
+            }
+        };
+        Some(completed(200, &answer))
+    }
+
+    fn page(&mut self, request: &Received) -> Value {
+        let query: HashMap<_, _> = url::form_urlencoded::parse(request.query.as_bytes())
+            .into_owned()
+            .collect();
+        let rows: Vec<Value> = if query["phase"] == "vaults" {
+            if !query.contains_key("cursor") {
+                self.refreshes += 1;
+            }
+            self.vaults.iter().map(ServerVault::json).collect()
+        } else {
+            let readable = self
+                .items
+                .iter()
+                .filter(|item| self.vault(&item.vault_id).is_some());
+            readable
+                .map(|item| serde_json::to_value(item).unwrap())
+                .collect()
+        };
+        let start: usize = query.get("cursor").map_or(0, |cursor| {
+            cursor.strip_prefix("row-").unwrap().parse().unwrap()
+        });
+        let end = rows.len().min(start + self.page_size);
+        let watermark = match query.get("syncCursorCaptured") {
+            Some(_) => query.get("syncCursor").map(|id| json!({ "id": id })),
+            None => Some(self.cursor()),
+        };
+        let mut page = json!({
+            "phase": query["phase"],
+            "hasMore": end < rows.len(),
+            "nextCursor": (end < rows.len()).then(|| format!("row-{end}")),
+            "syncCursor": watermark.unwrap_or(Value::Null),
+        });
+        page[query["phase"].as_str()] = json!(rows[start.min(end)..end]);
+        completed(200, &page)
+    }
+
+    fn changes(&self, request: &Received) -> Value {
+        let query: HashMap<_, _> = url::form_urlencoded::parse(request.query.as_bytes())
+            .into_owned()
+            .collect();
+        let since = query.get("sinceId").map_or("", String::as_str);
+        let mut newer = self
+            .events
+            .iter()
+            .filter(|event| event["id"].as_str().unwrap() > since);
+        let events: Vec<_> = newer.by_ref().take(100).collect();
+        let cursor = events
+            .last()
+            .map_or(json!({ "id": since }), |event| json!({ "id": event["id"] }));
+        completed(
+            200,
+            &json!({
+                "events": events,
+                "cursor": if cursor["id"] == "" { Value::Null } else { cursor },
+                "hasMore": newer.next().is_some(),
+                "requiresFullRefresh": false,
+            }),
+        )
+    }
+
+    fn item(&self, path: &str) -> Value {
+        let item_id = path.trim_start_matches("/api/v1/items/");
+        let with_files = item_id.ends_with("/authority");
+        let item_id = item_id.trim_end_matches("/authority");
+        let Some(item) = self.items.iter().find(|item| item.id == item_id) else {
+            return problem(404, "NOT_FOUND");
+        };
+        if self.vault(&item.vault_id).is_none() {
+            return problem(403, "FORBIDDEN");
+        }
+        let mut value = serde_json::to_value(item).unwrap();
+        if !with_files {
+            value.as_object_mut().unwrap().remove("attachments");
+        }
+        completed(200, &value)
+    }
+
+    fn travel_mode(&mut self, request: &Received) -> Value {
+        if self.travel_policy_unreadable {
+            return problem(503, "UNAVAILABLE");
+        }
+        if request.method != "GET" {
+            let body = request.json();
+            self.hidden_vaults = body["hiddenVaultIds"]
+                .as_array()
+                .expect("Travel mode names the hidden Vaults")
+                .iter()
+                .map(|id| id.as_str().unwrap().to_owned())
+                .collect();
+            self.event("travel_mode_updated", "user", USER, None);
+        }
+        let enabled = !self.hidden_vaults.is_empty();
+        completed(
+            200,
+            &json!({
+                "enabled": enabled, "hiddenVaultIds": self.hidden_vaults,
+                "enabledAt": enabled.then_some("2023-11-14T22:13:20Z"),
+                "updatedAt": "2023-11-14T22:13:20Z"
+            }),
+        )
+    }
+
+    fn answer(&mut self, request: &Received) -> Value {
+        if self.offline {
+            return network_failure();
+        }
+        if request.header("authorization") != Some(&format!("Bearer {TOKEN}")) {
+            return problem(401, "UNAUTHORIZED");
+        }
+        if let Some(operation_id) = request.header("idempotency-key").map(str::to_owned) {
+            if self.writes_fail {
+                return network_failure();
+            }
+            let answer = self.operation(&operation_id, request);
+            if self.lose_replies > 0 {
+                self.lose_replies -= 1;
+                return network_failure();
+            }
+            return answer;
+        }
+        if let Some(answer) = self.file_request(request) {
+            return answer;
+        }
+        let path = request.path.as_str();
+        if let Some(operation_id) = path.strip_prefix("/api/v1/operations/") {
+            match self.decisions.get(operation_id) {
+                Some(decision) => completed(200, &decision.outcome),
+                None => problem(404, "NOT_FOUND"),
+            }
+        } else if path.starts_with("/api/v1/travel-mode") {
+            self.travel_mode(request)
+        } else if path == "/api/v1/sync/changes" {
+            self.changes(request)
+        } else if path == "/api/v1/sync/bootstrap" {
+            self.page(request)
+        } else if path.starts_with("/api/v1/items/") {
+            self.item(path)
+        } else {
+            problem(503, "UNAVAILABLE")
+        }
+    }
+}
+
+fn move_files(item: &mut AuthorityItemRecord, body: &Value) {
+    let target = text(body, "targetVaultId");
+    for file in &mut item.attachments {
+        let mut named = body["attachments"].as_array().unwrap().iter();
+        let moved = named
+            .find(|moved| moved["attachmentId"] == file.id.as_str())
+            .expect("a Move names every file");
+        file.vault_id = target.clone();
+        file.envelope_version += 1;
+        file.encrypted_attachment_key = text(moved, "encryptedAttachmentKey");
+        file.attachment_key_iv = text(moved, "attachmentKeyIv");
+        file.encrypted_name = text(moved, "encryptedName");
+        file.encryption_iv = text(moved, "encryptionIv");
+        file.encrypted_content_type = text(moved, "encryptedContentType");
+        file.encrypted_content_type_iv = text(moved, "encryptedContentTypeIv");
+    }
+    item.vault_id = target;
+}
+
+fn seal_item(item: &mut AuthorityItemRecord, content: &ItemDraft, key: &[u8; 32]) {
+    let content = super::create::item_plaintext(content).unwrap();
+    let context = seal_scope(&item.vault_id, &item.id, "item", item.encryption_version);
+    let sealed = encrypt_with_aad(&content, key, &context).unwrap();
+    item.encrypted_data = sealed.ciphertext;
+    item.encryption_iv = sealed.iv;
+    item.encryption_algorithm = sealed.algorithm;
+}
+
+/// `notes.txt`, whose key is wrapped with the key of its Vault.
+fn sealed_file(item_id: &str, vault_id: &str, vault_key: &[u8; 32]) -> AuthorityAttachmentRecord {
+    use base64::Engine as _;
+    let key = [13; 32];
+    let seal = |plaintext: &str, key: &[u8], entity_type: &str| {
+        encrypt_with_aad(
+            plaintext,
+            key,
+            &seal_scope(vault_id, "file", entity_type, 1),
+        )
+        .unwrap()
+    };
+    let encoded = base64::engine::general_purpose::STANDARD.encode(key);
+    let wrapped = seal(&encoded, vault_key, "attachment_key");
+    let name = seal("notes.txt", &key, "attachment_name");
+    let content_type = seal("text/plain", &key, "attachment_content_type");
+    AuthorityAttachmentRecord {
+        id: "file".into(),
+        item_id: item_id.into(),
+        vault_id: vault_id.into(),
+        blob_vault_id: vault_id.into(),
+        storage_key: "attachments/file".into(),
+        encrypted_name: name.ciphertext,
+        encryption_iv: name.iv,
+        encryption_algorithm: name.algorithm,
+        encrypted_attachment_key: wrapped.ciphertext,
+        attachment_key_iv: wrapped.iv,
+        attachment_key_algorithm: wrapped.algorithm,
+        encrypted_content_type: content_type.ciphertext,
+        encrypted_content_type_iv: content_type.iv,
+        envelope_version: 1,
+        file_size: 4,
+        uploaded_by: USER.into(),
+        created_at: CREATED_AT.into(),
+    }
+}
+
+impl TestServer {
+    pub(super) fn new() -> Arc<Self> {
+        Arc::new(Self {
+            state: Mutex::new(ServerState {
+                vaults: Vec::new(),
+                items: Vec::new(),
+                decisions: BTreeMap::new(),
+                effects: Vec::new(),
+                events: Vec::new(),
+                received: Vec::new(),
+                offline: false,
+                writes_fail: false,
+                lose_replies: 0,
+                page_size: 500,
+                refreshes: 0,
+                hidden_vaults: Vec::new(),
+                travel_policy_unreadable: false,
+                stalled: None,
+                refuses_files: false,
+            }),
+            changed: tokio::sync::Notify::new(),
+            streams: Mutex::default(),
+            calls: AtomicU64::new(0),
+        })
+    }
+
+    pub(super) fn state(&self) -> std::sync::MutexGuard<'_, ServerState> {
+        self.state.lock().unwrap()
+    }
+
+    /// Changes the Server like another device or person, and tells every open stream.
+    pub(super) fn change<T>(&self, change: impl FnOnce(&mut ServerState) -> T) -> T {
+        let value = change(&mut self.state());
+        self.changed.notify_waiters();
+        value
+    }
+
+    pub(super) fn add_vault(&self, vault_id: &str, holds: Holds) {
+        self.change(|state| {
+            state.vaults.push(ServerVault {
+                id: vault_id.into(),
+                name: format!("Vault {vault_id}"),
+                icon: None,
+                shared: holds == Holds::AsMember,
+                holds,
+                key: TEST_VAULT_KEY,
+                key_version: 1,
+                wrapped_key: wrapped_vault_key(holds, vault_id, &TEST_VAULT_KEY, 1),
+            });
+            state.event("vault_created", "vault", vault_id, Some(vault_id));
+        });
+    }
+
+    pub(super) fn add_item(&self, vault_id: &str, item_id: &str, content: &ItemDraft) {
+        self.change(|state| {
+            let key = state.vault(vault_id).unwrap().key;
+            let body = json!({
+                "encryptedData": "", "encryptionIv": "", "encryptionAlgorithm": "",
+            });
+            state.new_item(vault_id, item_id, &body);
+            seal_item(state.item_mut(item_id).unwrap(), content, &key);
+        });
+    }
+
+    pub(super) fn add_file(&self, item_id: &str) {
+        self.change(|state| {
+            let vault_id = state.item_mut(item_id).unwrap().vault_id.clone();
+            let key = state.vault(&vault_id).unwrap().key;
+            let file = sealed_file(item_id, &vault_id, &key);
+            state.item_mut(item_id).unwrap().attachments.push(file);
+            state.event("item_updated", "item", item_id, Some(&vault_id));
+        });
+    }
+
+    /// Somebody else edits an Item.
+    pub(super) fn edit_item(&self, item_id: &str, content: &ItemDraft) {
+        self.change(|state| {
+            let vault_id = state.item_mut(item_id).unwrap().vault_id.clone();
+            let key = state.vault(&vault_id).unwrap().key;
+            let item = state.item_mut(item_id).unwrap();
+            item.version += 1;
+            item.encryption_version = item.version;
+            seal_item(item, content, &key);
+            state.event("item_updated", "item", item_id, Some(&vault_id));
+        });
+    }
+
+    /// Somebody who may do it gives the Vault a new key and seals its content again.
+    pub(super) fn replace_key(&self, vault_id: &str, new: [u8; 32]) {
+        self.change(|state| {
+            let old = state.vault(vault_id).unwrap().key;
+            for item in state
+                .items
+                .iter_mut()
+                .filter(|item| item.vault_id == vault_id)
+            {
+                let content = open(item, &old).unwrap();
+                let context = seal_scope(vault_id, &item.id, "item", item.encryption_version);
+                let sealed = encrypt_with_aad(&content, &new, &context).unwrap();
+                item.encrypted_data = sealed.ciphertext;
+                item.encryption_iv = sealed.iv;
+                for file in &mut item.attachments {
+                    let context =
+                        seal_scope(vault_id, &file.id, "attachment_key", file.envelope_version);
+                    let current = EncryptedData {
+                        ciphertext: file.encrypted_attachment_key.clone(),
+                        iv: file.attachment_key_iv.clone(),
+                        algorithm: file.attachment_key_algorithm.clone(),
+                    };
+                    let wrapped =
+                        rewrap_attachment_key(&current, &old, &new, &context, &context).unwrap();
+                    file.encrypted_attachment_key = wrapped.ciphertext;
+                    file.attachment_key_iv = wrapped.iv;
+                }
+            }
+            state.hand_out_key(vault_id, new);
+        });
+    }
+
+    pub(super) fn revoke_access(&self, vault_id: &str) {
+        self.change(|state| {
+            state.vaults.retain(|vault| vault.id != vault_id);
+            state.event("vault_access_revoked", "vault", vault_id, Some(vault_id));
+        });
+    }
+
+    /// Changes the Travel policy on another device.
+    pub(super) fn hide_vaults(&self, vault_ids: &[&str]) {
+        self.change(|state| {
+            state.hidden_vaults = vault_ids.iter().map(|id| (*id).to_owned()).collect();
+            state.event("travel_mode_updated", "user", USER, None);
+        });
+    }
+
+    /// The content of every Item. Each one has to open with the current key of its Vault.
+    pub(super) fn contents(&self) -> BTreeMap<String, String> {
+        let state = self.state();
+        let content = |item: &AuthorityItemRecord| {
+            let vault = state.vaults.iter().find(|vault| vault.id == item.vault_id);
+            open(item, &vault?.key).map(|content| (item.id.clone(), content))
+        };
+        let contents: BTreeMap<_, _> = state.items.iter().filter_map(content).collect();
+        let readable = state
+            .items
+            .iter()
+            .filter(|item| state.vault(&item.vault_id).is_some())
+            .count();
+        assert_eq!(
+            contents.len(),
+            readable,
+            "every stored Item opens with the current key"
+        );
+        contents
+    }
+
+    /// How often a Device asked for anything, including the next hint.
+    pub(super) fn calls(&self) -> u64 {
+        self.calls.load(Ordering::SeqCst)
+    }
+
+    /// The writes that carry an Operation ID, as `(Operation ID, body)`.
+    pub(super) fn writes(&self) -> Vec<(String, Value)> {
+        let state = self.state();
+        let mut writes = Vec::new();
+        for request in &state.received {
+            if let Some(operation_id) = request.header("idempotency-key") {
+                writes.push((operation_id.to_owned(), request.json()));
+            }
+        }
+        writes
+    }
+
+    pub(super) fn last_requests(&self) -> Vec<String> {
+        let state = self.state();
+        let last = state.received.iter().rev().take(10);
+        last.map(|request| format!("{} {}", request.method, request.path))
+            .collect()
+    }
+
+    async fn next_hint(&self, dispatch_id: &str) -> Value {
+        loop {
+            let mut changed = std::pin::pin!(self.changed.notified());
+            changed.as_mut().enable();
+            {
+                let state = self.state();
+                let mut streams = self.streams.lock().unwrap();
+                let Some(seen) = streams.get_mut(dispatch_id).filter(|_| !state.offline) else {
+                    return json!({ "type": "ended" });
+                };
+                if *seen < state.events.len() {
+                    *seen = state.events.len();
+                    return json!({ "type": "chunk", "bytes": b"event: sync\ndata: {}\n\n" });
+                }
+            }
+            changed.await;
+        }
+    }
+}
+
+impl ServerState {
+    /// Names a key as the next one of the Vault, whether or not its content is sealed under it.
+    pub(super) fn hand_out_key(&mut self, vault_id: &str, key: [u8; 32]) {
+        let mut vaults = self.vaults.iter_mut();
+        let vault = vaults.find(|vault| vault.id == vault_id).unwrap();
+        vault.key = key;
+        vault.key_version += 1;
+        vault.wrapped_key = wrapped_vault_key(vault.holds, vault_id, &key, vault.key_version);
+        self.event("vault_key_rotated", "vault_key", vault_id, Some(vault_id));
+    }
+
+    /// Replaces what the Items of a Vault say, sealed under any key.
+    pub(super) fn reseal_items(
+        &mut self,
+        key: &[u8; 32],
+        content: impl Fn(&AuthorityItemRecord) -> ItemDraft,
+    ) {
+        for item in &mut self.items {
+            let content = content(item);
+            seal_item(item, &content, key);
+            item.attachments.clear();
+        }
+    }
+}
+
+fn open(item: &AuthorityItemRecord, key: &[u8; 32]) -> Option<String> {
+    decrypt_with_aad(
+        &EncryptedData {
+            ciphertext: item.encrypted_data.clone(),
+            iv: item.encryption_iv.clone(),
+            algorithm: item.encryption_algorithm.clone(),
+        },
+        key,
+        &seal_scope(&item.vault_id, &item.id, "item", item.encryption_version),
+    )
+    .ok()
+}
+
+fn received(request: &Value) -> Received {
+    let url = url::Url::parse(request["url"].as_str().unwrap()).unwrap();
+    let headers = request["headers"].as_array().unwrap().iter();
+    Received {
+        method: request["method"].as_str().unwrap().into(),
+        path: url.path().into(),
+        query: url.query().unwrap_or_default().into(),
+        body: serde_json::from_value(request["body"].clone()).unwrap_or_default(),
+        headers: headers
+            .map(|header| {
+                let field = |name: &str| header[name].as_str().unwrap().to_owned();
+                (field("name"), field("value"))
+            })
+            .collect(),
+    }
+}
+
+#[async_trait]
+impl SerializedHttpExecutor for TestServer {
+    async fn invoke(&self, request: zeroize::Zeroizing<String>) -> Result<String, RuntimeError> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        let request: Value = serde_json::from_str(&request).unwrap();
+        match request["type"].as_str() {
+            Some("openStream") => {
+                let state = self.state();
+                if state.offline {
+                    return Ok(network_failure().to_string());
+                }
+                let dispatch_id = request["request"]["dispatchId"].as_str().unwrap();
+                let seen = state.events.len();
+                let mut streams = self.streams.lock().unwrap();
+                streams.insert(dispatch_id.into(), seen);
+                return Ok(json!({
+                    "type": "opened", "status": 200,
+                    "headers": [{ "name": "content-type", "value": "text/event-stream" }]
+                })
+                .to_string());
+            }
+            Some("readStream") => {
+                let dispatch_id = request["dispatchId"].as_str().unwrap();
+                return Ok(self.next_hint(dispatch_id).await.to_string());
+            }
+            _ => {}
+        }
+        let request = received(&request);
+        self.state().received.push(request.clone());
+        loop {
+            let mut changed = std::pin::pin!(self.changed.notified());
+            changed.as_mut().enable();
+            let stalled = self.state().stalled.clone();
+            if !stalled.is_some_and(|part| request.path.contains(&part)) {
+                break;
+            }
+            changed.await;
+        }
+        let answer = self.state().answer(&request);
+        self.changed.notify_waiters();
+        Ok(answer.to_string())
+    }
+
+    fn cancel(&self, dispatch_id: &str) {
+        self.streams.lock().unwrap().remove(dispatch_id);
+        self.changed.notify_waiters();
+    }
+}

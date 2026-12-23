@@ -93,6 +93,8 @@ mod server_account_deletion;
 mod share_management;
 #[cfg(test)]
 mod share_management_tests;
+#[cfg(test)]
+mod store_tests;
 mod team_admin;
 #[cfg(test)]
 mod team_admin_tests;
@@ -102,6 +104,10 @@ mod team_page_tests;
 mod teardown;
 #[cfg(test)]
 mod teardown_tests;
+#[cfg(test)]
+mod test_runtime;
+#[cfg(test)]
+mod test_server;
 mod vault_key;
 mod vault_members;
 mod vault_mutation;
