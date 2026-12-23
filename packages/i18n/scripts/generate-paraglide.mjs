@@ -15,6 +15,8 @@ await compile({
 	emitTsDeclarations: true,
 	strategy: ["baseLocale"],
 	emitGitIgnore: true,
+	// One output serves development and release builds.
+	isDevelopment: "false",
 });
 
 // patch the generated .gitignore to not ignore the gitnore itself
