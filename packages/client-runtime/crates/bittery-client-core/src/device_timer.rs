@@ -29,6 +29,30 @@ pub(crate) trait DeviceTimer: TimerRequirements {
 
 pub(crate) struct SystemDeviceTimer;
 
+/// How long an ordinary request may take, and how long a download may bring nothing.
+pub(crate) const REQUEST_MS: u64 = 30_000;
+
+/// The Server sends a heartbeat every 15 seconds, so a stream that missed three is dead.
+pub(crate) const STREAM_SILENCE_MS: u64 = 45_000;
+
+/// Nobody tells how far an upload is. A slow line gets a second more for every 32 KiB.
+pub(crate) fn upload_ms(bytes: u64) -> u64 {
+    REQUEST_MS + bytes / 32 * 1_000 / 1_024
+}
+
+/// `None` when the time was over first.
+pub(crate) async fn within<T>(
+    timer: &dyn DeviceTimer,
+    milliseconds: u64,
+    work: impl std::future::Future<Output = T>,
+) -> Option<T> {
+    tokio::select! {
+        biased;
+        value = work => Some(value),
+        () = timer.sleep_ms(milliseconds) => None,
+    }
+}
+
 #[cfg(feature = "binding-test-harness")]
 #[doc(hidden)]
 pub async fn sleep_device_timer_for_test(milliseconds: u64) {

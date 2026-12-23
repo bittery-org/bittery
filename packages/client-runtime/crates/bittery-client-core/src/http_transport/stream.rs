@@ -1,6 +1,7 @@
 //! Pull-based response bytes. Session, SSE framing, and reconnect policy remain above this seam.
 
 use super::*;
+use crate::device_timer::{REQUEST_MS, STREAM_SILENCE_MS};
 
 #[derive(Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
@@ -58,6 +59,7 @@ pub(crate) enum HttpStreamOpening {
 pub(crate) struct HttpByteStream {
     lease: Option<HttpDispatchLease>,
     max_chunk_bytes: u32,
+    timer: Arc<dyn DeviceTimer>,
 }
 
 impl HttpTransport {
@@ -76,12 +78,14 @@ impl HttpTransport {
         }
         let lease = HttpDispatchLease::new(self.executor.clone(), request.dispatch_id.clone());
         let max_chunk_bytes = request.max_response_bytes;
-        let response = invoke_stream(
+        let opening = invoke_stream(
             &lease,
             HttpStreamCommand::OpenStream { request },
             cancellation,
-        )
-        .await?;
+        );
+        let response = within(&*self.timer, REQUEST_MS, opening)
+            .await
+            .unwrap_or(Ok(HttpStreamResponse::NetworkFailure))?;
         match response {
             HttpStreamResponse::Opened { status, headers } => {
                 if status != 0 && !(100..=599).contains(&status) {
@@ -95,6 +99,7 @@ impl HttpTransport {
                     stream: HttpByteStream {
                         lease: Some(lease),
                         max_chunk_bytes,
+                        timer: self.timer.clone(),
                     },
                 })
             }
@@ -121,7 +126,11 @@ impl HttpByteStream {
         let command = HttpStreamCommand::ReadStream {
             dispatch_id: lease.dispatch_id.clone(),
         };
-        match invoke_stream(&lease, command, cancellation).await? {
+        let reading = invoke_stream(&lease, command, cancellation);
+        match within(&*self.timer, STREAM_SILENCE_MS, reading)
+            .await
+            .unwrap_or(Ok(HttpStreamResponse::NetworkFailure))?
+        {
             HttpStreamResponse::Chunk { bytes } => {
                 if bytes.is_empty() || bytes.len() as u64 > u64::from(self.max_chunk_bytes) {
                     return Err(transport_invariant(
@@ -259,6 +268,32 @@ mod tests {
         assert_eq!(commands[1]["dispatchId"], id);
         assert_eq!(commands[2]["dispatchId"], id);
         assert_eq!(*executor.cancelled.lock().unwrap(), vec![id.to_owned()]);
+    }
+
+    #[tokio::test]
+    async fn a_stream_without_a_heartbeat_ends() {
+        struct Impatient;
+        #[async_trait]
+        impl DeviceTimer for Impatient {
+            async fn sleep_ms(&self, milliseconds: u64) {
+                assert!([REQUEST_MS, STREAM_SILENCE_MS].contains(&milliseconds));
+            }
+        }
+        let executor = executor(&[r#"{"type":"opened","status":200,"headers":[]}"#]);
+        let HttpStreamOpening::Opened { mut stream, .. } =
+            HttpTransport::with_timer(executor.clone(), Arc::new(Impatient))
+                .open_stream(dispatch(), RequestCancellation::new())
+                .await
+                .unwrap()
+        else {
+            panic!("not opened")
+        };
+        let ended = stream.next_chunk(RequestCancellation::new()).await;
+        assert_eq!(
+            ended.unwrap_err().code,
+            RuntimeErrorCode::RetryableTransport
+        );
+        assert_eq!(executor.cancelled.lock().unwrap().len(), 1);
     }
 
     #[tokio::test]

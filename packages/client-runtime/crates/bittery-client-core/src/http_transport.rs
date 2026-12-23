@@ -1,4 +1,7 @@
-use crate::{RequestCancellation, RuntimeError, RuntimeErrorCode};
+use crate::{
+    device_timer::{upload_ms, within, DeviceTimer, SystemDeviceTimer},
+    RequestCancellation, RuntimeError, RuntimeErrorCode,
+};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use std::{collections::HashSet, sync::Arc};
@@ -247,9 +250,10 @@ pub trait SerializedHttpExecutor {
     fn cancel(&self, dispatch_id: &str);
 }
 
-/// Owns response validation and cancellation policy behind the primitive host seam.
+/// Owns response validation, cancellation and the deadline behind the primitive host seam.
 pub(crate) struct HttpTransport {
     executor: Arc<dyn SerializedHttpExecutor>,
+    timer: Arc<dyn DeviceTimer>,
 }
 
 /// A polled host invocation owns cancellation until it completes or transfers its stream lease.
@@ -295,14 +299,29 @@ impl SerializedHttpExecutor for UnavailableHttpExecutor {
 }
 
 impl HttpTransport {
+    #[cfg_attr(
+        target_arch = "wasm32",
+        allow(
+            clippy::arc_with_non_send_sync,
+            reason = "the Runtime and its timer share one single-threaded Worker"
+        )
+    )]
     pub(crate) fn new(executor: Arc<dyn SerializedHttpExecutor>) -> Self {
-        Self { executor }
+        Self::with_timer(executor, Arc::new(SystemDeviceTimer))
+    }
+
+    pub(crate) fn with_timer(
+        executor: Arc<dyn SerializedHttpExecutor>,
+        timer: Arc<dyn DeviceTimer>,
+    ) -> Self {
+        Self { executor, timer }
     }
 
     pub(crate) fn unavailable() -> Self {
         Self::new(Arc::new(UnavailableHttpExecutor))
     }
 
+    /// A Server that does not answer in time is a network failure like any other.
     pub(crate) async fn execute(
         &self,
         dispatch: HttpDispatch,
@@ -330,6 +349,7 @@ impl HttpTransport {
         );
         let dispatch_id = request.dispatch_id.clone();
         let max_response_bytes = request.max_response_bytes;
+        let deadline_ms = upload_ms(request.body.len() as u64);
         drop(request);
         let executor = self.executor.clone();
         let invocation = async move {
@@ -338,14 +358,16 @@ impl HttpTransport {
             lease.cancel_on_drop = false;
             result
         };
-        tokio::pin!(invocation);
 
         tokio::select! {
             biased;
             () = cancellation.cancelled() => {
                 Ok(HttpResponse::Cancelled)
             }
-            result = &mut invocation => {
+            result = within(&*self.timer, deadline_ms, invocation) => {
+                let Some(result) = result else {
+                    return Ok(HttpResponse::NetworkFailure);
+                };
                 let response_json = result.map_err(|_| {
                     transport_invariant("HTTP executor invocation failed")
                 })?;
@@ -403,6 +425,51 @@ mod tests {
                 .unwrap()
                 .push(dispatch_id.to_owned());
         }
+    }
+
+    /// Time that is over as soon as somebody waits for it.
+    struct NoTimeLeft(Mutex<Vec<u64>>);
+
+    #[async_trait]
+    impl DeviceTimer for NoTimeLeft {
+        async fn sleep_ms(&self, milliseconds: u64) {
+            self.0.lock().unwrap().push(milliseconds);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_server_that_never_answers_is_a_network_failure() {
+        struct Silent(Mutex<Vec<String>>);
+        #[async_trait]
+        impl SerializedHttpExecutor for Silent {
+            async fn invoke(&self, _: zeroize::Zeroizing<String>) -> Result<String, RuntimeError> {
+                std::future::pending().await
+            }
+            fn cancel(&self, dispatch_id: &str) {
+                self.0.lock().unwrap().push(dispatch_id.to_owned());
+            }
+        }
+        let executor = Arc::new(Silent(Mutex::default()));
+        let timer = Arc::new(NoTimeLeft(Mutex::default()));
+        let transport = HttpTransport::with_timer(executor.clone(), timer.clone());
+        let large = HttpDispatch {
+            body: Zeroizing::new(vec![0; 1024 * 1024]),
+            ..request(2)
+        };
+        for dispatch in [request(2), large] {
+            let answer = transport
+                .execute(dispatch, RequestCancellation::new())
+                .await
+                .unwrap();
+            assert_eq!(answer, HttpResponse::NetworkFailure);
+        }
+        assert_eq!(*timer.0.lock().unwrap(), [30_000, 62_000]);
+        assert_eq!(executor.0.lock().unwrap().len(), 2, "the host lets both go");
+        let opened = transport
+            .open_stream(request(2), RequestCancellation::new())
+            .await
+            .unwrap();
+        assert!(matches!(opened, HttpStreamOpening::Unavailable));
     }
 
     fn request(max_response_bytes: u32) -> HttpDispatch {

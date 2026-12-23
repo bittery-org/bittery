@@ -13,6 +13,7 @@ use crate::{
         AttachmentMetadataCreateAnswer, AttachmentRenameAnswer, AttachmentUploadGrantAnswer,
         AuthenticatedOutcome,
     },
+    device_timer::{upload_ms, within, DeviceTimer, REQUEST_MS},
     platform_storage::CurrentSessionDocument,
     replica::{
         AuthorityAttachmentRecord, AuthorityItemRecord, AuthorityVaultRecord, AuthorityVaultRole,
@@ -228,13 +229,13 @@ impl AttachmentUploadFacade {
 struct UploadSourceOwner {
     source: Option<Box<dyn AttachmentUploadSource>>,
     lifecycle: Option<super::foreground_attachment_lifecycle::ForegroundAttachmentGuard>,
-    timer: Arc<dyn crate::device_timer::DeviceTimer>,
+    timer: Arc<dyn DeviceTimer>,
 }
 impl UploadSourceOwner {
     fn new(
         source: Box<dyn AttachmentUploadSource>,
         lifecycle: super::foreground_attachment_lifecycle::ForegroundAttachmentGuard,
-        timer: Arc<dyn crate::device_timer::DeviceTimer>,
+        timer: Arc<dyn DeviceTimer>,
     ) -> Self {
         Self {
             source: Some(source),
@@ -307,17 +308,19 @@ impl Drop for UploadSourceOwner {
 
 struct UploadBinaryOwner {
     upload: Option<Box<dyn AttachmentUploadBinary>>,
-    timer: Arc<dyn crate::device_timer::DeviceTimer>,
+    written: u64,
+    timer: Arc<dyn DeviceTimer>,
     lifecycle: Option<super::foreground_attachment_lifecycle::ForegroundAttachmentGuard>,
 }
 impl UploadBinaryOwner {
     fn new(
         upload: Box<dyn AttachmentUploadBinary>,
-        timer: Arc<dyn crate::device_timer::DeviceTimer>,
+        timer: Arc<dyn DeviceTimer>,
         lifecycle: super::foreground_attachment_lifecycle::ForegroundAttachmentGuard,
     ) -> Self {
         Self {
             upload: Some(upload),
+            written: 0,
             timer,
             lifecycle: Some(lifecycle),
         }
@@ -327,6 +330,7 @@ impl UploadBinaryOwner {
         bytes: &[u8],
         cancellation: RequestCancellation,
     ) -> Result<(), AttachmentTransferError> {
+        self.written += bytes.len() as u64;
         self.upload
             .as_mut()
             .expect("Upload binary armed")
@@ -338,12 +342,15 @@ impl UploadBinaryOwner {
         ciphertext_sha256: &str,
         cancellation: RequestCancellation,
     ) -> Result<AttachmentUploadBinaryOutcome, AttachmentTransferError> {
-        let result = self
+        let sending = self
             .upload
             .as_mut()
             .expect("Upload binary armed")
-            .finish(ciphertext_sha256, cancellation)
-            .await;
+            .finish(ciphertext_sha256, cancellation);
+        // The file may have arrived all the same.
+        let result = within(&*self.timer, upload_ms(self.written), sending)
+            .await
+            .unwrap_or(Ok(AttachmentUploadBinaryOutcome::Ambiguous));
         if matches!(result, Ok(AttachmentUploadBinaryOutcome::Uploaded { .. })) {
             self.upload.take();
             self.lifecycle.take();
@@ -518,14 +525,14 @@ pub struct AttachmentDownloadFacade {
 struct AttachmentDownloadSinkOwner {
     sink: Option<Box<dyn AttachmentDownloadSink>>,
     lifecycle: Option<super::foreground_attachment_lifecycle::ForegroundAttachmentGuard>,
-    timer: Arc<dyn crate::device_timer::DeviceTimer>,
+    timer: Arc<dyn DeviceTimer>,
 }
 
 impl AttachmentDownloadSinkOwner {
     fn new(
         sink: Box<dyn AttachmentDownloadSink>,
         lifecycle: super::foreground_attachment_lifecycle::ForegroundAttachmentGuard,
-        timer: Arc<dyn crate::device_timer::DeviceTimer>,
+        timer: Arc<dyn DeviceTimer>,
     ) -> Self {
         Self {
             sink: Some(sink),
@@ -603,7 +610,7 @@ impl Drop for AttachmentDownloadSinkOwner {
 fn spawn_download_cleanup(
     mut sink: Box<dyn AttachmentDownloadSink>,
     lifecycle: super::foreground_attachment_lifecycle::ForegroundAttachmentGuard,
-    timer: Arc<dyn crate::device_timer::DeviceTimer>,
+    timer: Arc<dyn DeviceTimer>,
 ) {
     tokio::spawn(async move {
         let mut failure_count = 0_u32;
@@ -619,7 +626,7 @@ fn spawn_download_cleanup(
 fn spawn_download_cleanup(
     mut sink: Box<dyn AttachmentDownloadSink>,
     lifecycle: super::foreground_attachment_lifecycle::ForegroundAttachmentGuard,
-    timer: Arc<dyn crate::device_timer::DeviceTimer>,
+    timer: Arc<dyn DeviceTimer>,
 ) {
     wasm_bindgen_futures::spawn_local(async move {
         let mut failure_count = 0_u32;
@@ -631,10 +638,7 @@ fn spawn_download_cleanup(
     });
 }
 
-async fn wait_for_download_cleanup_retry(
-    timer: &dyn crate::device_timer::DeviceTimer,
-    failure_count: u32,
-) {
+async fn wait_for_download_cleanup_retry(timer: &dyn DeviceTimer, failure_count: u32) {
     let exponent = failure_count.min(7);
     timer.sleep_ms(10_u64 << exponent).await;
 }
@@ -940,14 +944,14 @@ impl Runtime {
             let mut first = tokio::select! {
                 biased;
                 () = cancellation.cancelled() => return Err(cancelled()),
-                value = facade.transfer.open(request()) => value.map_err(download_transfer_error)?,
+                value = arriving(&*self.device_timer, facade.transfer.open(request())) => value?,
             };
             let mut scanner = AttachmentEnvelopeScanner::new();
             loop {
                 let chunk = tokio::select! {
                     biased;
                     () = cancellation.cancelled() => return Err(cancelled()),
-                    value = first.next_chunk() => value.map_err(download_transfer_error)?,
+                    value = arriving(&*self.device_timer, first.next_chunk()) => value?,
                 };
                 let Some(chunk) = chunk else { break };
                 scanner
@@ -970,14 +974,14 @@ impl Runtime {
             let mut second = tokio::select! {
                 biased;
                 () = cancellation.cancelled() => return Err(cancelled()),
-                value = facade.transfer.open(request()) => value.map_err(download_transfer_error)?,
+                value = arriving(&*self.device_timer, facade.transfer.open(request())) => value?,
             };
             let mut plaintext_bytes = 0_u64;
             loop {
                 let chunk = tokio::select! {
                     biased;
                     () = cancellation.cancelled() => return Err(cancelled()),
-                    value = second.next_chunk() => value.map_err(download_transfer_error)?,
+                    value = arriving(&*self.device_timer, second.next_chunk()) => value?,
                 };
                 let Some(chunk) = chunk else { break };
                 let plaintext = Zeroizing::new(
@@ -2541,6 +2545,17 @@ fn base64_length(length: u64) -> Result<u64, RuntimeError> {
         .and_then(|value| value.checked_div(3))
         .and_then(|groups| groups.checked_mul(4))
         .ok_or_else(|| size_rejected("Attachment size is too large"))
+}
+
+/// The next part of a download. A line that brings nothing for this long is dead.
+async fn arriving<T>(
+    timer: &dyn DeviceTimer,
+    part: impl std::future::Future<Output = Result<T, AttachmentTransferError>>,
+) -> Result<T, RuntimeError> {
+    within(timer, REQUEST_MS, part)
+        .await
+        .unwrap_or(Err(AttachmentTransferError::Transient))
+        .map_err(download_transfer_error)
 }
 
 fn download_transfer_error(error: AttachmentTransferError) -> RuntimeError {
