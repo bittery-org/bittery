@@ -635,7 +635,7 @@ async fn list_sessions(
     )?))
 }
 
-#[utoipa::path(post, path = "/users/me/email-changes", operation_id = "updateEmail", request_body = EmailChangeRequest, responses((status = 200, body = SuccessResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 409, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying")))))]
+#[utoipa::path(post, path = "/users/me/email-changes", operation_id = "updateEmail", request_body = EmailChangeRequest, responses((status = 200, body = SuccessResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 403, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 409, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying")))))]
 async fn update_email(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
@@ -659,7 +659,7 @@ async fn update_email(
     }))
 }
 
-#[utoipa::path(post, path = "/users/me/password-changes", operation_id = "changePassword", request_body = PasswordChangeRequest, responses((status = 200, body = SuccessResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 409, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying"))), (status = 500, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json")))]
+#[utoipa::path(post, path = "/users/me/password-changes", operation_id = "changePassword", request_body = PasswordChangeRequest, responses((status = 200, body = SuccessResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 403, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 409, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying"))), (status = 500, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json")))]
 async fn change_password(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
@@ -682,7 +682,7 @@ async fn change_password(
     }))
 }
 
-#[utoipa::path(post, path = "/users/me/secret-key-rotations", operation_id = "regenerateSecretKey", request_body = SecretKeyRotationRequest, responses((status = 200, body = SuccessResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 409, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying")))))]
+#[utoipa::path(post, path = "/users/me/secret-key-rotations", operation_id = "regenerateSecretKey", request_body = SecretKeyRotationRequest, responses((status = 200, body = SuccessResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 403, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 409, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying")))))]
 async fn regenerate_secret_key(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
@@ -706,7 +706,7 @@ async fn regenerate_secret_key(
     }))
 }
 
-#[utoipa::path(put, path = "/users/me/recovery-key", operation_id = "storeRecoveryKey", request_body = RecoveryKeyRequest, responses((status = 200, body = SuccessResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json")))]
+#[utoipa::path(put, path = "/users/me/recovery-key", operation_id = "storeRecoveryKey", request_body = RecoveryKeyRequest, responses((status = 200, body = SuccessResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 403, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json")))]
 async fn store_recovery_key(
     State(state): State<AppState>,
     request: AuthenticatedRequest,

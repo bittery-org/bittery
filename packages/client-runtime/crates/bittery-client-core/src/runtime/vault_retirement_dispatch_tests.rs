@@ -349,12 +349,6 @@ async fn a_completed_stale_retirement_rechecks_accounts_excluded_from_the_curren
     for account in [&first, &third] {
         store_session(&harness.runtime, account, FIRST_TOKEN).await;
     }
-    harness
-        .runtime
-        .platform_storage
-        .store_device_key(&DeviceKeyDocument::new([7; 32]))
-        .await
-        .unwrap();
     let (first_operation, _) = harness.accept_create().await;
     for account in [&second, &third] {
         let request = RuntimeRequest::CreateItem {

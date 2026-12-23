@@ -325,7 +325,6 @@ test("native profile and optional Travel timestamps retain exact decimal wire va
 			secretKeyHint: "ABCDEF",
 			addedAtMs: "18446744073709551615",
 			lastActiveAtMs: "0",
-			biometricEnabled: false,
 			pinnedKdfProfile: {
 				schemaVersion: 1,
 				algorithm: "pbkdf2-sha256",

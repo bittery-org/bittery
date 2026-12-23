@@ -1,9 +1,6 @@
 use super::*;
 use crate::{
-    platform_storage::{
-        AccountMetadataDocument, DeviceKeyDocument, PendingAccountInstallIntent,
-        QuickUnlockDocument,
-    },
+    platform_storage::{AccountMetadataDocument, PendingAccountInstallIntent, QuickUnlockDocument},
     protocol::Incarnation,
     replica::{
         InMemoryReplica, ReplicaPersistence, ReplicaPersistenceRequest, SerializedReplicaExecutor,
@@ -232,7 +229,6 @@ fn metadata(account_id: &str, generation: &str, user_id: &str) -> AccountMetadat
         1,
         2,
         false,
-        false,
         bittery_crypto_core::KdfProfile {
             schema_version: 1,
             algorithm: "pbkdf2-sha256".into(),
@@ -264,8 +260,7 @@ fn seed_metadata(
     );
 }
 
-/// Seeds what a password-only unlock needs: the Device key that wraps the stored master
-/// unlock key, and the Account's Quick Unlock document.
+/// Seeds what a password-only unlock needs.
 fn seed_quick_unlock_material(
     platform: &MemoryPlatformExecutor,
     account_id: &str,
@@ -273,24 +268,13 @@ fn seed_quick_unlock_material(
 ) {
     platform.put(
         "deviceSecret",
-        "bittery:runtime:platform-storage:device-key".into(),
-        &DeviceKeyDocument::new([7u8; 32]),
-    );
-    platform.put(
-        "deviceSecret",
         generation_key(account_id, generation, "quick-unlock"),
         &QuickUnlockDocument::new(
             account(account_id),
             incarnation(generation),
-            bittery_crypto_core::EncryptedData {
-                ciphertext: "Y2lwaGVy".into(),
-                iv: "aXZpdml2aXZpdml2".into(),
-                algorithm: "AES-GCM-AAD-V1".into(),
-            },
             "A3-ABCDEF-GHIJKL-MNOPQ-RSTUV-WXYZ2".into(),
             1,
             None,
-            false,
         )
         .unwrap(),
     );
@@ -594,40 +578,6 @@ async fn open_restores_an_account_with_intact_quick_unlock_material_as_locked() 
     assert_eq!(
         runtime.account_access_state(&account("account-1")),
         Some(AccountAccessState::Locked)
-    );
-}
-
-#[tokio::test]
-async fn open_restores_an_account_without_the_device_key_as_signed_out() {
-    let replica = Arc::new(MemoryReplicaExecutor::default());
-    replica
-        .state
-        .install(
-            account("account-1"),
-            "user-1".into(),
-            incarnation("generation-1"),
-        )
-        .unwrap();
-    let platform = Arc::new(MemoryPlatformExecutor::default());
-    seed_catalog(&platform, vec![active("account-1", "generation-1")]);
-    seed_metadata(&platform, "account-1", "generation-1", "user-1");
-    seed_quick_unlock_material(&platform, "account-1", "generation-1");
-    platform
-        .values
-        .lock()
-        .unwrap()
-        .remove(&(
-            "deviceSecret".into(),
-            "bittery:runtime:platform-storage:device-key".into(),
-        ))
-        .unwrap();
-    let runtime = production_runtime(replica, platform);
-
-    runtime.open().await.unwrap();
-
-    assert_eq!(
-        runtime.account_access_state(&account("account-1")),
-        Some(AccountAccessState::SignedOut)
     );
 }
 

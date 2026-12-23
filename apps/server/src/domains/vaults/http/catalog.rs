@@ -75,7 +75,7 @@ pub(super) async fn create_vault(
     let result = vault::execute_create_vault_operation(
         pool,
         state.config.server.mode,
-        &auth.session.user_id,
+        &auth.session,
         vault::CreateVaultOperationInput {
             operation_id,
             raw_body: bytes,

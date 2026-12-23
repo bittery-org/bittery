@@ -239,49 +239,47 @@ impl Runtime {
                         "Biometric setting belongs to a retired Account generation",
                     ));
                 }
-                let mut metadata = self
-                    .platform_storage
-                    .load_account_metadata(&account_id, &snapshot.incarnation)
-                    .await?
-                    .ok_or_else(local_material_required)?;
-                let quick = self
-                    .platform_storage
-                    .load_quick_unlock(&account_id, &snapshot.incarnation)
-                    .await?;
-                if enabled
-                    && (!port.hardware().await?.has_hardware
-                        || quick.is_none()
-                        || self.platform_storage.load_device_key().await?.is_none())
-                {
+                if !enabled {
+                    self.platform_storage
+                        .remove_biometric_unlock(&account_id, &snapshot.incarnation)
+                        .await?;
                     return Ok(RuntimeResponse::BiometricEnabled {
                         account_id,
-                        enabled: metadata.biometric_enabled
-                            && quick.is_some_and(|q| q.biometric_enabled),
+                        enabled,
+                    });
+                }
+                // An Account that Desktop unlocks for the Extension has no Quick unlock of its own,
+                // and nothing of it may stay here.
+                if !port.hardware().await?.has_hardware
+                    || self
+                        .platform_storage
+                        .load_quick_unlock(&account_id, &snapshot.incarnation)
+                        .await?
+                        .is_none()
+                {
+                    return Ok(RuntimeResponse::BiometricEnabled {
+                        enabled: self.biometric_enabled(&account_id).await?,
+                        account_id,
                     });
                 }
                 if cancellation.is_cancelled() {
                     return Err(local_cancelled());
                 }
-                metadata.biometric_enabled = enabled;
-                // A partial write can only disable release: both existing flags must be true.
-                if let Some(mut quick) = quick {
-                    quick.biometric_enabled = enabled;
-                    if enabled {
-                        self.platform_storage
-                            .store_account_metadata(&metadata)
-                            .await?;
-                        self.platform_storage.store_quick_unlock(&quick).await?;
-                    } else {
-                        self.platform_storage.store_quick_unlock(&quick).await?;
-                        self.platform_storage
-                            .store_account_metadata(&metadata)
-                            .await?;
-                    }
-                } else {
-                    self.platform_storage
-                        .store_account_metadata(&metadata)
-                        .await?;
-                }
+                let master_unlock_key = self
+                    .copy_live_master_unlock_key(&account_id, &snapshot.incarnation)
+                    .ok_or_else(|| {
+                        RuntimeError::new(
+                            RuntimeErrorCode::AuthenticationRequired,
+                            "Biometric unlock can only be turned on for an unlocked Account",
+                        )
+                    })?;
+                self.platform_storage
+                    .store_biometric_unlock(&seal_biometric_unlock(
+                        &account_id,
+                        &snapshot.incarnation,
+                        &master_unlock_key,
+                    )?)
+                    .await?;
                 Ok(RuntimeResponse::BiometricEnabled {
                     account_id,
                     enabled,
@@ -321,16 +319,11 @@ impl Runtime {
         let Some(snapshot) = self.replica.snapshot(account) else {
             return Ok(false);
         };
-        let metadata = self
+        Ok(self
             .platform_storage
-            .load_account_metadata(account, &snapshot.incarnation)
-            .await?;
-        let quick = self
-            .platform_storage
-            .load_quick_unlock(account, &snapshot.incarnation)
-            .await?;
-        Ok(metadata.is_some_and(|value| value.biometric_enabled)
-            && quick.is_some_and(|value| value.biometric_enabled))
+            .load_biometric_unlock(account, &snapshot.incarnation)
+            .await?
+            .is_some())
     }
 
     async fn local_access_guard(
@@ -364,19 +357,17 @@ impl Runtime {
         }
         let generation = self.biometric.generation(account);
         let snapshot = self.require_snapshot(account).map_err(local_failure)?;
-        let metadata = self
-            .platform_storage
-            .load_account_metadata(account, &snapshot.incarnation)
-            .await
-            .map_err(local_failure)?
-            .ok_or(BiometricFailure::PasswordRequired)?;
         let quick = self
             .platform_storage
             .load_quick_unlock(account, &snapshot.incarnation)
             .await
             .map_err(local_failure)?
             .ok_or(BiometricFailure::PasswordRequired)?;
-        if !metadata.biometric_enabled || !quick.biometric_enabled {
+        if !self
+            .biometric_enabled(account)
+            .await
+            .map_err(local_failure)?
+        {
             return Err(BiometricFailure::NotEnabled);
         }
         let now = self.clock.now_ms().map_err(local_failure)?;
@@ -386,15 +377,6 @@ impl Runtime {
             .await
             .map_err(local_failure)?
             .ok_or(BiometricFailure::PasswordRequired)?;
-        if self
-            .platform_storage
-            .load_device_key()
-            .await
-            .map_err(local_failure)?
-            .is_none()
-        {
-            return Err(BiometricFailure::PasswordRequired);
-        }
         require_local_deadlines(&quick, &session, period, now)?;
         Ok(LocalAccessGuard {
             snapshot,
@@ -635,20 +617,21 @@ impl Runtime {
             .await
             .map_err(local_failure)?
             .ok_or(BiometricFailure::PasswordRequired)?;
-        let device = self
+        let wrapped = self
             .platform_storage
-            .load_device_key()
+            .load_biometric_unlock(account, &current.snapshot.incarnation)
             .await
             .map_err(local_failure)?
-            .ok_or(BiometricFailure::PasswordRequired)?;
+            .ok_or(BiometricFailure::NotEnabled)?;
         require_local_deadlines(
             &quick,
             &session,
             period,
             self.clock.now_ms().map_err(local_failure)?,
         )?;
-        let key = unwrap_master_unlock_key(&quick.encrypted_master_unlock_key, &device.key_bytes)
-            .map_err(local_failure)?;
+        let key =
+            unwrap_master_unlock_key(&wrapped.encrypted_master_unlock_key, &wrapped.device_key)
+                .map_err(local_failure)?;
         let invalidated = {
             let _native = self
                 .native_local_unlock_publication(&current.snapshot)
@@ -717,12 +700,6 @@ fn unique_accounts(accounts: Vec<AccountId>) -> Vec<AccountId> {
         .into_iter()
         .filter(|account| seen.insert(account.clone()))
         .collect()
-}
-fn local_material_required() -> RuntimeError {
-    RuntimeError::new(
-        RuntimeErrorCode::AuthenticationRequired,
-        "Local unlock material is unavailable",
-    )
 }
 fn local_cancelled() -> RuntimeError {
     RuntimeError::new(

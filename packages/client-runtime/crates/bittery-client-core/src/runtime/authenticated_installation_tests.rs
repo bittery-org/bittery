@@ -45,7 +45,7 @@ const NOW_MS: u64 = 1_700_000_000_000;
 enum PersistenceStep {
     RecipientKeys,
     LocalSecurity,
-    DeviceKey,
+    BiometricUnlock,
     PendingCatalog,
     Metadata,
     QuickUnlock,
@@ -148,7 +148,7 @@ struct InstallationPlatform {
     allow_teardown_prefixes: AtomicBool,
     fault: Mutex<Option<PersistenceStep>>,
     read_fault: Mutex<Option<RuntimeError>>,
-    device_key_read_pause: Mutex<Option<Arc<Pause>>>,
+    biometric_read_pause: Mutex<Option<Arc<Pause>>>,
     pause: Mutex<Option<Arc<Pause>>>,
     cancel_on_next_write: Mutex<Option<RequestCancellation>>,
 }
@@ -216,8 +216,8 @@ fn classify_set(key: &str, serialized: &str) -> PersistenceStep {
         PersistenceStep::RecipientKeys
     } else if key.ends_with("local-security") {
         PersistenceStep::LocalSecurity
-    } else if key.ends_with("device-key") {
-        PersistenceStep::DeviceKey
+    } else if key.ends_with("biometric-unlock") {
+        PersistenceStep::BiometricUnlock
     } else if key.ends_with("device-catalog") {
         let value: Value = serde_json::from_str(serialized).unwrap();
         if value["accounts"].as_array().is_some_and(|accounts| {
@@ -263,8 +263,8 @@ impl SerializedPlatformStorageExecutor for InstallationPlatform {
         }
         let area = request["area"].as_str().unwrap().to_owned();
         let key = request["key"].as_str().unwrap().to_owned();
-        if request["type"] == "get" && key.ends_with("device-key") {
-            let pause = self.device_key_read_pause.lock().unwrap().clone();
+        if request["type"] == "get" && key.ends_with("biometric-unlock") {
+            let pause = self.biometric_read_pause.lock().unwrap().clone();
             if let Some(pause) = pause {
                 pause.reached.store(true, Ordering::SeqCst);
                 pause.reached_notify.notify_waiters();
@@ -412,10 +412,6 @@ impl InstallationEntropy for FixedEntropy {
             .unwrap()
             .pop_front()
             .expect("test UUID script exhausted")
-    }
-
-    fn generate_device_key(&self) -> [u8; 32] {
-        [0x5A; 32]
     }
 }
 
@@ -2094,39 +2090,7 @@ async fn corrupt_quick_material_requires_full_sign_in_but_executor_errors_are_pr
 }
 
 #[tokio::test]
-async fn mismatched_local_muk_or_server_user_never_starts_quick_unlock_writes() {
-    let http = Arc::new(RoutingAuthHttp::new(
-        current_kdf_profile(),
-        RoutingAuthBehavior::Success,
-        None,
-    ));
-    let (runtime, _replica, platform) = routing_harness(http).await;
-    install_quick_unlock_account(&runtime, &platform).await;
-    let key = (
-            "deviceSecret".into(),
-            "bittery:runtime:platform-storage:account:9:account-1:incarnation:12:generation-1:quick-unlock".into(),
-        );
-    {
-        let mut values = platform.values.lock().unwrap();
-        let mut document: Value = serde_json::from_str(values.get(&key).unwrap()).unwrap();
-        document["encryptedMasterUnlockKey"] = serde_json::to_value(
-            crate::authentication_installation::wrap_master_unlock_key(&[0x11; 32], &[0x5A; 32])
-                .unwrap(),
-        )
-        .unwrap();
-        values.insert(key, document.to_string());
-    }
-    platform.clear_events();
-    let error = runtime
-        .request(
-            quick_unlock_request("account-1"),
-            RequestCancellation::new(),
-        )
-        .await
-        .unwrap_err();
-    assert_eq!(error.code, RuntimeErrorCode::AuthenticationRequired);
-    assert!(platform.events().is_empty());
-
+async fn a_mismatched_server_user_never_starts_quick_unlock_writes() {
     let http = Arc::new(RoutingAuthHttp::new(
         current_kdf_profile(),
         RoutingAuthBehavior::UserMismatch,
@@ -2601,7 +2565,6 @@ async fn first_install_obeys_the_exact_durable_order_before_publication() {
     assert_eq!(
         platform.events(),
         vec![
-            PersistenceStep::DeviceKey,
             PersistenceStep::PendingCatalog,
             PersistenceStep::Metadata,
             PersistenceStep::QuickUnlock,
@@ -2743,7 +2706,6 @@ async fn a_failed_new_sign_in_leaves_the_installed_account_as_it_was() {
 #[tokio::test]
 async fn persistence_failures_rollback_before_replica_and_fence_after_replica() {
     for step in [
-        PersistenceStep::DeviceKey,
         PersistenceStep::PendingCatalog,
         PersistenceStep::Metadata,
         PersistenceStep::QuickUnlock,

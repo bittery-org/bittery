@@ -271,6 +271,18 @@ Stated explicitly rather than implied:
 
 ## Data Storage
 
+### What the Web App Stores on Your Device
+
+The browser profile keeps what you need to unlock again and to read your items offline:
+
+- your email address, the server address and your **full Secret Key**
+- your vaults and items as the server stores them, encrypted, with the wrapped vault keys
+- the session token, until the tab is closed
+
+It keeps neither your master password nor any copy of the Master Unlock Key, wrapped or not. Unlocking derives that key again from your password and the stored Secret Key. Somebody with a copy of the profile therefore still needs your master password. The Secret Key does not protect it in that case, so its strength matters: every guess costs 600,000 PBKDF2 rounds.
+
+Where an app offers biometric unlock through the shared Rust runtime, a wrapped copy of the Master Unlock Key and the key that opens it are stored only while biometric unlock is on for the account. Turning it off, signing out, removing the account and wiping the device delete both.
+
 ### Soft Deletes
 
 Deleted items are not immediately removed — they are marked with a `deletedAt` timestamp, allowing recovery from the trash. This also preserves the audit trail.

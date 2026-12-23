@@ -76,7 +76,7 @@ pub(crate) async fn prepare_password_proof(
 ) -> Result<PreparedPasswordProof, RuntimeError> {
     // Secret Key validation intentionally precedes both random SRP work and the first request.
     if !validate_secret_key(input.secret_key) {
-        return Err(authentication_failure("Secret Key is invalid"));
+        return Err(credentials_rejected());
     }
     ensure_not_cancelled(&cancellation)?;
 
@@ -145,7 +145,7 @@ pub(crate) async fn authenticate(
 ) -> Result<VerifiedAuthentication, RuntimeError> {
     try_authenticate(http, input, cancellation)
         .await?
-        .ok_or_else(|| authentication_failure("The Server refused the credentials"))
+        .ok_or_else(credentials_rejected)
 }
 
 /// The same ceremony, for a caller that asks whether these credentials exist. `None` is the Server's
@@ -211,6 +211,13 @@ fn ensure_not_cancelled(cancellation: &RequestCancellation) -> Result<(), Runtim
     } else {
         Ok(())
     }
+}
+
+pub(crate) fn credentials_rejected() -> RuntimeError {
+    RuntimeError::new(
+        RuntimeErrorCode::CredentialsRejected,
+        "These are not the credentials of an Account",
+    )
 }
 
 fn authentication_failure(message: &'static str) -> RuntimeError {
@@ -575,7 +582,7 @@ mod tests {
                 if cancelled {
                     RuntimeErrorCode::Cancelled
                 } else {
-                    RuntimeErrorCode::AuthenticationUnavailable
+                    RuntimeErrorCode::CredentialsRejected
                 }
             );
             assert!(executor.requests().is_empty());

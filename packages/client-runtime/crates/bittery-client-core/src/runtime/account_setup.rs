@@ -8,24 +8,26 @@
 use super::*;
 use crate::{
     account_keys::{
-        is_owner_vault_key, open_private_key, open_with_recovery_key, reseal_owner_vault_key,
-        seal_private_key, AccountCredentials, MasterUnlockKey, NewAccountKeys,
+        open_with_recovery_key, AccountCredentials, MasterUnlockKey, NewAccountKeys,
+        ResealedAccountKeys,
     },
     auth_http::SubmissionAnswer,
     authentication::try_authenticate,
     server_contract::{
-        EncryptedVaultKeyRequest, KdfParamsRequest, RecoveryDataResponse, ResetPasswordRequest,
-        SignupRequest,
+        KdfParamsRequest, RecoveryDataResponse, ResetPasswordRequest, SignupRequest,
     },
-    SecretString, SignupPlan,
+    AccountKeyKind, SecretString, SignupPlan,
 };
 use bittery_crypto_core::{
     generate_recovery_key, generate_secret_key, generate_uuid, get_secret_key_hint,
     normalize_email, validate_recovery_key, KdfProfile,
 };
 
-/// What waits in memory for the next request of a signup or a recovery.
-enum AccountSetup {
+/// Another Device can create a Vault or replace a Vault key between a read and the submission.
+pub(super) const MAX_SUBMISSIONS: usize = 3;
+
+/// What waits in memory for the next request of a signup, a recovery or a new key.
+pub(super) enum AccountSetup {
     Signup {
         secret_key: Zeroizing<String>,
         recovery_key: Zeroizing<String>,
@@ -35,6 +37,12 @@ enum AccountSetup {
         insecure_transport_confirmed: bool,
         email: String,
         recovery_token: Zeroizing<String>,
+    },
+    /// The person saves it before it counts.
+    NewKey {
+        account_id: AccountId,
+        kind: AccountKeyKind,
+        key: Zeroizing<String>,
     },
 }
 
@@ -47,12 +55,12 @@ pub(super) struct AccountSetupSlot {
 }
 
 /// The credentials that the Server was asked to store.
-struct SubmittedCredentials<'a> {
-    user_id: &'a str,
-    email: &'a str,
-    master_password: &'a str,
-    secret_key: &'a str,
-    kdf_profile: &'a KdfProfile,
+pub(super) struct SubmittedCredentials<'a> {
+    pub(super) user_id: &'a str,
+    pub(super) email: &'a str,
+    pub(super) master_password: &'a str,
+    pub(super) secret_key: &'a str,
+    pub(super) kdf_profile: &'a KdfProfile,
 }
 
 impl Runtime {
@@ -114,10 +122,25 @@ impl Runtime {
         self.account_setup_slot().setup.is_some()
     }
 
-    fn replace_account_setup(&self, setup: Option<AccountSetup>) {
+    pub(super) fn replace_account_setup(&self, setup: Option<AccountSetup>) {
         let mut slot = self.account_setup_slot();
         slot.generation += 1;
         slot.setup = setup;
+    }
+
+    pub(super) fn prepared_account_key(
+        &self,
+        account_id: &AccountId,
+        kind: AccountKeyKind,
+    ) -> Result<Zeroizing<String>, RuntimeError> {
+        match &self.account_setup_slot().setup {
+            Some(AccountSetup::NewKey {
+                account_id: prepared_for,
+                kind: prepared_kind,
+                key,
+            }) if prepared_for == account_id && *prepared_kind == kind => Ok(key.clone()),
+            _ => Err(setup_missing()),
+        }
     }
 
     fn account_setup_slot(&self) -> std::sync::MutexGuard<'_, AccountSetupSlot> {
@@ -134,7 +157,7 @@ impl Runtime {
         }
     }
 
-    fn sessionless_http(
+    pub(super) fn sessionless_http(
         &self,
         server_url: &str,
         insecure_transport_confirmed: bool,
@@ -202,8 +225,7 @@ impl Runtime {
         let email = normalize_email(&email);
         let user_id = generate_uuid();
         let vault_id = generate_uuid();
-        let credentials =
-            AccountCredentials::create(&email, &master_password, &secret_key, &recovery_key)?;
+        let credentials = AccountCredentials::create(&email, &master_password, &secret_key)?;
         let keys = NewAccountKeys::create(&user_id, &vault_id, &credentials.master_unlock_key)?;
         let mut request = SignupRequest {
             user_id: Some(user_id.clone()),
@@ -215,11 +237,11 @@ impl Runtime {
             plan: plan.map(|plan| SignupPlan::as_str(plan).to_owned()),
             organization_name,
             secret_key_hint: get_secret_key_hint(&secret_key),
+            encrypted_master_key: credentials.seal_for_recovery(&recovery_key, &email)?,
             srp_salt: credentials.srp_salt,
             srp_verifier: credentials.srp_verifier,
             public_key: keys.public_key,
             encrypted_private_key: keys.encrypted_private_key,
-            encrypted_master_key: credentials.encrypted_master_key,
             // The hint of either key is its first two segments.
             recovery_key_hint: get_secret_key_hint(&recovery_key),
             encrypted_vault_key: keys.encrypted_vault_key,
@@ -305,51 +327,57 @@ impl Runtime {
                 });
             }
         }
-        let Some((data, old_master_unlock_key)) = opened? else {
+        let Some((mut data, mut old_master_unlock_key)) = opened? else {
             return Ok(RuntimeResponse::RecoveryKeyRejected);
         };
 
         let secret_key = Zeroizing::new(generate_secret_key());
-        let credentials =
-            AccountCredentials::create(&email, new_master_password, &secret_key, recovery_key)?;
-        let private_key = open_private_key(&data.encrypted_private_key, &old_master_unlock_key)?;
+        let credentials = AccountCredentials::create(&email, new_master_password, &secret_key)?;
         let mut request = ResetPasswordRequest {
             recovery_token: recovery_token.to_string(),
-            encrypted_private_key: seal_private_key(&private_key, &credentials.master_unlock_key)?,
-            encrypted_vault_keys: wrap_vault_keys_again(
-                &data,
-                &old_master_unlock_key,
-                &credentials.master_unlock_key,
-            )?,
+            encrypted_private_key: String::new(),
+            encrypted_vault_keys: Vec::new(),
+            encrypted_master_key: credentials.seal_for_recovery(recovery_key, &email)?,
             srp_salt: credentials.srp_salt,
             srp_verifier: credentials.srp_verifier,
-            encrypted_master_key: credentials.encrypted_master_key,
             recovery_key_hint: get_secret_key_hint(recovery_key),
             secret_key_hint: Some(get_secret_key_hint(&secret_key)),
             kdf_params: kdf_params(&credentials.kdf_profile)?,
         };
-        self.require_account_setup(generation)?;
-        require_not_cancelled(&cancellation)?;
-        let mut answer = http.reset_password(&request, cancellation.clone()).await;
-        if matches!(&answer, Ok(SubmissionAnswer::Refused(error))
-            if error.code == RuntimeErrorCode::VaultKeySuperseded)
-        {
-            // A Vault got a new key in the meantime, and the Server changed nothing.
-            answer = async {
-                let data = http
-                    .recovery_data(&recovery_token, cancellation.clone())
-                    .await?;
-                request.encrypted_vault_keys = wrap_vault_keys_again(
-                    &data,
-                    &old_master_unlock_key,
-                    &credentials.master_unlock_key,
-                )?;
-                self.require_account_setup(generation)?;
-                require_not_cancelled(&cancellation)?;
-                http.reset_password(&request, cancellation.clone()).await
+        let mut submission = 1;
+        let answer = loop {
+            let keys = ResealedAccountKeys::create(
+                &data.user_id,
+                &data.encrypted_private_key,
+                data.vault_keys
+                    .iter()
+                    .map(|vault| (&*vault.vault_id, &*vault.encrypted_vault_key)),
+                &old_master_unlock_key,
+                &credentials.master_unlock_key,
+            )?;
+            request.encrypted_private_key = keys.encrypted_private_key;
+            request.encrypted_vault_keys = keys.encrypted_vault_keys;
+            self.require_account_setup(generation)?;
+            require_not_cancelled(&cancellation)?;
+            let answer = http.reset_password(&request, cancellation.clone()).await;
+            if submission == MAX_SUBMISSIONS || !answer.as_ref().is_ok_and(vault_keys_were_outdated)
+            {
+                break answer;
             }
-            .await;
-        }
+            submission += 1;
+            let Some(current) = open_recovery(
+                &http,
+                &recovery_token,
+                recovery_key,
+                &email,
+                cancellation.clone(),
+            )
+            .await?
+            else {
+                return Ok(RuntimeResponse::RecoveryKeyRejected);
+            };
+            (data, old_master_unlock_key) = current;
+        };
         request.recovery_token.zeroize();
         let verified = settle_submission(
             &http,
@@ -412,35 +440,8 @@ async fn open_recovery(
     Ok(opened.map(|master_unlock_key| (data, master_unlock_key)))
 }
 
-/// Every key names its version, so that the Server can refuse one that was replaced since it was read.
-fn wrap_vault_keys_again(
-    data: &RecoveryDataResponse,
-    old_master_unlock_key: &MasterUnlockKey,
-    new_master_unlock_key: &MasterUnlockKey,
-) -> Result<Vec<EncryptedVaultKeyRequest>, RuntimeError> {
-    data.vault_keys
-        .iter()
-        .filter(|vault| is_owner_vault_key(&vault.encrypted_vault_key))
-        .map(|vault| {
-            let (encrypted_vault_key, context) = reseal_owner_vault_key(
-                &vault.encrypted_vault_key,
-                &vault.vault_id,
-                &data.user_id,
-                old_master_unlock_key,
-                new_master_unlock_key,
-            )?;
-            Ok(EncryptedVaultKeyRequest {
-                vault_id: context.vault_id,
-                encrypted_vault_key,
-                vault_key_version: i32::try_from(context.key_version)
-                    .map_err(|_| startup_invariant("a Vault key names an impossible version"))?,
-            })
-        })
-        .collect()
-}
-
 /// Signs in with what was submitted. `None` means that the Server has it, but the sign-in failed.
-async fn settle_submission(
+pub(super) async fn settle_submission(
     http: &AuthHttpClient<'_>,
     answer: SubmissionAnswer,
     submitted: SubmittedCredentials<'_>,
@@ -461,18 +462,32 @@ async fn settle_submission(
         (Ok(Some(verified)), _) if verified.user.id == submitted.user_id => Ok(Some(verified)),
         (_, SubmissionAnswer::Accepted) => Ok(None),
         (Ok(None), SubmissionAnswer::Refused(error)) => Err(error),
-        (Ok(None), SubmissionAnswer::Unanswered) => Err(RuntimeError::new(
-            RuntimeErrorCode::NotApplied,
-            "The Server does not have the submitted credentials",
-        )),
-        _ => Err(RuntimeError::new(
-            RuntimeErrorCode::OutcomeUnknown,
-            "The Server may have applied the request, and signing in did not tell",
-        )),
+        (Ok(None), SubmissionAnswer::Unanswered) => Err(not_applied()),
+        _ => Err(outcome_unknown()),
     }
 }
 
-fn kdf_params(profile: &KdfProfile) -> Result<KdfParamsRequest, RuntimeError> {
+/// The Server applied nothing, because the User's Vault keys changed since they were read.
+pub(super) fn vault_keys_were_outdated(answer: &SubmissionAnswer) -> bool {
+    matches!(answer, SubmissionAnswer::Refused(error)
+        if error.code == RuntimeErrorCode::VaultKeySuperseded)
+}
+
+pub(super) fn not_applied() -> RuntimeError {
+    RuntimeError::new(
+        RuntimeErrorCode::NotApplied,
+        "The Server does not have the submitted credentials",
+    )
+}
+
+pub(super) fn outcome_unknown() -> RuntimeError {
+    RuntimeError::new(
+        RuntimeErrorCode::OutcomeUnknown,
+        "The Server may have applied the request, and signing in did not tell",
+    )
+}
+
+pub(super) fn kdf_params(profile: &KdfProfile) -> Result<KdfParamsRequest, RuntimeError> {
     let number = |value: u32| {
         i32::try_from(value).map_err(|_| startup_invariant("KDF profile is out of range"))
     };
@@ -483,7 +498,9 @@ fn kdf_params(profile: &KdfProfile) -> Result<KdfParamsRequest, RuntimeError> {
     })
 }
 
-fn require_not_cancelled(cancellation: &RequestCancellation) -> Result<(), RuntimeError> {
+pub(super) fn require_not_cancelled(
+    cancellation: &RequestCancellation,
+) -> Result<(), RuntimeError> {
     if cancellation.is_cancelled() {
         return Err(RuntimeError::new(
             RuntimeErrorCode::Cancelled,
@@ -496,6 +513,6 @@ fn require_not_cancelled(cancellation: &RequestCancellation) -> Result<(), Runti
 fn setup_missing() -> RuntimeError {
     RuntimeError::new(
         RuntimeErrorCode::AuthorityMissing,
-        "No signup or recovery is prepared",
+        "Nothing is prepared for this request",
     )
 }

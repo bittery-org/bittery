@@ -162,11 +162,6 @@ async fn source(directory: &Path, prompt: Arc<HeldOsPrompt>) -> Arc<NativeRuntim
         .as_millis() as u64;
     let device_key = [7_u8; 32];
     let wrapped = bittery_crypto_core::encrypt(&STANDARD.encode([9_u8; 32]), &device_key).unwrap();
-    platform.put(
-        PlatformStorageArea::DeviceSecret,
-        format!("{PREFIX}:device-key"),
-        json!({"version":1,"keyBytes":device_key}),
-    );
     let accounts = [ACCOUNT, OTHER].map(|account| {
         json!({
             "accountId":account,"activeIncarnation":INCARNATION,"pendingInstall":null
@@ -189,12 +184,16 @@ async fn source(directory: &Path, prompt: Arc<HeldOsPrompt>) -> Arc<NativeRuntim
             "version":1,"accountId":account,"incarnation":INCARNATION,"userId":format!("user-{account}"),
             "email":format!("{account}@example.test"),"name":"Native fixture","normalizedServerUrl":"https://example.test",
             "teamName":null,"teamAvatarUrl":null,"secretKeyHint":"fixture","addedAtMs":now,"lastActiveAtMs":now,
-            "biometricEnabled":true,"insecureTransportConfirmed":false,"pinnedKdfProfile":bittery_crypto_core::current_kdf_profile(),
+            "insecureTransportConfirmed":false,"pinnedKdfProfile":bittery_crypto_core::current_kdf_profile(),
             "verifiedTravelMode":{"enabled":false,"hiddenVaultIds":[],"serverEnabledAtMs":null,"serverUpdatedAtMs":null,"verifiedAtMs":now}
         }));
         platform.put(PlatformStorageArea::DeviceSecret, format!("{base}:quick-unlock"), json!({
+            "version":1,"accountId":account,"incarnation":INCARNATION,
+            "secretKey":bittery_crypto_core::generate_secret_key(),"createdAtMs":now,"lastMasterPasswordEntryMs":now
+        }));
+        platform.put(PlatformStorageArea::DeviceSecret, format!("{base}:biometric-unlock"), json!({
             "version":1,"accountId":account,"incarnation":INCARNATION,"encryptedMasterUnlockKey":wrapped,
-            "secretKey":bittery_crypto_core::generate_secret_key(),"createdAtMs":now,"lastMasterPasswordEntryMs":now,"biometricEnabled":true
+            "deviceKey":device_key
         }));
         platform.put(PlatformStorageArea::DeviceSecret, format!("{base}:current-session"), json!({
             "version":1,"accountId":account,"incarnation":INCARNATION,"token":"synthetic-retained-session",

@@ -1,7 +1,9 @@
 use rand::random;
 use serde_json::Value;
-use sqlx::{query, query_as, PgPool};
+use sqlx::{query, query_as, query_scalar, PgPool, Postgres, Transaction};
 use time::OffsetDateTime;
+
+use crate::{error::AppError, shared::transaction::database_error};
 
 const SESSION_REVOKED_AUDIT_ACTION: &str = "session_revoked";
 
@@ -15,6 +17,37 @@ pub struct SessionRevocationRecord {
 struct DbSessionRevocationAuditRow {
     metadata: Option<String>,
     created_at: OffsetDateTime,
+}
+
+/// Refuses a request whose Session ended while it waited for its turn to write.
+pub(crate) async fn require_session(
+    transaction: &mut Transaction<'_, Postgres>,
+    session_id: &str,
+) -> Result<(), AppError> {
+    let exists: bool = query_scalar("SELECT EXISTS(SELECT 1 FROM session WHERE id = $1)")
+        .bind(session_id)
+        .fetch_one(&mut **transaction)
+        .await
+        .map_err(|error| database_error(error, "Session store is unavailable"))?;
+    if exists {
+        Ok(())
+    } else {
+        Err(AppError::unauthorized("Session expired"))
+    }
+}
+
+/// Ends the User's Sessions, all but the `kept` one, together with the change that ends them.
+pub(crate) async fn end_sessions(
+    transaction: &mut Transaction<'_, Postgres>,
+    user_id: &str,
+    kept: Option<&str>,
+) -> Result<Vec<String>, AppError> {
+    query_scalar("DELETE FROM session WHERE user_id = $1 AND id IS DISTINCT FROM $2 RETURNING id")
+        .bind(user_id)
+        .bind(kept)
+        .fetch_all(&mut **transaction)
+        .await
+        .map_err(|error| database_error(error, "Session store is unavailable"))
 }
 
 pub async fn record_session_revocations(

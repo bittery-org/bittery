@@ -126,7 +126,7 @@ impl Drop for SecretString {
 pub(crate) struct SecretBytes32(Zeroizing<[u8; 32]>);
 
 impl SecretBytes32 {
-    fn new(value: [u8; 32]) -> Self {
+    pub(crate) fn new(value: [u8; 32]) -> Self {
         Self(Zeroizing::new(value))
     }
 }
@@ -227,8 +227,8 @@ pub(crate) enum PlatformStorageValue {
     AccountLocalSecurity(AccountId),
     AccountMetadata(AccountId, Incarnation),
     VerifiedRecipientKeys(AccountId, Incarnation),
-    DeviceKey,
     AccountQuickUnlock(AccountId, Incarnation),
+    BiometricUnlock(AccountId, Incarnation),
     CurrentSessionCredentials(AccountId, Incarnation),
 }
 
@@ -240,7 +240,9 @@ impl PlatformStorageValue {
             | Self::AccountLocalSecurity(..)
             | Self::VerifiedRecipientKeys(..)
             | Self::AccountMetadata(..) => PlatformStorageArea::DevicePlain,
-            Self::DeviceKey | Self::AccountQuickUnlock(..) => PlatformStorageArea::DeviceSecret,
+            Self::AccountQuickUnlock(..) | Self::BiometricUnlock(..) => {
+                PlatformStorageArea::DeviceSecret
+            }
             Self::CurrentSessionCredentials(..) if session_survives_restart => {
                 PlatformStorageArea::DeviceSecret
             }
@@ -252,7 +254,6 @@ impl PlatformStorageValue {
         match self {
             Self::DeviceCatalog => Ok(format!("{KEY_PREFIX}:device-catalog")),
             Self::LocalSecurity => Ok(format!("{KEY_PREFIX}:local-security")),
-            Self::DeviceKey => Ok(format!("{KEY_PREFIX}:device-key")),
             Self::AccountLocalSecurity(account_id) => {
                 Ok(format!("{}local-security", account_prefix(account_id)?))
             }
@@ -264,6 +265,9 @@ impl PlatformStorageValue {
             }
             Self::AccountQuickUnlock(account_id, incarnation) => {
                 account_key(account_id, incarnation, "quick-unlock")
+            }
+            Self::BiometricUnlock(account_id, incarnation) => {
+                account_key(account_id, incarnation, "biometric-unlock")
             }
             Self::CurrentSessionCredentials(account_id, incarnation) => {
                 account_key(account_id, incarnation, "current-session")
@@ -515,7 +519,6 @@ pub(crate) struct AccountMetadataDocument {
     pub(crate) last_active_at_ms: u64,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) native_only: bool,
-    pub(crate) biometric_enabled: bool,
     pub(crate) insecure_transport_confirmed: bool,
     #[serde(deserialize_with = "deserialize_object")]
     pub(crate) pinned_kdf_profile: bittery_crypto_core::KdfProfile,
@@ -536,7 +539,6 @@ impl AccountMetadataDocument {
         secret_key_hint: String,
         added_at_ms: u64,
         last_active_at_ms: u64,
-        biometric_enabled: bool,
         insecure_transport_confirmed: bool,
         pinned_kdf_profile: bittery_crypto_core::KdfProfile,
         verified_travel_mode: Option<VerifiedTravelModePolicy>,
@@ -555,7 +557,6 @@ impl AccountMetadataDocument {
             added_at_ms,
             last_active_at_ms,
             native_only: false,
-            biometric_enabled,
             insecure_transport_confirmed,
             pinned_kdf_profile,
             verified_travel_mode,
@@ -580,30 +581,11 @@ impl AccountMetadataDocument {
     }
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
-#[serde(remote = "Self", rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct DeviceKeyDocument {
-    #[zeroize(skip)]
-    version: u32,
-    pub(crate) key_bytes: SecretBytes32,
-}
-
-impl DeviceKeyDocument {
-    pub(crate) fn new(key_bytes: [u8; 32]) -> Self {
-        Self {
-            version: DOCUMENT_VERSION,
-            key_bytes: SecretBytes32::new(key_bytes),
-        }
-    }
-
-    fn validate(&self) -> Result<(), RuntimeError> {
-        require_version(self.version, "Device key")
-    }
-}
-
+/// The master unlock key, wrapped, and the Device key that opens it. Both exist only while biometric
+/// unlock is on for the Account.
 #[derive(Clone, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
 #[serde(remote = "Self", rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct QuickUnlockDocument {
+pub(crate) struct BiometricUnlockDocument {
     #[zeroize(skip)]
     version: u32,
     #[zeroize(skip)]
@@ -613,42 +595,29 @@ pub(crate) struct QuickUnlockDocument {
     #[zeroize(skip)]
     #[serde(deserialize_with = "deserialize_object")]
     pub(crate) encrypted_master_unlock_key: bittery_crypto_core::EncryptedData,
-    pub(crate) secret_key: SecretString,
-    #[zeroize(skip)]
-    pub(crate) created_at_ms: u64,
-    #[zeroize(skip)]
-    pub(crate) last_master_password_entry_ms: Option<u64>,
-    #[zeroize(skip)]
-    pub(crate) biometric_enabled: bool,
+    pub(crate) device_key: SecretBytes32,
 }
 
-impl QuickUnlockDocument {
-    #[allow(clippy::too_many_arguments)]
+impl BiometricUnlockDocument {
     pub(crate) fn new(
         account_id: AccountId,
         incarnation: Incarnation,
         encrypted_master_unlock_key: bittery_crypto_core::EncryptedData,
-        secret_key: String,
-        created_at_ms: u64,
-        last_master_password_entry_ms: Option<u64>,
-        biometric_enabled: bool,
+        device_key: [u8; 32],
     ) -> Result<Self, RuntimeError> {
         let document = Self {
             version: DOCUMENT_VERSION,
             account_id,
             incarnation,
             encrypted_master_unlock_key,
-            secret_key: SecretString::new(secret_key),
-            created_at_ms,
-            last_master_password_entry_ms,
-            biometric_enabled,
+            device_key: SecretBytes32::new(device_key),
         };
         document.validate()?;
         Ok(document)
     }
 
     fn validate(&self) -> Result<(), RuntimeError> {
-        require_version(self.version, "Quick-unlock")?;
+        require_version(self.version, "Biometric-unlock")?;
         require_account_id(&self.account_id)?;
         require_incarnation(&self.incarnation)?;
         require_non_empty(
@@ -664,6 +633,51 @@ impl QuickUnlockDocument {
                 "encrypted master unlock key algorithm is unsupported",
             ));
         }
+        Ok(())
+    }
+}
+
+/// What unlocking with the master password needs. It holds no copy of the master unlock key.
+#[derive(Clone, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
+#[serde(remote = "Self", rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct QuickUnlockDocument {
+    #[zeroize(skip)]
+    version: u32,
+    #[zeroize(skip)]
+    pub(crate) account_id: AccountId,
+    #[zeroize(skip)]
+    pub(crate) incarnation: Incarnation,
+    pub(crate) secret_key: SecretString,
+    #[zeroize(skip)]
+    pub(crate) created_at_ms: u64,
+    #[zeroize(skip)]
+    pub(crate) last_master_password_entry_ms: Option<u64>,
+}
+
+impl QuickUnlockDocument {
+    pub(crate) fn new(
+        account_id: AccountId,
+        incarnation: Incarnation,
+        secret_key: String,
+        created_at_ms: u64,
+        last_master_password_entry_ms: Option<u64>,
+    ) -> Result<Self, RuntimeError> {
+        let document = Self {
+            version: DOCUMENT_VERSION,
+            account_id,
+            incarnation,
+            secret_key: SecretString::new(secret_key),
+            created_at_ms,
+            last_master_password_entry_ms,
+        };
+        document.validate()?;
+        Ok(document)
+    }
+
+    fn validate(&self) -> Result<(), RuntimeError> {
+        require_version(self.version, "Quick-unlock")?;
+        require_account_id(&self.account_id)?;
+        require_incarnation(&self.incarnation)?;
         if !bittery_crypto_core::validate_secret_key(&self.secret_key) {
             return Err(platform_storage_invariant("stored Secret Key is invalid"));
         }
@@ -741,7 +755,7 @@ map_only_serde!(
     AccountLocalSecurityDocument,
     LocalSecurityDocument,
     AccountMetadataDocument,
-    DeviceKeyDocument,
+    BiometricUnlockDocument,
     QuickUnlockDocument,
     CurrentSessionDocument,
 );
@@ -1270,10 +1284,9 @@ impl PlatformStorage {
             .await
     }
 
-    /// Removes the Device key and every Account's secrets, and keeps the list of Accounts. Web
-    /// stores both Device areas together, so the prefix must not match the list.
+    /// Removes every Account's secrets, and keeps the list of Accounts. Web stores both Device areas
+    /// together, so the prefix must not match the list.
     pub(crate) async fn wipe_secrets(&self) -> Result<(), RuntimeError> {
-        self.delete(PlatformStorageValue::DeviceKey).await?;
         for area in [
             PlatformStorageArea::DeviceSecret,
             PlatformStorageArea::SessionSecret,
@@ -1438,31 +1451,59 @@ impl PlatformStorage {
         .await
     }
 
-    pub(crate) async fn load_device_key(&self) -> Result<Option<DeviceKeyDocument>, RuntimeError> {
+    pub(crate) async fn load_biometric_unlock(
+        &self,
+        account_id: &AccountId,
+        incarnation: &Incarnation,
+    ) -> Result<Option<BiometricUnlockDocument>, RuntimeError> {
         self.load_document(
-            PlatformStorageValue::DeviceKey,
-            |value: &DeviceKeyDocument| value.validate(),
+            PlatformStorageValue::BiometricUnlock(account_id.clone(), incarnation.clone()),
+            |value: &BiometricUnlockDocument| {
+                value.validate()?;
+                require_matching_account(account_id, &value.account_id, "Biometric-unlock")?;
+                require_matching_incarnation(incarnation, &value.incarnation, "Biometric-unlock")
+            },
         )
         .await
     }
 
-    pub(crate) async fn load_device_key_for_authentication(
+    pub(crate) async fn store_biometric_unlock(
         &self,
-    ) -> Result<Option<DeviceKeyDocument>, RuntimeError> {
-        self.load_authentication_document(
-            PlatformStorageValue::DeviceKey,
-            |value: &DeviceKeyDocument| value.validate(),
-        )
-        .await
-    }
-
-    pub(crate) async fn store_device_key(
-        &self,
-        document: &DeviceKeyDocument,
+        document: &BiometricUnlockDocument,
     ) -> Result<(), RuntimeError> {
         document.validate()?;
-        self.store_document(PlatformStorageValue::DeviceKey, document)
-            .await
+        self.store_document(
+            PlatformStorageValue::BiometricUnlock(
+                document.account_id.clone(),
+                document.incarnation.clone(),
+            ),
+            document,
+        )
+        .await
+    }
+
+    pub(crate) async fn remove_biometric_unlock(
+        &self,
+        account_id: &AccountId,
+        incarnation: &Incarnation,
+    ) -> Result<(), RuntimeError> {
+        self.delete(PlatformStorageValue::BiometricUnlock(
+            account_id.clone(),
+            incarnation.clone(),
+        ))
+        .await
+    }
+
+    /// Removes everything that opens one generation of an Account. A failure does not keep the rest.
+    pub(crate) async fn remove_unlock_material(
+        &self,
+        account_id: &AccountId,
+        incarnation: &Incarnation,
+    ) -> Result<(), RuntimeError> {
+        let biometric_unlock = self.remove_biometric_unlock(account_id, incarnation).await;
+        let quick_unlock = self.remove_quick_unlock(account_id, incarnation).await;
+        let session = self.remove_current_session(account_id, incarnation).await;
+        biometric_unlock.and(quick_unlock).and(session)
     }
 
     pub(crate) async fn load_quick_unlock(
@@ -2061,7 +2102,6 @@ mod tests {
             10,
             20,
             false,
-            false,
             kdf_profile(),
             None,
         )
@@ -2072,17 +2112,25 @@ mod tests {
         QuickUnlockDocument::new(
             account("account"),
             incarnation("generation"),
+            "A3-ABCDEF-GHIJKL-MNOPQ-RSTUV-WXYZ2".into(),
+            10,
+            None,
+        )
+        .expect("quick unlock must be valid")
+    }
+
+    fn biometric_unlock_document() -> BiometricUnlockDocument {
+        BiometricUnlockDocument::new(
+            account("account"),
+            incarnation("generation"),
             bittery_crypto_core::EncryptedData {
                 ciphertext: "ciphertext".into(),
                 iv: "iv".into(),
                 algorithm: "AES-GCM-AAD-V1".into(),
             },
-            "A3-ABCDEF-GHIJKL-MNOPQ-RSTUV-WXYZ2".into(),
-            10,
-            None,
-            false,
+            [7; 32],
         )
-        .expect("quick unlock must be valid")
+        .expect("biometric unlock must be valid")
     }
 
     fn current_session_document() -> CurrentSessionDocument {
@@ -2120,9 +2168,19 @@ mod tests {
 
     #[test]
     fn persisted_documents_require_objects_at_every_struct_boundary() {
-        let device_key = serde_json::to_value(DeviceKeyDocument::new([7; 32])).unwrap();
-        let positional_device_key = positional(&device_key, &["version", "keyBytes"]);
-        assert!(serde_json::from_value::<DeviceKeyDocument>(positional_device_key).is_err());
+        let quick_unlock = serde_json::to_value(quick_unlock_document()).unwrap();
+        let positional_quick_unlock = positional(
+            &quick_unlock,
+            &[
+                "version",
+                "accountId",
+                "incarnation",
+                "secretKey",
+                "createdAtMs",
+                "lastMasterPasswordEntryMs",
+            ],
+        );
+        assert!(serde_json::from_value::<QuickUnlockDocument>(positional_quick_unlock).is_err());
 
         let catalog = serde_json::to_value(
             DeviceCatalogDocument::new(vec![DeviceCatalogAccount {
@@ -2152,13 +2210,13 @@ mod tests {
             serde_json::from_value::<DeviceCatalogDocument>(positional_pending_install).is_err()
         );
 
-        let quick_unlock = serde_json::to_value(quick_unlock_document()).unwrap();
-        let mut positional_envelope = quick_unlock.clone();
+        let biometric_unlock = serde_json::to_value(biometric_unlock_document()).unwrap();
+        let mut positional_envelope = biometric_unlock.clone();
         positional_envelope["encryptedMasterUnlockKey"] = positional(
-            &quick_unlock["encryptedMasterUnlockKey"],
+            &biometric_unlock["encryptedMasterUnlockKey"],
             &["ciphertext", "iv", "algorithm"],
         );
-        assert!(serde_json::from_value::<QuickUnlockDocument>(positional_envelope).is_err());
+        assert!(serde_json::from_value::<BiometricUnlockDocument>(positional_envelope).is_err());
 
         let metadata = serde_json::to_value(metadata("account", "generation")).unwrap();
         let mut positional_kdf = metadata.clone();
@@ -2191,18 +2249,19 @@ mod tests {
 
         // The array itself remains the intended representation for fixed key bytes and Vault-key
         // collections when their elements retain their object shape.
-        assert!(serde_json::from_value::<DeviceKeyDocument>(device_key).is_ok());
+        assert!(serde_json::from_value::<BiometricUnlockDocument>(biometric_unlock).is_ok());
         assert!(serde_json::from_value::<CurrentSessionDocument>(session).is_ok());
     }
 
     #[test]
     fn persisted_nested_objects_still_reject_duplicate_fields() {
-        assert!(serde_json::from_str::<QuickUnlockDocument>(
-            r#"{"version":1,"accountId":"account","incarnation":"generation","encryptedMasterUnlockKey":{"ciphertext":"first","ciphertext":"second","iv":"iv","algorithm":"AES-GCM-AAD-V1"},"secretKey":"A3-ABCDEF-GHIJKL-MNOPQ-RSTUV-WXYZ2","createdAtMs":10,"lastMasterPasswordEntryMs":null,"biometricEnabled":false}"#,
-        )
+        let device_key = ["7"; 32].join(",");
+        assert!(serde_json::from_str::<BiometricUnlockDocument>(&format!(
+            r#"{{"version":1,"accountId":"account","incarnation":"generation","encryptedMasterUnlockKey":{{"ciphertext":"first","ciphertext":"second","iv":"iv","algorithm":"AES-GCM-AAD-V1"}},"deviceKey":[{device_key}]}}"#,
+        ))
         .is_err());
         assert!(serde_json::from_str::<AccountMetadataDocument>(
-            r#"{"version":1,"accountId":"account","incarnation":"generation","userId":"user","email":"user@example.com","name":"User","normalizedServerUrl":"https://example.test","teamName":null,"teamAvatarUrl":null,"secretKeyHint":"A3-TEST","addedAtMs":10,"lastActiveAtMs":20,"biometricEnabled":false,"insecureTransportConfirmed":false,"pinnedKdfProfile":{"schemaVersion":1,"algorithm":"pbkdf2-sha256","algorithm":"pbkdf2-sha512","iterations":600000},"verifiedTravelMode":null}"#,
+            r#"{"version":1,"accountId":"account","incarnation":"generation","userId":"user","email":"user@example.com","name":"User","normalizedServerUrl":"https://example.test","teamName":null,"teamAvatarUrl":null,"secretKeyHint":"A3-TEST","addedAtMs":10,"lastActiveAtMs":20,"insecureTransportConfirmed":false,"pinnedKdfProfile":{"schemaVersion":1,"algorithm":"pbkdf2-sha256","algorithm":"pbkdf2-sha512","iterations":600000},"verifiedTravelMode":null}"#,
         )
         .is_err());
     }
@@ -2306,23 +2365,20 @@ mod tests {
 
         assert_zeroize_on_drop::<SecretString>();
         assert_zeroize_on_drop::<SecretBytes32>();
-        assert_zeroize_on_drop::<DeviceKeyDocument>();
+        assert_zeroize_on_drop::<BiometricUnlockDocument>();
         assert_zeroize_on_drop::<QuickUnlockDocument>();
         assert_zeroize_on_drop::<CurrentSessionDocument>();
         assert_zeroize_on_drop::<PlatformStorageRequest>();
         assert_zeroize_on_drop::<PlatformStorageResponse>();
 
-        let mut device_key = DeviceKeyDocument::new([7; 32]).clone();
-        device_key.zeroize();
-        assert_eq!(*device_key.key_bytes, [0; 32]);
+        let mut biometric_unlock = biometric_unlock_document();
+        biometric_unlock.zeroize();
+        assert_eq!(*biometric_unlock.device_key, [0; 32]);
+        assert_eq!(biometric_unlock.account_id, account("account"));
 
         let mut quick_unlock = quick_unlock_document().clone();
         quick_unlock.zeroize();
         assert!(quick_unlock.secret_key.is_empty());
-        assert_eq!(
-            quick_unlock.encrypted_master_unlock_key.ciphertext,
-            "ciphertext"
-        );
         assert_eq!(quick_unlock.account_id, account("account"));
 
         let mut current_session = current_session_document().clone();
@@ -2374,7 +2430,7 @@ mod tests {
         assert_eq!(take_secret_drop_observations(), (1, 0));
 
         assert!(serde_json::from_str::<QuickUnlockDocument>(
-            r#"{"version":1,"accountId":"account","incarnation":"generation","encryptedMasterUnlockKey":{"ciphertext":"ciphertext","iv":"iv","algorithm":"AES-GCM-AAD-V1"},"secretKey":"A3-ABCDEF-GHIJKL-MNOPQ-RSTUV-WXYZ2","unexpected":true}"#,
+            r#"{"version":1,"accountId":"account","incarnation":"generation","secretKey":"A3-ABCDEF-GHIJKL-MNOPQ-RSTUV-WXYZ2","unexpected":true}"#,
         )
         .is_err());
         assert_eq!(take_secret_drop_observations(), (1, 0));
@@ -2385,11 +2441,11 @@ mod tests {
         .is_err());
         assert_eq!(take_secret_drop_observations(), (1, 0));
 
-        let raw_device_key = format!(
-            r#"{{"version":1,"keyBytes":[{}],"unexpected":true}}"#,
+        let raw_biometric_unlock = format!(
+            r#"{{"version":1,"deviceKey":[{}],"unexpected":true}}"#,
             ["7"; 32].join(",")
         );
-        assert!(serde_json::from_str::<DeviceKeyDocument>(&raw_device_key).is_err());
+        assert!(serde_json::from_str::<BiometricUnlockDocument>(&raw_biometric_unlock).is_err());
         assert_eq!(take_secret_drop_observations(), (0, 1));
     }
 
@@ -2425,7 +2481,7 @@ mod tests {
     fn decoded_secret_fields_zeroize_when_a_later_required_field_is_missing() {
         let _ = take_secret_drop_observations();
         assert!(serde_json::from_str::<QuickUnlockDocument>(
-            r#"{"version":1,"accountId":"account","incarnation":"generation","encryptedMasterUnlockKey":{"ciphertext":"ciphertext","iv":"iv","algorithm":"AES-GCM-AAD-V1"},"secretKey":"A3-ABCDEF-GHIJKL-MNOPQ-RSTUV-WXYZ2"}"#,
+            r#"{"version":1,"accountId":"account","incarnation":"generation","secretKey":"A3-ABCDEF-GHIJKL-MNOPQ-RSTUV-WXYZ2"}"#,
         )
         .is_err());
         assert_eq!(take_secret_drop_observations(), (1, 0));
@@ -2473,11 +2529,7 @@ mod tests {
 
     #[test]
     fn sensitive_document_json_shapes_are_unchanged_across_roundtrips() {
-        let device_key = serde_json::json!({
-            "version": 1,
-            "keyBytes": vec![7; 32],
-        });
-        let quick_unlock = serde_json::json!({
+        let biometric_unlock = serde_json::json!({
             "version": 1,
             "accountId": "account",
             "incarnation": "generation",
@@ -2486,10 +2538,15 @@ mod tests {
                 "iv": "iv",
                 "algorithm": "AES-GCM-AAD-V1",
             },
+            "deviceKey": vec![7; 32],
+        });
+        let quick_unlock = serde_json::json!({
+            "version": 1,
+            "accountId": "account",
+            "incarnation": "generation",
             "secretKey": "A3-ABCDEF-GHIJKL-MNOPQ-RSTUV-WXYZ2",
             "createdAtMs": 10,
             "lastMasterPasswordEntryMs": null,
-            "biometricEnabled": false,
         });
         let current_session = serde_json::json!({
             "version": 1,
@@ -2512,16 +2569,17 @@ mod tests {
             "encryptedPrivateKey": "encrypted-private-key",
         });
 
-        let decoded_device_key: DeviceKeyDocument =
-            serde_json::from_value(device_key.clone()).expect("Device key shape must decode");
+        let decoded_biometric_unlock: BiometricUnlockDocument =
+            serde_json::from_value(biometric_unlock.clone())
+                .expect("Biometric-unlock shape must decode");
         let decoded_quick_unlock: QuickUnlockDocument =
             serde_json::from_value(quick_unlock.clone()).expect("Quick-unlock shape must decode");
         let decoded_current_session: CurrentSessionDocument =
             serde_json::from_value(current_session.clone()).expect("Session shape must decode");
 
         assert_eq!(
-            serde_json::to_value(&decoded_device_key).expect("Device key must encode"),
-            device_key
+            serde_json::to_value(&decoded_biometric_unlock).expect("Biometric-unlock must encode"),
+            biometric_unlock
         );
         assert_eq!(
             serde_json::to_value(&decoded_quick_unlock).expect("Quick-unlock must encode"),
@@ -2548,7 +2606,10 @@ mod tests {
                 PlatformStorageArea::DevicePlain,
             ),
             (
-                PlatformStorageValue::DeviceKey,
+                PlatformStorageValue::BiometricUnlock(
+                    account("account"),
+                    incarnation("generation"),
+                ),
                 PlatformStorageArea::DeviceSecret,
             ),
             (
@@ -2576,52 +2637,40 @@ mod tests {
         let fields = serde_json::to_value(quick_unlock).expect("document must serialize");
         assert!(fields.get("masterPassword").is_none());
         assert!(fields.get("rawMasterUnlockKey").is_none());
-        assert!(fields.get("encryptedMasterUnlockKey").is_some());
+        assert!(fields.get("encryptedMasterUnlockKey").is_none());
     }
 
     #[test]
     fn typed_secret_material_uses_the_unchanged_crypto_validators() {
-        let device_key = DeviceKeyDocument::new([7; 32]);
-        let encoded = serde_json::to_value(&device_key).expect("Device key must serialize");
+        let encoded =
+            serde_json::to_value(biometric_unlock_document()).expect("document must serialize");
         assert_eq!(encoded["version"], DOCUMENT_VERSION);
         assert_eq!(
-            encoded["keyBytes"]
+            encoded["deviceKey"]
                 .as_array()
                 .expect("Device key must be a byte array")
                 .len(),
             32
         );
-        assert!(
-            serde_json::from_value::<DeviceKeyDocument>(serde_json::json!({
-                "version": 1,
-                "keyBytes": vec![7; 31]
-            }))
-            .is_err()
-        );
-        assert!(
-            serde_json::from_value::<DeviceKeyDocument>(serde_json::json!({
-                "version": 1,
-                "keyBytes": "master-password-shaped-string"
-            }))
-            .is_err()
-        );
+        for invalid_device_key in [
+            serde_json::json!(vec![7; 31]),
+            serde_json::json!("master-password-shaped-string"),
+        ] {
+            let mut document = encoded.clone();
+            document["deviceKey"] = invalid_device_key;
+            assert!(serde_json::from_value::<BiometricUnlockDocument>(document).is_err());
+        }
 
         let invalid_secret_key = QuickUnlockDocument::new(
             account("account"),
             incarnation("generation"),
-            bittery_crypto_core::EncryptedData {
-                ciphertext: "ciphertext".into(),
-                iv: "iv".into(),
-                algorithm: "AES-GCM-AAD-V1".into(),
-            },
             "not-a-Secret-Key".into(),
             10,
             None,
-            false,
         );
         assert!(invalid_secret_key.is_err());
 
-        let invalid_envelope = QuickUnlockDocument::new(
+        let invalid_envelope = BiometricUnlockDocument::new(
             account("account"),
             incarnation("generation"),
             bittery_crypto_core::EncryptedData {
@@ -2629,10 +2678,7 @@ mod tests {
                 iv: "iv".into(),
                 algorithm: "AES-GCM".into(),
             },
-            "A3-ABCDEF-GHIJKL-MNOPQ-RSTUV-WXYZ2".into(),
-            10,
-            None,
-            false,
+            [7; 32],
         );
         assert!(invalid_envelope.is_err());
 
@@ -3127,8 +3173,8 @@ mod tests {
                 ),
                 (
                     PlatformStorageArea::DeviceSecret,
-                    PlatformStorageValue::DeviceKey.key().unwrap(),
-                    "device-key".into(),
+                    format!("{}orphaned-secret", runtime_namespace_prefix()),
+                    "orphaned-secret".into(),
                 ),
                 (
                     PlatformStorageArea::SessionSecret,

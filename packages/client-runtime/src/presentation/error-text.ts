@@ -20,6 +20,7 @@ const TEXTS: Record<RuntimeErrorCode, () => string> = {
 	ACCOUNT_FAILED: m.error_account_unavailable,
 	AUTHENTICATION_REQUIRED: m.error_unlock_again,
 	AUTHENTICATION_UNAVAILABLE: m.error_unexpected,
+	CREDENTIALS_REJECTED: m.error_master_password_wrong,
 	NOT_APPLIED: m.error_not_applied,
 	OUTCOME_UNKNOWN: m.error_outcome_unknown,
 	CREDENTIAL_UNAVAILABLE: m.error_secret_key_needed,
