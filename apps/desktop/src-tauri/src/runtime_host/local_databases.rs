@@ -5,7 +5,6 @@ use super::device_lease::{DeviceLeaseMode, NativeDeviceLease};
 use async_trait::async_trait;
 use bittery_client_core::{
     LocalDatabases, RuntimeError, RuntimeErrorCode, SqliteAttachmentArtifactStore, SqliteReplica,
-    SqliteVaultImageArtifactStore,
 };
 use std::{
     path::{Path, PathBuf},
@@ -18,7 +17,6 @@ pub(super) struct NativeLocalDatabases {
     lease: Mutex<Option<NativeDeviceLease>>,
     pub(super) replica: Arc<SqliteReplica>,
     pub(super) artifacts: Arc<SqliteAttachmentArtifactStore>,
-    pub(super) images: Arc<SqliteVaultImageArtifactStore>,
 }
 
 impl NativeLocalDatabases {
@@ -29,9 +27,6 @@ impl NativeLocalDatabases {
             replica: Arc::new(SqliteReplica::closed(directory.join("replica.sqlite"))),
             artifacts: Arc::new(SqliteAttachmentArtifactStore::closed(
                 directory.join("attachments.sqlite"),
-            )),
-            images: Arc::new(SqliteVaultImageArtifactStore::closed(
-                directory.join("vault-images.sqlite"),
             )),
         }
     }
@@ -58,8 +53,7 @@ impl LocalDatabases for NativeLocalDatabases {
     async fn open(&self) -> Result<(), RuntimeError> {
         self.acquire(DeviceLeaseMode::Shared)?;
         self.replica.reopen()?;
-        self.artifacts.reopen()?;
-        self.images.reopen()
+        self.artifacts.reopen()
     }
 
     async fn claim(&self) -> Result<(), RuntimeError> {
@@ -68,8 +62,7 @@ impl LocalDatabases for NativeLocalDatabases {
 
     async fn recreate(&self) -> Result<(), RuntimeError> {
         self.replica.recreate()?;
-        self.artifacts.recreate()?;
-        self.images.recreate()
+        self.artifacts.recreate()
     }
 }
 

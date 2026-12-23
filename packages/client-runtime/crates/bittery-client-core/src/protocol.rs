@@ -451,7 +451,6 @@ pub enum RuntimeRequest {
         vault_id: String,
         name: Option<String>,
         icon: VaultIconPatch,
-        image: VaultImageChange,
     },
     CreateVault {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
@@ -459,8 +458,6 @@ pub enum RuntimeRequest {
         name: String,
         vault_type: CreateVaultType,
         icon: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        image_source: Option<VaultImageSourceInput>,
     },
     CreateItem {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
@@ -631,15 +628,6 @@ pub enum VaultIconPatch {
     Unchanged,
     Clear,
     Set { value: String },
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
-pub enum VaultImageChange {
-    Unchanged,
-    Remove,
-    Source { source: VaultImageSourceInput },
 }
 
 impl fmt::Debug for RuntimeRequest {
@@ -854,14 +842,12 @@ impl fmt::Debug for RuntimeRequest {
                 name,
                 vault_type,
                 icon,
-                image_source,
             } => formatter
                 .debug_struct("CreateVault")
                 .field("account_id", account_id)
                 .field("name", name)
                 .field("vault_type", vault_type)
                 .field("icon", icon)
-                .field("image_source", &image_source.as_ref().map(|_| "[redacted]"))
                 .finish(),
             Self::CreateItem {
                 account_id,
@@ -1169,35 +1155,6 @@ impl RuntimeRequest {
 pub enum CreateVaultType {
     Personal,
     Shared,
-}
-
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct VaultImageSourceInput {
-    #[cfg_attr(
-        feature = "generators",
-        schemars(length(min = 1, max = 128), regex(pattern = "^[A-Za-z0-9._~-]+$"))
-    )]
-    pub capability_id: String,
-    #[serde(with = "decimal_u64")]
-    #[cfg_attr(
-        feature = "generators",
-        schemars(schema_with = "decimal_u64::json_schema")
-    )]
-    pub byte_length: u64,
-    pub content_type: String,
-}
-
-impl fmt::Debug for VaultImageSourceInput {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("VaultImageSourceInput")
-            .field("capability", &"[redacted]")
-            .field("byte_length", &self.byte_length)
-            .field("content_type", &self.content_type)
-            .finish()
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

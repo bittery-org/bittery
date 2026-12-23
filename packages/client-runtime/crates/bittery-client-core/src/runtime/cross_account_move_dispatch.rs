@@ -740,8 +740,6 @@ fn child_operation(
         request_fingerprint: child.request_fingerprint,
         accepted_item_category: None,
         attachment_move_recovery: None,
-        update_vault: None,
-        create_vault: None,
         scheduling: OperationSchedulingState::default(),
     };
     operation.accepted_item_category = Some(category.clone());

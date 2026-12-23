@@ -5283,9 +5283,6 @@
             "icon": {
               "$ref": "#/$defs/VaultIconPatch"
             },
-            "image": {
-              "$ref": "#/$defs/VaultImageChange"
-            },
             "name": {
               "type": [
                 "string",
@@ -5306,8 +5303,7 @@
             "accountId",
             "vaultId",
             "name",
-            "icon",
-            "image"
+            "icon"
           ]
         },
         {
@@ -5318,16 +5314,6 @@
             },
             "icon": {
               "type": "string"
-            },
-            "imageSource": {
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/VaultImageSourceInput"
-                },
-                {
-                  "type": "null"
-                }
-              ]
             },
             "name": {
               "type": "string"
@@ -8587,77 +8573,6 @@
             "value"
           ]
         }
-      ]
-    },
-    "VaultImageChange": {
-      "oneOf": [
-        {
-          "type": "object",
-          "properties": {
-            "type": {
-              "type": "string",
-              "const": "unchanged"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "type": {
-              "type": "string",
-              "const": "remove"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "source": {
-              "$ref": "#/$defs/VaultImageSourceInput"
-            },
-            "type": {
-              "type": "string",
-              "const": "source"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "source"
-          ]
-        }
-      ]
-    },
-    "VaultImageSourceInput": {
-      "type": "object",
-      "properties": {
-        "byteLength": {
-          "type": "string",
-          "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$"
-        },
-        "capabilityId": {
-          "type": "string",
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9._~-]+$"
-        },
-        "contentType": {
-          "type": "string"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "capabilityId",
-        "byteLength",
-        "contentType"
       ]
     },
     "VaultProjection": {

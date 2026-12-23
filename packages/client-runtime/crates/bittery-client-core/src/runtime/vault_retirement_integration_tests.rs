@@ -556,14 +556,10 @@ async fn readmission(fail_host: bool) {
         fail: AtomicBool::new(fail_host),
         calls: std::sync::atomic::AtomicUsize::new(0),
     });
-    runtime.install_vault_image_ingress(
-        crate::vault_image::VaultImageIngressFacade::new(
-            "readmission-runtime",
-            source.clone(),
-            Arc::new(crate::vault_image::MemoryVaultImageArtifactStore::default()),
-        )
-        .unwrap(),
-    );
+    runtime.install_attachment_download(AttachmentDownloadFacade::new(
+        source.clone(),
+        source.clone(),
+    ));
     *visible.lock().unwrap() = original_vaults;
     let current = runtime.replica.snapshot(&seed.account_id).unwrap();
     runtime
@@ -655,79 +651,72 @@ struct ReadmissionSource {
     fail: AtomicBool,
     calls: std::sync::atomic::AtomicUsize,
 }
+
+/// A host port of which only the readmission answer matters here.
 #[async_trait]
-impl crate::vault_image::VaultImageSourcePort for ReadmissionSource {
-    async fn claim(
+impl AttachmentDownloadSinkPort for ReadmissionSource {
+    fn claim(
         &self,
-        _: &crate::vault_image::VaultImageSourceGrant,
-    ) -> Result<
-        Box<dyn crate::vault_image::VaultImageSource>,
-        crate::vault_image::VaultImageSourceError,
-    > {
-        panic!("no image claim in readmission test")
-    }
-    async fn retire_account(
-        &self,
-        _: &str,
         _: &AccountId,
-    ) -> Result<(), crate::vault_image::VaultImageSourceError> {
+        _: &str,
+        _: &str,
+        _: &str,
+    ) -> Result<Box<dyn AttachmentDownloadSink>, AttachmentDownloadSinkError> {
+        panic!("no download in readmission test")
+    }
+    async fn retire_account(&self, _: &AccountId) -> Result<(), AttachmentDownloadSinkError> {
         Ok(())
     }
     async fn complete_account_retirement(
         &self,
-        _: &str,
         _: &AccountId,
-    ) -> Result<(), crate::vault_image::VaultImageSourceError> {
+    ) -> Result<(), AttachmentDownloadSinkError> {
         Ok(())
-    }
-    async fn begin_acceptance(
-        &self,
-        _: &str,
-        _: &AccountId,
-        _: &str,
-    ) -> Result<(), crate::vault_image::VaultImageSourceError> {
-        panic!("no image acceptance")
-    }
-    async fn end_acceptance(
-        &self,
-        _: &str,
-        _: &AccountId,
-        _: &str,
-    ) -> Result<(), crate::vault_image::VaultImageSourceError> {
-        panic!("no image acceptance")
     }
     async fn retire_vaults(
         &self,
-        _: &str,
         _: &AccountId,
         _: &[String],
-    ) -> Result<(), crate::vault_image::VaultImageSourceError> {
+    ) -> Result<(), AttachmentDownloadSinkError> {
         Ok(())
     }
     async fn complete_vault_retirement(
         &self,
-        _: &str,
         _: &AccountId,
         _: &[String],
-    ) -> Result<(), crate::vault_image::VaultImageSourceError> {
+    ) -> Result<(), AttachmentDownloadSinkError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         if self.fail.load(Ordering::SeqCst) {
-            Err(crate::vault_image::VaultImageSourceError::Source)
+            Err(AttachmentDownloadSinkError::Sink)
         } else {
             Ok(())
         }
     }
     async fn forget_account_vault_retirements(
         &self,
-        _: &str,
         _: &AccountId,
-    ) -> Result<(), crate::vault_image::VaultImageSourceError> {
+    ) -> Result<(), AttachmentDownloadSinkError> {
         Ok(())
     }
-    async fn retire_runtime(
-        &self,
-        _: &str,
-    ) -> Result<(), crate::vault_image::VaultImageSourceError> {
+    async fn retire_runtime(&self) -> Result<(), AttachmentDownloadSinkError> {
         Ok(())
+    }
+}
+#[async_trait]
+impl AttachmentMoveTransferPort for ReadmissionSource {
+    async fn open_source(
+        &self,
+        _: AttachmentMoveDownloadRequest,
+    ) -> Result<Box<dyn AttachmentMoveDownload>, AttachmentMoveTransferError> {
+        panic!("no transfer in readmission test")
+    }
+    async fn open_upload(
+        &self,
+        _: &AccountId,
+        _: &str,
+        _: &AttachmentMoveUploadGrant,
+        _: &crate::AttachmentArtifactOwner,
+    ) -> Result<Box<dyn AttachmentMoveUpload>, AttachmentMoveTransferError> {
+        panic!("no transfer in readmission test")
     }
 }

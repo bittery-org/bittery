@@ -1,13 +1,11 @@
 import { openAttachmentArtifactDatabase } from "./indexeddb-attachment-artifact-executor-internal";
 import { openReplicaDatabase } from "./indexeddb-executor-internal";
 import { IndexedDbStorageError } from "./indexeddb-lifecycle";
-import { openVaultImageArtifactDatabase } from "./indexeddb-vault-image-artifact-executor";
 
 const LOCK = "bittery:runtime-storage";
 const DATABASES = [
 	["bittery_replica", openReplicaDatabase],
 	["bittery_attachment_artifacts", openAttachmentArtifactDatabase],
-	["bittery-vault-image-artifacts", openVaultImageArtifactDatabase],
 ] as const;
 
 /**
@@ -16,7 +14,6 @@ const DATABASES = [
  */
 export class WebStorage {
 	#release?: () => Promise<void>;
-	constructor(private readonly closeStores: () => Promise<void>) {}
 
 	async open(): Promise<void> {
 		await this.#acquire("shared");
@@ -33,7 +30,6 @@ export class WebStorage {
 	}
 
 	async close(): Promise<void> {
-		await this.closeStores();
 		await this.#release?.();
 		this.#release = undefined;
 	}

@@ -3447,7 +3447,6 @@ async fn quiet_stream_refreshes_local_vault_completion_without_reopening_or_unre
                 vault_id: TEST_VAULT_ID.into(),
                 name: Some("Renamed Vault".into()),
                 icon: crate::VaultIconPatch::Unchanged,
-                image: crate::VaultImageChange::Unchanged,
             },
             RequestCancellation::new(),
         )

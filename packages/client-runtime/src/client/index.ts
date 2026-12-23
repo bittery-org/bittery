@@ -77,7 +77,6 @@ export type {
 	TotpDigits,
 	VaultExportItem,
 	VaultExportProjection,
-	VaultImageSourceInput,
 	WritableVaultCatalogProjection,
 	WritableVaultProjection,
 } from "../../generated/runtime-protocol/contract";

@@ -136,8 +136,6 @@ rmSync(lockPath);
 			"tests/web-attachment-artifact-recovery.chromium.test.ts",
 			"tests/web-attachment-sweep-close.chromium.test.ts",
 			"tests/opfs-upload-spool.chromium.test.ts",
-			"tests/web-vault-image-artifact.chromium.test.ts",
-			"tests/web-vault-image-http.chromium.test.ts",
 			"tests/web-create-vault.chromium.test.ts",
 			"../../apps/web/tests/browser/runtime-import-progress.chromium.test.ts",
 		].flatMap((suite) =>

@@ -3,7 +3,6 @@ import { IDBFactory } from "fake-indexeddb";
 import { openAttachmentArtifactDatabase } from "./indexeddb-attachment-artifact-executor-internal";
 import { IndexedDbReplicaExecutor } from "./indexeddb-executor.ts";
 import { openReplicaDatabase } from "./indexeddb-executor-internal";
-import { openVaultImageArtifactDatabase } from "./indexeddb-vault-image-artifact-executor";
 import { createTestIndexedDbReplicaExecutor } from "./testing/index.ts";
 
 const databaseName = "bittery_replica";
@@ -88,7 +87,6 @@ test("a blocked open reports storage unavailable and waits for explicit retry", 
 for (const [name, current, open] of [
 	["replica", currentReplicaVersion, openReplicaDatabase],
 	["attachment", 3, openAttachmentArtifactDatabase],
-	["image", 3, openVaultImageArtifactDatabase],
 ] as const) {
 	test(`${name} refuses every other database version without changing it`, async () => {
 		for (const version of [1, current - 1, current + 1, 99]) {

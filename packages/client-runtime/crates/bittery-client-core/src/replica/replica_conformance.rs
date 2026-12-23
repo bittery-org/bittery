@@ -18,8 +18,7 @@ use super::{
     AuthorityAttachmentRecord, AuthorityItemCategory, AuthorityItemRecord, AuthorityVaultRecord,
     AuthorityVaultRole, AuthorityVaultType, BeginBootstrapPlan, BootstrapContinuation,
     BootstrapGenerationId, BootstrapGuard, BootstrapPageCursor, BootstrapPageIdentity,
-    CreateVaultCheckpoint, CreateVaultImageRecord, CreateVaultOperationRecord, CursorAdvance,
-    GuardedCommitPlan, ImmutableHttpRequest, ObservedOutcome, OperationKind,
+    CursorAdvance, GuardedCommitPlan, ImmutableHttpRequest, ObservedOutcome, OperationKind,
     OperationOutcomeResult, OperationRecord, OperationRejectionCode, OperationSchedulingState,
     PlanMutation, PlanResult, PreparedMoveAttachment, PromoteBootstrapPlan, ReplicaItemRecord,
     ReplicaSnapshot, ResourceRef, Sha256Fingerprint, StageBootstrapPagePlan, SyncCursor,
@@ -489,45 +488,30 @@ fn operation(operation_id: &str, item_id: &str) -> OperationRecord {
         request_fingerprint: Sha256Fingerprint::of_bytes(&body),
         accepted_item_category: None,
         attachment_move_recovery: None,
-        update_vault: None,
-        create_vault: None,
         scheduling: OperationSchedulingState::default(),
     }
 }
 
-fn create_vault_operation(account_id: &str) -> OperationRecord {
+fn create_vault_operation() -> OperationRecord {
     let vault_id = "vault-created";
-    let intent = CreateVaultOperationRecord {
-        account_id: AccountId::from(account_id),
-        name: "Created".to_owned(),
-        vault_type: CreateVaultType::Personal,
-        icon: "lock".to_owned(),
-        encrypted_vault_key: "opaque-created-key".to_owned(),
-        image: None,
-        checkpoint: CreateVaultCheckpoint::FinalRequestFrozen,
-    };
-    let canonical = super::canonical_create_vault_request(vault_id, &intent).unwrap();
-    let request = ImmutableHttpRequest {
-        method: HttpMethod::Put,
-        path: canonical.path,
-        headers: vec![HttpHeader {
-            name: "Content-Type".to_owned(),
-            value: "application/json".to_owned(),
-        }],
-        body: canonical.body,
-    };
+    let request = super::create_vault_request(
+        vault_id,
+        "Created",
+        CreateVaultType::Personal,
+        "lock",
+        "opaque-created-key",
+    )
+    .unwrap();
     OperationRecord {
         operation_id: "operation-create-vault".to_owned(),
         kind: OperationKind::CreateVault,
         target: ResourceRef::Vault {
             vault_id: vault_id.to_owned(),
         },
+        request_fingerprint: super::create_vault_fingerprint(&request.path, &request.body),
         request,
-        request_fingerprint: canonical.fingerprint,
         accepted_item_category: None,
         attachment_move_recovery: None,
-        update_vault: None,
-        create_vault: Some(intent),
         scheduling: OperationSchedulingState::default(),
     }
 }
@@ -818,86 +802,32 @@ fn vault_target_operation_history() -> Result<History, RuntimeError> {
             generation_id: BootstrapGenerationId("generation-1".to_owned()),
         },
     )?;
-    let mut final_operation = create_vault_operation(account_id);
-    final_operation.create_vault.as_mut().unwrap().image = Some(CreateVaultImageRecord {
-        protected_witness: None,
-        byte_length: 11,
-        content_type: "image/png".to_owned(),
-        sha256: "0".repeat(64),
-        object_key: "vaults/user-account-vault-operation/vault-created/create/operation-create-vault-0000000000000000000000000000000000000000000000000000000000000000".to_owned(),
-    });
-    let canonical = super::canonical_create_vault_request(
-        final_operation.vault_id(),
-        final_operation.create_vault.as_ref().unwrap(),
-    )?;
-    final_operation.request.path = canonical.path;
-    final_operation.request.body = canonical.body;
-    final_operation.request_fingerprint = canonical.fingerprint;
-    let mut artifact_ready = final_operation.clone();
-    artifact_ready.request.body.clear();
-    artifact_ready.create_vault.as_mut().unwrap().checkpoint = CreateVaultCheckpoint::ArtifactReady;
-    let mut remote_confirmed = artifact_ready.clone();
-    remote_confirmed.create_vault.as_mut().unwrap().checkpoint =
-        CreateVaultCheckpoint::RemoteUploadConfirmed;
+    let operation = create_vault_operation();
     history.commit_plan(
-        "accept image Vault-target Operation at artifact-ready checkpoint",
+        "accept Vault-target Operation",
         GuardedCommitPlan::new(
             AccountId::from(account_id),
             incarnation(account_id, "first"),
             2,
             0,
-            vec![PlanMutation::AcceptOperation(artifact_ready)],
+            vec![PlanMutation::AcceptOperation(operation.clone())],
         ),
     )?;
     history.commit_plan(
-        "checkpoint exact remote image confirmation",
+        "retain the applied Vault result",
         GuardedCommitPlan::new(
             AccountId::from(account_id),
             incarnation(account_id, "first"),
             3,
             0,
-            vec![PlanMutation::CheckpointCreateVault(remote_confirmed)],
-        ),
-    )?;
-    history.commit_plan(
-        "freeze final immutable create-Vault request",
-        GuardedCommitPlan::new(
-            AccountId::from(account_id),
-            incarnation(account_id, "first"),
-            4,
-            0,
-            vec![PlanMutation::CheckpointCreateVault(final_operation.clone())],
-        ),
-    )?;
-    history.commit_plan(
-        "retain the applied Vault result and its local cleanup obligation",
-        GuardedCommitPlan::new(
-            AccountId::from(account_id),
-            incarnation(account_id, "first"),
-            5,
-            0,
             vec![PlanMutation::ReconcileRetainedResult {
                 outcome: ObservedOutcome {
-                    operation_id: final_operation.operation_id.clone(),
-                    request_fingerprint: final_operation.request_fingerprint,
+                    operation_id: operation.operation_id.clone(),
+                    request_fingerprint: operation.request_fingerprint,
                     result: OperationOutcomeResult::VaultApplied {
-                        vault_id: final_operation.vault_id().to_owned(),
+                        vault_id: operation.vault_id().to_owned(),
                     },
                 },
-            }],
-        ),
-    )?;
-    history.commit_plan(
-        "complete idempotent local image cleanup checkpoint",
-        GuardedCommitPlan::new(
-            AccountId::from(account_id),
-            incarnation(account_id, "first"),
-            6,
-            0,
-            vec![PlanMutation::CompleteCreateVaultCleanup {
-                operation_id: final_operation.operation_id,
-                local_artifact_done: true,
-                remote_staging_done: false,
             }],
         ),
     )?;
@@ -977,8 +907,6 @@ fn import_batch_history() -> Result<History, RuntimeError> {
         request_fingerprint,
         accepted_item_category: None,
         attachment_move_recovery: None,
-        update_vault: None,
-        create_vault: None,
         scheduling: OperationSchedulingState::default(),
     };
     history.commit_plan(
@@ -1072,8 +1000,6 @@ fn import_operation(
         request_fingerprint,
         accepted_item_category: None,
         attachment_move_recovery: None,
-        update_vault: None,
-        create_vault: None,
         scheduling: OperationSchedulingState::default(),
     })
 }
@@ -1833,7 +1759,7 @@ fn retained_result_history() -> Result<History, RuntimeError> {
     );
     ready_operation_history(&mut history)?;
     let import = import_operation("retained-import", &[0, 1, 2, 3, 4])?;
-    let create = create_vault_operation(account);
+    let create = create_vault_operation();
     let snapshot = history.snapshot(account).unwrap();
     let original_authority = snapshot.bootstrap.snapshot().visible_vaults;
     history.commit_plan(
@@ -2079,8 +2005,6 @@ fn known_plaintext_marker_is_encrypted_before_the_create_plan_reaches_durable_ro
                 request_fingerprint,
                 accepted_item_category: None,
                 attachment_move_recovery: None,
-                update_vault: None,
-                create_vault: None,
                 scheduling: OperationSchedulingState::default(),
             }),
             PlanMutation::PutOptimisticItem(ReplicaItemRecord {

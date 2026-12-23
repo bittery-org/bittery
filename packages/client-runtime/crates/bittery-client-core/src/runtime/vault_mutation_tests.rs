@@ -1,5 +1,5 @@
 use super::{operation_fixtures::*, *};
-use crate::{VaultIconPatch, VaultImageChange};
+use crate::VaultIconPatch;
 use async_trait::async_trait;
 
 fn vaults(runtime: &Runtime, account_id: &AccountId) -> Vec<crate::VaultProjection> {
@@ -96,7 +96,6 @@ async fn rename_outcome_completes_once_and_requests_current_authority_without_op
                 vault_id: crate::test_fixtures::TEST_VAULT_ID.into(),
                 name: Some("Renamed Vault".into()),
                 icon: VaultIconPatch::Unchanged,
-                image: VaultImageChange::Unchanged,
             },
             RequestCancellation::new(),
         )
@@ -152,7 +151,6 @@ async fn rename_is_durably_accepted_without_publishing_unconfirmed_vault_authori
                 vault_id: crate::test_fixtures::TEST_VAULT_ID.into(),
                 name: Some("  Renamed Vault  ".into()),
                 icon: VaultIconPatch::Unchanged,
-                image: VaultImageChange::Unchanged,
             },
             RequestCancellation::new(),
         )
@@ -204,7 +202,6 @@ async fn invalid_metadata_is_rejected_before_durable_acceptance() {
                     vault_id: crate::test_fixtures::TEST_VAULT_ID.into(),
                     name,
                     icon,
-                    image: VaultImageChange::Unchanged,
                 },
                 RequestCancellation::new(),
             )
@@ -214,183 +211,6 @@ async fn invalid_metadata_is_rejected_before_durable_acceptance() {
         assert!(h.operation().is_none());
     }
     assert!(h.server.requests.lock().unwrap().is_empty());
-    h.runtime.close().await;
-}
-
-#[tokio::test]
-async fn icon_and_image_removal_keep_exact_three_state_patch_bytes() {
-    for (icon, image, expected) in [
-        (VaultIconPatch::Unchanged, VaultImageChange::Unchanged, "{}"),
-        (
-            VaultIconPatch::Clear,
-            VaultImageChange::Unchanged,
-            r#"{"icon":null}"#,
-        ),
-        (
-            VaultIconPatch::Set {
-                value: "star".into(),
-            },
-            VaultImageChange::Unchanged,
-            r#"{"icon":"star"}"#,
-        ),
-        (
-            VaultIconPatch::Unchanged,
-            VaultImageChange::Remove,
-            r#"{"imageKey":null}"#,
-        ),
-    ] {
-        let h = seeded(true).await;
-        let before = vaults(&h.runtime, &h.account_id);
-        h.runtime
-            .request(
-                RuntimeRequest::UpdateVault {
-                    account_id: h.account_id.clone(),
-                    vault_id: crate::test_fixtures::TEST_VAULT_ID.into(),
-                    name: None,
-                    icon,
-                    image,
-                },
-                RequestCancellation::new(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(h.operation().unwrap().request.body, expected.as_bytes());
-        assert_eq!(vaults(&h.runtime, &h.account_id), before);
-        h.runtime.close().await;
-    }
-}
-
-#[tokio::test]
-async fn replacement_image_is_durable_before_acceptance_without_persisting_source_authority() {
-    let h = mutation_harness().await;
-    // This narrow harness loads/unlocks a seeded Replica without production open/install.
-    // Supply the existing Device key required for accepted protected image publication.
-    h.runtime
-        .platform_storage
-        .store_device_key(&DeviceKeyDocument::new([7; 32]))
-        .await
-        .unwrap();
-    let artifacts = Arc::new(crate::MemoryVaultImageArtifactStore::default());
-    h.runtime.install_vault_image_ingress(
-        crate::VaultImageIngressFacade::new(
-            "runtime-vault-update",
-            super::create_vault_tests::fail_end_once_source(),
-            artifacts.clone(),
-        )
-        .unwrap(),
-    );
-    let before = vaults(&h.runtime, &h.account_id);
-    h.runtime
-        .request(
-            RuntimeRequest::UpdateVault {
-                account_id: h.account_id.clone(),
-                vault_id: crate::test_fixtures::TEST_VAULT_ID.into(),
-                name: Some("New image".into()),
-                icon: VaultIconPatch::Unchanged,
-                image: VaultImageChange::Source {
-                    source: crate::VaultImageSourceInput {
-                        capability_id: "opaque-image-source".into(),
-                        byte_length: 11,
-                        content_type: "image/png".into(),
-                    },
-                },
-            },
-            RequestCancellation::new(),
-        )
-        .await
-        .unwrap();
-    let operation = h.operation().unwrap();
-    assert!(
-        operation.request.body.is_empty(),
-        "unconfirmed upload cannot dispatch a final request"
-    );
-    assert!(!serde_json::to_string(&operation)
-        .unwrap()
-        .contains("opaque-image-source"));
-    assert_eq!(vaults(&h.runtime, &h.account_id), before);
-    assert!(h.server.requests.lock().unwrap().is_empty());
-    let image = operation.vault_image().unwrap().clone();
-    assert_eq!(image.byte_length, 11);
-    let witness = image
-        .protected_witness
-        .as_ref()
-        .expect("acceptance requires a durable protected publication");
-    let family =
-        crate::VaultImageArtifactScope::new(h.account_id.clone(), &operation.operation_id).unwrap();
-    use crate::VaultImageArtifactPort;
-    let publication = artifacts
-        .read_generation(&family, None)
-        .await
-        .unwrap()
-        .unwrap()
-        .metadata
-        .unwrap();
-    assert_eq!(publication.protection().unwrap().witness, *witness);
-    assert_eq!(publication.vault_id(), operation.vault_id());
-    assert_eq!(publication.byte_length(), image.byte_length);
-    assert_eq!(publication.sha256(), image.sha256);
-    let ciphertext = artifacts.read_all(&publication).await.unwrap();
-    assert_ne!(ciphertext, b"image-bytes");
-    assert!(!ciphertext.windows(11).any(|bytes| bytes == b"image-bytes"));
-    let durable = h
-        .runtime
-        .replica
-        .load_uncached(&h.account_id)
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(
-        durable
-            .operations
-            .iter()
-            .find(|accepted| accepted.operation_id == operation.operation_id),
-        Some(&operation),
-        "accepted evidence survives a durable reread"
-    );
-    let staging = super::create_vault_tests::FailingThenExactStaging {
-        failures_left: std::sync::atomic::AtomicUsize::new(1),
-        calls: Mutex::new(Vec::new()),
-    };
-    use super::create_vault_staging::CreateVaultStagingPass;
-    for expected in [
-        CreateVaultStagingPass::RetryScheduled,
-        CreateVaultStagingPass::Progressed,
-        CreateVaultStagingPass::DispatchReady,
-    ] {
-        assert_eq!(
-            h.runtime
-                .drive_create_vault_staging_cycle(&h.account_id, &operation.operation_id, &staging)
-                .await
-                .unwrap(),
-            expected
-        );
-    }
-    let frozen = h.operation().unwrap();
-    assert_eq!(frozen.request_fingerprint, operation.request_fingerprint);
-    let body: serde_json::Value = serde_json::from_slice(&frozen.request.body).unwrap();
-    assert_eq!(body["imageKey"], image.object_key);
-    h.clock.advance(1_000);
-    h.runtime
-        .dispatch_once_ignoring_lease(&h.account_id, &operation.operation_id)
-        .await;
-    assert!(
-        h.runtime
-            .pending_vault_image_acceptance_cleanup
-            .lock()
-            .unwrap()
-            .is_empty(),
-        "final image dispatch must drain the same acceptance release as creation"
-    );
-    let completed = h.runtime.replica.snapshot(&h.account_id).unwrap();
-    assert!(completed.operations.is_empty());
-    let receipt = completed
-        .receipts
-        .iter()
-        .find(|receipt| receipt.operation_id == operation.operation_id)
-        .unwrap();
-    let cleanup = receipt.create_vault_cleanup.as_ref().unwrap();
-    assert!(cleanup.local_artifact_pending);
-    assert!(!cleanup.remote_staging_pending);
     h.runtime.close().await;
 }
 
@@ -457,7 +277,6 @@ async fn pending_deletion_refuses_new_item_import_and_metadata_work_but_keeps_re
             vault_id: crate::test_fixtures::TEST_VAULT_ID.into(),
             name: Some("Later rename".into()),
             icon: VaultIconPatch::Unchanged,
-            image: VaultImageChange::Unchanged,
         },
         RuntimeRequest::DeleteVault {
             account_id: h.account_id.clone(),
@@ -628,24 +447,29 @@ async fn pending_destination_deletion_refuses_move_and_preserves_source_writes()
 }
 
 #[tokio::test]
-async fn stored_vault_update_and_delete_load_only_with_their_exact_request() {
+async fn stored_vault_work_loads_only_with_its_exact_request() {
     use crate::replica::persistence_contract::{reconstruct_snapshot, snapshot_rows, ReplicaHead};
-    for delete in [false, true] {
+    for kind in ["create", "update", "delete"] {
         let h = seeded(true).await;
+        let account_id = h.account_id.clone();
         let vault_id = crate::test_fixtures::TEST_VAULT_ID.to_owned();
-        let request = if delete {
-            RuntimeRequest::DeleteVault {
-                account_id: h.account_id.clone(),
-                vault_id,
-            }
-        } else {
-            RuntimeRequest::UpdateVault {
-                account_id: h.account_id.clone(),
+        let request = match kind {
+            "create" => RuntimeRequest::CreateVault {
+                account_id,
+                name: "Accepted Vault".into(),
+                vault_type: crate::CreateVaultType::Shared,
+                icon: "users".into(),
+            },
+            "update" => RuntimeRequest::UpdateVault {
+                account_id,
                 vault_id,
                 name: Some("Accepted rename".into()),
                 icon: VaultIconPatch::Clear,
-                image: VaultImageChange::Unchanged,
-            }
+            },
+            _ => RuntimeRequest::DeleteVault {
+                account_id,
+                vault_id,
+            },
         };
         h.runtime
             .request(request, RequestCancellation::new())
@@ -687,8 +511,43 @@ async fn stored_vault_update_and_delete_load_only_with_their_exact_request() {
             }
             let mut stored = snapshot.clone();
             stored.operations[0] = changed;
-            assert!(load(stored).is_err(), "changed {field} must fail closed");
+            assert!(
+                load(stored).is_err(),
+                "{kind}: a changed {field} must fail closed"
+            );
         }
+        h.runtime.close().await;
+    }
+}
+
+#[tokio::test]
+async fn an_icon_patch_keeps_its_exact_three_state_bytes() {
+    for (icon, expected) in [
+        (VaultIconPatch::Unchanged, "{}"),
+        (VaultIconPatch::Clear, r#"{"icon":null}"#),
+        (
+            VaultIconPatch::Set {
+                value: "star".into(),
+            },
+            r#"{"icon":"star"}"#,
+        ),
+    ] {
+        let h = seeded(true).await;
+        let before = vaults(&h.runtime, &h.account_id);
+        h.runtime
+            .request(
+                RuntimeRequest::UpdateVault {
+                    account_id: h.account_id.clone(),
+                    vault_id: crate::test_fixtures::TEST_VAULT_ID.into(),
+                    name: None,
+                    icon,
+                },
+                RequestCancellation::new(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(h.operation().unwrap().request.body, expected.as_bytes());
+        assert_eq!(vaults(&h.runtime, &h.account_id), before);
         h.runtime.close().await;
     }
 }
@@ -738,10 +597,6 @@ async fn retained_delete_completes_exact_identity_and_refreshes_without_erasing_
             .iter()
             .find(|receipt| receipt.operation_id == operation_id)
             .expect("exact DeleteVault result must complete rather than retry forever");
-        assert!(
-            receipt.create_vault_cleanup.is_none(),
-            "Delete has no image artifact duty"
-        );
         assert_eq!(receipt.kind, crate::replica::OperationKind::DeleteVault);
         assert_eq!(receipt.request_fingerprint, original.request_fingerprint);
         assert_eq!(receipt.target, original.target);

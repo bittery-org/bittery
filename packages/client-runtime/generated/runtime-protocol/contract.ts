@@ -783,14 +783,12 @@ vaultId: string
 } | {
 accountId: string
 icon: VaultIconPatch
-image: VaultImageChange
 name: (string | null)
 type: "updateVault"
 vaultId: string
 } | {
 accountId: string
 icon: string
-imageSource?: (VaultImageSourceInput | null)
 name: string
 type: "createVault"
 vaultType: CreateVaultType
@@ -920,14 +918,6 @@ type: "clear"
 } | {
 type: "set"
 value: string
-})
-export type VaultImageChange = ({
-type: "unchanged"
-} | {
-type: "remove"
-} | {
-source: VaultImageSourceInput
-type: "source"
 })
 /**
  * A normal Create or Update cannot submit a credential, even if the caller forges JSON.
@@ -1735,11 +1725,6 @@ result: AuditResultFilter
  */
 search: (string | null)
 to: (string | null)
-}
-export interface VaultImageSourceInput {
-byteLength: string
-capabilityId: string
-contentType: string
 }
 /**
  * Ordinary callers can edit the Login fields shown in the UI, never its credential array.

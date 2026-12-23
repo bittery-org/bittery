@@ -258,12 +258,6 @@ pub(super) fn create_vault_fenced_executor() -> Arc<dyn SerializedReplicaExecuto
     executor
 }
 
-pub(super) fn create_vault_failing_executor() -> Arc<dyn SerializedReplicaExecutor> {
-    let executor = RecordingExecutor::seeded();
-    executor.fail_commits.store(true, Ordering::SeqCst);
-    executor
-}
-
 #[async_trait]
 impl SerializedReplicaExecutor for RecordingExecutor {
     async fn invoke(&self, request_json: String) -> Result<String, RuntimeError> {

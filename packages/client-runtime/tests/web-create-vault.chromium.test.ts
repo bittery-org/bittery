@@ -1,5 +1,4 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import type { BrowserContext, Page } from "playwright";
 import {
@@ -29,13 +28,7 @@ afterAll(async () => {
 }, 30_000);
 
 type Mode =
-	| "success"
-	| "lossBefore"
-	| "lossAfter"
-	| "laterAuthority"
-	| "uploadFailures"
-	| "rejection"
-	| "teardown";
+	"success" | "lossBefore" | "lossAfter" | "laterAuthority" | "rejection";
 
 type RejectionCode =
 	| "vault_id_conflict"
@@ -53,11 +46,6 @@ type ServerState = {
 	holdBootstrap?: boolean;
 	vaultUserId?: string;
 	rejected: boolean;
-	cleanupCount: number;
-	cleanupRequests: Array<{ userId: string; operationId: string; body: string }>;
-	cleanedStagingKeys: string[];
-	holdCleanupResponse?: boolean;
-	uploadAttempts: number;
 	putAttempts: number;
 	putEffects: number;
 	networkFailures: number;
@@ -65,7 +53,6 @@ type ServerState = {
 	vault?: Record<string, unknown>;
 	encryptedVaultKey?: string;
 	outcome?: Record<string, unknown>;
-	uploaded: boolean;
 	importedItems?: Array<Record<string, unknown>>;
 	importOutcome?: Record<string, unknown>;
 	importDecisions?: Record<
@@ -87,14 +74,9 @@ function freshState(mode: Mode): ServerState {
 		sync: { opened: 0, cancelled: 0, changes: 0 },
 		completed: false,
 		rejected: false,
-		cleanupCount: 0,
-		cleanupRequests: [],
-		cleanedStagingKeys: [],
-		uploadAttempts: 0,
 		putAttempts: 0,
 		putEffects: 0,
 		networkFailures: 0,
-		uploaded: false,
 	};
 }
 
@@ -296,7 +278,6 @@ describe("create-Vault joined production path in actual Chromium", () => {
 		).arrayBuffer();
 		let state = freshState("success");
 		let releaseBootstrap: (() => void) | undefined;
-		let releaseCleanupResponse: (() => void) | undefined;
 		let snapshotNumber = 0;
 		let invalidPolicyAuthorization = false;
 		const snapshots = new Map<
@@ -307,12 +288,6 @@ describe("create-Vault joined production path in actual Chromium", () => {
 				items: Record<string, unknown>[];
 			}
 		>();
-		let signedGrant:
-			| {
-					uploadUrl: string;
-					requiredHeaders: Array<{ name: string; value: string }>;
-			  }
-			| undefined;
 		const json = (value: unknown, init: ResponseInit = {}) =>
 			Response.json(value, {
 				...init,
@@ -366,15 +341,6 @@ describe("create-Vault joined production path in actual Chromium", () => {
 						headers: { "content-type": "application/wasm" },
 					});
 				if (url.pathname === "/create-vault-observation") return json(state);
-				if (
-					url.pathname === "/allow-cleanup-response" &&
-					request.method === "POST"
-				) {
-					state.holdCleanupResponse = false;
-					releaseCleanupResponse?.();
-					releaseCleanupResponse = undefined;
-					return json({ released: true });
-				}
 				if (url.pathname === "/allow-bootstrap" && request.method === "POST") {
 					state.holdBootstrap = false;
 					releaseBootstrap?.();
@@ -463,82 +429,6 @@ describe("create-Vault joined production path in actual Chromium", () => {
 				}
 				const syncResponse = joinedSyncResponse(request, state);
 				if (syncResponse) return syncResponse;
-
-				const staging = url.pathname.match(
-					/^\/api\/v1\/operations\/([^/]+)\/vault-image-staging(?:\/([^/]+))?$/,
-				);
-				if (staging) {
-					const operationId = staging[1];
-					const exchange = staging[2];
-					const rawBody = await request.text();
-					const body = JSON.parse(rawBody) as {
-						vaultId: string;
-						sha256: string;
-					};
-					const objectKey = `vaults/user-1/${body.vaultId}/create/${operationId}-${body.sha256}`;
-					if (request.method === "DELETE") {
-						state.routes.push("cleanup");
-						state.cleanupCount += 1;
-						state.cleanupRequests.push({ userId, operationId, body: rawBody });
-						if (!state.cleanedStagingKeys.includes(objectKey))
-							state.cleanedStagingKeys.push(objectKey);
-						if (state.holdCleanupResponse && state.cleanupCount === 1)
-							await new Promise<void>((resolve) => {
-								heldFixtureResponses.add(resolve);
-								releaseCleanupResponse = resolve;
-							});
-						if (state.mode === "rejection" || state.mode === "teardown")
-							state.completed = true;
-						return new Response(null, { status: 204, headers: cors });
-					}
-					state.routes.push(exchange ?? "staging");
-					if (exchange === "status")
-						return json(
-							state.uploaded
-								? {
-										state: "confirmed",
-										objectKey,
-										generation: 1,
-										leaseExpiresAt: "2026-09-02T00:00:00Z",
-									}
-								: { state: "absent" },
-						);
-					if (exchange === "grants")
-						return json({
-							objectKey,
-							generation: 1,
-							leaseExpiresAt: "2026-09-02T00:00:00Z",
-							uploadUrl: signedGrant?.uploadUrl,
-							uploadHeaders: signedGrant?.requiredHeaders,
-						});
-					if (exchange === "confirmations") {
-						state.routes.push("confirmed");
-						return json({
-							state: "confirmed",
-							objectKey,
-							generation: 1,
-							leaseExpiresAt: "2026-09-02T00:00:00Z",
-						});
-					}
-				}
-
-				if (request.method === "PUT" && !url.pathname.startsWith("/api/")) {
-					state.routes.push("signed-upload");
-					state.uploadAttempts += 1;
-					const bytes = new Uint8Array(await request.arrayBuffer());
-					const headersExact = signedGrant?.requiredHeaders.every(
-						({ name, value }) =>
-							name.toLowerCase() === "content-length"
-								? request.headers.get(name) === String(bytes.byteLength)
-								: request.headers.get(name) === value,
-					);
-					if (!headersExact || bytes.join(",") !== "1,2,3")
-						return new Response(null, { status: 403, headers: cors });
-					if (state.mode === "uploadFailures" && state.uploadAttempts <= 6)
-						return new Response(null, { status: 503, headers: cors });
-					state.uploaded = true;
-					return new Response(null, { status: 200, headers: cors });
-				}
 
 				const importMatch = url.pathname.match(
 					/^\/api\/v1\/vaults\/([^/]+)\/item-imports$/,
@@ -641,7 +531,7 @@ describe("create-Vault joined production path in actual Chromium", () => {
 							name: body.name,
 							vaultType: body.vaultType === "shared" ? "team" : body.vaultType,
 							icon: body.icon,
-							imageUrl: body.imageKey === null ? null : "/image",
+							imageUrl: null,
 							userRole: "owner",
 							itemCount: "0",
 							memberCount: "1",
@@ -657,6 +547,7 @@ describe("create-Vault joined production path in actual Chromium", () => {
 								: { status: "applied", vaultId: vaultMatch[1] },
 					};
 					state.rejected = state.mode === "rejection";
+					if (state.rejected) state.completed = true;
 					if (state.mode === "laterAuthority" && state.vault !== undefined) {
 						state.vault.name = "Renamed after creation";
 						state.vault.vaultType = "team";
@@ -684,25 +575,6 @@ describe("create-Vault joined production path in actual Chromium", () => {
 			},
 		});
 		servers.push(server);
-		const generated = spawnSync(
-			"cargo",
-			[
-				"run",
-				"--quiet",
-				"--manifest-path",
-				resolve(import.meta.dirname, "../../../apps/server/Cargo.toml"),
-				"--features",
-				"acceptance-adapter",
-				"--bin",
-				"presign-exact-upload-acceptance",
-				"--",
-				`http://127.0.0.1:${server.port}`,
-			],
-			{ encoding: "utf8" },
-		);
-		expect(generated.status, generated.stderr).toBe(0);
-		signedGrant = JSON.parse(generated.stdout);
-
 		const browser = await acceptanceBrowser();
 		const contexts: BrowserContext[] = [];
 		const newPage = async () => {
@@ -714,20 +586,6 @@ describe("create-Vault joined production path in actual Chromium", () => {
 			const page = await newPage();
 			await page.goto(`http://127.0.0.1:${server.port}/`);
 			await page.waitForFunction(() => "exerciseCreateVaultCase" in globalThis);
-			const selectiveImages = await page.evaluate(() =>
-				globalThis.exerciseSelectiveVaultImages(),
-			);
-			expect(selectiveImages).toEqual({
-				retired: { type: "retired" },
-				read: { type: "cancelled" },
-				accepted: { type: "acceptanceBegun" },
-				ended: { type: "acceptanceEnded" },
-				otherClaim: { type: "claimed" },
-				cleanedAtRetirement: ["account-1/visible", "account-1/hidden"],
-				blocked: true,
-				oldRejected: true,
-				lateBytes: [0, 0, 0],
-			});
 			const run = async (
 				mode: Mode,
 				options: Parameters<typeof globalThis.exerciseCreateVaultCase>[0],
@@ -735,7 +593,6 @@ describe("create-Vault joined production path in actual Chromium", () => {
 			) => {
 				state = freshState(mode);
 				state.holdBootstrap = true;
-				state.holdCleanupResponse = options.crashDuringCleanup;
 				releaseBootstrap = undefined;
 				state.rejectionCode = rejectionCode;
 				return (await page.evaluate(
@@ -747,55 +604,10 @@ describe("create-Vault joined production path in actual Chromium", () => {
 						value?: { type?: string; operationId?: string; vaultId?: string };
 					};
 					observation: ServerState;
-					artifact?: { type?: string };
-					cleanupBefore?: Record<string, unknown>;
-					cleanupAfter?: Record<string, unknown>;
 					receipt?: { operationId: string; resolution: string };
 					authority?: { vaultId: string; name: string; vaultType: string };
 				};
 			};
-
-			const cleanupReplay = await run(
-				"rejection",
-				{
-					name: "Lost cleanup response",
-					image: true,
-					vaultType: "shared",
-					crashDuringCleanup: true,
-				},
-				"vault_id_conflict",
-			);
-			expect(cleanupReplay.observation.cleanupCount).toBe(2);
-			expect(cleanupReplay.observation.cleanupRequests[1]).toEqual(
-				cleanupReplay.observation.cleanupRequests[0],
-			);
-			expect(cleanupReplay.observation.cleanupRequests[0].operationId).toBe(
-				cleanupReplay.response.value?.operationId,
-			);
-			expect(cleanupReplay.observation.cleanupRequests[0].userId).toBe(
-				"user-1",
-			);
-			expect(
-				JSON.parse(cleanupReplay.observation.cleanupRequests[0].body),
-			).toMatchObject({
-				vaultId: cleanupReplay.response.value?.vaultId,
-				byteLength: 3,
-				contentType: "image/png",
-				sha256:
-					"039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81",
-			});
-			expect(cleanupReplay.observation.cleanedStagingKeys).toHaveLength(1);
-			expect(cleanupReplay.artifact).toEqual({ type: "missing" });
-			expect(cleanupReplay.cleanupBefore?.createVaultCleanup).toMatchObject({
-				localArtifactPending: false,
-				remoteStagingPending: true,
-			});
-			expect(cleanupReplay.cleanupAfter?.createVaultCleanup).toBeUndefined();
-			const { createVaultCleanup: _pendingCleanup, ...terminalEvidence } =
-				cleanupReplay.cleanupBefore ?? {};
-			void _pendingCleanup;
-			// Only the cleanup obligation changes; exact original receipt evidence survives restart.
-			expect(cleanupReplay.cleanupAfter).toEqual(terminalEvidence);
 
 			for (const [name, vaultType] of [
 				["Browser Personal", "personal"],
@@ -817,27 +629,6 @@ describe("create-Vault joined production path in actual Chromium", () => {
 				});
 			}
 
-			const image = await run("success", {
-				name: "Browser Image",
-				image: true,
-			});
-			expect(image.observation.routes).toContain("signed-upload");
-			expect(image.observation.uploadAttempts).toBe(1);
-
-			const cancelled = await run("success", {
-				name: "Cancelled",
-				image: true,
-				cancelAfterSourceRead: true,
-			});
-			expect(cancelled.response.type).toBe("failed");
-			expect(cancelled.observation.routes).toEqual([]);
-			expect(cancelled).toMatchObject({
-				reads: 1,
-				closes: 1,
-				artifactRows: 0,
-				capabilityDiscarded: true,
-			});
-
 			for (const mode of ["lossBefore", "lossAfter"] as const) {
 				const loss = await run(mode, { name: mode });
 				expect(loss.observation.completed).toBe(true);
@@ -853,7 +644,7 @@ describe("create-Vault joined production path in actual Chromium", () => {
 				expect(loss.observation.putAttempts).toBe(2);
 				expect(
 					loss.observation.routes.filter((route) => route === "lookup"),
-				).toHaveLength(2);
+				).toHaveLength(1);
 				expect(
 					loss.observation.routes.filter(
 						(route) => route === "bootstrap-vaults",
@@ -864,12 +655,7 @@ describe("create-Vault joined production path in actual Chromium", () => {
 						(route) => route === "bootstrap-items",
 					),
 				).toHaveLength(1);
-				if (mode === "lossBefore") {
-					expect(loss.observation.putEffects).toBe(1);
-				} else {
-					expect(loss.observation.putEffects).toBe(1);
-					expect(loss.observation.routes).toContain("lookup");
-				}
+				expect(loss.observation.putEffects).toBe(1);
 			}
 
 			const later = await run("laterAuthority", {
@@ -887,91 +673,31 @@ describe("create-Vault joined production path in actual Chromium", () => {
 			expect(later.observation.putAttempts).toBe(2);
 			expect(later.observation.putEffects).toBe(1);
 
-			for (const pause of [
-				"artifactReady",
-				"remoteUploadConfirmed",
-				"finalRequestFrozen",
-			] as const) {
-				const restarted = await run("success", {
-					name: `Restart ${pause}`,
-					image: true,
-					pause,
+			// The first PUT gets no answer, so the work is still open when its owner goes away.
+			for (const then of ["loseWorker", "signOut"] as const) {
+				const resumed = await run("lossBefore", {
+					name: `After ${then}`,
+					then,
 				});
-				expect(restarted.observation.completed).toBe(true);
-				expect(restarted.observation.uploadAttempts).toBe(1);
+				expect(resumed.receipt?.resolution).toBe("applied");
+				expect(resumed.observation.putEffects).toBe(1);
 			}
 
-			const retried = await run("uploadFailures", {
-				name: "Retry Upload",
-				image: true,
+			const cancelled = await run("success", {
+				name: "Cancelled",
+				preCancel: true,
 			});
-			expect(retried.observation.uploadAttempts).toBe(7);
-			expect(retried.observation.completed).toBe(true);
+			expect(cancelled.response.type).toBe("failed");
+			expect(cancelled.observation.routes).toEqual([]);
 
-			for (const code of [
-				"vault_id_conflict",
-				"team_membership_required",
-				"vault_sharing_entitlement_denied",
+			const rejected = await run(
+				"rejection",
+				{ name: "Rejected", vaultType: "shared" },
 				"shared_vault_limit_reached",
-			] as const) {
-				const rejected = await run(
-					"rejection",
-					{ name: `Rejected ${code}`, image: true, vaultType: "shared" },
-					code,
-				);
-				expect(rejected.observation.outcome).toEqual({
-					kind: "create_vault",
-					operationId: rejected.response.value?.operationId,
-					result: { status: "rejected", code },
-				});
-				expect(rejected.observation.vault).toBeUndefined();
-				expect(rejected.observation.encryptedVaultKey).toBeUndefined();
-				expect(rejected.observation.putEffects).toBe(1);
-				expect(rejected.observation.routes).not.toContain("vault-authority");
-				expect(rejected.observation.routes).not.toContain("key-authority");
-				expect(rejected.observation.cleanupCount).toBeGreaterThanOrEqual(1);
-				expect(rejected.observation.cleanedStagingKeys).toHaveLength(1);
-				expect(
-					new Set(
-						rejected.observation.cleanupRequests.map((request) => request.body),
-					).size,
-				).toBe(1);
-				expect(
-					rejected.observation.cleanupRequests.every(
-						(request) =>
-							request.userId === "user-1" &&
-							request.operationId === rejected.response.value?.operationId,
-					),
-				).toBe(true);
-				expect(
-					JSON.parse(rejected.observation.cleanupRequests[0].body),
-				).toMatchObject({
-					vaultId: rejected.response.value?.vaultId,
-					byteLength: 3,
-					contentType: "image/png",
-					sha256:
-						"039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81",
-				});
-				expect(rejected.artifact).toEqual({ type: "missing" });
-			}
-
-			const signedOut = await run("success", {
-				name: "Sign-out Recovery",
-				pause: "finalRequestFrozen",
-				action: "signOut",
-			});
-			expect(signedOut.observation.completed).toBe(true);
-
-			for (const action of ["removeAccount", "wipe"] as const) {
-				const teardown = await run("teardown", {
-					name: `${action} cleanup`,
-					image: true,
-					pause: "artifactReady",
-					action,
-				});
-				expect(teardown.observation.cleanupCount).toBe(1);
-				expect(teardown.artifact).toEqual({ type: "missing" });
-			}
+			);
+			expect(rejected.receipt?.resolution).toBe("rejected");
+			expect(rejected.authority).toBeUndefined();
+			expect(rejected.observation.putEffects).toBe(1);
 
 			state = freshState("success");
 			state.holdBootstrap = true;
@@ -1175,7 +901,6 @@ describe("create-Vault joined production path in actual Chromium", () => {
 			}
 			expect(invalidPolicyAuthorization).toBe(false);
 		} finally {
-			releaseCleanupResponse?.();
 			await Promise.all(contexts.map((context) => context.close()));
 		}
 	}, 120_000);

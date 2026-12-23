@@ -1,9 +1,7 @@
 //! Native stores refuse databases they do not own, before writing or stamping anything.
 #![cfg(not(target_arch = "wasm32"))]
 
-use bittery_client_core::{
-    RuntimeErrorCode, SqliteAttachmentArtifactStore, SqliteReplica, SqliteVaultImageArtifactStore,
-};
+use bittery_client_core::{RuntimeErrorCode, SqliteAttachmentArtifactStore, SqliteReplica};
 use std::{
     io::ErrorKind,
     path::{Path, PathBuf},
@@ -44,7 +42,6 @@ fn native_owners_refuse_unversioned_unknown_table_without_adopting_or_writing() 
     for (owner, error_code) in [
         ("replica", RuntimeErrorCode::StorageUnavailable),
         ("attachment", RuntimeErrorCode::InvariantViolation),
-        ("vault-image", RuntimeErrorCode::StorageUnavailable),
     ] {
         let directory = TestDirectory::new();
         let path = directory.0.join("unversioned.sqlite");
@@ -63,7 +60,6 @@ fn native_owners_refuse_unversioned_unknown_table_without_adopting_or_writing() 
         let result = match owner {
             "replica" => SqliteReplica::open(&path).map(drop),
             "attachment" => SqliteAttachmentArtifactStore::open(&path).map(drop),
-            "vault-image" => SqliteVaultImageArtifactStore::open(&path).map(drop),
             _ => unreachable!(),
         };
 

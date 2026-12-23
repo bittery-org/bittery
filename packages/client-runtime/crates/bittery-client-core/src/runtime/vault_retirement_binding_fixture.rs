@@ -19,7 +19,7 @@ impl Runtime {
         provisional: Arc<dyn ProvisionalAttachmentArtifactStore>,
         ready: impl FnOnce(String),
     ) -> Result<(), RuntimeError> {
-        self.seed_create_vault_binding_test_authority(server_url, None, false)
+        self.seed_create_vault_binding_test_authority(server_url, false)
             .await?;
         let account = AccountId::from("account-1");
         let execution = self.account_execution_lock(&account)?;

@@ -79,7 +79,6 @@ pub(super) async fn create(
             name: "Native deletion race".into(),
             vault_type: CreateVaultType::Personal,
             icon: "folder".into(),
-            image_source: None,
         },
     )
     .await?

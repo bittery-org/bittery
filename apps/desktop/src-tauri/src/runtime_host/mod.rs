@@ -25,4 +25,3 @@ mod renderer;
 mod storage;
 #[cfg(all(test, unix))]
 mod test_open_files;
-mod vault_image_source;

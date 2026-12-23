@@ -52,9 +52,6 @@ mod create;
 #[cfg(test)]
 mod create_tests;
 mod create_vault;
-mod create_vault_cleanup;
-mod create_vault_executor;
-mod create_vault_staging;
 #[cfg(test)]
 mod create_vault_tests;
 mod cross_account_move;
@@ -167,11 +164,10 @@ use crate::{
     },
     AccountAccessState, AccountDisplayIdentity, AccountId, AccountStatus, AccountWaitingReason,
     ItemProjection, ItemProjectionStatus, ItemsProjection, ObservationRequest, ObservationSink,
-    PendingShareResult, PendingShareResultsProjection, PreparedVaultImage, RequestCancellation,
-    RuntimeError, RuntimeErrorCode, RuntimeProjection, RuntimeRequest, RuntimeResponse,
-    RuntimeStatusProjection, TeardownPhase, TeardownScope, TeardownStatus, VaultImageIngressFacade,
-    VaultImageSourceGrant, VaultProjection, VaultProjectionRole, VaultProjectionType,
-    WritableVaultCatalogProjection, WritableVaultProjection,
+    PendingShareResult, PendingShareResultsProjection, RequestCancellation, RuntimeError,
+    RuntimeErrorCode, RuntimeProjection, RuntimeRequest, RuntimeResponse, RuntimeStatusProjection,
+    TeardownPhase, TeardownScope, TeardownStatus, VaultProjection, VaultProjectionRole,
+    VaultProjectionType, WritableVaultCatalogProjection, WritableVaultProjection,
 };
 use std::{
     cell::RefCell,
@@ -741,12 +737,6 @@ pub struct Runtime {
     foreground_attachments: foreground_attachment_lifecycle::ForegroundAttachmentRegistry,
     attachment_download: Mutex<Option<AttachmentDownloadFacade>>,
     attachment_upload: Mutex<Option<AttachmentUploadFacade>>,
-    vault_image_ingress: Mutex<Option<VaultImageIngressFacade>>,
-    pending_vault_image_acceptance_cleanup: Mutex<HashSet<(AccountId, String)>>,
-    create_vault_cleanup_port: Mutex<Option<Arc<dyn create_vault_cleanup::CreateVaultCleanupPort>>>,
-    create_vault_cleanup_retry_deadlines: Mutex<HashMap<(AccountId, String), u64>>,
-    #[cfg(feature = "binding-test-harness")]
-    create_vault_binding_pause_checkpoint: Mutex<Option<crate::replica::CreateVaultCheckpoint>>,
     biometric: biometric::BiometricState,
     native_authority: native_authority::NativeAuthorityState,
     inactivity: inactivity::InactivityState,
@@ -1160,12 +1150,6 @@ impl Runtime {
                 foreground_attachment_lifecycle::ForegroundAttachmentRegistry::default(),
             attachment_download: Mutex::new(None),
             attachment_upload: Mutex::new(None),
-            vault_image_ingress: Mutex::new(None),
-            pending_vault_image_acceptance_cleanup: Mutex::new(HashSet::new()),
-            create_vault_cleanup_port: Mutex::new(None),
-            create_vault_cleanup_retry_deadlines: Mutex::new(HashMap::new()),
-            #[cfg(feature = "binding-test-harness")]
-            create_vault_binding_pause_checkpoint: Mutex::new(None),
             clock,
             device_timer,
             dispatch_wake: tokio::sync::Notify::new(),
@@ -1247,196 +1231,6 @@ impl Runtime {
             .attachment_upload
             .lock()
             .expect("Attachment Upload facade lock poisoned") = Some(facade);
-    }
-
-    #[doc(hidden)]
-    pub fn install_vault_image_ingress(&self, facade: VaultImageIngressFacade) {
-        *self
-            .vault_image_ingress
-            .lock()
-            .expect("Vault image ingress lock poisoned") = Some(facade);
-    }
-
-    #[cfg(test)]
-    pub(crate) fn install_create_vault_cleanup_port(
-        &self,
-        port: Arc<dyn create_vault_cleanup::CreateVaultCleanupPort>,
-    ) {
-        *self
-            .create_vault_cleanup_port
-            .lock()
-            .expect("create-Vault cleanup port lock poisoned") = Some(port);
-    }
-
-    #[doc(hidden)]
-    pub async fn prepare_vault_image(
-        &self,
-        grant: VaultImageSourceGrant,
-        cancellation: RequestCancellation,
-    ) -> Result<PreparedVaultImage, RuntimeError> {
-        self.ensure_open()?;
-        let facade = self
-            .vault_image_ingress
-            .lock()
-            .expect("Vault image ingress lock poisoned")
-            .clone()
-            .ok_or_else(|| {
-                RuntimeError::new(
-                    RuntimeErrorCode::InvariantViolation,
-                    "Vault image ingress is unavailable",
-                )
-            })?;
-        facade.prepare(grant, &cancellation).await
-    }
-
-    #[doc(hidden)]
-    pub async fn begin_vault_image_acceptance(
-        &self,
-        account_id: &AccountId,
-        operation_id: &str,
-    ) -> Result<(), RuntimeError> {
-        self.ensure_open()?;
-        let facade = self
-            .vault_image_ingress
-            .lock()
-            .expect("Vault image ingress lock poisoned")
-            .clone()
-            .ok_or_else(|| {
-                RuntimeError::new(
-                    RuntimeErrorCode::InvariantViolation,
-                    "Vault image ingress is unavailable",
-                )
-            })?;
-        facade.begin_acceptance(account_id, operation_id).await
-    }
-
-    #[doc(hidden)]
-    pub async fn end_vault_image_acceptance(
-        &self,
-        account_id: &AccountId,
-        operation_id: &str,
-    ) -> Result<(), RuntimeError> {
-        let facade = self
-            .vault_image_ingress
-            .lock()
-            .expect("Vault image ingress lock poisoned")
-            .clone()
-            .ok_or_else(|| {
-                RuntimeError::new(
-                    RuntimeErrorCode::InvariantViolation,
-                    "Vault image ingress is unavailable",
-                )
-            })?;
-        facade.end_acceptance(account_id, operation_id).await
-    }
-
-    async fn finish_vault_image_acceptance_cleanup(
-        &self,
-        account_id: &AccountId,
-        operation_id: &str,
-    ) {
-        let identity = (account_id.clone(), operation_id.to_owned());
-        if self
-            .end_vault_image_acceptance(account_id, operation_id)
-            .await
-            .is_ok()
-        {
-            self.pending_vault_image_acceptance_cleanup
-                .lock()
-                .expect("Vault image acceptance cleanup lock poisoned")
-                .remove(&identity);
-        } else {
-            self.pending_vault_image_acceptance_cleanup
-                .lock()
-                .expect("Vault image acceptance cleanup lock poisoned")
-                .insert(identity);
-        }
-    }
-
-    async fn sweep_vault_images_for_snapshot(
-        &self,
-        snapshot: &crate::replica::ReplicaSnapshot,
-    ) -> Result<(), RuntimeError> {
-        let facade = self
-            .vault_image_ingress
-            .lock()
-            .expect("Vault image ingress lock poisoned")
-            .clone();
-        let Some(facade) = facade else { return Ok(()) };
-        for operation in snapshot
-            .operations
-            .iter()
-            .filter(|operation| operation.vault_image().is_some())
-        {
-            // Acceptance release belongs to this Runtime's source grant. A restored durable
-            // Operation has no handshake in the new owner, even though its image stays live.
-            let pending = self
-                .pending_vault_image_acceptance_cleanup
-                .lock()
-                .expect("Vault image acceptance cleanup lock poisoned")
-                .contains(&(snapshot.account_id.clone(), operation.operation_id.clone()));
-            if pending {
-                self.finish_vault_image_acceptance_cleanup(
-                    &snapshot.account_id,
-                    &operation.operation_id,
-                )
-                .await;
-            }
-        }
-        let referenced_operations = snapshot
-            .operations
-            .iter()
-            .map(|operation| operation.operation_id.clone())
-            .collect();
-        facade
-            .sweep_account(&snapshot.account_id, &referenced_operations)
-            .await
-    }
-
-    async fn retire_vault_image_account(&self, account_id: &AccountId) {
-        let facade = self
-            .vault_image_ingress
-            .lock()
-            .expect("Vault image ingress lock poisoned")
-            .clone();
-        let Some(facade) = facade else { return };
-        let mut failures = 0_u32;
-        while facade.retire_account(account_id).await.is_err() {
-            self.device_timer.sleep_ms(10_u64 << failures.min(7)).await;
-            failures = failures.saturating_add(1);
-        }
-    }
-
-    async fn complete_vault_image_account_retirement(&self, account_id: &AccountId) {
-        let facade = self
-            .vault_image_ingress
-            .lock()
-            .expect("Vault image ingress lock poisoned")
-            .clone();
-        let Some(facade) = facade else { return };
-        let mut failures = 0_u32;
-        while facade
-            .complete_account_retirement(account_id)
-            .await
-            .is_err()
-        {
-            self.device_timer.sleep_ms(10_u64 << failures.min(7)).await;
-            failures = failures.saturating_add(1);
-        }
-    }
-
-    async fn retire_all_vault_images(&self) {
-        let facade = self
-            .vault_image_ingress
-            .lock()
-            .expect("Vault image ingress lock poisoned")
-            .clone();
-        let Some(facade) = facade else { return };
-        let mut failures = 0_u32;
-        while facade.retire_runtime().await.is_err() {
-            self.device_timer.sleep_ms(10_u64 << failures.min(7)).await;
-            failures = failures.saturating_add(1);
-        }
     }
 
     /// Runs the one core-owned preparation scheduler until the Runtime closes.
@@ -2018,36 +1812,18 @@ impl Runtime {
                 vault_id,
                 name,
                 icon,
-                image,
             } => {
-                self.accept_vault_update(
-                    account_id,
-                    vault_id,
-                    name,
-                    icon,
-                    image,
-                    cancellation,
-                    accepted,
-                )
-                .await
+                self.accept_vault_update(account_id, vault_id, name, icon, cancellation, accepted)
+                    .await
             }
             RuntimeRequest::CreateVault {
                 account_id,
                 name,
                 vault_type,
                 icon,
-                image_source,
             } => {
-                self.accept_create_vault(
-                    account_id,
-                    name,
-                    vault_type,
-                    icon,
-                    image_source,
-                    cancellation,
-                    accepted,
-                )
-                .await
+                self.accept_create_vault(account_id, name, vault_type, icon, cancellation, accepted)
+                    .await
             }
             RuntimeRequest::CreateItem {
                 account_id,
@@ -2440,7 +2216,6 @@ impl Runtime {
             self.foreground_attachments.fence_all_and_drain().await;
             self.retire_all_attachment_downloads().await;
             self.retire_all_attachment_uploads().await;
-            self.retire_all_vault_images().await;
             let _catalog_guard = self.catalog_transition.lock().await;
             let mut execution_locks: Vec<_> = self
                 .account_execution_locks
@@ -2974,13 +2749,12 @@ impl Runtime {
 
     /// Restores the smallest authenticated authority needed by the joined create-Vault browser
     /// matrix. Unlike the Upload seed, a restart keeps the persisted Replica byte-for-byte so the
-    /// generated Core must resume the accepted Operation and its staging checkpoint.
+    /// generated Core must resume the accepted Operation.
     #[cfg(feature = "binding-test-harness")]
     #[doc(hidden)]
     pub async fn seed_create_vault_binding_test_authority(
         &self,
         server_url: String,
-        pause_checkpoint: Option<String>,
         second_account: bool,
     ) -> Result<(), RuntimeError> {
         use crate::{
@@ -2989,26 +2763,6 @@ impl Runtime {
         };
 
         let server_url_for_second_account = server_url.clone();
-        let pause_checkpoint = match pause_checkpoint.as_deref() {
-            None => None,
-            Some("artifactReady") => Some(crate::replica::CreateVaultCheckpoint::ArtifactReady),
-            Some("remoteUploadConfirmed") => {
-                Some(crate::replica::CreateVaultCheckpoint::RemoteUploadConfirmed)
-            }
-            Some("finalRequestFrozen") => {
-                Some(crate::replica::CreateVaultCheckpoint::FinalRequestFrozen)
-            }
-            Some(_) => {
-                return Err(RuntimeError::new(
-                    RuntimeErrorCode::InvariantViolation,
-                    "binding create-Vault pause checkpoint is invalid",
-                ));
-            }
-        };
-        *self
-            .create_vault_binding_pause_checkpoint
-            .lock()
-            .expect("binding create-Vault pause lock poisoned") = pause_checkpoint;
         let account_id = AccountId::from("account-1");
         let snapshot = match self.replica.load(&account_id).await? {
             Some(snapshot) => snapshot,
@@ -3121,8 +2875,7 @@ impl Runtime {
         self.platform_storage
             .store_device_catalog(&catalog.with_accounts(catalog_accounts)?)
             .await?;
-        self.ensure_image_device_key_under_catalog(&SystemInstallationEntropy)
-            .await?;
+        self.ensure_device_key(&SystemInstallationEntropy).await?;
         Ok(())
     }
 

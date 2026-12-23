@@ -492,8 +492,6 @@ impl Runtime {
             request_fingerprint: share_operation_fingerprint(&item_id, &body),
             accepted_item_category: None,
             attachment_move_recovery: None,
-            update_vault: None,
-            create_vault: None,
             scheduling: OperationSchedulingState::default(),
         };
         let result = self
@@ -1129,8 +1127,6 @@ impl Runtime {
                 request_fingerprint,
                 accepted_item_category: Some(authority_item_category(draft.category())),
                 attachment_move_recovery: None,
-                update_vault: None,
-                create_vault: None,
                 scheduling: OperationSchedulingState::default(),
             },
             overlay: ReplicaItemRecord {
@@ -1646,8 +1642,6 @@ impl Runtime {
                 request_fingerprint,
                 accepted_item_category: Some(item.category.clone()),
                 attachment_move_recovery: None,
-                update_vault: None,
-                create_vault: None,
                 scheduling: OperationSchedulingState::default(),
             },
             overlay,

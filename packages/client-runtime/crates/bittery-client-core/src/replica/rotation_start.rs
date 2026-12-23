@@ -224,8 +224,6 @@ pub(crate) fn team_leave_start_operation(team_id: &str) -> OperationRecord {
         ),
         accepted_item_category: None,
         attachment_move_recovery: None,
-        update_vault: None,
-        create_vault: None,
         scheduling: OperationSchedulingState::default(),
     }
 }
@@ -264,8 +262,6 @@ pub(crate) fn team_leave_finalize_operation(
         ),
         accepted_item_category: None,
         attachment_move_recovery: None,
-        update_vault: None,
-        create_vault: None,
         scheduling: OperationSchedulingState::default(),
     })
 }

@@ -12,10 +12,6 @@ pub(super) enum ForegroundAttachmentTarget {
     VaultExport {
         vault_ids: Vec<String>,
     },
-    VaultImage {
-        vault_id: String,
-        operation_id: String,
-    },
     Item {
         vault_id: String,
         item_id: String,
@@ -34,10 +30,7 @@ impl ForegroundAttachmentTarget {
     fn touches(&self, vault_id: &str) -> bool {
         match self {
             Self::VaultExport { vault_ids } => vault_ids.iter().any(|id| id == vault_id),
-            Self::VaultImage {
-                vault_id: target, ..
-            }
-            | Self::Item {
+            Self::Item {
                 vault_id: target, ..
             }
             | Self::Attachment {

@@ -1,9 +1,5 @@
 import { serveWebRuntimeWorker } from "../src/web/worker-entry";
-import type {
-	RuntimeWasm,
-	VaultImageSourceExecutor,
-	WebClientRuntimeLike,
-} from "../src/worker-runtime";
+import type { RuntimeWasm, WebClientRuntimeLike } from "../src/worker-runtime";
 
 // Fault injection stays outside the Runtime and its executor: the production Fetch-based
 // transport receives a rejected browser network promise, which is the sole path that serializes
@@ -29,7 +25,6 @@ type SeedableRuntime = WebClientRuntimeLike & {
 	): Promise<void>;
 	seedCreateVaultTestAuthority(
 		serverUrl: string,
-		pauseCheckpoint?: string,
 		secondAccount?: boolean,
 	): Promise<void>;
 };
@@ -37,7 +32,6 @@ type SeedableRuntime = WebClientRuntimeLike & {
 class JoinedCreateVaultRuntime implements WebClientRuntimeLike {
 	private constructor(
 		private readonly inner: SeedableRuntime,
-		private readonly images: VaultImageSourceExecutor,
 		private readonly artifacts: unknown,
 	) {}
 
@@ -56,7 +50,6 @@ class JoinedCreateVaultRuntime implements WebClientRuntimeLike {
 		) => SeedableRuntime;
 		return new JoinedCreateVaultRuntime(
 			construct.call(bindings.WebClientRuntime, ...args),
-			args[15],
 			args[4],
 		);
 	}
@@ -101,21 +94,10 @@ class JoinedCreateVaultRuntime implements WebClientRuntimeLike {
 		}
 		await this.inner.seedCreateVaultTestAuthority(
 			self.location.origin,
-			new URL(self.location.href).searchParams.get("pause") ?? undefined,
 			new URL(self.location.href).searchParams.get("secondAccount") === "1",
 		);
 	}
 	request_json(requestId: string, requestJson: string): Promise<string> {
-		// This capability-only probe forwards closed controls through the real Worker host channel.
-		// It is not a Core visibility/retirement policy decision.
-		if (requestJson.startsWith("image-control:")) {
-			return this.images
-				.invoke(requestJson.slice("image-control:".length))
-				.then((answer) => {
-					answer.binaryChunk?.fill(0);
-					return answer.controlResponseJson;
-				});
-		}
 		return this.inner.request_json(requestId, requestJson);
 	}
 	observe_json(

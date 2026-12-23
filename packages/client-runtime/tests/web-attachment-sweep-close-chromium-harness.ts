@@ -1,7 +1,6 @@
 import { takeFullOwnedUint8ArrayIntrinsic } from "../src/binary-intrinsics";
 import { IndexedDbAttachmentArtifactExecutor } from "../src/indexeddb-attachment-artifact-executor";
 import { IndexedDbReplicaExecutor } from "../src/indexeddb-executor";
-import { IndexedDbVaultImageArtifactExecutor } from "../src/indexeddb-vault-image-artifact-executor";
 import {
 	WebAccountLeaseExecutor,
 	type WebAccountLeaseHandle,
@@ -19,10 +18,6 @@ import {
 import { WebBinaryTransferExecutor } from "../src/web-binary-transfer-executor";
 import { WebPlatformStorageHost } from "../src/web-platform-storage-host";
 import { WebStorage } from "../src/web-storage";
-import {
-	activateWebVaultImageSourceRegistry,
-	WebVaultImageSourceRegistry,
-} from "../src/web-vault-image-source";
 import type { RuntimeWasm, WebClientRuntimeLike } from "../src/worker-runtime";
 
 type SweepRuntime = WebClientRuntimeLike & {
@@ -37,8 +32,7 @@ const orphan = {
 };
 const leases = new WebAccountLeaseExecutor();
 const artifacts = new IndexedDbAttachmentArtifactExecutor();
-const images = new IndexedDbVaultImageArtifactExecutor();
-const storage = new WebStorage(() => images.close());
+const storage = new WebStorage();
 let runtime: SweepRuntime | undefined;
 let competitor: WebAccountLeaseHandle | null = null;
 let releaseDeletion!: () => void;
@@ -136,7 +130,6 @@ Object.assign(globalThis, {
 		const platform = new WebPlatformStorageHost();
 		const downloads = new WebAttachmentDownloadSinkRegistry();
 		const uploads = new WebAttachmentUploadSourceRegistry();
-		const imageSources = new WebVaultImageSourceRegistry();
 		const incarnation = "sweep-close-runtime";
 		await prepareWebAttachmentDownloadRuntimeIncarnation(
 			downloads,
@@ -145,7 +138,6 @@ Object.assign(globalThis, {
 		await commitWebAttachmentDownloadRuntimeIncarnation(downloads, incarnation);
 		await prepareWebAttachmentUploadRuntimeIncarnation(uploads, incarnation);
 		await commitWebAttachmentUploadRuntimeIncarnation(uploads, incarnation);
-		await activateWebVaultImageSourceRegistry(imageSources, incarnation);
 		runtime = construct.call(
 			bindings.WebClientRuntime,
 			(json) => replica.invoke(json),
@@ -188,25 +180,6 @@ Object.assign(globalThis, {
 			{ invoke: (json, bytes) => downloads.invoke(json, bytes, incarnation) },
 			{ invoke: (json) => uploads.invoke(json, incarnation) },
 			takeFullOwnedUint8ArrayIntrinsic,
-			{
-				invoke: async (json, bytes) => {
-					const response = await images.invoke(JSON.parse(json), bytes);
-					return { controlResponseJson: JSON.stringify(response) };
-				},
-			},
-			{
-				invoke: async (json) => {
-					const { binaryChunk, ...control } = await imageSources.invoke(
-						json,
-						incarnation,
-					);
-					return {
-						controlResponseJson: JSON.stringify(control),
-						...(binaryChunk === undefined ? {} : { binaryChunk }),
-					};
-				},
-			},
-			incarnation,
 		) as SweepRuntime;
 		await runtime.open();
 		await runtime.seedAttachmentSweepTestAuthority(location.origin);

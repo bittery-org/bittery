@@ -254,8 +254,6 @@ impl CrossAccountMoveItemOperation {
             request_fingerprint: self.request_fingerprint,
             accepted_item_category: None,
             attachment_move_recovery: None,
-            create_vault: None,
-            update_vault: None,
             scheduling: OperationSchedulingState::default(),
         };
         check_immutable_request(&operation)?;
