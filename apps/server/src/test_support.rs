@@ -272,19 +272,11 @@ pub(crate) struct RecordingObjectStorage {
     object_sha256: Option<String>,
     upload_key_override: Option<String>,
     object_present: bool,
-    object_presence: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     fail_delete: bool,
     delete_started: Option<std::sync::Arc<tokio::sync::Notify>>,
     delete_release: Option<std::sync::Arc<tokio::sync::Notify>>,
     head_started: Option<std::sync::Arc<tokio::sync::Notify>>,
     head_release: Option<std::sync::Arc<tokio::sync::Notify>>,
-    late_delete: Option<RecordedLateDelete>,
-}
-
-struct RecordedLateDelete {
-    presence: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    release: std::sync::Arc<tokio::sync::Notify>,
-    completed: std::sync::Arc<tokio::sync::Notify>,
 }
 
 pub(crate) type RecordedUploadRequest = (String, String, Option<i64>, Option<String>);
@@ -301,13 +293,11 @@ impl RecordingObjectStorage {
             object_sha256: None,
             upload_key_override: None,
             object_present: true,
-            object_presence: None,
             fail_delete: false,
             delete_started: None,
             delete_release: None,
             head_started: None,
             head_release: None,
-            late_delete: None,
         }
     }
     pub(crate) fn succeeding_with_object_size(object_size: i64) -> Self {
@@ -353,34 +343,10 @@ impl RecordingObjectStorage {
             ..Self::succeeding(None)
         }
     }
-    pub(crate) fn succeeding_with_object_presence(
-        presence: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    ) -> Self {
-        Self {
-            object_presence: Some(presence),
-            ..Self::succeeding(None)
-        }
-    }
     pub(crate) fn failing_delete() -> Self {
         Self {
             fail_delete: true,
             ..Self::succeeding(None)
-        }
-    }
-    pub(crate) fn failing_delete_with_delayed_effect(
-        presence: std::sync::Arc<std::sync::atomic::AtomicBool>,
-        release: std::sync::Arc<tokio::sync::Notify>,
-        completed: std::sync::Arc<tokio::sync::Notify>,
-    ) -> Self {
-        Self {
-            object_presence: Some(presence.clone()),
-            fail_delete: true,
-            late_delete: Some(RecordedLateDelete {
-                presence,
-                release,
-                completed,
-            }),
-            ..Self::succeeding_exact_object(102, "application/octet-stream", &"a".repeat(64))
         }
     }
     pub(crate) fn succeeding_with_delayed_delete(
@@ -483,12 +449,7 @@ impl ObjectStorage for RecordingObjectStorage {
             started.notify_one();
             release.notified().await;
         }
-        if !self.object_present
-            || self
-                .object_presence
-                .as_ref()
-                .is_some_and(|presence| !presence.load(std::sync::atomic::Ordering::SeqCst))
-        {
+        if !self.object_present {
             return Ok(None);
         }
         Ok(Some(StorageObjectHead {
@@ -500,18 +461,6 @@ impl ObjectStorage for RecordingObjectStorage {
     async fn delete(&self, key: &str) -> Result<(), StorageError> {
         self.record(format!("delete:{key}"))?;
         if self.fail_delete {
-            if let Some(effect) = &self.late_delete {
-                let presence = effect.presence.clone();
-                let release = effect.release.clone();
-                let completed = effect.completed.clone();
-                // Model a provider accepting DELETE while its response is lost. The remote
-                // effect survives the caller's returned error and finishes independently.
-                tokio::spawn(async move {
-                    release.notified().await;
-                    presence.store(false, std::sync::atomic::Ordering::SeqCst);
-                    completed.notify_one();
-                });
-            }
             return Err(StorageError::DeleteObject(
                 "injected delete failure".to_owned(),
             ));
@@ -519,9 +468,6 @@ impl ObjectStorage for RecordingObjectStorage {
         if let (Some(started), Some(release)) = (&self.delete_started, &self.delete_release) {
             started.notify_one();
             release.notified().await;
-        }
-        if let Some(presence) = &self.object_presence {
-            presence.store(false, std::sync::atomic::Ordering::SeqCst);
         }
         Ok(())
     }
