@@ -184,7 +184,7 @@ impl JsAttachmentArtifactStore {
         validate_complete_artifact(
             total,
             owner.byte_length(),
-            &format!("{:x}", hasher.finalize()),
+            &hex::encode(hasher.finalize()),
             owner.ciphertext_sha256(),
         )
         .map_err(error)
@@ -332,7 +332,7 @@ impl JsAttachmentArtifactStore {
         validate_complete_artifact(
             total,
             owner.byte_length(),
-            &format!("{:x}", hasher.finalize()),
+            &hex::encode(hasher.finalize()),
             owner.ciphertext_sha256(),
         )
         .map_err(error)?;
@@ -1033,7 +1033,7 @@ fn function(executor: &JsValue, method: &str) -> Result<Function, JsValue> {
 }
 
 fn hex(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    hex::encode(Sha256::digest(bytes))
 }
 
 fn error(message: &str) -> JsValue {

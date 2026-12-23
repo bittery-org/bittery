@@ -147,7 +147,7 @@ impl ProvisionalAttachmentArtifactStore for Artifacts {
                 assert_eq!(publication_proof.byte_length(), bytes.len() as u64);
                 assert_eq!(
                     publication_proof.ciphertext_sha256(),
-                    format!("{:x}", Sha256::digest(&bytes))
+                    hex::encode(Sha256::digest(&bytes))
                 );
                 let owner =
                     AttachmentArtifactOwner::from_publication_proof(&writer, publication_proof)?;
@@ -869,7 +869,7 @@ async fn restart_boundaries_publish_before_checkpoint_and_keep_one_writer() {
     );
     assert_eq!(uploaded.len() as u64, artifact.byte_length);
     assert_eq!(
-        format!("{:x}", Sha256::digest(&uploaded)),
+        hex::encode(Sha256::digest(&uploaded)),
         artifact.ciphertext_sha256
     );
     f.restart().await;

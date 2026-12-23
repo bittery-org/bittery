@@ -36,7 +36,7 @@ pub(crate) fn validate_chunk_digest(
 ) -> Result<(), &'static str> {
     use sha2::{Digest, Sha256};
 
-    if format!("{:x}", Sha256::digest(bytes)) != expected_sha256 {
+    if hex::encode(Sha256::digest(bytes)) != expected_sha256 {
         return Err("Attachment artifact durable chunk digest is invalid");
     }
     Ok(())

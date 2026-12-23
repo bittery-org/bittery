@@ -1580,7 +1580,7 @@ fn seed_promotable_preparation_with_file_size(
             }],
         )
         .unwrap();
-    let artifact_digest = format!("{:x}", sha2::Sha256::digest([42u8]));
+    let artifact_digest = hex::encode(sha2::Sha256::digest([42u8]));
     let owner =
         attachment_move_artifact_ref(&account_id, operation_id, ATTACHMENT, &artifact_digest, 1)
             .unwrap();

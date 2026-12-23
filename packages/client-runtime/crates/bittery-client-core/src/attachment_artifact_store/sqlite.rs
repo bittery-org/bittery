@@ -172,7 +172,7 @@ impl SqliteAttachmentArtifactStore {
                 "Attachment artifact chunk length is invalid",
             ));
         }
-        let chunk_sha256 = format!("{:x}", Sha256::digest(bytes));
+        let chunk_sha256 = hex::encode(Sha256::digest(bytes));
 
         let mut connection = self.connection()?;
         let transaction = connection.transaction().map_err(sqlite_error)?;
@@ -362,7 +362,7 @@ impl SqliteAttachmentArtifactStore {
                 "Provisional Attachment artifact chunk length is invalid",
             ));
         }
-        let chunk_sha256 = format!("{:x}", Sha256::digest(bytes));
+        let chunk_sha256 = hex::encode(Sha256::digest(bytes));
         let mut connection = self.connection()?;
         let transaction = connection.transaction().map_err(sqlite_error)?;
         require_current_provisional_writer(&transaction, writer, false)?;
@@ -1550,7 +1550,7 @@ fn verify_provisional_ciphertext(
     }
     if rows.next().map_err(sqlite_error)?.is_some()
         || total != owner.artifact.byte_length
-        || format!("{:x}", hasher.finalize()) != owner.artifact.ciphertext_sha256
+        || hex::encode(hasher.finalize()) != owner.artifact.ciphertext_sha256
     {
         return Err(artifact_error(
             "Provisional Attachment artifact bytes do not match publication authority",
@@ -1772,7 +1772,7 @@ fn verify_complete_ciphertext(
     }
     if rows.next().map_err(sqlite_error)?.is_some()
         || total != owner.artifact.byte_length
-        || format!("{:x}", hasher.finalize()) != owner.artifact.ciphertext_sha256
+        || hex::encode(hasher.finalize()) != owner.artifact.ciphertext_sha256
     {
         return Err(artifact_error(
             "Attachment artifact bytes do not match their immutable reference",
@@ -1841,7 +1841,7 @@ fn read_exact_blob_from_table(
     }
     let mut bytes = vec![0_u8; expected_length];
     blob.read_exact(&mut bytes).map_err(sqlite_error)?;
-    if format!("{:x}", Sha256::digest(&bytes)) != descriptor.ciphertext_sha256 {
+    if hex::encode(Sha256::digest(&bytes)) != descriptor.ciphertext_sha256 {
         return Err(artifact_error(
             "Attachment artifact durable chunk digest is invalid",
         ));

@@ -77,7 +77,7 @@ async fn image_recovery_roundtrips_published_bytes_and_refuses_conflicts_cancell
         "vault",
         bytes.len() as u64,
         "image/png",
-        format!("{:x}", Sha256::digest(&bytes)),
+        hex::encode(Sha256::digest(&bytes)),
     )
     .unwrap();
     image.begin(&scope).await.unwrap();
@@ -145,7 +145,7 @@ async fn protected_image_recovery_restores_exact_generation_without_overwriting_
         "vault",
         bytes.len() as u64,
         "image/png",
-        format!("{:x}", Sha256::digest(&bytes)),
+        hex::encode(Sha256::digest(&bytes)),
     )
     .unwrap();
     let mut writer = ProtectedImageWriter::new(original.scope().clone(), "vault", "user").unwrap();
@@ -344,7 +344,7 @@ fn encrypted_artifact_chunks_are_bounded_and_streamed_in_key_order_after_reopen(
     let databases = Databases::new();
     let bytes = vec![41; CHUNK_BYTES + 7];
     let account = crate::AccountId::from("a");
-    let digest = format!("{:x}", Sha256::digest(&bytes));
+    let digest = hex::encode(Sha256::digest(&bytes));
     let reference = crate::replica::attachment_move_artifact_ref(
         &account,
         "operation",
@@ -628,7 +628,7 @@ fn guarded_repair_preserves_other_accounts_and_rejects_same_head_row_changes() {
                 row: RecoveryExpectedRow {
                     store: ReplicaStore::Operations,
                     record_id: "accepted".into(),
-                    payload_sha256: format!("{:x}", Sha256::digest(b"retained-work")),
+                    payload_sha256: hex::encode(Sha256::digest(b"retained-work")),
                 },
             },
             None,
@@ -771,7 +771,7 @@ fn malformed_staged_utf8_rolls_back_the_whole_install_and_abandoned_stage_is_not
             row: RecoveryExpectedRow {
                 store: ReplicaStore::Operations,
                 record_id: "accepted".into(),
-                payload_sha256: format!("{:x}", Sha256::digest(b"retained-work")),
+                payload_sha256: hex::encode(Sha256::digest(b"retained-work")),
             },
         },
         Request::StageRowStart {

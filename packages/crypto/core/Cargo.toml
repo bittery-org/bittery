@@ -20,12 +20,7 @@ hkdf = "0.13"
 hmac = "0.13"
 sha1 = "0.11"
 sha2 = "0.11"
-# `rsa` has no stable release on the `digest` 0.11 generation yet (only
-# 0.10.0-rc.*), and shipping a release candidate of the RSA implementation in a
-# password manager is not acceptable. It therefore stays on 0.9, which brings
-# its own `sha2` 0.10 / `rand_core` 0.6 stack. `rsa.rs` uses the re-exports
-# (`rsa::sha2`, `rsa::rand_core`) so the two generations never get mixed up.
-rsa = { version = "0.9", features = ["sha2", "getrandom"] }
+rsa = "0.10"
 p256 = { version = "0.14", features = ["ecdsa"] }
 # `unbiased` restores rand 0.8's rejection-sampling guarantee for ranged
 # sampling (rand 0.9 made the default single-value sampler Canon's method, which
@@ -44,12 +39,8 @@ ciborium = "0.2"
 
 # Bindings
 js-sys = "0.3"
-# Two getrandom generations are in the graph on purpose: 0.4 backs `rand` 0.10
-# (and everything on the new RustCrypto stack), 0.2 backs `rand_core` 0.6 which
-# `rsa` 0.9 still requires. Both need their JS backend turned on explicitly for
-# wasm32-unknown-unknown; the feature was renamed `js` -> `wasm_js` in 0.3.
+# The JS backend has to be turned on explicitly for wasm32-unknown-unknown.
 getrandom = { version = "0.4", features = ["wasm_js"] }
-getrandom_02 = { package = "getrandom", version = "0.2", features = ["js"] }
 
 # Serialization
 serde = { version = "1.0", features = ["derive"] }

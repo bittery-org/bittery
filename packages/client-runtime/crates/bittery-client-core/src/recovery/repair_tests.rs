@@ -372,7 +372,7 @@ impl SerializedRecoveryExecutor for Storage {
                                 expected.store == *store
                                     && expected.record_id == **id
                                     && expected.payload_sha256
-                                        == format!("{:x}", Sha256::digest(payload.as_bytes()))
+                                        == hex::encode(Sha256::digest(payload.as_bytes()))
                             })
                         });
                     if !guards {
@@ -415,7 +415,7 @@ impl SerializedRecoveryExecutor for Storage {
 }
 fn fixture() -> (Arc<Storage>, RecoveryIdentity, Vec<u8>, String) {
     let image=base64::engine::general_purpose::STANDARD.decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR9kAAAAASUVORK5CYII=").unwrap();
-    let hash = format!("{:x}", Sha256::digest(&image));
+    let hash = hex::encode(Sha256::digest(&image));
     let intent = CreateVaultOperationRecord {
         account_id: "account".into(),
         name: "Vault".into(),

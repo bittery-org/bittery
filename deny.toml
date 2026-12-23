@@ -11,7 +11,7 @@
 #   cargo deny --manifest-path apps/server/Cargo.toml --config deny.toml check advisories
 #
 # Anything listed under `[advisories].ignore` is a *conscious, dated exception*.
-# Never add a blanket ignore: every entry below states why it cannot be fixed by
+# Never add a blanket ignore: every entry states why it cannot be fixed by
 # a bump and what compensates for it. If a bump becomes available, remove the
 # entry instead of refreshing it.
 
@@ -39,33 +39,12 @@ unmaintained = "workspace"
 # turn every branch red without a change here. No lockfile contains one today.
 yanked = "warn"
 
-# Each entry below applies to the lockfile(s) named in its comment. Because one
-# config is shared by five disjoint dependency graphs, cargo-deny reports
-# `advisory-not-detected` for every entry that does not apply to the lockfile
-# currently being checked; CI silences that one diagnostic with
-# `check --allow advisory-not-detected`. It is not a safety signal — an ignore
-# that has genuinely gone stale is found by deleting it and re-running, which is
-# also how the gate is verified to still be able to fail.
-ignore = [
-  # ---------------------------------------------------------------------------
-  # RUSTSEC-2023-0071 — `rsa` 0.9.10 — Marvin Attack (CVSS 5.9)
-  # Reviewed 2026-07-30. Affects all five lockfiles.
-  #
-  # No fixed release exists: RustCrypto has not shipped a constant-time
-  # implementation, and 0.10.0-rc does NOT fix it either, so there is nothing to
-  # upgrade to. Dropping `rsa` would mean re-doing vault-share key wrapping.
-  #
-  # Compensating control: RSA-OAEP decryption is the only side of the operation
-  # that touches the private key, and
-  # `packages/crypto/core/crates/bittery-crypto-core/src/rsa.rs` performs it with
-  # `RsaPrivateKey::decrypt_blinded(&mut OsRng, ...)` rather than the unblinded
-  # `decrypt`. RNG blinding randomises the modular exponentiation and is the
-  # mitigation the advisory's own workaround section points at; it must not be
-  # reverted. See the comment above the `decrypt_blinded` call.
-  #
-  # Re-check when `rsa` publishes a release that lists this advisory as fixed.
-  { id = "RUSTSEC-2023-0071", reason = "rsa: no fixed release (0.10.0-rc does not fix it); mitigated by decrypt_blinded with OsRng in bittery-crypto-core/src/rsa.rs" },
-]
+# An entry applies to the lockfile(s) named in its comment. Because one config is shared by five
+# disjoint dependency graphs, cargo-deny reports `advisory-not-detected` for every entry that does not
+# apply to the lockfile currently being checked; CI silences that one diagnostic with
+# `check --allow advisory-not-detected`. It is not a safety signal — an ignore that has genuinely gone
+# stale is found by deleting it and re-running.
+ignore = []
 
 # Only `check advisories` is wired into CI today. `check licenses`, `check bans`
 # and `check sources` can be turned on later by adding their sections here — the

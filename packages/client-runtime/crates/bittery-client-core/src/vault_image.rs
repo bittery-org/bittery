@@ -742,7 +742,7 @@ impl VaultImageIngressFacade {
         }
         let mut digest = Sha256::new();
         digest.update(bytes.as_slice());
-        if format!("{:x}", digest.finalize()) != metadata.sha256() {
+        if hex::encode(digest.finalize()) != metadata.sha256() {
             return Err(invariant(
                 "Vault image artifact digest changed after acceptance",
             ));
@@ -1287,7 +1287,7 @@ async fn publish_image_source<A: VaultImageArtifactPort + ?Sized>(
             vault_id,
             read,
             content_type,
-            format!("{:x}", digest.finalize()),
+            hex::encode(digest.finalize()),
         )?;
         let metadata = match (writer, protection.as_ref()) {
             (Some(writer), Some(context)) => {
@@ -1370,7 +1370,7 @@ fn verify_chunks<B: AsRef<[u8]>>(
     for chunk in chunks {
         digest.update(chunk.as_ref())
     }
-    if total != metadata.byte_length() || format!("{:x}", digest.finalize()) != metadata.sha256() {
+    if total != metadata.byte_length() || hex::encode(digest.finalize()) != metadata.sha256() {
         return Err(invariant(
             "Vault image artifact does not match immutable metadata",
         ));

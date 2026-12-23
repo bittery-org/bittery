@@ -218,14 +218,14 @@ impl ProtectedImageWriter {
             || self.chunk_count == 0
             || self.identity != binding.identity
             || self.plaintext_length != metadata.byte_length()
-            || format!("{:x}", self.plaintext_hash.finalize()) != metadata.sha256()
+            || hex::encode(self.plaintext_hash.finalize()) != metadata.sha256()
         {
             return Err(invalid());
         }
         let witness = ProtectedImageWitness {
             format_version: 1,
             publication_id: self.publication_id,
-            ciphertext_sha256: format!("{:x}", self.ciphertext_hash.finalize()),
+            ciphertext_sha256: hex::encode(self.ciphertext_hash.finalize()),
             ciphertext_byte_length: self.ciphertext_length,
             chunk_count: self.chunk_count,
         };
@@ -266,7 +266,7 @@ pub(super) fn verify_ciphertext<B: AsRef<[u8]>>(
         hash.update(chunk);
     }
     if length != witness.ciphertext_byte_length
-        || format!("{:x}", hash.finalize()) != witness.ciphertext_sha256
+        || hex::encode(hash.finalize()) != witness.ciphertext_sha256
     {
         return Err(invalid());
     }
@@ -438,7 +438,7 @@ pub(crate) fn read_protected_image(
         plaintext.extend_from_slice(&bytes);
     }
     if plaintext.len() as u64 != expected.byte_length()
-        || format!("{:x}", Sha256::digest(plaintext.as_slice())) != expected.sha256()
+        || hex::encode(Sha256::digest(plaintext.as_slice())) != expected.sha256()
     {
         return Err(invalid());
     }
@@ -879,7 +879,7 @@ mod tests {
             "vault-a",
             bytes.len() as u64,
             "image/png",
-            format!("{:x}", Sha256::digest(&bytes)),
+            hex::encode(Sha256::digest(&bytes)),
         )
         .unwrap();
         let mut writer =
@@ -915,7 +915,7 @@ mod tests {
         for chunk in &fixture.chunks {
             digest.update(chunk);
         }
-        fixture.metadata.witness.ciphertext_sha256 = format!("{:x}", digest.finalize());
+        fixture.metadata.witness.ciphertext_sha256 = hex::encode(digest.finalize());
         payload.witness = fixture.metadata.witness.clone();
         fixture.metadata.wrapped_key = wrap_key_payload(&payload, &[7; 32]).unwrap();
         verify_protected_publication(
@@ -1098,7 +1098,7 @@ mod tests {
             "vault-a",
             VAULT_IMAGE_MAX_BYTES,
             "image/avif",
-            format!("{:x}", Sha256::digest(&bytes)),
+            hex::encode(Sha256::digest(&bytes)),
         )
         .unwrap();
         let mut writer =
@@ -1135,7 +1135,7 @@ mod tests {
             "vault-a",
             bytes.len() as u64,
             "image/png",
-            format!("{:x}", Sha256::digest(&bytes)),
+            hex::encode(Sha256::digest(&bytes)),
         )
         .unwrap();
         let device_key = [7_u8; 32];

@@ -1664,7 +1664,7 @@ mod wasm {
             let account_id = core::AccountId::from("account-upload");
             let operation_id = "operation-upload";
             let attachment_id = "attachment-upload";
-            let ciphertext_sha256 = format!("{:x}", Sha256::digest([42_u8]));
+            let ciphertext_sha256 = hex::encode(Sha256::digest([42_u8]));
             let byte_length = 1_u64;
             let mut artifact = Sha256::new();
             let byte_length_bytes = byte_length.to_be_bytes();
@@ -1683,7 +1683,7 @@ mod wasm {
                 account_id.clone(),
                 operation_id,
                 attachment_id,
-                format!("{:x}", artifact.finalize()),
+                hex::encode(artifact.finalize()),
                 ciphertext_sha256,
                 byte_length,
             )

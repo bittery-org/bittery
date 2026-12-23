@@ -66,16 +66,12 @@ cd packages/crypto/core
 cargo test --workspace
 ```
 
-Compile the exported API with its browser randomness backends enabled:
+Compile the exported API with its browser randomness backend enabled:
 
 ```bash
 cargo clippy --manifest-path packages/crypto/core/Cargo.toml \
   -p bittery-crypto-api --target wasm32-unknown-unknown --lib -- -D warnings
 ```
-
-Both getrandom generations are intentional. `getrandom` 0.4 serves the current RustCrypto
-stack and uses `wasm_js`; `getrandom` 0.2 serves `rsa` 0.9's older `rand_core` graph and
-uses its `js` feature.
 
 After changing the Rust API, rebuild the WASM package, run the crypto-port adapter tests,
 then run the repository typecheck and tests.

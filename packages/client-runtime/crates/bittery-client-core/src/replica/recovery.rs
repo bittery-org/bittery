@@ -1043,7 +1043,7 @@ mod tests {
     }
     fn image_operation() -> OperationRecord {
         let image_bytes = b"retained image bytes";
-        let sha256 = format!("{:x}", Sha256::digest(image_bytes));
+        let sha256 = hex::encode(Sha256::digest(image_bytes));
         let intent = CreateVaultOperationRecord {
             account_id: "account".into(),
             name: "Vault".into(),
@@ -1100,7 +1100,7 @@ mod tests {
         assert!(proof.required_images[0].required_bytes);
         assert_eq!(
             proof.required_images[0].image.sha256,
-            format!("{:x}", Sha256::digest(b"retained image bytes"))
+            hex::encode(Sha256::digest(b"retained image bytes"))
         );
         let receipt = OperationReceiptRecord {
             operation_id: "image".into(),

@@ -150,7 +150,7 @@ async fn published_pending_checkpoint_survives_owner_loss_and_full_sweep_without
     );
     assert!(ciphertext.len() > crate::ARTIFACT_CHUNK_BYTES * 2);
     assert_eq!(
-        format!("{:x}", Sha256::digest(&ciphertext)),
+        hex::encode(Sha256::digest(&ciphertext)),
         owner.ciphertext_sha256()
     );
     assert_eq!(binary.downloads.load(Ordering::SeqCst), 2);

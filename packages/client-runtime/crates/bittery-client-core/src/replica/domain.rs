@@ -945,7 +945,7 @@ pub(crate) fn attachment_move_artifact_ref(
         hasher.update(part);
     }
     Ok(AttachmentMoveArtifactRef {
-        artifact_id: format!("{:x}", hasher.finalize()),
+        artifact_id: hex::encode(hasher.finalize()),
         ciphertext_sha256: ciphertext_sha256.to_owned(),
         byte_length,
     })

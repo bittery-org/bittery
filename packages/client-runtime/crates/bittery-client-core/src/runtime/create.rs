@@ -459,7 +459,7 @@ impl Runtime {
                 "the Share capability could not be protected",
             )
         })?;
-        let token_hash = format!("{:x}", sha2::Sha256::digest(token.as_bytes()));
+        let token_hash = hex::encode(sha2::Sha256::digest(token.as_bytes()));
         let body = serde_json::to_vec(&CreateShareOperationBody {
             token_hash,
             access_mode: draft.access_mode,

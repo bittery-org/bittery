@@ -11,7 +11,7 @@ pub(super) fn protected_fixture() -> (Arc<Storage>, RecoveryIdentity, Vec<u8>) {
         "vault",
         image.len() as u64,
         "image/png",
-        format!("{:x}", Sha256::digest(&image)),
+        hex::encode(Sha256::digest(&image)),
     )
     .unwrap();
     let mut writer = ProtectedImageWriter::new(original.scope().clone(), "vault", "user").unwrap();

@@ -46,7 +46,7 @@ fn owner(
     bytes: &[u8],
 ) -> AttachmentArtifactOwner {
     let account_id = AccountId::from(account);
-    let digest = format!("{:x}", Sha256::digest(bytes));
+    let digest = hex::encode(Sha256::digest(bytes));
     let artifact = attachment_move_artifact_ref(
         &account_id,
         operation,

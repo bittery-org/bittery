@@ -61,7 +61,7 @@ impl AttachmentUploadIntegrity {
     }
 
     pub fn finish_with_sha256(&self, expected_sha256: &str) -> Result<(), &'static str> {
-        let actual_sha256 = format!("{:x}", self.hasher.clone().finalize());
+        let actual_sha256 = hex::encode(self.hasher.clone().finalize());
         if self.actual_length != self.expected_length || actual_sha256 != expected_sha256 {
             return Err("Binary transfer upload does not match ciphertext authority");
         }

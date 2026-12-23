@@ -15,7 +15,7 @@ fn metadata(account: &str, operation: &str, vault: &str) -> VaultImageArtifactMe
         vault,
         11,
         "image/png",
-        format!("{:x}", Sha256::digest(b"image-bytes")),
+        hex::encode(Sha256::digest(b"image-bytes")),
     )
     .unwrap()
 }

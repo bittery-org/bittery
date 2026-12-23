@@ -690,8 +690,7 @@ impl Attempt<'_> {
             }
             index = index.checked_add(1).ok_or_else(missing_artifact)?;
         }
-        if bytes != owner.byte_length()
-            || format!("{:x}", hash.finalize()) != owner.ciphertext_sha256()
+        if bytes != owner.byte_length() || hex::encode(hash.finalize()) != owner.ciphertext_sha256()
         {
             return Err(missing_artifact());
         }

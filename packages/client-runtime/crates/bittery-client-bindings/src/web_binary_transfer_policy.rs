@@ -26,7 +26,7 @@ pub(crate) fn copy_validated_download_chunk(
 }
 
 pub(crate) fn validate_sha256(bytes: &[u8], expected: &str) -> Result<(), &'static str> {
-    if format!("{:x}", Sha256::digest(bytes)) != expected {
+    if hex::encode(Sha256::digest(bytes)) != expected {
         return Err("Binary transfer chunk digest is invalid");
     }
     Ok(())

@@ -278,7 +278,7 @@ impl RepairStage {
                     bounded_text(row, "payload_json", RECORD_BYTES).map_err(storage_error)??;
                 let digest: Option<String> = row.get("payload_sha256").map_err(storage_error)?;
                 if digest.as_deref()
-                    != Some(format!("{:x}", Sha256::digest(payload.as_bytes())).as_str())
+                    != Some(hex::encode(Sha256::digest(payload.as_bytes())).as_str())
                 {
                     return Ok(Reply::Stale);
                 }

@@ -1716,7 +1716,7 @@ impl From<&Passkey> for PublicPasskey {
 }
 
 pub(crate) fn public_key_fingerprint(public_key: &str) -> String {
-    format!("{:x}", Sha256::digest(public_key.as_bytes()))
+    hex::encode(Sha256::digest(public_key.as_bytes()))
 }
 
 #[cfg(test)]

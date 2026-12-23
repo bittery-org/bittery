@@ -3,20 +3,15 @@
 //! RSA-OAEP with SHA-256 for encrypting vault keys when sharing with team members.
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
-// `rsa` 0.9 is still on the `digest` 0.10 / `rand_core` 0.6 generation (there is
-// no stable release on `digest` 0.11 yet). Both are therefore taken from `rsa`'s
-// own re-exports rather than from the workspace `sha2` 0.11 / `rand` 0.10, so
-// the two RustCrypto generations can coexist without ever being mixed up.
-// `rsa::rand_core::OsRng` is the OS entropy source, same as before.
-use rsa::rand_core::OsRng;
-use rsa::sha2::{Digest, Sha256};
 use rsa::{
     pkcs8::{DecodePrivateKey, DecodePublicKey, EncodePrivateKey, EncodePublicKey, LineEnding},
-    Oaep, RsaPrivateKey, RsaPublicKey,
+    PrivateKey, PublicKey,
 };
+use sha2::{Digest, Sha256};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
 use crate::error::CryptoError;
+use crate::system_rng;
 
 /// RSA key size in bits
 const RSA_KEY_SIZE: usize = 4096;
@@ -44,7 +39,8 @@ pub fn rsa_public_key_fingerprint(pem: &str) -> Result<String, CryptoError> {
 /// Derive one's public identity from the private key, independently of the key directory.
 pub fn rsa_public_key_from_private(pem: &str) -> Result<String, CryptoError> {
     let private = parse_private_key_pem(pem)?;
-    RsaPublicKey::from(&private)
+    private
+        .as_public_key()
         .to_public_key_pem(LineEnding::LF)
         .map_err(|_| CryptoError::InvalidPem("Public key export failed".into()))
 }
@@ -74,15 +70,12 @@ impl std::fmt::Debug for RsaKeyPair {
 /// # Returns
 /// `RsaKeyPair` containing PEM-encoded public and private keys
 pub fn generate_rsa_key_pair() -> Result<RsaKeyPair, CryptoError> {
-    let mut rng = OsRng;
-
-    let private_key = RsaPrivateKey::new(&mut rng, RSA_KEY_SIZE)
+    let private_key = PrivateKey::new(&mut system_rng(), RSA_KEY_SIZE)
         .map_err(|e| CryptoError::Rsa(format!("Key generation failed: {}", e)))?;
 
-    let public_key = RsaPublicKey::from(&private_key);
-
     // Export to PEM format
-    let public_key_pem = public_key
+    let public_key_pem = private_key
+        .as_public_key()
         .to_public_key_pem(LineEnding::LF)
         .map_err(|e| CryptoError::Rsa(format!("Public key export failed: {}", e)))?;
 
@@ -107,11 +100,8 @@ pub fn generate_rsa_key_pair() -> Result<RsaKeyPair, CryptoError> {
 pub fn rsa_encrypt(plaintext: &str, public_key_pem: &str) -> Result<String, CryptoError> {
     let public_key = parse_public_key_pem(public_key_pem)?;
 
-    let mut rng = OsRng;
-    let padding = Oaep::new::<Sha256>();
-
     let ciphertext = public_key
-        .encrypt(&mut rng, padding, plaintext.as_bytes())
+        .oaep_encrypt_with_rng::<Sha256, _>(&mut system_rng(), plaintext.as_bytes())
         .map_err(|e| CryptoError::Rsa(format!("Encryption failed: {}", e)))?;
 
     Ok(BASE64.encode(&ciphertext))
@@ -130,29 +120,24 @@ pub fn rsa_decrypt(ciphertext: &str, private_key_pem: &str) -> Result<String, Cr
 
     let ciphertext_bytes = BASE64.decode(ciphertext)?;
 
-    let padding = Oaep::new::<Sha256>();
-
-    // `decrypt` (unblinded) is the failure mode behind RUSTSEC-2023-0071 (Marvin):
-    // the timing of the modular exponentiation leaks information about the private
-    // key. `rsa` 0.9.10 has no fixed release and 0.10.0-rc does not address it
-    // either, so RNG blinding is the available mitigation and must not be dropped.
-    let mut rng = OsRng;
+    // The variant with an RNG always blinds the private-key operation. The one without decrypts
+    // unblinded when `rsa` is built without its `getrandom` feature.
     let plaintext_bytes = private_key
-        .decrypt_blinded(&mut rng, padding, &ciphertext_bytes)
+        .oaep_decrypt_with_rng::<Sha256, _>(&mut system_rng(), &ciphertext_bytes)
         .map_err(|e| CryptoError::Rsa(format!("Decryption failed: {}", e)))?;
 
     String::from_utf8(plaintext_bytes).map_err(|e| CryptoError::Utf8Error(e.to_string()))
 }
 
 /// Parse a PEM-encoded public key (strict SPKI PEM only)
-fn parse_public_key_pem(pem: &str) -> Result<RsaPublicKey, CryptoError> {
-    RsaPublicKey::from_public_key_pem(pem)
+fn parse_public_key_pem(pem: &str) -> Result<PublicKey, CryptoError> {
+    PublicKey::from_public_key_pem(pem)
         .map_err(|e| CryptoError::InvalidPem(format!("Invalid public key PEM: {}", e)))
 }
 
 /// Parse a PEM-encoded private key (strict PKCS8 PEM only)
-fn parse_private_key_pem(pem: &str) -> Result<RsaPrivateKey, CryptoError> {
-    RsaPrivateKey::from_pkcs8_pem(pem)
+fn parse_private_key_pem(pem: &str) -> Result<PrivateKey, CryptoError> {
+    PrivateKey::from_pkcs8_pem(pem)
         .map_err(|e| CryptoError::InvalidPem(format!("Invalid private key PEM: {}", e)))
 }
 

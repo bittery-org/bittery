@@ -19,5 +19,5 @@ sha2 = { opt-level = 3 }
 digest = { opt-level = 3 }
 crypto-bigint = { opt-level = 3 }
 num-bigint = { opt-level = 3 }
-num-bigint-dig = { opt-level = 3 }
+crypto-primes = { opt-level = 3 }
 rsa = { opt-level = 3 }

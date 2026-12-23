@@ -2601,7 +2601,7 @@ async fn begin_acceptance_and_immediate_delete_failure_leave_only_a_startup_swee
     assert_eq!(metadata.content_type(), "image/png");
     assert_eq!(
         metadata.sha256(),
-        format!("{:x}", Sha256::digest(b"image-bytes"))
+        hex::encode(Sha256::digest(b"image-bytes"))
     );
     assert!(metadata.protection().is_some());
     assert_ne!(
@@ -2679,7 +2679,7 @@ async fn fenced_acceptance_and_delete_failure_leave_a_sweepable_orphan_without_a
     assert_eq!(metadata.content_type(), "image/png");
     assert_eq!(
         metadata.sha256(),
-        format!("{:x}", Sha256::digest(b"image-bytes"))
+        hex::encode(Sha256::digest(b"image-bytes"))
     );
     assert!(metadata.protection().is_some());
     assert_ne!(
@@ -2714,7 +2714,7 @@ pub(super) async fn seed_image_cleanup(
         OperationSchedulingState, PlanMutation, PlanResult,
     };
     let account_id = AccountId::from("account-1");
-    let image_sha256 = format!("{:x}", Sha256::digest(b"image-bytes"));
+    let image_sha256 = hex::encode(Sha256::digest(b"image-bytes"));
     let mut operation = OperationRecord {
         operation_id: operation_id.into(),
         kind: OperationKind::CreateVault,

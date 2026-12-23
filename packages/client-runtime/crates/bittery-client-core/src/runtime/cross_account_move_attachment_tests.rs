@@ -283,7 +283,7 @@ impl crate::http_transport::SerializedHttpExecutor for AttachmentHttp {
             );
             assert_eq!(uploaded.ciphertext.len(), self.ciphertext_bytes);
             assert_eq!(
-                format!("{:x}", Sha256::digest(&uploaded.ciphertext)),
+                hex::encode(Sha256::digest(&uploaded.ciphertext)),
                 uploaded.owner.ciphertext_sha256()
             );
             let attachment = AuthorityAttachmentRecord {
@@ -428,7 +428,7 @@ impl AttachmentMoveUpload for AttachmentUploadChunks {
     async fn finish(self: Box<Self>) -> Result<(), AttachmentMoveTransferError> {
         assert_eq!(self.ciphertext.len() as u64, self.owner.byte_length());
         assert_eq!(
-            format!("{:x}", Sha256::digest(&self.ciphertext)),
+            hex::encode(Sha256::digest(&self.ciphertext)),
             self.owner.ciphertext_sha256()
         );
         *self.objects.uploaded.lock().unwrap() = Some(UploadedObject {

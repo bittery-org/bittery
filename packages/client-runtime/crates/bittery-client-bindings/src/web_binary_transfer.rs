@@ -281,7 +281,7 @@ impl JsStagingUpload {
             self.cancel().await;
             return Err(BinaryTransferFailure::Invariant);
         }
-        let chunk_sha256 = format!("{:x}", Sha256::digest(bytes));
+        let chunk_sha256 = hex::encode(Sha256::digest(bytes));
         validate_sha256(bytes, &chunk_sha256).map_err(|_| BinaryTransferFailure::Invariant)?;
         let response = match invoke(
             &self.executor,

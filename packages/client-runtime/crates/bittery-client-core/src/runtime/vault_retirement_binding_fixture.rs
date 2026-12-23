@@ -234,7 +234,7 @@ impl Runtime {
                 &target.id,
             );
             use sha2::Digest;
-            let digest = format!("{:x}", sha2::Sha256::digest(&bytes));
+            let digest = hex::encode(sha2::Sha256::digest(&bytes));
             let artifact = attachment_move_artifact_ref(
                 &owner_account,
                 operation,

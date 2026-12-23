@@ -96,7 +96,7 @@ fn independently_derived_artifact_id(
         hasher.update((part.len() as u64).to_be_bytes());
         hasher.update(part);
     }
-    format!("{:x}", hasher.finalize())
+    hex::encode(hasher.finalize())
 }
 
 fn publication_proof_for(
@@ -175,7 +175,7 @@ async fn external_host_can_resume_an_exact_durable_generation_without_receiving_
     drop(SqliteAttachmentArtifactStore::open(&path).unwrap());
     let connection = Connection::open(&path).unwrap();
     let ciphertext = b"x";
-    let ciphertext_sha256 = format!("{:x}", Sha256::digest(ciphertext));
+    let ciphertext_sha256 = hex::encode(Sha256::digest(ciphertext));
     connection
         .execute(
             "INSERT INTO attachment_move_provisional_artifacts (

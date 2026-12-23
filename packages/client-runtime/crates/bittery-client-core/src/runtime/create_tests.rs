@@ -832,7 +832,7 @@ async fn accepted_share_freezes_hash_only_server_bytes_beside_muk_protected_capa
     let capability: ShareCapabilityPlaintext = serde_json::from_str(&plaintext).unwrap();
     assert_eq!(
         body.token_hash,
-        format!("{:x}", Sha256::digest(capability.token.as_bytes()))
+        hex::encode(Sha256::digest(capability.token.as_bytes()))
     );
     let durable_json = executor.recorded().join("\n");
     assert!(!durable_json.contains(&capability.token));

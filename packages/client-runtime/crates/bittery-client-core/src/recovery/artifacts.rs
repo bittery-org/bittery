@@ -34,7 +34,7 @@ impl Chunks {
         }
         if index != self.count
             || bytes.is_empty()
-            || declared_hash.is_some_and(|hash| hash != format!("{:x}", Sha256::digest(bytes)))
+            || declared_hash.is_some_and(|hash| hash != hex::encode(Sha256::digest(bytes)))
         {
             return Err(invalid());
         }
@@ -52,7 +52,7 @@ impl Chunks {
     fn complete(&self, byte_length: u64, count: u32, hash: &str) -> bool {
         self.byte_length == byte_length
             && self.count == count
-            && format!("{:x}", self.hash.clone().finalize()) == hash
+            && hex::encode(self.hash.clone().finalize()) == hash
     }
 }
 #[derive(Deserialize)]
@@ -853,7 +853,7 @@ mod tests {
     #[test]
     fn pending_published_provisional_requires_exact_published_metadata_binding() {
         let bytes = b"retained encrypted provisional chunk";
-        let hash = format!("{:x}", Sha256::digest(bytes));
+        let hash = hex::encode(Sha256::digest(bytes));
         let owner = attachment_move_artifact_ref(
             &"account".into(),
             "operation",

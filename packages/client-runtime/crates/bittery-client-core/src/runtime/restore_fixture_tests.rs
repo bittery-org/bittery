@@ -22,7 +22,7 @@ async fn bare_identity_fixture_restore_preserves_raw_work_without_authorizing_im
         "vault-cleanup",
         11,
         "image/png",
-        format!("{:x}", Sha256::digest(b"image-bytes")),
+        hex::encode(Sha256::digest(b"image-bytes")),
     )
     .unwrap();
     artifacts.begin(metadata.scope()).await.unwrap();
