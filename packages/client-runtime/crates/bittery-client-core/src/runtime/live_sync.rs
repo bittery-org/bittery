@@ -376,16 +376,16 @@ impl Runtime {
         http: &AuthHttpClient<'_>,
         cancellation: RequestCancellation,
     ) -> Result<(), RuntimeError> {
-        let _turn = tokio::select! {
-            biased;
-            () = cancellation.cancelled() => return Err(sync_cancelled()),
-            turn = self.take_turn(&identity.account_id) => turn,
-        };
         let execution = self.account_execution_lock(&identity.account_id)?;
         let _guard = tokio::select! {
             biased;
             () = cancellation.cancelled() => return Err(sync_cancelled()),
             guard = execution.lock() => guard,
+        };
+        let _turn = tokio::select! {
+            biased;
+            () = cancellation.cancelled() => return Err(sync_cancelled()),
+            turn = self.take_turn_fenced(&identity.account_id) => turn,
         };
         let mut rounds = 0;
         loop {

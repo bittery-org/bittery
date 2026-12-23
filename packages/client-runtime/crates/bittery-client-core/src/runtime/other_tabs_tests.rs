@@ -166,6 +166,8 @@ struct Browser {
     second: Tab,
     server: Arc<FakeServer>,
     clock: Arc<TestClock>,
+    /// Whoever holds it has the turn.
+    lock: Arc<tokio::sync::Mutex<()>>,
 }
 
 /// One Account that is unlocked in two tabs.
@@ -205,6 +207,7 @@ async fn browser() -> Browser {
         second: Tab::new(second, harness.account_id),
         server: harness.server,
         clock: harness.clock,
+        lock,
     }
 }
 
@@ -335,6 +338,30 @@ async fn both_tabs_edit_and_every_change_is_sent_once() {
     for driver in drivers {
         driver.await.unwrap();
     }
+}
+
+/// An import into a new Vault relies on the Sync before it, also while another tab has the turn.
+#[tokio::test]
+async fn a_request_does_not_overtake_the_work_that_waits_for_its_turn() {
+    let Browser { first, lock, .. } = browser().await;
+    first.create_item().await;
+    let other_tab = lock.lock().await;
+    let mut sending = Box::pin(first.runtime.dispatch_eligible_operations());
+    let mut request = Box::pin(first.create_item());
+    for _ in 0..50 {
+        assert!(is_pending(&mut sending).await);
+        assert!(is_pending(&mut request).await);
+    }
+    drop(other_tab);
+    sending.await;
+    request.await;
+}
+
+async fn is_pending<F: std::future::Future + Unpin>(future: &mut F) -> bool {
+    std::future::poll_fn(|context| {
+        std::task::Poll::Ready(std::pin::Pin::new(&mut *future).poll(context).is_pending())
+    })
+    .await
 }
 
 #[tokio::test]

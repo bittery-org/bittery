@@ -3,8 +3,8 @@ import { IndexedDbStorageError } from "./indexeddb-lifecycle";
 
 const LOCK = "bittery:runtime-storage";
 const TURN_LOCK = "bittery:runtime-server:";
-/** A tab whose request hangs must not keep the others from working. */
-const TURN_WAIT_MS = 30_000;
+/** The Account waits meanwhile, also with a lock, so a tab whose request hangs is not worth more. */
+const TURN_WAIT_MS = 5_000;
 const DATABASE = "bittery_replica";
 
 /**

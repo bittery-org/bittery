@@ -761,8 +761,6 @@ impl Runtime {
         snapshot: &ReplicaSnapshot,
         operation: &OperationRecord,
     ) -> AttemptOutcome {
-        // Another tab may have sent it while this one waited.
-        let turn = self.take_turn(&snapshot.account_id).await;
         if operation.superseded {
             return self.attempt_reseal(snapshot, operation).await;
         }
@@ -776,6 +774,8 @@ impl Runtime {
             Err(_) => return AttemptOutcome::Parked,
         };
         let _execution_guard = execution_lock.lock().await;
+        // Another tab may have sent it while this one waited.
+        let turn = self.take_turn_fenced(&account_id).await;
         if self.is_closed() || self.account_teardown_is_pending(&account_id) {
             return AttemptOutcome::Parked;
         }

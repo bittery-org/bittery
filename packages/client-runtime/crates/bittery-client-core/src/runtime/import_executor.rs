@@ -95,6 +95,7 @@ impl Runtime {
     ) -> Result<ImportExecutorPass, RuntimeError> {
         let execution_lock = self.account_execution_lock(account_id)?;
         let _guard = execution_lock.lock().await;
+        let _turn = self.take_turn_fenced(account_id).await;
         if self.is_closed() || self.account_teardown_is_pending(account_id) {
             return Ok(ImportExecutorPass::ParkedFenced);
         }

@@ -128,13 +128,13 @@ impl Runtime {
 
     /// One tab at a time sends and syncs, and it starts with what the one before it stored. So a
     /// change is sent once, although every tab knows it.
-    pub(super) async fn take_turn(&self, account_id: &AccountId) -> Option<Turn> {
+    ///
+    /// Caller holds Account execution, and has it before it waits here. Otherwise a request could
+    /// overtake the Sync that prepares the data for it, such as an import into a new Vault.
+    pub(super) async fn take_turn_fenced(&self, account_id: &AccountId) -> Option<Turn> {
         let turn = self.local_databases()?.turn(account_id).await?;
-        if let Ok(execution) = self.account_execution_lock(account_id) {
-            let _execution = execution.lock().await;
-            // The work itself reports storage that cannot be read.
-            let _ = self.follow_other_tabs_fenced(account_id).await;
-        }
+        // The work itself reports storage that cannot be read.
+        let _ = self.follow_other_tabs_fenced(account_id).await;
         Some(turn)
     }
 
