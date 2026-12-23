@@ -122,6 +122,11 @@ test.beforeAll(async ({ browser }) => {
 	await signIn(page, user);
 });
 
+// Every test comes to the Vault page from another one.
+test.beforeEach(async () => {
+	await gotoRoute(page, "/home", page.getByTestId("stat-vaults"));
+});
+
 test.afterEach(async () => {
 	await simulator.clearInterceptions();
 	await page.unrouteAll({ behavior: "ignoreErrors" });
@@ -136,8 +141,27 @@ function membersEndpoint(): string {
 	return `/api/v1/vaults/${vaultId}/members`;
 }
 
+/** Ask for the members, as opening their dialog does, and close the dialog again. */
+async function askForMembers(): Promise<void> {
+	await page.getByTestId("vault-menu-button").click();
+	await page
+		.getByRole("menuitem", {
+			name: uiText("vaults_detail_tab_members"),
+			exact: true,
+		})
+		.click();
+	const dialog = page.getByRole("dialog", {
+		name: uiText("vaults_nav_members_dialog_title"),
+	});
+	await expect(dialog).toBeVisible();
+	await page.keyboard.press("Escape");
+	await expect(dialog).toBeHidden();
+}
+
 /** Prove the vault route works right now, which also clears any stale toast. */
 async function expectVaultRouteHealthy(): Promise<void> {
+	// A toast stays as long as the pointer is over it.
+	await page.mouse.move(0, 0);
 	await gotoRoute(page, `/vaults/${vaultId}`, itemRow(page, seedTitle));
 	await expect(itemRow(page, seedTitle)).toBeVisible();
 	await expect(errorToast(page)).toHaveCount(0);
@@ -148,6 +172,7 @@ test("an unreachable API surfaces as an error toast with a retry action, and ret
 	await simulator.simulateDnsFailure(API_URL_PATTERN);
 
 	await gotoRoute(page, `/vaults/${vaultId}`, itemRow(page, seedTitle));
+	await askForMembers();
 	const toast = await pinnedErrorToast();
 	await expect(toast).toContainText(SERVER_PROBLEM);
 
@@ -163,7 +188,7 @@ test("an unreachable API surfaces as an error toast with a retry action, and ret
 	);
 	await retry.click();
 	await members;
-	await expect(errorToast(page)).toHaveCount(0);
+	await expectVaultRouteHealthy();
 });
 
 test("a page that needs the Server says so when it is gone, and opens on the next try", async () => {
@@ -182,7 +207,6 @@ test("a page that needs the Server says so when it is gone, and opens on the nex
 
 test("a slow API keeps nobody waiting for a Vault, and is not an error", async () => {
 	test.setTimeout(SETUP_BUDGET_MS);
-	await gotoRoute(page, "/home", page.getByTestId("stat-vaults"));
 	await simulator.simulateSlowNetwork(5000);
 	let answers = 0;
 	const count = (response: Response) => {
@@ -197,6 +221,7 @@ test("a slow API keeps nobody waiting for a Vault, and is not an error", async (
 		await gotoRoute(page, `/vaults/${vaultId}`, itemRow(page, seedTitle));
 		// The Items were there before the Server had said anything.
 		expect(answers).toBe(0);
+		await askForMembers();
 		await members;
 	} finally {
 		page.off("response", count);
@@ -235,6 +260,7 @@ test("an intermittent drop is reported but does not cost the route its data, and
 	// Items are read from the encrypted local cache, so the route keeps its
 	// contents even though the requests behind it were dropped.
 	await expect(itemRow(page, seedTitle)).toBeVisible();
+	await askForMembers();
 	// Without this the test would pass just as well with no failure injected.
 	// Polled, not read once: the cached items render long before the 1s/2s/4s
 	// retry backoff has spent the burst, so the count is still climbing here.
@@ -270,6 +296,7 @@ for (const failure of [
 			{ timeout: ERROR_SURFACE_TIMEOUT_MS },
 		);
 		await gotoRoute(page, `/vaults/${vaultId}`, itemRow(page, seedTitle));
+		await askForMembers();
 		const toast = await pinnedErrorToast();
 		expect((await response).status()).toBe(expectedStatus);
 
@@ -295,6 +322,7 @@ test("a request that never answers is not left hanging: it ends in the same erro
 	});
 
 	await gotoRoute(page, `/vaults/${vaultId}`, itemRow(page, seedTitle));
+	await askForMembers();
 	const toast = await pinnedErrorToast();
 	await expect(toast).toContainText(SERVER_PROBLEM);
 

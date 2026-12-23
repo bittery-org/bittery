@@ -197,7 +197,7 @@ export function useSignupForm({
 		}
 		// The Server accepts the invitation during the signup.
 		await navigate({
-			to: isInvitationSignup ? "/team" : (redirectTo ?? "/home"),
+			href: isInvitationSignup ? "/team" : (redirectTo ?? "/home"),
 		});
 	};
 

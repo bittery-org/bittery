@@ -476,6 +476,13 @@ function VaultDetailPage() {
 								<Skeleton className="h-13 rounded-none" />
 								<Skeleton className="h-13 rounded-none" />
 							</div>
+						) : membersQuery.isError && !membersQuery.data ? (
+							<p
+								role="alert"
+								className="rounded-xl border border-dashed p-5 text-muted-foreground text-sm"
+							>
+								{errorText(membersQuery.error)}
+							</p>
 						) : (
 							<VaultMemberList
 								vaultId={vaultId}

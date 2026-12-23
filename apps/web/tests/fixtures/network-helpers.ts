@@ -80,6 +80,7 @@ function problem(
 			status,
 			code,
 			detail,
+			instance: "/api/v1",
 			requestId: "e2e-request",
 			retryable: status === 429 || status === 503,
 		},
@@ -92,6 +93,7 @@ export interface ApiProblemBody {
 	status: number;
 	code: string;
 	detail: string;
+	instance: string;
 	requestId: string;
 	retryable: boolean;
 }
