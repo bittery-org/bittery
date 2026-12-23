@@ -178,7 +178,7 @@ test("Use a different account says when it failed, and then asks for everything"
 	await expect(different).toHaveCount(0);
 });
 
-test("Danger Zone deletion keeps its Account beside another one until all of it is gone", async ({
+test("Danger Zone deletion stays with its Account until all of it is gone, and then the other one is open", async ({
 	page,
 	browser,
 }) => {
@@ -288,9 +288,9 @@ test("Danger Zone deletion keeps its Account beside another one until all of it 
 	await expect(dialog).not.toContainText(fallback.email);
 	await allowRemoval(page);
 	await dialog.getByTestId("delete-account-confirm").click();
-	// Another Account of this browser is still there, so `/` leads to its lock screen.
-	await page.waitForURL("**/login", { timeout: VAULT_READY_TIMEOUT_MS });
-	await expect(page.locator("#email")).toHaveValue(fallback.email);
+	// The other Account of this browser is still open, so `/` leads there.
+	await page.waitForURL("**/home", { timeout: VAULT_READY_TIMEOUT_MS });
+	await expect(page.getByTestId("user-menu")).toContainText(fallback.email);
 	expect(deleteRequests).toBe(1);
 	expect(
 		await page.evaluate(() =>
