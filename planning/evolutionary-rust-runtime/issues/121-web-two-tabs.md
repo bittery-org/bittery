@@ -8,7 +8,6 @@ must not end the first one's Session. Locking one tab locks all tabs of that pro
 
 - When a Session has ended, for example because another device revoked it, the app keeps working locally,
   says that changes are not being sent, and offers to enter the master password. Nothing unsent is lost.
-- Unlock and sign-in tell a wrong password from a Server that does not answer.
 
 ## Done when
 
