@@ -5,6 +5,9 @@ import {
 
 import type { OperationProjection } from "@bittery/client-runtime/protocol";
 
+/** The Server refused the accepted work; it had no effect. */
+export class RuntimeOperationRejected extends Error {}
+
 /** Observe the durable Operation; detaching this waiter never cancels accepted work. */
 export function waitForRuntimeOperation(
 	client: RuntimeClient,
@@ -45,7 +48,7 @@ export function waitForRuntimeOperation(
 			if (!operation || operation.resolution === "pending") return;
 			cleanup();
 			if (operation.resolution === "rejected")
-				reject(new Error("Import Operation rejected"));
+				reject(new RuntimeOperationRejected("Operation rejected"));
 			else resolve(operation);
 		};
 		if (signal.aborted) {

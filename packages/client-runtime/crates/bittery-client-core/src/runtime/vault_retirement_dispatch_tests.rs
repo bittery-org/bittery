@@ -302,31 +302,6 @@ async fn a_held_retirement_does_not_delay_later_ordinary_work_for_another_accoun
     assert_eq!(harness.server.create_requests().len(), 1);
 }
 
-struct RetirementInterleavedHttp {
-    ordinary: HeldItemHttp,
-    images: super::super::dispatch_tests::ProductionVaultImageHttp,
-}
-
-#[async_trait]
-impl SerializedHttpExecutor for RetirementInterleavedHttp {
-    async fn invoke(&self, text: zeroize::Zeroizing<String>) -> Result<String, RuntimeError> {
-        let request: serde_json::Value = serde_json::from_str(&text).unwrap();
-        if request["url"]
-            .as_str()
-            .unwrap()
-            .contains("/vault-image-staging/")
-        {
-            self.images.invoke(text).await
-        } else {
-            self.ordinary.invoke(text).await
-        }
-    }
-
-    fn cancel(&self, id: &str) {
-        self.ordinary.cancel(id);
-    }
-}
-
 async fn poll_dispatch_to_wait(driver: std::pin::Pin<&mut impl std::future::Future<Output = ()>>) {
     let mut driver = driver;
     std::future::poll_fn(|context| {
@@ -338,23 +313,14 @@ async fn poll_dispatch_to_wait(driver: std::pin::Pin<&mut impl std::future::Futu
 
 #[tokio::test]
 async fn a_completed_stale_retirement_rechecks_accounts_excluded_from_the_current_scan() {
-    use super::super::{
-        dispatch_tests::DispatchImageSourcePort,
-        foreground_attachment_lifecycle::VaultRetirementProof,
-    };
-    use crate::{CreateVaultType, VaultImageSourceInput};
-
     let mut harness = seeded_with_existing_item(true, false).await;
     harness.runtime.close().await;
-    let http = Arc::new(RetirementInterleavedHttp {
-        ordinary: HeldItemHttp {
-            server: harness.server.clone(),
-            reached: tokio::sync::Semaphore::new(0),
-            release: tokio::sync::Semaphore::new(0),
-            first: std::sync::atomic::AtomicBool::new(true),
-            dropped: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-        },
-        images: Default::default(),
+    let http = Arc::new(HeldItemHttp {
+        server: harness.server.clone(),
+        reached: tokio::sync::Semaphore::new(0),
+        release: tokio::sync::Semaphore::new(0),
+        first: std::sync::atomic::AtomicBool::new(true),
+        dropped: Arc::new(std::sync::atomic::AtomicBool::new(false)),
     });
     harness.runtime = Runtime::with_test_dispatch_environment(
         harness.replica.clone(),
@@ -378,6 +344,9 @@ async fn a_completed_stale_retirement_rechecks_accounts_excluded_from_the_curren
     for account in [&first, &second, &third] {
         harness.runtime.replica.load(account).await.unwrap();
         harness.runtime.unlock_account(account).await.unwrap();
+    }
+    // B has no Session, so its accepted work parks once it owns B's execution fence.
+    for account in [&first, &third] {
         store_session(&harness.runtime, account, FIRST_TOKEN).await;
     }
     harness
@@ -386,34 +355,12 @@ async fn a_completed_stale_retirement_rechecks_accounts_excluded_from_the_curren
         .store_device_key(&DeviceKeyDocument::new([7; 32]))
         .await
         .unwrap();
-    harness.runtime.install_vault_image_ingress(
-        crate::VaultImageIngressFacade::new(
-            "retirement-driver-image-source",
-            Arc::new(DispatchImageSourcePort),
-            Arc::new(crate::MemoryVaultImageArtifactStore::default()),
-        )
-        .unwrap(),
-    );
     let (first_operation, _) = harness.accept_create().await;
     for account in [&second, &third] {
-        let request = if account == &second {
-            RuntimeRequest::CreateVault {
-                account_id: account.clone(),
-                name: "Selectively parked image".into(),
-                vault_type: CreateVaultType::Personal,
-                icon: "image".into(),
-                image_source: Some(VaultImageSourceInput {
-                    capability_id: "selected-image".into(),
-                    byte_length: 11,
-                    content_type: "image/png".into(),
-                }),
-            }
-        } else {
-            RuntimeRequest::CreateItem {
-                account_id: account.clone(),
-                vault_id: TEST_VAULT_ID.into(),
-                draft: draft(),
-            }
+        let request = RuntimeRequest::CreateItem {
+            account_id: account.clone(),
+            vault_id: TEST_VAULT_ID.into(),
+            draft: draft(),
         };
         assert!(matches!(
             harness
@@ -421,30 +368,11 @@ async fn a_completed_stale_retirement_rechecks_accounts_excluded_from_the_curren
                 .request(request, RequestCancellation::new())
                 .await
                 .unwrap(),
-            RuntimeResponse::Accepted { .. } | RuntimeResponse::VaultCreationAccepted { .. }
+            RuntimeResponse::Accepted { .. }
         ));
     }
     let second_before = harness.runtime.replica.snapshot(&second).unwrap();
-    let image = second_before.operations[0].clone();
-    let selective = harness
-        .runtime
-        .foreground_attachments
-        .begin_vault_retirement(
-            &second,
-            &second_before.incarnation,
-            &[image.vault_id().to_owned()],
-            VaultRetirementProof::DurableJournal {
-                revision: second_before.revision,
-            },
-        )
-        .unwrap();
-    selective.drain().await;
-    harness
-        .runtime
-        .foreground_attachments
-        .acknowledge_vault_retirement(&selective)
-        .unwrap();
-    assert!(!harness.runtime.has_vault_retirement_work(&second_before));
+    let parked = second_before.operations[0].clone();
     // The existing fixture's second Vault can retire without fencing the accepted Item.
     retire(&harness.runtime, &first, "vault-2").await;
     let first_before = harness.runtime.replica.snapshot(&first).unwrap();
@@ -457,7 +385,7 @@ async fn a_completed_stale_retirement_rechecks_accounts_excluded_from_the_curren
 
     // The surviving driver captures A as active, then waits on B's execution fence.
     poll_dispatch_to_wait(driver.as_mut()).await;
-    assert_eq!(http.ordinary.reached.available_permits(), 0);
+    assert_eq!(http.reached.available_permits(), 0);
     // Another existing caller completes the same local duty under A's execution fence.
     harness
         .runtime
@@ -469,13 +397,14 @@ async fn a_completed_stale_retirement_rechecks_accounts_excluded_from_the_curren
         .has_vault_retirement_work(&harness.runtime.replica.snapshot(&first).unwrap()));
     drop(second_held);
     poll_dispatch_to_wait(driver.as_mut()).await;
-    assert_eq!(http.ordinary.reached.available_permits(), 1);
+    assert_eq!(http.reached.available_permits(), 1);
     assert!(harness.server.create_requests().is_empty());
 
     // C's real response forces a new scan and consumes the earlier cleanup wake. A's stale
-    // retirement future survives that scan; B's existing selective fence still parks its image.
+    // retirement future survives that scan, which waits on B again.
+    harness.runtime.clear_waiting_reason(&second);
     let second_held = second_execution.lock().await;
-    http.ordinary.release.add_permits(1);
+    http.release.add_permits(1);
     poll_dispatch_to_wait(driver.as_mut()).await;
     assert_eq!(harness.server.create_requests().len(), 1);
     assert!(harness
@@ -489,7 +418,7 @@ async fn a_completed_stale_retirement_rechecks_accounts_excluded_from_the_curren
         harness.runtime.replica.snapshot(&first).unwrap().operations,
         vec![original.clone()]
     );
-    assert!(!http.ordinary.dropped.load(Ordering::SeqCst));
+    assert!(!http.dropped.load(Ordering::SeqCst));
     drop(first_held);
     poll_dispatch_to_wait(driver.as_mut()).await;
     // Completing the already-acknowledged attempt does not publish another authority wake.
@@ -513,7 +442,7 @@ async fn a_completed_stale_retirement_rechecks_accounts_excluded_from_the_curren
             .snapshot(&second)
             .unwrap()
             .operations,
-        vec![image]
+        vec![parked]
     );
     let requests = harness.server.create_requests();
     assert_eq!(requests.len(), 2);
@@ -523,6 +452,6 @@ async fn a_completed_stale_retirement_rechecks_accounts_excluded_from_the_curren
     );
     assert_eq!(requests[1].body, original.request.body);
     assert!(harness.timer.requested().is_empty());
-    assert!(!http.ordinary.dropped.load(Ordering::SeqCst));
+    assert!(!http.dropped.load(Ordering::SeqCst));
     harness.runtime.close().await;
 }

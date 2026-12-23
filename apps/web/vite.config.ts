@@ -67,7 +67,6 @@ export default defineConfig({
 				"nanoid",
 				"next-themes",
 				"pdf-lib",
-				"qrcode.react",
 				"@tanstack/react-router > @tanstack/react-store > use-sync-external-store/shim",
 				"@tanstack/react-router > @tanstack/react-store > use-sync-external-store/shim/with-selector",
 				"@bittery/core > zxcvbn",

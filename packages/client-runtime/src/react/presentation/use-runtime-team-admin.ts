@@ -83,6 +83,15 @@ export function useRuntimeUpdateTeam(hostKeys: readonly QueryKey[] = []) {
 	});
 }
 
+/** Sets the current Team's picture, or removes it with `file: null`. Online-only. */
+export function useRuntimeSetTeamImage(hostKeys: readonly QueryKey[] = []) {
+	return useRuntimeServerCommand<CommandInput<"setTeamImage">, void>({
+		send: (runtime, accountId, input, signal) =>
+			runtime.setTeamImage({ accountId, ...input }, { signal }),
+		invalidates: () => [...teamAdminServerReadKeys(), ...hostKeys],
+	});
+}
+
 /**
  * Deletes the current Team. Online-only. The Account's new personal Team changes its plan,
  * entitlements and role, so those reads refresh too; its access changes arrive through

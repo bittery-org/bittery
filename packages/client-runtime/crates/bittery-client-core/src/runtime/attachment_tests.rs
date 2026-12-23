@@ -1967,7 +1967,6 @@ async fn accept_unrelated_vault_creation(harness: &AttachmentHarness) {
                 name: "Unrelated vault".into(),
                 vault_type: crate::CreateVaultType::Personal,
                 icon: "lock".into(),
-                image_source: None,
             },
             RequestCancellation::new(),
         )

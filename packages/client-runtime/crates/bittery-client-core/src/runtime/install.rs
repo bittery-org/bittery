@@ -84,55 +84,18 @@ impl Runtime {
             .await
     }
 
-    /// Caller holds catalog serialization. Admission under Account execution only loads this
-    /// existing secret and must never acquire catalog serialization in the opposite order.
-    pub(super) async fn ensure_image_device_key_under_catalog(
+    /// The Device key wraps every stored master unlock key. Caller holds catalog serialization.
+    pub(super) async fn ensure_device_key(
         &self,
         entropy: &dyn InstallationEntropy,
     ) -> Result<DeviceKeyDocument, RuntimeError> {
         if let Some(document) = self.platform_storage.load_device_key().await? {
             return Ok(document);
         }
-        let catalog = self.platform_storage.load_device_catalog().await?;
-        if let Some(catalog) = catalog {
-            for account in catalog.accounts {
-                let snapshot = self.replica.load_uncached(&account.account_id).await?;
-                if snapshot.is_none() && account.active_incarnation.is_some() {
-                    return Err(RuntimeError::new(
-                        RuntimeErrorCode::StorageUnavailable,
-                        "Device key initialization requires installed Account inventory",
-                    ));
-                }
-                if snapshot.is_some_and(|snapshot| {
-                    snapshot.operations.iter().any(|operation| {
-                        operation
-                            .vault_image()
-                            .is_some_and(|image| image.protected_witness.is_some())
-                    })
-                }) {
-                    return Err(RuntimeError::new(
-                        RuntimeErrorCode::StorageUnavailable,
-                        "Device key is missing for accepted protected Vault images",
-                    ));
-                }
-            }
-        }
         let document = DeviceKeyDocument::new(entropy.generate_device_key());
         self.ensure_not_closed()?;
         self.platform_storage.store_device_key(&document).await?;
         Ok(document)
-    }
-
-    pub(super) async fn require_image_device_key(&self) -> Result<DeviceKeyDocument, RuntimeError> {
-        self.platform_storage
-            .load_device_key()
-            .await?
-            .ok_or_else(|| {
-                RuntimeError::new(
-                    RuntimeErrorCode::StorageUnavailable,
-                    "Device key for protected Vault images is unavailable",
-                )
-            })
     }
 
     #[cfg(test)]
@@ -372,7 +335,7 @@ impl Runtime {
             &verified.normalized_server_url,
             &verified.user.id,
         )?;
-        let device_key = self.ensure_image_device_key_under_catalog(entropy).await?;
+        let device_key = self.ensure_device_key(entropy).await?;
         let prepared = prepare_authenticated_installation(
             verified,
             evidence,

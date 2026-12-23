@@ -482,8 +482,7 @@ pub(super) fn prepare_commit(
             PlanMutation::RemoveAllProtectedShareCapabilities => {
                 unreachable!("bulk Share capability deletion is collected above")
             }
-            PlanMutation::RescheduleOperation(OperationRecord { operation_id, .. })
-            | PlanMutation::CheckpointCreateVault(OperationRecord { operation_id, .. }) => {
+            PlanMutation::RescheduleOperation(OperationRecord { operation_id, .. }) => {
                 let synchronized = next
                     .operations
                     .iter()
@@ -526,21 +525,6 @@ pub(super) fn prepare_commit(
             | PlanMutation::FailAccount { .. }
             | PlanMutation::AcknowledgeLostChanges => {
                 unreachable!("completion and failure writes are collected above")
-            }
-            PlanMutation::CompleteCreateVaultCleanup { operation_id, .. } => {
-                let receipt = next
-                    .receipts
-                    .iter()
-                    .find(|receipt| receipt.operation_id == *operation_id)
-                    .ok_or_else(|| replica_invariant("cleanup receipt disappeared"))?;
-                PreparedReplicaWrite::Put {
-                    row: stored_row(
-                        ReplicaStore::OperationReceipts,
-                        &plan.account_id,
-                        operation_id,
-                        receipt,
-                    )?,
-                }
             }
         });
     }

@@ -212,12 +212,7 @@ impl Runtime {
                 .lock()
                 .expect("Attachment Download facade lock poisoned")
                 .clone();
-            let image = self
-                .vault_image_ingress
-                .lock()
-                .expect("Vault image ingress lock poisoned")
-                .clone();
-            let (upload, download, image) = tokio::join!(
+            let (upload, download) = tokio::join!(
                 async {
                     match upload {
                         Some(port) => port
@@ -236,16 +231,9 @@ impl Runtime {
                         None => Ok(()),
                     }
                 },
-                async {
-                    match image {
-                        Some(port) => port.complete_vault_retirement(account, ids).await,
-                        None => Ok(()),
-                    }
-                },
             );
             upload?;
             download?;
-            image?;
             let token = {
                 let _publication = self.publication.lock().expect("publication lock poisoned");
                 let fresh = self.require_retirement_incarnation(&current)?;
@@ -720,12 +708,7 @@ impl Runtime {
             .lock()
             .expect("Attachment Download facade lock poisoned")
             .clone();
-        let image = self
-            .vault_image_ingress
-            .lock()
-            .expect("Vault image ingress lock poisoned")
-            .clone();
-        let ((), upload_result, download_result, image_result) = tokio::join!(
+        let ((), upload_result, download_result) = tokio::join!(
             retirement.drain(),
             async {
                 match upload {
@@ -745,16 +728,9 @@ impl Runtime {
                     None => Ok(()),
                 }
             },
-            async {
-                match image {
-                    Some(port) => port.retire_vaults(account, ids).await,
-                    None => Ok(()),
-                }
-            },
         );
         upload_result?;
         download_result?;
-        image_result?;
         self.require_retirement_incarnation(&expected)?;
         // A borrowed document and a dormant independent document are separate key-retirement duties.
         if self.ready.load(Ordering::SeqCst) {
@@ -784,8 +760,6 @@ impl Runtime {
                     .await?;
             }
         }
-        let current = self.require_retirement_incarnation(&expected)?;
-        self.sweep_retired_vault_images(&current, ids).await?;
         let current = self.require_retirement_incarnation(&expected)?;
         if journal_present {
             let result = self

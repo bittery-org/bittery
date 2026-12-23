@@ -195,8 +195,6 @@ fn assert_accepted_operation_unchanged(
         request,
         request_fingerprint,
         accepted_item_category,
-        create_vault,
-        update_vault,
         scheduling,
     } = original;
     assert_eq!(
@@ -207,8 +205,6 @@ fn assert_accepted_operation_unchanged(
             &current.request,
             &current.request_fingerprint,
             &current.accepted_item_category,
-            &current.create_vault,
-            &current.update_vault,
         ),
         (
             operation_id,
@@ -217,8 +213,6 @@ fn assert_accepted_operation_unchanged(
             request,
             request_fingerprint,
             accepted_item_category,
-            create_vault,
-            update_vault,
         ),
         "selective retirement preserves every immutable accepted Operation field",
     );

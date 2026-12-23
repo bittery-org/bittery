@@ -27,7 +27,7 @@ test("native Runtime signs in and restores its SQLite Replica after process rest
 	await nativeFoundationAcceptance(page, false);
 });
 
-test("native Runtime consumes incoming Travel policy while retaining protected images", async ({
+test("native Runtime consumes incoming Travel policy while retaining an accepted Vault edit", async ({
 	page,
 }) => {
 	await nativeFoundationAcceptance(page, true);
@@ -297,16 +297,12 @@ async function nativeFoundationAcceptance(
 			else expect(network.travelDisableEvidence.policyReadsPrevented).toBe(0);
 		}
 		console.info(deletionEvidence);
-		const protectedImageEvidence =
-			"Actual native protected Create image survived a process restart, uploaded original bytes, and completed exact terminal cleanup";
-		expect(stderr).toContain(protectedImageEvidence);
-		console.info(protectedImageEvidence);
-		const protectedUpdateEvidence =
-			"Actual native offline protected Update preserved original intent through a restart, uploaded exact PNG bytes, and reconciled current Vault authority";
-		expect(stderr).toContain(protectedUpdateEvidence);
-		console.info(protectedUpdateEvidence);
+		const editEvidence =
+			"Actual native Vault edit accepted offline kept its request through a restart and reached current Vault authority";
+		expect(stderr).toContain(editEvidence);
+		console.info(editEvidence);
 		const hiddenEvidence =
-			"Actual native incoming hidden Vault policy erased authority, fenced image access, and retained exact ciphertext with zero signed uploads before proof-backed restoration";
+			"Actual native incoming hidden Vault policy erased authority, refused a new edit and kept the accepted edit until the Vault was visible again";
 		if (incomingTravel) {
 			expect(stderr).toContain(hiddenEvidence);
 			console.info(hiddenEvidence);

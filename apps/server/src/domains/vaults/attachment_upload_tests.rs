@@ -88,11 +88,9 @@ async fn an_object_of_another_size_is_never_registered() {
     with_api_test_app_state(
         "attachment_upload_size",
         |state| {
-            state.with_object_storage(Arc::new(RecordingObjectStorage::succeeding_exact_object(
-                storage_size() + 1,
-                "application/octet-stream",
-                &"a".repeat(64),
-            )))
+            state.with_object_storage(Arc::new(
+                RecordingObjectStorage::succeeding_with_object_size(storage_size() + 1),
+            ))
         },
         |app| async move {
             let fixture = build_vault_router_fixture(&app.pool).await;
@@ -187,10 +185,8 @@ async fn a_reservation_ends_with_the_item_vault_user_or_team_it_belongs_to() {
 async fn an_upload_that_expires_while_its_object_is_checked_is_not_registered() {
     let started = Arc::new(tokio::sync::Notify::new());
     let release = Arc::new(tokio::sync::Notify::new());
-    let storage = Arc::new(RecordingObjectStorage::succeeding_with_delayed_exact_head(
+    let storage = Arc::new(RecordingObjectStorage::succeeding_with_delayed_head(
         storage_size(),
-        "application/octet-stream",
-        &"a".repeat(64),
         started.clone(),
         release.clone(),
     ));
@@ -226,8 +222,7 @@ async fn an_upload_that_expires_while_its_object_is_checked_is_not_registered() 
                     .execute(&app.pool)
                     .await
                     .unwrap();
-                let storage = app.state.object_storage.as_ref();
-                let cleaned = cleanup_pending_attachment_uploads(&app.pool, storage).await;
+                let cleaned = cleanup_pending_attachment_uploads(&app.pool).await;
                 release.notify_one();
                 cleaned.unwrap()
             };

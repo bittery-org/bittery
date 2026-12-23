@@ -231,24 +231,6 @@ fn teardown_harness(fault: Fault) -> Harness {
     build_teardown_harness(fault, true)
 }
 
-impl ReplicaPort {
-    pub(super) fn fail_next_guarded_commit(&self) {
-        self.fail_commit.store(true, Ordering::SeqCst);
-    }
-}
-
-pub(super) fn create_vault_teardown_harness(
-) -> (Arc<Runtime>, Arc<InMemoryReplica>, Arc<ReplicaPort>) {
-    let harness = teardown_harness(Fault::None);
-    (harness.runtime, harness.persistence, harness.replica_port)
-}
-
-pub(super) fn unopened_create_vault_teardown_harness(
-) -> (Arc<Runtime>, Arc<InMemoryReplica>, Arc<ReplicaPort>) {
-    let harness = build_teardown_harness(Fault::None, false);
-    (harness.runtime, harness.persistence, harness.replica_port)
-}
-
 /// A Runtime that has not finished `open()`. A user reaches for "wipe this Device" exactly here,
 /// so every Device phase has to work with no restored Account and no Replica cache.
 fn wedged_teardown_harness(fault: Fault) -> Harness {

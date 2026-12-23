@@ -49,6 +49,37 @@ describe("Bittery API facade", () => {
 		expect(response.outcome).toBe("deleted");
 	});
 
+	test("sends a Vault image as raw bytes", async () => {
+		const requests: Request[] = [];
+		const client = createApiClient({
+			serverUrl: "https://api.example.test",
+			supportedApiMajors: [1],
+			getAccessToken: () => "opaque-session",
+			getClientMetadata: () => ({
+				id: "client-123",
+				platform: "desktop",
+				version: "0.5.1",
+			}),
+			fetch: async (request) => {
+				requests.push(request);
+				return Response.json({ success: true });
+			},
+		});
+		const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 0xff]);
+
+		await client.vaults.setImage("vault-1", new Blob([bytes]));
+		await client.vaults.removeImage("vault-1");
+
+		expect(requests.map(({ method, url }) => `${method} ${url}`)).toEqual([
+			"PUT https://api.example.test/api/v1/vaults/vault-1/image",
+			"DELETE https://api.example.test/api/v1/vaults/vault-1/image",
+		]);
+		expect(requests[0]?.headers.get("Content-Type")).toBe(
+			"application/octet-stream",
+		);
+		expect(await requests[0]?.bytes()).toEqual(bytes);
+	});
+
 	test("drains issued vault-key pages with a request-scoped bearer token", async () => {
 		const requests: Request[] = [];
 		let providerCalls = 0;

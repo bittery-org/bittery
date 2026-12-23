@@ -29,7 +29,6 @@ mod sqlite_schema;
 #[cfg(not(target_arch = "wasm32"))]
 #[doc(hidden)]
 pub use sqlite_schema::validate as validate_native_sqlite_schema;
-mod vault_image;
 mod wire;
 
 #[cfg(any(test, feature = "binding-test-harness"))]
@@ -90,8 +89,8 @@ pub use protocol::{
     TeardownPhase, TeardownScope, TeardownStatus, TotpAlgorithm, TotpDigits,
     TravelModeCommandResult, TravelModeEnforcement, TravelModePolicy, TravelModeProjection,
     VaultExportItem, VaultExportProjection, VaultExportRetirementReason, VaultIconPatch,
-    VaultImageChange, VaultImageSourceInput, VaultProjection, VaultProjectionRole,
-    VaultProjectionType, WritableVaultCatalogProjection, WritableVaultProjection,
+    VaultProjection, VaultProjectionRole, VaultProjectionType, WritableVaultCatalogProjection,
+    WritableVaultProjection,
 };
 
 #[cfg(feature = "generators")]
@@ -115,16 +114,6 @@ pub use runtime::{
     LocalDatabases, TeardownHostCleanup, TeardownHostCleanupRequest, TeardownHostCleanupResponse,
 };
 pub use runtime::{ObservationHandle, Runtime};
-pub use vault_image::protected::{ProtectedImageMetadata, ProtectedImageWitness};
-#[cfg(not(target_arch = "wasm32"))]
-pub use vault_image::SqliteVaultImageArtifactStore;
-pub use vault_image::{
-    MemoryVaultImageArtifactStore, PreparedVaultImage, VaultImageArtifactGeneration,
-    VaultImageArtifactMetadata, VaultImageArtifactPort, VaultImageArtifactScope,
-    VaultImageChunkWrite, VaultImageIngress, VaultImageIngressFacade, VaultImagePublication,
-    VaultImageSource, VaultImageSourceError, VaultImageSourceGrant, VaultImageSourcePort,
-    VAULT_IMAGE_CHUNK_BYTES, VAULT_IMAGE_MAX_BYTES,
-};
 
 #[doc(hidden)]
 pub use replica::persistence_contract::{ReplicaHead, ReplicaStore};

@@ -93,8 +93,6 @@ pub(crate) fn test_operation(operation_id: &str, item_id: &str) -> OperationReco
         },
         request_fingerprint: Sha256Fingerprint::of_bytes(&body),
         accepted_item_category: None,
-        update_vault: None,
-        create_vault: None,
         scheduling: OperationSchedulingState::default(),
     }
 }

@@ -75,44 +75,6 @@ export class WebClientRuntime {
     wasm.__wbg_webclientruntime_free(ptr, 0);
   }
   /**
-   * @param {string} account_id
-   * @param {string} operation_id
-   * @returns {Promise<void>}
-   */
-  beginVaultImageAcceptance(account_id, operation_id) {
-    let ptr0, len0, ptr1, len1;
-    try {
-      ptr0 = passStringToWasm0(
-        account_id,
-        wasm.__wbindgen_malloc,
-        wasm.__wbindgen_realloc,
-      );
-      len0 = WASM_VECTOR_LEN;
-      ptr1 = passStringToWasm0(
-        operation_id,
-        wasm.__wbindgen_malloc,
-        wasm.__wbindgen_realloc,
-      );
-      len1 = WASM_VECTOR_LEN;
-    } catch (e) {
-      if (ptr1) {
-        wasm.__wbindgen_free(ptr1, len1 * 1, 1);
-      }
-      if (ptr0) {
-        wasm.__wbindgen_free(ptr0, len0 * 1, 1);
-      }
-      throw e;
-    }
-    const ret = wasm.webclientruntime_beginVaultImageAcceptance(
-      this.__wbg_ptr,
-      ptr0,
-      len0,
-      ptr1,
-      len1,
-    );
-    return ret;
-  }
-  /**
    * @param {string} observation_id
    * @returns {string}
    */
@@ -162,44 +124,6 @@ export class WebClientRuntime {
    */
   close() {
     const ret = wasm.webclientruntime_close(this.__wbg_ptr);
-    return ret;
-  }
-  /**
-   * @param {string} account_id
-   * @param {string} operation_id
-   * @returns {Promise<void>}
-   */
-  endVaultImageAcceptance(account_id, operation_id) {
-    let ptr0, len0, ptr1, len1;
-    try {
-      ptr0 = passStringToWasm0(
-        account_id,
-        wasm.__wbindgen_malloc,
-        wasm.__wbindgen_realloc,
-      );
-      len0 = WASM_VECTOR_LEN;
-      ptr1 = passStringToWasm0(
-        operation_id,
-        wasm.__wbindgen_malloc,
-        wasm.__wbindgen_realloc,
-      );
-      len1 = WASM_VECTOR_LEN;
-    } catch (e) {
-      if (ptr1) {
-        wasm.__wbindgen_free(ptr1, len1 * 1, 1);
-      }
-      if (ptr0) {
-        wasm.__wbindgen_free(ptr0, len0 * 1, 1);
-      }
-      throw e;
-    }
-    const ret = wasm.webclientruntime_endVaultImageAcceptance(
-      this.__wbg_ptr,
-      ptr0,
-      len0,
-      ptr1,
-      len1,
-    );
     return ret;
   }
   /**
@@ -327,103 +251,6 @@ export class WebClientRuntime {
     return ret;
   }
   /**
-   * @param {string} runtime_incarnation
-   * @param {string} account_id
-   * @param {string} operation_id
-   * @param {string} vault_id
-   * @param {string} capability_id
-   * @param {string} content_type
-   * @param {bigint} byte_length
-   * @returns {Promise<string>}
-   */
-  prepareVaultImageForOperation(
-    runtime_incarnation,
-    account_id,
-    operation_id,
-    vault_id,
-    capability_id,
-    content_type,
-    byte_length,
-  ) {
-    const val7 = BigInt.asIntN(64, byte_length);
-    let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5;
-    try {
-      ptr0 = passStringToWasm0(
-        runtime_incarnation,
-        wasm.__wbindgen_malloc,
-        wasm.__wbindgen_realloc,
-      );
-      len0 = WASM_VECTOR_LEN;
-      ptr1 = passStringToWasm0(
-        account_id,
-        wasm.__wbindgen_malloc,
-        wasm.__wbindgen_realloc,
-      );
-      len1 = WASM_VECTOR_LEN;
-      ptr2 = passStringToWasm0(
-        operation_id,
-        wasm.__wbindgen_malloc,
-        wasm.__wbindgen_realloc,
-      );
-      len2 = WASM_VECTOR_LEN;
-      ptr3 = passStringToWasm0(
-        vault_id,
-        wasm.__wbindgen_malloc,
-        wasm.__wbindgen_realloc,
-      );
-      len3 = WASM_VECTOR_LEN;
-      ptr4 = passStringToWasm0(
-        capability_id,
-        wasm.__wbindgen_malloc,
-        wasm.__wbindgen_realloc,
-      );
-      len4 = WASM_VECTOR_LEN;
-      ptr5 = passStringToWasm0(
-        content_type,
-        wasm.__wbindgen_malloc,
-        wasm.__wbindgen_realloc,
-      );
-      len5 = WASM_VECTOR_LEN;
-    } catch (e) {
-      if (ptr5) {
-        wasm.__wbindgen_free(ptr5, len5 * 1, 1);
-      }
-      if (ptr4) {
-        wasm.__wbindgen_free(ptr4, len4 * 1, 1);
-      }
-      if (ptr3) {
-        wasm.__wbindgen_free(ptr3, len3 * 1, 1);
-      }
-      if (ptr2) {
-        wasm.__wbindgen_free(ptr2, len2 * 1, 1);
-      }
-      if (ptr1) {
-        wasm.__wbindgen_free(ptr1, len1 * 1, 1);
-      }
-      if (ptr0) {
-        wasm.__wbindgen_free(ptr0, len0 * 1, 1);
-      }
-      throw e;
-    }
-    const ret = wasm.webclientruntime_prepareVaultImageForOperation(
-      this.__wbg_ptr,
-      ptr0,
-      len0,
-      ptr1,
-      len1,
-      ptr2,
-      len2,
-      ptr3,
-      len3,
-      ptr4,
-      len4,
-      ptr5,
-      len5,
-      val7,
-    );
-    return ret;
-  }
-  /**
    * @param {string} request_id
    * @param {string} request_json
    * @returns {Promise<string>}
@@ -485,9 +312,6 @@ export class WebClientRuntime {
    * @param {any} download_sink_executor
    * @param {any} upload_source_executor
    * @param {Function} take_upload_source_binary
-   * @param {any} vault_image_artifact_executor
-   * @param {any} vault_image_source_executor
-   * @param {string} runtime_incarnation
    * @returns {WebClientRuntime}
    */
   static withConfiguredHost(
@@ -502,11 +326,8 @@ export class WebClientRuntime {
     download_sink_executor,
     upload_source_executor,
     take_upload_source_binary,
-    vault_image_artifact_executor,
-    vault_image_source_executor,
-    runtime_incarnation,
   ) {
-    let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3;
+    let ptr0, len0, ptr1, len1, ptr2, len2;
     try {
       ptr0 = passStringToWasm0(
         client_id,
@@ -526,16 +347,7 @@ export class WebClientRuntime {
         wasm.__wbindgen_realloc,
       );
       len2 = WASM_VECTOR_LEN;
-      ptr3 = passStringToWasm0(
-        runtime_incarnation,
-        wasm.__wbindgen_malloc,
-        wasm.__wbindgen_realloc,
-      );
-      len3 = WASM_VECTOR_LEN;
     } catch (e) {
-      if (ptr3) {
-        wasm.__wbindgen_free(ptr3, len3 * 1, 1);
-      }
       if (ptr2) {
         wasm.__wbindgen_free(ptr2, len2 * 1, 1);
       }
@@ -562,10 +374,6 @@ export class WebClientRuntime {
       download_sink_executor,
       upload_source_executor,
       take_upload_source_binary,
-      vault_image_artifact_executor,
-      vault_image_source_executor,
-      ptr3,
-      len3,
     );
     if (ret[2]) {
       throw takeFromExternrefTable0(ret[1]);
@@ -2933,10 +2741,6 @@ function __wbg_get_imports() {
         return ret;
       }, arguments);
     },
-    __wbg_get_d7176cfb76d71114: function (arg0, arg1) {
-      const ret = arg0[arg1 >>> 0];
-      return ret;
-    },
     __wbg_get_unchecked_e6325ad374eff861: function (arg0, arg1) {
       const ret = arg0[arg1 >>> 0];
       return ret;
@@ -2951,16 +2755,6 @@ function __wbg_get_imports() {
       const ret = result;
       return ret;
     },
-    __wbg_instanceof_Object_97e16a01fd368661: function (arg0) {
-      let result;
-      try {
-        result = arg0 instanceof Object;
-      } catch (_) {
-        result = false;
-      }
-      const ret = result;
-      return ret;
-    },
     __wbg_instanceof_Promise_59148c6049d0e3a0: function (arg0) {
       let result;
       try {
@@ -2969,10 +2763,6 @@ function __wbg_get_imports() {
         result = false;
       }
       const ret = result;
-      return ret;
-    },
-    __wbg_keys_105f5c0857898f84: function (arg0) {
-      const ret = Object.keys(arg0);
       return ret;
     },
     __wbg_length_186163212ffe79c3: function (arg0) {
@@ -3108,7 +2898,7 @@ function __wbg_get_imports() {
       return ret;
     },
     __wbindgen_generic_0000000000000001: function (arg0, arg1) {
-      // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 1248, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
+      // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 1131, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
       const ret = makeMutClosure(
         arg0,
         arg1,

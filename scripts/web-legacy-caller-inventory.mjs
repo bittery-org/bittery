@@ -5,7 +5,7 @@
  * A caller is a production module under `apps/web/src` that either contains a legacy access
  * site itself or imports, from a workspace package, a symbol whose defining module reaches one.
  * Package symbols are resolved through re-export barrels by name, so importing
- * `useAvailableTags` from `@bittery/core/hooks` does not count as importing `useTeamAvatar`.
+ * `useAvailableTags` from `@bittery/core/hooks` does not count as importing `useVaultInfo`.
  * Type-only imports never count: they do not execute.
  *
  * Legacy access sites (see `SITE_RULES`):
@@ -59,11 +59,6 @@ export const OWNERS = new Map([
 	["apps/web/src/hooks/use-signup-form.ts", "116"],
 	["apps/web/src/routes/_auth/recover.tsx", "116"],
 	["apps/web/src/lib/recovery-session.ts", "116"],
-	// 117: Team avatar upload and removal (`useTeamAvatar`, `image-uploads`).
-	["apps/web/src/components/teams/team-settings.tsx", "117"],
-	// 118: Vault rename, image, deletion and type conversion (`VaultService`).
-	["apps/web/src/routes/_app/vaults/route.tsx", "118"],
-	["apps/web/src/routes/_app/vaults/$vaultId/index.tsx", "118"],
 	// 119: invitation-link accept and decline (their `/public` handlers require a Session).
 	["apps/web/src/routes/_auth/invite.$token.tsx", "119"],
 	// 120: Travel Mode unlock-policy check (`AccountSessionManager.verifyUnlockPolicy`).
@@ -76,8 +71,6 @@ export const ACCEPTED_OWNERS = new Set([
 	"107",
 	"115",
 	"116",
-	"117",
-	"118",
 	"119",
 	"120",
 	"wiring",

@@ -1,5 +1,6 @@
 //! Closed, online-only Team administration for one unlocked Account: the admin console's
-//! Team and member reads, one member's access, its audit log, and three simple commands.
+//! Team and member reads, one member's access, its audit log, and simple commands on a Team or a
+//! Vault. The Server alone decides who may do what.
 //!
 //! Every request is Account-scoped and carries only typed fields; the host never supplies a
 //! URL, method, header, body, cursor or credential. An unreachable Server is
@@ -17,8 +18,9 @@ use crate::{
         TeamAdminData, TeamMemberAccess, TeamMemberDevice, TeamMemberShareLink,
         TeamMemberShareLinkStatus, TeamMemberVaultAccess,
     },
-    server_contract,
+    server_contract, CreateVaultType,
 };
+use base64::{engine::general_purpose::STANDARD, Engine as _};
 
 const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
     cancelled,
@@ -116,9 +118,83 @@ impl Runtime {
                 )
                 .await
             }
+            RuntimeRequest::SetTeamImage { team_id, image, .. } => {
+                require_identifier(&team_id)?;
+                let image = &picture(&image)?;
+                let team_id = &team_id;
+                let route = TeamAdminMutationRoute::SetTeamImage { team_id, image };
+                change_team(flow, route, team_id).await
+            }
+            RuntimeRequest::RemoveTeamImage { team_id, .. } => {
+                require_identifier(&team_id)?;
+                let team_id = &team_id;
+                let route = TeamAdminMutationRoute::RemoveTeamImage { team_id };
+                change_team(flow, route, team_id).await
+            }
+            RuntimeRequest::SetVaultImage {
+                vault_id, image, ..
+            } => {
+                require_identifier(&vault_id)?;
+                let image = &picture(&image)?;
+                let vault_id = &vault_id;
+                let route = TeamAdminMutationRoute::SetVaultImage { vault_id, image };
+                change_vault(flow, route, vault_id).await
+            }
+            RuntimeRequest::RemoveVaultImage { vault_id, .. } => {
+                require_identifier(&vault_id)?;
+                let vault_id = &vault_id;
+                let route = TeamAdminMutationRoute::RemoveVaultImage { vault_id };
+                change_vault(flow, route, vault_id).await
+            }
+            RuntimeRequest::ConvertVaultType {
+                vault_id,
+                vault_type,
+                ..
+            } => {
+                require_identifier(&vault_id)?;
+                let route = TeamAdminMutationRoute::ConvertVaultType {
+                    vault_id: &vault_id,
+                    target_type: match vault_type {
+                        CreateVaultType::Personal => "personal",
+                        CreateVaultType::Shared => "team",
+                    },
+                };
+                change_vault(flow, route, &vault_id).await
+            }
             _ => unreachable!("only Team administration requests enter this module"),
         }
     }
+}
+
+async fn change_team(
+    mut flow: ForegroundServerFlow<'_>,
+    route: TeamAdminMutationRoute<'_>,
+    team_id: &str,
+) -> Result<RuntimeResponse, RuntimeError> {
+    flow.send_with_one_renewal(&route).await?;
+    let team_id = team_id.to_owned();
+    flow.publish(RuntimeResponse::TeamUpdated { team_id }, true)
+        .await
+}
+
+async fn change_vault(
+    mut flow: ForegroundServerFlow<'_>,
+    route: TeamAdminMutationRoute<'_>,
+    vault_id: &str,
+) -> Result<RuntimeResponse, RuntimeError> {
+    flow.send_with_one_renewal(&route).await?;
+    let vault_id = vault_id.to_owned();
+    flow.publish(RuntimeResponse::VaultChanged { vault_id }, true)
+        .await
+}
+
+/// The bytes of a picture file as the host sent them.
+fn picture(base64: &str) -> Result<Vec<u8>, RuntimeError> {
+    STANDARD
+        .decode(base64)
+        .ok()
+        .filter(|bytes| !bytes.is_empty())
+        .ok_or_else(|| invalid_input("Picture is empty or not base64"))
 }
 
 /// The current Team with its members, reusing the Team page's routes and bounded pagination.

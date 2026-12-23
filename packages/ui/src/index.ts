@@ -57,4 +57,5 @@ export * from "./components/vault/sidebar-section";
 export * from "./components/vault/types";
 export * from "./components/vault-avatar";
 export * from "./components/vault-icon";
+export * from "./lib/picture-file";
 export * from "./lib/utils";

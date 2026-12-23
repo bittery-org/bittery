@@ -24,36 +24,6 @@ export const unavailableUploadSource = () => ({
 	},
 });
 
-export const unavailableVaultImageArtifact = () => ({
-	invoke: async (controlRequestJson) => {
-		const type = JSON.parse(controlRequestJson).type;
-		return {
-			controlResponseJson: JSON.stringify({
-				type:
-					type === "wipe"
-						? "wiped"
-						: type === "deleteAccount"
-							? "accountDeleted"
-							: "invariantViolation",
-			}),
-		};
-	},
-});
-
-export const unavailableVaultImageSource = () => ({
-	invoke: async (controlRequestJson) => ({
-		controlResponseJson: JSON.stringify({
-			type: [
-				"retireAccount",
-				"completeAccountRetirement",
-				"retireRuntime",
-			].includes(JSON.parse(controlRequestJson).type)
-				? "retired"
-				: "invariantViolation",
-		}),
-	}),
-});
-
 /** The one constructor that ships. A test names only the executors it is about. */
 export const webRuntime = (
 	bindings,
@@ -82,7 +52,4 @@ export const webRuntime = (
 		downloadSink,
 		unavailableUploadSource(),
 		takeFullOwnedUint8ArrayIntrinsic,
-		unavailableVaultImageArtifact(),
-		unavailableVaultImageSource(),
-		"runtime-vault-image",
 	);

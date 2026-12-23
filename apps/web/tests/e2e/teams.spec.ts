@@ -11,6 +11,7 @@ import {
 } from "../fixtures/auth";
 import { activateTeamPlan } from "../fixtures/billing";
 import { uiText } from "../fixtures/messages";
+import { PAGE_NAMED_PICTURE, PNG_PICTURE } from "../fixtures/pictures";
 import {
 	inviteMember,
 	memberRow,
@@ -355,6 +356,44 @@ test("the Team plan signup names the team the new account owns", async ({
 	await expect(
 		page.getByText(uiText("team_invitations_empty_title")),
 	).toBeVisible();
+});
+
+test("the owner sets and removes the picture of the team", async ({ page }) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	await signIn(page, owner);
+	await openTeamPage(page);
+	await openTeamTab(page, "team_page_tab_settings");
+	const input = page.getByTestId("team-avatar-input");
+	const picture = page.getByRole("img", {
+		name: owner.organizationName,
+		exact: true,
+	});
+	await expect(input).toBeAttached({ timeout: VAULT_READY_TIMEOUT_MS });
+	await expect(picture).toHaveCount(0);
+
+	await input.setInputFiles(PAGE_NAMED_PICTURE);
+	await expect(
+		toastWithText(page, uiText("team_settings_toast_avatar_upload_failed")),
+	).toBeVisible();
+	await expect(picture).toHaveCount(0);
+
+	// The page shows the picture in its header and in the settings card.
+	await input.setInputFiles(PNG_PICTURE);
+	await expect(
+		toastWithText(page, uiText("team_settings_toast_avatar_updated")),
+	).toBeVisible();
+	await expect(picture).toHaveCount(2);
+
+	await page
+		.getByRole("button", {
+			name: uiText("team_settings_avatar_button_remove"),
+			exact: true,
+		})
+		.click();
+	await expect(
+		toastWithText(page, uiText("team_settings_toast_avatar_removed")),
+	).toBeVisible();
+	await expect(picture).toHaveCount(0);
 });
 
 test("a new recipient invitation publishes one link and a pending Team entry", async ({

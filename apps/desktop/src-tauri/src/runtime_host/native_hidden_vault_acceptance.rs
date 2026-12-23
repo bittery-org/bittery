@@ -1,44 +1,208 @@
-//! Real incoming Server policy inside the protected-image restart fixture; no policy fabrication.
-use super::*;
+//! A Vault edit accepted offline, inside the existing four-process real Server acceptance: it
+//! survives the restart, and an incoming Travel policy may hide its Vault without losing it.
+use super::{tests, NativeRuntime};
 use bittery_client_core::{
-    RequestCancellation, RuntimeErrorCode, VaultIconPatch, VaultImageChange,
+    AccountId, CreateVaultType, ObservationRequest, OperationResolution, RequestCancellation,
+    RuntimeErrorCode, RuntimeProjection, RuntimeRequest, RuntimeResponse, VaultIconPatch,
 };
+use rusqlite::{params, Connection, OpenFlags};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{io::Write, path::Path, time::Duration};
+use zeroize::Zeroizing;
 
-fn update_witness(directory: &Path) -> Result<Witness, String> {
-    load(directory)?
-        .into_iter()
-        .find(|witness| witness.intent_field == "updateVault")
-        .ok_or_else(|| "Missing accepted image Update for hidden policy".into())
+const WITNESS: &str = "acceptance-pending-vault-edit.json";
+const TARGET: &str = "acceptance-pending-edit-vault";
+const ORIGINAL_NAME: &str = "Native edit target";
+const EDITED_NAME: &str = "Native edit applied";
+
+#[derive(Serialize, Deserialize)]
+struct Witness {
+    operation_id: String,
+    vault_id: String,
+    operation: Value,
 }
-fn retained(directory: &Path, account: &AccountId, witness: &Witness) -> Result<(), String> {
-    let original = decode(&witness.operation)?;
-    let actual = decode(&replica_row(directory, account, 1, &witness.operation_id)?)?;
+
+fn database(directory: &Path, name: &str) -> Result<Connection, String> {
+    Connection::open_with_flags(directory.join(name), OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|_| "Cannot read pending Vault edit database".into())
+}
+
+fn save(directory: &Path, name: &str, bytes: &[u8]) -> Result<(), String> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options
+        .open(directory.join(name))
+        .map_err(|_| "Cannot create restricted Vault witness")?;
+    file.write_all(bytes)
+        .and_then(|()| file.sync_all())
+        .map_err(|_| "Cannot persist Vault witness".into())
+}
+
+fn load(directory: &Path) -> Result<Witness, String> {
+    let bytes = Zeroizing::new(
+        std::fs::read(directory.join(WITNESS)).map_err(|_| "Missing pending Vault edit witness")?,
+    );
+    serde_json::from_slice(&bytes).map_err(|_| "Invalid pending Vault edit witness".into())
+}
+
+fn decode(text: &str) -> Result<Value, String> {
+    serde_json::from_str(text).map_err(|_| "Invalid physical Vault edit evidence".into())
+}
+
+fn replica_row(
+    directory: &Path,
+    account: &AccountId,
+    store: i64,
+    operation: &str,
+) -> Result<Value, String> {
+    let payload: String = database(directory, "replica.sqlite")?.query_row(
+        "SELECT payload_json FROM replica_rows WHERE account_id=?1 AND store=?2 AND record_id=?3",
+        params![account.as_str(), store, operation], |row| row.get(0),
+    ).map_err(|_| "Missing Vault edit Operation or receipt")?;
+    decode(&payload)
+}
+
+async fn wait_for_vault(
+    native: &NativeRuntime,
+    account: &AccountId,
+    vault_id: &str,
+    name: &str,
+    operation_id: &str,
+) -> Result<(), String> {
+    tokio::time::timeout(Duration::from_secs(90), async {
+        loop {
+            let RuntimeProjection::Operations(operations) = tests::snapshot(
+                &native.core,
+                ObservationRequest::Operations {
+                    account_id: account.clone(),
+                },
+            )?
+            else {
+                return Err("Cannot observe the Vault edit Operation".to_owned());
+            };
+            let items =
+                tests::sample_acceptance_items(native, account, "Vault edit convergence wait")?;
+            if operations.operations.iter().any(|operation| {
+                operation.operation_id == operation_id
+                    && operation.resolution == OperationResolution::Applied
+            }) && items.is_some_and(|items| {
+                items
+                    .vaults
+                    .iter()
+                    .any(|vault| vault.vault_id == vault_id && vault.name == name)
+            }) {
+                return Ok(());
+            }
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+    })
+    .await
+    .map_err(|_| "Vault edit did not converge through actual Server authority")?
+}
+
+pub(super) async fn create_target(
+    native: &NativeRuntime,
+    account: &AccountId,
+    directory: &Path,
+) -> Result<(), String> {
+    let RuntimeResponse::VaultCreationAccepted {
+        operation_id,
+        vault_id,
+        ..
+    } = tests::acceptance_request(
+        &native.core,
+        RuntimeRequest::CreateVault {
+            account_id: account.clone(),
+            name: ORIGINAL_NAME.into(),
+            vault_type: CreateVaultType::Personal,
+            icon: "folder".into(),
+        },
+    )
+    .await?
+    else {
+        return Err("Native edit target was not accepted".into());
+    };
+    wait_for_vault(native, account, &vault_id, ORIGINAL_NAME, &operation_id).await?;
+    save(directory, TARGET, vault_id.as_bytes())
+}
+
+pub(super) async fn accept(
+    native: &NativeRuntime,
+    account: &AccountId,
+    directory: &Path,
+) -> Result<(), String> {
+    let vault_id = std::fs::read_to_string(directory.join(TARGET))
+        .map_err(|_| "Missing pending edit target")?;
+    let RuntimeResponse::VaultUpdateAccepted { operation_id, .. } = tests::acceptance_request(
+        &native.core,
+        RuntimeRequest::UpdateVault {
+            account_id: account.clone(),
+            vault_id: vault_id.clone(),
+            name: Some(EDITED_NAME.into()),
+            icon: VaultIconPatch::Unchanged,
+        },
+    )
+    .await?
+    else {
+        return Err("Vault edit was not accepted offline".into());
+    };
+    let witness = Witness {
+        operation: replica_row(directory, account, 1, &operation_id)?,
+        operation_id,
+        vault_id,
+    };
+    save(
+        directory,
+        WITNESS,
+        &serde_json::to_vec(&witness).map_err(|_| "Cannot encode Vault edit witness")?,
+    )
+}
+
+pub(super) fn verify_pending(account: &AccountId, directory: &Path) -> Result<(), String> {
+    let witness = load(directory)?;
+    let current = replica_row(directory, account, 1, &witness.operation_id)?;
     for field in [
         "operationId",
         "kind",
         "target",
         "request",
         "requestFingerprint",
-        "updateVault",
     ] {
-        if actual.get(field) != original.get(field) {
-            return Err("Hidden policy changed the original pending image intent".into());
+        if witness.operation.get(field) != current.get(field) {
+            return Err("The accepted Vault edit changed before it was sent".into());
         }
-    }
-    let repaired: Vec<Value> = serde_json::from_slice(
-        &std::fs::read(directory.join(REPAIRED))
-            .map_err(|_| "Missing repaired image family witness")?,
-    )
-    .map_err(|_| "Invalid repaired image witness")?;
-    let expected = repaired
-        .iter()
-        .find(|image| image["vaultId"] == witness.vault_id)
-        .ok_or("Missing repaired Update image witness")?;
-    if &artifact(directory, account, &witness.operation_id)? != expected {
-        return Err("Hidden policy changed retained protected image metadata or ciphertext".into());
     }
     Ok(())
 }
+
+pub(super) async fn converge(
+    native: &NativeRuntime,
+    account: &AccountId,
+    directory: &Path,
+) -> Result<(), String> {
+    let witness = load(directory)?;
+    wait_for_vault(
+        native,
+        account,
+        &witness.vault_id,
+        EDITED_NAME,
+        &witness.operation_id,
+    )
+    .await?;
+    let receipt = replica_row(directory, account, 2, &witness.operation_id)?;
+    if receipt["result"] != json!({"type":"vaultApplied","vaultId":witness.vault_id}) {
+        return Err("The Vault edit receipt does not name its Vault".into());
+    }
+    eprintln!("Actual native Vault edit accepted offline kept its request through a restart and reached current Vault authority");
+    Ok(())
+}
+
 fn ready_without_authority(
     directory: &Path,
     account: &AccountId,
@@ -192,32 +356,16 @@ async fn policy(
     .await
     .map_err(|_| "Second-device Server policy did not acknowledge")?
 }
-pub(super) async fn upload_attempts(operation: &str) -> Result<u64, String> {
-    let bytes = reqwest::get(format!(
-        "http://127.0.0.1:3030/__acceptance/image-upload-attempts?operationId={operation}"
-    ))
-    .await
-    .map_err(|_| "Cannot read actual object fixture upload count")?
-    .error_for_status()
-    .map_err(|_| "Object fixture refused upload count")?
-    .bytes()
-    .await
-    .map_err(|_| "Invalid object fixture upload count")?;
-    let response: Value =
-        serde_json::from_slice(&bytes).map_err(|_| "Invalid object fixture upload count")?;
-    response["attempts"]
-        .as_u64()
-        .ok_or_else(|| "Missing object fixture upload count".into())
-}
-pub async fn exercise_hidden(
+
+pub(super) async fn exercise_hidden(
     native: &NativeRuntime,
     account: &AccountId,
     directory: &Path,
     credentials: &tests::AcceptanceCredentials,
 ) -> Result<(), String> {
-    let witness = update_witness(directory)?;
+    let witness = load(directory)?;
     // Start with real unlocked authority visible before the other device hides it. The API
-    // proxy currently holds mutations so this original Update cannot finish first.
+    // proxy currently holds mutations so the accepted edit cannot finish first.
     tokio::time::timeout(Duration::from_secs(45), async {
         loop {
             if let Some(items) = tests::sample_acceptance_items(
@@ -225,11 +373,11 @@ pub async fn exercise_hidden(
                 account,
                 "Incoming Travel pre-policy visible Vault wait",
             )? {
-                if items.vaults.iter().any(|vault| {
-                    vault.vault_id == witness.vault_id
-                        && vault.name == "Native protected Update target"
-                        && vault.image_url.is_none()
-                }) {
+                if items
+                    .vaults
+                    .iter()
+                    .any(|vault| vault.vault_id == witness.vault_id && vault.name == ORIGINAL_NAME)
+                {
                     break Ok::<_, String>(());
                 }
             }
@@ -237,21 +385,8 @@ pub async fn exercise_hidden(
         }
     })
     .await
-    .map_err(|_| "Original Update Vault was not visible before incoming policy")??;
-    retained(directory, account, &witness)?;
-    if upload_attempts(&witness.operation_id).await? != 0 {
-        return Err("Pending Update uploaded before hidden policy".into());
-    }
-    let sources = native
-        .image_sources
-        .as_ref()
-        .ok_or("Native image sources unavailable")?;
-    let caller = sources
-        .caller()
-        .map_err(|_| "Cannot open image policy caller")?;
-    let prior_scope = sources
-        .scope_for_vault(&caller, account.clone(), &witness.vault_id)
-        .map_err(|_| "Visible Update Vault did not allow a bound image picker")?;
+    .map_err(|_| "The edited Vault was not visible before incoming policy")??;
+    verify_pending(account, directory)?;
     policy(credentials, &witness, "enable").await?;
     tokio::time::timeout(Duration::from_secs(60), async {
         loop {
@@ -287,23 +422,6 @@ pub async fn exercise_hidden(
         );
         "Incoming hidden policy did not erase all physical Vault authority generations"
     })??;
-    if sources
-        .scope_for_vault(&caller, account.clone(), &witness.vault_id)
-        .is_ok()
-    {
-        return Err("Hidden Vault admitted a new bound image picker".into());
-    }
-    let mut selected =
-        tempfile::tempfile_in(directory).map_err(|_| "Cannot prepare retired picker test")?;
-    selected
-        .write_all(IMAGE)
-        .map_err(|_| "Cannot write retired picker test")?;
-    if sources
-        .grant(prior_scope, "image/png".into(), selected)
-        .is_ok()
-    {
-        return Err("Hidden Vault accepted a previously opened image picker".into());
-    }
     let refusal = native
         .core
         .request(
@@ -312,7 +430,6 @@ pub async fn exercise_hidden(
                 vault_id: witness.vault_id.clone(),
                 name: Some("Forbidden hidden edit".into()),
                 icon: VaultIconPatch::Unchanged,
-                image: VaultImageChange::Unchanged,
             },
             RequestCancellation::new(),
         )
@@ -321,61 +438,15 @@ pub async fn exercise_hidden(
     {
         return Err("Hidden Vault accepted a new native Update".into());
     }
-    retained(directory, account, &witness)?;
-    let RuntimeProjection::Operations(operations) = tests::snapshot(
-        &native.core,
-        ObservationRequest::Operations {
-            account_id: account.clone(),
-        },
-    )?
-    else {
-        return Err("Cannot observe the pending hidden image schedule".into());
-    };
-    let due = operations
-        .operations
-        .iter()
-        .find(|operation| operation.operation_id == witness.operation_id)
-        .filter(|operation| operation.resolution == OperationResolution::Pending)
-        .and_then(|operation| operation.next_attempt_at_ms.as_ref())
-        .and_then(|time| time.parse::<u64>().ok())
-        .ok_or("Hidden image has no pending retry schedule")?;
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(|_| "Cannot read native acceptance wall clock")?
-        .as_millis() as u64;
-    let observe_ms = due.saturating_add(1_000).saturating_sub(now).max(5_000);
-    if observe_ms > 45_000 {
-        return Err("Hidden image retry falls outside bounded acceptance interval".into());
-    }
+    verify_pending(account, directory)?;
     tests::acceptance_network(credentials, "online").await?;
-    // Transport remains available through this accepted Operation's actual retry deadline.
-    // Merely observing zero uploads while its earlier offline backoff has not elapsed is insufficient.
-    let observe_until = tokio::time::Instant::now() + Duration::from_millis(observe_ms);
-    while tokio::time::Instant::now() < observe_until {
-        if !ready_without_authority(directory, account, &witness.vault_id, false)?
-            || upload_attempts(&witness.operation_id).await? != 0
-        {
-            return Err(
-                "Hidden Update regained authority or attempted a signed image upload".into(),
-            );
-        }
-        retained(directory, account, &witness)?;
-        tokio::time::sleep(Duration::from_millis(250)).await;
-    }
-    // The hidden image must not prevent unrelated accepted work from finishing. Complete the
-    // existing deletion proof before its unrelated foreground Move Attachment download.
-    super::super::vault_acceptance::converge(native, account, directory).await?;
+    // Unrelated accepted work finishes, and nothing brings the hidden Vault back.
+    super::vault_acceptance::converge(native, account, directory).await?;
     tests::acceptance_converged_move(native, account, credentials, directory).await?;
-    if upload_attempts(&witness.operation_id).await? != 0
-        || !ready_without_authority(directory, account, &witness.vault_id, false)?
-    {
-        return Err(
-            "Unrelated Move restored hidden authority or uploaded the pending image".into(),
-        );
+    if !ready_without_authority(directory, account, &witness.vault_id, false)? {
+        return Err("Unrelated work restored hidden Vault authority".into());
     }
-    retained(directory, account, &witness)?;
-    eprintln!("Actual native incoming Travel erasure passed before Disable: all authority generations absent, old/new image pickers and new Update refused, exact accepted ciphertext retained, zero uploads through retry deadline, unrelated accepted Move and Attachment readable");
     policy(credentials, &witness, "disable").await?;
-    eprintln!("Actual native incoming hidden Vault policy erased authority, fenced image access, and retained exact ciphertext with zero signed uploads before proof-backed restoration");
+    eprintln!("Actual native incoming hidden Vault policy erased authority, refused a new edit and kept the accepted edit until the Vault was visible again");
     Ok(())
 }

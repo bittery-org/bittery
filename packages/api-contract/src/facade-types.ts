@@ -129,10 +129,6 @@ export type CreateVaultResponse = Extract<
 >;
 export type UpdateVaultInput = Schema<"UpdateVaultBody">;
 export type UpdateVaultResponse = Schema<"UpdateVaultResponse">;
-export type ImageUploadInput = Schema<"ImageUploadBody">;
-export type PresignedUpload = Schema<"PresignedUploadResponse">;
-export type ConvertVaultInput = Schema<"ConvertVaultBody">;
-export type ConvertVaultResponse = Schema<"ConvertVaultTypeResponse">;
 export type BulkImportInput = Schema<"BulkImportBody">;
 /**
  * Import is one Operation now, so it answers with the retained outcome every Operation answers
@@ -221,7 +217,6 @@ export type RotationStageInput = Schema<"StageRequest">;
 
 export type CreateTeamInput = Schema<"CreateTeamRequest">;
 export type UpdateTeamInput = Schema<"UpdateTeamRequest">;
-export type TeamImageUploadInput = Schema<"ImageUploadRequest">;
 export type TeamSummary = Schema<"TeamSummaryResponse">;
 export type TeamDetails = Schema<"TeamDetailsResponse">;
 export type TeamInvitation = Schema<"InvitationListResponse">;

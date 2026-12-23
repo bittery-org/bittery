@@ -8,13 +8,11 @@
  */
 
 import { IndexedDbReplicaExecutor } from "../indexeddb-executor";
-import { IndexedDbVaultImageArtifactExecutor } from "../indexeddb-vault-image-artifact-executor";
 import { WebAttachmentDownloadSinkExecutor } from "../web-attachment-download-sink";
 import { WebAttachmentUploadSourceExecutor } from "../web-attachment-upload-source";
 import { WebBinaryTransferExecutor } from "../web-binary-transfer-executor";
 import { WebHttpTransportExecutor } from "../web-http-transport-executor";
 import { WebStorage } from "../web-storage";
-import { WebVaultImageSourceExecutor } from "../web-vault-image-source";
 import { createWorkerHostRpc } from "../worker/host-rpc";
 import {
 	serveWorkerChannels,
@@ -48,29 +46,15 @@ export function serveWebRuntimeWorker(
 	deps: WebRuntimeWorkerDeps,
 ): void {
 	const hostRpc = createWorkerHostRpc(scope);
-	const vaultImageArtifacts = new IndexedDbVaultImageArtifactExecutor();
 	serveWorkerChannels(scope, {
 		...(deps.crypto === undefined ? {} : { crypto: deps.crypto }),
 		runtime: createRuntimeWorkerService({
-			storage: new WebStorage(() => vaultImageArtifacts.close()),
+			storage: new WebStorage(),
 			executor: new IndexedDbReplicaExecutor(),
 			platformStorageExecutor: {
 				invoke: (requestJson) => hostRpc.request<string>(requestJson),
 			},
 			httpExecutor: new WebHttpTransportExecutor(),
-			vaultImageArtifactExecutor: {
-				async invoke(controlRequestJson, binaryChunk) {
-					const response = (await vaultImageArtifacts.invoke(
-						JSON.parse(controlRequestJson),
-						binaryChunk,
-					)) as { type: string; bytes?: Uint8Array };
-					const { bytes, ...control } = response;
-					return {
-						controlResponseJson: JSON.stringify(control),
-						...(bytes === undefined ? {} : { binaryChunk: bytes }),
-					};
-				},
-			},
 			binaryTransferExecutorFactory: () => new WebBinaryTransferExecutor(),
 			prepareAttachmentDownloadSinkRuntimeIncarnation: async (
 				runtimeIncarnation,
@@ -97,11 +81,6 @@ export function serveWebRuntimeWorker(
 				),
 			attachmentUploadSourceExecutorFactory: (runtimeIncarnation) =>
 				new WebAttachmentUploadSourceExecutor(
-					(payload) => hostRpc.request(payload),
-					runtimeIncarnation,
-				),
-			vaultImageSourceExecutorFactory: (runtimeIncarnation) =>
-				new WebVaultImageSourceExecutor(
 					(payload) => hostRpc.request(payload),
 					runtimeIncarnation,
 				),

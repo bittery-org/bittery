@@ -166,3 +166,36 @@ export async function registerFromInvite(
 	await page.waitForURL("**/team", { timeout: VAULT_READY_TIMEOUT_MS });
 	return { ...invitee, secretKey: await readSecretKey(page) };
 }
+
+/** The sharing key fingerprint a member reads out to whoever adds them to a Vault. */
+export async function readOwnFingerprint(page: Page): Promise<string> {
+	// A full navigation would restart the Runtime locked, so this uses the app's own links.
+	await page.locator('a[href="/settings"]').first().click();
+	await page
+		.getByRole("tab", { name: uiText("settings_tab_security"), exact: true })
+		.click();
+	await page
+		.getByRole("button", { name: uiText("recipient_key_show") })
+		.click();
+	const code = page.getByTestId("own-key-fingerprint");
+	await expect(code).toHaveText(/^BVK1-[A-F0-9]{64}$/);
+	return code.innerText();
+}
+
+/** Answers the question for a recipient's fingerprint that comes before the first Vault key. */
+export async function confirmRecipientFingerprint(
+	page: Page,
+	fingerprint: string,
+): Promise<void> {
+	const dialog = page.getByRole("dialog", {
+		name: uiText("recipient_key_verify_title"),
+		exact: true,
+	});
+	await dialog
+		.getByLabel(uiText("recipient_key_fingerprint_label"))
+		.fill(fingerprint);
+	await dialog
+		.getByRole("button", { name: uiText("recipient_key_verify_action") })
+		.click();
+	await expect(dialog).toBeHidden();
+}

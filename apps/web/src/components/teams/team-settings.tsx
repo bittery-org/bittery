@@ -1,6 +1,8 @@
 import { isConnectionRequired } from "@bittery/client-runtime/presentation";
-import { useRuntimeUpdateTeam } from "@bittery/client-runtime/react";
-import { TeamAvatarError, useTeamAvatar } from "@bittery/core/hooks";
+import {
+	useRuntimeSetTeamImage,
+	useRuntimeUpdateTeam,
+} from "@bittery/client-runtime/react";
 import { formatDate } from "@bittery/i18n/format/browser";
 import { apiQueryKeys } from "@bittery/shared/api-query";
 import {
@@ -11,7 +13,9 @@ import {
 	Card,
 	CardContent,
 	Input,
+	isPictureFile,
 	Label,
+	PICTURE_ACCEPT,
 	Separator,
 	toast,
 } from "@bittery/ui";
@@ -32,6 +36,9 @@ const TEAM_PAGE_KEYS = [apiQueryKeys.teams.all];
 
 /** Core's Team name bound (`MAX_TEAM_NAME_CHARS`); the Server sets none of its own. */
 const TEAM_NAME_MAX_LENGTH = 200;
+
+/** The Server's bound for a Team picture. */
+const TEAM_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 
 interface TeamSettingsProps {
 	teamId: string;
@@ -55,8 +62,10 @@ export function TeamSettings({
 	const [isEditing, setIsEditing] = useState(false);
 	const [name, setName] = useState(teamName);
 	const fileInputRef = useRef<HTMLInputElement>(null);
-	const { uploadAvatar, removeAvatar, isUploading, isRemoving } =
-		useTeamAvatar();
+	const uploadAvatar = useRuntimeSetTeamImage(TEAM_PAGE_KEYS);
+	const removeAvatar = useRuntimeSetTeamImage(TEAM_PAGE_KEYS);
+	const isUploading = uploadAvatar.isPending;
+	const isRemoving = removeAvatar.isPending;
 	const { m } = useI18n();
 
 	const isOwner = userRole === "owner";
@@ -99,50 +108,46 @@ export function TeamSettings({
 		setIsEditing(false);
 	};
 
-	const handleFileSelect = async (
-		event: React.ChangeEvent<HTMLInputElement>,
-	) => {
+	const handleFileSelect = (event: React.ChangeEvent<HTMLInputElement>) => {
 		const file = event.target.files?.[0];
+		// The same file can be chosen again after a failure.
+		event.target.value = "";
 		if (!file) return;
-
-		try {
-			await uploadAvatar({ teamId, file });
-			toast.success(m.team_settings_toast_avatar_updated());
-		} catch (error) {
-			if (error instanceof TeamAvatarError) {
-				if (error.code === "INVALID_FILE_TYPE") {
-					toast.error(m.team_settings_error_avatar_invalid_file_type());
-				} else if (error.code === "FILE_TOO_LARGE") {
-					toast.error(m.team_settings_error_avatar_file_too_large());
-				} else {
-					toast.error(m.team_settings_error_avatar_upload_storage_failed());
-				}
-			} else {
-				toast.error(
-					error instanceof Error
-						? error.message
-						: m.team_settings_toast_avatar_upload_failed(),
-				);
-			}
+		if (!isPictureFile(file)) {
+			toast.error(m.team_settings_error_avatar_invalid_file_type());
+			return;
 		}
-
-		// Reset input
-		if (fileInputRef.current) {
-			fileInputRef.current.value = "";
+		if (file.size > TEAM_IMAGE_MAX_BYTES) {
+			toast.error(m.team_settings_error_avatar_file_too_large());
+			return;
 		}
+		uploadAvatar.mutate(
+			{ teamId, file },
+			{
+				onSuccess: () => toast.success(m.team_settings_toast_avatar_updated()),
+				onError: (error) =>
+					toast.error(
+						isConnectionRequired(error)
+							? m.server_command_offline()
+							: m.team_settings_toast_avatar_upload_failed(),
+					),
+			},
+		);
 	};
 
-	const handleRemoveAvatar = async () => {
-		try {
-			await removeAvatar({ teamId });
-			toast.success(m.team_settings_toast_avatar_removed());
-		} catch (error) {
-			toast.error(
-				error instanceof Error
-					? error.message
-					: m.team_settings_toast_avatar_remove_failed(),
-			);
-		}
+	const handleRemoveAvatar = () => {
+		removeAvatar.mutate(
+			{ teamId, file: null },
+			{
+				onSuccess: () => toast.success(m.team_settings_toast_avatar_removed()),
+				onError: (error) =>
+					toast.error(
+						isConnectionRequired(error)
+							? m.server_command_offline()
+							: m.team_settings_toast_avatar_remove_failed(),
+					),
+			},
+		);
 	};
 
 	const getTeamInitials = () => {
@@ -223,7 +228,8 @@ export function TeamSettings({
 								<input
 									ref={fileInputRef}
 									type="file"
-									accept="image/*"
+									accept={PICTURE_ACCEPT}
+									data-testid="team-avatar-input"
 									onChange={handleFileSelect}
 									className="hidden"
 								/>

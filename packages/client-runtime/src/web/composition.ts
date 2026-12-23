@@ -20,10 +20,6 @@ import {
 	isAttachmentUploadSourceHostRequest,
 	WebAttachmentUploadSourceRegistry,
 } from "../web-attachment-upload-source";
-import {
-	isVaultImageSourceHostRequest,
-	type VaultImageSourceGrant,
-} from "../web-vault-image-source";
 
 export type {
 	AtomicAttachmentDownloadSink,
@@ -48,7 +44,6 @@ import {
 } from "../worker/owner";
 import { createWorkerRuntime, type WorkerRuntime } from "../worker-runtime";
 import { createAttachmentRuntimeIncarnationTransitions } from "./attachment-runtime-incarnation";
-import { createVaultImageSourceRegistryOwner } from "./vault-image-runtime-incarnation";
 
 export {
 	decodeRuntimeClientIdentity,
@@ -83,8 +78,6 @@ export interface WebClientRuntime {
 	 * reverse-RPC, retirement, and cleanup remain private to this composition root.
 	 */
 	attachmentUploadSources: AttachmentUploadSourceGrants;
-	/** Narrow host-neutral grants; lifecycle and registry authority remain private. */
-	vaultImageSources: VaultImageSourceGrants;
 	workerOwner: SharedWorkerOwner;
 	close(): Promise<void>;
 }
@@ -102,11 +95,6 @@ export interface AttachmentDownloadSinkGrants {
 	release(capabilityId: string): Promise<void>;
 	grant(sink: AttachmentDownloadSinkGrant): string;
 }
-export interface VaultImageSourceGrants {
-	captureScope(accountId: string, vaultId?: string): WebVaultCapabilityScope;
-	grant(source: VaultImageSourceGrant): string;
-	discard(capabilityId: string): Promise<void>;
-}
 
 export function createWebClientRuntime(
 	deps: WebClientRuntimeDeps,
@@ -120,8 +108,6 @@ export function createWebClientRuntime(
 		grant: (sink) => attachmentDownloads.grant(sink),
 	};
 	const attachmentUploads = new WebAttachmentUploadSourceRegistry();
-	const vaultImages = createVaultImageSourceRegistryOwner();
-	const vaultImageSources: VaultImageSourceGrants = vaultImages.grants;
 	const attachmentUploadSources: AttachmentUploadSourceGrants = {
 		captureScope: (accountId, vaultId) =>
 			attachmentUploads.captureScope(accountId, vaultId),
@@ -139,25 +125,10 @@ export function createWebClientRuntime(
 		createWorker: deps.createWorker,
 		handleHostRequest: (payload, signal) => {
 			if (isAttachmentDownloadSinkRuntimeScopeRequest(payload)) {
-				return Promise.all([
-					transitionAttachmentRuntimeIncarnation(
-						payload.phase,
-						payload.runtimeIncarnation,
-					),
-					payload.phase === "prepare"
-						? vaultImages.prepare(payload.runtimeIncarnation)
-						: Promise.resolve(),
-				]).then(() => undefined);
-			}
-			if (isVaultImageSourceHostRequest(payload)) {
-				if (signal.aborted)
-					return Promise.reject(new Error("Vault-image request cancelled"));
-				return vaultImages
-					.invoke(payload.controlRequestJson, payload.runtimeIncarnation)
-					.then(({ binaryChunk, ...control }) => ({
-						controlResponseJson: JSON.stringify(control),
-						...(binaryChunk === undefined ? {} : { binaryChunk }),
-					}));
+				return transitionAttachmentRuntimeIncarnation(
+					payload.phase,
+					payload.runtimeIncarnation,
+				);
 			}
 			if (isAttachmentUploadSourceHostRequest(payload)) {
 				if (signal.aborted)
@@ -185,13 +156,6 @@ export function createWebClientRuntime(
 					payload.runtimeIncarnation,
 				);
 			}
-			if (isVaultImageSourceHostRequest(payload) && !signal.aborted)
-				return vaultImages
-					.invoke(payload.controlRequestJson, payload.runtimeIncarnation)
-					.then(({ binaryChunk, ...control }) => ({
-						controlResponseJson: JSON.stringify(control),
-						...(binaryChunk === undefined ? {} : { binaryChunk }),
-					}));
 			if (isAttachmentUploadSourceHostRequest(payload) && !signal.aborted)
 				return attachmentUploads.invoke(
 					payload.controlRequestJson,
@@ -212,31 +176,26 @@ export function createWebClientRuntime(
 			Promise.all([
 				attachmentDownloads.drainClose(),
 				attachmentUploads.drainClose(),
-				vaultImages.drainClose(),
 			]).then(() => undefined),
 		preserveHostRequestDuringClose: (payload) =>
 			isAttachmentDownloadSinkHostRequest(payload) ||
 			isAttachmentDownloadSinkRuntimeScopeRequest(payload) ||
-			isAttachmentUploadSourceHostRequest(payload) ||
-			isVaultImageSourceHostRequest(payload),
+			isAttachmentUploadSourceHostRequest(payload),
 	});
 	let closeTask: Promise<void> | undefined;
 	const close = (): Promise<void> => {
 		attachmentDownloads.beginClose();
 		attachmentUploads.beginClose();
-		vaultImages.beginClose();
 		if (closeTask !== undefined) return closeTask;
 		const closing = workerOwner.close().then(
 			() =>
 				Promise.all([
 					attachmentDownloads.drainClose(),
 					attachmentUploads.drainClose(),
-					vaultImages.drainClose(),
 				]).then(() => undefined),
 			async (error) => {
 				await attachmentDownloads.drainClose();
 				await attachmentUploads.drainClose();
-				await vaultImages.drainClose();
 				throw error;
 			},
 		);
@@ -251,7 +210,6 @@ export function createWebClientRuntime(
 		workerOwner,
 		attachmentDownloadSinks,
 		attachmentUploadSources,
-		vaultImageSources,
 		cryptoChannel: workerOwner.channel("crypto"),
 		runtime,
 		normalizeAccountEmail: runtime.normalizeAccountEmail,

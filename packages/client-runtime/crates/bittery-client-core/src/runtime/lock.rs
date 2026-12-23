@@ -350,7 +350,7 @@ impl Runtime {
             self.biometric.retire(account_id);
         }
         // Explicit user retirement cancels existing foreground loans before waiting for work
-        // holding Account execution, including an image HTTP upload. Guarded background refusals
+        // holding Account execution. Guarded background refusals
         // still prove their original authority before cancelling any current foreground work.
         let mut foreground_retirement = if !guarded {
             Some(
@@ -409,24 +409,14 @@ impl Runtime {
         let _execution_guard = execution_lock.lock().await;
         self.require_retirement_authority(expected, generation)
             .await?;
-        if retirement == AccessRetirement::SignOut {
-            // The current Session is the last production authority for discarding provisional
-            // image bytes. Attempt cleanup behind the lifecycle and execution fences before
-            // Sign-out forgets that Session; durable receipts retain any unfinished cleanup.
-            self.best_effort_create_vault_remote_cleanup(std::slice::from_ref(account_id))
-                .await;
-        }
         self.retire_attachment_download_account(account_id).await;
         self.retire_attachment_upload_account(account_id).await;
-        self.retire_vault_image_account(account_id).await;
         self.ensure_open()?;
         let Some(mut snapshot) = self.replica.snapshot(account_id) else {
             self.forget_uninstalled_account_access(account_id);
             self.complete_attachment_download_account_retirement(account_id)
                 .await;
             self.complete_attachment_upload_account_retirement(account_id)
-                .await;
-            self.complete_vault_image_account_retirement(account_id)
                 .await;
             return Ok(AccountAccessState::SignedOut);
         };
@@ -475,8 +465,6 @@ impl Runtime {
                             .await;
                         self.complete_attachment_upload_account_retirement(account_id)
                             .await;
-                        self.complete_vault_image_account_retirement(account_id)
-                            .await;
                         return Ok(AccountAccessState::SignedOut);
                     }
                 };
@@ -513,8 +501,6 @@ impl Runtime {
         self.complete_attachment_download_account_retirement(account_id)
             .await;
         self.complete_attachment_upload_account_retirement(account_id)
-            .await;
-        self.complete_vault_image_account_retirement(account_id)
             .await;
         pending_retirement
             .expect("admitted retirement has an access intent")

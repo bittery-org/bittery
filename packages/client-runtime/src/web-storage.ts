@@ -1,37 +1,31 @@
 import { openReplicaDatabase } from "./indexeddb-executor-internal";
 import { IndexedDbStorageError } from "./indexeddb-lifecycle";
-import { openVaultImageArtifactDatabase } from "./indexeddb-vault-image-artifact-executor";
 
 const LOCK = "bittery:runtime-storage";
-const DATABASES = [
-	["bittery_replica", openReplicaDatabase],
-	["bittery-vault-image-artifacts", openVaultImageArtifactDatabase],
-] as const;
+const DATABASE = "bittery_replica";
 
 /**
- * The browser databases of one Worker, as Core's `LocalDatabases`. Every tab shares the lock while
+ * The browser database of one Worker, as Core's `LocalDatabases`. Every tab shares the lock while
  * its Runtime lives. A reset takes it alone, so it cannot delete changes another tab still accepts.
  */
 export class WebStorage {
 	#release?: () => Promise<void>;
-	constructor(private readonly closeStores: () => Promise<void>) {}
 
 	async open(): Promise<void> {
 		await this.#acquire("shared");
-		for (const [, open] of DATABASES) (await open()).close();
+		(await openReplicaDatabase()).close();
 	}
 
 	async claim(): Promise<void> {
 		await this.#acquire("exclusive");
 	}
 
-	/** The next open creates the empty databases. */
+	/** The next open creates the empty database. */
 	async recreate(): Promise<void> {
-		for (const [name] of DATABASES) await deleteDatabase(name);
+		await deleteDatabase(DATABASE);
 	}
 
 	async close(): Promise<void> {
-		await this.closeStores();
 		await this.#release?.();
 		this.#release = undefined;
 	}

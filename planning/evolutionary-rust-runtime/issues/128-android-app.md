@@ -10,7 +10,7 @@ Then editing, attachments, sharing and settings; then autofill and passkeys.
 Design, additions to Core and order of work: [android-design.md](../android-design.md). Steps 1 to 3
 need nothing from Core. The defaults in its section 8 apply until the maintainer answers.
 
-The app also reads the device-setup QR code, and Web and Desktop show that entry again (hidden by 118).
+The app also reads the device-setup QR code, and Web and Desktop show that entry again (revert `4739d61b`).
 The tag `tauri-mobile-final` has the NDK build script, the linker flags for 16 KB pages and the old
 credential provider. Do not reuse the provider without a security review.
 

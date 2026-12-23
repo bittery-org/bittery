@@ -166,7 +166,6 @@ pub(super) async fn delete_attachment(
     let pool = &state.db_pool;
     let result = vault::delete_vault_attachment(
         pool,
-        state.object_storage.as_ref(),
         state.config.server.mode,
         &auth.session.user_id,
         auth.effective_client_id().as_deref(),

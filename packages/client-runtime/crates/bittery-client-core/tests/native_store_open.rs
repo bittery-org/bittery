@@ -1,7 +1,7 @@
-//! Native stores refuse databases they do not own, before writing or stamping anything.
+//! The native store refuses databases it does not own, before writing or stamping anything.
 #![cfg(not(target_arch = "wasm32"))]
 
-use bittery_client_core::{RuntimeErrorCode, SqliteReplica, SqliteVaultImageArtifactStore};
+use bittery_client_core::{RuntimeErrorCode, SqliteReplica};
 use std::{
     io::ErrorKind,
     path::{Path, PathBuf},
@@ -38,38 +38,29 @@ fn database_bytes(path: &Path) -> (Vec<u8>, Option<Vec<u8>>) {
 }
 
 #[test]
-fn native_owners_refuse_unversioned_unknown_table_without_adopting_or_writing() {
-    for (owner, error_code) in [
-        ("replica", RuntimeErrorCode::StorageUnavailable),
-        ("vault-image", RuntimeErrorCode::StorageUnavailable),
-    ] {
-        let directory = TestDirectory::new();
-        let path = directory.0.join("unversioned.sqlite");
-        {
-            let raw = rusqlite::Connection::open(&path).unwrap();
-            raw.execute_batch("CREATE TABLE sqliteXforeign (payload BLOB NOT NULL);")
-                .unwrap();
-            raw.execute(
-                "INSERT INTO sqliteXforeign (payload) VALUES (?1)",
-                [b"unversioned-retained-evidence".as_slice()],
-            )
+fn replica_open_refuses_unversioned_unknown_table_without_adopting_or_writing() {
+    let directory = TestDirectory::new();
+    let path = directory.0.join("unversioned.sqlite");
+    {
+        let raw = rusqlite::Connection::open(&path).unwrap();
+        raw.execute_batch("CREATE TABLE sqliteXforeign (payload BLOB NOT NULL);")
             .unwrap();
-        }
-        let before = database_bytes(&path);
-
-        let result = match owner {
-            "replica" => SqliteReplica::open(&path).map(drop),
-            "vault-image" => SqliteVaultImageArtifactStore::open(&path).map(drop),
-            _ => unreachable!(),
-        };
-
-        assert!(
-            database_bytes(&path) == before,
-            "{owner} must preserve the unversioned database and optional WAL"
-        );
-        let error = result.expect_err("an unknown schema cannot be adopted as an empty database");
-        assert_eq!(error.code, error_code, "{owner}");
+        raw.execute(
+            "INSERT INTO sqliteXforeign (payload) VALUES (?1)",
+            [b"unversioned-retained-evidence".as_slice()],
+        )
+        .unwrap();
     }
+    let before = database_bytes(&path);
+
+    let result = SqliteReplica::open(&path).map(drop);
+
+    assert!(
+        database_bytes(&path) == before,
+        "the unversioned database and optional WAL must stay as they are"
+    );
+    let error = result.expect_err("an unknown schema cannot be adopted as an empty database");
+    assert_eq!(error.code, RuntimeErrorCode::StorageUnavailable);
 }
 
 #[test]

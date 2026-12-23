@@ -697,44 +697,26 @@ test("teardown scope and partial failures stay explicit, closed, and redacted", 
 	);
 });
 
-test("Vault mutation bindings keep patches and image capabilities closed", () => {
+test("Vault mutation bindings keep patches closed and carry no picture", () => {
 	const scope = { accountId: "account-1", vaultId: "vault-1" };
 	const update = {
 		...scope,
 		type: "updateVault",
 		name: null,
 		icon: { type: "unchanged" },
-		image: { type: "unchanged" },
-	};
-	const source = {
-		capabilityId: "source-1",
-		byteLength: "42",
-		contentType: "image/png",
 	};
 	for (const icon of [
 		{ type: "unchanged" },
 		{ type: "clear" },
 		{ type: "set", value: "star" },
 	]) {
-		for (const image of [
-			{ type: "unchanged" },
-			{ type: "remove" },
-			{ type: "source", source },
-		]) {
-			assert.equal(validateRuntimeRequest({ ...update, icon, image }), true);
-		}
+		assert.equal(validateRuntimeRequest({ ...update, icon }), true);
 	}
-	for (const image of [
-		{ type: "remove", source },
-		{ type: "source", source: { ...source, byteLength: 42 } },
-		{ type: "source", source: { ...source, path: "/private/image.png" } },
-		{
-			type: "source",
-			source: { ...source, uploadUrl: "https://objects.test/image" },
-		},
-	]) {
-		assert.equal(validateRuntimeRequest({ ...update, image }), false);
-	}
+	// A picture is its own online command. No Vault mutation carries one.
+	assert.equal(
+		validateRuntimeRequest({ ...update, image: { type: "remove" } }),
+		false,
+	);
 	assert.equal(
 		validateRuntimeRequest({
 			...update,

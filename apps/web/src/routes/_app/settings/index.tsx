@@ -48,7 +48,6 @@ import { ChangeEmailDialog } from "@/components/settings/change-email-dialog";
 import { ChangePasswordDialog } from "@/components/settings/change-password-dialog";
 import { DeleteAccountDialog } from "@/components/settings/delete-account-dialog";
 import { DeviceManagement } from "@/components/settings/device-management";
-import { WebDeviceSetupDialog } from "@/components/settings/device-setup-dialog";
 import { KeyFingerprint } from "@/components/settings/key-fingerprint";
 import { RegenerateRecoveryKeyDialog } from "@/components/settings/regenerate-recovery-key-dialog";
 import { RegenerateSecretKeyDialog } from "@/components/settings/regenerate-secret-key-dialog";
@@ -87,7 +86,6 @@ function SettingsPage() {
 		activeRuntimeAccountDeletionTarget(runtimeSession);
 	const [isImportDialogOpen, setIsImportDialogOpen] = useState(false);
 	const [isExportDialogOpen, setIsExportDialogOpen] = useState(false);
-	const [isDeviceSetupDialogOpen, setIsDeviceSetupDialogOpen] = useState(false);
 	const [deletionGesture, dispatchDeletionGesture] = useReducer(
 		advanceSettingsDeletionGesture,
 		null,
@@ -360,18 +358,9 @@ function SettingsPage() {
 							<h2 className="font-semibold text-[10.5px] text-muted-foreground uppercase tracking-[0.06em]">
 								{m.settings_devices_heading()}
 							</h2>
-							<div className="flex items-center gap-3">
-								<p className="text-muted-foreground text-sm">
-									{m.settings_devices_description()}
-								</p>
-								<Button
-									variant="outline"
-									size="sm"
-									onClick={() => setIsDeviceSetupDialogOpen(true)}
-								>
-									{m.settings_devices_action_setup_another()}
-								</Button>
-							</div>
+							<p className="text-muted-foreground text-sm">
+								{m.settings_devices_description()}
+							</p>
 						</div>
 						<DeviceManagement />
 					</div>
@@ -616,10 +605,6 @@ function SettingsPage() {
 						onboardingImport.markCompleted();
 					}
 				}}
-			/>
-			<WebDeviceSetupDialog
-				open={isDeviceSetupDialogOpen}
-				onOpenChange={setIsDeviceSetupDialogOpen}
 			/>
 		</div>
 	);

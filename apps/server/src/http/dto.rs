@@ -3,7 +3,7 @@ use std::fmt;
 use serde::{de, Deserialize, Deserializer, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
-use crate::{domains, integrations::storage::PresignedUploadResult, shapes::success_shape};
+use crate::{domains, shapes::success_shape};
 
 use super::error_code::ErrorCode;
 
@@ -288,43 +288,14 @@ success_shape!(shape_from { domains::shares::SuccessResponse => SuccessResponse 
 success_shape!(shape_from { domains::teams::SuccessResponse => SuccessResponse });
 success_shape!(shape_from { domains::vaults::SuccessResponse => SuccessResponse });
 
-/// The authorization to upload one object to storage.
-///
-/// `publicUrl` is always present and is null whenever the uploaded object is not publicly
-/// servable: attachments never are, and images only are when the deployment serves assets from
-/// a CDN.
-// One shape for team images, vault images and attachments, because all three resolve the same
-// `storage::create_presigned_upload` result. The per-module copies this replaces disagreed about
-// whether to skip a `None` public URL, and utoipa published only one of them.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct PresignedUploadResponse {
-    pub key: String,
-    pub upload_url: String,
-    #[schema(required = true)]
-    pub public_url: Option<String>,
-}
-
-impl From<PresignedUploadResult> for PresignedUploadResponse {
-    fn from(value: PresignedUploadResult) -> Self {
-        Self {
-            key: value.key,
-            upload_url: value.upload_url,
-            public_url: value.public_url,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use serde::Deserialize;
     use serde_json::json;
 
-    use crate::integrations::storage::PresignedUploadResult;
-
     use super::{
-        ApiMetadata, DecimalString, ErrorCode, PageRequest, PatchField, PresignedUploadResponse,
-        ProblemDetails, ProblemFieldError, RegistrationMetadata,
+        ApiMetadata, DecimalString, ErrorCode, PageRequest, PatchField, ProblemDetails,
+        ProblemFieldError, RegistrationMetadata,
     };
 
     fn registration_metadata() -> RegistrationMetadata {
@@ -391,27 +362,6 @@ mod tests {
                     "pointer": "/expectedVersion",
                     "code": "STALE_VERSION",
                 }],
-            })
-        );
-    }
-
-    /// Every upload endpoint shares this shape, so a `None` public URL must reach the wire as
-    /// `null` rather than as an absent field — the schema declares it required.
-    #[test]
-    fn presigned_uploads_always_serialize_a_public_url() {
-        let private = PresignedUploadResponse::from(PresignedUploadResult {
-            key: "attachments/user-1/item-1/file".to_string(),
-            upload_url: "https://storage.invalid/upload".to_string(),
-            public_url: None,
-            required_headers: Vec::new(),
-        });
-
-        assert_eq!(
-            serde_json::to_value(private).expect("presigned upload should serialize"),
-            json!({
-                "key": "attachments/user-1/item-1/file",
-                "uploadUrl": "https://storage.invalid/upload",
-                "publicUrl": null,
             })
         );
     }

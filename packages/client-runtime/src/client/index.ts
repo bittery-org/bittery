@@ -77,7 +77,6 @@ export type {
 	TotpDigits,
 	VaultExportItem,
 	VaultExportProjection,
-	VaultImageSourceInput,
 	WritableVaultCatalogProjection,
 	WritableVaultProjection,
 } from "../../generated/runtime-protocol/contract";
@@ -156,6 +155,31 @@ export type CreateVaultInput = Omit<
 	Extract<RuntimeRequest, { type: "createVault" }>,
 	"type"
 >;
+/** A rename or a new icon, accepted on this Device and sent when the Server can be reached. */
+export type UpdateVaultInput = Omit<
+	Extract<RuntimeRequest, { type: "updateVault" }>,
+	"type"
+>;
+export type DeleteVaultInput = Omit<
+	Extract<RuntimeRequest, { type: "deleteVault" }>,
+	"type"
+>;
+export type ConvertVaultTypeInput = Omit<
+	Extract<RuntimeRequest, { type: "convertVaultType" }>,
+	"type"
+>;
+/** `file: null` removes the picture. */
+export type SetVaultImageInput = {
+	accountId: string;
+	vaultId: string;
+	file: Blob | null;
+};
+/** `file: null` removes the picture. */
+export type SetTeamImageInput = {
+	accountId: string;
+	teamId: string;
+	file: Blob | null;
+};
 export type RuntimeVaultCreationAccepted = Omit<
 	Extract<RuntimeResponse, { type: "vaultCreationAccepted" }>,
 	"type"
@@ -640,6 +664,21 @@ export interface RuntimeClient {
 		input: Omit<Extract<RuntimeRequest, { type: "deleteTeam" }>, "type">,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeTeamDeleted>;
+	/** Online-only and never queued. */
+	setTeamImage(
+		input: SetTeamImageInput,
+		options?: RuntimeCallOptions,
+	): Promise<void>;
+	/** Online-only and never queued; the Vault's new picture arrives through Sync. */
+	setVaultImage(
+		input: SetVaultImageInput,
+		options?: RuntimeCallOptions,
+	): Promise<void>;
+	/** Online-only and never queued; the Vault's new type arrives through Sync. */
+	convertVaultType(
+		input: ConvertVaultTypeInput,
+		options?: RuntimeCallOptions,
+	): Promise<void>;
 	/** Online-only; the member's changed access reaches their Replica through Sync. */
 	updateVaultMemberRole(
 		input: Omit<
@@ -722,6 +761,14 @@ export interface RuntimeClient {
 		input: CreateVaultInput,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeVaultCreationAccepted>;
+	updateVault(
+		input: UpdateVaultInput,
+		options?: RuntimeCallOptions,
+	): Promise<void>;
+	deleteVault(
+		input: DeleteVaultInput,
+		options?: RuntimeCallOptions,
+	): Promise<void>;
 	createItem(
 		input: CreateItemInput,
 		options?: RuntimeCallOptions,
@@ -838,6 +885,13 @@ export interface RuntimeClientOptions {
 	releaseGraceMs?: number;
 	/** Where the active-Account pointer lives. In memory when the host supplies none. */
 	activeAccount?: ActiveAccountStorage;
+}
+
+async function base64(file: Blob): Promise<string> {
+	let binary = "";
+	for (const byte of new Uint8Array(await file.arrayBuffer()))
+		binary += String.fromCharCode(byte);
+	return btoa(binary);
 }
 
 let clients = 0;
@@ -1126,6 +1180,31 @@ export function createRuntimeClient(
 			);
 			return { teamId };
 		},
+		async setTeamImage({ file, ...target }, callOptions) {
+			await call(
+				file
+					? { type: "setTeamImage", ...target, image: await base64(file) }
+					: { type: "removeTeamImage", ...target },
+				"teamUpdated",
+				callOptions,
+			);
+		},
+		async setVaultImage({ file, ...target }, callOptions) {
+			await call(
+				file
+					? { type: "setVaultImage", ...target, image: await base64(file) }
+					: { type: "removeVaultImage", ...target },
+				"vaultChanged",
+				callOptions,
+			);
+		},
+		async convertVaultType(input, callOptions) {
+			await call(
+				{ type: "convertVaultType", ...input },
+				"vaultChanged",
+				callOptions,
+			);
+		},
 		async updateVaultMemberRole(input, callOptions) {
 			const { vaultId, userId, role } = await call(
 				{ type: "updateVaultMemberRole", ...input },
@@ -1250,6 +1329,20 @@ export function createRuntimeClient(
 				callOptions,
 			);
 			return { operationId, vaultId, replicaRevision };
+		},
+		async updateVault(input, callOptions) {
+			await call(
+				{ type: "updateVault", ...input },
+				"vaultUpdateAccepted",
+				callOptions,
+			);
+		},
+		async deleteVault(input, callOptions) {
+			await call(
+				{ type: "deleteVault", ...input },
+				"vaultDeletionAccepted",
+				callOptions,
+			);
 		},
 		async createItem(input, callOptions) {
 			const { operationId, itemId, replicaRevision } = await call(

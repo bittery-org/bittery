@@ -1,6 +1,6 @@
 //! A Move changes who can open a file, not where the file is stored.
 use super::*;
-use crate::domains::vaults::stored_object_cleanup::cleanup_pending;
+use crate::domains::stored_objects::delete_unused;
 use crate::test_support::overtaken_by;
 
 const FILE: &str = "move_attachment";
@@ -103,7 +103,7 @@ async fn a_file_keeps_its_object_and_upload_vault_through_moves_and_a_deleted_va
                 }
             }
             delete_vault(&app.pool, first).await;
-            cleanup_pending(&app.pool, used.as_ref()).await.unwrap();
+            delete_unused(&app.pool, used.as_ref()).await.unwrap();
 
             let files = app
                 .api_json(

@@ -1,7 +1,8 @@
 //! Fixed Team administration routes: the audit-log query Core builds from typed filters, and
-//! three closed mutations. Each mutation sets one value (a name, a role) or removes one Team, so
-//! a request refused with 401 was never executed and may be sent again after one renewal.
-use super::success_command::{SuccessCommand, SuccessCommandWording};
+//! closed online commands on a Team or a Vault. Each command sets one value (a name, a role, a
+//! picture, a type) or removes one, so a request refused with 401 was never executed and may be
+//! sent again after one renewal.
+use super::success_command::{SuccessCommand, SuccessCommandWording, MERGE_PATCH};
 use super::*;
 use crate::server_contract::VaultRole;
 
@@ -41,7 +42,28 @@ pub(crate) enum TeamAdminMutationRoute<'a> {
         user_id: &'a str,
         role: &'a VaultRole,
     },
+    SetTeamImage {
+        team_id: &'a str,
+        image: &'a [u8],
+    },
+    RemoveTeamImage {
+        team_id: &'a str,
+    },
+    SetVaultImage {
+        vault_id: &'a str,
+        image: &'a [u8],
+    },
+    RemoveVaultImage {
+        vault_id: &'a str,
+    },
+    ConvertVaultType {
+        vault_id: &'a str,
+        target_type: &'static str,
+    },
 }
+
+/// The Server reads the type of a picture from its bytes.
+const PICTURE: &str = "application/octet-stream";
 
 impl AuthHttpClient<'_> {
     /// `GET /api/v1/audit-events` with the page size and filters as query parameters; the
@@ -79,13 +101,14 @@ impl AuthHttpClient<'_> {
         route: TeamAdminMutationRoute<'_>,
         cancellation: RequestCancellation,
     ) -> Result<TeamPageHttpAnswer<()>, RuntimeError> {
-        let (method, url, merge_patch) = match route {
+        let (method, url, body) = match route {
             TeamAdminMutationRoute::UpdateTeam { team_id, name } => (
                 HttpMethod::Patch,
                 self.endpoint(&["api", "v1", "teams", team_id])?,
-                // Only `name`: in a merge patch an explicit `imageKey: null` would clear the
-                // Team avatar.
-                Some(json_body(&serde_json::json!({ "name": name }))?),
+                Some((
+                    MERGE_PATCH,
+                    json_body(&serde_json::json!({ "name": name }))?,
+                )),
             ),
             TeamAdminMutationRoute::DeleteTeam { team_id } => (
                 HttpMethod::Delete,
@@ -99,13 +122,47 @@ impl AuthHttpClient<'_> {
             } => (
                 HttpMethod::Patch,
                 self.endpoint(&["api", "v1", "vaults", vault_id, "members", user_id])?,
-                Some(json_body(&serde_json::json!({ "role": role }))?),
+                Some((
+                    MERGE_PATCH,
+                    json_body(&serde_json::json!({ "role": role }))?,
+                )),
+            ),
+            TeamAdminMutationRoute::SetTeamImage { team_id, image } => (
+                HttpMethod::Put,
+                self.endpoint(&["api", "v1", "teams", team_id, "image"])?,
+                Some((PICTURE, image.to_vec())),
+            ),
+            TeamAdminMutationRoute::RemoveTeamImage { team_id } => (
+                HttpMethod::Delete,
+                self.endpoint(&["api", "v1", "teams", team_id, "image"])?,
+                None,
+            ),
+            TeamAdminMutationRoute::SetVaultImage { vault_id, image } => (
+                HttpMethod::Put,
+                self.endpoint(&["api", "v1", "vaults", vault_id, "image"])?,
+                Some((PICTURE, image.to_vec())),
+            ),
+            TeamAdminMutationRoute::RemoveVaultImage { vault_id } => (
+                HttpMethod::Delete,
+                self.endpoint(&["api", "v1", "vaults", vault_id, "image"])?,
+                None,
+            ),
+            TeamAdminMutationRoute::ConvertVaultType {
+                vault_id,
+                target_type,
+            } => (
+                HttpMethod::Post,
+                self.endpoint(&["api", "v1", "vaults", vault_id, "type-conversions"])?,
+                Some((
+                    "application/json",
+                    json_body(&serde_json::json!({ "targetType": target_type }))?,
+                )),
             ),
         };
         let command = SuccessCommand {
             method,
             url,
-            merge_patch,
+            body,
             response_bytes: TEAM_ADMIN_MUTATION_RESPONSE_BYTES,
             wording: &TEAM_ADMIN_WORDING,
         };

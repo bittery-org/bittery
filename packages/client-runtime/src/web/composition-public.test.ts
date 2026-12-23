@@ -26,15 +26,6 @@ describe("Web host binary capability grants", () => {
 		]);
 		expect("invoke" in composition.attachmentDownloadSinks).toBe(false);
 		expect("beginClose" in composition.attachmentDownloadSinks).toBe(false);
-		expect(Object.keys(composition.vaultImageSources)).toEqual([
-			"captureScope",
-			"grant",
-			"discard",
-		]);
-		expect("invoke" in composition.vaultImageSources).toBe(false);
-		expect("retireAccount" in composition.vaultImageSources).toBe(false);
-		expect("reactivateAccount" in composition.vaultImageSources).toBe(false);
-		expect("drainClose" in composition.vaultImageSources).toBe(false);
 
 		await composition.close();
 	});

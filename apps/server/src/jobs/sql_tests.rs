@@ -7,7 +7,9 @@ use super::{
     cleanup_expired_sessions, cleanup_pending_attachment_uploads, cleanup_tombstones,
     prune_rate_limit_state, prune_sync_events,
 };
-use crate::domains::vaults::rotation::plans::cleanup_rotation_plans;
+use crate::domains::{
+    stored_objects::delete_unused, vaults::rotation::plans::cleanup_rotation_plans,
+};
 use crate::test_support::{
     overtaken_by, seed_item, seed_team, seed_user, seed_vault, with_api_test_app,
     RecordingObjectStorage,
@@ -181,11 +183,10 @@ async fn pending_attachment_cleanup_deletes_expired_reservations_and_storage_obj
 
         let storage = Arc::new(RecordingObjectStorage::succeeding(None));
         assert_eq!(
-            cleanup_pending_attachment_uploads(&app.pool, storage.as_ref())
-                .await
-                .unwrap(),
+            cleanup_pending_attachment_uploads(&app.pool).await.unwrap(),
             1
         );
+        delete_unused(&app.pool, storage.as_ref()).await.unwrap();
         assert_eq!(
             storage.calls(),
             ["delete:attachments/jobs/expired".to_string()]

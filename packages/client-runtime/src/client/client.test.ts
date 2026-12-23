@@ -1228,7 +1228,6 @@ describe("Runtime client requests", () => {
 			name: "Shared secrets",
 			vaultType: "shared",
 			icon: "users",
-			imageSource: null,
 		});
 		await transport.settled();
 		expect(transport.pendingRequests()[0]?.request).toEqual({
@@ -1237,7 +1236,6 @@ describe("Runtime client requests", () => {
 			name: "Shared secrets",
 			vaultType: "shared",
 			icon: "users",
-			imageSource: null,
 		});
 		transport.answer({
 			type: "succeeded",
@@ -1253,6 +1251,74 @@ describe("Runtime client requests", () => {
 			vaultId: "vault-new",
 			replicaRevision: "12",
 		});
+	});
+
+	test("sends every later Vault change as one request", async () => {
+		const transport = createFakeRuntimeTransport();
+		const client = createRuntimeClient({ transport });
+		const target = { accountId: "account-1", vaultId: "vault-1" };
+		const team = { accountId: "account-1", teamId: "team-1" };
+		const file = new Blob([new Uint8Array([0, 255, 10])]);
+		const changed = { type: "vaultChanged", vaultId: "vault-1" } as const;
+		const teamUpdated = { type: "teamUpdated", teamId: "team-1" } as const;
+		const accepted = {
+			operationId: "operation-1",
+			vaultId: "vault-1",
+			replicaRevision: "3",
+		};
+		for (const [send, request, value] of [
+			[
+				() => client.setVaultImage({ ...target, file }),
+				{ type: "setVaultImage", ...target, image: "AP8K" },
+				changed,
+			],
+			[
+				() => client.setVaultImage({ ...target, file: null }),
+				{ type: "removeVaultImage", ...target },
+				changed,
+			],
+			[
+				() => client.setTeamImage({ ...team, file }),
+				{ type: "setTeamImage", ...team, image: "AP8K" },
+				teamUpdated,
+			],
+			[
+				() => client.setTeamImage({ ...team, file: null }),
+				{ type: "removeTeamImage", ...team },
+				teamUpdated,
+			],
+			[
+				() => client.convertVaultType({ ...target, vaultType: "shared" }),
+				{ type: "convertVaultType", ...target, vaultType: "shared" },
+				changed,
+			],
+			[
+				() =>
+					client.updateVault({
+						...target,
+						name: "Renamed",
+						icon: { type: "unchanged" },
+					}),
+				{
+					type: "updateVault",
+					...target,
+					name: "Renamed",
+					icon: { type: "unchanged" },
+				},
+				{ type: "vaultUpdateAccepted", ...accepted },
+			],
+			[
+				() => client.deleteVault(target),
+				{ type: "deleteVault", ...target },
+				{ type: "vaultDeletionAccepted", ...accepted },
+			],
+		] as const) {
+			const sending = send();
+			await transport.settled();
+			expect(transport.pendingRequests()[0]?.request).toEqual(request);
+			transport.answer({ type: "succeeded", value });
+			await sending;
+		}
 	});
 
 	test("removes one named Account and answers the whole teardown outcome", async () => {

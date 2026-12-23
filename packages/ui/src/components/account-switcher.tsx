@@ -16,7 +16,6 @@ import {
 	LockIcon,
 	PlusIcon,
 	SettingsIcon,
-	SmartphoneIcon,
 	UsersIcon,
 } from "lucide-react";
 import type React from "react";
@@ -48,7 +47,6 @@ export interface AccountSwitcherLabels {
 	noAccountsAdded?: string;
 	manageAccountsLabel?: string;
 	addAccountLabel?: string;
-	setupAnotherDeviceLabel?: string;
 	settingsLabel?: string;
 	lockAllAccountsLabel?: string;
 }
@@ -93,12 +91,6 @@ export interface AccountSwitcherProps {
 	/** Optional: callback when user clicks "Settings" */
 	onSettings?: () => void;
 
-	/** Optional: show "Set up another device" option */
-	showSetupAnotherDevice?: boolean;
-
-	/** Optional: callback when user clicks "Set up another device" */
-	onSetupAnotherDevice?: () => void;
-
 	/** Optional: custom trigger element */
 	trigger?: React.ReactNode;
 
@@ -138,8 +130,6 @@ export function AccountSwitcher({
 	showAddAccount = true,
 	showSettings = false,
 	onSettings,
-	showSetupAnotherDevice = false,
-	onSetupAnotherDevice,
 	trigger,
 	align = "start",
 	labels,
@@ -153,7 +143,6 @@ export function AccountSwitcher({
 		noAccountsAdded: "No accounts added",
 		manageAccountsLabel: "Manage Accounts",
 		addAccountLabel: "Add Account",
-		setupAnotherDeviceLabel: "Set up another device",
 		settingsLabel: "Settings",
 		lockAllAccountsLabel: "Lock All Accounts",
 		...labels,
@@ -162,9 +151,6 @@ export function AccountSwitcher({
 		showManageAccounts && onManageAccounts,
 	);
 	const showAddAccountAction = Boolean(showAddAccount && onAddAccount);
-	const showSetupAnotherDeviceAction = Boolean(
-		showSetupAnotherDevice && onSetupAnotherDevice,
-	);
 	const showSettingsAction = Boolean(showSettings && onSettings);
 	const showLockAllAction = Boolean(
 		showLockAll && accounts.length > 0 && unlockedAccountIds.length > 0,
@@ -172,13 +158,11 @@ export function AccountSwitcher({
 	const hasPrimaryActions =
 		showManageAccountsAction ||
 		showAddAccountAction ||
-		showSetupAnotherDeviceAction ||
 		showSettingsAction ||
 		showLockAllAction;
 	const hasActionsBeforeLockAll =
 		showManageAccountsAction ||
 		showAddAccountAction ||
-		showSetupAnotherDeviceAction ||
 		showSettingsAction;
 
 	// Default trigger: Avatar with email
@@ -313,19 +297,6 @@ export function AccountSwitcher({
 					>
 						<PlusIcon className="size-4" />
 						<span className="text-sm">{resolvedLabels.addAccountLabel}</span>
-					</DropdownMenuItem>
-				)}
-
-				{/* Set up another device (optional) */}
-				{showSetupAnotherDeviceAction && (
-					<DropdownMenuItem
-						onClick={onSetupAnotherDevice!}
-						className="flex cursor-pointer items-center gap-2"
-					>
-						<SmartphoneIcon className="size-4" />
-						<span className="text-sm">
-							{resolvedLabels.setupAnotherDeviceLabel}
-						</span>
 					</DropdownMenuItem>
 				)}
 

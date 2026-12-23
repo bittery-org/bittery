@@ -373,7 +373,6 @@ mod tests {
                 vault_id: vault_id.clone(),
                 name: Some("rename".into()),
                 icon: crate::VaultIconPatch::Unchanged,
-                image: crate::VaultImageChange::Unchanged,
             },
             RuntimeRequest::DeleteVault {
                 account_id: account_id.clone(),

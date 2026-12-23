@@ -99,7 +99,11 @@ export async function revealValue(row: Locator): Promise<void> {
 export async function createVault(
 	page: Page,
 	name: string,
-	options: { iconLabel?: string; type?: "personal" | "team" } = {},
+	options: {
+		iconLabel?: string;
+		type?: "personal" | "team";
+		picture?: { name: string; mimeType: string; buffer: Buffer };
+	} = {},
 ): Promise<string> {
 	// The sidebar that owns this button only exists under /vaults.
 	const createButton = page.getByTestId("new-vault-button");
@@ -122,6 +126,8 @@ export async function createVault(
 	if (options.iconLabel) {
 		await dialog.getByRole("button", { name: options.iconLabel }).click();
 	}
+	if (options.picture)
+		await dialog.locator('input[type="file"]').setInputFiles(options.picture);
 	if (options.type === "team") {
 		await dialog
 			.getByRole("button", {

@@ -35,8 +35,3 @@ wasm-bindgen-futures = "0.4"
 name = "generate-transfer-control-contract-schema"
 path = "src/bin/generate_transfer_control_contract_schema.rs"
 required-features = ["generators"]
-
-[[bin]]
-name = "generate-vault-image-control-contract-schema"
-path = "src/bin/generate_vault_image_control_contract_schema.rs"
-required-features = ["generators"]

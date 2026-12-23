@@ -216,16 +216,7 @@ test("every authenticated Web legacy caller has an accepted owner", () => {
 	const owners = new Map(
 		inventory.callers.map((entry) => [entry.caller, entry.owner]),
 	);
-	assert.equal(
-		owners.get("apps/web/src/components/teams/team-settings.tsx"),
-		"117",
-	);
 	assert.equal(owners.get("apps/web/src/router.tsx"), "wiring");
-	assert.equal(owners.get("apps/web/src/routes/_app/vaults/route.tsx"), "118");
-	assert.equal(
-		owners.get("apps/web/src/routes/_app/vaults/$vaultId/index.tsx"),
-		"118",
-	);
 	assert.equal(
 		owners.get("apps/web/src/routes/_auth/invite.$token.tsx"),
 		"119",
@@ -234,8 +225,11 @@ test("every authenticated Web legacy caller has an accepted owner", () => {
 		owners.get("apps/web/src/providers/account-runtime-provider.tsx"),
 		"120",
 	);
-	// Runtime-owned screens from 110–113 reach no legacy client.
+	// Runtime-owned screens reach no legacy client.
 	for (const caller of [
+		"apps/web/src/components/teams/team-settings.tsx",
+		"apps/web/src/routes/_app/vaults/route.tsx",
+		"apps/web/src/routes/_app/vaults/$vaultId/index.tsx",
 		"apps/web/src/components/dashboard/vaults-card.tsx",
 		"apps/web/src/components/dashboard/devices-card.tsx",
 		"apps/web/src/components/settings/device-management.tsx",
