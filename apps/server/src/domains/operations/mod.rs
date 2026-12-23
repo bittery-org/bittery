@@ -165,7 +165,7 @@ pub(crate) enum ItemOperationRejectionCode {
 }
 
 /// The non-secret answer retained for Share creation. The raw token and Share key exist only in
-/// the Account-protected Client Replica and can never be reconstructed from this value.
+/// the Client that asked, and can never be reconstructed from this value.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub(crate) enum CreateShareOperationResult {

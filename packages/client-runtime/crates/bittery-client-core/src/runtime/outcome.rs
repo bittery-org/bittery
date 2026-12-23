@@ -16,8 +16,6 @@ use crate::{
         OperationRejectionCode, PlanResult,
     },
     server_contract::{
-        CreateShareOperationRejectionCode as WireShareRejectionCode,
-        CreateShareOperationResult as WireCreateShareOperationResult,
         CreateVaultOperationRejectionCode as WireVaultRejectionCode,
         CreateVaultOperationResult as WireCreateVaultOperationResult,
         ImportItemsOperationResult as WireImportItemsOperationResult,
@@ -74,117 +72,6 @@ pub(super) enum CompletionResult {
 }
 
 impl Runtime {
-    pub(super) async fn acknowledge_share_result(
-        &self,
-        account_id: AccountId,
-        operation_id: String,
-        cancellation: RequestCancellation,
-    ) -> Result<RuntimeResponse, RuntimeError> {
-        self.ensure_open()?;
-        if cancellation.is_cancelled() {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::Cancelled,
-                "caller cancelled before Share result acknowledgement",
-            ));
-        }
-        let execution_lock = self.account_execution_lock(&account_id)?;
-        let _execution_guard = execution_lock.lock().await;
-        self.ensure_open()?;
-        let snapshot = self.replica.snapshot(&account_id).ok_or_else(|| {
-            RuntimeError::new(RuntimeErrorCode::AccountMissing, "account is not installed")
-        })?;
-        if snapshot.failure.is_some() {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::AccountFailed,
-                "the selected Account module has failed",
-            ));
-        }
-        if self
-            .account_access
-            .lock()
-            .expect("Account access lock poisoned")
-            .get(&account_id)
-            != Some(&AccountAccessState::Unlocked)
-        {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::AuthenticationRequired,
-                "the selected Account is signed out or locked",
-            ));
-        }
-        if self
-            .lock_epoch_pending
-            .lock()
-            .expect("pending lock epoch lock poisoned")
-            .contains_key(&account_id)
-        {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::InvariantViolation,
-                "Account lock epoch persistence is pending",
-            ));
-        }
-        let lock_epoch = *self
-            .account_lock_epochs
-            .lock()
-            .expect("Account lock epoch lock poisoned")
-            .entry(account_id.clone())
-            .or_insert(snapshot.lock_epoch);
-        if lock_epoch != snapshot.lock_epoch {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::AuthenticationRequired,
-                "the selected Account lifecycle changed",
-            ));
-        }
-        let already_acknowledged = !snapshot
-            .share_capabilities
-            .iter()
-            .any(|capability| capability.operation_id == operation_id)
-            && snapshot.receipts.iter().any(|receipt| {
-                receipt.operation_id == operation_id
-                    && receipt.kind == OperationKind::CreateShare
-                    && matches!(receipt.result, OperationOutcomeResult::ShareApplied { .. })
-            });
-        if already_acknowledged {
-            return Ok(RuntimeResponse::ShareResultAcknowledged {
-                account_id,
-                operation_id,
-            });
-        }
-        let result = self
-            .replica
-            .execute_recomputing(GuardedCommitPlan::new(
-                account_id.clone(),
-                snapshot.incarnation,
-                snapshot.revision,
-                lock_epoch,
-                vec![PlanMutation::AcknowledgeShareResult {
-                    operation_id: operation_id.clone(),
-                }],
-            ))
-            .await?;
-        let RecomputedPlanResult::Applied { snapshot } = result else {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::AuthenticationRequired,
-                "the selected Account lifecycle changed during acknowledgement",
-            ));
-        };
-        let publication = self.publication.lock().expect("publication lock poisoned");
-        self.replica.cache(snapshot);
-        self.device_revision.fetch_add(1, Ordering::SeqCst);
-        drop(publication);
-        drop(_execution_guard);
-        self.publish_all_unless_closed();
-        if cancellation.is_cancelled() {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::Cancelled,
-                "caller cancelled after Share result acknowledgement",
-            ));
-        }
-        Ok(RuntimeResponse::ShareResultAcknowledged {
-            account_id,
-            operation_id,
-        })
-    }
-
     /// Reads a create dispatch response as a semantic answer, and never as a status code.
     pub(super) fn read_dispatch_answer(
         &self,
@@ -429,9 +316,6 @@ impl Runtime {
                     }
                 }
             }
-            OperationOutcomeResult::ShareApplied { .. } => {
-                PlanMutation::ReconcileShareOutcome { outcome }
-            }
             OperationOutcomeResult::VaultApplied { .. }
             | OperationOutcomeResult::VaultMutationRejected { .. }
                 if matches!(
@@ -449,9 +333,7 @@ impl Runtime {
             }
             OperationOutcomeResult::VaultMutationRejected { .. } => return CompletionResult::Retry,
             OperationOutcomeResult::Rejected { code } => {
-                if operation.kind == OperationKind::CreateShare {
-                    PlanMutation::ReconcileShareOutcome { outcome }
-                } else if operation.kind != OperationKind::CreateItem {
+                if operation.kind != OperationKind::CreateItem {
                     let item = match self
                         .fetch_authoritative_item(
                             account_id,
@@ -785,10 +667,6 @@ impl Runtime {
             .await
         {
             SemanticAnswer::Outcome(_) => {
-                if operation.kind == OperationKind::CreateShare {
-                    self.wake_dispatch();
-                    return CompletionResult::Retry;
-                }
                 // Lookup is only a hint because it carries no request fingerprint. Replay the
                 // exact immutable request under this same Sync fence so identity remains proven
                 // before Bootstrap advances the page watermark, including Create with Item404.
@@ -905,9 +783,6 @@ fn outcome_matches_operation_shape(
                         | OperationKind::UpdateVault
                         | OperationKind::DeleteVault
                 )
-        }
-        OperationOutcomeResult::ShareApplied { .. } => {
-            item_target && operation.kind == OperationKind::CreateShare
         }
         OperationOutcomeResult::VaultApplied { vault_id } => {
             matches!(operation.target, crate::replica::ResourceRef::Vault { .. })
@@ -1148,36 +1023,8 @@ fn observed_outcome(operation: &OperationRecord, outcome: WireOperationOutcome) 
             operation_id,
             result,
         } => ordinary!(operation_id, OperationKind::PermanentlyDeleteItem, result),
-        WireOperationOutcome::CreateShare {
-            operation_id,
-            result,
-        } => {
-            let result = match result {
-                WireCreateShareOperationResult::Applied {
-                    base_share_url,
-                    expires_at,
-                    share_link_id,
-                } => {
-                    if base_share_url.is_empty()
-                        || expires_at.is_empty()
-                        || share_link_id.is_empty()
-                    {
-                        return SemanticAnswer::IdentityReused;
-                    }
-                    OperationOutcomeResult::ShareApplied {
-                        share_link_id,
-                        base_share_url,
-                        expires_at,
-                    }
-                }
-                WireCreateShareOperationResult::Rejected { code } => {
-                    OperationOutcomeResult::Rejected {
-                        code: share_rejection_code(code),
-                    }
-                }
-            };
-            (operation_id, OperationKind::CreateShare, result)
-        }
+        // A share link is never accepted work of this Device.
+        WireOperationOutcome::CreateShare { .. } => return SemanticAnswer::IdentityReused,
         WireOperationOutcome::UpdateVault {
             operation_id,
             result,
@@ -1434,7 +1281,6 @@ fn rejection_allowed(kind: OperationKind, code: OperationRejectionCode) -> bool 
         | OperationKind::UpdateVault
         | OperationKind::DeleteVault
         | OperationKind::CreateItem
-        | OperationKind::CreateShare
         | OperationKind::ImportItems
         | OperationKind::CreateVaultMemberRemovalRotationPlans
         | OperationKind::FinalizeVaultMemberRemovalRotationPlans
@@ -1492,17 +1338,6 @@ fn import_rejection_code(
         crate::server_contract::ImportItemsOperationRejectionCode::ItemIdConflict => {
             Local::ItemIdConflict
         }
-    }
-}
-
-fn share_rejection_code(code: WireShareRejectionCode) -> OperationRejectionCode {
-    match code {
-        WireShareRejectionCode::ItemNotFound => OperationRejectionCode::ItemNotFound,
-        WireShareRejectionCode::VaultReadOnly => OperationRejectionCode::VaultReadOnly,
-        WireShareRejectionCode::ShareEntitlementDenied => {
-            OperationRejectionCode::ShareEntitlementDenied
-        }
-        WireShareRejectionCode::ShareLimitReached => OperationRejectionCode::ShareLimitReached,
     }
 }
 

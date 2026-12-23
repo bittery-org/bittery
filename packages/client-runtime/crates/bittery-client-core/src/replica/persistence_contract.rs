@@ -2,8 +2,7 @@ use super::domain::{
     apply_plan, AccountReplica, AuthorityItemRecord, AuthorityVaultRecord, BootstrapAuthority,
     BootstrapGenerationId, BootstrapGenerationRecord, BootstrapPageReceipt, GuardedCommitPlan,
     ObservedOutcome, OperationReceiptRecord, OperationRecord, PlanMutation, PlanResult,
-    ProtectedShareCapabilityRecord, ReplicaItemRecord, ReplicaSnapshot, ReplicaState,
-    RotationAttemptRecord, SyncCursor,
+    ReplicaItemRecord, ReplicaSnapshot, ReplicaState, RotationAttemptRecord, SyncCursor,
 };
 use crate::wire::decimal_u64;
 use crate::{protocol::Incarnation, AccountId, RuntimeError, RuntimeErrorCode};
@@ -41,7 +40,6 @@ where
 pub enum ReplicaStore {
     OptimisticItems,
     Operations,
-    ShareCapabilities,
     OperationReceipts,
     RotationAttempts,
     ReplicaMetadata,
@@ -412,7 +410,6 @@ pub(super) fn prepare_commit(
         if let PlanMutation::ReconcileAppliedCreate { outcome, .. }
         | PlanMutation::ReconcileItemMutation { outcome, .. }
         | PlanMutation::RetainRejection { outcome, .. }
-        | PlanMutation::ReconcileShareOutcome { outcome, .. }
         | PlanMutation::ReconcileVaultMutation { outcome }
         | PlanMutation::ReconcileRetainedResult { outcome } = mutation
         {
@@ -442,18 +439,6 @@ pub(super) fn prepare_commit(
             // The Cursor lives in Bootstrap metadata, whose exact diff is collected below.
             continue;
         }
-        if matches!(mutation, PlanMutation::RemoveAllProtectedShareCapabilities) {
-            writes.extend(current.share_capabilities.iter().map(|capability| {
-                PreparedReplicaWrite::Delete {
-                    store: ReplicaStore::ShareCapabilities,
-                    key: ReplicaRowKey {
-                        account_id: plan.account_id.clone(),
-                        record_id: capability.operation_id.clone(),
-                    },
-                }
-            }));
-            continue;
-        }
         writes.push(match mutation {
             PlanMutation::PutOptimisticItem(item) => PreparedReplicaWrite::Put {
                 row: stored_row(
@@ -471,17 +456,6 @@ pub(super) fn prepare_commit(
                     operation,
                 )?,
             },
-            PlanMutation::PutProtectedShareCapability(capability) => PreparedReplicaWrite::Put {
-                row: stored_row(
-                    ReplicaStore::ShareCapabilities,
-                    &capability.account_id,
-                    &capability.operation_id,
-                    capability,
-                )?,
-            },
-            PlanMutation::RemoveAllProtectedShareCapabilities => {
-                unreachable!("bulk Share capability deletion is collected above")
-            }
             PlanMutation::RescheduleOperation(OperationRecord { operation_id, .. }) => {
                 let synchronized = next
                     .operations
@@ -497,20 +471,12 @@ pub(super) fn prepare_commit(
                     )?,
                 }
             }
-            PlanMutation::AcknowledgeShareResult { operation_id } => PreparedReplicaWrite::Delete {
-                store: ReplicaStore::ShareCapabilities,
-                key: ReplicaRowKey {
-                    account_id: plan.account_id.clone(),
-                    record_id: operation_id.clone(),
-                },
-            },
             PlanMutation::RetireVaults { .. }
             | PlanMutation::CompleteVaultRetirements { .. }
             | PlanMutation::ReconcileAppliedCreate { .. }
             | PlanMutation::ReconcileItemMutation { .. }
             | PlanMutation::CommitAttachmentAuthority { .. }
             | PlanMutation::RetainRejection { .. }
-            | PlanMutation::ReconcileShareOutcome { .. }
             | PlanMutation::ReconcileVaultMutation { .. }
             | PlanMutation::ReconcileRetainedResult { .. }
             | PlanMutation::BindRotationStart { .. }
@@ -608,36 +574,6 @@ fn completion_writes(
             });
         }
     }
-    if let Some(current_capability) = current
-        .share_capabilities
-        .iter()
-        .find(|capability| capability.operation_id == outcome.operation_id)
-    {
-        match next
-            .share_capabilities
-            .iter()
-            .find(|capability| capability.operation_id == outcome.operation_id)
-        {
-            Some(next_capability) if next_capability != current_capability => {
-                writes.push(PreparedReplicaWrite::Put {
-                    row: stored_row(
-                        ReplicaStore::ShareCapabilities,
-                        account_id,
-                        &next_capability.operation_id,
-                        next_capability,
-                    )?,
-                });
-            }
-            None => writes.push(PreparedReplicaWrite::Delete {
-                store: ReplicaStore::ShareCapabilities,
-                key: ReplicaRowKey {
-                    account_id: account_id.clone(),
-                    record_id: current_capability.operation_id.clone(),
-                },
-            }),
-            _ => {}
-        }
-    }
     Ok(writes)
 }
 
@@ -664,7 +600,6 @@ pub(crate) fn snapshot_rows(
     let mut rows = Vec::with_capacity(
         snapshot.items.len()
             + snapshot.operations.len()
-            + snapshot.share_capabilities.len()
             + snapshot.receipts.len()
             + snapshot.rotation_attempts.len()
             + snapshot.bootstrap.row_count(),
@@ -683,14 +618,6 @@ pub(crate) fn snapshot_rows(
             &snapshot.account_id,
             &operation.operation_id,
             &operation,
-        )?);
-    }
-    for capability in snapshot.share_capabilities {
-        rows.push(stored_row(
-            ReplicaStore::ShareCapabilities,
-            &snapshot.account_id,
-            &capability.operation_id,
-            &capability,
         )?);
     }
     for receipt in snapshot.receipts {
@@ -795,7 +722,6 @@ impl StoredAccount {
                 lock_epoch: head.lock_epoch,
                 items: HashMap::new(),
                 operations: HashMap::new(),
-                share_capabilities: HashMap::new(),
                 receipts: HashMap::new(),
                 rotation_attempts: HashMap::new(),
                 lost_changes: 0,
@@ -840,28 +766,6 @@ impl StoredAccount {
                     .is_some()
                 {
                     return Err(replica_invariant("Replica operation row key is duplicated"));
-                }
-            }
-            ReplicaStore::ShareCapabilities => {
-                let capability: ProtectedShareCapabilityRecord =
-                    serde_json::from_str(&row.payload_json).map_err(|_| {
-                        replica_invariant("Replica protected Share capability payload is invalid")
-                    })?;
-                if capability.account_id != account.account_id
-                    || capability.operation_id != row.key.record_id
-                {
-                    return Err(replica_invariant(
-                        "Replica protected Share capability key does not match its payload",
-                    ));
-                }
-                if account
-                    .share_capabilities
-                    .insert(capability.operation_id.clone(), capability)
-                    .is_some()
-                {
-                    return Err(replica_invariant(
-                        "Replica protected Share capability key is duplicated",
-                    ));
                 }
             }
             ReplicaStore::OperationReceipts => {
@@ -1258,10 +1162,7 @@ pub(super) fn prepare_bootstrap_commit(
     let mut expected = AccountReplica::from_snapshot(current.clone());
     expected.retire_vault_authority(&next.bootstrap.pending_vault_retirements)?;
     let expected = expected.snapshot();
-    if expected.items != next.items
-        || expected.operations != next.operations
-        || expected.share_capabilities != next.share_capabilities
-    {
+    if expected.items != next.items || expected.operations != next.operations {
         return Err(replica_invariant(
             "Bootstrap changed unrelated accepted work",
         ));
@@ -1306,7 +1207,6 @@ fn accepted_work_diff(
             row.store,
             ReplicaStore::OptimisticItems
                 | ReplicaStore::Operations
-                | ReplicaStore::ShareCapabilities
                 | ReplicaStore::OperationReceipts
                 | ReplicaStore::RotationAttempts
         )

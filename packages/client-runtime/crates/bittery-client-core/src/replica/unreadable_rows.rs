@@ -4,10 +4,7 @@
 //! unsent change exists only on this Device, so each one that is lost is counted.
 
 use super::{
-    domain::{
-        increment_revision, share_capability_binding_matches, validate_share_capability_fields,
-        AccountReplica, BootstrapAuthority, OperationKind, ReplicaState,
-    },
+    domain::{increment_revision, AccountReplica, BootstrapAuthority, ReplicaState},
     persistence_contract::{
         snapshot_rows, ExpectedReplicaHead, PreparedReplicaCommit, PreparedReplicaInstall,
         PreparedReplicaWrite, ReplicaHead, ReplicaStore, StoredAccount, StoredReplicaRow,
@@ -75,12 +72,6 @@ fn readable_rows(
         match row.store {
             ReplicaStore::Operations => {
                 lost.insert(record_id);
-            }
-            // Without its key the link of an unsent share can never be shown.
-            ReplicaStore::ShareCapabilities => {
-                if stored.account.operations.contains_key(&record_id) {
-                    lost.insert(record_id);
-                }
             }
             ReplicaStore::OptimisticItems => lost_overlays.push(record_id),
             ReplicaStore::OperationReceipts | ReplicaStore::RotationAttempts => {}
@@ -171,23 +162,6 @@ fn drop_inconsistent_work(account: &mut AccountReplica, lost: &mut BTreeSet<Stri
             !operation.kind.is_rotation()
         });
     }
-    let (operations, receipts) = (&account.operations, &account.receipts);
-    account.share_capabilities.retain(|id, capability| {
-        validate_share_capability_fields(capability, &reader.account_id).is_ok()
-            && share_capability_binding_matches(
-                capability.result.as_ref(),
-                operations.get(id).map(|operation| operation.kind),
-                receipts.get(id),
-            )
-    });
-    let capabilities = &account.share_capabilities;
-    account.operations.retain(|id, operation| {
-        let keep = operation.kind != OperationKind::CreateShare || capabilities.contains_key(id);
-        if !keep {
-            lost.insert(id.clone());
-        }
-        keep
-    });
     let reader = account.clone();
     account.items.retain(|_, overlay| {
         !lost.contains(&overlay.operation_id) && reader.check_stored_overlay(overlay).is_ok()

@@ -54,8 +54,7 @@ impl AccountReplica {
                 continue;
             }
             affected.insert(operation.operation_id.clone());
-            if operation.target.item_id().is_none() || operation.kind == OperationKind::CreateShare
-            {
+            if operation.target.item_id().is_none() {
                 continue;
             }
             if let Some(overlay) = self
@@ -76,13 +75,6 @@ impl AccountReplica {
         }
         self.items.retain(|_, item| {
             !vault_ids.contains(&item.vault_id) && !affected.contains(&item.operation_id)
-        });
-        self.share_capabilities.retain(|operation_id, _| {
-            !affected.contains(operation_id)
-                && !self
-                    .receipts
-                    .get(operation_id)
-                    .is_some_and(|receipt| vault_ids.iter().any(|id| id == receipt.vault_id()))
         });
         self.bootstrap.abandon_staging_authority()?;
         self.bootstrap

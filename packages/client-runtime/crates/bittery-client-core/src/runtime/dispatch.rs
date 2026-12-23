@@ -1179,28 +1179,4 @@ impl Runtime {
         };
         let _ = self.attempt_dispatch(&snapshot, &operation).await;
     }
-
-    /// Exercises one Share dispatch deterministically without running the background loop.
-    #[cfg(test)]
-    pub(crate) async fn dispatch_create_share_once_for_test(
-        &self,
-        account_id: &AccountId,
-        operation_id: &str,
-    ) {
-        let Some(snapshot) = self.replica.snapshot(account_id) else {
-            return;
-        };
-        let Some(operation) = snapshot
-            .operations
-            .iter()
-            .find(|candidate| {
-                candidate.operation_id == operation_id
-                    && candidate.kind == OperationKind::CreateShare
-            })
-            .cloned()
-        else {
-            return;
-        };
-        let _ = self.attempt_dispatch(&snapshot, &operation).await;
-    }
 }

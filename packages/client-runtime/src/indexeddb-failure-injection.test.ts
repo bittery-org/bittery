@@ -89,7 +89,7 @@ describe("IndexedDB Replica transaction failure injection", () => {
 			],
 			["wipe-device", { type: "wipeDevice" } as const],
 		] as const) {
-			for (let boundary = 1; boundary <= 11; boundary += 1) {
+			for (let boundary = 1; boundary <= 10; boundary += 1) {
 				const databaseName = `failure-${operation}-${boundary}`;
 				const normal = executor(databaseName);
 				await invoke(normal, install);

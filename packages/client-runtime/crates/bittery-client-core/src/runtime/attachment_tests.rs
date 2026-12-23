@@ -9,7 +9,6 @@ use crate::{
     },
     server_contract::{UpdateAttachmentBody, VaultAttachmentResponse},
     test_fixtures::{personal_vault, test_operation, TEST_VAULT_ID, TEST_VAULT_KEY},
-    CreateShareDraft, ShareAccessMode, ShareExpiration,
 };
 use async_trait::async_trait;
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
@@ -96,16 +95,10 @@ impl ObservationSink for ReentrantAttachmentSink {
     }
 }
 
-fn create_share(account_id: &AccountId) -> RuntimeRequest {
-    RuntimeRequest::CreateShare {
+fn trash_item(account_id: &AccountId) -> RuntimeRequest {
+    RuntimeRequest::TrashItem {
         account_id: account_id.clone(),
         item_id: ITEM_ID.into(),
-        draft: CreateShareDraft {
-            access_mode: ShareAccessMode::Anyone,
-            expires_in: ShareExpiration::SevenDays,
-            is_one_time_use: false,
-            allowed_emails: Vec::new(),
-        },
     }
 }
 
@@ -573,7 +566,7 @@ async fn account_lifecycle_retries_registry_cleanup_and_keeps_keys_until_it_conv
         let account_id = harness.account_id.clone();
         async move {
             runtime
-                .request(create_share(&account_id), RequestCancellation::new())
+                .request(trash_item(&account_id), RequestCancellation::new())
                 .await
         }
     });
@@ -4747,10 +4740,7 @@ async fn active_item_operation_refuses_delete_before_transport() {
     assert!(matches!(
         harness
             .runtime
-            .request(
-                create_share(&harness.account_id),
-                RequestCancellation::new()
-            )
+            .request(trash_item(&harness.account_id), RequestCancellation::new())
             .await
             .unwrap(),
         RuntimeResponse::Accepted { .. }
@@ -5972,101 +5962,6 @@ async fn durable_item_acceptance_cannot_create_an_overlay_behind_rename_admissio
         .unwrap();
     assert_eq!(accepted.operations.len(), 1);
     assert_eq!(accepted.items.len(), 1);
-}
-
-#[tokio::test]
-async fn create_share_cannot_accept_behind_rename_admission() {
-    let harness = seeded_attachment().await;
-    harness.server.hold_patch.store(true, Ordering::SeqCst);
-    let rename = tokio::spawn({
-        let runtime = Arc::clone(&harness.runtime);
-        let account_id = harness.account_id.clone();
-        async move {
-            runtime
-                .request(
-                    RuntimeRequest::RenameAttachment {
-                        account_id,
-                        attachment_id: ATTACHMENT_ID.into(),
-                        name: "rename-before-share.txt".into(),
-                    },
-                    RequestCancellation::new(),
-                )
-                .await
-        }
-    });
-    until("Rename owns the Item writer before Share", || {
-        harness.server.patch_calls.load(Ordering::SeqCst) == 1
-    })
-    .await;
-
-    let share = tokio::spawn({
-        let runtime = Arc::clone(&harness.runtime);
-        let account_id = harness.account_id.clone();
-        async move {
-            runtime
-                .request(create_share(&account_id), RequestCancellation::new())
-                .await
-        }
-    });
-    settle().await;
-    assert!(!share.is_finished(), "Share must wait at the Item writer");
-    let while_renaming = harness
-        .runtime
-        .replica()
-        .snapshot(&harness.account_id)
-        .unwrap();
-    assert!(while_renaming.operations.is_empty());
-    assert!(while_renaming.share_capabilities.is_empty());
-
-    harness.server.hold_patch.store(false, Ordering::SeqCst);
-    harness.server.patch_release.add_permits(1);
-    assert!(matches!(
-        rename.await.unwrap().unwrap(),
-        RuntimeResponse::AttachmentRenamed { .. }
-    ));
-    assert!(matches!(
-        share.await.unwrap().unwrap(),
-        RuntimeResponse::Accepted { .. }
-    ));
-    let after = harness
-        .runtime
-        .replica()
-        .snapshot(&harness.account_id)
-        .unwrap();
-    assert_eq!(after.operations.len(), 1);
-    assert_eq!(after.share_capabilities.len(), 1);
-}
-
-#[tokio::test]
-async fn accepted_create_share_refuses_rename_before_patch() {
-    let harness = seeded_attachment().await;
-    assert!(matches!(
-        harness
-            .runtime
-            .request(
-                create_share(&harness.account_id),
-                RequestCancellation::new()
-            )
-            .await
-            .unwrap(),
-        RuntimeResponse::Accepted { .. }
-    ));
-
-    let error = harness
-        .runtime
-        .request(
-            RuntimeRequest::RenameAttachment {
-                account_id: harness.account_id.clone(),
-                attachment_id: ATTACHMENT_ID.into(),
-                name: "must-not-patch.txt".into(),
-            },
-            RequestCancellation::new(),
-        )
-        .await
-        .unwrap_err();
-
-    assert_eq!(error.code, RuntimeErrorCode::RetryableTransport);
-    assert_eq!(harness.server.patch_calls.load(Ordering::SeqCst), 0);
 }
 
 #[tokio::test]

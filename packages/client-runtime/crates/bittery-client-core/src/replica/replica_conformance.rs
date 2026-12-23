@@ -446,7 +446,6 @@ fn store_order(store: ReplicaStore) -> u8 {
         ReplicaStore::BootstrapPages => 5,
         ReplicaStore::AuthorityVaults => 6,
         ReplicaStore::AuthorityItems => 7,
-        ReplicaStore::ShareCapabilities => 9,
         ReplicaStore::RotationAttempts => 11,
     }
 }
@@ -1769,7 +1768,6 @@ fn known_plaintext_marker_is_encrypted_before_the_create_plan_reaches_durable_ro
         lock_epoch: 0,
         items: Vec::new(),
         operations: Vec::new(),
-        share_capabilities: Vec::new(),
         receipts: Vec::new(),
         rotation_attempts: Vec::new(),
         lost_changes: 0,

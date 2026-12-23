@@ -3,11 +3,7 @@ import type {
 	RuntimeVaultOption,
 } from "@bittery/client-runtime/presentation";
 import type { ItemProjectionStatus } from "@bittery/client-runtime/protocol";
-import {
-	useAccountPresentationState,
-	useRuntimeClient,
-	useRuntimePendingShareResults,
-} from "@bittery/client-runtime/react";
+import { useAccountPresentationState } from "@bittery/client-runtime/react";
 import { detectCardBrand } from "@bittery/shared/credit-card";
 import {
 	Button,
@@ -113,7 +109,6 @@ export function ItemDetailPane({
 	const moveItem = useMoveItem();
 	const navigate = useNavigate();
 	const createShare = useCreateShare();
-	const runtimeClient = useRuntimeClient();
 	const [isShareDialogOpen, setIsShareDialogOpen] = useState(false);
 	const [historyItem, setHistoryItem] = useAccountPresentationState<string>(
 		selectedItem?.accountId ?? null,
@@ -127,27 +122,6 @@ export function ItemDetailPane({
 	const [isMoveDialogOpen, setIsMoveDialogOpen] = useState(false);
 	const [isUpdatingTags, setIsUpdatingTags] = useState(false);
 	const shareAccountId = selectedItem?.accountId ?? null;
-	const pendingShares = useRuntimePendingShareResults(shareAccountId);
-	const resumableShare =
-		pendingShares.state === "ready" && selectedItem
-			? (() => {
-					const result = pendingShares.value.results.find(
-						(candidate) => candidate.itemId === selectedItem.id,
-					);
-					return result
-						? { ...result, accountId: pendingShares.value.accountId }
-						: null;
-				})()
-			: null;
-	const acknowledgeShareResult = useCallback(
-		async (result: { accountId: string; operationId: string }) => {
-			await runtimeClient.acknowledgeShareResult({
-				accountId: result.accountId,
-				operationId: result.operationId,
-			});
-		},
-		[runtimeClient],
-	);
 	const itemAttachments = useRuntimeItemAttachments(selectedItem);
 	const shareLinks = useRuntimeShareHistory(
 		shareAccountId,
@@ -411,8 +385,6 @@ export function ItemDetailPane({
 						accountId={selectedItem.accountId}
 						item={selectedItem}
 						onCreateShare={(request) => createShare.mutateAsync(request)}
-						onAcknowledgeShareResult={acknowledgeShareResult}
-						resumableResult={resumableShare}
 						open={isShareDialogOpen}
 						onOpenChange={setIsShareDialogOpen}
 					/>

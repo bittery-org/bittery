@@ -133,8 +133,6 @@ pub(crate) enum PlanMutation {
         start_operation_id: String,
         finalize_operation_id: String,
     },
-    PutProtectedShareCapability(ProtectedShareCapabilityRecord),
-    RemoveAllProtectedShareCapabilities,
     /// Records one dispatch attempt's diagnostic count and next eligible time.
     ///
     /// The whole record travels so the Replica can prove the immutable half did not move. No
@@ -169,11 +167,6 @@ pub(crate) enum PlanMutation {
     RetainRejection {
         outcome: ObservedOutcome,
     },
-    /// Ends a CreateShare and either retains its once-only applied delivery or destroys the
-    /// capability after a terminal rejection, in the same transaction as its receipt.
-    ReconcileShareOutcome {
-        outcome: ObservedOutcome,
-    },
     /// Retain the confirmed action and require current Server authority before changing metadata.
     ReconcileVaultMutation {
         outcome: ObservedOutcome,
@@ -189,9 +182,6 @@ pub(crate) enum PlanMutation {
     AdvanceSyncPageCursor {
         operation_ids: Vec<String>,
         cursor: CursorAdvance,
-    },
-    AcknowledgeShareResult {
-        operation_id: String,
     },
     /// Fails the Account module after a fatal invariant violation.
     ///
@@ -235,8 +225,6 @@ pub(crate) enum OperationRejectionCode {
     TargetVaultAccessDenied,
     TargetVaultReadOnly,
     AttachmentStateConflict,
-    ShareEntitlementDenied,
-    ShareLimitReached,
 }
 
 /// What the Server decided about one Operation. Transport status is deliberately absent.
@@ -271,11 +259,6 @@ pub(crate) enum OperationOutcomeResult {
     Applied {
         entity_id: String,
         version: i32,
-    },
-    ShareApplied {
-        share_link_id: String,
-        base_share_url: String,
-        expires_at: String,
     },
     VaultApplied {
         vault_id: String,
@@ -407,7 +390,6 @@ pub(crate) enum OperationKind {
     RestoreItem,
     MoveItem,
     PermanentlyDeleteItem,
-    CreateShare,
     ImportItems,
     CreateVaultMemberRemovalRotationPlans,
     FinalizeVaultMemberRemovalRotationPlans,
@@ -587,66 +569,6 @@ pub(crate) fn create_vault_request(
         }],
         body,
     })
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct ProtectedShareCapabilityRecord {
-    pub account_id: AccountId,
-    pub operation_id: String,
-    pub ciphertext: String,
-    pub iv: String,
-    pub algorithm: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub result: Option<ShareAppliedResultRecord>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct ShareAppliedResultRecord {
-    pub share_link_id: String,
-    pub base_share_url: String,
-    pub expires_at: String,
-}
-
-pub(super) fn share_capability_binding_matches(
-    result: Option<&ShareAppliedResultRecord>,
-    operation_kind: Option<OperationKind>,
-    receipt: Option<&OperationReceiptRecord>,
-) -> bool {
-    match result {
-        None => operation_kind == Some(OperationKind::CreateShare),
-        Some(result) => {
-            !result.share_link_id.is_empty()
-                && !result.base_share_url.is_empty()
-                && !result.expires_at.is_empty()
-                && receipt.is_some_and(|receipt| {
-                    receipt.kind == OperationKind::CreateShare
-                        && matches!(&receipt.result, OperationOutcomeResult::ShareApplied {
-                    share_link_id, base_share_url, expires_at,
-                } if share_link_id == &result.share_link_id
-                    && base_share_url == &result.base_share_url
-                    && expires_at == &result.expires_at)
-                })
-        }
-    }
-}
-
-pub(super) fn validate_share_capability_fields(
-    capability: &ProtectedShareCapabilityRecord,
-    account_id: &AccountId,
-) -> Result<(), RuntimeError> {
-    if capability.account_id != *account_id
-        || capability.operation_id.is_empty()
-        || capability.ciphertext.is_empty()
-        || capability.iv.is_empty()
-        || capability.algorithm != "AES-GCM-AAD-V1"
-    {
-        return Err(replica_invariant(
-            "protected Share capability payload is invalid",
-        ));
-    }
-    Ok(())
 }
 
 /// One encrypted optimistic Item overlay, keyed by the Item and the Operation that owes it.
@@ -1108,7 +1030,6 @@ pub(crate) struct ReplicaSnapshot {
     pub lock_epoch: u64,
     pub items: Vec<ReplicaItemRecord>,
     pub operations: Vec<OperationRecord>,
-    pub share_capabilities: Vec<ProtectedShareCapabilityRecord>,
     pub receipts: Vec<OperationReceiptRecord>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rotation_attempts: Vec<RotationAttemptRecord>,
@@ -1195,7 +1116,6 @@ pub(super) struct AccountReplica {
     pub(super) lock_epoch: u64,
     pub(super) items: HashMap<String, ReplicaItemRecord>,
     pub(super) operations: HashMap<String, OperationRecord>,
-    pub(super) share_capabilities: HashMap<String, ProtectedShareCapabilityRecord>,
     pub(super) receipts: HashMap<String, OperationReceiptRecord>,
     pub(super) rotation_attempts: HashMap<String, RotationAttemptRecord>,
     pub(super) lost_changes: u32,
@@ -1220,11 +1140,6 @@ impl AccountReplica {
                 .operations
                 .into_iter()
                 .map(|operation| (operation.operation_id.clone(), operation))
-                .collect(),
-            share_capabilities: snapshot
-                .share_capabilities
-                .into_iter()
-                .map(|capability| (capability.operation_id.clone(), capability))
                 .collect(),
             receipts: snapshot
                 .receipts
@@ -1259,22 +1174,6 @@ impl AccountReplica {
             {
                 return Err(replica_invariant(
                     "Replica active Operation identity is inconsistent",
-                ));
-            }
-        }
-        for capability in self.share_capabilities.values() {
-            let matching_operation = self.operations.get(&capability.operation_id);
-            let matching_receipt = self.receipts.get(&capability.operation_id);
-            validate_share_capability_fields(capability, &self.account_id)?;
-            if !share_capability_binding_matches(
-                capability.result.as_ref(),
-                matching_operation
-                    .filter(|operation| operation.operation_id == capability.operation_id)
-                    .map(|operation| operation.kind),
-                matching_receipt,
-            ) {
-                return Err(replica_invariant(
-                    "protected Share capability is not bound to one active CreateShare Operation",
                 ));
             }
         }
@@ -1876,31 +1775,6 @@ impl AccountReplica {
             } => {
                 self.complete_rotation_refresh(&start_operation_id, &finalize_operation_id)?;
             }
-            PlanMutation::PutProtectedShareCapability(capability) => {
-                let operation = self.operations.get(&capability.operation_id);
-                if capability.account_id != self.account_id
-                    || capability.operation_id.is_empty()
-                    || capability.ciphertext.is_empty()
-                    || capability.iv.is_empty()
-                    || capability.algorithm != "AES-GCM-AAD-V1"
-                    || self
-                        .share_capabilities
-                        .contains_key(&capability.operation_id)
-                    || !operation.is_some_and(|operation| {
-                        operation.kind == OperationKind::CreateShare
-                            && operation.operation_id == capability.operation_id
-                    })
-                {
-                    return Err(replica_invariant(
-                        "protected Share capability is invalid or reused",
-                    ));
-                }
-                self.share_capabilities
-                    .insert(capability.operation_id.clone(), capability);
-            }
-            PlanMutation::RemoveAllProtectedShareCapabilities => {
-                self.share_capabilities.clear();
-            }
             PlanMutation::RescheduleOperation(operation) => {
                 let existing = self
                     .operations
@@ -2021,62 +1895,6 @@ impl AccountReplica {
                 // Retry stops here. The encrypted optimistic Item stays exactly as the user
                 // created it: a rejection is not permission to destroy their ciphertext.
                 self.operations.remove(&operation.operation_id);
-            }
-            PlanMutation::ReconcileShareOutcome { outcome } => {
-                let operation = self.operation_for(&outcome)?;
-                if operation.kind != OperationKind::CreateShare {
-                    return Err(replica_invariant(
-                        "a Share reconciliation needs a CreateShare Operation",
-                    ));
-                }
-                if self
-                    .share_capabilities
-                    .get(&operation.operation_id)
-                    .is_some_and(|capability| {
-                        capability.account_id != self.account_id || capability.result.is_some()
-                    })
-                {
-                    return Err(replica_invariant(
-                        "CreateShare capability is not pending this outcome",
-                    ));
-                }
-                let applied = match &outcome.result {
-                    OperationOutcomeResult::ShareApplied {
-                        share_link_id,
-                        base_share_url,
-                        expires_at,
-                    } if !share_link_id.is_empty()
-                        && !base_share_url.is_empty()
-                        && !expires_at.is_empty() =>
-                    {
-                        Some(ShareAppliedResultRecord {
-                            share_link_id: share_link_id.clone(),
-                            base_share_url: base_share_url.clone(),
-                            expires_at: expires_at.clone(),
-                        })
-                    }
-                    OperationOutcomeResult::Rejected { .. } => None,
-                    _ => {
-                        return Err(replica_invariant(
-                            "a Share reconciliation needs a Share outcome",
-                        ));
-                    }
-                };
-                self.retain_receipt(&operation, &outcome)?;
-                self.operations.remove(&operation.operation_id);
-                match (
-                    self.share_capabilities.get_mut(&operation.operation_id),
-                    applied,
-                ) {
-                    (Some(capability), Some(result)) => capability.result = Some(result),
-                    (Some(_), None) => {
-                        self.share_capabilities.remove(&operation.operation_id);
-                    }
-                    // SignOut deliberately destroys this Device's capability without cancelling
-                    // accepted work. The authoritative outcome still receipts and terminates the
-                    // Operation; an applied result simply has no plaintext delivery to publish.
-                    (None, _) => {}
-                }
             }
             PlanMutation::ReconcileRetainedResult { outcome } => {
                 let operation = self.operation_for(&outcome)?;
@@ -2199,23 +2017,6 @@ impl AccountReplica {
                 validate_captured_cursor(&cursor.next)?;
                 self.bootstrap.active_cursor = cursor.next;
                 self.bootstrap.validate()?;
-            }
-            PlanMutation::AcknowledgeShareResult { operation_id } => {
-                let capability = self
-                    .share_capabilities
-                    .get(&operation_id)
-                    .ok_or_else(|| replica_invariant("pending Share result is missing"))?;
-                if capability.result.is_none()
-                    || !self.receipts.get(&operation_id).is_some_and(|receipt| {
-                        receipt.kind == OperationKind::CreateShare
-                            && matches!(receipt.result, OperationOutcomeResult::ShareApplied { .. })
-                    })
-                {
-                    return Err(replica_invariant(
-                        "Share result acknowledgement has no applied delivery",
-                    ));
-                }
-                self.share_capabilities.remove(&operation_id);
             }
             PlanMutation::FailAccount { code } => {
                 self.failure = Some(code);
@@ -2397,8 +2198,6 @@ impl AccountReplica {
         items.sort_by(|a, b| a.item_id.cmp(&b.item_id));
         let mut operations: Vec<_> = self.operations.values().cloned().collect();
         operations.sort_by(|a, b| a.operation_id.cmp(&b.operation_id));
-        let mut share_capabilities: Vec<_> = self.share_capabilities.values().cloned().collect();
-        share_capabilities.sort_by(|a, b| a.operation_id.cmp(&b.operation_id));
         let mut receipts: Vec<_> = self.receipts.values().cloned().collect();
         receipts.sort_by(|a, b| a.operation_id.cmp(&b.operation_id));
         let mut rotation_attempts: Vec<_> = self.rotation_attempts.values().cloned().collect();
@@ -2411,7 +2210,6 @@ impl AccountReplica {
             lock_epoch: self.lock_epoch,
             items,
             operations,
-            share_capabilities,
             receipts,
             rotation_attempts,
             lost_changes: self.lost_changes,
@@ -2448,23 +2246,6 @@ pub(crate) fn create_item_fingerprint(
     Sha256Fingerprint(hasher.finalize().into())
 }
 
-pub(crate) fn share_operation_fingerprint(item_id: &str, body: &[u8]) -> Sha256Fingerprint {
-    use sha2::{Digest, Sha256};
-    let mut hasher = Sha256::new();
-    for part in [
-        b"bittery.operation.v1".as_slice(),
-        b"create_share".as_slice(),
-        b"POST /api/v1/items/{itemId}/share-links".as_slice(),
-        item_id.as_bytes(),
-        body,
-        b"" as &[u8],
-    ] {
-        hasher.update((part.len() as u64).to_be_bytes());
-        hasher.update(part);
-    }
-    Sha256Fingerprint(hasher.finalize().into())
-}
-
 pub(crate) fn item_operation_fingerprint(
     kind: OperationKind,
     route: &str,
@@ -2484,7 +2265,6 @@ pub(crate) fn item_operation_fingerprint(
         OperationKind::RestoreItem => "restore_item",
         OperationKind::MoveItem => "move_item",
         OperationKind::PermanentlyDeleteItem => "permanently_delete_item",
-        OperationKind::CreateShare => "create_share",
         OperationKind::ImportItems => "import_items",
         OperationKind::CreateVaultMemberRemovalRotationPlans => {
             "create_vault_member_removal_rotation_plans"
@@ -2967,24 +2747,6 @@ pub(super) fn validate_operation_receipt(
             },
         ) => vault_id == receipt.vault_id() && usize::from(*imported_count) <= MAX_IMPORT_ITEMS,
         (OperationKind::ImportItems, None, OperationOutcomeResult::ImportRejected { .. }) => true,
-        (
-            OperationKind::CreateShare,
-            Some(_),
-            OperationOutcomeResult::ShareApplied {
-                share_link_id,
-                base_share_url,
-                expires_at,
-            },
-        ) => !share_link_id.is_empty() && !base_share_url.is_empty() && !expires_at.is_empty(),
-        (OperationKind::CreateShare, Some(_), OperationOutcomeResult::Rejected { code }) => {
-            matches!(
-                code,
-                OperationRejectionCode::ItemNotFound
-                    | OperationRejectionCode::VaultReadOnly
-                    | OperationRejectionCode::ShareEntitlementDenied
-                    | OperationRejectionCode::ShareLimitReached
-            )
-        }
         (
             OperationKind::CreateItem,
             Some(item_id),
@@ -3580,106 +3342,6 @@ mod bootstrap_head_invariant_tests {
             .generations
             .insert(generation_id, generation_record("staging"));
         assert!(authority.validate().is_ok());
-    }
-}
-
-#[cfg(test)]
-mod share_capability_invariant_tests {
-    use super::*;
-
-    fn operation(kind: OperationKind) -> OperationRecord {
-        OperationRecord {
-            operation_id: "share-operation".into(),
-            kind,
-            target: ResourceRef::Item {
-                item_id: "item-1".into(),
-                vault_id: "vault-1".into(),
-            },
-            request: ImmutableHttpRequest {
-                method: HttpMethod::Post,
-                path: "/api/v1/items/item-1/share-links".into(),
-                headers: Vec::new(),
-                body: br#"{"tokenHash":"hash"}"#.to_vec(),
-            },
-            request_fingerprint: Sha256Fingerprint([1; 32]),
-            accepted_item_category: None,
-            scheduling: OperationSchedulingState::default(),
-        }
-    }
-
-    fn capability() -> ProtectedShareCapabilityRecord {
-        ProtectedShareCapabilityRecord {
-            account_id: AccountId::from("account-1"),
-            operation_id: "share-operation".into(),
-            ciphertext: "ciphertext".into(),
-            iv: "iv".into(),
-            algorithm: "AES-GCM-AAD-V1".into(),
-            result: None,
-        }
-    }
-
-    fn replica(
-        operation: Option<OperationRecord>,
-        capability: ProtectedShareCapabilityRecord,
-    ) -> AccountReplica {
-        AccountReplica::from_snapshot(ReplicaSnapshot {
-            account_id: AccountId::from("account-1"),
-            user_id: "user-1".into(),
-            incarnation: Incarnation::from("incarnation-1"),
-            revision: 1,
-            lock_epoch: 0,
-            items: Vec::new(),
-            operations: operation.into_iter().collect(),
-            share_capabilities: vec![capability],
-            receipts: Vec::new(),
-            rotation_attempts: Vec::new(),
-            lost_changes: 0,
-            failure: None,
-            bootstrap: BootstrapAuthority::default(),
-        })
-    }
-
-    #[test]
-    fn restart_rejects_orphan_wrong_kind_wrong_scope_and_invalid_share_capabilities() {
-        assert!(replica(None, capability()).validate_durable_work().is_err());
-        assert!(
-            replica(Some(operation(OperationKind::CreateItem)), capability())
-                .validate_durable_work()
-                .is_err()
-        );
-
-        let mut wrong_account = capability();
-        wrong_account.account_id = AccountId::from("account-2");
-        assert!(
-            replica(Some(operation(OperationKind::CreateShare)), wrong_account)
-                .validate_durable_work()
-                .is_err()
-        );
-        for invalid in [
-            ProtectedShareCapabilityRecord {
-                ciphertext: String::new(),
-                ..capability()
-            },
-            ProtectedShareCapabilityRecord {
-                iv: String::new(),
-                ..capability()
-            },
-            ProtectedShareCapabilityRecord {
-                algorithm: "AES-GCM-V1".into(),
-                ..capability()
-            },
-        ] {
-            assert!(
-                replica(Some(operation(OperationKind::CreateShare)), invalid)
-                    .validate_durable_work()
-                    .is_err()
-            );
-        }
-        assert!(
-            replica(Some(operation(OperationKind::CreateShare)), capability())
-                .validate_durable_work()
-                .is_ok()
-        );
     }
 }
 

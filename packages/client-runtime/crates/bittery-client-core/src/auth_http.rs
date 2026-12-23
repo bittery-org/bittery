@@ -19,6 +19,7 @@ mod device_sessions;
 mod invitations;
 mod my_invitations;
 mod rotation;
+mod share_link;
 mod success_command;
 mod team_admin;
 mod team_page;

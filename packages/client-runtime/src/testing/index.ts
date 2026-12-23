@@ -191,12 +191,6 @@ function matches(
 			request.accountId === projection.value.accountId
 		);
 	}
-	if (projection.type === "pendingShareResults") {
-		return (
-			request.type === "pendingShareResults" &&
-			request.accountId === projection.value.accountId
-		);
-	}
 	if (projection.type === "items") {
 		return (
 			request.type === "items" &&

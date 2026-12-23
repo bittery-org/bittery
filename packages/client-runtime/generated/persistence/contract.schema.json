@@ -614,7 +614,6 @@
       "enum": [
         "optimisticItems",
         "operations",
-        "shareCapabilities",
         "operationReceipts",
         "rotationAttempts",
         "replicaMetadata",

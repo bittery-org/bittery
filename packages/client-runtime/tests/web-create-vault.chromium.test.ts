@@ -916,8 +916,8 @@ function joinedImportModule(path: string): string {
 					"updateItem", "setItemFavorite", "trashItem", "restoreItem",
 					"moveItem", "permanentlyDeleteItem", "renameAttachment",
 					"deleteAttachment", "downloadAttachment", "uploadAttachment",
-					"createShare", "acknowledgeShareResult", "items",
-					"pendingShareResults", "writableVaults", "status", "session",
+					"createShare", "items",
+					"writableVaults", "status", "session",
 					"selectAccount",
 				].map((property) => [property, forward(property)]));
 			`;

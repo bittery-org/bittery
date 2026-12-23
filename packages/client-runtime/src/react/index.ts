@@ -17,7 +17,6 @@ export {
 	useCreateVault,
 	useRuntimeItems,
 	useRuntimeOperations,
-	useRuntimePendingShareResults,
 	useRuntimeSession,
 	useRuntimeWritableVaults,
 } from "./hooks";

@@ -8,7 +8,7 @@ import {
 	IconTriangleAlert,
 	IconX,
 } from "@bittery/ui/icons";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -65,63 +65,22 @@ export interface CreateShareRequest {
 export interface ShareItemDialogProps {
 	accountId: string;
 	item: PublicDecryptedItem;
-	onCreateShare: (request: CreateShareRequest) => Promise<DeliveredShareResult>;
-	onAcknowledgeShareResult?: (result: DeliveredShareResult) => Promise<void>;
-	resumableResult?: DeliveredShareResult | null;
+	/** Resolves with the link. An error carries the text that tells the person what to do. */
+	onCreateShare: (request: CreateShareRequest) => Promise<CreatedShare>;
 	open?: boolean;
 	onOpenChange?: (open: boolean) => void;
 }
 
-export interface DeliveredShareResult {
+export interface CreatedShare {
 	accountId: string;
 	itemId: string;
-	operationId: string;
 	shareUrl: string;
-}
-
-export type ShareAckSchedule = (
-	run: () => void,
-	delayMs: number,
-) => () => void;
-
-export function retryShareResultAcknowledgement(
-	acknowledge: () => Promise<void>,
-	onAcknowledged: () => void,
-	schedule: ShareAckSchedule = (run, delayMs) => {
-		const handle = setTimeout(run, delayMs);
-		return () => clearTimeout(handle);
-	},
-): () => void {
-	let cancelled = false;
-	let cancelRetry: () => void = () => undefined;
-	let attempt = 0;
-	const run = async () => {
-		try {
-			await acknowledge();
-			if (!cancelled) onAcknowledged();
-		} catch {
-			if (!cancelled) {
-				attempt += 1;
-				cancelRetry = schedule(
-					() => void run(),
-					Math.min(1_000 * 2 ** Math.min(attempt - 1, 8), 300_000),
-				);
-			}
-		}
-	};
-	void run();
-	return () => {
-		cancelled = true;
-		cancelRetry();
-	};
 }
 
 export function ShareItemDialog({
 	accountId,
 	item,
 	onCreateShare,
-	onAcknowledgeShareResult,
-	resumableResult,
 	open: controlledOpen,
 	onOpenChange: controlledOnOpenChange,
 }: ShareItemDialogProps) {
@@ -134,16 +93,13 @@ export function ShareItemDialog({
 		: setInternalOpen;
 
 	const [showConfirmation, setShowConfirmation] = useState(false);
-	const [generatedResult, setGeneratedResult] =
-		useState<DeliveredShareResult | null>(null);
-	const deliveryScope = useRef({ accountId, itemId: item.id, open });
-	deliveryScope.current = { accountId, itemId: item.id, open };
-	const acknowledgedOperation = useRef<string | null>(null);
-	const resultMatchesScope =
-		generatedResult?.accountId === accountId &&
-		generatedResult.itemId === item.id;
+	// A link that arrives after the dialog was closed waits here until it is opened again.
+	const [created, setCreated] = useState<CreatedShare | null>(null);
+	const [problem, setProblem] = useState<string | null>(null);
 	const generatedLink =
-		open && resultMatchesScope ? generatedResult.shareUrl : null;
+		open && created?.accountId === accountId && created.itemId === item.id
+			? created.shareUrl
+			: null;
 	const [hasCopiedLink, setHasCopiedLink] = useState(false);
 	const [showCloseWithoutCopy, setShowCloseWithoutCopy] = useState(false);
 
@@ -155,35 +111,6 @@ export function ShareItemDialog({
 
 	const [isCreating, setIsCreating] = useState(false);
 
-	useEffect(() => {
-		if (
-			open &&
-			generatedResult === null &&
-			resumableResult?.accountId === accountId &&
-			resumableResult.itemId === item.id
-		) {
-			setGeneratedResult(resumableResult);
-		}
-	}, [accountId, generatedResult, item.id, open, resumableResult]);
-
-	useEffect(() => {
-		if (
-			!open ||
-			!generatedResult ||
-			!resultMatchesScope ||
-			!onAcknowledgeShareResult ||
-			acknowledgedOperation.current === generatedResult.operationId
-		) {
-			return;
-		}
-		return retryShareResultAcknowledgement(
-			() => onAcknowledgeShareResult(generatedResult),
-			() => {
-				acknowledgedOperation.current = generatedResult.operationId;
-			},
-		);
-	}, [generatedResult, onAcknowledgeShareResult, open, resultMatchesScope]);
-
 	const expirationLabels: Record<ShareExpirationOption, string> = {
 		"1hour": m.sharing_item_dialog_expiration_1hour(),
 		"1day": m.sharing_item_dialog_expiration_1day(),
@@ -194,31 +121,25 @@ export function ShareItemDialog({
 
 	const handleCreateShare = async () => {
 		setIsCreating(true);
+		setProblem(null);
 		try {
-			const result = await onCreateShare({
-				item,
-				accessMode,
-				expiresIn,
-				isOneTimeUse,
-				allowedEmails:
-					accessMode === "email-restricted" ? allowedEmails : undefined,
-			});
-
-			const currentScope = deliveryScope.current;
-			if (
-				currentScope.open &&
-				result.accountId === currentScope.accountId &&
-				result.itemId === currentScope.itemId
-			) {
-				setGeneratedResult(result);
-			}
+			setCreated(
+				await onCreateShare({
+					item,
+					accessMode,
+					expiresIn,
+					isOneTimeUse,
+					allowedEmails:
+						accessMode === "email-restricted" ? allowedEmails : undefined,
+				}),
+			);
 			toast.success(m.sharing_item_dialog_toast_create_success());
 		} catch (error) {
-			const errorMessage =
+			setProblem(
 				error instanceof Error
 					? error.message
-					: m.sharing_item_dialog_toast_create_error();
-			toast.error(errorMessage);
+					: m.sharing_item_dialog_toast_create_error(),
+			);
 		} finally {
 			setIsCreating(false);
 		}
@@ -273,8 +194,10 @@ export function ShareItemDialog({
 	const handleClose = () => {
 		setOpen(false);
 		setShowCloseWithoutCopy(false);
+		const shown = created;
 		setTimeout(() => {
-			setGeneratedResult(null);
+			setCreated((current) => (current === shown ? null : current));
+			setProblem(null);
 			setHasCopiedLink(false);
 			setAccessMode("anyone");
 			setExpiresIn("7days");
@@ -284,8 +207,7 @@ export function ShareItemDialog({
 		}, 200);
 	};
 
-	// Once Runtime has observed delivery, closing an uncopied result makes this host copy
-	// unavailable; retain the explicit warning before clearing the rendered value.
+	// Nothing else holds the link, so closing without a copy asks first.
 	const isLinkAtRisk = generatedLink !== null && !hasCopiedLink;
 
 	const handleRequestClose = () => {
@@ -474,6 +396,16 @@ export function ShareItemDialog({
 									{m.sharing_item_dialog_field_one_time_use()}
 								</Label>
 							</div>
+
+							{problem && (
+								<p
+									role="alert"
+									className="text-destructive text-sm"
+									data-testid="share-problem"
+								>
+									{problem}
+								</p>
+							)}
 
 							<DialogFooter>
 								<Button variant="outline" onClick={handleClose}>

@@ -491,6 +491,58 @@ test("an email-restricted link needs the code from the recipient's mailbox", asy
 	).toBeVisible();
 });
 
+test("a share link needs a connection, and one whose answer was lost can be revoked", async ({
+	page,
+	context,
+}) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	await signInWithItem(page);
+	const dialog = await openShareDialog(page);
+	const problem = page.getByTestId("share-problem");
+	const requestLink = async () => {
+		await page.getByTestId("share-create-button").click();
+		await confirmAlertDialog(
+			page,
+			uiText("sharing_item_dialog_confirm_action_confirm"),
+		);
+		await expect(problem).toHaveText(
+			uiText("sharing_item_dialog_problem_offline"),
+			{ timeout: VAULT_READY_TIMEOUT_MS },
+		);
+		await expect(page.getByTestId("share-link-value")).toHaveCount(0);
+	};
+
+	await context.setOffline(true);
+	await requestLink();
+	await context.setOffline(false);
+
+	// The Server creates this link, and its answer never arrives.
+	await context.route("**/api/v1/items/*/share-links", async (route) => {
+		if (route.request().method() !== "POST") return route.fallback();
+		await route.fetch();
+		await route.abort("connectionreset");
+	});
+	await requestLink();
+	await context.unroute("**/api/v1/items/*/share-links");
+	await dialog
+		.getByRole("button", { name: uiText("sharing_item_dialog_action_cancel") })
+		.click();
+
+	// Only the lost link exists. The offline attempt was never sent later.
+	const history = await openShareHistory(page);
+	await expect(revokeButton(page)).toHaveCount(1, {
+		timeout: VAULT_READY_TIMEOUT_MS,
+	});
+	await revokeButton(page).click();
+	await confirmAlertDialog(
+		page,
+		uiText("sharing_links_list_action_revoke_link"),
+	);
+	await expect(
+		history.getByText(uiText("sharing_links_list_status_revoked")),
+	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+});
+
 test("an unusable share token shows the not-found page", async ({
 	browser,
 }) => {

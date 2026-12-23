@@ -22,7 +22,7 @@ use crate::{
 };
 use async_trait::async_trait;
 use bittery_crypto_core::{encrypt_with_aad, AadContext};
-use create::{create_item_fingerprint, item_operation_fingerprint, share_operation_fingerprint};
+use create::{create_item_fingerprint, item_operation_fingerprint};
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, VecDeque},
@@ -543,13 +543,7 @@ impl FakeServer {
         let Some(operation_id) = request.header("idempotency-key") else {
             return completed(400, b"{}".to_vec());
         };
-        let item_id = request
-            .url
-            .trim_end_matches("/share-links")
-            .rsplit('/')
-            .next()
-            .unwrap();
-        let fingerprint = share_operation_fingerprint(item_id, &request.body).0;
+        let fingerprint = crate::replica::Sha256Fingerprint::of_bytes(&request.body).0;
         let mut outcomes = self.outcomes.lock().unwrap();
         if let Some(stored) = outcomes.get(operation_id) {
             if stored.fingerprint != fingerprint {

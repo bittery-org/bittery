@@ -38,6 +38,9 @@ mod billing;
 #[cfg(test)]
 mod billing_tests;
 mod create;
+mod create_share;
+#[cfg(test)]
+mod create_share_tests;
 #[cfg(test)]
 mod create_tests;
 mod create_vault;
@@ -86,8 +89,6 @@ mod server_account_deletion;
 mod share_management;
 #[cfg(test)]
 mod share_management_tests;
-#[cfg(test)]
-mod share_outcome_tests;
 mod team_admin;
 #[cfg(test)]
 mod team_admin_tests;
@@ -130,17 +131,17 @@ use crate::{
         PendingAccountInstallIntent, PlatformStorage, SerializedPlatformStorageExecutor,
     },
     replica::{
-        AuthorityVaultRole, AuthorityVaultType, GuardedCommitPlan, InMemoryReplica, OperationKind,
-        OperationOutcomeResult, OperationRecord, PlanMutation, RecomputedPlanResult, Replica,
-        ReplicaItemRecord, ReplicaPersistence, ReplicaSnapshot, SerializedReplicaExecutor,
+        AuthorityVaultRole, AuthorityVaultType, GuardedCommitPlan, InMemoryReplica,
+        OperationRecord, PlanMutation, RecomputedPlanResult, Replica, ReplicaItemRecord,
+        ReplicaPersistence, ReplicaSnapshot, SerializedReplicaExecutor,
         SerializedReplicaPersistence,
     },
     AccountAccessState, AccountDisplayIdentity, AccountId, AccountStatus, AccountWaitingReason,
     ItemProjection, ItemProjectionStatus, ItemsProjection, ObservationRequest, ObservationSink,
-    PendingShareResult, PendingShareResultsProjection, RequestCancellation, RuntimeError,
-    RuntimeErrorCode, RuntimeProjection, RuntimeRequest, RuntimeResponse, RuntimeStatusProjection,
-    TeardownPhase, TeardownScope, TeardownStatus, VaultProjection, VaultProjectionRole,
-    VaultProjectionType, WritableVaultCatalogProjection, WritableVaultProjection,
+    RequestCancellation, RuntimeError, RuntimeErrorCode, RuntimeProjection, RuntimeRequest,
+    RuntimeResponse, RuntimeStatusProjection, TeardownPhase, TeardownScope, TeardownStatus,
+    VaultProjection, VaultProjectionRole, VaultProjectionType, WritableVaultCatalogProjection,
+    WritableVaultProjection,
 };
 use std::{
     cell::RefCell,
@@ -152,13 +153,6 @@ use std::{
     thread::ThreadId,
 };
 use zeroize::{Zeroize, Zeroizing};
-
-#[derive(serde::Deserialize, Zeroize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct DecryptedShareCapability {
-    token: String,
-    share_key: String,
-}
 
 thread_local! {
     static ACTIVE_RUNTIME_DELIVERIES: RefCell<HashMap<usize, usize>> = RefCell::new(HashMap::new());
@@ -1284,6 +1278,14 @@ impl Runtime {
             | RuntimeRequest::AddVaultMember { .. }) => {
                 self.request_vault_membership(request, cancellation).await
             }
+            RuntimeRequest::CreateShare {
+                account_id,
+                item_id,
+                draft,
+            } => {
+                self.create_share_link(account_id, item_id, draft, cancellation)
+                    .await
+            }
             RuntimeRequest::ReadTeamPage { account_id } => {
                 self.read_team_page(account_id, cancellation).await
             }
@@ -1554,22 +1556,6 @@ impl Runtime {
                     accepted,
                 )
                 .await
-            }
-            RuntimeRequest::CreateShare {
-                account_id,
-                item_id,
-                draft,
-            } => {
-                self.accept_create_share(account_id, item_id, draft, cancellation, accepted)
-                    .await
-            }
-            RuntimeRequest::AcknowledgeShareResult {
-                account_id,
-                operation_id,
-            } => {
-                let _ = accepted;
-                self.acknowledge_share_result(account_id, operation_id, cancellation)
-                    .await
             }
             RuntimeRequest::ListItemShareLinks { .. }
             | RuntimeRequest::ListShareAccessLogs { .. }
@@ -2640,7 +2626,6 @@ impl Runtime {
                         | OperationOutcomeResult::RotationStartApplied { .. }
                         | OperationOutcomeResult::RotationStartAppliedReceipt { .. }
                         | OperationOutcomeResult::RotationFinalizeApplied { .. }
-                        | OperationOutcomeResult::ShareApplied { .. }
                         | OperationOutcomeResult::VaultApplied { .. } => {
                             (crate::OperationResolution::Applied, None, None)
                         }
@@ -2714,149 +2699,6 @@ impl Runtime {
                             .filter(|vault| !self.vault_is_fenced(&snapshot, &vault.vault_id))
                             .collect(),
                     }),
-                    generation: Some(generation),
-                    tokens: vec![token],
-                })
-            }
-            ObservationRequest::PendingShareResults { account_id } => {
-                let snapshot = self.replica.snapshot(account_id).ok_or_else(|| {
-                    RuntimeError::new(RuntimeErrorCode::AccountMissing, "account is not installed")
-                })?;
-                if self.travel_policy_verification_pending(&snapshot) {
-                    return Err(travel_policy::pending_policy());
-                }
-                if self
-                    .account_access
-                    .lock()
-                    .expect("Account access lock poisoned")
-                    .get(account_id)
-                    != Some(&AccountAccessState::Unlocked)
-                {
-                    return Err(RuntimeError::new(
-                        RuntimeErrorCode::AuthenticationRequired,
-                        "the selected Account is signed out or locked",
-                    ));
-                }
-                let epoch = *self
-                    .account_lock_epochs
-                    .lock()
-                    .expect("Account lock epoch lock poisoned")
-                    .get(account_id)
-                    .unwrap_or(&0);
-                let generation = DeliveryGeneration {
-                    incarnation: snapshot.incarnation.clone(),
-                    epoch,
-                };
-                let token = self.delivery_token(&snapshot, &generation);
-                let master_unlock_key = self
-                    .copy_live_master_unlock_key(account_id, &snapshot.incarnation)
-                    .ok_or_else(|| {
-                        RuntimeError::new(
-                            RuntimeErrorCode::AuthenticationRequired,
-                            "the selected Account has no live master unlock key",
-                        )
-                    })?;
-                let mut results = Vec::new();
-                for capability in snapshot
-                    .share_capabilities
-                    .iter()
-                    .filter(|capability| capability.result.is_some())
-                {
-                    let receipt = snapshot
-                        .receipts
-                        .iter()
-                        .find(|receipt| receipt.operation_id == capability.operation_id)
-                        .ok_or_else(|| {
-                            RuntimeError::new(
-                                RuntimeErrorCode::InvariantViolation,
-                                "the pending Share result has no Operation receipt",
-                            )
-                        })?;
-                    if self.vault_is_fenced(&snapshot, receipt.vault_id()) {
-                        continue;
-                    }
-                    let context = bittery_crypto_core::ShareCapabilityAadContext::new(
-                        account_id.as_str().to_owned(),
-                        capability.operation_id.clone(),
-                    )
-                    .map_err(|_| {
-                        RuntimeError::new(
-                            RuntimeErrorCode::InvariantViolation,
-                            "the pending Share result scope is invalid",
-                        )
-                    })?;
-                    let plaintext = Zeroizing::new(
-                        bittery_crypto_core::decrypt_share_capability(
-                            &bittery_crypto_core::EncryptedData {
-                                ciphertext: capability.ciphertext.clone(),
-                                iv: capability.iv.clone(),
-                                algorithm: capability.algorithm.clone(),
-                            },
-                            master_unlock_key.as_slice(),
-                            &context,
-                        )
-                        .map_err(|_| {
-                            RuntimeError::new(
-                                RuntimeErrorCode::InvariantViolation,
-                                "the pending Share capability could not be opened",
-                            )
-                        })?,
-                    );
-                    let opened = Zeroizing::new(
-                        serde_json::from_str::<DecryptedShareCapability>(&plaintext).map_err(
-                            |_| {
-                                RuntimeError::new(
-                                    RuntimeErrorCode::InvariantViolation,
-                                    "the pending Share capability is invalid",
-                                )
-                            },
-                        )?,
-                    );
-                    let applied = capability
-                        .result
-                        .as_ref()
-                        .expect("filtered pending Share result must exist");
-                    match &receipt.result {
-                        OperationOutcomeResult::ShareApplied {
-                            share_link_id,
-                            base_share_url,
-                            expires_at,
-                        } if receipt.kind == OperationKind::CreateShare
-                            && share_link_id == &applied.share_link_id
-                            && base_share_url == &applied.base_share_url
-                            && expires_at == &applied.expires_at => {}
-                        _ => {
-                            return Err(RuntimeError::new(
-                                RuntimeErrorCode::InvariantViolation,
-                                "the pending Share result disagrees with its Operation receipt",
-                            ));
-                        }
-                    }
-                    let item_id = receipt.target.item_id().ok_or_else(|| {
-                        RuntimeError::new(
-                            RuntimeErrorCode::InvariantViolation,
-                            "the pending Share receipt has a non-Item target",
-                        )
-                    })?;
-                    results.push(PendingShareResult {
-                        operation_id: capability.operation_id.clone(),
-                        item_id: item_id.to_owned(),
-                        share_link_id: applied.share_link_id.clone(),
-                        share_url: format!(
-                            "{}{}#{}",
-                            applied.base_share_url, opened.token, opened.share_key
-                        ),
-                        expires_at: applied.expires_at.clone(),
-                    });
-                }
-                Ok(ProjectedDelivery {
-                    projection: RuntimeProjection::PendingShareResults(
-                        PendingShareResultsProjection {
-                            account_id: account_id.clone(),
-                            replica_revision: snapshot.revision,
-                            results,
-                        },
-                    ),
                     generation: Some(generation),
                     tokens: vec![token],
                 })

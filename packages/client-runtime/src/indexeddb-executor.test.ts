@@ -59,7 +59,6 @@ async function rawDatabaseContents(): Promise<unknown[]> {
 		"heads",
 		"optimistic_items",
 		"operations",
-		"share_capabilities",
 		"operation_receipts",
 		"rotation_attempts",
 		"replica_metadata",
@@ -196,7 +195,6 @@ describe("IndexedDbReplicaExecutor", () => {
 			"heads",
 			"optimistic_items",
 			"operations",
-			"share_capabilities",
 			"operation_receipts",
 			"rotation_attempts",
 			"replica_metadata",
@@ -223,9 +221,9 @@ describe("IndexedDbReplicaExecutor", () => {
 				});
 			}
 		}
-		transaction.objectStore("share_capabilities").put({
+		transaction.objectStore("operation_receipts").put({
 			accountId: "account-orphan",
-			recordId: "orphan-capability",
+			recordId: "orphan-receipt",
 			payloadJson: "opaque",
 		});
 		await transactionDone(transaction);
@@ -248,7 +246,6 @@ describe("IndexedDbReplicaExecutor", () => {
 			head: { accountId: "account-kept" },
 			rows: expect.arrayContaining([
 				expect.objectContaining({ store: "operations" }),
-				expect.objectContaining({ store: "shareCapabilities" }),
 			]),
 		});
 		expect(await rawDatabaseContents()).toContainEqual(
@@ -268,7 +265,7 @@ describe("IndexedDbReplicaExecutor", () => {
 	test("wipes every Replica row including an orphan without recreating the database", async () => {
 		const database = await openRawDatabase();
 		const transaction = database.transaction(
-			["heads", "operations", "share_capabilities"],
+			["heads", "operations", "operation_receipts"],
 			"readwrite",
 		);
 		transaction.objectStore("heads").put({
@@ -284,9 +281,9 @@ describe("IndexedDbReplicaExecutor", () => {
 			recordId: "operation-headed",
 			payloadJson: "opaque",
 		});
-		transaction.objectStore("share_capabilities").put({
+		transaction.objectStore("operation_receipts").put({
 			accountId: "orphan-account",
-			recordId: "orphan-capability",
+			recordId: "orphan-receipt",
 			payloadJson: "opaque",
 		});
 		await transactionDone(transaction);
@@ -770,11 +767,6 @@ describe("IndexedDbReplicaExecutor", () => {
 		const writes = [
 			put("optimisticItems", "item-a", "not-json"),
 			put("operations", "operation-a", '{"sealed":[4,5,6]}'),
-			put(
-				"shareCapabilities",
-				"operation-a",
-				'{"ciphertext":"opaque-account-protected-capability"}',
-			),
 			put(
 				"rotationAttempts",
 				"start-a",
