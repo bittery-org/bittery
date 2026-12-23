@@ -275,6 +275,8 @@ test("an authenticator is created from a setup key, edited, and moved to trash",
 	test.setTimeout(TEST_BUDGET_MS);
 	await signIn(page, user);
 	await createVault(page, `Authenticators ${nanoid(6)}`);
+	// Every letter of an ordinary word can be part of a setup key. The form asks before it reads this.
+	await page.evaluate(() => navigator.clipboard.writeText("hello"));
 
 	const title = `Test Authenticator ${nanoid(6)}`;
 	await createItem(page, "totp", async (sheet) => {

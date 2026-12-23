@@ -446,9 +446,42 @@ test("the general tab switches theme and locale, and both survive a reload", asy
 		}),
 	).toBeVisible();
 	// The sidebar is translated by the same catalogue, not only the settings page.
-	await expect(
-		page.getByRole("link", { name: uiTextIn("de", "nav_item_vaults") }),
-	).toBeVisible();
+	const vaultsLink = page.getByRole("link", {
+		name: uiTextIn("de", "nav_item_vaults"),
+	});
+	await expect(vaultsLink).toBeVisible();
+
+	// And so is the password generator, in the form of a new login.
+	await vaultsLink.click();
+	await page
+		.getByTestId("vault-nav-link")
+		.filter({ hasText: "Personal" })
+		.click();
+	await page.getByTestId("new-item-button").click();
+	const sheet = page.getByTestId("create-item-sheet");
+	await sheet.getByTestId("item-category-login").click();
+	await sheet
+		.getByRole("button", {
+			name: uiTextIn(
+				"de",
+				"vaults_detail_items_form_login_action_generate_password",
+			),
+		})
+		.click();
+	for (const key of [
+		"password_generator_title",
+		"password_generator_strength_strong",
+		"password_generator_symbols",
+	])
+		await expect(
+			page.getByText(uiTextIn("de", key), { exact: true }),
+		).toBeVisible();
+	await page
+		.getByRole("button", {
+			name: uiTextIn("de", "password_generator_action_use"),
+		})
+		.click();
+	await expect(sheet.locator("#password")).not.toHaveValue("");
 });
 
 test("the security tab reports the Recovery Key signup configured and stores an auto-lock choice", async ({

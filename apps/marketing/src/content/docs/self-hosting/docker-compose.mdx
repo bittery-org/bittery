@@ -184,7 +184,8 @@ If you use your own reverse proxy instead of Caddy, make sure to set `TRUST_PROX
 The public deployment must use HTTPS. Non-loopback HTTP is an explicit insecure mode for
 exceptional private-network deployments: the operator must enable it for the server, and each
 client account must separately confirm it. An operator setting alone does not authorize clients
-to send sessions over plaintext HTTP. Internal container traffic such as Caddy-to-server and
+to send sessions over plaintext HTTP. The Web app is no such client: a browser withholds the functions
+it needs from any page that came over HTTP from another computer. Internal container traffic such as Caddy-to-server and
 Caddy-to-storage may remain HTTP when it is confined to the deployment's private network.
 
 The `BITTERY_RELEASE` value pins the server and web images to the same release. Change that one
