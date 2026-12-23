@@ -1,21 +1,12 @@
-import { expect, mock, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { createRuntimeClient } from "@bittery/client-runtime/client";
 import { RuntimeProvider } from "@bittery/client-runtime/react";
 import { createFakeRuntimeTransport } from "@bittery/client-runtime/testing";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { useAcceptItem } from "./use-accept-item";
 import { useUpdateItem } from "./use-runtime-item-mutations";
-
-mock.module("@/providers/i18n-provider", () => ({
-	useI18n: () => ({
-		m: {
-			vaults_detail_items_create_sheet_toast_no_vault_selected: () =>
-				"Select an Account",
-		},
-	}),
-}));
-const { useAcceptItem } = await import("./use-accept-item");
 
 for (const kind of ["update", "create"] as const)
 	for (const departure of [
@@ -185,7 +176,7 @@ for (const kind of ["update", "create"] as const)
 					const outcome = await updating;
 					if (departure !== "none")
 						expect(outcome).toBe(
-							departure === "no-account" ? "Error" : "AbortError",
+							departure === "no-account" ? "RuntimeRequestError" : "AbortError",
 						);
 				});
 				expect(

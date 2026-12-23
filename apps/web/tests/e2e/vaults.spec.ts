@@ -183,7 +183,7 @@ test("a vault keeps its picture until it is replaced or removed", async ({
 	await dialog.locator('input[type="file"]').setInputFiles(PAGE_NAMED_PICTURE);
 	await page.getByTestId("edit-vault-submit-button").click();
 	await expect(
-		toastWithText(page, uiText("vaults_edit_dialog_toast_image_failed")),
+		toastWithText(page, uiText("error_image_refused")),
 	).toBeVisible();
 	await page.getByTestId("edit-vault-cancel-button").click();
 	expect(await shownPicture(page, vaultId)).toBe(second);

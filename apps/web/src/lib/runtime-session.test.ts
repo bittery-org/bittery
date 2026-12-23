@@ -192,7 +192,7 @@ describe("the Runtime owns the session, and nothing mirrors it", () => {
 	test("switching account retires the session and reports what did not finish", () => {
 		const form = source("../components/sign-in-form.tsx");
 		expect(form).toContain("retireAccountSession");
-		expect(form).toContain("runtimeClient.signOut");
+		expect(form).toContain("signOutAccount(runtimeClient");
 		expect(form).not.toContain(".catch(() => undefined)");
 		// The unnamed sign-out, which forgets nothing when the pointer is already empty.
 		expect(form).not.toContain("forgetActiveSession");

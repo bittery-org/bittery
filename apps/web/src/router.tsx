@@ -1,8 +1,8 @@
+import { isUnauthorizedApiError } from "@bittery/api-contract";
 import {
-	isApiTransportError,
-	isUnauthorizedApiError,
-} from "@bittery/api-contract";
-import { isConnectionRequired } from "@bittery/client-runtime/presentation";
+	errorText,
+	isConnectionRequired,
+} from "@bittery/client-runtime/presentation";
 import { m } from "@bittery/i18n/paraglide/messages";
 import { ApiProvider } from "@bittery/shared/api";
 import { createSessionRefreshingApiClient } from "@bittery/shared/api-session-refresh";
@@ -81,21 +81,20 @@ async function handleUnauthorizedError(originAccountId: string | null) {
 
 export const queryClient = new QueryClient({
 	queryCache: new QueryCache({
-		onError: (error) => {
+		onError: (error, query) => {
 			// An unreachable Server behind a Runtime read already renders its own
-			// offline-unavailable state; a toast would only repeat it.
-			if (isUnauthorizedApiError(error) || isConnectionRequired(error)) {
+			// offline-unavailable state, and some pages show every error in place of
+			// their content; a toast would only repeat it.
+			if (
+				query.meta?.showsOwnError === true ||
+				isUnauthorizedApiError(error) ||
+				isConnectionRequired(error)
+			) {
 				return;
 			}
-			// An answered request carries the API's own problem detail, which is
-			// written to be read. A request that never arrived carries nothing but
-			// the engine's rejection, so the app supplies the copy instead.
-			const message = isApiTransportError(error)
-				? m.toast_api_unreachable()
-				: error.message;
-			toast.error(message, {
+			toast.error(errorText(error), {
 				action: {
-					label: "retry",
+					label: m.server_read_retry(),
 					onClick: () => {
 						queryClient.invalidateQueries();
 					},

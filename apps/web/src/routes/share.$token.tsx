@@ -1,3 +1,5 @@
+import { isApiErrorStatus } from "@bittery/api-contract";
+import { errorText } from "@bittery/client-runtime/presentation";
 import { usePlatformCrypto } from "@bittery/core/hooks";
 import { readShareKeyFromUrl } from "@bittery/core/services/share-url";
 import { useApiClient } from "@bittery/shared/api";
@@ -43,11 +45,6 @@ import {
 } from "@/lib/share-access-gate";
 import { useI18n } from "@/providers/i18n-provider";
 
-const MISSING_SHARE_KEY_MESSAGE =
-	"Missing decryption key. Please use the complete share link.";
-const GENERIC_DECRYPTION_ERROR_MESSAGE =
-	"Failed to decrypt the shared item. The link may be invalid or corrupted.";
-
 export const Route = createFileRoute("/share/$token")({
 	component: ShareAccessPage,
 	head: () => ({
@@ -67,14 +64,22 @@ function ShareAccessPage() {
 	const [decryptedItem, setDecryptedItem] = useState<SharedItemPayload | null>(
 		null,
 	);
-	const [decryptionError, setDecryptionError] = useState<string | null>(null);
+	const [decryptionFailed, setDecryptionFailed] = useState(false);
 
 	const [shareKey] = useState<string | null>(() =>
 		readShareKeyFromUrl(window.location.href),
 	);
 
 	// Get share link info
-	const linkInfoQuery = useQuery(apiQueries.shares.public(api, token));
+	const linkInfoQuery = useQuery({
+		...apiQueries.shares.public(api, token),
+		meta: { showsOwnError: true },
+	});
+	// For a recipient, a refusal is about the address or the code and never about a role.
+	const accessError = (error: Error) =>
+		isApiErrorStatus(error, 400) || isApiErrorStatus(error, 403)
+			? m.share_access_error_refused()
+			: errorText(error);
 
 	// Request email verification
 	const requestVerificationMutation = useMutation({
@@ -84,9 +89,7 @@ function ShareAccessPage() {
 			setEmailSent(true);
 			toast.success("Verification code sent to your email!");
 		},
-		onError: (error: Error) => {
-			toast.error(error.message);
-		},
+		onError: (error: Error) => toast.error(accessError(error)),
 	});
 
 	// Verify email and access
@@ -99,22 +102,20 @@ function ShareAccessPage() {
 				})
 				.then((r) => r.data),
 		onSuccess: async (data) => {
-			try {
-				setDecryptionError(null);
-				setDecryptedItem(await decryptSharedItem(data));
-			} catch (error) {
-				console.error("Decryption error:", error);
-				setDecryptionError(
-					error instanceof Error
-						? error.message
-						: GENERIC_DECRYPTION_ERROR_MESSAGE,
-				);
-			}
+			await showItem(data);
 		},
-		onError: (error: Error) => {
-			toast.error(error.message);
-		},
+		onError: (error: Error) => toast.error(accessError(error)),
 	});
+
+	async function showItem(data: Parameters<typeof decryptSharedItem>[0]) {
+		try {
+			setDecryptedItem(await decryptSharedItem(data));
+			setDecryptionFailed(false);
+		} catch (error) {
+			console.error("Decryption error:", error);
+			setDecryptionFailed(true);
+		}
+	}
 
 	async function decryptSharedItem(data: {
 		encryptedItemData: string;
@@ -123,7 +124,7 @@ function ShareAccessPage() {
 		shareKeyIv: string;
 	}) {
 		if (!shareKey) {
-			throw new Error(MISSING_SHARE_KEY_MESSAGE);
+			throw new Error("The share link has no key");
 		}
 
 		const shareKeyRef = await crypto.importKey(base64ToArrayBuffer(shareKey));
@@ -146,17 +147,11 @@ function ShareAccessPage() {
 	// navigation: `share.accessPublic` increments `access_count` server-side, so
 	// firing it on mount would let a plain refresh burn a one-time link.
 	const revealMutation = useMutation({
-		mutationFn: async () => {
-			const data = (await api.share.access(token)).data;
-			return await decryptSharedItem(data);
-		},
-		onSuccess: (item) => {
-			setDecryptionError(null);
-			setDecryptedItem(item);
-		},
+		mutationFn: async () => showItem((await api.share.access(token)).data),
 		onError: (error: Error) => {
-			console.error("Share access error:", error);
-			setDecryptionError(GENERIC_DECRYPTION_ERROR_MESSAGE);
+			toast.error(errorText(error));
+			// The link may be used up although the answer got lost.
+			void linkInfoQuery.refetch();
 		},
 	});
 
@@ -172,7 +167,7 @@ function ShareAccessPage() {
 		hasShareKey: !!shareKey,
 		revealPending: revealMutation.isPending,
 		hasDecryptedItem: !!decryptedItem,
-		hasFailure: !!decryptionError,
+		hasFailure: decryptionFailed,
 	});
 	const isOneTimeUse = isOneTimeShareLink(linkInfo);
 	const expiresAt =
@@ -194,6 +189,8 @@ function ShareAccessPage() {
 
 	// Error state
 	if (stage === "link-not-found" || !linkInfo) {
+		const isMissing =
+			!linkInfoQuery.error || isApiErrorStatus(linkInfoQuery.error, 404);
 		return (
 			<div className="flex min-h-screen w-full items-center justify-center bg-muted/30 p-4">
 				<Card className="w-full max-w-md">
@@ -201,15 +198,30 @@ function ShareAccessPage() {
 						<div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
 							<AlertCircle className="h-6 w-6 text-destructive" />
 						</div>
-						<CardTitle>Share Link Not Found</CardTitle>
-						<CardDescription>
-							This share link is invalid or has been removed.
+						<CardTitle>
+							{isMissing
+								? "Share Link Not Found"
+								: m.server_read_failed_title()}
+						</CardTitle>
+						<CardDescription role="alert">
+							{isMissing
+								? "This share link is invalid or has been removed."
+								: errorText(linkInfoQuery.error)}
 						</CardDescription>
 					</CardHeader>
 					<CardFooter className="justify-center">
-						<Link to="/">
-							<Button variant="outline">Go Home</Button>
-						</Link>
+						{isMissing ? (
+							<Link to="/">
+								<Button variant="outline">Go Home</Button>
+							</Link>
+						) : (
+							<Button
+								variant="outline"
+								onClick={() => void linkInfoQuery.refetch()}
+							>
+								{m.server_read_retry()}
+							</Button>
+						)}
 					</CardFooter>
 				</Card>
 			</div>
@@ -275,11 +287,11 @@ function ShareAccessPage() {
 						<div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
 							<AlertCircle className="h-6 w-6 text-destructive" />
 						</div>
-						<CardTitle>Decryption Failed</CardTitle>
-						<CardDescription>
+						<CardTitle>{m.share_access_error_title()}</CardTitle>
+						<CardDescription role="alert">
 							{stage === "missing-key"
-								? MISSING_SHARE_KEY_MESSAGE
-								: decryptionError}
+								? m.share_access_error_missing_key()
+								: m.share_access_error_decrypt()}
 						</CardDescription>
 					</CardHeader>
 					<CardFooter className="justify-center">

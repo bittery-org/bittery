@@ -1,4 +1,5 @@
 import { RuntimeRequestError } from "@bittery/client-runtime/client";
+import { errorText } from "@bittery/client-runtime/presentation";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
 import {
 	Button,
@@ -152,13 +153,7 @@ export function RecipientKeyVerificationProvider({
 								await captured.verify(fingerprint);
 								captured.finish();
 							} catch (cause) {
-								if (active.current === captured)
-									setError(
-										cause instanceof RuntimeRequestError &&
-											cause.code === "RECIPIENT_FINGERPRINT_MISMATCH"
-											? m.recipient_key_mismatch()
-											: m.recipient_key_failed(),
-									);
+								if (active.current === captured) setError(errorText(cause));
 							} finally {
 								if (active.current === captured) setVerifying(false);
 							}

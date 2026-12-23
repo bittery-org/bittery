@@ -42,9 +42,9 @@ Finished tickets and older specifications are in Git under the tag `planning-arc
 1. Done: a green build with fast tests, and current dependencies.
 2. Review fixes and a simpler Core: [123](issues/123-server-review-fixes.md),
    [124](issues/124-simplify-core.md)
-3. Web: [119](issues/119-runtime-invitation-link-response.md), [132](issues/132-existing-users-join-a-team.md),
+3. Web: [132](issues/132-existing-users-join-a-team.md),
    [115](issues/115-runtime-key-material-ceremonies.md),
-   [121](issues/121-web-two-tabs.md), [122](issues/122-web-auto-lock.md), [130](issues/130-web-errors-and-return.md), [114](issues/114-web-legacy-client-removal.md)
+   [121](issues/121-web-two-tabs.md), [122](issues/122-web-auto-lock.md), [133](issues/133-web-leftovers.md), [114](issues/114-web-legacy-client-removal.md)
 4. Desktop: [66](issues/66-desktop-cutover.md), [73](issues/73-desktop-acceptance.md)
 5. Extension: [74](issues/74-extension-runtime.md), [75](issues/75-extension-passkeys.md), [76](issues/76-extension-cutover.md)
 6. Clean up: [78](issues/78-delete-typescript-owners.md), [131](issues/131-one-cargo-workspace.md)

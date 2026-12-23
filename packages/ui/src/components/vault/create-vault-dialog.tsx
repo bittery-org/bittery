@@ -1,3 +1,4 @@
+import { errorText } from "@bittery/client-runtime/presentation";
 import { useI18n } from "@bittery/i18n/react";
 import { useForm } from "@tanstack/react-form";
 import { useCallback, useRef, useState } from "react";
@@ -123,8 +124,8 @@ function CreateVaultDialogForm({
 				resetForm();
 				onOpenChange(false);
 				toast.success(m.vaults_create_dialog_toast_created());
-			} catch {
-				toast.error(m.vaults_create_dialog_toast_create_failed());
+			} catch (error) {
+				toast.error(errorText(error));
 			}
 		},
 	});

@@ -1,4 +1,4 @@
-import { isConnectionRequired } from "@bittery/client-runtime/presentation";
+import { errorText } from "@bittery/client-runtime/presentation";
 import {
 	useRuntimeClient,
 	useRuntimeSession,
@@ -30,11 +30,7 @@ export function LeaveTeamDialog({ teamId, teamName }: LeaveTeamDialogProps) {
 			await client.leaveTeam({ accountId: session.accountId, teamId });
 			toast.success(m.team_leave_dialog_toast_left());
 		} catch (error) {
-			toast.error(
-				isConnectionRequired(error)
-					? m.server_command_offline()
-					: m.team_leave_dialog_toast_leave_failed(),
-			);
+			toast.error(errorText(error));
 		} finally {
 			setIsLeaving(false);
 			await invalidator.invalidateTeam();

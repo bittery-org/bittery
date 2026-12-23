@@ -2,6 +2,7 @@ import type {
 	RuntimeListItem,
 	RuntimeVaultOption,
 } from "@bittery/client-runtime/presentation";
+import { errorText, isCancelled } from "@bittery/client-runtime/presentation";
 import type { ItemProjectionStatus } from "@bittery/client-runtime/protocol";
 import { useAccountPresentationState } from "@bittery/client-runtime/react";
 import { detectCardBrand } from "@bittery/shared/credit-card";
@@ -35,6 +36,7 @@ import {
 } from "@bittery/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useCallback, useState } from "react";
+import { AttachmentsNotInPlan } from "@/components/vault/attachments-not-in-plan";
 import { Favicon } from "@/components/vault/favicon";
 import { MoveItemDialog } from "@/components/vault/move-item-dialog";
 import { useCreateShare } from "@/hooks/use-create-share";
@@ -166,11 +168,7 @@ export function ItemDetailPane({
 			);
 			setIsPasswordHistoryOpen(false);
 		} catch (error) {
-			const errorMessage =
-				error instanceof Error
-					? error.message
-					: m.vaults_detail_items_password_history_dialog_toast_restore_error();
-			toast.error(errorMessage);
+			toast.error(errorText(error));
 		}
 	};
 
@@ -193,12 +191,8 @@ export function ItemDetailPane({
 				search: { itemId: selectedItem.id },
 			});
 		} catch (error) {
-			if (error instanceof Error && error.name === "AbortError") return;
-			toast.error(
-				error instanceof Error
-					? error.message
-					: m.vaults_detail_items_move_dialog_toast_error(),
-			);
+			if (isCancelled(error)) return;
+			toast.error(errorText(error));
 		}
 	};
 
@@ -376,6 +370,9 @@ export function ItemDetailPane({
 							getUploadErrorCode={getRuntimeAttachmentUploadErrorCode}
 							canEdit={canWriteItems}
 							canUpload={itemAttachments.attachmentUploadAvailable}
+							uploadNotice={
+								itemAttachments.notInPlan ? <AttachmentsNotInPlan /> : undefined
+							}
 							handleDownloadedFile={handleDownloadedFile}
 						/>
 					</div>

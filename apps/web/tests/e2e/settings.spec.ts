@@ -762,7 +762,9 @@ test("a lost successful deletion response replays the exact marker after reload"
 		.toBe("dispatchedUnknown");
 
 	await page.reload();
-	await page.waitForURL("**/login", { timeout: VAULT_READY_TIMEOUT_MS });
+	await page.waitForURL((url) => url.pathname === "/login", {
+		timeout: VAULT_READY_TIMEOUT_MS,
+	});
 	await expect
 		.poll(() =>
 			page.evaluate(() => localStorage.getItem("bittery_account_deletion")),
@@ -875,7 +877,9 @@ test("a reload during the serverDeleted local tail resumes without a second Serv
 		)
 		.toBe("serverDeleted");
 	await page.reload();
-	await page.waitForURL("**/login", { timeout: VAULT_READY_TIMEOUT_MS });
+	await page.waitForURL((url) => url.pathname === "/login", {
+		timeout: VAULT_READY_TIMEOUT_MS,
+	});
 	await expect
 		.poll(() =>
 			page.evaluate(() => localStorage.getItem("bittery_account_deletion")),

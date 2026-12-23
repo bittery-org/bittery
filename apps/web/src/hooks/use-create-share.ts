@@ -8,7 +8,7 @@ import {
 	useRuntimeMutation,
 } from "@bittery/client-runtime/react";
 import type { PublicDecryptedItemWithContext } from "@bittery/shared/types";
-import type { CreatedShare } from "@bittery/ui";
+import type { CreatedShare, ShareProblem } from "@bittery/ui";
 import { useI18n } from "@/providers/i18n-provider";
 
 export interface CreateShareInput {
@@ -22,7 +22,7 @@ export interface CreateShareInput {
 const accountOf = (input: CreateShareInput) =>
 	input.item.accountId ?? input.item.account?.accountId;
 
-/** An online command. Its error is text for the person who asked for the link. */
+/** An online command that answers with the link, or with the reason why there is none. */
 export function useCreateShare() {
 	const runtime = useRuntimeClient();
 	const { m } = useI18n();
@@ -31,7 +31,7 @@ export function useCreateShare() {
 		mutationFn: async (
 			input: CreateShareInput,
 			signal,
-		): Promise<CreatedShare> => {
+		): Promise<CreatedShare | ShareProblem> => {
 			const answer = await runtime
 				.createShare(
 					{
@@ -47,13 +47,12 @@ export function useCreateShare() {
 					{ signal },
 				)
 				.catch((error: unknown) => {
-					throw new Error(
-						isConnectionRequired(error)
-							? m.sharing_item_dialog_problem_offline()
-							: m.sharing_item_dialog_toast_create_error(),
-						{ cause: error },
-					);
+					// The Server may have made a link that nobody has now.
+					if (isConnectionRequired(error))
+						return { problem: m.sharing_item_dialog_problem_offline() };
+					throw error;
 				});
+			if ("problem" in answer) return answer;
 			if (answer.type === "shareLinkCreated")
 				return {
 					accountId: answer.accountId,
@@ -62,11 +61,13 @@ export function useCreateShare() {
 				};
 			switch (answer.reason) {
 				case "limitReached":
-					throw new Error(m.sharing_item_dialog_problem_limit_reached());
+					return { problem: m.sharing_item_dialog_problem_limit_reached() };
 				case "notInPlan":
-					throw new Error(m.sharing_item_dialog_problem_not_in_plan());
-				default:
-					throw new Error(m.sharing_item_dialog_toast_create_error());
+					return { problem: m.sharing_item_dialog_problem_not_in_plan() };
+				case "readOnly":
+					return { problem: m.error_read_only() };
+				case "itemMissing":
+					return { problem: m.error_gone() };
 			}
 		},
 	});

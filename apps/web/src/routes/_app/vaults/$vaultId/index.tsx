@@ -1,11 +1,8 @@
-import {
-	type ConvertVaultTypeInput,
-	RuntimeRequestError,
-} from "@bittery/client-runtime/client";
+import type { ConvertVaultTypeInput } from "@bittery/client-runtime/client";
 import {
 	creatableVaults,
+	errorText,
 	findRuntimeVault,
-	isConnectionRequired,
 } from "@bittery/client-runtime/presentation";
 import {
 	useRuntimeClient,
@@ -219,8 +216,8 @@ function VaultDetailPage() {
 				search: { itemId: undefined },
 			});
 			toast.success(m.vaults_detail_toast_item_moved_to_trash());
-		} catch {
-			toast.error(m.vaults_detail_toast_item_delete_error());
+		} catch (error) {
+			toast.error(errorText(error));
 		}
 	};
 
@@ -240,14 +237,7 @@ function VaultDetailPage() {
 				toast.success(m.vaults_detail_toast_convert_to_private_success());
 			}
 		} catch (error) {
-			if (isConnectionRequired(error)) {
-				toast.error(m.server_command_offline());
-				return;
-			}
-			// The Server names what stands in the way, such as the plan's number of shared Vaults.
-			const problem =
-				error instanceof RuntimeRequestError ? error.teamPageProblem : null;
-			toast.error(problem?.message ?? m.vaults_detail_toast_convert_failed());
+			toast.error(errorText(error, m.vaults_detail_toast_convert_failed()));
 		}
 	};
 
@@ -486,6 +476,13 @@ function VaultDetailPage() {
 								<Skeleton className="h-13 rounded-none" />
 								<Skeleton className="h-13 rounded-none" />
 							</div>
+						) : membersQuery.isError && !membersQuery.data ? (
+							<p
+								role="alert"
+								className="rounded-xl border border-dashed p-5 text-muted-foreground text-sm"
+							>
+								{errorText(membersQuery.error)}
+							</p>
 						) : (
 							<VaultMemberList
 								vaultId={vaultId}

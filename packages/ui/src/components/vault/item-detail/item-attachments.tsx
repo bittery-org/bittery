@@ -1,6 +1,7 @@
+import { errorText } from "@bittery/client-runtime/presentation";
 import { useI18n } from "@bittery/i18n/react";
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useRef, useState } from "react";
+import { type ReactNode, useCallback, useRef, useState } from "react";
 import {
 	IconCheck as Check,
 	IconFileLock as FileIcon,
@@ -48,6 +49,8 @@ export interface ItemAttachmentsProps {
 	canEdit?: boolean;
 	/** False while the plan's upload limits are unknown (e.g. offline): uploading is unavailable. */
 	canUpload?: boolean;
+	/** Says why nobody can attach a file here, in place of the button that would. */
+	uploadNotice?: ReactNode;
 	handleDownloadedFile?: (bytes: Uint8Array, fileName: string) => void;
 }
 
@@ -189,8 +192,8 @@ function AttachmentRowContent({
 			onRenamed?.(trimmed);
 			setEditValue("");
 			setIsEditing(false);
-		} catch {
-			toast.error(m.vaults_detail_items_attachments_toast_rename_attachment_failed());
+		} catch (error) {
+			toast.error(errorText(error));
 		} finally {
 			setIsRenaming(false);
 		}
@@ -284,6 +287,7 @@ export function ItemAttachments({
 	getUploadErrorCode,
 	canEdit = false,
 	canUpload = true,
+	uploadNotice,
 	handleDownloadedFile,
 }: ItemAttachmentsProps) {
 	const { m } = useI18n();
@@ -342,7 +346,7 @@ export function ItemAttachments({
 					}),
 				);
 			} else {
-				toast.error(m.vaults_detail_items_attachments_toast_upload_failed());
+				toast.error(errorText(error));
 			}
 		} finally {
 			selectedUpload.current = null;
@@ -357,8 +361,8 @@ export function ItemAttachments({
 			try {
 				const { bytes, fileName } = await onDownload(attachment);
 				(handleDownloadedFile ?? defaultHandleDownloadedFile)(bytes, fileName);
-			} catch {
-				toast.error(m.vaults_detail_items_attachments_toast_download_failed());
+			} catch (error) {
+				toast.error(errorText(error));
 			}
 		},
 		[handleDownloadedFile, m, onDownload],
@@ -369,8 +373,8 @@ export function ItemAttachments({
 			try {
 				await onDelete(attachmentId);
 				toast.success(m.vaults_detail_items_attachments_toast_deleted());
-			} catch {
-				toast.error(m.vaults_detail_items_attachments_toast_delete_failed());
+			} catch (error) {
+				toast.error(errorText(error));
 			}
 		},
 		[m, onDelete],
@@ -383,7 +387,7 @@ export function ItemAttachments({
 					{m.vaults_detail_items_attachments_label()}
 					{attachments.length > 0 && <span className="ml-1">({attachments.length})</span>}
 				</span>
-				{canEdit && (
+				{canEdit && !uploadNotice && (
 					<>
 						<input ref={fileInputRef} type="file" className="hidden" onChange={handleFileChange} />
 						<Button
@@ -391,7 +395,7 @@ export function ItemAttachments({
 							variant="outline"
 							onClick={() => {
 								try { selectedUpload.current = onPrepareUpload?.() ?? onUpload; fileInputRef.current?.click(); }
-								catch { toast.error(m.vaults_detail_items_attachments_toast_upload_failed()); }
+								catch (error) { toast.error(errorText(error)); }
 							}}
 							disabled={!canUpload || isUploading || !!pendingFile}
 						>
@@ -401,6 +405,8 @@ export function ItemAttachments({
 					</>
 				)}
 			</div>
+
+			{canEdit && uploadNotice}
 
 			{pendingFile && (
 				<div className="space-y-2 rounded-md border p-3">
@@ -452,7 +458,7 @@ export function ItemAttachments({
 				</div>
 			)}
 
-			{!isLoading && attachments.length === 0 && (
+			{!isLoading && attachments.length === 0 && !(canEdit && uploadNotice) && (
 				<p className="text-muted-foreground text-sm">
 					{m.vaults_detail_items_attachments_empty()}
 				</p>

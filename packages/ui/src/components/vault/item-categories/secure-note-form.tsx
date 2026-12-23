@@ -1,3 +1,4 @@
+import { errorText } from "@bittery/client-runtime/presentation";
 import { useI18n } from "@bittery/i18n/react";
 import { useForm } from "@tanstack/react-form";
 import { toast } from "../../sonner";
@@ -50,11 +51,7 @@ export function SecureNoteForm({
 				};
 				await onSubmit(submitData, currentVaultId);
 			} catch (error) {
-				const errorMessage =
-					error instanceof Error
-						? error.message
-						: m.vaults_detail_items_form_toast_save_note_failed();
-				toast.error(errorMessage);
+				toast.error(errorText(error));
 			}
 		},
 	});

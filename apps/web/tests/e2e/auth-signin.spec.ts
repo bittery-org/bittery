@@ -10,6 +10,8 @@ import {
 	waitForAppReady,
 } from "../fixtures/auth";
 import { runE2eSql, sqlString } from "../fixtures/e2e-database";
+import { uiText } from "../fixtures/messages";
+import { reloadRoute, unlock } from "../fixtures/vault";
 
 /**
  * Sign-in, quick unlock, sign-out and the states the login screen shows in
@@ -254,7 +256,11 @@ test("a wrong master password is refused and keeps the user on /login", async ({
 	await form.locator("#password").fill(`${user.password}-wrong`);
 	await page.getByTestId("signin-submit-button").click();
 
-	await expect(errorToast(page)).toBeVisible({ timeout: SIGN_IN_MS });
+	await expect(errorToast(page)).toContainText(
+		uiText("auth_signin_error_sign_in"),
+		{ timeout: SIGN_IN_MS },
+	);
+	await expect(form.locator("#password")).toBeFocused();
 	await expect(page).toHaveURL(/\/login/);
 	await expect(form.locator("#secretKey")).toBeVisible();
 	// Nothing was unlocked: no named Account material reached this device.
@@ -343,19 +349,36 @@ test("an expired session keeps password-only Quick Unlock available", async ({
 	await waitForAppReady(page);
 });
 
-test("an unauthenticated deep link bounces to /login, and ?redirect= lands there after sign-in", async ({
+test("a new document asks for the master password and leads back to its page with the search parameters", async ({
+	page,
+}) => {
+	test.setTimeout(SIGN_IN_MS * 3 + COLD_START_MS);
+	await signIn(page, user);
+
+	// The address Stripe sends a person back to.
+	const heading = page.getByRole("heading", {
+		name: uiText("billing_page_heading"),
+	});
+	await reloadRoute(page, "/billing?checkout=cancel", user.password, heading);
+	await page.reload();
+	await unlock(page, user.password);
+	await expect(heading).toBeVisible({ timeout: SIGN_IN_MS });
+	expect(new URL(page.url()).search).toBe("?checkout=cancel");
+
+	// Anybody can write a link to the login page. It never leads out of the app.
+	await page.goto("/login?redirect=%2F%2Fevil.example%2Fvaults");
+	await unlock(page, user.password);
+	await page.waitForURL("**/home", { timeout: SIGN_IN_MS });
+	await waitForAppReady(page);
+});
+
+test("a deep link on a new device lands on its page after the sign-in", async ({
 	page,
 }) => {
 	test.setTimeout(SIGN_IN_MS + COLD_START_MS);
 
 	await page.goto("/vaults");
 	await page.waitForURL(/\/login/, { timeout: COLD_START_MS });
-	await expect(page.getByTestId("signin-form")).toBeVisible();
-	expect(new URL(page.url()).pathname).toBe("/login");
-
-	// The guard does not carry the requested route over, so drive the parameter
-	// the login route does honour.
-	await page.goto("/login?redirect=%2Fvaults");
 	const form = page.getByTestId("signin-form");
 	await expect(form.locator("#secretKey")).toBeVisible({
 		timeout: COLD_START_MS,

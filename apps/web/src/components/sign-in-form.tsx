@@ -1,5 +1,8 @@
 import { RuntimeRequestError } from "@bittery/client-runtime/client";
-import { deriveActiveAccountDisplayIdentity } from "@bittery/client-runtime/presentation";
+import {
+	deriveActiveAccountDisplayIdentity,
+	errorText,
+} from "@bittery/client-runtime/presentation";
 import {
 	useRuntimeClient,
 	useRuntimeSession,
@@ -22,7 +25,6 @@ import { useForm } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useMemo, useRef, useState } from "react";
-import { gateLocalTeardown } from "@/lib/account-deletion";
 import {
 	type AccountRemovalArea,
 	forgetBrowserSessionOnly,
@@ -33,12 +35,11 @@ import {
 	type SessionRetirementResult,
 } from "@/lib/account-removal";
 import { assertRuntimeAuthenticationAllowed } from "@/lib/runtime-authentication";
+import { signOutAccount } from "@/lib/sign-out-account";
 import {
 	forgetAccountSession,
 	getTransitionalAccountId,
-	readAccountDeletionMarker,
 	storage,
-	writeAccountDeletionMarker,
 } from "@/lib/storage";
 import { getTeardownAreaLabel } from "@/lib/teardown-areas";
 import { useAccountRuntime } from "@/providers/account-runtime-provider";
@@ -258,25 +259,8 @@ function SignInFormContent({
 		resolveRuntimeAccountId: () =>
 			runtimeClient.resolveAccount(quickUnlockAccountId),
 		resolveTransitionalAccountId: getTransitionalAccountId,
-		signOutRuntimeAccount: async (accountId: string) => {
-			const transitionalAccountId = await getTransitionalAccountId();
-			if (
-				transitionalAccountId !== null &&
-				gateLocalTeardown(
-					{ runtimeAccountId: accountId, transitionalAccountId },
-					{
-						readMarker: readAccountDeletionMarker,
-						writeMarker: writeAccountDeletionMarker,
-					},
-				) === "recoveryRequired"
-			) {
-				throw new RuntimeRequestError(
-					"AUTHENTICATION_UNAVAILABLE",
-					"Account deletion recovery must finish before sign-out.",
-				);
-			}
-			await runtimeClient.signOut(accountId);
-		},
+		signOutRuntimeAccount: (accountId: string) =>
+			signOutAccount(runtimeClient, accountId),
 		forgetTransitionalSession: (accountId: string) =>
 			forgetAccountSession(accountId, () => manager.refresh()),
 		selectAccount: (accountId: string | null) =>
@@ -411,7 +395,10 @@ function SignInFormContent({
 				// the stored id unlocked the wrong Account with the right password.
 				const accountId = runtimeClient.resolveAccount(quickUnlockAccountId);
 				if (!accountId) {
-					throw new Error(m.toast_auth_unlock_error_failed());
+					throw new RuntimeRequestError(
+						"ACCOUNT_MISSING",
+						"The offered Account is not installed",
+					);
 				}
 				const signedIn = await runtimeClient.quickUnlock({
 					accountId,
@@ -422,12 +409,6 @@ function SignInFormContent({
 			}
 			const normalizedEmail = input.email.trim().toLowerCase();
 			assertRuntimeAuthenticationAllowed();
-			if (
-				requiresInsecureTransportConfirmation &&
-				!insecureTransportConfirmed
-			) {
-				throw new Error(m.auth_insecure_http_confirmation_required());
-			}
 			const signedIn = await runtimeClient.signIn({
 				serverUrl,
 				email: normalizedEmail,
@@ -440,14 +421,19 @@ function SignInFormContent({
 		},
 		onSuccess: () => {
 			toast.success(m.toast_auth_signin_success());
-			if (redirectTo) {
-				navigate({ to: redirectTo });
-			} else {
-				navigate({ to: "/home" });
-			}
+			// `href` keeps the search parameters of the requested page.
+			navigate({ href: redirectTo ?? "/home" });
 		},
-		onError: (error: Error) => {
-			toast.error(error.message || m.toast_auth_signin_error());
+		onError: (error) => {
+			toast.error(
+				errorText(
+					error,
+					quickUnlockActive
+						? m.auth_signin_error_unlock()
+						: m.auth_signin_error_sign_in(),
+				),
+			);
+			document.getElementById("password")?.focus();
 		},
 	});
 
@@ -458,7 +444,16 @@ function SignInFormContent({
 			secretKey: initialSecretKey,
 		},
 		onSubmit: async ({ value }) => {
-			await loginMutation.mutateAsync(value);
+			if (
+				!quickUnlockActive &&
+				requiresInsecureTransportConfirmation &&
+				!insecureTransportConfirmed
+			) {
+				toast.error(m.auth_insecure_http_confirmation_required());
+				return;
+			}
+			// `onError` has told the person already.
+			await loginMutation.mutateAsync(value).catch(() => {});
 		},
 	});
 

@@ -1,3 +1,4 @@
+import { RuntimeRequestError } from "@bittery/client-runtime/client";
 import { toRuntimeItemDraft } from "@bittery/client-runtime/presentation";
 import {
 	useRuntimeClient,
@@ -5,7 +6,6 @@ import {
 } from "@bittery/client-runtime/react";
 import type { DecryptedItemData, ItemCategory } from "@bittery/shared/types";
 import { useCallback } from "react";
-import { useI18n } from "@/providers/i18n-provider";
 
 export interface AcceptItemInput {
 	accountId: string | null;
@@ -23,12 +23,12 @@ export function useAcceptItem() {
 		mutationFn: (input: Parameters<typeof runtime.createItem>[0], signal) =>
 			runtime.createItem(input, { signal }),
 	});
-	const { m } = useI18n();
 	const accept = useCallback(
 		async ({ accountId, vaultId, category, data }: AcceptItemInput) => {
 			if (accountId === null) {
-				throw new Error(
-					m.vaults_detail_items_create_sheet_toast_no_vault_selected(),
+				throw new RuntimeRequestError(
+					"AUTHENTICATION_REQUIRED",
+					"No unlocked Account",
 				);
 			}
 			return await createItem.mutateAsync({
@@ -37,7 +37,7 @@ export function useAcceptItem() {
 				draft: toRuntimeItemDraft(category, data),
 			});
 		},
-		[createItem, m],
+		[createItem],
 	);
 	return { accept, isPending: createItem.isPending };
 }

@@ -1,3 +1,4 @@
+import { errorText } from "@bittery/client-runtime/presentation";
 import { useI18n } from "@bittery/i18n/react";
 import { useForm } from "@tanstack/react-form";
 import { useCallback, useRef, useState } from "react";
@@ -101,10 +102,9 @@ function EditVaultDialogForm({
 				onOpenChange(false);
 				toast.success(m.vaults_edit_dialog_toast_updated());
 			} catch (error) {
+				// Only a new picture can be refused for what it is.
 				toast.error(
-					error instanceof Error && error.message
-						? error.message
-						: m.vaults_edit_dialog_toast_update_failed(),
+					errorText(error, imageFile ? m.error_image_refused() : undefined),
 				);
 			}
 		},

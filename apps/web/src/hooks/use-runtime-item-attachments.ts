@@ -3,6 +3,7 @@ import {
 	billingBytes,
 	observeAccountDeparture,
 } from "@bittery/client-runtime/presentation";
+import type { ItemProjectionStatus } from "@bittery/client-runtime/protocol";
 import {
 	useRuntimeClient,
 	useRuntimeEntitlements,
@@ -52,6 +53,8 @@ interface RuntimeAttachmentOwner {
 	id: string;
 	accountId?: string;
 	attachments?: AttachmentItem[];
+	/** The Server takes no file for an Item it does not have yet. */
+	runtimeStatus?: ItemProjectionStatus;
 }
 
 export function useRuntimeItemAttachments(item: RuntimeAttachmentOwner | null) {
@@ -231,7 +234,12 @@ export function useRuntimeItemAttachments(item: RuntimeAttachmentOwner | null) {
 	return {
 		attachments: item?.attachments ?? [],
 		isLoading: false,
-		attachmentUploadAvailable: uploadLimits !== null,
+		attachmentUploadAvailable:
+			uploadLimits !== null && item?.runtimeStatus !== "pending",
+		/** Known to be missing from the plan, unlike a plan that could not be read. */
+		notInPlan:
+			entitlements.status === "ready" &&
+			!entitlements.data.entitlements.attachments,
 		attachmentMaxFileSizeBytes: billingBytes(
 			uploadLimits?.attachmentMaxFileSizeBytes ?? null,
 		),

@@ -737,6 +737,9 @@ importers:
       '@bittery/api-contract':
         specifier: workspace:*
         version: link:../api-contract
+      '@bittery/i18n':
+        specifier: workspace:*
+        version: link:../i18n
       '@bittery/types':
         specifier: workspace:*
         version: link:../types

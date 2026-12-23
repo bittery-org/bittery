@@ -1,4 +1,4 @@
-import { RuntimeRequestError } from "@bittery/client-runtime/client";
+import { errorText } from "@bittery/client-runtime/presentation";
 import {
 	useRuntimeClient,
 	useRuntimeSession,
@@ -48,7 +48,8 @@ interface InviteDialogProps {
 
 type InvitationGestureResult =
 	| { type: "created"; token: string }
-	| { type: "createdUnprovisioned"; invitationId: string };
+	| { type: "createdUnprovisioned"; invitationId: string }
+	| { type: "uncertain" };
 
 type TeamMessageCatalog = ReturnType<typeof useI18n>["m"];
 
@@ -176,18 +177,11 @@ export function InviteDialog({ teamId }: InviteDialogProps) {
 						{ signal: gesture.signal },
 					);
 					if (created.type === "teamInvitationUncertain")
-						throw new RuntimeRequestError(
-							"RETRYABLE_TRANSPORT",
-							m.recipient_key_invite_incomplete(),
-						);
+						return { type: "uncertain" };
 					progress.createdPending = { invitationId: created.invitationId };
 					if (!created.candidate)
 						return { type: "created", token: created.token };
-					if (!created.continuationId)
-						throw new RuntimeRequestError(
-							"INVARIANT_VIOLATION",
-							m.recipient_key_invite_incomplete(),
-						);
+					if (!created.continuationId) return { type: "uncertain" };
 					flight.continuationId = created.continuationId;
 					await gesture.checkActive();
 					await gesture.approvedKey({
@@ -207,28 +201,26 @@ export function InviteDialog({ teamId }: InviteDialogProps) {
 					if (provisioned.type === "teamInvitationProvisioningNotRequired")
 						return { type: "created", token: created.token };
 					if (provisioned.type === "teamInvitationUncertain")
-						throw new RuntimeRequestError(
-							"RETRYABLE_TRANSPORT",
-							m.recipient_key_invite_incomplete(),
-						);
+						return { type: "uncertain" };
 					return { type: "created", token: provisioned.token };
 				}, flight.controller.signal);
 			} catch (error) {
-				// The first Server send is confirmed, but the human verification
-				// ended before Core could attempt any replacement. Keep that exact
-				// pending Invitation distinct from a completed Vault provision.
+				// The first Server send is confirmed. If the human verification ended
+				// before Core could attempt any replacement, keep that exact pending
+				// Invitation distinct from one whose Vault access is unknown.
 				const currentSession = runtime.session().getSnapshot();
 				if (
 					progress.createdPending &&
-					!progress.provisioningStarted &&
 					!flight.controller.signal.aborted &&
 					currentSession.state === "unlocked" &&
 					currentSession.accountId === flight.accountId
 				) {
-					return {
-						type: "createdUnprovisioned",
-						invitationId: progress.createdPending.invitationId,
-					};
+					return progress.provisioningStarted
+						? { type: "uncertain" }
+						: {
+								type: "createdUnprovisioned",
+								invitationId: progress.createdPending.invitationId,
+							};
 				}
 				throw error;
 			} finally {
@@ -243,10 +235,12 @@ export function InviteDialog({ teamId }: InviteDialogProps) {
 			}
 		},
 		onSuccess: async (data) => {
-			if (data.type === "createdUnprovisioned") {
+			if (data.type !== "created") {
 				setInviteLink(null);
-				setUnprovisionedInvitationId(data.invitationId);
-				toast.error(m.recipient_key_invite_incomplete());
+				setUnprovisionedInvitationId(
+					data.type === "createdUnprovisioned" ? data.invitationId : null,
+				);
+				toast.warning(m.recipient_key_invite_incomplete());
 				await invalidator.invalidateTeamInvitations();
 				return;
 			}
@@ -257,11 +251,7 @@ export function InviteDialog({ teamId }: InviteDialogProps) {
 			await invalidator.invalidateTeamInvitations();
 		},
 		onError: (error: Error) => {
-			toast.error(
-				error instanceof RuntimeRequestError
-					? m.recipient_key_invite_incomplete()
-					: error.message,
-			);
+			toast.error(errorText(error, m.team_invite_dialog_error_refused()));
 			// A lost first-send reply can still have created a pending Invitation.
 			void invalidator.invalidateTeamInvitations();
 		},
@@ -271,7 +261,8 @@ export function InviteDialog({ teamId }: InviteDialogProps) {
 		e.preventDefault();
 		if (!email.trim()) return;
 		setUnprovisionedInvitationId(null);
-		inviteMutation.mutate({ teamId, email: email.trim(), role });
+		// Accounts keep their address in lower case, and an Invitation has to match it exactly.
+		inviteMutation.mutate({ teamId, email: email.trim().toLowerCase(), role });
 	};
 
 	const handleOpenChange = (nextOpen: boolean) => {

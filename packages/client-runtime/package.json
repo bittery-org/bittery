@@ -65,6 +65,7 @@
 	},
 	"dependencies": {
 		"@bittery/api-contract": "workspace:*",
+		"@bittery/i18n": "workspace:*",
 		"@bittery/types": "workspace:*"
 	},
 	"devDependencies": {

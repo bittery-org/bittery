@@ -1,4 +1,4 @@
-import { isConnectionRequired } from "@bittery/client-runtime/presentation";
+import { errorText } from "@bittery/client-runtime/presentation";
 import { useRuntimeDeleteTeam } from "@bittery/client-runtime/react";
 import { apiQueryKeys } from "@bittery/shared/api-query";
 import { Button, ConfirmDialog, Input, Label, toast } from "@bittery/ui";
@@ -46,13 +46,7 @@ export function DeleteTeamDialog({ teamId, teamName }: DeleteTeamDialogProps) {
 					navigate({ to: "/team" });
 				},
 				onError: (error) => {
-					toast.error(
-						isConnectionRequired(error)
-							? m.server_command_offline()
-							: error instanceof Error
-								? error.message
-								: m.server_read_failed_description(),
-					);
+					toast.error(errorText(error));
 				},
 			},
 		);
