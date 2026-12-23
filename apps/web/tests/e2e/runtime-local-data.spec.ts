@@ -35,7 +35,8 @@ async function outsideTheApp(context: BrowserContext): Promise<Page> {
 async function deviceWithOneItem(context: BrowserContext) {
 	const page = await context.newPage();
 	const user = await signUp(page, generateTestUser());
-	await page.goto("/vaults");
+	// Loading a page again would lock the Account.
+	await page.locator('a[href="/vaults"]').first().click();
 	const card = page.locator('a[href^="/vaults/"]').first();
 	await expect(card).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 	const vaultId = (await card.getAttribute("href"))?.split("/")[2] ?? "";

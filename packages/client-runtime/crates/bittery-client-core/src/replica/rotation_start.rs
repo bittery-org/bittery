@@ -733,9 +733,6 @@ impl AccountReplica {
             || self.operations.contains_key(&operation.operation_id)
             || self.receipts.contains_key(&operation.operation_id)
             || self
-                .cross_account_moves
-                .contains_key(&operation.operation_id)
-            || self
                 .attachment_move_preparations
                 .contains_key(&operation.operation_id)
         {

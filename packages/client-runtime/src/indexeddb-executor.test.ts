@@ -61,7 +61,6 @@ async function rawDatabaseContents(): Promise<unknown[]> {
 		"operations",
 		"attachment_move_preparations",
 		"share_capabilities",
-		"cross_account_moves",
 		"operation_receipts",
 		"rotation_attempts",
 		"replica_metadata",
@@ -200,7 +199,6 @@ describe("IndexedDbReplicaExecutor", () => {
 			"operations",
 			"attachment_move_preparations",
 			"share_capabilities",
-			"cross_account_moves",
 			"operation_receipts",
 			"rotation_attempts",
 			"replica_metadata",
@@ -253,7 +251,6 @@ describe("IndexedDbReplicaExecutor", () => {
 			rows: expect.arrayContaining([
 				expect.objectContaining({ store: "operations" }),
 				expect.objectContaining({ store: "shareCapabilities" }),
-				expect.objectContaining({ store: "crossAccountMoves" }),
 			]),
 		});
 		expect(await rawDatabaseContents()).toContainEqual(
@@ -273,7 +270,7 @@ describe("IndexedDbReplicaExecutor", () => {
 	test("wipes every Replica row including an orphan without recreating the database", async () => {
 		const database = await openRawDatabase();
 		const transaction = database.transaction(
-			["heads", "operations", "share_capabilities", "cross_account_moves"],
+			["heads", "operations", "share_capabilities"],
 			"readwrite",
 		);
 		transaction.objectStore("heads").put({
@@ -293,11 +290,6 @@ describe("IndexedDbReplicaExecutor", () => {
 			accountId: "orphan-account",
 			recordId: "orphan-capability",
 			payloadJson: "opaque",
-		});
-		transaction.objectStore("cross_account_moves").put({
-			accountId: "orphan-cross-account",
-			recordId: "semantic-move",
-			payloadJson: "exact-opaque-move-evidence",
 		});
 		await transactionDone(transaction);
 		database.close();

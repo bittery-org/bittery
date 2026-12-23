@@ -270,10 +270,6 @@ mod travel_settings_acceptance;
 mod travel_loss_acceptance;
 
 #[cfg(test)]
-#[path = "native_cross_account_move_acceptance.rs"]
-mod cross_account_move_acceptance;
-
-#[cfg(test)]
 #[path = "native_source_acceptance.rs"]
 pub(super) mod source_acceptance;
 
@@ -807,7 +803,6 @@ mod tests {
                 account_id: account_id.clone(),
                 item_id: item.item_id.clone(),
                 target_vault_id: credentials.target_vault_id.clone(),
-                target_account_id: None,
             },
         )
         .await?;

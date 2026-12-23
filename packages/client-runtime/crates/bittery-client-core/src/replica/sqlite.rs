@@ -14,7 +14,7 @@ use std::path::Path;
 // The physical version is independent of Rust's logical Replica/contract versions. There is one
 // physical schema; every other version is refused unchanged.
 pub(crate) const APPLICATION_ID: i32 = 0x4254_5259; // BTRY
-pub(crate) const PHYSICAL_VERSION: i32 = 1;
+pub(crate) const PHYSICAL_VERSION: i32 = 2;
 pub(crate) const SCHEMA: &[&str] = &[
     r#"
 CREATE TABLE replica_heads (
@@ -582,8 +582,7 @@ pub(crate) fn encode_store(store: ReplicaStore) -> i64 {
         ReplicaStore::AuthorityItems => 7,
         ReplicaStore::AttachmentMovePreparations => 8,
         ReplicaStore::ShareCapabilities => 9,
-        ReplicaStore::CrossAccountMoves => 10,
-        ReplicaStore::RotationAttempts => 11,
+        ReplicaStore::RotationAttempts => 10,
     }
 }
 
@@ -599,8 +598,7 @@ pub(crate) fn decode_store(store: i64) -> Result<ReplicaStore, RuntimeError> {
         7 => Ok(ReplicaStore::AuthorityItems),
         8 => Ok(ReplicaStore::AttachmentMovePreparations),
         9 => Ok(ReplicaStore::ShareCapabilities),
-        10 => Ok(ReplicaStore::CrossAccountMoves),
-        11 => Ok(ReplicaStore::RotationAttempts),
+        10 => Ok(ReplicaStore::RotationAttempts),
         _ => Err(replica_error("SQLite Replica row has an unknown store")),
     }
 }

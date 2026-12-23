@@ -13508,16 +13508,6 @@
           "contentType": {
             "type": "string"
           },
-          "durableUpload": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/DurableAttachmentUploadBody"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "fileName": {
             "type": "string"
           },
@@ -13527,21 +13517,6 @@
           }
         },
         "additionalProperties": false
-      },
-      "AttachmentUploadHeader": {
-        "type": "object",
-        "required": [
-          "name",
-          "value"
-        ],
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "value": {
-            "type": "string"
-          }
-        }
       },
       "AttachmentUploadResponse": {
         "type": "object",
@@ -13556,12 +13531,6 @@
           },
           "key": {
             "type": "string"
-          },
-          "uploadHeaders": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AttachmentUploadHeader"
-            }
           },
           "uploadUrl": {
             "type": "string"
@@ -15627,22 +15596,6 @@
             "type": "string"
           },
           "clientPublicKey": {
-            "type": "string"
-          }
-        },
-        "additionalProperties": false
-      },
-      "DurableAttachmentUploadBody": {
-        "type": "object",
-        "required": [
-          "attachmentId",
-          "ciphertextSha256"
-        ],
-        "properties": {
-          "attachmentId": {
-            "type": "string"
-          },
-          "ciphertextSha256": {
             "type": "string"
           }
         },

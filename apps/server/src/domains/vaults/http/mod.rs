@@ -339,15 +339,6 @@ struct AttachmentUploadBody {
     file_name: String,
     content_type: String,
     file_size: i32,
-    #[serde(default)]
-    durable_upload: Option<DurableAttachmentUploadBody>,
-}
-
-#[derive(Debug, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct DurableAttachmentUploadBody {
-    attachment_id: String,
-    ciphertext_sha256: String,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -373,15 +364,6 @@ struct AttachmentUploadResponse {
     attachment_id: String,
     key: String,
     upload_url: String,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    upload_headers: Vec<AttachmentUploadHeader>,
-}
-
-#[derive(Debug, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-struct AttachmentUploadHeader {
-    name: String,
-    value: String,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]

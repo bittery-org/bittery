@@ -485,7 +485,6 @@ async fn export_of_pending_move_retires_with_its_exact_source_vault() {
                 account_id: setup.account.clone(),
                 item_id: "item-existing".into(),
                 target_vault_id: "vault-2".into(),
-                target_account_id: None,
             },
             RequestCancellation::new(),
         )

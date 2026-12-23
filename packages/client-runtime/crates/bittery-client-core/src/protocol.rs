@@ -497,25 +497,6 @@ pub enum RuntimeRequest {
         account_id: AccountId,
         item_id: String,
         target_vault_id: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(feature = "generators", schemars(with = "Option<String>"))]
-        target_account_id: Option<AccountId>,
-    },
-    PrepareCrossAccountMoveResume {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        account_id: AccountId,
-        operation_id: String,
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        target_account_id: AccountId,
-        #[serde(with = "decimal_u64")]
-        #[cfg_attr(
-            feature = "generators",
-            schemars(schema_with = "decimal_u64::json_schema")
-        )]
-        expected_binding_revision: u64,
-    },
-    ResumeCrossAccountMove {
-        guard: CrossAccountMoveResumeGuard,
     },
     PermanentlyDeleteItem {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
@@ -908,29 +889,11 @@ impl fmt::Debug for RuntimeRequest {
                 account_id,
                 item_id,
                 target_vault_id,
-                target_account_id,
             } => formatter
                 .debug_struct("MoveItem")
                 .field("account_id", account_id)
                 .field("item_id", item_id)
                 .field("target_vault_id", target_vault_id)
-                .field("target_account_id", target_account_id)
-                .finish(),
-            Self::PrepareCrossAccountMoveResume {
-                account_id,
-                operation_id,
-                target_account_id,
-                expected_binding_revision,
-            } => formatter
-                .debug_struct("PrepareCrossAccountMoveResume")
-                .field("account_id", account_id)
-                .field("operation_id", operation_id)
-                .field("target_account_id", target_account_id)
-                .field("expected_binding_revision", expected_binding_revision)
-                .finish(),
-            Self::ResumeCrossAccountMove { guard } => formatter
-                .debug_struct("ResumeCrossAccountMove")
-                .field("guard", guard)
                 .finish(),
             Self::PermanentlyDeleteItem {
                 account_id,
@@ -1106,7 +1069,6 @@ impl RuntimeRequest {
             | Self::TrashItem { account_id, .. }
             | Self::RestoreItem { account_id, .. }
             | Self::MoveItem { account_id, .. }
-            | Self::PrepareCrossAccountMoveResume { account_id, .. }
             | Self::PermanentlyDeleteItem { account_id, .. }
             | Self::CreateShare { account_id, .. }
             | Self::AcknowledgeShareResult { account_id, .. }
@@ -1117,7 +1079,6 @@ impl RuntimeRequest {
             | Self::DeleteAttachment { account_id, .. }
             | Self::DownloadAttachment { account_id, .. }
             | Self::UploadAttachment { account_id, .. } => Some(account_id),
-            Self::ResumeCrossAccountMove { guard } => Some(&guard.account_id),
         }
     }
 }
@@ -2128,9 +2089,6 @@ pub enum RuntimeResponse {
         vault_id: String,
         user_id: String,
         role: crate::server_contract::VaultRole,
-    },
-    CrossAccountMoveResumePrepared {
-        guard: CrossAccountMoveResumeGuard,
     },
     RecipientKeyScope {
         scope: String,
@@ -3333,126 +3291,6 @@ pub struct OperationProjection {
     )]
     pub imported_count: Option<u16>,
     pub rejection_code: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cross_account_move: Option<CrossAccountMoveProjection>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct CrossAccountMoveProjection {
-    pub phase: CrossAccountMovePhase,
-    pub destination_server_url: String,
-    pub destination_user_id: String,
-    pub destination_vault_id: String,
-    pub source_visible: bool,
-    pub disposition: CrossAccountMoveDisposition,
-}
-
-/// Stateless stale-input evidence. Both Accounts and current Server authority are still checked.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct CrossAccountMoveResumeGuard {
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
-    pub account_id: AccountId,
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
-    pub source_incarnation: Incarnation,
-    #[serde(with = "decimal_u64")]
-    #[cfg_attr(
-        feature = "generators",
-        schemars(schema_with = "decimal_u64::json_schema")
-    )]
-    pub source_lock_epoch: u64,
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
-    pub target_account_id: AccountId,
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
-    pub target_incarnation: Incarnation,
-    #[serde(with = "decimal_u64")]
-    #[cfg_attr(
-        feature = "generators",
-        schemars(schema_with = "decimal_u64::json_schema")
-    )]
-    pub target_lock_epoch: u64,
-    pub operation_id: String,
-    #[serde(with = "decimal_u64")]
-    #[cfg_attr(
-        feature = "generators",
-        schemars(schema_with = "decimal_u64::json_schema")
-    )]
-    pub binding_revision: u64,
-    #[serde(with = "decimal_u64")]
-    #[cfg_attr(
-        feature = "generators",
-        schemars(schema_with = "decimal_u64::json_schema")
-    )]
-    pub source_replica_revision: u64,
-    pub owner_incarnation: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(
-    tag = "type",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
-)]
-pub enum CrossAccountMovePhase {
-    TargetCreate,
-    Attachments {
-        #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
-        next_index: u32,
-    },
-    SourceTrash,
-    SourceDelete,
-    Completed,
-    Rejected,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(
-    tag = "type",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
-)]
-pub enum CrossAccountMoveDisposition {
-    Ready,
-    Waiting {
-        reason: CrossAccountMoveWaitingReason,
-    },
-    Blocked {
-        reason: CrossAccountMoveBlockedReason,
-    },
-    Rejected {
-        code: String,
-    },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub enum CrossAccountMoveWaitingReason {
-    AccountLocked,
-    Offline,
-    PolicyVerificationPending,
-    AccessUnavailable,
-    AttachmentAccessDenied,
-    AttachmentQuotaExceeded,
-    AttachmentSizeRejected,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub enum CrossAccountMoveBlockedReason {
-    DestinationRetired,
-    SourceChanged,
-    TargetChanged,
-    MissingProof,
-    MissingArtifact,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

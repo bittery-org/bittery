@@ -11,10 +11,7 @@ use crate::{
         ProvisionalAttachmentArtifactScope,
     },
     protocol::Incarnation,
-    replica::{
-        AttachmentMoveProgress, AttachmentMoveRecovery, CrossAccountMoveAttachmentProgress,
-        CrossAccountMoveStage, ReplicaSnapshot,
-    },
+    replica::{AttachmentMoveProgress, AttachmentMoveRecovery, ReplicaSnapshot},
     AccountId, RuntimeError, RuntimeErrorCode,
 };
 use async_trait::async_trait;
@@ -85,13 +82,6 @@ impl AttachmentMoveLifecycle {
             .expect("Attachment Move swept-generation lock poisoned")
             .iter()
             .any(|(account, generation)| account == account_id && generation == incarnation)
-    }
-
-    pub(crate) fn require_sweep(&self, account_id: &AccountId, incarnation: &Incarnation) {
-        self.swept_generations
-            .lock()
-            .expect("Attachment Move swept-generation lock poisoned")
-            .retain(|(account, generation)| account != account_id || generation != incarnation);
     }
 
     pub(crate) fn artifacts(&self) -> Arc<dyn AttachmentArtifactStore> {
@@ -295,31 +285,6 @@ pub(crate) fn artifact_inventory(
                         snapshot.account_id.clone(),
                         preparation.operation_id.clone(),
                         attachment_id.clone(),
-                        artifact.clone(),
-                    )?);
-                }
-            }
-        }
-    }
-    for record in snapshot
-        .cross_account_moves
-        .iter()
-        .filter(|record| record.stage != CrossAccountMoveStage::Completed)
-    {
-        for checkpoint in &record.attachments {
-            match &checkpoint.progress {
-                CrossAccountMoveAttachmentProgress::Pending => {
-                    pending.push(ProvisionalAttachmentArtifactScope::new(
-                        snapshot.account_id.clone(),
-                        record.operation_id.clone(),
-                        checkpoint.target_attachment_id.clone(),
-                    )?);
-                }
-                CrossAccountMoveAttachmentProgress::Encrypted { artifact, .. } => {
-                    live.push(AttachmentArtifactOwner::new(
-                        snapshot.account_id.clone(),
-                        record.operation_id.clone(),
-                        checkpoint.target_attachment_id.clone(),
                         artifact.clone(),
                     )?);
                 }

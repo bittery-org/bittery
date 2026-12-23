@@ -57,7 +57,6 @@ mod create_vault_executor;
 mod create_vault_staging;
 #[cfg(test)]
 mod create_vault_tests;
-mod cross_account_move;
 mod current_user;
 #[cfg(test)]
 mod current_user_tests;
@@ -422,24 +421,15 @@ impl Drop for DeliveryLease {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-struct DeliveryRevision {
-    // A newer dependency capture must precede comparison of the source's own revision.
-    dependency_revision: Option<u64>,
-    projection_revision: u64,
-}
-
 struct ProjectedDelivery {
     projection: RuntimeProjection,
     generation: Option<DeliveryGeneration>,
-    dependency_revision: Option<u64>,
     tokens: Vec<Arc<DeliveryToken>>,
 }
 
 struct QueuedDelivery {
     generation: Option<DeliveryGeneration>,
     projection: RuntimeProjection,
-    dependency_revision: Option<u64>,
     tokens: Vec<Arc<DeliveryToken>>,
     foreground_attachment: Option<foreground_attachment_lifecycle::ForegroundAttachmentPublication>,
 }
@@ -458,11 +448,7 @@ struct DeliveryState {
     closed: bool,
     delivering_thread: Option<ThreadId>,
     foreground_delivery: bool,
-    last_queued: Option<(
-        Option<DeliveryGeneration>,
-        DeliveryRevision,
-        Vec<Arc<DeliveryToken>>,
-    )>,
+    last_queued: Option<(Option<DeliveryGeneration>, u64, Vec<Arc<DeliveryToken>>)>,
     queue: VecDeque<QueuedDelivery>,
 }
 
@@ -498,10 +484,7 @@ impl Drop for DeliveryGuard<'_> {
 
 impl Subscription {
     fn forget_refused_delivery(&self, refused: QueuedDelivery) {
-        let refused_revision = DeliveryRevision {
-            dependency_revision: refused.dependency_revision,
-            projection_revision: refused.projection.revision(),
-        };
+        let refused_revision = refused.projection.revision();
         let mut delivery = self
             .delivery
             .lock()
@@ -556,10 +539,7 @@ impl Subscription {
             foreground_attachment_lifecycle::ForegroundAttachmentPublication,
         >,
     ) {
-        let revision = DeliveryRevision {
-            dependency_revision: projected.dependency_revision,
-            projection_revision: projected.projection.revision(),
-        };
+        let revision = projected.projection.revision();
         let current_thread = std::thread::current().id();
         {
             let mut delivery = self
@@ -592,7 +572,6 @@ impl Subscription {
             delivery.queue.push_back(QueuedDelivery {
                 generation: projected.generation,
                 projection: projected.projection,
-                dependency_revision: projected.dependency_revision,
                 tokens: projected.tokens,
                 foreground_attachment,
             });
@@ -2156,29 +2135,11 @@ impl Runtime {
                 )
                 .await
             }
-            request @ (RuntimeRequest::PrepareCrossAccountMoveResume { .. }
-            | RuntimeRequest::ResumeCrossAccountMove { .. }) => {
-                self.request_cross_account_move_resume(request, cancellation, accepted)
-                    .await
-            }
             RuntimeRequest::MoveItem {
                 account_id,
                 item_id,
                 target_vault_id,
-                target_account_id,
             } => {
-                if let Some(target_account_id) = target_account_id.filter(|id| id != &account_id) {
-                    return self
-                        .accept_cross_account_move(
-                            account_id,
-                            item_id,
-                            target_account_id,
-                            target_vault_id,
-                            cancellation,
-                            accepted,
-                        )
-                        .await;
-                }
                 self.accept_existing_item_operation(
                     account_id,
                     item_id,
@@ -3109,7 +3070,7 @@ impl Runtime {
             catalog_accounts.push(DeviceCatalogAccount {
                 account_id: account,
                 active_incarnation: Some(snapshot.incarnation),
-                pending_retirement: None,
+                removal_pending: false,
                 pending_install: None,
             });
         }
@@ -3183,7 +3144,6 @@ impl Runtime {
                     .get(account_id)
                     .and_then(|presentation| presentation.verified_travel_mode.clone());
                 Ok(ProjectedDelivery {
-                    dependency_revision: None,
                     projection: RuntimeProjection::TravelMode(crate::TravelModeProjection {
                         account_id: account_id.clone(),
                         revision: self.device_revision.load(Ordering::SeqCst),
@@ -3242,7 +3202,6 @@ impl Runtime {
                         .then_with(|| left.vault_id.cmp(&right.vault_id))
                 });
                 Ok(ProjectedDelivery {
-                    dependency_revision: None,
                     projection: RuntimeProjection::WritableVaultCatalog(
                         WritableVaultCatalogProjection {
                             revision: self.device_revision.load(Ordering::SeqCst),
@@ -3268,7 +3227,6 @@ impl Runtime {
                         resolution: crate::OperationResolution::Pending,
                         imported_count: None,
                         rejection_code: None,
-                        cross_account_move: None,
                     })
                     .collect::<Vec<_>>();
                 operations.extend(snapshot.receipts.iter().map(|receipt| {
@@ -3338,14 +3296,10 @@ impl Runtime {
                         resolution,
                         imported_count,
                         rejection_code,
-                        cross_account_move: None,
                     }
                 }));
-                operations.extend(self.cross_account_move_projections(&snapshot));
                 operations.sort_by(|left, right| left.operation_id.cmp(&right.operation_id));
                 Ok(ProjectedDelivery {
-                    // Destination availability is captured under the same publication lock.
-                    dependency_revision: Some(self.device_revision.load(Ordering::SeqCst)),
                     projection: RuntimeProjection::Operations(crate::OperationsProjection {
                         account_id: account_id.clone(),
                         replica_revision: snapshot.revision,
@@ -3394,7 +3348,6 @@ impl Runtime {
                     .unwrap_or_default();
                 self.filter_vault_item_projections(&snapshot, &mut items)?;
                 Ok(ProjectedDelivery {
-                    dependency_revision: None,
                     projection: RuntimeProjection::Items(ItemsProjection {
                         account_id: account_id.clone(),
                         replica_revision: snapshot.revision,
@@ -3540,7 +3493,6 @@ impl Runtime {
                     });
                 }
                 Ok(ProjectedDelivery {
-                    dependency_revision: None,
                     projection: RuntimeProjection::PendingShareResults(
                         PendingShareResultsProjection {
                             account_id: account_id.clone(),
@@ -3638,7 +3590,6 @@ impl Runtime {
                 accounts.sort_by(|a, b| a.account_id.as_str().cmp(b.account_id.as_str()));
                 let revision = self.device_revision.load(Ordering::SeqCst);
                 Ok(ProjectedDelivery {
-                    dependency_revision: None,
                     projection: RuntimeProjection::RuntimeStatus(RuntimeStatusProjection {
                         account_id: account_id.clone(),
                         revision,
@@ -3739,27 +3690,12 @@ fn stage_catalog_install(
                     "catalog Account changed while staging installation",
                 ));
             }
-            if let Some(expected) = &expected_active_incarnation {
-                let retirement = account.pending_retirement.as_ref().ok_or_else(|| {
-                    startup_invariant("Account replacement requires its retirement intent")
-                })?;
-                if &retirement.incarnation != expected
-                    || retirement.purpose
-                        != crate::platform_storage::AccountRetirementPurpose::Replace
-                {
-                    return Err(startup_invariant(
-                        "Account replacement has another retirement intent",
-                    ));
-                }
-            }
-            // One catalog write consumes Replace into the next durable lifecycle state.
-            account.pending_retirement = None;
             account.pending_install = Some(pending);
         }
         None => accounts.push(DeviceCatalogAccount {
             account_id,
             active_incarnation: None,
-            pending_retirement: None,
+            removal_pending: false,
             pending_install: Some(pending),
         }),
     }

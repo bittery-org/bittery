@@ -527,7 +527,7 @@ async fn incomplete_host_removal_cannot_acknowledge_a_captured_replica() {
     };
     assert_eq!(status, TeardownStatus::Incomplete);
     assert_eq!(failures, vec![TeardownPhase::HostCleanup]);
-    assert!(destination.platform.catalog().unwrap().accounts[0].removal_pending());
+    assert!(destination.platform.catalog().unwrap().accounts[0].removal_pending);
     hide_source(&source, &source_http, &account).await;
     let restricted = source_control.source_snapshot(&source_channel).unwrap();
     assert_eq!(restricted.restrictions.len(), 1);

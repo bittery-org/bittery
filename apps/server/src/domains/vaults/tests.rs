@@ -21,8 +21,8 @@ use time::{Duration, OffsetDateTime};
 
 use std::sync::Arc;
 
-#[path = "durable_attachment_upload_tests.rs"]
-mod durable_attachment_upload;
+#[path = "attachment_upload_tests.rs"]
+mod attachment_upload;
 
 fn vault_image_binding(operation_id: &str) -> super::VaultImageStagingBinding {
     super::VaultImageStagingBinding {

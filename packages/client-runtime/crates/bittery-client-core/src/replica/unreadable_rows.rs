@@ -72,9 +72,7 @@ fn readable_rows(
         }
         let record_id = row.key.record_id.clone();
         match row.store {
-            ReplicaStore::Operations
-            | ReplicaStore::CrossAccountMoves
-            | ReplicaStore::AttachmentMovePreparations => {
+            ReplicaStore::Operations | ReplicaStore::AttachmentMovePreparations => {
                 lost.insert(record_id);
             }
             // Without its key the link of an unsent share can never be shown.

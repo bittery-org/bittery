@@ -321,20 +321,6 @@ pub(crate) struct PendingAccountInstallIntent {
     pub(crate) expected_active_incarnation: Option<Incarnation>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) enum AccountRetirementPurpose {
-    Remove,
-    Replace,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(remote = "Self", rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct PendingAccountRetirementIntent {
-    pub(crate) incarnation: Incarnation,
-    pub(crate) purpose: AccountRetirementPurpose,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(remote = "Self", rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct DeviceCatalogAccount {
@@ -343,17 +329,9 @@ pub(crate) struct DeviceCatalogAccount {
     pub(crate) active_incarnation: Option<Incarnation>,
     #[serde(deserialize_with = "required_option::deserialize")]
     pub(crate) pending_install: Option<PendingAccountInstallIntent>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) pending_retirement: Option<PendingAccountRetirementIntent>,
-}
-
-impl DeviceCatalogAccount {
     /// Its removal has started and must be finished, so nothing may rely on its data any more.
-    pub(crate) fn removal_pending(&self) -> bool {
-        self.pending_retirement
-            .as_ref()
-            .is_some_and(|pending| pending.purpose == AccountRetirementPurpose::Remove)
-    }
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) removal_pending: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -368,7 +346,6 @@ pub(crate) struct DeviceCatalogDocument {
 
 map_only_serde!(
     PendingAccountInstallIntent,
-    PendingAccountRetirementIntent,
     DeviceCatalogAccount,
     DeviceCatalogDocument,
 );
@@ -410,15 +387,12 @@ impl DeviceCatalogDocument {
             if let Some(active) = &account.active_incarnation {
                 require_incarnation(active)?;
             }
-            if let Some(retirement) = &account.pending_retirement {
-                require_incarnation(&retirement.incarnation)?;
-                if account.active_incarnation.as_ref() != Some(&retirement.incarnation)
-                    || account.pending_install.is_some()
-                {
-                    return Err(platform_storage_invariant(
-                        "pending Account retirement must bind only its active incarnation",
-                    ));
-                }
+            if account.removal_pending
+                && (account.active_incarnation.is_none() || account.pending_install.is_some())
+            {
+                return Err(platform_storage_invariant(
+                    "only an installed Account can be removed",
+                ));
             }
             if let Some(pending) = &account.pending_install {
                 require_incarnation(&pending.incarnation)?;
@@ -2151,7 +2125,7 @@ mod tests {
                     incarnation: incarnation("generation"),
                     expected_active_incarnation: None,
                 }),
-                pending_retirement: None,
+                removal_pending: false,
             }])
             .unwrap(),
         )
@@ -2800,7 +2774,7 @@ mod tests {
         let catalog = DeviceCatalogDocument::new(vec![DeviceCatalogAccount {
             account_id: account("account"),
             active_incarnation: Some(incarnation("old-generation")),
-            pending_retirement: None,
+            removal_pending: false,
             pending_install: Some(PendingAccountInstallIntent {
                 incarnation: incarnation("new-generation"),
                 expected_active_incarnation: Some(incarnation("old-generation")),
@@ -2809,10 +2783,7 @@ mod tests {
         .expect("catalog staging state must be valid");
 
         let encoded = serde_json::to_value(catalog).expect("catalog must serialize");
-        assert!(
-            encoded["accounts"][0].get("pendingRetirement").is_none(),
-            "old catalog documents retain their exact field set"
-        );
+        assert!(encoded["accounts"][0].get("removalPending").is_none());
         assert_eq!(
             encoded["accounts"][0]["activeIncarnation"],
             "old-generation"
@@ -2829,7 +2800,7 @@ mod tests {
         assert!(DeviceCatalogDocument::new(vec![DeviceCatalogAccount {
             account_id: account("account"),
             active_incarnation: Some(incarnation("old-generation")),
-            pending_retirement: None,
+            removal_pending: false,
             pending_install: Some(PendingAccountInstallIntent {
                 incarnation: incarnation("new-generation"),
                 expected_active_incarnation: Some(incarnation("another-generation")),
@@ -2839,7 +2810,7 @@ mod tests {
         assert!(DeviceCatalogDocument::new(vec![DeviceCatalogAccount {
             account_id: account("account"),
             active_incarnation: Some(incarnation("same-generation")),
-            pending_retirement: None,
+            removal_pending: false,
             pending_install: Some(PendingAccountInstallIntent {
                 incarnation: incarnation("same-generation"),
                 expected_active_incarnation: Some(incarnation("same-generation")),
@@ -2849,41 +2820,30 @@ mod tests {
     }
 
     #[test]
-    fn catalog_retirement_requires_its_exact_active_incarnation_and_closed_purpose() {
-        let mut entry = DeviceCatalogAccount {
+    fn only_an_installed_account_without_a_pending_sign_in_can_be_removed() {
+        let entry = DeviceCatalogAccount {
             account_id: account("account"),
             active_incarnation: Some(incarnation("active")),
             pending_install: None,
-            pending_retirement: Some(PendingAccountRetirementIntent {
-                incarnation: incarnation("active"),
-                purpose: AccountRetirementPurpose::Remove,
-            }),
+            removal_pending: true,
         };
-        for purpose in [
-            AccountRetirementPurpose::Remove,
-            AccountRetirementPurpose::Replace,
-        ] {
-            entry.pending_retirement.as_mut().unwrap().purpose = purpose;
-            let catalog = DeviceCatalogDocument::new(vec![entry.clone()]).unwrap();
-            let encoded = serde_json::to_value(&catalog).unwrap();
-            assert_eq!(
-                serde_json::from_value::<DeviceCatalogDocument>(encoded.clone()).unwrap(),
-                catalog
-            );
-            let mut unknown = encoded;
-            unknown["accounts"][0]["pendingRetirement"]["purpose"] = serde_json::json!("clearKeys");
-            assert!(serde_json::from_value::<DeviceCatalogDocument>(unknown).is_err());
-        }
-        entry.pending_install = Some(PendingAccountInstallIntent {
+        let catalog = DeviceCatalogDocument::new(vec![entry.clone()]).unwrap();
+        assert_eq!(
+            serde_json::from_value::<DeviceCatalogDocument>(
+                serde_json::to_value(&catalog).unwrap()
+            )
+            .unwrap(),
+            catalog
+        );
+        let pending_install = Some(PendingAccountInstallIntent {
             incarnation: incarnation("next"),
             expected_active_incarnation: entry.active_incarnation.clone(),
         });
-        assert!(DeviceCatalogDocument::new(vec![entry.clone()]).is_err());
-        entry.pending_install = None;
-        for retired in ["", "different"] {
-            entry.pending_retirement.as_mut().unwrap().incarnation = incarnation(retired);
-            assert!(DeviceCatalogDocument::new(vec![entry.clone()]).is_err());
-        }
+        assert!(DeviceCatalogDocument::new(vec![DeviceCatalogAccount {
+            pending_install,
+            ..entry
+        }])
+        .is_err());
     }
 
     #[tokio::test]
@@ -2915,7 +2875,7 @@ mod tests {
         assert!(DeviceCatalogDocument::new(vec![DeviceCatalogAccount {
             account_id: account(""),
             active_incarnation: Some(incarnation("generation")),
-            pending_retirement: None,
+            removal_pending: false,
             pending_install: None,
         }])
         .is_err());

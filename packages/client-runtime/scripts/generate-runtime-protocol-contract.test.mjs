@@ -40,37 +40,6 @@ test("generated Operations projections accept only the closed resolutions", () =
 	assert.equal(validateRuntimeProjection(projection("failed")), false);
 });
 
-test("generated Operations validator accepts only closed Move block reasons", () => {
-	const projection = (reason) => ({
-		type: "operations",
-		value: {
-			accountId: "source-account",
-			replicaRevision: "1",
-			operations: [
-				{
-					operationId: "original-move",
-					kind: "moveItem",
-					attemptCount: "0",
-					nextAttemptAtMs: null,
-					resolution: "pending",
-					importedCount: null,
-					rejectionCode: null,
-					crossAccountMove: {
-						phase: { type: "targetCreate" },
-						destinationServerUrl: "https://target.invalid",
-						destinationUserId: "target-user",
-						destinationVaultId: "target-vault",
-						sourceVisible: false,
-						disposition: { type: "blocked", reason },
-					},
-				},
-			],
-		},
-	});
-	assert.equal(validateRuntimeProjection(projection("sourceChanged")), true);
-	assert.equal(validateRuntimeProjection(projection("sourceChagned")), false);
-});
-
 test("Travel policy projections preserve an absent legacy receipt without making it optional", () => {
 	const projection = (policy) => ({
 		type: "travelMode",

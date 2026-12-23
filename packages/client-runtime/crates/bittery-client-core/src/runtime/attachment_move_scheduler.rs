@@ -854,7 +854,6 @@ pub(crate) enum SchedulerPass {
 
 pub(crate) struct AttachmentMovePreparationScheduler {
     driver: Arc<dyn AttachmentMovePreparationDriver>,
-    facade: Option<AttachmentMovePreparationFacade>,
     active_accounts: Arc<Mutex<HashSet<AccountId>>>,
 }
 
@@ -881,7 +880,6 @@ impl AttachmentMovePreparationScheduler {
         ));
         Self {
             driver: worker,
-            facade: Some(facade),
             active_accounts: Arc::new(Mutex::new(HashSet::new())),
         }
     }
@@ -890,13 +888,8 @@ impl AttachmentMovePreparationScheduler {
     pub(crate) fn new_for_test(driver: Arc<dyn AttachmentMovePreparationDriver>) -> Self {
         Self {
             driver,
-            facade: None,
             active_accounts: Arc::new(Mutex::new(HashSet::new())),
         }
-    }
-
-    pub(crate) fn facade(&self) -> Option<&AttachmentMovePreparationFacade> {
-        self.facade.as_ref()
     }
 
     pub(crate) async fn drive_one(

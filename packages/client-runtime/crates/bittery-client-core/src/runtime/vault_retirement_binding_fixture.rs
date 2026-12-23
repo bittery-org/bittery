@@ -29,7 +29,7 @@ impl Runtime {
             .store_device_catalog(&DeviceCatalogDocument::new(vec![DeviceCatalogAccount {
                 account_id: account.clone(),
                 active_incarnation: Some(initial.incarnation.clone()),
-                pending_retirement: None,
+                removal_pending: false,
                 pending_install: None,
             }])?)
             .await?;

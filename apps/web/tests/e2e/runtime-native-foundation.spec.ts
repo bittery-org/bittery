@@ -6,7 +6,6 @@ import { promisify } from "node:util";
 import type { Page } from "@playwright/test";
 import { expect, generateTestUser, signUp, test } from "../fixtures/auth";
 import { activateTeamPlan } from "../fixtures/billing";
-import { nativeCrossAccountMoveAcceptance } from "../fixtures/native-cross-account-move";
 import { nativeNetwork } from "../fixtures/native-network";
 import { nativeReadOnlyVault } from "../fixtures/native-read-only-vault";
 import { nativeTravelPolicy } from "../fixtures/native-travel-policy";
@@ -18,13 +17,6 @@ import { createItem, createVault } from "../fixtures/vault";
 
 const execute = promisify(execFile);
 const repository = resolve(import.meta.dirname, "../../../..");
-
-test("native cross-Account Attachment Move survives a lost grant reply and process restart", async ({
-	page,
-	browser,
-}) => {
-	await nativeCrossAccountMoveAcceptance(page, browser);
-});
 
 // Web supplies only the existing real signup fixture and isolated Server stack. The assertions
 // execute Desktop's linked native Core and OS keychain. This is not Tauri UI acceptance and is

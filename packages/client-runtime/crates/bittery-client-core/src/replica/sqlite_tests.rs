@@ -93,8 +93,8 @@ fn sqlite_refuses_foreign_or_unrecognized_unversioned_databases_without_adopting
 
 #[tokio::test]
 async fn sqlite_refuses_every_other_stamp_on_its_own_layout_without_changing_accepted_work() {
-    let current = (1112822361, 1);
-    for (application_id, version) in [(0, 0), (0, 1), (current.0, 0), (current.0, 2), (123, 1)] {
+    let current = (1112822361, 2);
+    for (application_id, version) in [(0, 0), (0, 2), (current.0, 1), (current.0, 3), (123, 2)] {
         let database = TestDatabase::new(&format!("stamp-{application_id}-{version}"));
         let replica = Replica::new(Arc::new(SqliteReplica::open(&database.path).unwrap()));
         install(&replica, "account-a").await;

@@ -445,7 +445,7 @@ fn active(account_id: &str, generation: &str) -> DeviceCatalogAccount {
     DeviceCatalogAccount {
         account_id: account(account_id),
         active_incarnation: Some(incarnation(generation)),
-        pending_retirement: None,
+        removal_pending: false,
         pending_install: None,
     }
 }
@@ -454,7 +454,7 @@ fn pending(account_id: &str, active: Option<&str>, pending: &str) -> DeviceCatal
     DeviceCatalogAccount {
         account_id: account(account_id),
         active_incarnation: active.map(incarnation),
-        pending_retirement: None,
+        removal_pending: false,
         pending_install: Some(PendingAccountInstallIntent {
             incarnation: incarnation(pending),
             expected_active_incarnation: active.map(incarnation),
@@ -616,18 +616,8 @@ async fn open_promotes_or_rolls_back_pending_install_from_the_replica_head() {
             Some(incarnation(expected_active))
         );
         assert!(catalog.accounts[0].pending_install.is_none());
-        if head == "old" {
-            let retirement = catalog.accounts[0].pending_retirement.as_ref().unwrap();
-            assert_eq!(retirement.incarnation, incarnation("old"));
-            assert_eq!(
-                retirement.purpose,
-                crate::platform_storage::AccountRetirementPurpose::Replace
-            );
-            assert!(runtime.account_teardown_is_pending(&account("account")));
-        } else {
-            assert!(catalog.accounts[0].pending_retirement.is_none());
-            assert!(!runtime.account_teardown_is_pending(&account("account")));
-        }
+        // The old generation keeps working when its replacement never reached the Replica.
+        assert!(!runtime.account_teardown_is_pending(&account("account")));
         assert!(platform
             .deletes
             .lock()

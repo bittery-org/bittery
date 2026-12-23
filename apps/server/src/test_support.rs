@@ -90,50 +90,6 @@ pub(crate) struct AttachmentMovePreflightControl {
     release: tokio::sync::Notify,
 }
 
-#[derive(Default)]
-pub(crate) struct DurableAttachmentCleanupControl {
-    entered: tokio::sync::Notify,
-    release: tokio::sync::Notify,
-}
-
-impl DurableAttachmentCleanupControl {
-    pub(crate) async fn wait_until_entered(&self) {
-        self.entered.notified().await;
-    }
-
-    pub(crate) fn release(&self) {
-        self.release.notify_one();
-    }
-}
-
-static DURABLE_ATTACHMENT_CLEANUP_HOOKS: std::sync::LazyLock<
-    std::sync::Mutex<
-        std::collections::HashMap<String, std::sync::Arc<DurableAttachmentCleanupControl>>,
-    >,
-> = std::sync::LazyLock::new(Default::default);
-
-pub(crate) fn install_durable_attachment_cleanup_after_fence_hook(
-    attachment_id: &str,
-) -> std::sync::Arc<DurableAttachmentCleanupControl> {
-    let control = std::sync::Arc::new(DurableAttachmentCleanupControl::default());
-    DURABLE_ATTACHMENT_CLEANUP_HOOKS
-        .lock()
-        .expect("cleanup hooks lock")
-        .insert(attachment_id.to_owned(), control.clone());
-    control
-}
-
-pub(crate) async fn pause_durable_attachment_cleanup_after_fence(attachment_id: &str) {
-    let control = DURABLE_ATTACHMENT_CLEANUP_HOOKS
-        .lock()
-        .expect("cleanup hooks lock")
-        .remove(attachment_id);
-    if let Some(control) = control {
-        control.entered.notify_one();
-        control.release.notified().await;
-    }
-}
-
 impl AttachmentMovePreflightControl {
     pub(crate) async fn wait_until_entered(&self) {
         self.entered.notified().await;

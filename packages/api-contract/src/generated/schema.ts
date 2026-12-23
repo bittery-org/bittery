@@ -1600,19 +1600,13 @@ export interface components {
         };
         readonly AttachmentUploadBody: {
             readonly contentType: string;
-            readonly durableUpload?: components["schemas"]["DurableAttachmentUploadBody"] | null;
             readonly fileName: string;
             /** Format: int32 */
             readonly fileSize: number;
         };
-        readonly AttachmentUploadHeader: {
-            readonly name: string;
-            readonly value: string;
-        };
         readonly AttachmentUploadResponse: {
             readonly attachmentId: string;
             readonly key: string;
-            readonly uploadHeaders?: readonly components["schemas"]["AttachmentUploadHeader"][];
             readonly uploadUrl: string;
         };
         readonly AttachmentUsageResponse: {
@@ -2077,10 +2071,6 @@ export interface components {
             readonly attemptId: string;
             readonly clientProof: string;
             readonly clientPublicKey: string;
-        };
-        readonly DurableAttachmentUploadBody: {
-            readonly attachmentId: string;
-            readonly ciphertextSha256: string;
         };
         readonly EmailAccessRequest: {
             readonly code: string;

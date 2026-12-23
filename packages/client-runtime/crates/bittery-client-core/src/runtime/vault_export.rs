@@ -505,7 +505,6 @@ impl Runtime {
             export.pending = Some(QueuedDelivery {
                 generation: initial.generation,
                 projection: initial.projection,
-                dependency_revision: initial.dependency_revision,
                 tokens: initial.tokens,
                 foreground_attachment: Some(publication.clone()),
             });
@@ -717,7 +716,6 @@ impl Runtime {
             ProjectedDelivery {
                 generation: captured.generation,
                 projection: captured.projection,
-                dependency_revision: captured.dependency_revision,
                 tokens: captured.tokens,
             },
             captured.foreground_attachment,

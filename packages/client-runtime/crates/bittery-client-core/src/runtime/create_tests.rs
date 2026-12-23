@@ -2574,7 +2574,6 @@ impl RemainingKindCase {
                 account_id,
                 item_id: "item-existing".into(),
                 target_vault_id: "vault-2".into(),
-                target_account_id: None,
             },
             Self::PermanentlyDelete => RuntimeRequest::PermanentlyDeleteItem {
                 account_id,
@@ -3029,7 +3028,6 @@ async fn attachment_bearing_move_is_accepted_offline_before_final_request_exists
                 account_id: account_id.clone(),
                 item_id: "item-existing".into(),
                 target_vault_id: "vault-2".into(),
-                target_account_id: None,
             },
             RequestCancellation::new(),
         )
