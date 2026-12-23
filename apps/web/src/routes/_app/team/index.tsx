@@ -51,6 +51,8 @@ function TeamPage() {
 			return runtime.readTeamPage({ accountId }, { signal });
 		},
 		enabled: !!accountId,
+		// Others join, leave and answer Invitations, and nothing tells this page about it.
+		refetchOnWindowFocus: "always",
 	});
 	const page = teamPageQuery.data;
 	const team = page?.team;

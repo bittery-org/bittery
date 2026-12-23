@@ -72,7 +72,7 @@ export function StatStrip() {
 						<p className="font-semibold text-[10.5px] text-muted-foreground uppercase tracking-[0.06em]">
 							{cell.label}
 						</p>
-						<p
+						<div
 							className="font-semibold text-lg tabular-nums leading-6"
 							data-testid={`stat-${cell.id}-value`}
 						>
@@ -81,7 +81,7 @@ export function StatStrip() {
 							) : (
 								cell.value
 							)}
-						</p>
+						</div>
 					</div>
 				</div>
 			))}

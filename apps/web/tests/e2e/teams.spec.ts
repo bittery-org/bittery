@@ -29,6 +29,7 @@ import {
 	openItem,
 	openVault,
 	reloadRoute,
+	returnToTab,
 	toastWithText,
 	VAULT_READY_TIMEOUT_MS,
 } from "../fixtures/vault";
@@ -688,14 +689,11 @@ test("removing a Team member replaces the keys of every shared Vault", async ({
 			timeout: VAULT_READY_TIMEOUT_MS,
 		});
 
-		// The page keeps what it read for a minute, so a new Member shows after a reload.
-		await reloadRoute(
-			page,
-			"/team",
-			owner.password,
-			memberRow(page, joined.invitee.email),
-		);
+		// The Team page was open all the time, and shows the new Member to a person who comes back.
 		const row = memberRow(page, joined.invitee.email);
+		await expect(row).toHaveCount(0);
+		await returnToTab(page);
+		await expect(row).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 		await expect(row).toContainText(joined.invitee.name);
 		await expect(row).toContainText(uiText("team_role_member"));
 
@@ -1027,14 +1025,10 @@ test("a pending invitation reaches an account that signed up on its own", async 
 		await context.close();
 	}
 
-	// The owner's list no longer shows the invitation either, once the page reads it again.
-	await reloadRoute(
-		page,
-		"/team",
-		owner.password,
-		page.getByRole("tab", { name: uiText("team_page_tab_members") }),
-	);
+	// The owner's open Team page learns of it when the owner comes back to the tab.
 	await openTeamTab(page, "team_page_tab_invitations");
+	await expect(page.getByText(invitee.email)).toBeVisible();
+	await returnToTab(page);
 	await expect(
 		page.getByText(uiText("team_invitations_empty_title")),
 	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
