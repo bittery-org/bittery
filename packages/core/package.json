@@ -47,14 +47,14 @@
 		"@bittery/storage": "workspace:*",
 		"@bittery/sync": "workspace:*",
 		"@bittery/types": "workspace:*",
-		"@tanstack/react-query": "^5.101.4",
+		"@tanstack/react-query": "catalog:",
 		"zxcvbn": "^4.4.2"
 	},
 	"devDependencies": {
 		"@bittery/config": "workspace:*",
 		"@types/react": "catalog:",
 		"@types/zxcvbn": "^4.4.5",
-		"typescript": "^5.7.2"
+		"typescript": "catalog:"
 	},
 	"peerDependencies": {
 		"react": "^18.0.0 || ^19.0.0"

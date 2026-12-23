@@ -54,12 +54,7 @@ const NO_VAULTS: RuntimeVaultOption[] = [];
  * empty-vault state, which in a password manager reads as data loss.
  */
 export type RuntimeItemsState =
-	| "loading"
-	| "ready"
-	| "locked"
-	| "signedOut"
-	| "missing"
-	| "unavailable";
+	"loading" | "ready" | "locked" | "signedOut" | "missing" | "unavailable";
 
 export interface RuntimeItemsView {
 	/** Active Items for ordinary lists, counts, tags and security views. */

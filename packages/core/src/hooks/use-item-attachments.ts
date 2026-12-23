@@ -67,9 +67,7 @@ export interface FileInput {
 }
 
 export type AttachmentUploadErrorCode =
-	| "file-too-large"
-	| "storage-limit-reached"
-	| "unknown";
+	"file-too-large" | "storage-limit-reached" | "unknown";
 
 const ATTACHMENT_FILE_TOO_LARGE_MESSAGE =
 	"Attachment file exceeds the maximum allowed size for your current plan.";

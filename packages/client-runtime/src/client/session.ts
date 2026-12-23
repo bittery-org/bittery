@@ -29,12 +29,7 @@ import type { RuntimeSnapshot, RuntimeStore, Subscribable } from "./store";
  * the Runtime does not have — a stale pointer, not a state the user can act on.
  */
 export type RuntimeSessionState =
-	| "loading"
-	| "unavailable"
-	| "missing"
-	| "signedOut"
-	| "locked"
-	| "unlocked";
+	"loading" | "unavailable" | "missing" | "signedOut" | "locked" | "unlocked";
 
 export interface RuntimeSessionSnapshot {
 	readonly state: RuntimeSessionState;

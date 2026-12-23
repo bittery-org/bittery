@@ -31,9 +31,7 @@ export interface DesktopPort {
 
 /** What the vault-session machine may ask the C1 lifecycle service to destroy. */
 export type SessionInvalidationTarget =
-	| "active"
-	| { accountId: string }
-	| { sessionId: string };
+	"active" | { accountId: string } | { sessionId: string };
 
 /** The identity C1 reports back, flattened to what callers actually consume. */
 export interface InvalidatedSession {

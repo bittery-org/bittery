@@ -47,18 +47,14 @@ export type MoveItemIntent = {
 };
 
 export type ItemIntent =
-	| CreateItemIntent
-	| UpdateItemIntent
-	| ItemLifecycleIntent
-	| MoveItemIntent;
+	CreateItemIntent | UpdateItemIntent | ItemLifecycleIntent | MoveItemIntent;
 
 export interface CreateItemCommandResult {
 	itemId: string;
 }
 
 export type MoveItemCommandResult =
-	| { crossAccount: false }
-	| { crossAccount: true; newItemId: string };
+	{ crossAccount: false } | { crossAccount: true; newItemId: string };
 
 export interface CommandQueuePort {
 	enqueue(

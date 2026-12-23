@@ -19,8 +19,7 @@ import {
 } from "../../src/background/services/sync-cache-service";
 
 type AccountInput =
-	| string
-	| { accountId: string; email: string; userId?: string };
+	string | { accountId: string; email: string; userId?: string };
 
 function resolveAccount(input: AccountInput): {
 	accountId: string;

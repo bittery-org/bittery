@@ -151,12 +151,7 @@ export type ItemSyncCommandType =
 	| "toggle_favorite";
 
 export type ItemSyncCommandStatus =
-	| "staged"
-	| "applying"
-	| "pending"
-	| "retrying"
-	| "conflicted"
-	| "failed";
+	"staged" | "applying" | "pending" | "retrying" | "conflicted" | "failed";
 
 export interface ItemSyncEncryptedPayload {
 	encryptedData: string;

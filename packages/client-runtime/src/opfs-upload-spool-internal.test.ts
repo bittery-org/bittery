@@ -31,7 +31,7 @@ class MemoryWritable {
 }
 
 class MemoryFileHandle {
-	bytes: Uint8Array;
+	bytes: Uint8Array<ArrayBuffer>;
 	readonly writes: number[] = [];
 	readonly keepExistingDataOptions: boolean[] = [];
 

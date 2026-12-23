@@ -69,13 +69,7 @@ import { requireRouteEntitlements } from "@/lib/runtime-route-guard";
 import { useI18n } from "@/providers/i18n-provider";
 
 type ActionGroup =
-	| "all"
-	| "auth"
-	| "team"
-	| "vault"
-	| "item"
-	| "share"
-	| "other";
+	"all" | "auth" | "team" | "vault" | "item" | "share" | "other";
 type ResultFilter = "all" | "success" | "failure";
 type AdminTab = "people" | "activity";
 type AdminMessageCatalog = ReturnType<typeof useI18n>["m"];

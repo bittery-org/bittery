@@ -12,10 +12,7 @@ import { RuntimeProvider } from "../src/react";
 import { createWebClientRuntime } from "../src/web/composition";
 
 export type JoinedImportScenario =
-	| "new"
-	| "existing"
-	| "later-rejection"
-	| "multi-account";
+	"new" | "existing" | "later-rejection" | "multi-account";
 type ImportHook = ReturnType<typeof useVaultImport>;
 interface ImportHookView {
 	stage: ImportHook["progress"]["stage"];

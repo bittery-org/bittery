@@ -8,12 +8,7 @@
  */
 
 export type CredentialErrorType =
-	| "network"
-	| "encryption"
-	| "auth"
-	| "permission"
-	| "not_found"
-	| "unknown";
+	"network" | "encryption" | "auth" | "permission" | "not_found" | "unknown";
 
 export function classifyCredentialError(error: unknown): CredentialErrorType {
 	const message = error instanceof Error ? error.message : String(error);

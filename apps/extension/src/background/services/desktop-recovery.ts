@@ -11,9 +11,7 @@ export interface DesktopModeStateSnapshot {
 }
 
 export type DesktopRecoveryReason =
-	| "no_previous_state"
-	| "within_recovery_window"
-	| "state_too_old";
+	"no_previous_state" | "within_recovery_window" | "state_too_old";
 
 export interface DesktopRecoveryDecision {
 	shouldAttemptRecovery: boolean;

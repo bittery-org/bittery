@@ -9,9 +9,7 @@ import type {
 } from "./account-removal";
 
 export type AccountDeletionPhase =
-	| "prepared"
-	| "dispatchedUnknown"
-	| "serverDeleted";
+	"prepared" | "dispatchedUnknown" | "serverDeleted";
 
 export interface AccountDeletionTarget {
 	readonly runtimeAccountId: string;

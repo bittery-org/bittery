@@ -146,11 +146,7 @@ export function getTypedMetadata<T extends SyncEventType>(
  * Connection status
  */
 export type ConnectionStatus =
-	| "disconnected"
-	| "connecting"
-	| "connected"
-	| "reconnecting"
-	| "error";
+	"disconnected" | "connecting" | "connected" | "reconnecting" | "error";
 
 /**
  * Sync status for UI display

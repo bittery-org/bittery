@@ -426,9 +426,7 @@ type EndpointOnlyItemKey = "vault";
  * same three `_encrypted`.
  */
 type ItemCiphertextKey =
-	| "encryptedData"
-	| "encryptionIv"
-	| "encryptionAlgorithm";
+	"encryptedData" | "encryptionIv" | "encryptionAlgorithm";
 
 /** (1) Every endpoint payload still carries the whole canonical set, attachments included. */
 const _detailsMatchServer = (item: VaultItemDetails): ServerEncryptedItem =>

@@ -14,11 +14,7 @@ import { uiText } from "./messages";
 
 /** The categories the create-item sheet offers, spelled as their testid suffix. */
 export type ItemCategory =
-	| "login"
-	| "totp"
-	| "secure-note"
-	| "credit-card"
-	| "identity";
+	"login" | "totp" | "secure-note" | "credit-card" | "identity";
 
 /**
  * Bootstrapping a vault after a sign-in means fetching and decrypting every

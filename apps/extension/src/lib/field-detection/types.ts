@@ -38,10 +38,7 @@ export interface FormContext {
  * Credit card field types for grouping
  */
 export type CreditCardFieldType =
-	| "cardNumber"
-	| "cardExpiry"
-	| "cardCvv"
-	| "cardName";
+	"cardNumber" | "cardExpiry" | "cardCvv" | "cardName";
 
 /**
  * Identity field types for grouping

@@ -1,5 +1,5 @@
 export function recoverySpoolDirectory() {
-	const files = new Map<string, Uint8Array>();
+	const files = new Map<string, Uint8Array<ArrayBuffer>>();
 	let closed = 0;
 	let failWrite = false;
 	const stored = (name: string) => {

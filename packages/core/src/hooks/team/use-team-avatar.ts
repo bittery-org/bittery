@@ -15,9 +15,7 @@ interface RemoveAvatarInput {
 }
 
 export type TeamAvatarErrorCode =
-	| "INVALID_FILE_TYPE"
-	| "FILE_TOO_LARGE"
-	| "UPLOAD_TO_STORAGE_FAILED";
+	"INVALID_FILE_TYPE" | "FILE_TOO_LARGE" | "UPLOAD_TO_STORAGE_FAILED";
 
 export class TeamAvatarError extends Error {
 	public readonly code: TeamAvatarErrorCode;

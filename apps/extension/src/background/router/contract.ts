@@ -123,8 +123,7 @@ export type DesktopHandoff = {
 };
 
 export type UnlockResponse =
-	| ({ success: true } & DesktopHandoff)
-	| RouteFailure;
+	({ success: true } & DesktopHandoff) | RouteFailure;
 
 export type PasswordUnlockAllResponse =
 	| ({
@@ -153,12 +152,10 @@ export type BiometricUnlockAllResponse =
 	| RouteFailure;
 
 export type CheckAuthResponse =
-	| { success: true; authenticated: boolean; unlocked: boolean }
-	| RouteFailure;
+	{ success: true; authenticated: boolean; unlocked: boolean } | RouteFailure;
 
 export type CanQuickUnlockResponse =
-	| { success: true; canQuickUnlock: boolean }
-	| RouteFailure;
+	{ success: true; canQuickUnlock: boolean } | RouteFailure;
 
 export type AuthTokenResponse =
 	| {
@@ -176,29 +173,23 @@ export interface SessionDataSnapshot {
 }
 
 export type SessionDataResponse =
-	| { success: true; sessionData: SessionDataSnapshot | null }
-	| RouteFailure;
+	{ success: true; sessionData: SessionDataSnapshot | null } | RouteFailure;
 
 export type SessionStatusResponse =
-	| ({ success: true } & VaultSessionSnapshot)
-	| RouteFailure;
+	({ success: true } & VaultSessionSnapshot) | RouteFailure;
 
 /** A refused lock travels as a machine-readable `code`, never as prose. */
 export type LockResponse =
-	| { success: true }
-	| { success: false; code?: RefusalCode; error?: string };
+	{ success: true } | { success: false; code?: RefusalCode; error?: string };
 
 export type SyncStatusResponse =
-	| { success: true; status: ConnectionStatus }
-	| RouteFailure;
+	{ success: true; status: ConnectionStatus } | RouteFailure;
 
 export type SyncClientIdResponse =
-	| { success: true; clientId: string }
-	| RouteFailure;
+	{ success: true; clientId: string } | RouteFailure;
 
 export type SyncCommandSummaryResponse =
-	| { success: true; summary: SyncCommandSummary }
-	| RouteFailure;
+	{ success: true; summary: SyncCommandSummary } | RouteFailure;
 
 export type ClaimStagedCommandsResponse =
 	| { success: true; commands: ItemSyncCommand[]; nextClaimAt?: number }
@@ -209,16 +200,13 @@ export type EnqueueItemCommandResponse =
 	| { success: false; code?: "ALREADY_EXISTS"; error?: string };
 
 export type OutboundClaimResponse =
-	| { success: true }
-	| { success: false; code?: "CLAIM_LOST"; error?: string };
+	{ success: true } | { success: false; code?: "CLAIM_LOST"; error?: string };
 
 export type VaultItemsResponse =
-	| { success: true; items: DecryptedItemWithContext[] }
-	| RouteFailure;
+	{ success: true; items: DecryptedItemWithContext[] } | RouteFailure;
 
 export type VaultItemResponse =
-	| { success: true; item: DecryptedItemWithContext | null }
-	| RouteFailure;
+	{ success: true; item: DecryptedItemWithContext | null } | RouteFailure;
 
 /**
  * Same option shape the passkey sub-protocol already publishes for its
@@ -227,8 +215,7 @@ export type VaultItemResponse =
 export type WritableVaultOption = PasskeyWritableVaultOption;
 
 export type WritableVaultsResponse =
-	| { success: true; vaults: WritableVaultOption[] }
-	| RouteFailure;
+	{ success: true; vaults: WritableVaultOption[] } | RouteFailure;
 
 export interface ExistingCredential {
 	id: string;
@@ -251,10 +238,7 @@ export type CheckExistingCredentialsResponse =
  * the classifier's codes travel alongside the route's own refusals.
  */
 export type CredentialWriteErrorType =
-	| CredentialErrorType
-	| "validation"
-	| "locked"
-	| "vault_key";
+	CredentialErrorType | "validation" | "locked" | "vault_key";
 
 export interface CredentialWriteFailure {
 	success: false;
@@ -263,16 +247,13 @@ export interface CredentialWriteFailure {
 }
 
 export type SaveNewCredentialResponse =
-	| { success: true; itemId: string }
-	| CredentialWriteFailure;
+	{ success: true; itemId: string } | CredentialWriteFailure;
 
 export type UpdateExistingCredentialResponse =
-	| { success: true }
-	| CredentialWriteFailure;
+	{ success: true } | CredentialWriteFailure;
 
 export type PendingSavePromptResponse =
-	| { success: true; data: PendingSavePrompt | null }
-	| RouteFailure;
+	{ success: true; data: PendingSavePrompt | null } | RouteFailure;
 
 export type CheckAutofillAuthResponse =
 	| {
@@ -295,8 +276,7 @@ export type NativeBiometricStatusResponse =
 	| RouteFailure;
 
 export type CaptureTabScreenshotResponse =
-	| { success: true; dataUrl: string }
-	| RouteFailure;
+	{ success: true; dataUrl: string } | RouteFailure;
 
 export type TotpUpdateErrorType =
 	| CredentialErrorType

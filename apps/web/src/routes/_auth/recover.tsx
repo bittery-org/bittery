@@ -29,11 +29,7 @@ import { useAccountRuntime } from "@/providers/account-runtime-provider";
 import { useI18n } from "@/providers/i18n-provider";
 
 type RecoveryStep =
-	| "email"
-	| "code"
-	| "recoveryKey"
-	| "password"
-	| "newSecretKey";
+	"email" | "code" | "recoveryKey" | "password" | "newSecretKey";
 
 type RecoveryMessageCatalog = ReturnType<typeof useI18n>["m"];
 type RecoveryFlowErrorCode = "invalid_encrypted_data_payload";

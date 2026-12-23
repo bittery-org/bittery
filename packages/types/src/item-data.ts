@@ -53,10 +53,7 @@ export interface PhoneNumber {
  */
 export type PasskeyStatus = "active" | "suspect";
 export type PasskeyStatusReason =
-	| "manual"
-	| "unknown-credential"
-	| "signing-error"
-	| "other";
+	"manual" | "unknown-credential" | "signing-error" | "other";
 
 export interface Passkey {
 	credentialId: string;

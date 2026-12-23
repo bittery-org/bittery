@@ -111,9 +111,7 @@ export interface AccountDeletionDeps extends LifecycleDeps {
 }
 
 export type InvalidationTarget =
-	| "active"
-	| { accountId: string }
-	| { sessionId: string };
+	"active" | { accountId: string } | { sessionId: string };
 
 /**
  * Accounts and pointer as they were before anything was destroyed. The

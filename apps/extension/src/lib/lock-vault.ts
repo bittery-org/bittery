@@ -2,8 +2,7 @@ import type { RouteResponse } from "@/background/router/contract";
 import { sendMessage } from "@/lib/messaging";
 
 export type LockDecision =
-	| { ok: true }
-	| { ok: false; code?: "desktop_owns_lock" };
+	{ ok: true } | { ok: false; code?: "desktop_owns_lock" };
 
 /**
  * Locks through the service worker, the only context whose MUK cache actually

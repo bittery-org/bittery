@@ -9,11 +9,7 @@ import type { PublicDecryptedItem } from "./types";
  * Password strength levels
  */
 export type PasswordStrength =
-	| "very-weak"
-	| "weak"
-	| "fair"
-	| "strong"
-	| "very-strong";
+	"very-weak" | "weak" | "fair" | "strong" | "very-strong";
 
 /**
  * Password analysis result for a single password

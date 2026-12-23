@@ -51,6 +51,7 @@ export function createI18nReact<M extends MessageCatalog>(input: {
 
 	const I18nContext = createContext<I18nContextValue<M> | null>(null);
 
+	// biome-ignore lint/correctness/noComponentHookFactories: the factory runs once per app and its result is kept.
 	function I18nProvider({ children }: { children: ReactNode }) {
 		const applyLocale = useCallback((nextLocale: AppLocale) => {
 			sideEffects?.applyLocale?.(nextLocale);
@@ -120,6 +121,7 @@ export function createI18nReact<M extends MessageCatalog>(input: {
 		return createElement(I18nContext.Provider, { value }, children);
 	}
 
+	// biome-ignore lint/correctness/noComponentHookFactories: the factory runs once per app and its result is kept.
 	function useI18n(): I18nContextValue<M> {
 		const context = useContext(I18nContext);
 		if (!context) {

@@ -175,8 +175,7 @@ export type SerializedGetResult = {
 };
 
 export type PasskeySerializedResult =
-	| SerializedCreateResult
-	| SerializedGetResult;
+	SerializedCreateResult | SerializedGetResult;
 
 export type PasskeyPageResponseMessage = BaseResponseMessage & {
 	type:

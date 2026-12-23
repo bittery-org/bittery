@@ -16,7 +16,7 @@
 	},
 	"devDependencies": {
 		"@bittery/config": "workspace:*",
-		"typescript": "^5.7.2"
+		"typescript": "catalog:"
 	},
 	"peerDependencies": {}
 }

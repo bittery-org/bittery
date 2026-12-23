@@ -28,11 +28,7 @@ export const Route = createFileRoute("/_auth/invite/$token")({
 type InviteMessageCatalog = ReturnType<typeof useI18n>["m"];
 
 export type InvitationSessionMode =
-	| "loading"
-	| "signedIn"
-	| "locked"
-	| "signedOut"
-	| "signIn";
+	"loading" | "signedIn" | "locked" | "signedOut" | "signIn";
 
 export function invitationSessionMode(
 	session: RuntimeSessionSnapshot,

@@ -42,7 +42,6 @@ export async function handleCaptureTabScreenshot(): Promise<CaptureTabScreenshot
 		}
 
 		// Capture the visible area of the tab
-		// @ts-expect-error - Chrome types may not include captureVisibleTab
 		const dataUrl = await chrome.tabs.captureVisibleTab(undefined, {
 			format: "png",
 		});

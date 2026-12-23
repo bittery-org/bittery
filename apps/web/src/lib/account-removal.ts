@@ -54,10 +54,7 @@ import type {
  * and the Server's copy of the Account (a deletion, not a removal).
  */
 export type AccountRemovalArea =
-	| TeardownPhase
-	| "transitionalStore"
-	| "runtimeSession"
-	| "serverAccount";
+	TeardownPhase | "transitionalStore" | "runtimeSession" | "serverAccount";
 
 /**
  * What the transitional store answers, structurally.

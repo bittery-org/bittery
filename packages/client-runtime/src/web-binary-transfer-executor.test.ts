@@ -1271,8 +1271,8 @@ test("spools canonical chunks and lets the user agent own Content-Length for the
 				consume,
 			) {
 				spoolCalls += 1;
-				const parts: Uint8Array[] = [];
-				for await (const chunk of chunks) parts.push(chunk);
+				const parts: Uint8Array<ArrayBuffer>[] = [];
+				for await (const chunk of chunks) parts.push(new Uint8Array(chunk));
 				await consume(new File(parts, "opaque.ciphertext"));
 				expect(expectedByteLength).toBe(3);
 			},

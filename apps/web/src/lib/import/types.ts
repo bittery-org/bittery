@@ -85,9 +85,7 @@ export interface ImportError {
  * code and the app layer resolves it to a translated string.
  */
 export type ImportSourceVaultNameCode =
-	| "no-folder"
-	| "chrome-passwords"
-	| "no-group";
+	"no-folder" | "chrome-passwords" | "no-group";
 
 export interface ImportSourceVault {
 	id: string;
