@@ -31,7 +31,6 @@ import type {
 	CreateVaultWriteOptions,
 	DeleteAccountInput,
 	DeleteAccountResponse,
-	EmailChangeInput,
 	EmailCheckInput,
 	EmailCheckResponse,
 	FavoriteInput,
@@ -43,16 +42,13 @@ import type {
 	LoginAttempt,
 	MoveItemInput,
 	OperationOutcome,
-	PasswordChangeInput,
 	PendingTeamInvitation,
 	PublicTeamInvitation,
-	RecoveryKeyInput,
 	RecoveryVerificationInput,
 	RefreshSessionResponse,
 	RegistrationStatus,
 	RenameSessionInput,
 	ResendTeamInvitationResponse,
-	SecretKeyRotationInput,
 	SendTeamInvitationInput,
 	SendTeamInvitationResponse,
 	Session,
@@ -155,22 +151,6 @@ export interface ApiClient {
 			input: DeleteAccountInput,
 			options: ApiWriteOptions & { readonly idempotencyKey: string },
 		): Promise<ApiResult<DeleteAccountResponse>>;
-		changeEmail(
-			input: EmailChangeInput,
-			options?: ApiWriteOptions,
-		): Promise<ApiResult<unknown>>;
-		changePassword(
-			input: PasswordChangeInput,
-			options?: ApiWriteOptions,
-		): Promise<ApiResult<unknown>>;
-		storeRecoveryKey(
-			input: RecoveryKeyInput,
-			options?: ApiWriteOptions,
-		): Promise<ApiResult<unknown>>;
-		regenerateSecretKey(
-			input: SecretKeyRotationInput,
-			options?: ApiWriteOptions,
-		): Promise<ApiResult<unknown>>;
 		sessions: {
 			list(): Promise<ApiResult<readonly Session[]>>;
 			refresh(): Promise<ApiResult<RefreshSessionResponse>>;
@@ -855,26 +835,6 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
 					params: {
 						header: { "Idempotency-Key": write.idempotencyKey },
 					},
-					headers: writeHeaders(write),
-				}),
-			changeEmail: (input, write) =>
-				call("POST", "/api/v1/users/me/email-changes", {
-					body: input,
-					headers: writeHeaders(write),
-				}),
-			changePassword: (input, write) =>
-				call("POST", "/api/v1/users/me/password-changes", {
-					body: input,
-					headers: writeHeaders(write),
-				}),
-			storeRecoveryKey: (input, write) =>
-				call("PUT", "/api/v1/users/me/recovery-key", {
-					body: input,
-					headers: writeHeaders(write),
-				}),
-			regenerateSecretKey: (input, write) =>
-				call("POST", "/api/v1/users/me/secret-key-rotations", {
-					body: input,
 					headers: writeHeaders(write),
 				}),
 			sessions: {

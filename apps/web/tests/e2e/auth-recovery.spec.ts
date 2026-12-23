@@ -65,10 +65,10 @@ test("Settings regenerates the Recovery Key and shows it once", async ({
 	const dialog = page.getByTestId("regenerate-recovery-key-dialog");
 	await expect(dialog).toBeVisible();
 	// Regeneration re-derives the master key, so it has to prove the password.
-	await dialog.locator("#regenRecoveryPassword").fill(user.password);
+	await dialog.locator("#currentPassword").fill(user.password);
 	await dialog.locator('button[type="submit"]').click();
 
-	const keyValue = page.getByTestId("recovery-key-value");
+	const keyValue = page.getByTestId("new-key-value");
 	await expect(keyValue).toBeVisible({ timeout: 30000 });
 	recoveryKey = (await keyValue.innerText()).trim();
 	expect(recoveryKey).toMatch(/^R1-/);

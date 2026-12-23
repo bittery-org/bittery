@@ -3,7 +3,6 @@ import { nanoid } from "nanoid";
 import {
 	expect,
 	generateTestUser,
-	readSecretKey,
 	signIn,
 	signUp,
 	type TestUser,
@@ -20,8 +19,8 @@ import {
 
 /**
  * `/settings` end to end: the profile it shows, the devices it manages, the
- * preferences it stores locally, and the four credential operations that each
- * end in a full sign-in - email, master password, Secret Key and deletion.
+ * preferences it stores locally, the changes of email, master password and Secret
+ * Key, which all keep this device signed in, and the deletion.
  *
  * ONE signup for the whole file, in `beforeAll` on a throwaway context. Every
  * test after it pays only for a sign-in, which is the cheaper half of the
@@ -522,9 +521,12 @@ test("changing the email re-keys the account and the new address is what signs i
 	await expect(
 		toastWithText(page, uiText("settings_change_email_dialog_toast_updated")),
 	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
-	await page.waitForURL("**/login", { timeout: VAULT_READY_TIMEOUT_MS });
 
 	user = { ...user, email: newEmail };
+	// This device stays signed in and shows the new address.
+	await expect(
+		page.getByRole("tabpanel").getByText(newEmail, { exact: true }),
+	).toBeVisible();
 
 	// A fresh context: this one still holds the account, so /login would offer the
 	// one-field quick-unlock form instead of the full sign-in.
@@ -548,7 +550,7 @@ test("changing the email re-keys the account and the new address is what signs i
 	}
 });
 
-test("changing the master password forces a full sign-in with the new one", async ({
+test("changing the master password keeps this device open and replaces the old one", async ({
 	page,
 	browser,
 }) => {
@@ -565,14 +567,21 @@ test("changing the master password forces a full sign-in with the new one", asyn
 		.click();
 	const dialog = page.getByTestId("change-password-dialog");
 	await expect(dialog).toBeVisible();
-	await dialog.locator("#currentPassword").fill(user.password);
+	const submit = dialog.getByRole("button", {
+		name: uiText("settings_change_password_dialog_action_submit"),
+	});
+	await dialog.locator("#currentPassword").fill("not the master password");
 	await dialog.locator("#newPassword").fill(newPassword);
 	await dialog.locator("#confirmPassword").fill(newPassword);
-	await dialog
-		.getByRole("button", {
-			name: uiText("settings_change_password_dialog_action_submit"),
-		})
-		.click();
+	await submit.click();
+	await expect(
+		toastWithText(
+			page,
+			uiText("settings_common_toast_current_password_invalid"),
+		),
+	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+	await dialog.locator("#currentPassword").fill(user.password);
+	await submit.click();
 
 	await expect(
 		toastWithText(
@@ -580,10 +589,16 @@ test("changing the master password forces a full sign-in with the new one", asyn
 			uiText("settings_change_password_dialog_toast_changed"),
 		),
 	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
-	await page.waitForURL("**/login", { timeout: VAULT_READY_TIMEOUT_MS });
 
 	const previousPassword = user.password;
 	user = { ...user, password: newPassword };
+	await expect(page.getByTestId("vault-nav-link").first()).toBeVisible();
+	await reloadRoute(
+		page,
+		"/settings",
+		user.password,
+		page.getByTestId("settings-tab-account"),
+	);
 
 	const next = await browser.newContext();
 	try {
@@ -638,7 +653,19 @@ test("regenerating the Secret Key replaces the one a full sign-in needs", async 
 	await expect(
 		dialog.getByText(uiText("settings_secret_key_regenerate_display_title")),
 	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+	const nextSecretKey = (
+		await dialog.getByTestId("new-key-value").innerText()
+	).trim();
 	await dialog.locator('input[type="checkbox"]').check();
+	// The Server makes the change, and its reply gets lost. Signing in then tells.
+	await page.route(
+		"**/api/v1/users/me/secret-key-rotations",
+		async (route) => {
+			await route.fetch();
+			await route.abort("connectionreset");
+		},
+		{ times: 1 },
+	);
 	await dialog
 		.getByRole("button", {
 			name: uiText("settings_secret_key_regenerate_action_confirm"),
@@ -651,10 +678,7 @@ test("regenerating the Secret Key replaces the one a full sign-in needs", async 
 		),
 	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 
-	// The regeneration rewrote the stored key in place, so the spec's copy is
-	// stale from here on.
 	const previousSecretKey = user.secretKey;
-	const nextSecretKey = await readSecretKey(page);
 	expect(nextSecretKey).toMatch(/^A3-/);
 	expect(nextSecretKey).not.toBe(previousSecretKey);
 	user = { ...user, secretKey: nextSecretKey };

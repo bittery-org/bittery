@@ -658,7 +658,6 @@ describe("deriving the account keys", () => {
 		});
 
 		expect(derived.srpPassword.length).toBeGreaterThan(0);
-		expect(derived.encryptedMasterKey).toBeNull();
 		expect(await materialOf(harness.crypto, derived.masterUnlockKey)).toEqual(
 			expect.any(String),
 		);
@@ -720,57 +719,6 @@ describe("deriving the account keys", () => {
 			}),
 		).rejects.toThrow("SRP conversion failed");
 		expect(harness.crypto.liveKeyCount).toBe(before);
-	});
-
-	test("destroys every derived key when Recovery Key wrapping fails", async () => {
-		const harness = createHarness();
-		const recoveryKey = await harness.crypto.generateRecoveryKey();
-		const before = harness.crypto.liveKeyCount;
-		harness.crypto.encryptMasterKey = async () => {
-			throw new Error("Recovery Key wrapping failed");
-		};
-
-		await expect(
-			harness.vaultCrypto.deriveAccountKeys({
-				accountPassword: PASSWORD,
-				secretKey: SECRET_KEY,
-				email: EMAIL,
-				profile: currentKdfProfile(),
-				recoveryKey,
-			}),
-		).rejects.toThrow("Recovery Key wrapping failed");
-		expect(harness.crypto.liveKeyCount).toBe(before);
-	});
-
-	test("seals the master key under the Recovery Key without letting it escape", async () => {
-		const harness = createHarness();
-		const recoveryKey = await harness.crypto.generateRecoveryKey();
-		const before = harness.crypto.liveKeyCount;
-
-		const derived = await harness.vaultCrypto.deriveAccountKeys({
-			accountPassword: PASSWORD,
-			secretKey: SECRET_KEY,
-			email: EMAIL,
-			profile: currentKdfProfile(),
-			recoveryKey,
-		});
-
-		expect(derived.encryptedMasterKey).not.toBeNull();
-		expect(harness.crypto.liveKeyCount).toBe(before + 1);
-
-		// The sealed master key still derives the same account keys.
-		const recovered = await harness.crypto.decryptMasterKey(
-			derived.encryptedMasterKey as EncryptedData,
-			recoveryKey,
-			EMAIL,
-		);
-		const { masterUnlockKey } = await harness.crypto.deriveKeysFromMasterKey(
-			recovered,
-			EMAIL,
-		);
-		expect(await materialOf(harness.crypto, masterUnlockKey)).toBe(
-			await materialOf(harness.crypto, derived.masterUnlockKey),
-		);
 	});
 
 	test("refuses the profile before running the KDF, minting nothing", async () => {

@@ -42,25 +42,15 @@ import { fileURLToPath } from "node:url";
 
 /** Web caller → ticket that owns its move to the Client Runtime. */
 export const OWNERS = new Map([
-	// 115: key-material ceremonies. Each dialog runs its `auth.me` (ticket 110) and
-	// `vaults.list` (ticket 114) queries only while open, so a closed dialog sends nothing.
-	["apps/web/src/components/settings/change-email-dialog.tsx", "115"],
-	["apps/web/src/components/settings/change-password-dialog.tsx", "115"],
-	[
-		"apps/web/src/components/settings/regenerate-recovery-key-dialog.tsx",
-		"115",
-	],
-	["apps/web/src/components/settings/regenerate-secret-key-dialog.tsx", "115"],
-	["apps/web/src/components/settings/setup-recovery-key-dialog.tsx", "115"],
 	// 119: invitation-link accept and decline (their `/public` handlers require a Session).
 	["apps/web/src/routes/_auth/invite.$token.tsx", "119"],
 	// 120: Travel Mode unlock-policy check (`AccountSessionManager.verifyUnlockPolicy`).
 	["apps/web/src/providers/account-runtime-provider.tsx", "120"],
-	// The `ApiProvider` client itself, retained while 115 and public routes use it.
+	// The `ApiProvider` client itself, retained while public routes use it.
 	["apps/web/src/router.tsx", "wiring"],
 ]);
 
-export const ACCEPTED_OWNERS = new Set(["115", "119", "120", "wiring"]);
+export const ACCEPTED_OWNERS = new Set(["119", "120", "wiring"]);
 
 /**
  * `ApiClient` operations the Server serves without a Session. Each was checked against the
