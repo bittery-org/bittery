@@ -87,6 +87,40 @@ fn rsa_member_wrapper_opens_through_core_and_existing_api_with_both_private_key_
     }
 }
 
+/// A throwaway key pair and a wrapped key, all written by `rsa` 0.9.10. They stand for the keys and
+/// wrapped Vault keys that people already have, so never regenerate them to make an upgrade pass.
+#[test]
+fn fixed_rsa_4096_key_pair_and_wrapped_key_vector_opens_through_both_layers() {
+    let private_key = include_str!("vectors/rsa_4096_private_key.pem");
+    let public_key = include_str!("vectors/rsa_4096_public_key.pem");
+    let wrapped_key = include_str!("vectors/rsa_4096_wrapped_key.txt").trim_end();
+    let key: Vec<u8> = (0..32).collect();
+
+    assert_eq!(
+        core::rsa::rsa_public_key_from_private(private_key).unwrap(),
+        public_key
+    );
+    assert_eq!(
+        core::rsa::rsa_public_key_fingerprint(public_key).unwrap(),
+        "BVK1-0F4088751AF6E6EA4B7AF68987FA21FE78D756D0E3C7ABB411A86CD9024FBF13"
+    );
+    assert_eq!(
+        core::rsa_decrypt(wrapped_key, private_key).unwrap(),
+        BASE64.encode(&key)
+    );
+    assert_eq!(
+        block_on(api::rsa_decrypt(wrapped_key.into(), private_key.into())).unwrap(),
+        BASE64.encode(&key)
+    );
+
+    let wrapping_key = [7; 32];
+    let envelope = core::encrypt(private_key, &wrapping_key).unwrap();
+    assert_eq!(
+        core::decrypt_rsa_wrapped_key(wrapped_key, &envelope, &wrapping_key, None).unwrap(),
+        key
+    );
+}
+
 #[test]
 fn fixed_aes_256_gcm_aad_vector_is_stable_and_opens_through_both_layers() {
     let key: Vec<u8> = (0..32).collect();
