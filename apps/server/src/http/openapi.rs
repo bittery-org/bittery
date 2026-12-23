@@ -2,7 +2,7 @@ pub(crate) const ORDINARY_API_BODY_LIMIT_BYTES: usize = 1_048_576;
 
 use axum::{
     extract::{Request, State},
-    http::HeaderValue,
+    http::{HeaderValue, StatusCode},
     middleware::Next,
     response::{IntoResponse, Response},
     Json, Router,
@@ -95,7 +95,27 @@ pub(crate) fn openapi_router() -> OpenApiRouter<AppState> {
     );
     security::apply_security_contract(router.get_openapi_mut());
     close_vault_image_staging_status_contract(router.get_openapi_mut());
+    describe_responses(router.get_openapi_mut());
     router
+}
+
+/// OpenAPI 3.1 requires a description for every response, and utoipa leaves an empty one out.
+fn describe_responses(document: &mut utoipa::openapi::OpenApi) {
+    for operation in security::operations_mut(document) {
+        for (status, response) in &mut operation.responses.responses {
+            let RefOr::T(response) = response else {
+                continue;
+            };
+            if response.description.is_empty() {
+                response.description = status
+                    .parse::<StatusCode>()
+                    .ok()
+                    .and_then(|status| status.canonical_reason())
+                    .expect("a response without a description must have a standard status")
+                    .to_owned();
+            }
+        }
+    }
 }
 
 fn close_vault_image_staging_status_contract(document: &mut utoipa::openapi::OpenApi) {
@@ -206,6 +226,30 @@ mod tests {
 
         assert_eq!(paths.len(), 100);
         assert_eq!(operation_count, 114);
+    }
+
+    #[test]
+    fn every_response_has_the_description_that_openapi_3_1_requires() {
+        let (_, document) = super::openapi_router().split_for_parts();
+        let value = serde_json::to_value(document).expect("OpenAPI should serialize");
+        let mut responses = 0;
+        for operation in value["paths"]
+            .as_object()
+            .expect("OpenAPI paths should be an object")
+            .values()
+            .flat_map(|path| path.as_object().expect("a path item").values())
+            .filter(|operation| operation.get("operationId").is_some())
+        {
+            for (status, response) in operation["responses"].as_object().expect("responses") {
+                assert!(
+                    response["description"].is_string(),
+                    "{} {status}",
+                    operation["operationId"]
+                );
+                responses += 1;
+            }
+        }
+        assert!(responses > 0);
     }
 
     #[test]

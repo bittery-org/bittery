@@ -147,6 +147,23 @@ const OPERATION_SECURITY: &[(&str, OperationSecurity)] = &[
     ("convertVaultType", OperationSecurity::Bearer),
 ];
 
+pub(super) fn operations_mut(openapi: &mut OpenApi) -> impl Iterator<Item = &mut Operation> {
+    openapi.paths.paths.values_mut().flat_map(|path_item| {
+        [
+            &mut path_item.get,
+            &mut path_item.put,
+            &mut path_item.post,
+            &mut path_item.delete,
+            &mut path_item.options,
+            &mut path_item.head,
+            &mut path_item.patch,
+            &mut path_item.trace,
+        ]
+        .into_iter()
+        .flatten()
+    })
+}
+
 pub(super) fn apply_security_contract(openapi: &mut OpenApi) {
     openapi
         .components
@@ -173,22 +190,8 @@ pub(super) fn apply_security_contract(openapi: &mut OpenApi) {
         );
     }
 
-    for path_item in openapi.paths.paths.values_mut() {
-        for operation in [
-            &mut path_item.get,
-            &mut path_item.put,
-            &mut path_item.post,
-            &mut path_item.delete,
-            &mut path_item.options,
-            &mut path_item.head,
-            &mut path_item.patch,
-            &mut path_item.trace,
-        ]
-        .into_iter()
-        .flatten()
-        {
-            classify_operation(operation, &mut classifications);
-        }
+    for operation in operations_mut(openapi) {
+        classify_operation(operation, &mut classifications);
     }
 
     assert!(

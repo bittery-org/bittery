@@ -487,14 +487,17 @@ export function generateServerContract(document, sourceBytes) {
 	const seatPreview =
 		document.paths?.["/api/v1/billing/team-seats/addition-preview"]?.get
 			?.responses?.["200"]?.content?.["application/json"]?.schema;
+	const presentSeatPreview = seatPreview?.oneOf?.find(
+		(branch) => branch.type === "object",
+	);
 	if (
 		seatPreview?.oneOf?.length !== 2 ||
-		seatPreview.oneOf[0]?.type !== "null" ||
-		seatPreview.oneOf[1]?.type !== "object"
+		!presentSeatPreview ||
+		!seatPreview.oneOf.some((branch) => branch.type === "null")
 	) {
 		throw new Error("Billing seat preview route schema changed");
 	}
-	schemas.TeamSeatInvoicePreviewResponse = seatPreview.oneOf[1];
+	schemas.TeamSeatInvoicePreviewResponse = presentSeatPreview;
 	const selected = new Set(ROOT_ALLOWLIST);
 	for (const root of ROOT_ALLOWLIST) {
 		if (!schemas[root])

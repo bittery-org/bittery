@@ -1631,7 +1631,7 @@ export interface components {
             readonly id: string;
             readonly lastModifiedBy: string;
             readonly updatedAt: string;
-            readonly vault?: null | components["schemas"]["VaultSummaryResponse"];
+            readonly vault?: components["schemas"]["VaultSummaryResponse"] | null;
             readonly vaultId: string;
             /** Format: int32 */
             readonly version: number;
@@ -1639,7 +1639,7 @@ export interface components {
         readonly AllItemsResponse: {
             readonly hasMore: boolean;
             readonly items: readonly components["schemas"]["AllItemResponse"][];
-            readonly nextCursor?: null | components["schemas"]["PageCursor"];
+            readonly nextCursor?: components["schemas"]["PageCursor"] | null;
         };
         readonly AllowedEmailResponse: {
             readonly email: string;
@@ -1705,7 +1705,7 @@ export interface components {
         };
         readonly AttachmentUploadBody: {
             readonly contentType: string;
-            readonly durableUpload?: null | components["schemas"]["DurableAttachmentUploadBody"];
+            readonly durableUpload?: components["schemas"]["DurableAttachmentUploadBody"] | null;
             readonly fileName: string;
             /** Format: int32 */
             readonly fileSize: number;
@@ -1724,7 +1724,7 @@ export interface components {
             readonly attachmentsEnabled: boolean;
             readonly committedStorageBytes: components["schemas"]["DecimalString"];
             readonly mode: string;
-            readonly quotaBytes?: null | components["schemas"]["DecimalString"];
+            readonly quotaBytes?: components["schemas"]["DecimalString"] | null;
         };
         /** @enum {string} */
         readonly AuditActionGroup: "auth" | "team" | "vault" | "item" | "share" | "other";
@@ -1743,7 +1743,7 @@ export interface components {
             readonly teamAvatarUrl?: string | null;
             readonly teamId?: string | null;
             readonly teamName?: string | null;
-            readonly teamType?: null | components["schemas"]["TeamType"];
+            readonly teamType?: components["schemas"]["TeamType"] | null;
         };
         readonly AuthVaultKeyResponse: {
             readonly encryptedVaultKey: string;
@@ -1840,7 +1840,7 @@ export interface components {
             readonly nextCursor?: string | null;
             /** @enum {string} */
             readonly phase: "vaults";
-            readonly syncCursor?: null | components["schemas"]["SyncCursorResponse"];
+            readonly syncCursor?: components["schemas"]["SyncCursorResponse"] | null;
             readonly vaultKeyVersionIncluded?: boolean | null;
             readonly vaults: readonly components["schemas"]["BootstrapVaultSummary"][];
         } | {
@@ -1849,7 +1849,7 @@ export interface components {
             readonly nextCursor?: string | null;
             /** @enum {string} */
             readonly phase: "items";
-            readonly syncCursor?: null | components["schemas"]["SyncCursorResponse"];
+            readonly syncCursor?: components["schemas"]["SyncCursorResponse"] | null;
         };
         readonly BootstrapVaultSummary: {
             readonly encryptedVaultKey: string;
@@ -1876,7 +1876,7 @@ export interface components {
         /** @enum {string} */
         readonly CheckoutPlan: "personal" | "family" | "team";
         readonly CheckoutSessionRequest: {
-            readonly plan?: null | components["schemas"]["CheckoutPlan"];
+            readonly plan?: components["schemas"]["CheckoutPlan"] | null;
         };
         readonly CheckoutSessionResponse: {
             readonly sessionId: string;
@@ -1969,7 +1969,7 @@ export interface components {
         };
         readonly CreateTeamRequest: {
             readonly name: string;
-            readonly teamType?: null | components["schemas"]["TeamType"];
+            readonly teamType?: components["schemas"]["TeamType"] | null;
         };
         readonly CreateVaultBody: {
             readonly encryptedVaultKey: string;
@@ -2012,7 +2012,7 @@ export interface components {
                 readonly vaultName: string;
                 readonly vaultType: components["schemas"]["VaultType"];
             }[];
-            readonly nextCursor?: null | components["schemas"]["PageCursor"];
+            readonly nextCursor?: components["schemas"]["PageCursor"] | null;
         };
         readonly CursorPage_DeletedVaultItemWithVaultResponse: {
             readonly hasMore: boolean;
@@ -2030,12 +2030,12 @@ export interface components {
                 readonly id: string;
                 readonly lastModifiedBy: string;
                 readonly updatedAt: string;
-                readonly vault?: null | components["schemas"]["VaultSummaryResponse"];
+                readonly vault?: components["schemas"]["VaultSummaryResponse"] | null;
                 readonly vaultId: string;
                 /** Format: int32 */
                 readonly version: number;
             }[];
-            readonly nextCursor?: null | components["schemas"]["PageCursor"];
+            readonly nextCursor?: components["schemas"]["PageCursor"] | null;
         };
         readonly CursorPage_InvitationListResponse: {
             readonly hasMore: boolean;
@@ -2048,7 +2048,7 @@ export interface components {
                 readonly role: components["schemas"]["TeamRole"];
                 readonly status: components["schemas"]["InvitationStatus"];
             }[];
-            readonly nextCursor?: null | components["schemas"]["PageCursor"];
+            readonly nextCursor?: components["schemas"]["PageCursor"] | null;
         };
         readonly CursorPage_PendingInvitationResponse: {
             readonly hasMore: boolean;
@@ -2060,7 +2060,7 @@ export interface components {
                 readonly teamId: string;
                 readonly teamName: string;
             }[];
-            readonly nextCursor?: null | components["schemas"]["PageCursor"];
+            readonly nextCursor?: components["schemas"]["PageCursor"] | null;
         };
         readonly CursorPage_SessionResponse: {
             readonly hasMore: boolean;
@@ -2077,7 +2077,7 @@ export interface components {
                 readonly osVersion?: string | null;
                 readonly platform: string;
             }[];
-            readonly nextCursor?: null | components["schemas"]["PageCursor"];
+            readonly nextCursor?: components["schemas"]["PageCursor"] | null;
         };
         readonly CursorPage_ShareAccessLogResponse: {
             readonly hasMore: boolean;
@@ -2090,7 +2090,7 @@ export interface components {
                 readonly success: boolean;
                 readonly userAgent?: string | null;
             }[];
-            readonly nextCursor?: null | components["schemas"]["PageCursor"];
+            readonly nextCursor?: components["schemas"]["PageCursor"] | null;
         };
         readonly CursorPage_TeamMemberResponse: {
             readonly hasMore: boolean;
@@ -2101,7 +2101,7 @@ export interface components {
                 readonly role: components["schemas"]["TeamRole"];
                 readonly userId: string;
             }[];
-            readonly nextCursor?: null | components["schemas"]["PageCursor"];
+            readonly nextCursor?: components["schemas"]["PageCursor"] | null;
         };
         readonly CursorPage_TeamVaultResponse: {
             readonly hasMore: boolean;
@@ -2110,7 +2110,7 @@ export interface components {
                 readonly id: string;
                 readonly name: string;
             }[];
-            readonly nextCursor?: null | components["schemas"]["PageCursor"];
+            readonly nextCursor?: components["schemas"]["PageCursor"] | null;
         };
         readonly CursorPage_VaultAttachmentResponse: {
             readonly hasMore: boolean;
@@ -2134,7 +2134,7 @@ export interface components {
                 readonly uploadedBy: string;
                 readonly vaultId: string;
             }[];
-            readonly nextCursor?: null | components["schemas"]["PageCursor"];
+            readonly nextCursor?: components["schemas"]["PageCursor"] | null;
         };
         readonly CursorPage_VaultAvailableMemberResponse: {
             readonly hasMore: boolean;
@@ -2144,7 +2144,7 @@ export interface components {
                 readonly publicKey: string;
                 readonly userId: string;
             }[];
-            readonly nextCursor?: null | components["schemas"]["PageCursor"];
+            readonly nextCursor?: components["schemas"]["PageCursor"] | null;
         };
         readonly CursorPage_VaultItemDetailsResponse: {
             readonly hasMore: boolean;
@@ -2167,7 +2167,7 @@ export interface components {
                 /** Format: int32 */
                 readonly version: number;
             }[];
-            readonly nextCursor?: null | components["schemas"]["PageCursor"];
+            readonly nextCursor?: components["schemas"]["PageCursor"] | null;
         };
         readonly CursorPage_VaultItemResponse: {
             readonly hasMore: boolean;
@@ -2189,7 +2189,7 @@ export interface components {
                 /** Format: int32 */
                 readonly version: number;
             }[];
-            readonly nextCursor?: null | components["schemas"]["PageCursor"];
+            readonly nextCursor?: components["schemas"]["PageCursor"] | null;
         };
         readonly CursorPage_VaultListEntryResponse: {
             readonly hasMore: boolean;
@@ -2204,7 +2204,7 @@ export interface components {
                 readonly role: components["schemas"]["VaultRole"];
                 readonly vaultType: components["schemas"]["VaultType"];
             }[];
-            readonly nextCursor?: null | components["schemas"]["PageCursor"];
+            readonly nextCursor?: components["schemas"]["PageCursor"] | null;
         };
         readonly CursorPage_VaultMemberResponse: {
             readonly hasMore: boolean;
@@ -2214,7 +2214,7 @@ export interface components {
                 readonly role: components["schemas"]["VaultRole"];
                 readonly userId: string;
             }[];
-            readonly nextCursor?: null | components["schemas"]["PageCursor"];
+            readonly nextCursor?: components["schemas"]["PageCursor"] | null;
         };
         readonly DecimalString: string;
         readonly DeleteAccountRequest: {
@@ -2238,7 +2238,7 @@ export interface components {
             readonly id: string;
             readonly lastModifiedBy: string;
             readonly updatedAt: string;
-            readonly vault?: null | components["schemas"]["VaultSummaryResponse"];
+            readonly vault?: components["schemas"]["VaultSummaryResponse"] | null;
             readonly vaultId: string;
             /** Format: int32 */
             readonly version: number;
@@ -2284,10 +2284,10 @@ export interface components {
             readonly vaultId: string;
         };
         readonly EntitlementLimits: {
-            readonly attachmentMaxFileSizeBytes?: null | components["schemas"]["DecimalString"];
-            readonly attachmentStorageBytes?: null | components["schemas"]["DecimalString"];
-            readonly shareLinks?: null | components["schemas"]["DecimalString"];
-            readonly sharedVaults?: null | components["schemas"]["DecimalString"];
+            readonly attachmentMaxFileSizeBytes?: components["schemas"]["DecimalString"] | null;
+            readonly attachmentStorageBytes?: components["schemas"]["DecimalString"] | null;
+            readonly shareLinks?: components["schemas"]["DecimalString"] | null;
+            readonly sharedVaults?: components["schemas"]["DecimalString"] | null;
         };
         /**
          * @description A stable, machine-readable Bittery error code.
@@ -2311,7 +2311,7 @@ export interface components {
             readonly status: "applied";
         } | {
             readonly code: components["schemas"]["FinalizeTeamLeaveRotationPlansRejectionCode"];
-            readonly details?: null | components["schemas"]["RotationStaleDetails"];
+            readonly details?: components["schemas"]["RotationStaleDetails"] | null;
             /** @enum {string} */
             readonly status: "rejected";
         };
@@ -2324,7 +2324,7 @@ export interface components {
             readonly status: "applied";
         } | {
             readonly code: components["schemas"]["FinalizeTeamMemberRemovalRotationPlansRejectionCode"];
-            readonly details?: null | components["schemas"]["RotationStaleDetails"];
+            readonly details?: components["schemas"]["RotationStaleDetails"] | null;
             /** @enum {string} */
             readonly status: "rejected";
         };
@@ -2336,7 +2336,7 @@ export interface components {
             readonly status: "applied";
         } | {
             readonly code: components["schemas"]["FinalizeVaultMemberRemovalRotationPlansRejectionCode"];
-            readonly details?: null | components["schemas"]["RotationStaleDetails"];
+            readonly details?: components["schemas"]["RotationStaleDetails"] | null;
             /** @enum {string} */
             readonly status: "rejected";
         };
@@ -2406,7 +2406,7 @@ export interface components {
         readonly InvitationStatus: "pending" | "accepted" | "declined" | "expired";
         /** @description The Item identities one authority page asks for, plus where to continue. */
         readonly ItemAuthorityPageBody: {
-            readonly cursor?: null | components["schemas"]["PageCursor"];
+            readonly cursor?: components["schemas"]["PageCursor"] | null;
             readonly itemIds: readonly string[];
             /**
              * Format: int32
@@ -2499,7 +2499,7 @@ export interface components {
             readonly teamAvatarUrl?: string | null;
             readonly teamId?: string | null;
             readonly teamName?: string | null;
-            readonly teamType?: null | components["schemas"]["TeamType"];
+            readonly teamType?: components["schemas"]["TeamType"] | null;
         };
         readonly MemberAccessResponse: {
             /** Format: int32 */
@@ -2678,7 +2678,7 @@ export interface components {
         readonly OperationRejectionCode: "invalid_ciphertext" | "vault_access_denied" | "vault_read_only" | "item_id_conflict" | "item_not_found" | "item_version_conflict" | "item_trashed" | "item_not_trashed" | "source_vault_mismatch" | "target_vault_access_denied" | "target_vault_read_only" | "attachment_state_conflict";
         readonly PageCursor: string;
         readonly PageRequest: {
-            readonly cursor?: null | components["schemas"]["PageCursor"];
+            readonly cursor?: components["schemas"]["PageCursor"] | null;
             /**
              * Format: int32
              * @default 100
@@ -2966,7 +2966,7 @@ export interface components {
             readonly success: boolean;
         };
         readonly SyncChangesResponse: {
-            readonly cursor?: null | components["schemas"]["SyncCursorResponse"];
+            readonly cursor?: components["schemas"]["SyncCursorResponse"] | null;
             readonly events: readonly components["schemas"]["SyncEventResponse"][];
             readonly hasMore: boolean;
             readonly requiresFullRefresh: boolean;
@@ -3061,8 +3061,8 @@ export interface components {
             readonly isProration: boolean;
             readonly periodEnd: string;
             readonly periodStart: string;
-            readonly quantity?: null | components["schemas"]["DecimalString"];
-            readonly unitAmountCents?: null | components["schemas"]["DecimalString"];
+            readonly quantity?: components["schemas"]["DecimalString"] | null;
+            readonly unitAmountCents?: components["schemas"]["DecimalString"] | null;
         };
         readonly TeamSummaryResponse: {
             readonly createdAt: string;
@@ -3775,6 +3775,7 @@ export interface operations {
         };
         readonly requestBody?: never;
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -3843,6 +3844,7 @@ export interface operations {
             };
         };
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -3851,6 +3853,7 @@ export interface operations {
                     readonly "application/json": components["schemas"]["EmailCheckResponse"];
                 };
             };
+            /** @description Bad Request */
             readonly 400: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -3874,6 +3877,7 @@ export interface operations {
             };
         };
         readonly responses: {
+            /** @description Created */
             readonly 201: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -3882,6 +3886,7 @@ export interface operations {
                     readonly "application/json": components["schemas"]["LoginAttemptResponse"];
                 };
             };
+            /** @description Bad Request */
             readonly 400: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -3890,6 +3895,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Not Found */
             readonly 404: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -3898,6 +3904,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Too Many Requests */
             readonly 429: {
                 headers: {
                     /** @description Seconds before retrying */
@@ -3925,6 +3932,7 @@ export interface operations {
             };
         };
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -3933,6 +3941,7 @@ export interface operations {
                     readonly "application/json": components["schemas"]["FinishLoginResponse"];
                 };
             };
+            /** @description Bad Request */
             readonly 400: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -3941,6 +3950,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Unauthorized */
             readonly 401: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -3949,6 +3959,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Too Many Requests */
             readonly 429: {
                 headers: {
                     /** @description Seconds before retrying */
@@ -3974,6 +3985,7 @@ export interface operations {
             };
         };
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -3982,6 +3994,7 @@ export interface operations {
                     readonly "application/json": components["schemas"]["RecoveryDataResponse"];
                 };
             };
+            /** @description Bad Request */
             readonly 400: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -3990,6 +4003,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Unauthorized */
             readonly 401: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -3998,6 +4012,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Not Found */
             readonly 404: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -4021,6 +4036,7 @@ export interface operations {
             };
         };
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -4029,6 +4045,7 @@ export interface operations {
                     readonly "application/json": components["schemas"]["ResetPasswordResponse"];
                 };
             };
+            /** @description Bad Request */
             readonly 400: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -4037,6 +4054,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Unauthorized */
             readonly 401: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -4045,6 +4063,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Conflict */
             readonly 409: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -4068,6 +4087,7 @@ export interface operations {
             };
         };
         readonly responses: {
+            /** @description Accepted */
             readonly 202: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -4076,6 +4096,7 @@ export interface operations {
                     readonly "application/json": components["schemas"]["SuccessResponse"];
                 };
             };
+            /** @description Bad Request */
             readonly 400: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -4084,6 +4105,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Not Found */
             readonly 404: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -4092,6 +4114,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Too Many Requests */
             readonly 429: {
                 headers: {
                     /** @description Seconds before retrying */
@@ -4117,6 +4140,7 @@ export interface operations {
             };
         };
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -4125,6 +4149,7 @@ export interface operations {
                     readonly "application/json": components["schemas"]["VerifyRecoveryResponse"];
                 };
             };
+            /** @description Bad Request */
             readonly 400: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -4133,6 +4158,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Not Found */
             readonly 404: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -4141,6 +4167,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Too Many Requests */
             readonly 429: {
                 headers: {
                     /** @description Seconds before retrying */
@@ -4162,6 +4189,7 @@ export interface operations {
         };
         readonly requestBody?: never;
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     /** @description Public policy responses must not be stored */
@@ -4172,6 +4200,7 @@ export interface operations {
                     readonly "application/json": components["schemas"]["RegistrationStatusResponse"];
                 };
             };
+            /** @description Internal Server Error */
             readonly 500: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -4195,6 +4224,7 @@ export interface operations {
             };
         };
         readonly responses: {
+            /** @description Accepted */
             readonly 202: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -4203,6 +4233,7 @@ export interface operations {
                     readonly "application/json": components["schemas"]["SuccessResponse"];
                 };
             };
+            /** @description Bad Request */
             readonly 400: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -4211,6 +4242,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Forbidden */
             readonly 403: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -4219,6 +4251,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Too Many Requests */
             readonly 429: {
                 headers: {
                     /** @description Seconds before retrying */
@@ -4244,6 +4277,7 @@ export interface operations {
             };
         };
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -4252,6 +4286,7 @@ export interface operations {
                     readonly "application/json": components["schemas"]["VerifySignupVerificationResponse"];
                 };
             };
+            /** @description Bad Request */
             readonly 400: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -4260,6 +4295,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Not Found */
             readonly 404: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -4268,6 +4304,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Too Many Requests */
             readonly 429: {
                 headers: {
                     /** @description Seconds before retrying */
@@ -4293,6 +4330,7 @@ export interface operations {
             };
         };
         readonly responses: {
+            /** @description Created */
             readonly 201: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -4301,6 +4339,7 @@ export interface operations {
                     readonly "application/json": components["schemas"]["SignupResponse"];
                 };
             };
+            /** @description Bad Request */
             readonly 400: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -4318,6 +4357,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Forbidden */
             readonly 403: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -4326,6 +4366,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Not Found */
             readonly 404: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -4334,6 +4375,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Conflict */
             readonly 409: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -4364,6 +4406,7 @@ export interface operations {
         };
         readonly requestBody?: never;
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -4432,6 +4475,7 @@ export interface operations {
             };
         };
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -4496,6 +4540,7 @@ export interface operations {
         };
         readonly requestBody?: never;
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -4560,6 +4605,7 @@ export interface operations {
         };
         readonly requestBody?: never;
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -4624,6 +4670,7 @@ export interface operations {
         };
         readonly requestBody?: never;
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -4688,19 +4735,20 @@ export interface operations {
         };
         readonly requestBody?: never;
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
                 };
                 content: {
-                    readonly "application/json": null | {
+                    readonly "application/json": {
                         readonly currency: string;
                         readonly currentQuantity: components["schemas"]["DecimalString"];
                         readonly estimatedNextPaymentCents: components["schemas"]["DecimalString"];
                         readonly lines: readonly components["schemas"]["TeamSeatInvoicePreviewLineResponse"][];
                         readonly nextQuantity: components["schemas"]["DecimalString"];
                         readonly totalLineItemsCents: components["schemas"]["DecimalString"];
-                    };
+                    } | null;
                 };
             };
             /** @description Bad request */
@@ -6251,6 +6299,7 @@ export interface operations {
         };
         readonly requestBody?: never;
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -6344,6 +6393,7 @@ export interface operations {
             };
         };
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -6637,6 +6687,7 @@ export interface operations {
             };
         };
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -6772,6 +6823,7 @@ export interface operations {
             };
         };
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -6907,6 +6959,7 @@ export interface operations {
             };
         };
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -7042,6 +7095,7 @@ export interface operations {
             };
         };
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -7173,6 +7227,7 @@ export interface operations {
         };
         readonly requestBody?: never;
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -7259,6 +7314,7 @@ export interface operations {
         };
         readonly requestBody?: never;
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -7349,6 +7405,7 @@ export interface operations {
             };
         };
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -7439,6 +7496,7 @@ export interface operations {
             };
         };
         readonly responses: {
+            /** @description Accepted */
             readonly 202: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -7525,6 +7583,7 @@ export interface operations {
         };
         readonly requestBody?: never;
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -7620,6 +7679,7 @@ export interface operations {
         };
         readonly requestBody?: never;
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -7715,6 +7775,7 @@ export interface operations {
         };
         readonly requestBody?: never;
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -7811,6 +7872,7 @@ export interface operations {
         };
         readonly requestBody?: never;
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -7819,6 +7881,7 @@ export interface operations {
                     readonly "application/json": components["schemas"]["CursorPage_SessionResponse"];
                 };
             };
+            /** @description Bad Request */
             readonly 400: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -7827,6 +7890,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Unauthorized */
             readonly 401: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -7835,6 +7899,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Internal Server Error */
             readonly 500: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -7854,6 +7919,7 @@ export interface operations {
         };
         readonly requestBody?: never;
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -7862,6 +7928,7 @@ export interface operations {
                     readonly "application/json": components["schemas"]["RefreshSessionResponse"];
                 };
             };
+            /** @description Unauthorized */
             readonly 401: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -7870,6 +7937,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Internal Server Error */
             readonly 500: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -7891,6 +7959,7 @@ export interface operations {
         };
         readonly requestBody?: never;
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -7908,6 +7977,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Unauthorized */
             readonly 401: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -7916,6 +7986,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Forbidden */
             readonly 403: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -7924,6 +7995,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Not Found */
             readonly 404: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -7932,6 +8004,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Too Many Requests */
             readonly 429: {
                 headers: {
                     /** @description Seconds before retrying */
@@ -7959,6 +8032,7 @@ export interface operations {
             };
         };
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -7967,6 +8041,7 @@ export interface operations {
                     readonly "application/json": components["schemas"]["SuccessResponse"];
                 };
             };
+            /** @description Bad Request */
             readonly 400: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -7975,6 +8050,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Unauthorized */
             readonly 401: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -7983,6 +8059,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Forbidden */
             readonly 403: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -7991,6 +8068,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Not Found */
             readonly 404: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -7999,6 +8077,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Unsupported Media Type */
             readonly 415: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -8007,6 +8086,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Too Many Requests */
             readonly 429: {
                 headers: {
                     /** @description Seconds before retrying */
@@ -8030,6 +8110,7 @@ export interface operations {
         };
         readonly requestBody?: never;
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -8119,6 +8200,7 @@ export interface operations {
         };
         readonly requestBody?: never;
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -8352,6 +8434,7 @@ export interface operations {
             };
         };
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -8445,6 +8528,7 @@ export interface operations {
         };
         readonly requestBody?: never;
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -8540,6 +8624,7 @@ export interface operations {
         };
         readonly requestBody?: never;
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -8635,6 +8720,7 @@ export interface operations {
         };
         readonly requestBody?: never;
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -8734,6 +8820,7 @@ export interface operations {
             };
         };
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -8833,6 +8920,7 @@ export interface operations {
             };
         };
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -8931,6 +9019,7 @@ export interface operations {
         };
         readonly requestBody?: never;
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -9033,6 +9122,7 @@ export interface operations {
             };
         };
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -9138,6 +9228,7 @@ export interface operations {
         };
         readonly requestBody?: never;
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -9237,6 +9328,7 @@ export interface operations {
         };
         readonly requestBody?: never;
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -9343,6 +9435,7 @@ export interface operations {
         };
         readonly requestBody?: never;
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -9451,6 +9544,7 @@ export interface operations {
             };
         };
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -9556,6 +9650,7 @@ export interface operations {
         };
         readonly requestBody?: never;
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -9652,6 +9747,7 @@ export interface operations {
         };
         readonly requestBody?: never;
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -9750,6 +9846,7 @@ export interface operations {
         };
         readonly requestBody?: never;
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -9859,6 +9956,7 @@ export interface operations {
             };
         };
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -9964,6 +10062,7 @@ export interface operations {
         };
         readonly requestBody?: never;
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -10057,6 +10156,7 @@ export interface operations {
         };
         readonly requestBody?: never;
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -10125,6 +10225,7 @@ export interface operations {
             };
         };
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -10193,6 +10294,7 @@ export interface operations {
             };
         };
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -10261,6 +10363,7 @@ export interface operations {
             };
         };
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -10325,6 +10428,7 @@ export interface operations {
         };
         readonly requestBody?: never;
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -10333,6 +10437,7 @@ export interface operations {
                     readonly "application/json": components["schemas"]["MeResponse"];
                 };
             };
+            /** @description Unauthorized */
             readonly 401: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -10341,6 +10446,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Internal Server Error */
             readonly 500: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -10367,6 +10473,7 @@ export interface operations {
             };
         };
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     /** @description true when this is a retained exact replay */
@@ -10377,6 +10484,7 @@ export interface operations {
                     readonly "application/json": components["schemas"]["DeleteAccountResponse"];
                 };
             };
+            /** @description Bad Request */
             readonly 400: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -10385,6 +10493,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Unauthorized */
             readonly 401: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -10393,6 +10502,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Conflict */
             readonly 409: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -10401,6 +10511,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Too Many Requests */
             readonly 429: {
                 headers: {
                     /** @description Seconds before retrying */
@@ -10411,6 +10522,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Internal Server Error */
             readonly 500: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -10434,6 +10546,7 @@ export interface operations {
             };
         };
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -10442,6 +10555,7 @@ export interface operations {
                     readonly "application/json": components["schemas"]["SuccessResponse"];
                 };
             };
+            /** @description Bad Request */
             readonly 400: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -10450,6 +10564,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Unauthorized */
             readonly 401: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -10458,6 +10573,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Conflict */
             readonly 409: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -10466,6 +10582,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Too Many Requests */
             readonly 429: {
                 headers: {
                     /** @description Seconds before retrying */
@@ -10491,6 +10608,7 @@ export interface operations {
             };
         };
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -10499,6 +10617,7 @@ export interface operations {
                     readonly "application/json": components["schemas"]["SuccessResponse"];
                 };
             };
+            /** @description Bad Request */
             readonly 400: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -10507,6 +10626,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Unauthorized */
             readonly 401: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -10515,6 +10635,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Too Many Requests */
             readonly 429: {
                 headers: {
                     /** @description Seconds before retrying */
@@ -10525,6 +10646,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Internal Server Error */
             readonly 500: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -10548,6 +10670,7 @@ export interface operations {
             };
         };
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -10556,6 +10679,7 @@ export interface operations {
                     readonly "application/json": components["schemas"]["SuccessResponse"];
                 };
             };
+            /** @description Bad Request */
             readonly 400: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -10564,6 +10688,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Unauthorized */
             readonly 401: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -10587,6 +10712,7 @@ export interface operations {
             };
         };
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -10595,6 +10721,7 @@ export interface operations {
                     readonly "application/json": components["schemas"]["SuccessResponse"];
                 };
             };
+            /** @description Bad Request */
             readonly 400: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -10603,6 +10730,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Unauthorized */
             readonly 401: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -10611,6 +10739,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Too Many Requests */
             readonly 429: {
                 headers: {
                     /** @description Seconds before retrying */
@@ -10635,6 +10764,7 @@ export interface operations {
         };
         readonly requestBody?: never;
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -10730,6 +10860,7 @@ export interface operations {
         };
         readonly requestBody?: never;
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -10825,6 +10956,7 @@ export interface operations {
         };
         readonly requestBody?: never;
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -10921,6 +11053,7 @@ export interface operations {
         };
         readonly requestBody?: never;
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -10929,6 +11062,7 @@ export interface operations {
                     readonly "application/json": components["schemas"]["CursorPage_AuthVaultKeyResponse"];
                 };
             };
+            /** @description Bad Request */
             readonly 400: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -10937,6 +11071,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Unauthorized */
             readonly 401: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -10945,6 +11080,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Payload Too Large */
             readonly 413: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -10953,6 +11089,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Internal Server Error */
             readonly 500: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -10974,6 +11111,7 @@ export interface operations {
         };
         readonly requestBody?: never;
         readonly responses: {
+            /** @description No Content */
             readonly 204: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -11078,6 +11216,7 @@ export interface operations {
         };
         readonly requestBody?: never;
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -11185,6 +11324,7 @@ export interface operations {
             };
         };
         readonly responses: {
+            /** @description No Content */
             readonly 204: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -13493,6 +13633,7 @@ export interface operations {
         };
         readonly requestBody?: never;
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -13602,6 +13743,7 @@ export interface operations {
             };
         };
         readonly responses: {
+            /** @description OK */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
