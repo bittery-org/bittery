@@ -61,6 +61,10 @@ impl SqliteReplica {
         let transaction = connection.transaction().map_err(unavailable)?;
         let response = match request {
             ReplicaPersistenceRequest::Load { account_id } => load(&transaction, &account_id),
+            ReplicaPersistenceRequest::LoadHead { account_id } => {
+                load_head(&transaction, &account_id)
+                    .map(|head| ReplicaPersistenceResponse::LoadedHead { head })
+            }
             ReplicaPersistenceRequest::Commit { commit: request } => commit(&transaction, &request)
                 .map(|applied| ReplicaPersistenceResponse::Committed { applied }),
             ReplicaPersistenceRequest::DeleteAccount { account_id } => ["rows", "heads"]
@@ -109,11 +113,11 @@ fn text(value: ValueRef<'_>) -> String {
     value.as_str().unwrap_or_default().to_owned()
 }
 
-fn load(
+fn load_head(
     transaction: &Transaction<'_>,
     account_id: &AccountId,
-) -> rusqlite::Result<ReplicaPersistenceResponse> {
-    let head = transaction
+) -> rusqlite::Result<Option<StoredHead>> {
+    transaction
         .query_row(
             "SELECT mark, payload FROM heads WHERE account_id = ?1",
             [account_id.as_str()],
@@ -124,7 +128,14 @@ fn load(
                 })
             },
         )
-        .optional()?;
+        .optional()
+}
+
+fn load(
+    transaction: &Transaction<'_>,
+    account_id: &AccountId,
+) -> rusqlite::Result<ReplicaPersistenceResponse> {
+    let head = load_head(transaction, account_id)?;
     let rows = transaction
         .prepare("SELECT kind, id, payload FROM rows WHERE account_id = ?1 ORDER BY kind, id")?
         .query_map([account_id.as_str()], |row| {

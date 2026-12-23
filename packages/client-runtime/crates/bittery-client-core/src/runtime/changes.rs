@@ -90,16 +90,22 @@ impl Runtime {
         changed
     }
 
-    /// A tab that missed the Lock of another one finds it in the stored lock number.
-    fn follow_a_lock_of_another_tab(&self, scope: &AccountScope, stored: Option<&AccountState>) {
-        let is_covered = stored.is_some_and(|stored| scope.covers(stored));
-        let is_unlocked = self
-            .account_access
+    pub(super) fn is_unlocked(&self, account_id: &AccountId) -> bool {
+        self.account_access
             .lock()
             .expect("Account access lock poisoned")
-            .get(&scope.account_id)
-            == Some(&AccountAccessState::Unlocked);
-        if is_covered || !is_unlocked {
+            .get(account_id)
+            == Some(&AccountAccessState::Unlocked)
+    }
+
+    /// A tab that missed the Lock of another one finds it in the stored lock number.
+    pub(super) fn follow_a_lock_of_another_tab(
+        &self,
+        scope: &AccountScope,
+        stored: Option<&AccountState>,
+    ) {
+        let is_covered = stored.is_some_and(|stored| scope.covers(stored));
+        if is_covered || !self.is_unlocked(&scope.account_id) {
             return;
         }
         let invalidated = {
@@ -148,12 +154,7 @@ impl Runtime {
                 .lock()
                 .expect("pending lock epoch lock poisoned")
                 .contains_key(account_id);
-        let is_unlocked = self
-            .account_access
-            .lock()
-            .expect("Account access lock poisoned")
-            .get(account_id)
-            == Some(&AccountAccessState::Unlocked);
+        let is_unlocked = self.is_unlocked(account_id);
         let material = self.copy_live_vault_key_material(account_id, &state.incarnation);
         match material.filter(|_| is_unlocked && !is_locking) {
             Some(material) => Ok((state, material)),

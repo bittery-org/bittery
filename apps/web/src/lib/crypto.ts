@@ -17,15 +17,14 @@ import {
 } from "@bittery/client-runtime/web";
 import { createWasmWorkerCryptoPort } from "@bittery/crypto-port/adapters/wasm-worker";
 import { getOrCreateClientId } from "@bittery/sync";
+import { keepTabCurrent, reportActivity } from "./tab-lifecycle";
 
 /**
  * Who this browser is on the Server.
  *
- * The Server persists `client_id` on the Session and groups Sessions by it, so a constant
- * would make every browser one device and leave "revoke other sessions" unable to tell them
- * apart. `localStorage`, not `sessionStorage`: a device outlives a tab, and the Runtime's
- * Session must keep the same identity across tabs and restarts. The transitional sync
- * client id stays per-tab, which is what echo suppression wants; these are different jobs.
+ * The Server groups Sessions by it, so the list of devices shows this browser once and can
+ * revoke it as a whole. `localStorage`, because a device outlives a tab. Which tab this is goes
+ * separately, see `claimTab`: every tab has its own Session.
  */
 function runtimeClientIdentity(): string {
 	return encodeRuntimeClientIdentity({
@@ -78,4 +77,6 @@ if (typeof window !== "undefined") {
 	// and Account switch. The route guard reads it before React mounts, so it cannot be a
 	// component's subscription.
 	runtimeClient.session().subscribe(() => undefined);
+	keepTabCurrent(runtimeClient, composition.onChangeInAnotherTab);
+	reportActivity(runtimeClient);
 }

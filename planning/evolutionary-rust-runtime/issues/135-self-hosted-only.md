@@ -1,7 +1,7 @@
 # 135 — Self-hosted only: remove Bittery Cloud and billing
 
 Status: ready-for-agent
-Blocked by: 121, 122
+Blocked by: none
 
 Maintainer decision, 2026-12-23: Bittery is software that people host themselves. The hosted service with its
 plans goes away, and `app.bittery.com` is switched off, not kept as a demo. The maintainer agreed to steps 1 to

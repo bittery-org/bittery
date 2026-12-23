@@ -149,19 +149,13 @@ impl Runtime {
     }
 
     fn shows_items_of(&self, state: &AccountState) -> bool {
-        let is_unlocked = self
-            .account_access
-            .lock()
-            .expect("Account access lock poisoned")
-            .get(&state.account_id)
-            == Some(&AccountAccessState::Unlocked);
         let is_current = self
             .account_lock_epochs
             .lock()
             .expect("Account lock epoch lock poisoned")
             .get(&state.account_id)
             .is_none_or(|epoch| *epoch == state.lock_epoch);
-        is_unlocked && is_current
+        is_current && self.is_unlocked(&state.account_id)
     }
 
     #[cfg(test)]

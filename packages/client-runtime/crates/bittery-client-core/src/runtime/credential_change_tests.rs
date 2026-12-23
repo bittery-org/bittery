@@ -132,6 +132,31 @@ async fn open_account() -> (Arc<SetupServer>, Device, AccountId, Kit, Person) {
 }
 
 impl Device {
+    /// A tab of the browser that has this stored data, with a Session of its own.
+    pub(super) async fn tab(
+        server: &Arc<SetupServer>,
+        replica: &Arc<InstallationReplica>,
+        browser: &Arc<InstallationPlatform>,
+    ) -> Self {
+        let platform = Arc::new(InstallationPlatform::default());
+        let runtime = Runtime::with_configured_serialized_executors(
+            replica.clone(),
+            Arc::new(crate::runtime::other_tabs_tests::TabStorage {
+                browser: browser.clone(),
+                tab: platform.clone(),
+            }),
+            server.clone(),
+            AuthClientConfig::new("browser".into(), ClientPlatform::Web, "0.5.2-test".into())
+                .unwrap(),
+        );
+        runtime.open().await.unwrap();
+        Self { runtime, platform }
+    }
+
+    pub(super) async fn recheck(&self) {
+        self.request(RuntimeRequest::RecheckDevice).await.unwrap();
+    }
+
     async fn new_key(&self, account_id: &AccountId, kind: AccountKeyKind) -> String {
         let prepared = self
             .request(RuntimeRequest::PrepareAccountKey {
@@ -172,7 +197,7 @@ impl Device {
         .await
     }
 
-    async fn lock(&self, account_id: &AccountId) {
+    pub(super) async fn lock(&self, account_id: &AccountId) {
         self.request(RuntimeRequest::Lock {
             account_id: account_id.clone(),
         })
@@ -583,6 +608,85 @@ async fn another_device_opens_with_the_new_master_password() {
         .await
         .unwrap();
     assert_eq!(items(&other.runtime, &other_account).len(), 1);
+}
+
+/// Another tab does not hear of the change, and it holds the keys of the old credentials.
+#[tokio::test]
+async fn new_credentials_lock_the_other_tabs_of_a_browser() {
+    for (index, changed_here) in [(0, true), (1, true), (2, true), (0, false)] {
+        let (server, other_browser, other_account, _, before) = open_account().await;
+        let replica = Arc::new(InstallationReplica::new(Arc::default()));
+        let storage = Arc::new(InstallationPlatform::default());
+        let first = Device::tab(&server, &replica, &storage).await;
+        let signed_in = first.sign_in(&before.password, &before.secret_key).await;
+        let RuntimeResponse::SignedIn { account_id, .. } = signed_in.unwrap() else {
+            panic!("a sign-in must answer with the Account")
+        };
+        let second = Device::tab(&server, &replica, &storage).await;
+        second.quick_unlock(&account_id, PASSWORD).await.unwrap();
+        first.recheck().await;
+        assert_eq!(first.access(), [AccountAccessState::Unlocked]);
+
+        let changing = if changed_here { &first } else { &other_browser };
+        let changing_account = if changed_here {
+            &account_id
+        } else {
+            &other_account
+        };
+        let (change, after) = changing
+            .replacing_changes(changing_account, &before, index)
+            .await;
+        let changed = changing.change(changing_account, PASSWORD, change).await;
+        assert_eq!(changed.unwrap(), CHANGED);
+        if !changed_here {
+            let unlocked = first.quick_unlock(&account_id, &after.password).await;
+            unlocked.unwrap();
+        }
+
+        let created = second
+            .request(RuntimeRequest::CreateVault {
+                account_id: account_id.clone(),
+                name: "Too late".into(),
+                vault_type: crate::CreateVaultType::Personal,
+                icon: "lock".into(),
+            })
+            .await;
+        assert!(created.is_err(), "its key would be the old one");
+        second.recheck().await;
+        assert_eq!(second.access(), [AccountAccessState::Locked]);
+        let unlocked = second.quick_unlock(&account_id, &after.password).await;
+        unlocked.unwrap();
+        first.recheck().await;
+        for tab in [&first, &second] {
+            assert_eq!(tab.access(), [AccountAccessState::Unlocked]);
+            assert_eq!(items(&tab.runtime, &account_id).len(), 1);
+        }
+    }
+}
+
+/// The tab that opens did not hear of the change, but what is stored already has the new keys.
+#[tokio::test]
+async fn opening_a_tab_after_a_change_leaves_the_open_one_alone() {
+    let (server, _, _, _, before) = open_account().await;
+    let replica = Arc::new(InstallationReplica::new(Arc::default()));
+    let storage = Arc::new(InstallationPlatform::default());
+    let first = Device::tab(&server, &replica, &storage).await;
+    let signed_in = first.sign_in(&before.password, &before.secret_key).await;
+    let RuntimeResponse::SignedIn { account_id, .. } = signed_in.unwrap() else {
+        panic!("a sign-in must answer with the Account")
+    };
+    let second = Device::tab(&server, &replica, &storage).await;
+    let (change, after) = first.replacing_changes(&account_id, &before, 0).await;
+    let changed = first.change(&account_id, PASSWORD, change).await;
+    assert_eq!(changed.unwrap(), CHANGED);
+
+    let unlocked = second.quick_unlock(&account_id, &after.password).await;
+    unlocked.unwrap();
+    first.recheck().await;
+    for tab in [&first, &second] {
+        assert_eq!(tab.access(), [AccountAccessState::Unlocked]);
+        assert_eq!(items(&tab.runtime, &account_id).len(), 1);
+    }
 }
 
 #[tokio::test]

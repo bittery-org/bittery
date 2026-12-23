@@ -376,6 +376,11 @@ impl Runtime {
             () = cancellation.cancelled() => return Err(sync_cancelled()),
             guard = execution.lock() => guard,
         };
+        let _turn = tokio::select! {
+            biased;
+            () = cancellation.cancelled() => return Err(sync_cancelled()),
+            turn = self.take_turn(&identity.account_id) => turn,
+        };
         let session = self.sync_session(identity).await?;
         if self
             .run_bootstrap(&identity.account_id, http, session, cancellation)

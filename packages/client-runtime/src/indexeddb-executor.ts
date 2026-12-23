@@ -66,6 +66,10 @@ async function run(
 			return inTransaction(database, "readonly", (transaction) =>
 				load(transaction, request.accountId),
 			);
+		case "loadHead":
+			return inTransaction(database, "readonly", (transaction) =>
+				loadHead(transaction, request.accountId),
+			);
 		case "commit":
 			return inTransaction(database, "readwrite", (transaction) =>
 				commit(transaction, request.commit),
@@ -97,6 +101,14 @@ async function load(
 		head: head ? readHead(head) : null,
 		rows: rows.filter((row) => KINDS.includes(row.kind)).map(readRow),
 	};
+}
+
+async function loadHead(
+	transaction: IDBTransaction,
+	accountId: string,
+): Promise<ReplicaPersistenceResponse> {
+	const head = await result(transaction.objectStore("heads").get(accountId));
+	return { type: "loadedHead", head: head ? readHead(head) : null };
 }
 
 async function commit(

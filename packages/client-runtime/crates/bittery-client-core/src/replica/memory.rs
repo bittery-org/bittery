@@ -68,6 +68,10 @@ impl ReplicaPersistence for InMemoryReplica {
                 let (head, rows) = self.load(&account_id);
                 ReplicaPersistenceResponse::Loaded { head, rows }
             }
+            ReplicaPersistenceRequest::LoadHead { account_id } => {
+                let (head, _) = self.load(&account_id);
+                ReplicaPersistenceResponse::LoadedHead { head }
+            }
             ReplicaPersistenceRequest::Commit { commit } => ReplicaPersistenceResponse::Committed {
                 applied: self.commit(commit),
             },

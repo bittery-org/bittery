@@ -6,6 +6,13 @@ use crate::protocol::LocalDataAccount;
 use crate::replica::unreadable_local_data;
 use async_trait::async_trait;
 
+/// Dropping it ends the turn.
+#[cfg(not(target_arch = "wasm32"))]
+pub type Turn = Box<dyn std::any::Any + Send>;
+/// Dropping it ends the turn.
+#[cfg(target_arch = "wasm32")]
+pub type Turn = Box<dyn std::any::Any>;
+
 /// The databases of this Device. Core decides when they open and when they go.
 #[cfg(not(target_arch = "wasm32"))]
 #[async_trait]
@@ -16,6 +23,11 @@ pub trait LocalDatabases: Send + Sync {
     async fn claim(&self) -> Result<(), RuntimeError>;
     /// Replaces every claimed database with an empty one, also when it cannot be opened.
     async fn recreate(&self) -> Result<(), RuntimeError>;
+    /// Waits until no other tab talks to the Server for this Account. It must not wait forever:
+    /// a turn saves requests, and what is stored stays right without it.
+    async fn turn(&self, _account_id: &AccountId) -> Option<Turn> {
+        None
+    }
 }
 
 /// The databases of this Device. Core decides when they open and when they go.
@@ -28,6 +40,11 @@ pub trait LocalDatabases {
     async fn claim(&self) -> Result<(), RuntimeError>;
     /// Replaces every claimed database with an empty one, also when it cannot be opened.
     async fn recreate(&self) -> Result<(), RuntimeError>;
+    /// Waits until no other tab talks to the Server for this Account. It must not wait forever:
+    /// a turn saves requests, and what is stored stays right without it.
+    async fn turn(&self, _account_id: &AccountId) -> Option<Turn> {
+        None
+    }
 }
 
 impl Runtime {
@@ -39,7 +56,7 @@ impl Runtime {
             .expect("local databases lock poisoned") = Some(databases);
     }
 
-    fn local_databases(&self) -> Option<Arc<dyn LocalDatabases>> {
+    pub(super) fn local_databases(&self) -> Option<Arc<dyn LocalDatabases>> {
         self.local_databases
             .lock()
             .expect("local databases lock poisoned")

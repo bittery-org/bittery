@@ -14,6 +14,7 @@ use crate::{
 
 const AUTHORIZATION_HEADER: &str = "authorization";
 const CLIENT_ID_HEADER: &str = "bittery-client-id";
+const CLIENT_TAB_HEADER: &str = "bittery-client-tab";
 const CLIENT_PLATFORM_HEADER: &str = "bittery-client-platform";
 const SESSION_EXPIRY_HEADER: &str = "bittery-session-expires";
 pub async fn request_context_middleware(
@@ -24,6 +25,7 @@ pub async fn request_context_middleware(
     let metadata = RequestMetadata {
         auth_token: parse_bearer_token(&request),
         client_id: header_value(&request, CLIENT_ID_HEADER),
+        client_tab: header_value(&request, CLIENT_TAB_HEADER),
         app_platform: header_value(&request, CLIENT_PLATFORM_HEADER),
         user_agent: header_value(&request, "user-agent"),
         ip_address: client_ip_address(state.config.server.trust_proxy_mode, &request),

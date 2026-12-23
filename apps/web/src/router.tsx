@@ -1,4 +1,5 @@
 import { isUnauthorizedApiError } from "@bittery/api-contract";
+import { RuntimeRequestError } from "@bittery/client-runtime/client";
 import {
 	errorText,
 	isConnectionRequired,
@@ -83,12 +84,15 @@ export const queryClient = new QueryClient({
 	queryCache: new QueryCache({
 		onError: (error, query) => {
 			// An unreachable Server behind a Runtime read already renders its own
-			// offline-unavailable state, and some pages show every error in place of
-			// their content; a toast would only repeat it.
+			// offline-unavailable state, some pages show every error in place of their
+			// content, and `SessionEndedNotice` asks for the password; a toast would only
+			// repeat it.
 			if (
 				query.meta?.showsOwnError === true ||
 				isUnauthorizedApiError(error) ||
-				isConnectionRequired(error)
+				isConnectionRequired(error) ||
+				(error instanceof RuntimeRequestError &&
+					error.code === "AUTHENTICATION_REQUIRED")
 			) {
 				return;
 			}

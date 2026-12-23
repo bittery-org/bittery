@@ -193,6 +193,8 @@ impl ClientPlatform {
 #[derive(Clone, Debug)]
 pub struct AuthClientConfig {
     pub(crate) client_id: String,
+    /// Which tab of the browser this is. Every tab has its own Session.
+    client_tab: Option<String>,
     pub(crate) platform: ClientPlatform,
     pub(crate) version: String,
 }
@@ -206,11 +208,18 @@ impl AuthClientConfig {
     ) -> Result<Self, RuntimeError> {
         let config = Self {
             client_id,
+            client_tab: None,
             platform,
             version,
         };
         validate_config(&config)?;
         Ok(config)
+    }
+
+    pub fn with_tab(mut self, tab: String) -> Result<Self, RuntimeError> {
+        self.client_tab = Some(tab);
+        validate_config(&self)?;
+        Ok(self)
     }
 }
 
@@ -1733,6 +1742,12 @@ impl<'transport> AuthHttpClient<'transport> {
                 value: self.config.version.clone(),
             },
         ];
+        if let Some(tab) = &self.config.client_tab {
+            headers.push(HttpHeader {
+                name: "Bittery-Client-Tab".to_owned(),
+                value: tab.clone(),
+            });
+        }
         if let Some(token) = bearer {
             validate_bearer(token)?;
             headers.push(HttpHeader {
@@ -2051,7 +2066,10 @@ fn is_unspecified_ipv4(host: &Host<&str>) -> bool {
 }
 
 fn validate_config(config: &AuthClientConfig) -> Result<(), RuntimeError> {
-    for value in [&config.client_id, &config.version] {
+    for value in [&config.client_id, &config.version]
+        .into_iter()
+        .chain(&config.client_tab)
+    {
         if value.is_empty()
             || value
                 .as_bytes()

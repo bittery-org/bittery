@@ -979,8 +979,10 @@ fn queued_plaintext_from_an_old_incarnation_is_dropped_even_if_epoch_matches() {
         .unwrap()
         .unwrap();
     replacer.join().unwrap();
-    block_on_test(runtime.unlock_account(&account_id)).unwrap();
     assert_eq!(*sink.revisions.lock().unwrap(), vec![1, 2]);
+    // The first frame of the new incarnation is a new one.
+    block_on_test(runtime.unlock_account(&account_id)).unwrap();
+    assert_eq!(*sink.revisions.lock().unwrap(), vec![1, 2, 4]);
 }
 
 #[tokio::test]

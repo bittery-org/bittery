@@ -1,7 +1,7 @@
 # 114 — Remove the legacy client from Web
 
 Status: ready-for-agent
-Blocked by: 121, 122
+Blocked by: 135
 
 Delete the authenticated `ApiProvider` client, the legacy storage, crypto channel and Account
 providers, and the Travel unlock check in `account-runtime-provider.tsx` (Core already checks the

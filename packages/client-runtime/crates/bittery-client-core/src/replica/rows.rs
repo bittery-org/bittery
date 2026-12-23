@@ -72,6 +72,11 @@ pub(crate) enum ReplicaPersistenceRequest {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
+    /// The head alone, to see whether anything changed.
+    LoadHead {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+    },
     Commit {
         commit: ReplicaCommit,
     },
@@ -95,6 +100,10 @@ pub(crate) enum ReplicaPersistenceResponse {
         #[serde(deserialize_with = "crate::wire::required_nullable")]
         head: Option<StoredHead>,
         rows: Vec<StoredRow>,
+    },
+    LoadedHead {
+        #[serde(deserialize_with = "crate::wire::required_nullable")]
+        head: Option<StoredHead>,
     },
     /// `applied` is false when somebody else changed the Account since the expected mark.
     Committed {

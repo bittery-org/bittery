@@ -221,11 +221,46 @@ impl Replica {
         account_id: &AccountId,
         known: Option<(&str, &Incarnation)>,
     ) -> Result<Option<Arc<AccountState>>, RuntimeError> {
+        let state = self.read(account_id, known).await?;
+        match &state {
+            Some(state) => self.cache(state.clone()),
+            None => self.remove_cached(account_id),
+        }
+        Ok(state)
+    }
+
+    /// The Account as it is stored now, for a caller that decides whether to take it over. Only a
+    /// new mark makes it read the rows.
+    pub(crate) async fn stored(
+        &self,
+        account_id: &AccountId,
+    ) -> Result<Option<Arc<AccountState>>, RuntimeError> {
+        if let Some(held) = self.snapshot(account_id) {
+            let request = ReplicaPersistenceRequest::LoadHead {
+                account_id: account_id.clone(),
+            };
+            match self.persistence.invoke(request).await {
+                Ok(ReplicaPersistenceResponse::LoadedHead { head }) => {
+                    if head.is_some_and(|head| head.mark == mark(&held)) {
+                        return Ok(Some(held));
+                    }
+                }
+                Ok(_) => return Err(unexpected_answer()),
+                Err(_) => return Err(unreadable_local_data()),
+            }
+        }
+        self.read(account_id, None).await
+    }
+
+    async fn read(
+        &self,
+        account_id: &AccountId,
+        known: Option<(&str, &Incarnation)>,
+    ) -> Result<Option<Arc<AccountState>>, RuntimeError> {
         // A repair is read back like any other data. Another tab may have repaired the rows first.
         for _ in 0..3 {
             let (head, rows) = self.load_rows(account_id).await?;
             if head.is_none() && rows.is_empty() {
-                self.remove_cached(account_id);
                 return Ok(None);
             }
             let readable = head.as_ref().and_then(|head| read_head(account_id, head));
@@ -239,9 +274,7 @@ impl Replica {
             };
             let unreadable = read_rows(&mut state, &rows);
             if unreadable.is_empty() && !is_headless {
-                let state = Arc::new(state);
-                self.cache(state.clone());
-                return Ok(Some(state));
+                return Ok(Some(Arc::new(state)));
             }
             for row in &unreadable {
                 match row.kind {

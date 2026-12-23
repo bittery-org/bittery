@@ -88,6 +88,85 @@
 			]
 		},
 		{
+			"name": "the head alone says whether anything changed",
+			"steps": [
+				{
+					"request": {
+						"type": "loadHead",
+						"accountId": "a"
+					},
+					"response": {
+						"type": "loadedHead",
+						"head": null
+					}
+				},
+				{
+					"request": {
+						"type": "commit",
+						"commit": {
+							"accountId": "a",
+							"expectedMark": null,
+							"head": {
+								"mark": "1",
+								"payload": "head"
+							},
+							"put": [],
+							"delete": []
+						}
+					},
+					"response": {
+						"type": "committed",
+						"applied": true
+					}
+				},
+				{
+					"request": {
+						"type": "loadHead",
+						"accountId": "a"
+					},
+					"response": {
+						"type": "loadedHead",
+						"head": {
+							"mark": "1",
+							"payload": "head"
+						}
+					}
+				},
+				{
+					"request": {
+						"type": "commit",
+						"commit": {
+							"accountId": "a",
+							"expectedMark": "1",
+							"head": {
+								"mark": "2",
+								"payload": "head"
+							},
+							"put": [],
+							"delete": []
+						}
+					},
+					"response": {
+						"type": "committed",
+						"applied": true
+					}
+				},
+				{
+					"request": {
+						"type": "loadHead",
+						"accountId": "a"
+					},
+					"response": {
+						"type": "loadedHead",
+						"head": {
+							"mark": "2",
+							"payload": "head"
+						}
+					}
+				}
+			]
+		},
+		{
 			"name": "a commit replaces, adds and deletes rows and keeps the others",
 			"steps": [
 				{

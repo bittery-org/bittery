@@ -2,6 +2,9 @@ import { openReplicaDatabase, REPLICA_DATABASE } from "./indexeddb-executor";
 import { IndexedDbStorageError } from "./indexeddb-lifecycle";
 
 const LOCK = "bittery:runtime-storage";
+const TURN_LOCK = "bittery:runtime-server:";
+/** The Account waits meanwhile, also with a lock, so a tab whose request hangs is not worth more. */
+const TURN_WAIT_MS = 5_000;
 
 /**
  * The browser database of one Worker, as Core's `LocalDatabases`. Every tab shares the lock while
@@ -22,6 +25,20 @@ export class WebStorage {
 	/** The next open creates the empty database. */
 	async recreate(): Promise<void> {
 		await deleteDatabase(REPLICA_DATABASE);
+	}
+
+	async turn(accountId: string): Promise<(() => void) | undefined> {
+		const locks = globalThis.navigator?.locks;
+		if (locks === undefined) return undefined;
+		return new Promise((resolve) => {
+			locks
+				.request(
+					TURN_LOCK + accountId,
+					{ signal: AbortSignal.timeout(TURN_WAIT_MS) },
+					() => new Promise<void>(resolve),
+				)
+				.catch(() => resolve(undefined));
+		});
 	}
 
 	async close(): Promise<void> {

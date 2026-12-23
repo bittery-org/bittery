@@ -119,7 +119,9 @@ impl Runtime {
         // And a real unlock ends by projecting what the Replica already holds. Without this the
         // shortcut would show an empty Account after every restart and quietly disagree with the
         // Sign-in and Quick Unlock paths it stands in for.
-        self.decrypt_visible_items(account_id)
+        self.decrypt_visible_items(account_id)?;
+        self.publish_all_unless_closed();
+        Ok(())
     }
 
     #[doc(hidden)]
@@ -337,6 +339,13 @@ impl Runtime {
         locked: &AccountState,
         lock_epoch: u64,
     ) -> Result<(), RuntimeError> {
+        // Another tab removed the Account. This one shows it as locked until the page starts again.
+        if self.replica.stored(&locked.account_id).await?.is_none() {
+            return Err(RuntimeError::new(
+                RuntimeErrorCode::AccountMissing,
+                "the Account is no longer stored",
+            ));
+        }
         self.replica
             .update(&locked.account_id, |state| {
                 if state.incarnation == locked.incarnation {

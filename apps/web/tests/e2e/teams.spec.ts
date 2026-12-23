@@ -242,11 +242,17 @@ async function openVaultMembers(page: Page) {
 	return dialog;
 }
 
-/** Close the members dialog. A list that is still closing inside it takes the first Escape. */
+/**
+ * Close the members dialog. A list that is still closing inside it takes the first Escape, and hides
+ * the dialog from a query by role while it does.
+ */
 async function closeVaultMembers(page: Page): Promise<void> {
 	await expect(async () => {
 		await page.keyboard.press("Escape");
-		await expect(page.getByRole("dialog")).toHaveCount(0, { timeout: 1000 });
+		await expect(page.getByRole("dialog", { includeHidden: true })).toHaveCount(
+			0,
+			{ timeout: 1000 },
+		);
 	}).toPass();
 }
 

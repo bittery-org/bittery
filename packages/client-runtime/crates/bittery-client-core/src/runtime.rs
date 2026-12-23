@@ -77,6 +77,9 @@ mod my_invitation_tests;
 mod open;
 #[cfg(test)]
 pub(crate) mod operation_fixtures;
+mod other_tabs;
+#[cfg(test)]
+mod other_tabs_tests;
 mod outcome;
 mod private_item_commands;
 mod recipient_keys;
@@ -115,7 +118,7 @@ mod vault_mutation_tests;
 
 use crate::AccountUnlockCapabilities;
 use dispatch::DispatchLeases;
-pub use local_data::LocalDatabases;
+pub use local_data::{LocalDatabases, Turn};
 use lock::AccessRetirement;
 pub use teardown::{TeardownHostCleanup, TeardownHostCleanupRequest, TeardownHostCleanupResponse};
 
@@ -1084,6 +1087,7 @@ impl Runtime {
             RuntimeRequest::Wipe => {
                 return self.wipe_device().await;
             }
+            RuntimeRequest::RecheckDevice => return Box::pin(self.recheck_device()).await,
             RuntimeRequest::InspectLocalData => return self.inspect_local_data().await,
             RuntimeRequest::ResetLocalData => return self.reset_local_data().await,
             RuntimeRequest::AcknowledgeLostChanges { account_id } => {
@@ -1551,6 +1555,7 @@ impl Runtime {
             // so this reports an error rather than panicking on the request path.
             RuntimeRequest::RemoveAccount { .. }
             | RuntimeRequest::Wipe
+            | RuntimeRequest::RecheckDevice
             | RuntimeRequest::InspectLocalData
             | RuntimeRequest::ResetLocalData
             | RuntimeRequest::ListUnsavedChanges { .. }

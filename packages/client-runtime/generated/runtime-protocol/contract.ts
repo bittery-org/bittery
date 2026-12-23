@@ -202,6 +202,17 @@ type: "travelMode"
 } | {
 type: "activityRecorded"
 } | {
+/**
+ * This Runtime was busy with an Account that has newer data. Ask again soon.
+ */
+behind: boolean
+/**
+ * An Account was added, replaced, signed out or removed elsewhere. This Runtime no longer
+ * holds its keys, and only a new one can show what is stored now.
+ */
+restartRequired: boolean
+type: "deviceRechecked"
+} | {
 accountId: string
 inactivityTimeoutMs: string
 masterPasswordReentryPeriodMs: string
@@ -767,6 +778,8 @@ type: "setInactivityTimeout"
 accountId: string
 kind: ActivityKind
 type: "recordActivity"
+} | {
+type: "recheckDevice"
 } | {
 accountId: string
 type: "deviceSetup"

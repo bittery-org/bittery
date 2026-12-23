@@ -69,6 +69,7 @@ impl core::SerializedHttpExecutor for JsSerializedHttpExecutor {
 
 #[wasm_bindgen]
 extern "C" {
+    #[derive(Clone)]
     pub type JsLocalDatabases;
     #[wasm_bindgen(method, catch)]
     async fn open(this: &JsLocalDatabases) -> Result<(), JsValue>;
@@ -76,6 +77,17 @@ extern "C" {
     async fn claim(this: &JsLocalDatabases) -> Result<(), JsValue>;
     #[wasm_bindgen(method, catch)]
     async fn recreate(this: &JsLocalDatabases) -> Result<(), JsValue>;
+    #[wasm_bindgen(method, catch)]
+    async fn turn(this: &JsLocalDatabases, account_id: String) -> Result<JsValue, JsValue>;
+}
+
+/// The function that ends the turn of this tab.
+struct JsTurn(js_sys::Function);
+
+impl Drop for JsTurn {
+    fn drop(&mut self) {
+        let _ = self.0.call0(&JsValue::UNDEFINED);
+    }
 }
 
 struct LocalDatabases(JsLocalDatabases);
@@ -90,6 +102,19 @@ impl core::LocalDatabases for LocalDatabases {
     }
     async fn recreate(&self) -> Result<(), core::RuntimeError> {
         self.0.recreate().await.map_err(local_data_unavailable)
+    }
+    async fn turn(&self, account_id: &core::AccountId) -> Option<core::Turn> {
+        // Whoever waits may give up, and the browser grants the lock all the same. A turn that
+        // cannot be handed over is dropped, which ends it.
+        let (turn, granted) = tokio::sync::oneshot::channel();
+        let databases = self.0.clone();
+        let account_id = account_id.as_str().to_owned();
+        spawn_local(async move {
+            if let Ok(Ok(end)) = databases.turn(account_id).await.map(JsCast::dyn_into) {
+                let _ = turn.send(JsTurn(end));
+            }
+        });
+        Some(Box::new(granted.await.ok()?))
     }
 }
 
@@ -293,9 +318,14 @@ impl WebClientRuntime {
         download_sink_executor: JsValue,
         upload_source_executor: JsValue,
         take_upload_source_binary: js_sys::Function,
+        client_tab: Option<String>,
     ) -> Result<Self, JsValue> {
         let platform = client_platform(&platform)?;
         let config = core::AuthClientConfig::new(client_id, platform, version)
+            .and_then(|config| match client_tab {
+                Some(tab) => config.with_tab(tab),
+                None => Ok(config),
+            })
             .map_err(|error| JsValue::from_str(&error.to_string()))?;
         let (inner, resources) = configured_runtime(
             Arc::new(JsSerializedReplicaExecutor {

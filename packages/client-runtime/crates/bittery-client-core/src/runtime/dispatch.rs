@@ -313,6 +313,8 @@ impl Runtime {
             return AttemptOutcome::Parked;
         };
         let _execution_guard = execution_lock.lock().await;
+        // Another tab may have sent it while this one waited.
+        let _turn = self.take_turn(account_id).await;
         let Some(state) = self.replica.snapshot(account_id) else {
             return AttemptOutcome::Progressed;
         };

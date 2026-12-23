@@ -2,6 +2,9 @@
 use super::*;
 use crate::Incarnation;
 
+/// A timer does not count the time a computer slept, so the clock is read again this often.
+const MAX_WAIT_MS: u64 = 5_000;
+
 #[derive(Clone, PartialEq, Eq)]
 struct Activity {
     account_id: AccountId,
@@ -28,6 +31,10 @@ impl Runtime {
             .clone();
         self.ensure_open()?;
         let expected = self.require_snapshot(&account_id)?;
+        // Input after the time was over must not extend it, for example after the computer slept.
+        if matches!(&request, RuntimeRequest::RecordActivity { .. }) {
+            self.evaluate_inactivity().await?;
+        }
         let receipt = if matches!(&request, RuntimeRequest::RecordActivity { .. }) {
             Some((
                 self.clock.now_ms()?,
@@ -57,24 +64,26 @@ impl Runtime {
             RuntimeRequest::RecordActivity { .. } => {
                 let (received_at_ms, revision) =
                     receipt.expect("activity receipt captured before lifecycle waits");
-                let mut current = self
-                    .inactivity
-                    .activity
-                    .lock()
-                    .expect("activity lock poisoned");
-                if current
-                    .as_ref()
-                    .is_some_and(|activity| activity.revision > revision)
                 {
-                    return Ok(RuntimeResponse::ActivityRecorded);
+                    let mut current = self
+                        .inactivity
+                        .activity
+                        .lock()
+                        .expect("activity lock poisoned");
+                    if current
+                        .as_ref()
+                        .is_some_and(|activity| activity.revision > revision)
+                    {
+                        return Ok(RuntimeResponse::ActivityRecorded);
+                    }
+                    *current = Some(Activity {
+                        account_id: account_id.clone(),
+                        incarnation: snapshot.incarnation.clone(),
+                        received_at_ms,
+                        revision,
+                    });
                 }
-                *current = Some(Activity {
-                    account_id,
-                    incarnation: snapshot.incarnation.clone(),
-                    received_at_ms,
-                    revision,
-                });
-                drop(current);
+                self.share_activity(&account_id, received_at_ms).await?;
                 self.inactivity.wake.notify_waiters();
                 Ok(RuntimeResponse::ActivityRecorded)
             }
@@ -112,43 +121,67 @@ impl Runtime {
         })
     }
 
-    pub(super) fn reset_inactivity_after_unlock(&self, account_id: &AccountId) {
-        // Ticket 67 moves Desktop's policy. Other applications still have their existing activity
-        // owners and must explicitly migrate those inputs before automatic activation here.
-        if !self
-            .auth_client_config
-            .as_ref()
-            .is_some_and(|config| matches!(config.platform, crate::ClientPlatform::Desktop))
+    /// Activity in one tab counts for every tab.
+    async fn share_activity(
+        &self,
+        account_id: &AccountId,
+        received_at_ms: u64,
+    ) -> Result<(), RuntimeError> {
+        if !self.shares_stored_data()
+            || self
+                .account_access
+                .lock()
+                .expect("Account access lock poisoned")
+                .get(account_id)
+                != Some(&AccountAccessState::Unlocked)
         {
+            return Ok(());
+        }
+        self.platform_storage
+            .store_last_activity(received_at_ms)
+            .await
+    }
+
+    pub(super) async fn reset_inactivity_after_unlock(&self, account_id: &AccountId) {
+        // The Extension still has its own activity owner and moves with its cutover.
+        if !self.auth_client_config.as_ref().is_some_and(|config| {
+            matches!(
+                config.platform,
+                crate::ClientPlatform::Desktop | crate::ClientPlatform::Web
+            )
+        }) {
             return;
         }
         let Some(snapshot) = self.replica.snapshot(account_id) else {
             return;
         };
-        let mut state = self
-            .inactivity
-            .activity
-            .lock()
-            .expect("activity lock poisoned");
-        let replace = state.as_ref().is_none_or(|activity| {
-            &activity.account_id == account_id
-                || self.replica.snapshot(&activity.account_id).is_none()
-        });
-        if replace {
-            let revision = self
+        // A clock error makes the next policy evaluation fail closed; it cannot grant grace.
+        let received_at_ms = self.clock.now_ms().unwrap_or(0);
+        {
+            let mut state = self
                 .inactivity
-                .receipt_sequence
-                .fetch_add(1, Ordering::SeqCst);
-            // A clock error makes the next policy evaluation fail closed; it cannot grant grace.
-            let received_at_ms = self.clock.now_ms().unwrap_or(0);
-            *state = Some(Activity {
-                account_id: account_id.clone(),
-                incarnation: snapshot.incarnation.clone(),
-                received_at_ms,
-                revision,
+                .activity
+                .lock()
+                .expect("activity lock poisoned");
+            let replace = state.as_ref().is_none_or(|activity| {
+                &activity.account_id == account_id
+                    || self.replica.snapshot(&activity.account_id).is_none()
             });
+            if replace {
+                let revision = self
+                    .inactivity
+                    .receipt_sequence
+                    .fetch_add(1, Ordering::SeqCst);
+                *state = Some(Activity {
+                    account_id: account_id.clone(),
+                    incarnation: snapshot.incarnation.clone(),
+                    received_at_ms,
+                    revision,
+                });
+            }
         }
-        drop(state);
+        // Not stored means that another tab may lock earlier, never later.
+        let _ = self.share_activity(account_id, received_at_ms).await;
         self.inactivity.wake.notify_waiters();
     }
 
@@ -199,11 +232,23 @@ impl Runtime {
             timeout.unwrap_or(0)
         };
         if timeout < 0 {
-            return Ok(None);
+            // Another tab may choose a time while this one waits for nothing.
+            return Ok(self.shares_stored_data().then_some(MAX_WAIT_MS));
         }
-        let elapsed = now
-            .unwrap_or(expected.received_at_ms)
-            .saturating_sub(expected.received_at_ms);
+        let now = now.unwrap_or(expected.received_at_ms);
+        let shared = if self.shares_stored_data() {
+            // A time from the future was written by another clock setting and proves nothing.
+            self.platform_storage
+                .load_last_activity()
+                .await
+                .ok()
+                .flatten()
+                .filter(|shared| *shared <= now)
+        } else {
+            None
+        };
+        let last_activity_ms = expected.received_at_ms.max(shared.unwrap_or(0));
+        let elapsed = now.saturating_sub(last_activity_ms);
         let remaining = (timeout as u64).saturating_sub(elapsed);
         {
             let state = self
@@ -279,7 +324,7 @@ impl Runtime {
             }
             match delay {
                 Some(milliseconds) => {
-                    tokio::select! { () = wake => {}, () = self.device_timer.sleep_ms(milliseconds.min(5_000)) => {} }
+                    tokio::select! { () = wake => {}, () = self.device_timer.sleep_ms(milliseconds.min(MAX_WAIT_MS)) => {} }
                 }
                 None => wake.await,
             }

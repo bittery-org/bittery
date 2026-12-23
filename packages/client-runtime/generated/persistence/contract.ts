@@ -5,6 +5,9 @@ export type ReplicaPersistenceRequest = ({
 accountId: string
 type: "load"
 } | {
+accountId: string
+type: "loadHead"
+} | {
 commit: ReplicaCommit
 type: "commit"
 } | {
@@ -18,6 +21,9 @@ export type ReplicaPersistenceResponse = ({
 head: (StoredHead | null)
 rows: StoredRow[]
 type: "loaded"
+} | {
+head: (StoredHead | null)
+type: "loadedHead"
 } | {
 applied: boolean
 type: "committed"
