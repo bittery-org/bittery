@@ -55,6 +55,7 @@ function newItemInput(overrides: NewItemOverrides): NewCachedItemInput {
 		version: overrides.version ?? 1,
 		favorite: overrides.favorite ?? false,
 		payload: {
+			vaultKeyVersion: 1,
 			encryptedData: overrides.encryptedData ?? "encrypted-data",
 			encryptionIv: overrides.encryptionIv ?? "iv",
 			encryptionAlgorithm: overrides.encryptionAlgorithm ?? "AES-GCM-AAD-V1",

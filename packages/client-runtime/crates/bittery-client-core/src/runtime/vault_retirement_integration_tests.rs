@@ -390,6 +390,7 @@ async fn reopening_sqlite_finishes_retirement_before_access_and_prunes_session_o
         ]
         .into_iter()
         .map(|id| crate::server_contract::AuthVaultKeyResponse {
+            key_version: 1,
             encrypted_vault_key: crate::test_fixtures::personal_vault(id, USER).encrypted_vault_key,
             role: crate::server_contract::VaultRole::Owner,
             vault_icon: None,

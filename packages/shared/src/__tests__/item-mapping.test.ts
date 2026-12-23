@@ -90,6 +90,7 @@ describe("scope keys", () => {
 				timestamp: "2024-01-01T00:00:00.000Z",
 				version: 1,
 				payload: {
+					vaultKeyVersion: 1,
 					encryptedData: "cipher",
 					encryptionIv: "iv",
 					encryptionAlgorithm: "AES-GCM-AAD-V1",
@@ -159,6 +160,7 @@ describe("withEncryptedPayload", () => {
 				encryptionAlgorithm: "AES-GCM-AAD-V1",
 				encryptionVersion: 2,
 				encryptedByUserId: "fresh-user",
+				vaultKeyVersion: 1,
 			},
 			{ updatedAt: "2024-03-01T00:00:00.000Z", version: 2 },
 		);
@@ -193,6 +195,7 @@ describe("withEncryptedPayload", () => {
 				encryptionAlgorithm: "AES-GCM-AAD-V1",
 				encryptionVersion: 1,
 				encryptedByUserId: "user-1",
+				vaultKeyVersion: 1,
 			},
 			{ updatedAt: "2024-01-06T00:00:00.000Z", version: 2 },
 		);
@@ -380,6 +383,7 @@ describe("toEncryptedPayload", () => {
 				algorithm: "AES-GCM-AAD-V1",
 				encryptionVersion: 5,
 				encryptedByUserId: "user_2",
+				vaultKeyVersion: 1,
 			}),
 		).toEqual({
 			encryptedData: "ciphertext",
@@ -387,6 +391,7 @@ describe("toEncryptedPayload", () => {
 			encryptionAlgorithm: "AES-GCM-AAD-V1",
 			encryptionVersion: 5,
 			encryptedByUserId: "user_2",
+			vaultKeyVersion: 1,
 		});
 	});
 });

@@ -276,16 +276,6 @@ impl Runtime {
                     "Only the Vault owner or an admin can replace its key",
                 )
             })?;
-        // Accepted work is sealed under the current key. Nobody could open it after the rotation.
-        let pending = [vault_id.to_owned()];
-        for operation in &self.require_snapshot(&flow.expected.account_id)?.operations {
-            if operation.touches_vaults(&pending)? {
-                return Err(RuntimeError::new(
-                    RuntimeErrorCode::RetryableTransport,
-                    "Changes to this Vault have to reach the Server first",
-                ));
-            }
-        }
         let metadata = self
             .platform_storage
             .load_account_metadata(&flow.expected.account_id, &flow.expected.incarnation)

@@ -522,6 +522,7 @@ pub enum OperationRejectionCode {
     TeamMembershipRequired,
     VaultSharingEntitlementDenied,
     SharedVaultLimitReached,
+    VaultKeySuperseded,
 }
 
 closed_enum!(OperationRejectionCode, "operation_rejection_code", {
@@ -543,6 +544,7 @@ closed_enum!(OperationRejectionCode, "operation_rejection_code", {
     TeamMembershipRequired => "team_membership_required",
     VaultSharingEntitlementDenied => "vault_sharing_entitlement_denied",
     SharedVaultLimitReached => "shared_vault_limit_reached",
+    VaultKeySuperseded => "vault_key_superseded",
 });
 
 #[cfg(test)]

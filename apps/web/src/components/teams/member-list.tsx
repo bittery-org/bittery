@@ -144,6 +144,14 @@ export function MemberList({
 							</Badge>
 						</div>
 
+						{member.skippedVaults.length > 0 && (
+							<p className="mt-3 text-muted-foreground text-xs" role="status">
+								{m.team_members_skipped_vaults({
+									vaults: member.skippedVaults.join(", "),
+								})}
+							</p>
+						)}
+
 						<div className="mt-3 flex items-center justify-between border-t pt-3">
 							<span className="text-muted-foreground text-xs">
 								{member.joinedAt

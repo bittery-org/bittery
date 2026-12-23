@@ -43,6 +43,7 @@ function vaultKeys(): string {
 			vaultName: "Personal",
 			vaultType: "personal",
 			encryptedVaultKey: "encrypted-key",
+			keyVersion: 1,
 			role: "owner",
 		},
 	]);

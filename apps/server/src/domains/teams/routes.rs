@@ -51,6 +51,8 @@ request_dto!(PendingVaultKeyRequest {
     vault_id: String,
     #[schema(max_length = 65536)]
     encrypted_vault_key: String,
+    #[schema(minimum = 1)]
+    vault_key_version: i32,
 });
 request_dto!(SendInvitationRequest {
     email: String,
@@ -89,6 +91,8 @@ response_dto!(TeamMemberResponse from team::TeamMemberResponse {
     email: String,
     role: TeamRole,
     joined_at: String,
+    /// Vaults this person joined without, because their key had been replaced since the invitation.
+    skipped_vaults: Vec<String>,
 });
 response_dto!(InvitationDetailsResponse from team::TeamInvitationDetailsResponse {
     id: String,
@@ -497,6 +501,7 @@ async fn send_invitation(
             .map(|entry| team::PendingVaultKeyEntry {
                 vault_id: entry.vault_id,
                 encrypted_vault_key: entry.encrypted_vault_key,
+                vault_key_version: entry.vault_key_version,
             })
             .collect()
     });

@@ -223,6 +223,11 @@ pub(crate) fn refused_server_answer(
         RuntimeErrorCode::AccessDenied
     } else if status == 404 {
         RuntimeErrorCode::AuthorityMissing
+    } else if problem
+        .as_ref()
+        .is_some_and(|problem| problem.code == server_contract::ErrorCode::VaultKeySuperseded)
+    {
+        RuntimeErrorCode::VaultKeySuperseded
     } else if status >= 500 || problem.as_ref().is_some_and(|problem| problem.retryable) {
         RuntimeErrorCode::RetryableTransport
     } else {

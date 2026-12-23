@@ -73,6 +73,7 @@ fn move_work(account: &AccountId) -> (OperationRecord, ReplicaItemRecord) {
         attachments: Vec::new(),
         source_vault_id: "hidden".into(),
         target_vault_id: "visible".into(),
+        target_vault_key_version: 1,
         encrypted_data: "target-ciphertext".into(),
         encryption_algorithm: "AES-GCM-AAD-V1".into(),
         encryption_iv: "AAAAAAAAAAAAAAAA".into(),

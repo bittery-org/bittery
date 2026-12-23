@@ -198,7 +198,13 @@ impl Runtime {
             .commit_completion_fenced(
                 account_id,
                 &snapshot,
-                vec![PlanMutation::ReconcileRetainedResult { outcome: observed }],
+                vec![if observed.result.is_vault_key_superseded()
+                    && operation.sealed_under.is_some()
+                {
+                    PlanMutation::SupersedeOperation { outcome: observed }
+                } else {
+                    PlanMutation::ReconcileRetainedResult { outcome: observed }
+                }],
             )
             .await
         {

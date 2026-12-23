@@ -51,6 +51,10 @@ impl AccountReplica {
                 continue;
             }
             affected.insert(operation.operation_id.clone());
+            // This Device may not open the Vault any more. What was accepted is still sent.
+            if vault_ids.iter().any(|id| id == operation.vault_id()) {
+                operation.sealed_under = None;
+            }
             if operation.target.item_id().is_none() {
                 continue;
             }

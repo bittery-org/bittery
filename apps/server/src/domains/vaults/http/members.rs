@@ -79,6 +79,7 @@ pub(super) async fn add_member(
             user_id,
             role: body.role,
             encrypted_vault_key: body.encrypted_vault_key,
+            vault_key_version: body.vault_key_version,
             client_id: auth.effective_client_id(),
         },
     )

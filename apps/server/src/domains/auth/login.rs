@@ -326,7 +326,7 @@ pub(crate) async fn load_auth_vault_keys_page(
         .is_some_and(|last| last.position < last.candidate_count);
     let vault_ids: Vec<String> = weights.into_iter().map(|row| row.vault_id).collect();
     let rows = query_as::<_, DbAuthVaultKeyRow>(
-        "SELECT vk.vault_id, v.name AS vault_name, v.type::text AS vault_type, v.icon AS vault_icon, v.image_key AS vault_image_key, vk.encrypted_vault_key, vk.role::text AS role, v.created_at FROM vault_key vk INNER JOIN vault v ON v.id = vk.vault_id WHERE vk.user_id = $1 AND vk.vault_id = ANY($2) ORDER BY array_position($2::text[], vk.vault_id)",
+        "SELECT vk.vault_id, v.name AS vault_name, v.type::text AS vault_type, v.icon AS vault_icon, v.image_key AS vault_image_key, vk.encrypted_vault_key, v.key_version, vk.role::text AS role, v.created_at FROM vault_key vk INNER JOIN vault v ON v.id = vk.vault_id WHERE vk.user_id = $1 AND vk.vault_id = ANY($2) ORDER BY array_position($2::text[], vk.vault_id)",
     )
     .bind(user_id)
     .bind(&vault_ids)
@@ -346,6 +346,7 @@ pub(crate) async fn load_auth_vault_keys_page(
                 .as_deref()
                 .and_then(|key| object_storage.public_url(key)),
             encrypted_vault_key: row.encrypted_vault_key,
+            key_version: row.key_version,
             role: row.role,
             created_at: row.created_at,
         })
@@ -360,6 +361,7 @@ struct DbAuthVaultKeyRow {
     vault_icon: Option<String>,
     vault_image_key: Option<String>,
     encrypted_vault_key: String,
+    key_version: i32,
     role: VaultRole,
     created_at: OffsetDateTime,
 }

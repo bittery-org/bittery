@@ -138,6 +138,7 @@ pub struct DbTeamMemberRow {
     pub email: String,
     pub role: TeamRole,
     pub joined_at: OffsetDateTime,
+    pub skipped_vaults: Vec<String>,
 }
 
 #[derive(Clone, Debug, FromRow)]

@@ -1,7 +1,10 @@
 //! Signup and recovery through `Runtime::request`, against a fake Server that stores what it is sent and
 //! checks real SRP proofs.
 use super::*;
-use crate::{replica::OperationKind, InvitationToken, SignupPlan};
+use crate::{
+    replica::{OperationKind, OperationRecord},
+    InvitationToken, SignupPlan,
+};
 use bittery_crypto_core::{
     decrypt, decrypt_master_key, decrypt_vault_key_with_muk, derive_keys_from_master_key,
     derive_master_key, EncryptedData, WrappedVaultKeyData,
@@ -26,7 +29,7 @@ struct StoredUser {
     srp_salt: String,
     srp_verifier: String,
     secret_key_hint: String,
-    vault_keys: Vec<(String, String)>,
+    vault_keys: Vec<(String, String, u64)>,
 }
 
 /// What happens to the next signup or password reset.
@@ -45,6 +48,8 @@ struct SetupState {
     users: HashMap<String, StoredUser>,
     attempts: HashMap<String, (String, bittery_crypto_core::srp6a::Ephemeral)>,
     recovery_token: Option<String>,
+    /// Another device replaces this key right before the next password reset arrives.
+    next_key: Option<(String, String, u64)>,
     requests: Vec<(String, Value)>,
     offline: bool,
 }
@@ -112,10 +117,11 @@ impl SetupServer {
             let vault_keys: Vec<_> = user
                 .vault_keys
                 .iter()
-                .map(|(id, key)| {
+                .map(|(id, key, version)| {
                     json!({
                         "vaultId": id, "vaultName": "Personal", "vaultType": "personal",
-                        "encryptedVaultKey": key, "role": "owner"
+                        "encryptedVaultKey": key, "role": "owner",
+                        "keyVersion": version
                     })
                 })
                 .collect();
@@ -170,7 +176,7 @@ impl SetupServer {
                         srp_salt: text("srpSalt"),
                         srp_verifier: text("srpVerifier"),
                         secret_key_hint: text("secretKeyHint"),
-                        vault_keys: vec![(text("vaultId"), text("encryptedVaultKey"))],
+                        vault_keys: vec![(text("vaultId"), text("encryptedVaultKey"), 1)],
                     },
                 );
                 (201, json!({}))
@@ -217,7 +223,7 @@ impl SetupServer {
                 let vault_keys: Vec<_> = user
                     .vault_keys
                     .iter()
-                    .map(|(id, key)| {
+                    .map(|(id, key, _)| {
                         json!({ "vaultId": id, "encryptedVaultKey": key, "createdById": user.id })
                     })
                     .collect();
@@ -232,6 +238,20 @@ impl SetupServer {
                 )
             }
             "auth/recovery-sessions/reset-password" => {
+                let next = state.next_key.take();
+                let known = &mut state.users.get_mut(EMAIL).unwrap().vault_keys;
+                if let Some(next) = next {
+                    let replaced = known.iter_mut().find(|(id, ..)| *id == next.0);
+                    *replaced.unwrap() = next;
+                }
+                let sent = body["encryptedVaultKeys"].as_array().unwrap();
+                if !sent.iter().all(|sent| {
+                    let mut known = known.iter();
+                    let (.., version) = known.find(|(id, ..)| sent["vaultId"] == *id).unwrap();
+                    sent["vaultKeyVersion"] == *version
+                }) {
+                    return (409, problem(409, "Vault key was replaced"));
+                }
                 if state.recovery_token.take() != Some(text("recoveryToken")) {
                     return (401, problem(401, "Invalid recovery session"));
                 }
@@ -243,7 +263,7 @@ impl SetupServer {
                 user.secret_key_hint = text("secretKeyHint");
                 for key in body["encryptedVaultKeys"].as_array().unwrap() {
                     let id = key["vaultId"].as_str().unwrap();
-                    let stored = user.vault_keys.iter_mut().find(|(known, _)| known == id);
+                    let stored = user.vault_keys.iter_mut().find(|(known, ..)| known == id);
                     stored.unwrap().1 = key["encryptedVaultKey"].as_str().unwrap().to_owned();
                 }
                 (200, json!({}))
@@ -263,7 +283,11 @@ impl SetupServer {
 fn problem(status: u16, detail: &str) -> Value {
     json!({
         "type": "about:blank", "title": "Refused", "status": status, "detail": detail,
-        "instance": "/", "code": if status == 401 { "UNAUTHORIZED" } else { "BAD_REQUEST" },
+        "instance": "/", "code": match status {
+            401 => "UNAUTHORIZED",
+            409 => "VAULT_KEY_SUPERSEDED",
+            _ => "BAD_REQUEST",
+        },
         "requestId": "request-1", "retryable": false
     })
 }
@@ -375,6 +399,18 @@ impl Device {
         .await
     }
 
+    /// Answers the new Secret Key.
+    async fn change_the_password(&self, kit: &Kit) -> String {
+        self.verify(CODE).await;
+        match self.recover(&kit.recovery_key).await.unwrap() {
+            RuntimeResponse::AccountRecovered {
+                account_id: Some(_),
+                secret_key,
+            } => secret_key.to_string(),
+            _ => panic!("the recovery must open the Account"),
+        }
+    }
+
     async fn sign_in(
         &self,
         password: &str,
@@ -441,15 +477,14 @@ fn open_as_the_person(user: &StoredUser, password: &str, kit: &Kit) -> [u8; 32] 
         bittery_crypto_core::rsa::rsa_public_key_from_private(&private_key).unwrap(),
         user.public_key
     );
-    for (vault_id, encrypted) in &user.vault_keys {
+    for (vault_id, encrypted, version) in &user.vault_keys {
         if vault_id == SHARED_VAULT {
             continue;
         }
-        let version = if vault_id == ROTATED_VAULT { 4 } else { 1 };
         let wrapped: WrappedVaultKeyData = serde_json::from_str(encrypted).unwrap();
         assert_eq!(
             wrapped.context,
-            VaultKeyWrapContext::new(vault_id, &user.id, version)
+            VaultKeyWrapContext::new(vault_id, &user.id, *version)
         );
         decrypt_vault_key_with_muk(encrypted, &keys.master_unlock_key, &wrapped.context).unwrap();
     }
@@ -619,9 +654,9 @@ async fn recovery_replaces_the_credentials_and_keeps_the_recovery_key() {
             &VaultKeyWrapContext::new(ROTATED_VAULT, &user.id, 4),
         );
         user.vault_keys
-            .push((ROTATED_VAULT.into(), rotated.unwrap()));
+            .push((ROTATED_VAULT.into(), rotated.unwrap(), 4));
         user.vault_keys
-            .push((SHARED_VAULT.into(), shared_key.into()));
+            .push((SHARED_VAULT.into(), shared_key.into(), 9));
     }
     let device = Device::new(&server).await;
 
@@ -682,6 +717,38 @@ async fn recovery_replaces_the_credentials_and_keeps_the_recovery_key() {
 }
 
 #[tokio::test]
+async fn a_recovery_goes_on_when_a_vault_gets_a_new_key_meanwhile() {
+    let server = SetupServer::new();
+    let (_, kit, _) = Device::signed_up(&server).await;
+    let master_unlock_key = open_as_the_person(&server.user(), PASSWORD, &kit);
+    let user = server.user();
+    let vault_id = user.vault_keys[0].0.clone();
+    let new_key = generate_encryption_key();
+    let wrapped = encrypt_vault_key_with_muk(
+        &new_key,
+        &master_unlock_key,
+        &VaultKeyWrapContext::new(&vault_id, &user.id, 2),
+    );
+    server.state.lock().unwrap().next_key = Some((vault_id.clone(), wrapped.unwrap(), 2));
+    let device = Device::new(&server).await;
+
+    let secret_key = device.change_the_password(&kit).await;
+
+    let kit = Kit { secret_key, ..kit };
+    let master_unlock_key = open_as_the_person(&server.user(), NEW_PASSWORD, &kit);
+    let context = VaultKeyWrapContext::new(&vault_id, &user.id, 2);
+    let stored = &server.user().vault_keys[0].1;
+    assert_eq!(
+        decrypt_vault_key_with_muk(stored, &master_unlock_key, &context).unwrap(),
+        new_key
+    );
+    let sent = server.sent("auth/recovery-sessions/reset-password");
+    assert_eq!(sent.len(), 2);
+    assert_eq!(sent[0]["recoveryToken"], sent[1]["recoveryToken"]);
+    assert_eq!(sent[0]["srpVerifier"], sent[1]["srpVerifier"]);
+}
+
+#[tokio::test]
 async fn a_lost_reset_reply_is_settled_by_signing_in() {
     let signed_up = SetupServer::new();
     let (_, kit, _) = Device::signed_up(&signed_up).await;
@@ -722,12 +789,10 @@ async fn a_lost_reset_reply_is_settled_by_signing_in() {
     }
 }
 
-#[tokio::test]
-async fn an_account_on_the_device_keeps_its_unsent_changes_through_a_recovery() {
-    let server = SetupServer::new();
-    let (device, kit, account_id) = Device::signed_up(&server).await;
-    device
-        .request(RuntimeRequest::CreateVault {
+impl Device {
+    /// The creation that waits to be sent. This Server never answers it.
+    async fn create_vault(&self, account_id: &AccountId) -> OperationRecord {
+        self.request(RuntimeRequest::CreateVault {
             account_id: account_id.clone(),
             name: "Made offline".into(),
             vault_type: crate::CreateVaultType::Personal,
@@ -735,66 +800,98 @@ async fn an_account_on_the_device_keeps_its_unsent_changes_through_a_recovery() 
         })
         .await
         .unwrap();
-    let before = device.runtime.replica.snapshot(&account_id).unwrap();
-    let edit = crate::test_fixtures::test_operation("offline-edit", "item-1");
-    device
-        .runtime
-        .replica
-        .execute(GuardedCommitPlan::new(
-            account_id.clone(),
-            before.incarnation.clone(),
-            before.revision,
-            before.lock_epoch,
-            vec![PlanMutation::AcceptOperation(edit.clone())],
-        ))
-        .await
-        .unwrap();
-    device
-        .request(RuntimeRequest::SignOut {
-            account_id: account_id.clone(),
-        })
-        .await
-        .unwrap();
+        self.waiting_vault(account_id)
+    }
 
-    device.verify(CODE).await;
-    let RuntimeResponse::AccountRecovered {
-        account_id: recovered,
-        secret_key,
-    } = device.recover(&kit.recovery_key).await.unwrap()
-    else {
-        panic!("the recovery must succeed")
-    };
-
-    assert_eq!(recovered, Some(account_id.clone()));
-    assert_eq!(device.access(), [AccountAccessState::Unlocked]);
-    let after = device.runtime.replica.snapshot(&account_id).unwrap();
-    assert_eq!(after.operations.len(), 2);
-    assert!(after.operations.contains(&edit));
-    let creation = |snapshot: &ReplicaSnapshot| {
-        snapshot
+    fn waiting_vault(&self, account_id: &AccountId) -> OperationRecord {
+        let snapshot = self.runtime.replica.snapshot(account_id).unwrap();
+        let mut creations = snapshot
             .operations
             .iter()
-            .find(|operation| operation.kind == OperationKind::CreateVault)
-            .unwrap()
-            .clone()
-    };
-    let (old, new) = (creation(&before), creation(&after));
-    assert_eq!(new.target, old.target);
-    assert_ne!(new.operation_id, old.operation_id);
-    let master_unlock_key = open_as_the_person(
-        &server.user(),
-        NEW_PASSWORD,
-        &Kit {
-            secret_key: secret_key.to_string(),
-            recovery_key: kit.recovery_key,
-        },
-    );
-    let body: Value = serde_json::from_slice(&new.request.body).unwrap();
+            .filter(|operation| operation.kind == OperationKind::CreateVault);
+        let creation = creations.next().unwrap().clone();
+        assert!(creations.next().is_none());
+        creation
+    }
+}
+
+fn sent_key(creation: &OperationRecord) -> String {
+    let body: Value = serde_json::from_slice(&creation.request.body).unwrap();
     assert_eq!(body["name"], "Made offline");
-    decrypt_vault_key_with_muk(
-        body["encryptedVaultKey"].as_str().unwrap(),
-        &master_unlock_key,
-        &VaultKeyWrapContext::new(new.vault_id(), &server.user().id, 1),
-    )
-    .expect("the waiting Vault opens with the new credentials");
+    body["encryptedVaultKey"].as_str().unwrap().to_owned()
+}
+
+/// The person chose the new password here, or on another device and then signed in here.
+#[tokio::test]
+async fn a_waiting_vault_opens_with_the_new_password() {
+    for recovered_here in [true, false] {
+        let server = SetupServer::new();
+        let (device, kit, account_id) = Device::signed_up(&server).await;
+        let old = device.create_vault(&account_id).await;
+        let before = device.runtime.replica.snapshot(&account_id).unwrap();
+        let edit = crate::test_fixtures::test_operation("offline-edit", "item-1");
+        device
+            .runtime
+            .replica
+            .execute(GuardedCommitPlan::new(
+                account_id.clone(),
+                before.incarnation.clone(),
+                before.revision,
+                before.lock_epoch,
+                vec![PlanMutation::AcceptOperation(edit.clone())],
+            ))
+            .await
+            .unwrap();
+        device
+            .request(RuntimeRequest::SignOut {
+                account_id: account_id.clone(),
+            })
+            .await
+            .unwrap();
+
+        let secret_key = if recovered_here {
+            device.change_the_password(&kit).await
+        } else {
+            let other = Device::new(&server).await;
+            let secret_key = other.change_the_password(&kit).await;
+            device.sign_in(NEW_PASSWORD, &secret_key).await.unwrap();
+            secret_key
+        };
+
+        assert_eq!(device.access(), [AccountAccessState::Unlocked]);
+        let after = device.runtime.replica.snapshot(&account_id).unwrap();
+        assert_eq!(after.operations.len(), 2);
+        assert!(after.operations.contains(&edit));
+        let new = device.waiting_vault(&account_id);
+        assert_eq!(new.target, old.target);
+        assert_ne!(new.operation_id, old.operation_id);
+        assert_eq!(new.accepted_as, Some(old.operation_id));
+        let kit = Kit { secret_key, ..kit };
+        let master_unlock_key = open_as_the_person(&server.user(), NEW_PASSWORD, &kit);
+        let context = VaultKeyWrapContext::new(new.vault_id(), &server.user().id, 1);
+        decrypt_vault_key_with_muk(&sent_key(&new), &master_unlock_key, &context)
+            .expect("the waiting Vault opens with the new password");
+    }
+}
+
+/// Only the reply was lost, so whoever changed the password wrapped the key of this Vault too.
+#[tokio::test]
+async fn a_vault_that_the_server_already_has_is_not_created_again() {
+    let server = SetupServer::new();
+    let (device, kit, account_id) = Device::signed_up(&server).await;
+    let creation = device.create_vault(&account_id).await;
+    let arrived = (creation.vault_id().to_owned(), sent_key(&creation), 1);
+    {
+        let mut state = server.state.lock().unwrap();
+        state.users.get_mut(EMAIL).unwrap().vault_keys.push(arrived);
+    }
+
+    let other = Device::new(&server).await;
+    let secret_key = other.change_the_password(&kit).await;
+    device.sign_in(NEW_PASSWORD, &secret_key).await.unwrap();
+
+    let waiting = device.waiting_vault(&account_id);
+    assert_eq!(waiting.operation_id, creation.operation_id);
+    assert_eq!(waiting.request, creation.request);
+    open_as_the_person(&server.user(), NEW_PASSWORD, &Kit { secret_key, ..kit });
 }

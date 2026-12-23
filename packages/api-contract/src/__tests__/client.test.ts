@@ -105,6 +105,7 @@ describe("Bittery API facade", () => {
 								vaultName: "Second",
 								vaultType: "personal",
 								encryptedVaultKey: "wrapped-2",
+								keyVersion: 1,
 								role: "owner",
 							},
 						],
@@ -125,6 +126,7 @@ describe("Bittery API facade", () => {
 						vaultName: "First",
 						vaultType: "personal",
 						encryptedVaultKey: "wrapped-1",
+						keyVersion: 1,
 						role: "owner",
 					},
 				],
@@ -327,7 +329,7 @@ describe("Bittery API facade", () => {
 
 		const result: ApiResult<OperationOutcome> = await client.items.update(
 			"item-1",
-			{ vaultId: "vault-1", encryptedData: null },
+			{ vaultId: "vault-1", vaultKeyVersion: 1, encryptedData: null },
 			{ etag: '"version-6"', idempotencyKey: "request-key-1" },
 		);
 		const request = requests[0];

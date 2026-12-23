@@ -1,4 +1,5 @@
 use super::*;
+use crate::test_fixtures::TEST_MASTER_UNLOCK_KEY;
 use crate::{
     http_transport::SerializedHttpExecutor, replica::CreateVaultOperationRejectionCode,
     CreateVaultType, Incarnation,
@@ -264,6 +265,24 @@ async fn a_lock_epoch_fence_at_create_vault_commit_accepts_no_work() {
         .unwrap()
         .operations
         .is_empty());
+}
+
+#[tokio::test]
+async fn a_vault_that_a_new_password_would_lose_is_not_accepted() {
+    let (runtime, account_id, incarnation) = unlocked_runtime().await;
+    runtime.live_master_unlock_keys.lock().unwrap().insert(
+        (account_id.clone(), incarnation),
+        LiveMasterUnlockKey::with_private_key(Zeroizing::new(TEST_MASTER_UNLOCK_KEY), None),
+    );
+
+    let error = runtime
+        .request(create_vault(&account_id), RequestCancellation::new())
+        .await
+        .unwrap_err();
+
+    assert_eq!(error.code, RuntimeErrorCode::AuthenticationRequired);
+    let snapshot = runtime.replica.snapshot(&account_id).unwrap();
+    assert!(snapshot.operations.is_empty());
 }
 
 fn create_vault(account_id: &AccountId) -> RuntimeRequest {

@@ -160,6 +160,8 @@ export interface ItemSyncEncryptedPayload {
 	encryptionAlgorithm: string;
 	encryptionVersion: number;
 	encryptedByUserId: string;
+	/** Which version of the Vault key seals this. The Server stores nothing under an older one. */
+	vaultKeyVersion: number;
 }
 
 /** A durable semantic Item operation. HTTP attempts are replaceable; this identity is not. */

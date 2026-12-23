@@ -926,11 +926,28 @@ test("leaving and deleting an account leave a Vault that asks its owner for a ne
 			timeout: VAULT_READY_TIMEOUT_MS,
 		});
 		await expectKeyDue(staying.memberPage, false);
+		const memberNetwork = staying.memberPage.context();
+		await memberNetwork.setOffline(true);
+		const writtenOffline = `Written offline ${nanoid(6)}`;
+		await createItem(staying.memberPage, "login", async (sheet) => {
+			await sheet.locator("#title").fill(writtenOffline);
+			await sheet.locator("#username").fill("under-the-old-key");
+		});
 		const other = await ownersOtherDevice.newPage();
 		await signIn(other, owner);
 		await openVault(other, vaultId);
 		await expectKeyDue(other, true);
 		await replaceVaultKey(other, [staying.invitee.email]);
+
+		// It is sealed again under the new key before the owner can read it.
+		await memberNetwork.setOffline(false);
+		await expect(itemRow(other, writtenOffline)).toBeVisible({
+			timeout: VAULT_READY_TIMEOUT_MS,
+		});
+		await openItem(other, writtenOffline);
+		await expect(
+			other.getByTestId("item-detail-pane").getByText("under-the-old-key"),
+		).toBeVisible();
 		await openItem(other, itemTitle);
 		await expectAttachmentDownload(other, attachmentName, attachmentContents);
 

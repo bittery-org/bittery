@@ -729,7 +729,7 @@ impl<'a> InvitationFlow<'a> {
                 .remove(&vault.id)
                 .ok_or_else(invitation_authority_missing)?;
             if wrapped != &local.encrypted_vault_key {
-                return Err(invitation_authority_missing());
+                return Err(super::vault_key::outdated_here());
             }
             let key = Zeroizing::new(super::vault_key::unwrap_vault_key(
                 &local,
@@ -741,6 +741,7 @@ impl<'a> InvitationFlow<'a> {
             pending.push(server_contract::PendingVaultKeyRequest {
                 vault_id: vault.id.clone(),
                 encrypted_vault_key,
+                vault_key_version: local.key_version,
             });
         }
         if !current.is_empty() {

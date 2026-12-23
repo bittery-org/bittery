@@ -109,6 +109,7 @@ async fn travel_owner_with_clock(
     authentication.vault_keys = vaults
         .into_iter()
         .map(|vault| AuthVaultKeyResponse {
+            key_version: 1,
             encrypted_vault_key: vault.encrypted_vault_key,
             role: VaultRole::Owner,
             vault_icon: None,
@@ -195,6 +196,9 @@ fn assert_accepted_operation_unchanged(
         request,
         request_fingerprint,
         accepted_item_category,
+        sealed_under: _,
+        superseded,
+        accepted_as,
         scheduling,
     } = original;
     assert_eq!(
@@ -205,6 +209,8 @@ fn assert_accepted_operation_unchanged(
             &current.request,
             &current.request_fingerprint,
             &current.accepted_item_category,
+            &current.superseded,
+            &current.accepted_as,
         ),
         (
             operation_id,
@@ -213,6 +219,8 @@ fn assert_accepted_operation_unchanged(
             request,
             request_fingerprint,
             accepted_item_category,
+            superseded,
+            accepted_as,
         ),
         "selective retirement preserves every immutable accepted Operation field",
     );
@@ -539,6 +547,7 @@ async fn install_second_travel_account(owner: &SqliteOwner, token: &str) {
         .map(|id| {
             let vault = personal_vault(id, "user-1");
             AuthVaultKeyResponse {
+                key_version: 1,
                 encrypted_vault_key: vault.encrypted_vault_key,
                 role: VaultRole::Owner,
                 vault_icon: None,
@@ -1815,6 +1824,7 @@ async fn travel_owner_with_stage_gate(
     authentication.vault_keys = vaults
         .into_iter()
         .map(|vault| AuthVaultKeyResponse {
+            key_version: 1,
             encrypted_vault_key: vault.encrypted_vault_key,
             role: VaultRole::Owner,
             vault_icon: None,
@@ -2946,6 +2956,7 @@ async fn coalesced_source_account_replacement_retires_the_old_borrowed_authority
         .vaults
         .iter()
         .map(|vault| AuthVaultKeyResponse {
+            key_version: 1,
             encrypted_vault_key: vault.encrypted_vault_key.clone(),
             role: VaultRole::Owner,
             vault_icon: None,

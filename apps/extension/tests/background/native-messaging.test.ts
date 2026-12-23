@@ -21,6 +21,7 @@ const VAULT_KEYS = JSON.stringify([
 		vaultName: "Personal",
 		vaultType: "personal",
 		encryptedVaultKey: "encrypted-vault-key",
+		keyVersion: 1,
 		role: "owner",
 	},
 ]);

@@ -13,6 +13,7 @@ async fn track_wrapped_session(setup: &Setup) -> (crate::replica::ReplicaSnapsho
     session.vault_keys = [TEST_VAULT_ID, "vault-2"]
         .into_iter()
         .map(|id| crate::server_contract::AuthVaultKeyResponse {
+            key_version: 1,
             encrypted_vault_key: crate::test_fixtures::personal_vault(id, USER).encrypted_vault_key,
             role: crate::server_contract::VaultRole::Owner,
             vault_icon: None,

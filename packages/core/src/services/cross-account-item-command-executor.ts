@@ -23,6 +23,7 @@ interface AttachmentMigrationPlan {
 	attachments: readonly SourceAttachment[];
 	sourceVaultKey: KeyRef;
 	targetVaultKey: KeyRef;
+	targetVaultKeyVersion: number;
 	targetUserId: string;
 }
 
@@ -77,11 +78,11 @@ export class CrossAccountItemCommandExecutor {
 		}
 
 		try {
-			const targetVaultKey = await this.getVaultKey(
-				input.targetVaultId,
-				input.targetAccountId,
-			);
-			if (!targetVaultKey) {
+			const target = await this.options.vaultCrypto.getVersionedVaultKey({
+				vaultId: input.targetVaultId,
+				accountId: input.targetAccountId,
+			});
+			if (!target) {
 				throw new Error(
 					"Cannot access target vault key for cross-account move",
 				);
@@ -90,7 +91,8 @@ export class CrossAccountItemCommandExecutor {
 			return {
 				attachments,
 				sourceVaultKey,
-				targetVaultKey,
+				targetVaultKey: target.key,
+				targetVaultKeyVersion: target.keyVersion,
 				targetUserId: input.targetUserId,
 			};
 		} catch (error) {
@@ -147,6 +149,7 @@ export class CrossAccountItemCommandExecutor {
 		attachments: readonly SourceAttachment[];
 		sourceVaultKey: KeyRef;
 		targetVaultKey: KeyRef;
+		targetVaultKeyVersion: number;
 		targetUserId: string;
 		attachmentAttemptId: string;
 	}): Promise<void> {
@@ -188,6 +191,7 @@ export class CrossAccountItemCommandExecutor {
 			const { data: upload } =
 				await input.targetClient.attachments.createUpload(input.targetItemId, {
 					vaultId: input.targetVaultId,
+					vaultKeyVersion: input.targetVaultKeyVersion,
 					fileName: `${globalThis.crypto?.randomUUID?.() ?? Date.now()}.enc`,
 					contentType: "application/octet-stream",
 					fileSize: attachment.fileSize,
@@ -224,6 +228,7 @@ export class CrossAccountItemCommandExecutor {
 					input.targetItemId,
 					{
 						vaultId: input.targetVaultId,
+						vaultKeyVersion: input.targetVaultKeyVersion,
 						attachmentId: upload.attachmentId,
 						storageKey: upload.key,
 						...targetAttachment.encryptedAttachmentKey,
@@ -332,6 +337,7 @@ export class CrossAccountItemCommandExecutor {
 					targetVaultId,
 					targetItemId,
 					{
+						vaultKeyVersion: payload.vaultKeyVersion,
 						category: command.category,
 						encryptedData: payload.encryptedData,
 						encryptionIv: payload.encryptionIv,

@@ -113,6 +113,7 @@ export interface EncryptedItemPayload {
 	algorithm: string;
 	encryptionVersion: number;
 	encryptedByUserId: string;
+	vaultKeyVersion: number;
 }
 
 /** The vault sub-object a raw item carries — the canonical {@link VaultSummary}. */
@@ -356,6 +357,7 @@ export function toEncryptedPayload(
 		encryptionAlgorithm: payload.algorithm,
 		encryptionVersion: payload.encryptionVersion,
 		encryptedByUserId: payload.encryptedByUserId,
+		vaultKeyVersion: payload.vaultKeyVersion,
 	};
 }
 

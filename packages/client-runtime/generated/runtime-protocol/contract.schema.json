@@ -1615,7 +1615,8 @@
         "INVALID_OPERATION_ID",
         "OPERATION_ID_REUSED",
         "OPERATION_OUTCOME_NOT_FOUND",
-        "ATTACHMENT_QUOTA_EXCEEDED"
+        "ATTACHMENT_QUOTA_EXCEEDED",
+        "VAULT_KEY_SUPERSEDED"
       ]
     },
     "IdentityItemData": {
@@ -3164,6 +3165,11 @@
           "description": "An online-only foreground read or command could not reach the Server. Nothing is queued;\nthe host shows it as unavailable offline, distinct from a failed or absent answer.",
           "type": "string",
           "const": "CONNECTION_REQUIRED"
+        },
+        {
+          "description": "The Server holds a newer key of the Vault. It changed nothing.",
+          "type": "string",
+          "const": "VAULT_KEY_SUPERSEDED"
         }
       ]
     },
@@ -7676,6 +7682,13 @@
         "role": {
           "$ref": "#/$defs/TeamPageRole"
         },
+        "skippedVaults": {
+          "description": "Vaults this person joined without, because the key had changed since the Invitation. Only\nthe ones the reader manages.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "userId": {
           "type": "string"
         }
@@ -7686,7 +7699,8 @@
         "name",
         "email",
         "role",
-        "joinedAt"
+        "joinedAt",
+        "skippedVaults"
       ]
     },
     "TeamPageProblem": {

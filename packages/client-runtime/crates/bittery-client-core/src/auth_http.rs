@@ -248,6 +248,19 @@ pub(crate) struct AuthHttpClient<'transport> {
     config: AuthClientConfig,
 }
 
+/// Whether a conflict means that the request carries something under a replaced Vault key.
+fn refused_for_its_vault_key(headers: &[HttpHeader], body: &[u8]) -> bool {
+    team_page::server_problem(headers, body)
+        .is_some_and(|problem| problem.code == ErrorCode::VaultKeySuperseded)
+}
+
+fn vault_key_superseded() -> RuntimeError {
+    RuntimeError::new(
+        RuntimeErrorCode::VaultKeySuperseded,
+        "The Vault has a newer key",
+    )
+}
+
 impl<'transport> AuthHttpClient<'transport> {
     pub(crate) fn new(
         transport: &'transport HttpTransport,
@@ -1090,6 +1103,11 @@ impl<'transport> AuthHttpClient<'transport> {
                 status: 409,
                 headers,
                 body,
+            } if refused_for_its_vault_key(&headers, &body) => return Err(vault_key_superseded()),
+            HttpResponse::Completed {
+                status: 409,
+                headers,
+                body,
             } => {
                 require_problem_json_content_type(&headers)?;
                 let _: ProblemDetails = serde_json::from_slice(&body).map_err(|_| {
@@ -1191,6 +1209,11 @@ impl<'transport> AuthHttpClient<'transport> {
                 status: 409,
                 headers,
                 body,
+            } if refused_for_its_vault_key(&headers, &body) => return Err(vault_key_superseded()),
+            HttpResponse::Completed {
+                status: 409,
+                headers,
+                body,
             } => {
                 require_problem_json_content_type(&headers)?;
                 let _: ProblemDetails = serde_json::from_slice(&body).map_err(|_| {
@@ -1274,6 +1297,11 @@ impl<'transport> AuthHttpClient<'transport> {
             HttpResponse::Completed { status: 404, .. } => {
                 AuthenticatedOutcome::Ok(AttachmentRenameAnswer::Missing)
             }
+            HttpResponse::Completed {
+                status: 409,
+                headers,
+                body,
+            } if refused_for_its_vault_key(&headers, &body) => return Err(vault_key_superseded()),
             HttpResponse::Completed {
                 status: 408 | 409 | 425 | 429 | 500..=599,
                 ..
@@ -2553,6 +2581,7 @@ mod tests {
     fn vault_key(id: &str) -> Value {
         json!({
             "encryptedVaultKey": format!("wrapped-{id}"),
+            "keyVersion": 1,
             "role": "owner",
             "vaultIcon": null,
             "vaultId": id,
@@ -2564,6 +2593,7 @@ mod tests {
 
     fn contract_vault_key(id: &str, encrypted_vault_key: &str) -> AuthVaultKeyResponse {
         AuthVaultKeyResponse {
+            key_version: 1,
             encrypted_vault_key: encrypted_vault_key.into(),
             role: VaultRole::Owner,
             vault_icon: None,
@@ -2643,6 +2673,7 @@ mod tests {
             AuthHttpClient::new(&transport, "https://server.test", false, metadata()).unwrap();
         let grant_body = crate::server_contract::AttachmentUploadBody {
             vault_id: "vault-7".into(),
+            vault_key_version: 1,
             file_name: "opaque.enc".into(),
             content_type: "application/octet-stream".into(),
             file_size: 7,
@@ -2662,6 +2693,7 @@ mod tests {
         ));
         let create_body = crate::server_contract::CreateAttachmentBody {
             vault_id: "vault-7".into(),
+            vault_key_version: 1,
             attachment_id: "attachment-7".into(),
             storage_key: "attachments/key".into(),
             encrypted_attachment_key: "key".into(),
@@ -2726,7 +2758,8 @@ mod tests {
         let client =
             AuthHttpClient::new(&transport, "https://server.test", false, metadata()).unwrap();
         let body: crate::server_contract::CreateAttachmentBody = serde_json::from_value(json!({
-            "vaultId":"vault-7", "attachmentId":"attachment-7", "storageKey":"attachments/key", "encryptedAttachmentKey":"key",
+            "vaultId":"vault-7", "vaultKeyVersion":1,
+            "attachmentId":"attachment-7", "storageKey":"attachments/key", "encryptedAttachmentKey":"key",
             "attachmentKeyIv":"iv", "attachmentKeyAlgorithm":"AES-GCM-AAD-V1", "envelopeVersion":1,
             "encryptedName":"name", "encryptedContentType":"type", "encryptionIv":"iv", "encryptedContentTypeIv":"iv",
             "encryptionAlgorithm":"AES-GCM-AAD-V1", "fileSize":7
@@ -2752,6 +2785,7 @@ mod tests {
         }
         let body = crate::server_contract::AttachmentUploadBody {
             vault_id: "vault-7".into(),
+            vault_key_version: 1,
             file_name: "opaque.enc".into(),
             content_type: "application/octet-stream".into(),
             file_size: 7,
@@ -2798,6 +2832,7 @@ mod tests {
             AuthHttpClient::new(&transport, "https://server.test", false, metadata()).unwrap();
         let body = crate::server_contract::AttachmentUploadBody {
             vault_id: "vault-7".into(),
+            vault_key_version: 1,
             file_name: "opaque.enc".into(),
             content_type: "application/octet-stream".into(),
             file_size: 7,

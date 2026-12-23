@@ -71,6 +71,7 @@ async function createLayers(): Promise<{
 	await store.storeVaultKeys(
 		[
 			{
+				keyVersion: 1,
 				vaultId: "vault_1",
 				vaultName: "Team Vault",
 				vaultType: "team",
@@ -707,6 +708,7 @@ describe("VaultRepository.hydrateFromServer", () => {
 			[
 				...visibleKeys,
 				{
+					keyVersion: 1,
 					vaultId: "vault_hidden",
 					vaultName: "Hidden Vault",
 					vaultType: "personal",
@@ -1252,6 +1254,8 @@ describe("VaultRepository encryption context migration", () => {
 			{ title: "New Item" },
 			{ itemId: "new_item", version: 1 },
 		);
+		// The Server compares this with the current key of the Vault.
+		expect(encrypted.vaultKeyVersion).toBe(1);
 
 		await repo.upsertLocal(
 			{
@@ -1389,6 +1393,7 @@ describe("VaultRepository Item sync projections", () => {
 			vaultId: encrypted.vaultId,
 			category: encrypted.category,
 			encryptedPayload: {
+				vaultKeyVersion: 1,
 				encryptedData: encrypted.encryptedData,
 				encryptionIv: encrypted.encryptionIv,
 				encryptionAlgorithm: encrypted.encryptionAlgorithm,
@@ -1451,6 +1456,7 @@ describe("VaultRepository Item sync projections", () => {
 				vaultId: local.vaultId,
 				category: local.category,
 				encryptedPayload: {
+					vaultKeyVersion: 1,
 					encryptedData: local.encryptedData,
 					encryptionIv: local.encryptionIv,
 					encryptionAlgorithm: local.encryptionAlgorithm,
@@ -1702,6 +1708,7 @@ describe("VaultRepository Item sync projections", () => {
 			entityId: item.id,
 			vaultId: item.vaultId,
 			encryptedPayload: {
+				vaultKeyVersion: 1,
 				encryptedData: encrypted.ciphertext,
 				encryptionIv: encrypted.iv,
 				encryptionAlgorithm: encrypted.algorithm,
@@ -1737,6 +1744,7 @@ describe("VaultRepository Item sync projections", () => {
 			entityId: item.id,
 			vaultId: item.vaultId,
 			encryptedPayload: {
+				vaultKeyVersion: 1,
 				encryptedData: encrypted.ciphertext,
 				encryptionIv: encrypted.iv,
 				encryptionAlgorithm: encrypted.algorithm,
@@ -1791,6 +1799,7 @@ describe("VaultRepository Item sync projections", () => {
 			entityId: item.id,
 			vaultId: item.vaultId,
 			encryptedPayload: {
+				vaultKeyVersion: 1,
 				encryptedData: encrypted.ciphertext,
 				encryptionIv: encrypted.iv,
 				encryptionAlgorithm: encrypted.algorithm,
