@@ -31,7 +31,6 @@ pub(super) struct FileScope {
     epoch: String,
     caller: String,
     vault_id: String,
-    vault_epoch: String,
 }
 
 #[derive(Default)]
@@ -42,24 +41,11 @@ struct State {
     closed: bool,
     callers: HashSet<String>,
     accounts: HashMap<AccountId, Epoch>,
-    vaults: HashMap<(AccountId, String), VaultEpoch>,
     entries: HashMap<String, Entry>,
 }
 struct Epoch {
     identity: String,
     retired: bool,
-}
-struct VaultEpoch {
-    identity: String,
-    retired: bool,
-    drained: bool,
-}
-fn vault_epoch() -> VaultEpoch {
-    VaultEpoch {
-        identity: identity(),
-        retired: false,
-        drained: false,
-    }
 }
 struct Entry {
     scope: FileScope,
@@ -155,20 +141,11 @@ impl NativeFileCapabilities {
         if epoch.retired {
             return Err(SourceError::Cancelled);
         }
-        let account_epoch = epoch.identity.clone();
-        let vault = state
-            .vaults
-            .entry((account_id.clone(), vault_id.to_owned()))
-            .or_insert_with(vault_epoch);
-        if vault.retired {
-            return Err(SourceError::Cancelled);
-        }
         Ok(FileScope {
             account_id,
-            epoch: account_epoch,
+            epoch: epoch.identity.clone(),
             caller: caller.identity.clone(),
             vault_id: vault_id.to_owned(),
-            vault_epoch: vault.identity.clone(),
         })
     }
 
@@ -242,24 +219,6 @@ impl NativeFileCapabilities {
         Ok(id)
     }
 
-    fn forget_vaults(&self, account_id: &AccountId) -> Result<(), SourceError> {
-        let mut state = self.0.lock().map_err(|_| SourceError::Source)?;
-        if !state.closed
-            && (!state
-                .accounts
-                .get(account_id)
-                .is_some_and(|epoch| epoch.retired)
-                || state
-                    .entries
-                    .values()
-                    .any(|entry| entry.scope.account_id == *account_id))
-        {
-            return Err(SourceError::Invariant);
-        }
-        state.vaults.retain(|(account, _), _| account != account_id);
-        Ok(())
-    }
-
     async fn retire(&self, account_id: Option<AccountId>) -> Result<(), SourceError> {
         self.run(move |state| {
             if let Some(account_id) = account_id {
@@ -278,7 +237,6 @@ impl NativeFileCapabilities {
                 state.closed = true;
                 state.entries.clear();
                 state.callers.clear();
-                state.vaults.clear();
                 state.accounts.clear();
             }
             Ok(())
@@ -327,10 +285,6 @@ impl State {
                 .accounts
                 .get(&scope.account_id)
                 .is_some_and(|epoch| !epoch.retired && epoch.identity == scope.epoch)
-            || !self
-                .vaults
-                .get(&(scope.account_id.clone(), scope.vault_id.clone()))
-                .is_some_and(|epoch| !epoch.retired && epoch.identity == scope.vault_epoch)
         {
             Err(SourceError::Cancelled)
         } else {
