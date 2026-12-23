@@ -1230,6 +1230,66 @@ async fn a_credential_change_needs_a_recent_sign_in() {
 }
 
 #[tokio::test]
+async fn deleting_the_account_needs_a_recent_sign_in() {
+    with_api_test_app("account_deletion_recent_sign_in", |app| async move {
+        let fixture = build_seeded_auth_account_fixture(&app.pool, "recent-delete").await;
+        let session = app.issue_session(&fixture.user_id).await;
+        let signed_in = |ago: &'static str| {
+            query(AssertSqlSafe(format!(
+                "UPDATE session SET password_proved_at = now() - interval '{ago}'"
+            )))
+            .execute(&app.pool)
+        };
+        let delete = |request_id: &'static str, email: &str| {
+            app.api_json(
+                Method::DELETE,
+                "/api/v1/users/me",
+                Some(json!({ "confirmEmail": email })),
+                account_deletion_headers(&session.token, request_id),
+            )
+        };
+        const MISMATCH: &str = "018f05c4-7b6a-4a89-9237-2e612fa96e01";
+        const DELETION: &str = "018f05c4-7b6a-4a89-9237-2e612fa96e02";
+
+        let mismatch = delete(MISMATCH, "other@example.com").await;
+        assert_eq!(
+            mismatch.status,
+            StatusCode::BAD_REQUEST,
+            "{}",
+            mismatch.body
+        );
+
+        signed_in("11 minutes").await.unwrap();
+        let refused = delete(DELETION, &fixture.email).await;
+        refused.assert_contract_status();
+        assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.body);
+        assert_eq!(refused.body["code"], "RECENT_SIGN_IN_REQUIRED");
+        // An answer that was given already does not ask for another sign-in.
+        let repeated = delete(MISMATCH, "other@example.com").await;
+        assert_eq!(repeated.status, StatusCode::BAD_REQUEST);
+        assert_eq!(repeated.body, mismatch.body);
+        assert_eq!(repeated.headers["idempotency-replayed"], "true");
+
+        signed_in("9 minutes").await.unwrap();
+        for replayed in [false, true] {
+            let deleted = delete(DELETION, &fixture.email).await;
+            assert_eq!(deleted.status, StatusCode::OK, "{}", deleted.body);
+            assert_eq!(
+                deleted.headers.contains_key("idempotency-replayed"),
+                replayed
+            );
+        }
+        let left: i64 = query_scalar("SELECT COUNT(*) FROM \"user\" WHERE id = $1")
+            .bind(&fixture.user_id)
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
+        assert_eq!(left, 0);
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn auth_session_management_and_account_deletion_flow() {
     with_api_test_app(
         "auth_session_management_and_account_deletion_flow",

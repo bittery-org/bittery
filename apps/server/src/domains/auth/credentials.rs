@@ -35,8 +35,10 @@ use crate::{
 const RECENT_SIGN_IN: Duration = Duration::minutes(10);
 
 /// Renewing a Session is no sign-in.
-fn require_recent_sign_in(session: &VerifiedSession) -> Result<(), AppError> {
-    match session.password_proved_at {
+pub(super) fn require_recent_sign_in(
+    password_proved_at: Option<OffsetDateTime>,
+) -> Result<(), AppError> {
+    match password_proved_at {
         Some(at) if OffsetDateTime::now_utc() - at <= RECENT_SIGN_IN => Ok(()),
         _ => Err(AppError::recent_sign_in_required()),
     }
@@ -47,7 +49,7 @@ pub(crate) async fn update_email(
     session: &VerifiedSession,
     input: UpdateEmailInput,
 ) -> Result<LogoutResponse, AppError> {
-    require_recent_sign_in(session)?;
+    require_recent_sign_in(session.password_proved_at)?;
     enforce_account_mutation_limit(app_state, session, SCOPE_UPDATE_EMAIL_USER).await?;
     validate_hex_string(&input.srp_salt, "Invalid SRP salt")?;
     validate_hex_string(&input.srp_verifier, "Invalid SRP verifier")?;
@@ -101,7 +103,7 @@ pub(crate) async fn change_password(
     session: &VerifiedSession,
     input: ChangePasswordInput,
 ) -> Result<LogoutResponse, AppError> {
-    require_recent_sign_in(session)?;
+    require_recent_sign_in(session.password_proved_at)?;
     enforce_account_mutation_limit(app_state, session, SCOPE_CHANGE_PASSWORD_USER).await?;
     validate_hex_string(&input.srp_salt, "Invalid SRP salt")?;
     validate_hex_string(&input.srp_verifier, "Invalid SRP verifier")?;
@@ -141,7 +143,7 @@ pub(crate) async fn regenerate_secret_key(
     session: &VerifiedSession,
     input: RegenerateSecretKeyInput,
 ) -> Result<LogoutResponse, AppError> {
-    require_recent_sign_in(session)?;
+    require_recent_sign_in(session.password_proved_at)?;
     enforce_account_mutation_limit(app_state, session, SCOPE_REGENERATE_SECRET_KEY_USER).await?;
     validate_hex_string(&input.srp_salt, "Invalid SRP salt")?;
     validate_hex_string(&input.srp_verifier, "Invalid SRP verifier")?;
@@ -182,7 +184,7 @@ pub(crate) async fn store_recovery_key(
     session: &VerifiedSession,
     input: StoreRecoveryKeyInput,
 ) -> Result<LogoutResponse, AppError> {
-    require_recent_sign_in(session)?;
+    require_recent_sign_in(session.password_proved_at)?;
     let pool = &app_state.db_pool;
     let user = query_as::<_, DbAccountMutationUserRow>(
         "SELECT encrypted_master_key FROM \"user\" WHERE id = $1 LIMIT 1",
