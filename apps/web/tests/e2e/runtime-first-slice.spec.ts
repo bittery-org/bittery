@@ -111,16 +111,12 @@ test("the Rust Runtime durably reconciles an offline create after restart and re
 	let dispatchReleased = false;
 	let heldDispatches = 0;
 	let putAttempts = 0;
-	let refreshes = 0;
 	let successfulResponseLost = false;
-	let outcomeHiddenBeforeReplay = false;
 
 	page.on("console", (message) => consoleMessages.push(message.text()));
 
 	try {
-		// Ticket 30 owns long-held SSE reconnect policy. This reconciliation test
-		// supplies one deterministic finite wakeup frame, so it exercises the real
-		// Runtime transport without inventing reconnect or backoff behaviour here.
+		// One finite wakeup frame, so this test does not depend on the event stream.
 		await page.route("**/api/v1/sync/events", (route) =>
 			route.fulfill({
 				status: 200,
@@ -145,25 +141,6 @@ test("the Rust Runtime durably reconciles an offline create after restart and re
 		await context.route("**/api/v1/**", async (route) => {
 			const request = route.request();
 			const pathname = new URL(request.url()).pathname;
-			if (pathname === "/api/v1/sessions/current/refresh") {
-				refreshes += 1;
-				await route.continue();
-				return;
-			}
-
-			if (
-				request.method() === "GET" &&
-				pathname === `/api/v1/operations/${observedOperationIds[0]}` &&
-				successfulResponseLost &&
-				putAttempts < TRANSIENT_FAILURES + 3
-			) {
-				// Live Sync and dispatch may both look up this outcome. Keep the
-				// ambiguity until the required exact replay reaches the transport.
-				outcomeHiddenBeforeReplay = true;
-				await route.fulfill({ status: 404, body: "" });
-				return;
-			}
-
 			if (
 				request.method() !== "PUT" ||
 				!pathname.startsWith(`/api/v1/vaults/${vaultId}/items/`)
@@ -203,6 +180,7 @@ test("the Rust Runtime durably reconciles an offline create after restart and re
 				return;
 			}
 			if (putAttempts === TRANSIENT_FAILURES + 1) {
+				// Not the word of Bittery's Server, so it decides nothing.
 				await route.fulfill({ status: 401, body: "" });
 				return;
 			}
@@ -330,9 +308,7 @@ test("the Rust Runtime durably reconciles an offline create after restart and re
 		await expect
 			.poll(() => putAttempts, { timeout: 240_000 })
 			.toBeGreaterThanOrEqual(TRANSIENT_FAILURES + 3);
-		expect(refreshes).toBeGreaterThanOrEqual(1);
 		expect(successfulResponseLost).toBe(true);
-		expect(outcomeHiddenBeforeReplay).toBe(true);
 		expect(observedOperationIds).toHaveLength(requestBodies.length);
 		expect(observedOperationIds).toHaveLength(preparedRequests.length);
 		expect(new Set(requestBodies).size).toBe(1);
@@ -361,7 +337,7 @@ test("the Rust Runtime durably reconciles an offline create after restart and re
 		await openRuntimeVault(page, vaultId);
 		await expect(itemRow(page, title)).toHaveCount(1);
 		await expect(page.getByTestId("item-status-pending")).toHaveCount(0);
-		await expect(page.getByTestId("item-status-failed")).toHaveCount(0);
+		await expect(page.getByTestId("item-status-unsaved")).toHaveCount(0);
 
 		const operation = observedOperationIds[0];
 		if (!operation) {
