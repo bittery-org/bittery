@@ -74,9 +74,7 @@ function parseControl(value: unknown): SourceControl | undefined {
 
 export class WebAttachmentUploadSourceRegistry {
 	readonly #entries = new Map<string, Entry>();
-	readonly #scopes = new WebVaultCapabilityScopes({
-		reserve: (count) => this.#capacity(count),
-	});
+	readonly #scopes = new WebVaultCapabilityScopes();
 	readonly #tombstones = new Map<string, string>();
 	readonly #accounts = new Map<string, AccountState>();
 	readonly #runtime: RuntimeState = { generation: 0 };
@@ -176,11 +174,8 @@ export class WebAttachmentUploadSourceRegistry {
 			this.#accounts.get(accountId)?.pendingRetirement !== undefined
 		)
 			throw new Error("Attachment selection is fenced");
-		const scope = this.#scopes.capture(
-			accountId,
-			vaultId,
-			this.#accounts.has(accountId) ? 0 : 1,
-		);
+		if (!this.#accounts.has(accountId)) this.#capacity(1);
+		const scope = this.#scopes.capture(accountId, vaultId);
 		if (!this.#accounts.has(accountId))
 			this.#accounts.set(accountId, { generation: 0 });
 		return scope;
@@ -255,19 +250,13 @@ export class WebAttachmentUploadSourceRegistry {
 			return { controlResponseJson: answer("invariantViolation") };
 		}
 		if (
-			request.type === "retireVaults" ||
-			request.type === "completeVaultRetirement" ||
-			request.type === "forgetAccountVaultRetirements" ||
 			request.type === "retireAccount" ||
 			request.type === "completeAccountRetirement" ||
 			request.type === "retireRuntime"
 		) {
 			const owns =
 				incarnation === this.#runtime.active ||
-				((request.type === "retireRuntime" ||
-					((request.type === "retireVaults" ||
-						request.type === "completeVaultRetirement") &&
-						this.#activation === undefined)) &&
+				(request.type === "retireRuntime" &&
 					incarnation === this.#runtime.pending) ||
 				(request.type === "retireRuntime" &&
 					incarnation === this.#runtime.retired);
@@ -277,23 +266,7 @@ export class WebAttachmentUploadSourceRegistry {
 					await this.#retireRuntime(incarnation);
 				else {
 					if (typeof request.accountId !== "string") throw new Error();
-					if (request.type === "retireVaults")
-						await this.#retireVaults(request.accountId, request.vaultIds);
-					else if (request.type === "completeVaultRetirement") {
-						this.#completeVaultRetirement(request.accountId, request.vaultIds);
-						return { controlResponseJson: answer("retirementCompleted") };
-					} else if (request.type === "forgetAccountVaultRetirements") {
-						if (
-							this.#accounts.get(request.accountId)?.pendingRetirement ===
-								undefined ||
-							[...this.#entries.values()].some(
-								(entry) => entry.accountId === request.accountId,
-							)
-						)
-							throw new Error("Account cleanup is not drained");
-						this.#scopes.forgetAccount(request.accountId);
-						return { controlResponseJson: answer("retirementCompleted") };
-					} else if (request.type === "retireAccount")
+					if (request.type === "retireAccount")
 						await this.#retireAccount(request.accountId);
 					else {
 						this.#completeAccountRetirement(request.accountId);
@@ -410,31 +383,6 @@ export class WebAttachmentUploadSourceRegistry {
 		});
 	}
 
-	async #retireVaults(accountId: string, vaultIds: string[]): Promise<void> {
-		this.#scopes.retire(accountId, vaultIds);
-		await Promise.all(
-			[...this.#entries.values()]
-				.filter(
-					(entry) =>
-						entry.accountId === accountId && vaultIds.includes(entry.vaultId),
-				)
-				.map((entry) => this.#scheduleCleanup(entry)),
-		);
-	}
-	#completeVaultRetirement(accountId: string, vaultIds: string[]): void {
-		const retired = vaultIds.filter((id) =>
-			this.#scopes.isRetired(accountId, id),
-		);
-		if (
-			this.#accounts.get(accountId)?.pendingRetirement !== undefined ||
-			[...this.#entries.values()].some(
-				(entry) =>
-					entry.accountId === accountId && retired.includes(entry.vaultId),
-			)
-		)
-			throw new Error("Vault cleanup is not drained");
-		this.#scopes.complete(accountId, vaultIds);
-	}
 	async #retireAccount(accountId: string): Promise<void> {
 		let state = this.#accounts.get(accountId);
 		let target = state?.pendingRetirement;
@@ -605,7 +553,6 @@ export class WebAttachmentUploadSourceRegistry {
 			this.#runtime.retired !== undefined ||
 			this.#runtime.pendingRetirement !== undefined;
 		const used =
-			this.#scopes.size +
 			this.#entries.size +
 			this.#tombstones.size +
 			this.#accounts.size +

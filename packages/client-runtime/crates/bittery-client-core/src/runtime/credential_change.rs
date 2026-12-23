@@ -35,7 +35,7 @@ use subtle::ConstantTimeEq;
 
 /// What this Device stores about how the Account is opened.
 pub(super) struct Installed {
-    pub(super) snapshot: ReplicaSnapshot,
+    pub(super) snapshot: Arc<AccountState>,
     metadata: AccountMetadataDocument,
     quick_unlock: QuickUnlockDocument,
 }

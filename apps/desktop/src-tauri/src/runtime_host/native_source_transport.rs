@@ -66,7 +66,6 @@ enum Finished {
 enum SourceOperation {
     Export,
     BiometricExport(String),
-    RevalidateIndependentRestrictions,
 }
 
 struct Port {
@@ -250,15 +249,8 @@ where
                 let id = request.request_id;
                 match request.command {
                     NativeRuntimeCommand::Connect {} | NativeRuntimeCommand::Cancel { .. } => break Err(invalid()),
-                    command @ (NativeRuntimeCommand::Snapshot {} | NativeRuntimeCommand::AcknowledgeRestrictions { .. }) => {
-                        let response = match command {
-                            NativeRuntimeCommand::Snapshot {} => port.source.snapshot().map(|snapshot| NativeAuthorityResponse::Source { snapshot }),
-                            NativeRuntimeCommand::AcknowledgeRestrictions { acknowledgement } => {
-                                let Ok(acknowledgement) = serde_json::from_str(&acknowledgement) else { break Err(invalid()); };
-                                port.source.acknowledge_restrictions(acknowledgement).map(|()| NativeAuthorityResponse::Applied)
-                            },
-                            _ => unreachable!("only synchronous source controls are handled here"),
-                        };
+                    NativeRuntimeCommand::Snapshot {} => {
+                        let response = port.source.snapshot().map(|snapshot| NativeAuthorityResponse::Source { snapshot });
                         calls.insert(id.clone(), Call { active: active.clone(), abort: None });
                         let response = Box::new(response);
                         if outputs.try_send(Outbound::Reply { id, active, response }).is_err() { break Err(invalid()); }
@@ -267,7 +259,6 @@ where
                         let (challenge, operation) = match command {
                             NativeRuntimeCommand::Export { challenge } => (challenge, SourceOperation::Export),
                             NativeRuntimeCommand::ExportWithBiometric { challenge, prompt_message } => (challenge, SourceOperation::BiometricExport(prompt_message)),
-                            NativeRuntimeCommand::RevalidateIndependentRestrictions { challenge } => (challenge, SourceOperation::RevalidateIndependentRestrictions),
                             _ => unreachable!("only source challenge commands are spawned"),
                         };
                         let Ok(challenge) = serde_json::from_str(&challenge) else { break Err(invalid()); };
@@ -277,7 +268,6 @@ where
                             let response = match operation {
                                 SourceOperation::BiometricExport(prompt) => source.export_with_biometric(challenge, prompt).await,
                                 SourceOperation::Export => source.export(challenge).await.map(|reply| NativeAuthorityResponse::Exported { reply }),
-                                SourceOperation::RevalidateIndependentRestrictions => source.revalidate_independent_restrictions(challenge).await.map(|reply| NativeAuthorityResponse::IndependentRestrictionsRevalidated { reply }),
                             };
                             Finished::Call { id: call_id, response: Box::new(response) }
                         });
@@ -394,167 +384,6 @@ mod tests {
             .await
             .unwrap()
             .unwrap()
-    }
-
-    #[tokio::test]
-    async fn framed_independent_revalidation_refusal_preserves_the_source_port() {
-        let (_directory, native) = native().await;
-        let (mut client, task, source) = connect(native.clone()).await;
-        // The frame is well formed but refers to no installed Account. Core must refuse this
-        // authority request without treating the new closed command as a broken transport.
-        let scope = serde_json::json!({
-            "accountId":"absent-account", "incarnation":"absent-generation",
-            "serverUrl":"https://native-revalidation.test", "userId":"absent-user",
-            "lockEpoch":"0"
-        });
-        let challenge = serde_json::json!({
-            "version":1, "challengeId":"absent-challenge", "extensionId":source.extension_id,
-            "sourceOwner":source.owner_id, "sourceChannel":source.channel_id,
-            "sourceTransport":source.transport_id, "sourceKeyGeneration":"0",
-            "destinationOwner":"consumer-owner", "destinationChannel":"consumer-channel",
-            "destinationTransport":"consumer-transport", "source":scope, "destination":scope,
-            "newDestination":false, "destinationInsecureTransportConfirmed":false,
-            "purpose":{
-                "type":"revalidateIndependentRestrictions", "restrictionFrontier":"0",
-                "restrictionChainDigest":source.restriction_chain_digest,
-                "excludedVaultIds":["d87bb04e-5a15-4072-9cc7-29ff1c363af9"]
-            }
-        });
-        write_frame(&mut client, &serde_json::json!({
-            "protocolVersion":2, "requestId":"revalidate-absent",
-            "command":{"type":"revalidateIndependentRestrictions", "challenge":challenge.to_string()}
-        })).await.unwrap();
-        let refused = tokio::time::timeout(std::time::Duration::from_secs(5), async {
-            loop {
-                let response: NativeRuntimeMessage = read_frame(&mut client).await?;
-                if let NativeRuntimeMessage::Reply {
-                    request_id,
-                    failed,
-                    payload,
-                } = response
-                {
-                    let error =
-                        serde_json::from_str::<RuntimeError>(&payload).map_err(io::Error::other)?;
-                    return Ok::<_, io::Error>((request_id, failed, error.code));
-                }
-            }
-        })
-        .await;
-        if matches!(refused, Ok(Ok(_))) {
-            write_frame(
-                &mut client,
-                &NativeRuntimeRequest {
-                    protocol_version: 2,
-                    request_id: "after-refused-revalidation".into(),
-                    command: NativeRuntimeCommand::Snapshot {},
-                },
-            )
-            .await
-            .unwrap();
-            let current = snapshot_reply(&mut client, "after-refused-revalidation").await;
-            assert_eq!(current.channel_id, source.channel_id);
-        }
-        drop(client);
-        let ended = finished(task).await;
-        native.shutdown().await.unwrap();
-        let (id, failed, code) = refused
-            .expect("bounded native revalidation reply")
-            .expect("revalidation refusal must be a Core result, not native EOF");
-        assert_eq!(id, "revalidate-absent");
-        assert!(failed);
-        assert_eq!(code, bittery_client_core::RuntimeErrorCode::AccountMissing);
-        ended.unwrap();
-    }
-
-    #[tokio::test]
-    async fn framed_native_acknowledgements_are_bound_to_the_owning_source_port() {
-        let (_directory, native) = native().await;
-        let consumer_directory = tempfile::tempdir().unwrap();
-        let consumer = NativeRuntime::open(
-            consumer_directory.path(),
-            AuthClientConfig::new(
-                "native-acknowledgement-consumer".into(),
-                ClientPlatform::Extension,
-                "test".into(),
-            )
-            .unwrap(),
-        )
-        .await
-        .unwrap();
-        let control = super::super::native::source_acceptance::destination_control(&consumer);
-        let (mut first, first_task, first_snapshot) = connect(native.clone()).await;
-        let (mut second, second_task, second_snapshot) = connect(native.clone()).await;
-        let channel = control
-            .attach_desktop(first_snapshot, "acknowledgement-consumer-port".into())
-            .await
-            .unwrap();
-        let acknowledgement = control.restriction_acknowledgement(&channel).unwrap();
-        assert_eq!(acknowledgement.frontier, 0);
-        for (stream, id, expected_failure) in [
-            (&mut first, "acknowledge", false),
-            (&mut second, "foreign-acknowledge", true),
-        ] {
-            write_frame(
-                stream,
-                &serde_json::json!({
-                    "protocolVersion":2,
-                    "requestId":id,
-                    "command":{
-                        "type":"acknowledgeRestrictions",
-                        "acknowledgement":serde_json::to_string(&acknowledgement).unwrap()
-                    }
-                }),
-            )
-            .await
-            .unwrap();
-            loop {
-                let response: NativeRuntimeMessage =
-                    tokio::time::timeout(std::time::Duration::from_secs(5), read_frame(stream))
-                        .await
-                        .unwrap()
-                        .expect(
-                            "the native port must return a correlated Core acknowledgement result",
-                        );
-                if let NativeRuntimeMessage::Reply {
-                    request_id,
-                    failed,
-                    payload,
-                } = response
-                {
-                    assert_eq!(request_id, id);
-                    assert_eq!(failed, expected_failure);
-                    if !failed {
-                        assert!(matches!(
-                            serde_json::from_str::<NativeAuthorityResponse>(&payload).unwrap(),
-                            NativeAuthorityResponse::Applied
-                        ));
-                    }
-                    break;
-                }
-            }
-        }
-        write_frame(
-            &mut second,
-            &NativeRuntimeRequest {
-                protocol_version: 2,
-                request_id: "after-foreign-acknowledgement".into(),
-                command: NativeRuntimeCommand::Snapshot {},
-            },
-        )
-        .await
-        .unwrap();
-        assert_eq!(
-            snapshot_reply(&mut second, "after-foreign-acknowledgement")
-                .await
-                .channel_id,
-            second_snapshot.channel_id
-        );
-        drop(first);
-        drop(second);
-        finished(first_task).await.unwrap();
-        finished(second_task).await.unwrap();
-        consumer.shutdown().await.unwrap();
-        native.shutdown().await.unwrap();
     }
 
     #[tokio::test]

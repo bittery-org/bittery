@@ -66,11 +66,10 @@ fn duplicate_request(account_id: AccountId, item: &ItemProjection, title: &str) 
 
 fn decrypted_overlay(runtime: &Runtime, account_id: &AccountId, item_id: &str) -> ItemDraft {
     let snapshot = runtime.replica().snapshot(account_id).unwrap();
-    let overlay = snapshot
-        .items
-        .iter()
-        .find(|row| row.item_id == item_id)
-        .unwrap();
+    let is_about_it =
+        |operation: &&Arc<OperationRecord>| operation.target.item_id() == Some(item_id);
+    let operation = snapshot.operations.values().find(is_about_it).unwrap();
+    let overlay = operation.overlay.as_ref().unwrap();
     let plaintext = decrypt_with_aad(
         &EncryptedData {
             ciphertext: overlay.encrypted_data.clone(),
@@ -79,15 +78,15 @@ fn decrypted_overlay(runtime: &Runtime, account_id: &AccountId, item_id: &str) -
         },
         &TEST_VAULT_KEY,
         &AadContext {
-            vault_id: overlay.vault_id.clone(),
-            entity_id: overlay.item_id.clone(),
+            vault_id: operation.vault_id().into(),
+            entity_id: item_id.into(),
             entity_type: "item".into(),
             version: overlay.encryption_version as u64,
             user_id: USER.into(),
         },
     )
     .unwrap();
-    bootstrap::decode_item_plaintext(&plaintext, &overlay.category).unwrap()
+    item_content::decode_item_plaintext(&plaintext, &overlay.category).unwrap()
 }
 
 #[tokio::test]
@@ -120,7 +119,7 @@ async fn removal_uses_exact_public_selection_and_keeps_sibling_private_metadata(
     let snapshot = runtime.replica().snapshot(&account_id).unwrap();
     let operation = snapshot
         .operations
-        .iter()
+        .values()
         .find(|op| op.operation_id == operation_id)
         .unwrap();
     assert_eq!(operation.kind, OperationKind::UpdateItem);
@@ -188,7 +187,6 @@ async fn removal_refuses_replacement_stale_scope_ambiguity_and_pending_conflict(
             .is_err());
         let snapshot = runtime.replica().snapshot(&account_id).unwrap();
         assert!(snapshot.operations.is_empty());
-        assert!(snapshot.items.is_empty());
     }
 
     // An accepted same-Item owner cannot be rewritten by a stale removal selection.
@@ -283,16 +281,12 @@ async fn duplicate_keeps_real_credential_and_all_categories_in_same_vault() {
         let snapshot = runtime.replica().snapshot(&account_id).unwrap();
         let operation = snapshot
             .operations
-            .iter()
-            .find(|op| op.item_id() == new_id)
+            .values()
+            .find(|operation| operation.target.item_id() == Some(new_id.as_str()))
             .unwrap();
         assert_eq!(operation.kind, OperationKind::CreateItem);
         assert_eq!(operation.target.vault_id(), TEST_VAULT_ID);
-        let overlay = snapshot
-            .items
-            .iter()
-            .find(|row| row.item_id == new_id)
-            .unwrap();
+        let overlay = operation.overlay.as_ref().unwrap();
         assert!(overlay.attachments.is_empty());
         assert!(overlay.deleted_at.is_none());
         let duplicated = decrypted_overlay(&runtime, &account_id, &new_id);
@@ -410,31 +404,11 @@ async fn duplicate_reads_a_failed_overlay_without_inventing_confirmed_authority(
             .await
             .unwrap(),
     );
-    let request_fingerprint = runtime
-        .replica()
-        .snapshot(&account_id)
-        .unwrap()
-        .operations
-        .iter()
-        .find(|operation| operation.operation_id == operation_id)
-        .unwrap()
-        .request_fingerprint;
-    commit_mutation(
-        &runtime,
-        &account_id,
-        PlanMutation::RetainRejection {
-            outcome: crate::replica::ObservedOutcome {
-                operation_id,
-                request_fingerprint,
-                result: crate::replica::OperationOutcomeResult::Rejected {
-                    code: crate::replica::OperationRejectionCode::VaultReadOnly,
-                },
-            },
-        },
-    )
-    .await
-    .unwrap();
-    runtime.decrypt_visible_items(&account_id).unwrap();
+    runtime.edit_account(&account_id, |state| {
+        state.change_waiting(&operation_id, |operation| {
+            operation.rejected = Some(crate::replica::RejectionCode::VaultKeySuperseded);
+        })
+    });
     let failed = visible(&runtime, &account_id).items.remove(0);
     assert_eq!(failed.status, ItemProjectionStatus::Failed);
     assert!(failed.edit_guard.is_none());
@@ -442,23 +416,6 @@ async fn duplicate_reads_a_failed_overlay_without_inventing_confirmed_authority(
         failed.duplicate_source_guard.as_ref().unwrap().source,
         DuplicateSourceGuard::AcceptedOverlay { .. }
     ));
-    let before_refused_edit = runtime.replica().snapshot(&account_id).unwrap();
-    assert!(runtime
-        .request(
-            RuntimeRequest::UpdateItem {
-                account_id: account_id.clone(),
-                item_id: "item-existing".into(),
-                guard: original.edit_guard.clone().unwrap(),
-                draft: draft(),
-            },
-            RequestCancellation::new(),
-        )
-        .await
-        .is_err());
-    assert_eq!(
-        runtime.replica().snapshot(&account_id).unwrap(),
-        before_refused_edit
-    );
     let mut foreign_owner = duplicate_request(account_id.clone(), &failed, "Wrong");
     if let RuntimeRequest::DuplicateItem { source_guard, .. } = &mut foreign_owner {
         source_guard.source = DuplicateSourceGuard::AcceptedOverlay {
@@ -551,14 +508,7 @@ async fn duplicate_accepts_readable_trashed_source_and_refuses_wrong_guard_scope
     );
     let copy = decrypted_overlay(&runtime, &account_id, &new_id);
     assert_eq!(copy.title(), "Copy");
-    assert!(runtime
-        .replica()
-        .snapshot(&account_id)
-        .unwrap()
-        .items
-        .iter()
-        .find(|row| row.item_id == new_id)
-        .unwrap()
-        .deleted_at
-        .is_none());
+    let shown = visible(&runtime, &account_id).items;
+    let copy = shown.iter().find(|item| item.item_id == new_id).unwrap();
+    assert!(copy.deleted_at.is_none());
 }

@@ -31,7 +31,6 @@ pub(super) struct FileScope {
     epoch: String,
     caller: String,
     vault_id: String,
-    vault_epoch: String,
 }
 
 #[derive(Default)]
@@ -42,24 +41,11 @@ struct State {
     closed: bool,
     callers: HashSet<String>,
     accounts: HashMap<AccountId, Epoch>,
-    vaults: HashMap<(AccountId, String), VaultEpoch>,
     entries: HashMap<String, Entry>,
 }
 struct Epoch {
     identity: String,
     retired: bool,
-}
-struct VaultEpoch {
-    identity: String,
-    retired: bool,
-    drained: bool,
-}
-fn vault_epoch() -> VaultEpoch {
-    VaultEpoch {
-        identity: identity(),
-        retired: false,
-        drained: false,
-    }
 }
 struct Entry {
     scope: FileScope,
@@ -155,20 +141,11 @@ impl NativeFileCapabilities {
         if epoch.retired {
             return Err(SourceError::Cancelled);
         }
-        let account_epoch = epoch.identity.clone();
-        let vault = state
-            .vaults
-            .entry((account_id.clone(), vault_id.to_owned()))
-            .or_insert_with(vault_epoch);
-        if vault.retired {
-            return Err(SourceError::Cancelled);
-        }
         Ok(FileScope {
             account_id,
-            epoch: account_epoch,
+            epoch: epoch.identity.clone(),
             caller: caller.identity.clone(),
             vault_id: vault_id.to_owned(),
-            vault_epoch: vault.identity.clone(),
         })
     }
 
@@ -242,109 +219,6 @@ impl NativeFileCapabilities {
         Ok(id)
     }
 
-    async fn retire_vaults(
-        &self,
-        account_id: &AccountId,
-        vault_ids: &[String],
-    ) -> Result<(), SourceError> {
-        if account_id.as_str().is_empty() || vault_ids.iter().any(String::is_empty) {
-            return Err(SourceError::Invariant);
-        }
-        let account_id = account_id.clone();
-        let targets = {
-            let mut state = self.0.lock().map_err(|_| SourceError::Source)?;
-            if state.closed {
-                return Ok(());
-            }
-            let mut targets = HashMap::new();
-            for vault_id in vault_ids {
-                let epoch = state
-                    .vaults
-                    .entry((account_id.clone(), vault_id.clone()))
-                    .or_insert_with(vault_epoch);
-                epoch.retired = true;
-                targets.insert(vault_id.clone(), epoch.identity.clone());
-            }
-            targets
-        };
-        self.run(move |state| {
-            // Blocking IO/finalization already owns this same mutex until it finishes. Removing
-            // entries closes their OS files before acknowledging drain, even if the awaiter drops.
-            // Captured identities keep an older queued cleanup from touching a re-admitted scope.
-            state.entries.retain(|_, entry| {
-                entry.scope.account_id != account_id
-                    || targets.get(&entry.scope.vault_id) != Some(&entry.scope.vault_epoch)
-            });
-            for (vault_id, expected) in targets {
-                if let Some(epoch) = state.vaults.get_mut(&(account_id.clone(), vault_id)) {
-                    if epoch.identity == expected {
-                        epoch.drained = true;
-                    }
-                }
-            }
-            Ok(())
-        })
-        .await
-    }
-
-    fn complete_vault_retirement(
-        &self,
-        account_id: &AccountId,
-        vault_ids: &[String],
-    ) -> Result<(), SourceError> {
-        if account_id.as_str().is_empty() || vault_ids.iter().any(String::is_empty) {
-            return Err(SourceError::Invariant);
-        }
-        let mut state = self.0.lock().map_err(|_| SourceError::Source)?;
-        if state.closed
-            || state
-                .accounts
-                .get(account_id)
-                .is_some_and(|epoch| epoch.retired)
-        {
-            return Err(SourceError::Cancelled);
-        }
-        if vault_ids.iter().any(|vault_id| {
-            state
-                .vaults
-                .get(&(account_id.clone(), vault_id.clone()))
-                .is_some_and(|epoch| epoch.retired && !epoch.drained)
-        }) {
-            return Err(SourceError::Source);
-        }
-        // Only Core's fresh authority admission calls this primitive. Replays are idempotent;
-        // rotating a generation never makes a captured dialog scope or a prior handle valid.
-        for vault_id in vault_ids {
-            if let Some(epoch) = state
-                .vaults
-                .get_mut(&(account_id.clone(), vault_id.clone()))
-            {
-                if epoch.retired {
-                    *epoch = vault_epoch();
-                }
-            }
-        }
-        Ok(())
-    }
-
-    fn forget_vaults(&self, account_id: &AccountId) -> Result<(), SourceError> {
-        let mut state = self.0.lock().map_err(|_| SourceError::Source)?;
-        if !state.closed
-            && (!state
-                .accounts
-                .get(account_id)
-                .is_some_and(|epoch| epoch.retired)
-                || state
-                    .entries
-                    .values()
-                    .any(|entry| entry.scope.account_id == *account_id))
-        {
-            return Err(SourceError::Invariant);
-        }
-        state.vaults.retain(|(account, _), _| account != account_id);
-        Ok(())
-    }
-
     async fn retire(&self, account_id: Option<AccountId>) -> Result<(), SourceError> {
         self.run(move |state| {
             if let Some(account_id) = account_id {
@@ -363,7 +237,6 @@ impl NativeFileCapabilities {
                 state.closed = true;
                 state.entries.clear();
                 state.callers.clear();
-                state.vaults.clear();
                 state.accounts.clear();
             }
             Ok(())
@@ -412,10 +285,6 @@ impl State {
                 .accounts
                 .get(&scope.account_id)
                 .is_some_and(|epoch| !epoch.retired && epoch.identity == scope.epoch)
-            || !self
-                .vaults
-                .get(&(scope.account_id.clone(), scope.vault_id.clone()))
-                .is_some_and(|epoch| !epoch.retired && epoch.identity == scope.vault_epoch)
         {
             Err(SourceError::Cancelled)
         } else {
@@ -496,26 +365,7 @@ impl AttachmentUploadSourcePort for NativeFileCapabilities {
     async fn complete_account_retirement(&self, account_id: &AccountId) -> Result<(), SourceError> {
         self.complete(account_id)
     }
-    async fn retire_vaults(
-        &self,
-        account_id: &AccountId,
-        vault_ids: &[String],
-    ) -> Result<(), SourceError> {
-        NativeFileCapabilities::retire_vaults(self, account_id, vault_ids).await
-    }
-    async fn complete_vault_retirement(
-        &self,
-        account_id: &AccountId,
-        vault_ids: &[String],
-    ) -> Result<(), SourceError> {
-        NativeFileCapabilities::complete_vault_retirement(self, account_id, vault_ids)
-    }
-    async fn forget_account_vault_retirements(
-        &self,
-        account_id: &AccountId,
-    ) -> Result<(), SourceError> {
-        self.forget_vaults(account_id)
-    }
+
     async fn retire_runtime(&self) -> Result<(), SourceError> {
         self.retire(None).await
     }
@@ -630,29 +480,7 @@ impl AttachmentDownloadSinkPort for NativeFileCapabilities {
     async fn complete_account_retirement(&self, account_id: &AccountId) -> Result<(), SinkError> {
         self.complete(account_id).map_err(sink_error)
     }
-    async fn retire_vaults(
-        &self,
-        account_id: &AccountId,
-        vault_ids: &[String],
-    ) -> Result<(), SinkError> {
-        NativeFileCapabilities::retire_vaults(self, account_id, vault_ids)
-            .await
-            .map_err(sink_error)
-    }
-    async fn complete_vault_retirement(
-        &self,
-        account_id: &AccountId,
-        vault_ids: &[String],
-    ) -> Result<(), SinkError> {
-        NativeFileCapabilities::complete_vault_retirement(self, account_id, vault_ids)
-            .map_err(sink_error)
-    }
-    async fn forget_account_vault_retirements(
-        &self,
-        account_id: &AccountId,
-    ) -> Result<(), SinkError> {
-        self.forget_vaults(account_id).map_err(sink_error)
-    }
+
     async fn retire_runtime(&self) -> Result<(), SinkError> {
         self.retire(None).await.map_err(sink_error)
     }
@@ -1008,261 +836,6 @@ mod tests {
                 .unwrap_err(),
             SourceError::Cancelled
         );
-    }
-
-    #[tokio::test]
-    async fn vault_retirement_closes_unused_and_claimed_files_but_preserves_moved_ids() {
-        let directory = tempfile::tempdir().unwrap();
-        let registry = NativeFileCapabilities::default();
-        let caller = registry.caller().unwrap();
-        let mut claimed = Vec::new();
-        let mut unused = Vec::new();
-        for (account, vault) in [
-            ("account-a", "hidden"),
-            ("account-a", "visible"),
-            ("account-b", "hidden"),
-        ] {
-            let (mut selection, file) = selected(directory.path(), b"selected plaintext");
-            selection.account_id = AccountId::from(account);
-            let scope = registry
-                .scope(&caller, selection.account_id.clone(), vault)
-                .unwrap();
-            let id = registry
-                .grant_upload(scope.clone(), selection.clone(), file)
-                .unwrap();
-            let mut source = claim(&registry, &selection, &id, vault).await.unwrap();
-            source.begin(RequestCancellation::new()).await.unwrap();
-            let id = registry
-                .grant_upload(
-                    scope.clone(),
-                    selection.clone(),
-                    File::open(directory.path().join("source")).unwrap(),
-                )
-                .unwrap();
-            let destination = directory.path().join(format!("{account}-{vault}"));
-            std::fs::write(&destination, b"previous user data").unwrap();
-            let sink_id = registry
-                .grant_download(
-                    scope.clone(),
-                    "same-attachment".into(),
-                    tempfile::tempfile_in(directory.path()).unwrap(),
-                    destination.clone(),
-                )
-                .unwrap();
-            let mut sink = AttachmentDownloadSinkPort::claim(
-                &registry,
-                &selection.account_id,
-                vault,
-                "same-attachment",
-                &sink_id,
-            )
-            .unwrap();
-            sink.begin().await.unwrap();
-            sink.write(b"unverified plaintext").await.unwrap();
-            let unused_sink = registry
-                .grant_download(
-                    scope.clone(),
-                    "same-attachment".into(),
-                    tempfile::tempfile_in(directory.path()).unwrap(),
-                    destination.clone(),
-                )
-                .unwrap();
-            unused.push((selection, scope, id, unused_sink));
-            claimed.push((source, sink, destination));
-        }
-        registry
-            .retire_vaults(&AccountId::from("account-a"), &["hidden".into()])
-            .await
-            .unwrap();
-        for (
-            index,
-            ((selection, scope, source_id, sink_id), (mut source, mut sink, destination)),
-        ) in unused.into_iter().zip(claimed).enumerate()
-        {
-            if index == 0 {
-                assert!(source.next_chunk(RequestCancellation::new()).await.is_err());
-                assert!(sink.write(b"late plaintext").await.is_err());
-                assert!(sink.commit().await.is_err());
-                assert!(claim(&registry, &selection, &source_id, &scope.vault_id)
-                    .await
-                    .is_err());
-                assert!(AttachmentDownloadSinkPort::claim(
-                    &registry,
-                    &selection.account_id,
-                    &scope.vault_id,
-                    "same-attachment",
-                    &sink_id
-                )
-                .is_err());
-                assert!(
-                    registry
-                        .grant_upload(
-                            scope,
-                            selection.clone(),
-                            File::open(directory.path().join("source")).unwrap()
-                        )
-                        .is_err(),
-                    "a pre-dialog scope cannot grant late into a retired Vault"
-                );
-                assert_eq!(std::fs::read(destination).unwrap(), b"previous user data");
-                assert!(registry
-                    .scope(&caller, selection.account_id, "hidden")
-                    .is_err());
-            } else {
-                assert_eq!(
-                    source
-                        .next_chunk(RequestCancellation::new())
-                        .await
-                        .unwrap()
-                        .unwrap(),
-                    b"selected plaintext"
-                );
-                sink.commit().await.unwrap();
-                assert_eq!(std::fs::read(destination).unwrap(), b"unverified plaintext");
-                assert!(claim(&registry, &selection, &source_id, &scope.vault_id)
-                    .await
-                    .is_ok());
-                assert!(AttachmentDownloadSinkPort::claim(
-                    &registry,
-                    &selection.account_id,
-                    &scope.vault_id,
-                    "same-attachment",
-                    &sink_id
-                )
-                .is_ok());
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn only_explicit_vault_readmission_opens_a_new_scope_generation() {
-        let directory = tempfile::tempdir().unwrap();
-        let (selection, file) = selected(directory.path(), b"source");
-        let registry = NativeFileCapabilities::default();
-        let caller = registry.caller().unwrap();
-        let old = registry
-            .scope(&caller, selection.account_id.clone(), "hidden")
-            .unwrap();
-        let old_id = registry
-            .grant_upload(old.clone(), selection.clone(), file)
-            .unwrap();
-        registry
-            .retire_vaults(&selection.account_id, &["hidden".into(), "hidden".into()])
-            .await
-            .unwrap();
-        registry
-            .retire_vaults(&selection.account_id, &["hidden".into()])
-            .await
-            .unwrap();
-        AttachmentUploadSourcePort::retire_account(&registry, &selection.account_id)
-            .await
-            .unwrap();
-        AttachmentUploadSourcePort::complete_account_retirement(&registry, &selection.account_id)
-            .await
-            .unwrap();
-        assert!(
-            registry
-                .scope(&caller, selection.account_id.clone(), "hidden")
-                .is_err(),
-            "ordinary Account unlock cannot re-admit a hidden Vault"
-        );
-        assert!(registry
-            .scope(&caller, selection.account_id.clone(), "visible")
-            .is_ok());
-        registry
-            .complete_vault_retirement(&selection.account_id, &["hidden".into()])
-            .unwrap();
-        let fresh = registry
-            .scope(&caller, selection.account_id.clone(), "hidden")
-            .unwrap();
-        assert!(claim(&registry, &selection, &old_id, "hidden")
-            .await
-            .is_err());
-        assert!(registry
-            .grant_upload(
-                old,
-                selection.clone(),
-                File::open(directory.path().join("source")).unwrap()
-            )
-            .is_err());
-        let id = registry
-            .grant_upload(
-                fresh,
-                selection.clone(),
-                File::open(directory.path().join("source")).unwrap(),
-            )
-            .unwrap();
-        assert!(claim(&registry, &selection, &id, "hidden").await.is_ok());
-    }
-
-    #[test]
-    fn queued_vault_retirement_fences_before_await_and_owns_dropped_cleanup() {
-        tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .max_blocking_threads(1)
-            .build()
-            .unwrap()
-            .block_on(async {
-                let directory = tempfile::tempdir().unwrap();
-                let (selection, file) = selected(directory.path(), b"source");
-                let registry = NativeFileCapabilities::default();
-                let caller = registry.caller().unwrap();
-                let old = registry
-                    .scope(&caller, selection.account_id.clone(), "hidden")
-                    .unwrap();
-                let id = registry
-                    .grant_upload(old.clone(), selection.clone(), file)
-                    .unwrap();
-                let (started_tx, started_rx) = std::sync::mpsc::channel();
-                let (release_tx, release_rx) = std::sync::mpsc::channel();
-                let occupied = tokio::task::spawn_blocking(move || {
-                    started_tx.send(()).unwrap();
-                    let _ = release_rx.recv();
-                });
-                started_rx.recv().unwrap();
-                let vaults = ["hidden".into()];
-                let mut retirement =
-                    Box::pin(registry.retire_vaults(&selection.account_id, &vaults));
-                std::future::poll_fn(|context| {
-                    assert!(std::future::Future::poll(retirement.as_mut(), context).is_pending());
-                    std::task::Poll::Ready(())
-                })
-                .await;
-                assert!(
-                    registry
-                        .scope(&caller, selection.account_id.clone(), "hidden")
-                        .is_err(),
-                    "retirement intent must fence before queued physical cleanup"
-                );
-                assert!(
-                    registry
-                        .complete_vault_retirement(&selection.account_id, &vaults)
-                        .is_err(),
-                    "fresh admission must wait for actual drain"
-                );
-                drop(retirement);
-                release_tx.send(()).unwrap();
-                occupied.await.unwrap();
-                // Await the same idempotent primitive; the dropped first waiter's job still owns its cleanup.
-                registry
-                    .retire_vaults(&selection.account_id, &vaults)
-                    .await
-                    .unwrap();
-                assert!(claim(&registry, &selection, &id, "hidden").await.is_err());
-                registry
-                    .complete_vault_retirement(&selection.account_id, &vaults)
-                    .unwrap();
-                assert!(registry
-                    .scope(&caller, selection.account_id.clone(), "hidden")
-                    .is_ok());
-                assert!(registry
-                    .grant_upload(
-                        old,
-                        selection,
-                        File::open(directory.path().join("source")).unwrap()
-                    )
-                    .is_err());
-            });
     }
 
     #[tokio::test]

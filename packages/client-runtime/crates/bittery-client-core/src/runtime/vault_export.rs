@@ -279,52 +279,31 @@ impl Runtime {
     /// row depends on. Foreground Export uses this exact scope.
     pub(super) fn vault_export_capture_scopes(
         &self,
-        snapshot: &crate::replica::ReplicaSnapshot,
+        snapshot: &AccountState,
         requested_vault_ids: &[String],
         captured_items: &[crate::VaultExportItem],
     ) -> Result<Vec<String>, RuntimeError> {
         let visible = visible_vaults(snapshot);
         let mut unique = HashSet::new();
         for vault_id in requested_vault_ids {
-            if !unique.insert(vault_id)
-                || !visible.iter().any(|vault| &vault.vault_id == vault_id)
-                || self.vault_is_fenced(snapshot, vault_id)
+            if !unique.insert(vault_id) || !visible.iter().any(|vault| &vault.vault_id == vault_id)
             {
                 return Err(export_retired());
             }
         }
         let mut captured_vault_ids = requested_vault_ids.to_vec();
-        for item in captured_items
-            .iter()
-            .filter(|item| item.status != crate::ItemProjectionStatus::Authoritative)
-        {
-            let Some(overlay) = snapshot.items.iter().find(|overlay| {
-                overlay.item_id == item.item_id && overlay.vault_id == item.vault_id
-            }) else {
-                return Err(export_retired());
-            };
-            if let Some(operation) = snapshot
-                .operations
-                .iter()
-                .find(|operation| operation.operation_id == overlay.operation_id)
-            {
-                if operation.target.item_id() != Some(item.item_id.as_str())
-                    || operation.vault_id() != item.vault_id
-                {
-                    return Err(export_retired());
-                }
-                captured_vault_ids.extend(operation.accepted_vault_ids()?);
-            } else if item.status == crate::ItemProjectionStatus::Pending {
-                return Err(export_retired());
+        for item in captured_items {
+            // A Move that waits is about the Vault it comes from as well.
+            if let Some(operation) = snapshot.waiting_change_of(&item.item_id) {
+                captured_vault_ids.extend(operation.vault_ids());
             }
-            // A Failed local overlay has no live Operation. Its current Vault
-            // supplies the same scope used by ordinary projection retirement filtering.
         }
         captured_vault_ids.sort();
         captured_vault_ids.dedup();
-        if captured_vault_ids.iter().any(|id| {
-            !visible.iter().any(|vault| &vault.vault_id == id) || self.vault_is_fenced(snapshot, id)
-        }) {
+        if captured_vault_ids
+            .iter()
+            .any(|id| !visible.iter().any(|vault| &vault.vault_id == id))
+        {
             return Err(export_retired());
         }
         Ok(captured_vault_ids)
@@ -334,7 +313,7 @@ impl Runtime {
     /// held. Only VaultExport may call this; ordinary Items never receive these private drafts.
     pub(super) fn private_vault_export_items(
         &self,
-        snapshot: &crate::replica::ReplicaSnapshot,
+        snapshot: &AccountState,
         selected: &crate::ItemsProjection,
     ) -> Result<Vec<crate::VaultExportItem>, RuntimeError> {
         if selected.account_id != snapshot.account_id
@@ -342,11 +321,6 @@ impl Runtime {
         {
             return Err(export_retired());
         }
-        let generation = snapshot
-            .bootstrap
-            .active_generation
-            .as_ref()
-            .ok_or_else(export_retired)?;
         let key = self
             .copy_live_vault_key_material(&snapshot.account_id, &snapshot.incarnation)
             .ok_or_else(export_retired)?;
@@ -356,32 +330,34 @@ impl Runtime {
                 if item.account_id != snapshot.account_id || item.deleted_at.is_some() {
                     return Err(export_retired());
                 }
-                let vault = snapshot
-                    .bootstrap
-                    .vaults
-                    .get(&(generation.clone(), item.vault_id.clone()))
-                    .ok_or_else(export_retired)?;
+                let vault = snapshot.vault(&item.vault_id).ok_or_else(export_retired)?;
                 let data = if item.status == crate::ItemProjectionStatus::Authoritative {
                     let row = snapshot
-                        .bootstrap
-                        .items
-                        .get(&(generation.clone(), item.item_id.clone()))
+                        .item(&item.item_id)
                         .filter(|row| row.vault_id == item.vault_id)
                         .ok_or_else(export_retired)?;
-                    super::bootstrap::decrypt_item(
+                    super::item_content::decrypt_item(
                         &key,
                         &snapshot.user_id,
                         vault,
-                        &super::bootstrap::SealedItem::from_authority(row),
+                        &super::item_content::SealedItem::from_authority(row),
                         &row.category,
                     )?
                 } else {
-                    let row = snapshot
-                        .items
-                        .iter()
-                        .find(|row| row.item_id == item.item_id && row.vault_id == item.vault_id)
-                        .ok_or_else(export_retired)?;
-                    super::reseal::decrypt_overlay(&key, &snapshot.user_id, vault, row)?
+                    let guard = item.duplicate_source_guard.as_ref();
+                    let Some(crate::protocol::DuplicateSourceGuard::AcceptedOverlay {
+                        operation_id,
+                    }) = guard.map(|guard| &guard.source)
+                    else {
+                        return Err(export_retired());
+                    };
+                    super::shown_items::open_shown_change(
+                        snapshot,
+                        &key,
+                        operation_id,
+                        &item.item_id,
+                    )
+                    .ok_or_else(export_retired)?
                 };
                 Ok(crate::VaultExportItem {
                     account_id: item.account_id.clone(),
@@ -608,10 +584,11 @@ impl ObservationHandle {
             return Err(export_retired());
         }
         let visible = visible_vaults(&current);
-        if export.vault_ids.iter().any(|id| {
-            !visible.iter().any(|vault| &vault.vault_id == id)
-                || runtime.vault_is_fenced(&current, id)
-        }) {
+        if export
+            .vault_ids
+            .iter()
+            .any(|id| !visible.iter().any(|vault| &vault.vault_id == id))
+        {
             return Err(export_retired());
         }
         let guard = export.guard.as_ref().ok_or_else(export_retired)?;
@@ -676,9 +653,11 @@ impl Runtime {
             return;
         }
         let visible = visible_vaults(&current);
-        if export.vault_ids.iter().any(|id| {
-            !visible.iter().any(|vault| &vault.vault_id == id) || self.vault_is_fenced(&current, id)
-        }) {
+        if export
+            .vault_ids
+            .iter()
+            .any(|id| !visible.iter().any(|vault| &vault.vault_id == id))
+        {
             return;
         }
         let Some(mut captured) = export.pending.take() else {

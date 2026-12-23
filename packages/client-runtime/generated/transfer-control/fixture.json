@@ -58,24 +58,6 @@
       "type": "completeAccountRetirement"
     },
     {
-      "accountId": "account-1",
-      "type": "retireVaults",
-      "vaultIds": [
-        "vault-1"
-      ]
-    },
-    {
-      "accountId": "account-1",
-      "type": "completeVaultRetirement",
-      "vaultIds": [
-        "vault-1"
-      ]
-    },
-    {
-      "accountId": "account-1",
-      "type": "forgetAccountVaultRetirements"
-    },
-    {
       "type": "retireRuntime"
     }
   ],
@@ -135,24 +117,6 @@
     {
       "accountId": "account-1",
       "type": "completeAccountRetirement"
-    },
-    {
-      "accountId": "account-1",
-      "type": "retireVaults",
-      "vaultIds": [
-        "vault-1"
-      ]
-    },
-    {
-      "accountId": "account-1",
-      "type": "completeVaultRetirement",
-      "vaultIds": [
-        "vault-1"
-      ]
-    },
-    {
-      "accountId": "account-1",
-      "type": "forgetAccountVaultRetirements"
     },
     {
       "type": "retireRuntime"

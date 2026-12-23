@@ -7,6 +7,7 @@ use crate::platform_storage::{
 
 pub(super) struct InstallationDocuments<'a> {
     pub metadata: &'a AccountMetadataDocument,
+    pub travel_policy: &'a crate::platform_storage::VerifiedTravelModePolicy,
     pub quick_unlock: Option<&'a QuickUnlockDocument>,
     pub biometric_unlock: Option<&'a BiometricUnlockDocument>,
     pub current_session: Option<&'a CurrentSessionDocument>,
@@ -16,7 +17,7 @@ pub(super) enum InstallationCommitFailure {
     BeforeReplica(RuntimeError),
     AfterReplica {
         error: RuntimeError,
-        snapshot: Option<Box<ReplicaSnapshot>>,
+        snapshot: Option<Arc<AccountState>>,
     },
 }
 
@@ -24,9 +25,9 @@ impl Runtime {
     pub(super) async fn persist_account_installation(
         &self,
         original_catalog: Option<&DeviceCatalogDocument>,
-        previous_snapshot: Option<&ReplicaSnapshot>,
+        previous_snapshot: Option<&AccountState>,
         documents: InstallationDocuments<'_>,
-    ) -> Result<ReplicaSnapshot, InstallationCommitFailure> {
+    ) -> Result<Arc<AccountState>, InstallationCommitFailure> {
         let metadata = documents.metadata;
         let account_id = &metadata.account_id;
         let incarnation = &metadata.incarnation;
@@ -93,18 +94,17 @@ impl Runtime {
 
         let installed = match self
             .replica
-            .install_or_replace(
+            .install(
                 account_id.clone(),
                 metadata.user_id.clone(),
                 incarnation.clone(),
+                Some(documents.travel_policy),
             )
             .await
         {
             Ok(snapshot) => snapshot,
-            Err(error) => match self.replica.load_uncached(account_id).await {
-                Ok(durable)
-                    if durable_installation_is_unchanged(durable.as_ref(), previous_snapshot) =>
-                {
+            Err(error) => match self.replica.load(account_id).await {
+                Ok(durable) if durable.as_deref() == previous_snapshot => {
                     self.rollback_pre_replica_install(original_catalog, account_id, incarnation)
                         .await;
                     return Err(InstallationCommitFailure::BeforeReplica(error));
@@ -115,7 +115,7 @@ impl Runtime {
                 {
                     return Err(InstallationCommitFailure::AfterReplica {
                         error,
-                        snapshot: Some(Box::new(snapshot)),
+                        snapshot: Some(snapshot),
                     });
                 }
                 Ok(Some(snapshot)) => {
@@ -123,7 +123,7 @@ impl Runtime {
                         error: startup_invariant(
                             "Replica changed to an unexpected generation during installation",
                         ),
-                        snapshot: Some(Box::new(snapshot)),
+                        snapshot: Some(snapshot),
                     });
                 }
                 Ok(None) | Err(_) => {
@@ -151,7 +151,7 @@ impl Runtime {
         .await;
         promoted.map_err(|error| InstallationCommitFailure::AfterReplica {
             error,
-            snapshot: Some(Box::new(installed.clone())),
+            snapshot: Some(installed.clone()),
         })?;
         Ok(installed)
     }

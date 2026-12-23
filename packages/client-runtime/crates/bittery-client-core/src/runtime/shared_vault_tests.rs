@@ -106,7 +106,7 @@ async fn rsa_member_can_create_and_read_after_real_account_installation() {
         assert!(matches!(response, RuntimeResponse::Accepted { .. }));
     }
     assert_drafts(&runtime, &account_id, &cases);
-    let accepted = runtime.replica.snapshot(&account_id).unwrap().operations;
+    let accepted = stored_work(&runtime, &account_id);
     runtime
         .request(
             RuntimeRequest::Lock {
@@ -277,7 +277,6 @@ async fn incoming_personal_team_conversion_refreshes_owner_authority_without_rew
         ("team", &original_wrapper, "team-2"),
         ("personal", &personal_wrapper, "personal-3"),
     ] {
-        let before = runtime.replica.snapshot(&account_id).unwrap();
         stage_owner_conversion_authority(&http, &item, kind, wrapper, cursor);
         *http.changes_pages.lock().unwrap() = vec![json!({
             "cursor": { "id": cursor }, "hasMore": false, "requiresFullRefresh": false,
@@ -295,24 +294,18 @@ async fn incoming_personal_team_conversion_refreshes_owner_authority_without_rew
             .await
             .unwrap();
         let after = runtime.replica.snapshot(&account_id).unwrap();
-        assert_ne!(
-            after.bootstrap.active_generation,
-            before.bootstrap.active_generation
-        );
         assert_eq!(after.incarnation, initial.incarnation);
         assert_eq!(after.lock_epoch, initial.lock_epoch);
         assert_eq!(
             after.operations, accepted,
             "conversion changed accepted encrypted evidence"
         );
-        assert_eq!(after.receipts, initial.receipts);
         assert_eq!(
-            after.bootstrap.active_cursor,
+            after.cursor,
             crate::replica::SyncCursor::CapturedValue { id: cursor.into() }
         );
-        let authority = after.bootstrap.snapshot();
-        assert_eq!(authority.visible_vaults.len(), 1);
-        assert_eq!(authority.visible_vaults[0].encrypted_vault_key, *wrapper);
+        assert_eq!(after.vaults.len(), 1);
+        assert_eq!(after.vaults["vault-1"].encrypted_vault_key, *wrapper);
         let RuntimeProjection::Items(projection) = runtime
             .projection(&ObservationRequest::Items {
                 account_id: account_id.clone(),
@@ -335,7 +328,7 @@ async fn incoming_personal_team_conversion_refreshes_owner_authority_without_rew
             .unwrap();
         assert_eq!(existing.data.password(), Some("conversion-secret"));
         // New local admission must use the refreshed authoritative wrapper, preserving all older
-        // request bytes/fingerprints while retaining the same writable Owner role.
+        // request bytes while retaining the same writable Owner role.
         assert!(matches!(
             runtime
                 .request(create(), RequestCancellation::new())
@@ -343,11 +336,19 @@ async fn incoming_personal_team_conversion_refreshes_owner_authority_without_rew
                 .unwrap(),
             RuntimeResponse::Accepted { .. }
         ));
-        accepted = runtime.replica.snapshot(&account_id).unwrap().operations;
+        accepted = stored_work(&runtime, &account_id);
     }
     assert!(!http
         .requests()
         .iter()
         .any(|request| request["method"] == "PUT"));
     runtime.close().await;
+}
+
+fn stored_work(
+    runtime: &Runtime,
+    account_id: &AccountId,
+) -> std::collections::BTreeMap<String, Arc<OperationRecord>> {
+    let snapshot = runtime.replica.snapshot(account_id).unwrap();
+    snapshot.operations.clone()
 }

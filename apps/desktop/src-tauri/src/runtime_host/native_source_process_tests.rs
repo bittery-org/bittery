@@ -23,29 +23,12 @@ enum HelperControl {
     Travel {
         account_id: bittery_client_core::AccountId,
         enabled: bool,
-        restoration: TravelRestoration,
     },
     Shutdown,
 }
 
-#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-enum TravelRestoration {
-    BorrowedTransfer,
-    IndependentRevalidation,
-}
-
-impl TravelRestoration {
-    fn label(self) -> &'static str {
-        match self {
-            Self::BorrowedTransfer => "borrowed",
-            Self::IndependentRevalidation => "independent",
-        }
-    }
-
-    fn marker(self, enabled: bool) -> String {
-        format!("travel-{}-{enabled}", self.label())
-    }
+fn travel_marker(enabled: bool) -> String {
+    format!("travel-{enabled}")
 }
 
 const CHILD_DIRECTORY: &str = "BITTERY_NATIVE_SOURCE_PROCESS_CHILD_DIRECTORY";
@@ -101,11 +84,11 @@ async fn helper(directory: &Path) -> Result<(), Box<dyn std::error::Error>> {
                 Ok(HelperControl::Lock { account_id }) => InstalledAccounts::lock(&native, account_id).await.map_err(io::Error::other)?,
                 Ok(HelperControl::Unlock { account_id }) => installed.as_ref().ok_or("No populated source fixture")?
                     .unlock(&native, &account_id).await.map_err(io::Error::other)?,
-                Ok(HelperControl::Travel { account_id, enabled, restoration }) => {
+                Ok(HelperControl::Travel { account_id, enabled }) => {
                     installed.as_ref().ok_or("No populated source fixture")?
                         .set_travel(&native, &account_id, enabled).await.map_err(io::Error::other)?;
                     // A test control completion only; current authority still comes from native frames.
-                    std::fs::write(directory.join(restoration.marker(enabled)), b"completed")?;
+                    std::fs::write(directory.join(travel_marker(enabled)), b"completed")?;
                 },
                 Ok(HelperControl::Shutdown) => break,
                 Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => break,
@@ -447,9 +430,8 @@ async fn exported(
             .iter()
             .find(|account| account.scope.account_id == challenge.source.account_id)
         {
-            eprintln!("Native export refusal source diagnostics: same_scope={}, captured_generation={}, current_generation={}, unlocked={}, key_authorization_available={}, policy_verification={:?}",
-                current.scope == challenge.source, challenge.source_key_generation, current.key_generation,
-                current.unlocked, current.key_authorization_available, current.policy_verification);
+            eprintln!("Native export refusal source diagnostics: same_scope={}, unlocked={}, key_authorization_available={}",
+                current.scope == challenge.source, current.unlocked, current.key_authorization_available);
         } else {
             eprintln!("Native export refusal source diagnostics: captured Account absent");
         }
@@ -523,9 +505,8 @@ async fn populated_transfer(
         let first_destination = first_destination.ok_or("Missing native destination binding")?;
         populated_travel(host, desktop, directory, &destination, &accounts,
             (&source.accounts[0].scope.account_id, &first_destination),
-            (&control, &channel, TravelRestoration::BorrowedTransfer)).await?;
+            (&control, &channel)).await?;
         // Standalone unlock is permitted only after disconnecting the Desktop authority.
-        // A fresh source port starts its own restriction prefix before independent reattachment.
         control.retire_channel(&channel).await?;
         drop(host.stdin.take());
         timeout(Duration::from_secs(10), host.wait()).await??;
@@ -545,9 +526,6 @@ async fn populated_transfer(
         let independent_source = reply(host.stdout.as_mut().ok_or("Native output closed")?, "independent-reconnect").await?;
         let channel = control.attach_desktop(independent_source, "independently-unlocked-consumer".into()).await?;
         eprintln!("Actual native consumer disconnected, unlocked its own Accounts, and reattached through native host PID {independent_pid}");
-        populated_travel(host, desktop, directory, &destination, &accounts,
-            (&source.accounts[0].scope.account_id, &first_destination),
-            (&control, &channel, TravelRestoration::IndependentRevalidation)).await?;
         let first = &source.accounts[0].scope.account_id;
         let challenge = control.prepare_import_for_source(&channel, first, true).await?;
         let locked_destination = challenge.destination.account_id.clone();
@@ -618,11 +596,7 @@ async fn populated_travel(
         &bittery_client_core::AccountId,
         &bittery_client_core::AccountId,
     ),
-    (control, channel, restoration): (
-        &bittery_client_core::NativeAuthorityFacade,
-        &str,
-        TravelRestoration,
-    ),
+    (control, channel): (&bittery_client_core::NativeAuthorityFacade, &str),
 ) -> Result<(), Box<dyn std::error::Error>> {
     let hidden = accounts
         .hidden_vault_id(destination_account)
@@ -643,22 +617,16 @@ async fn populated_travel(
             .map(|item| item.item_id.clone())
             .collect()
     };
-    let pending_move = match restoration {
-        TravelRestoration::BorrowedTransfer => Some(
-            accounts
-                .accept_pending_move(destination, destination_account, directory)
-                .await
-                .map_err(io::Error::other)?,
-        ),
-        TravelRestoration::IndependentRevalidation => None,
-    };
+    let pending_move = accounts
+        .accept_pending_move(destination, destination_account, directory)
+        .await
+        .map_err(io::Error::other)?;
     for enabled in [true, false] {
         write_frame_bounded(
             desktop.stdin.as_mut().ok_or("Desktop control closed")?,
             &HelperControl::Travel {
                 account_id: source_account.clone(),
                 enabled,
-                restoration,
             },
             INPUT_BYTES,
         )
@@ -667,7 +635,7 @@ async fn populated_travel(
         let mut sequence = 0;
         loop {
             sequence += 1;
-            let id = format!("travel-{}-{enabled}-{sequence}", restoration.label());
+            let id = format!("travel-{enabled}-{sequence}");
             write_frame_bounded(
                 host.stdin.as_mut().ok_or("Native input closed")?,
                 &NativeRuntimeRequest {
@@ -684,19 +652,15 @@ async fn populated_travel(
                 &account.scope.account_id == source_account
                     && account.unlocked
                     && account.key_authorization_available
-                    && !matches!(
-                        account.policy_verification,
-                        Some(bittery_client_core::NativePolicyVerification::Pending { .. })
-                    )
             });
-            let command_done = directory.join(restoration.marker(enabled)).exists();
+            let command_done = directory.join(travel_marker(enabled)).exists();
             let visible = source_acceptance::items(destination, destination_account)
                 .map_err(io::Error::other)?;
             if source_ready
                 && command_done
                 && visible.as_ref().is_some_and(|items| {
-                    !items.vaults.iter().any(|vault| vault.vault_id == hidden)
-                        && !items.items.iter().any(|item| item.vault_id == hidden)
+                    items.vaults.iter().any(|vault| vault.vault_id == hidden) != enabled
+                        && items.items.iter().any(|item| item.vault_id == hidden) != enabled
                         && unrelated_ids
                             .iter()
                             .all(|id| items.items.iter().any(|item| &item.item_id == id))
@@ -726,173 +690,15 @@ async fn populated_travel(
             .await
             .map_err(io::Error::other)?;
         if enabled {
-            let acknowledgement = control.restriction_acknowledgement(channel)?;
-            if acknowledgement.frontier == 0 || !acknowledgement.adoptions.iter().any(|adoption|
-                matches!(&adoption.disposition, bittery_client_core::NativeRestrictionDisposition::JournalOwned { account_id, .. }
-                    if account_id == destination_account)) {
-                return Err("Native Travel ACK did not prove the consumer's exact durable adoption".into());
-            }
-            for suffix in ["acknowledge", "acknowledge-replay"] {
-                let id = format!("travel-{}-{suffix}", restoration.label());
-                write_frame_bounded(
-                    host.stdin.as_mut().ok_or("Native input closed")?,
-                    &NativeRuntimeRequest {
-                        protocol_version: RUNTIME_NATIVE_PROTOCOL_VERSION,
-                        request_id: id.clone(),
-                        command: NativeRuntimeCommand::AcknowledgeRestrictions {
-                            acknowledgement: serde_json::to_string(&acknowledgement)?,
-                        },
-                    },
-                    INPUT_BYTES,
-                )
-                .await?;
-                if !matches!(
-                    read_response(
-                        host.stdout.as_mut().ok_or("Native output closed")?,
-                        &id,
-                        Duration::from_secs(10),
-                    )
-                    .await?,
-                    NativeAuthorityResponse::Applied
-                ) {
-                    return Err("Native Travel ACK returned another Core result".into());
-                }
-            }
-            let id = format!("after-travel-{}-acknowledgement", restoration.label());
-            write_frame_bounded(
-                host.stdin.as_mut().ok_or("Native input closed")?,
-                &NativeRuntimeRequest {
-                    protocol_version: RUNTIME_NATIVE_PROTOCOL_VERSION,
-                    request_id: id.clone(),
-                    command: NativeRuntimeCommand::Snapshot {},
-                },
-                INPUT_BYTES,
-            )
-            .await?;
-            let acknowledged =
-                reply(host.stdout.as_mut().ok_or("Native output closed")?, &id).await?;
-            if !acknowledged.restrictions.is_empty()
-                || acknowledged.restriction_frontier != acknowledgement.frontier
-                || acknowledged.restriction_chain_digest != acknowledgement.chain_digest
-            {
-                return Err(
-                    "Actual native ACK did not consume its exact source restriction prefix".into(),
-                );
-            }
-            control.apply_authority(channel, acknowledged).await?;
-        }
-        if let Some(pending) = &pending_move {
-            pending
+            pending_move
                 .require_hidden_and_retained(destination)
                 .map_err(io::Error::other)?;
         }
     }
-    // Disabled Server policy and ready source authority do not clear existing exclusions.
-    match restoration {
-        TravelRestoration::BorrowedTransfer => {
-            let challenge = control
-                .prepare_import_for_source(channel, source_account, true)
-                .await?;
-            if &challenge.destination.account_id != destination_account {
-                return Err(
-                    "Fresh native Travel transfer changed destination Account identity".into(),
-                );
-            }
-            let transfer = exported(host, "travel-fresh-transfer", challenge).await?;
-            control.complete_import(transfer).await?;
-        }
-        TravelRestoration::IndependentRevalidation => {
-            revalidate_independent(host, control, channel, source_account, destination_account)
-                .await?;
-        }
-    }
-    timeout(Duration::from_secs(60), async {
-        loop {
-            if source_acceptance::items(destination, destination_account)
-                .map_err(io::Error::other)?
-                .is_some_and(|items| {
-                    items.items.iter().any(|item| item.vault_id == hidden)
-                        && unrelated_ids
-                            .iter()
-                            .all(|id| items.items.iter().any(|item| &item.item_id == id))
-                })
-            {
-                return Ok::<(), io::Error>(());
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await??;
-    accounts
-        .wait_for_items(destination)
+    pending_move
+        .converge(destination)
         .await
         .map_err(io::Error::other)?;
-    if let Some(pending) = &pending_move {
-        pending
-            .converge(destination)
-            .await
-            .map_err(io::Error::other)?;
-    }
-    match restoration {
-        TravelRestoration::BorrowedTransfer => eprintln!("Actual native binary Travel restriction and acknowledgement preserved unrelated Vault and Account access; only fresh transfer restored hidden authority"),
-        TravelRestoration::IndependentRevalidation => eprintln!("Actual native binary independently revalidated hidden authority after explicit local unlock; unrelated Vault and Account reads remained available"),
-    }
-    Ok(())
-}
-
-async fn revalidate_independent(
-    host: &mut Child,
-    control: &bittery_client_core::NativeAuthorityFacade,
-    channel: &str,
-    source_account: &bittery_client_core::AccountId,
-    destination_account: &bittery_client_core::AccountId,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let prepared = control
-        .invoke(Zeroizing::new(serde_json::to_string(
-            &bittery_client_core::NativeAuthorityRequest::PrepareIndependentRevalidation {
-                channel_id: channel.into(),
-                source_account: source_account.clone(),
-            },
-        )?))
-        .await?;
-    let NativeAuthorityResponse::Prepared { challenge } = serde_json::from_str(&prepared)? else {
-        return Err("Independent native revalidation did not prepare a challenge".into());
-    };
-    if &challenge.destination.account_id != destination_account || challenge.new_destination {
-        return Err("Independent native revalidation changed destination identity".into());
-    }
-    let id = "travel-independent-revalidation";
-    write_frame_bounded(
-        host.stdin.as_mut().ok_or("Native input closed")?,
-        &NativeRuntimeRequest {
-            protocol_version: RUNTIME_NATIVE_PROTOCOL_VERSION,
-            request_id: id.into(),
-            command: NativeRuntimeCommand::RevalidateIndependentRestrictions {
-                challenge: serde_json::to_string(&challenge)?,
-            },
-        },
-        INPUT_BYTES,
-    )
-    .await?;
-    let NativeAuthorityResponse::IndependentRestrictionsRevalidated { reply } = read_response(
-        host.stdout.as_mut().ok_or("Native output closed")?,
-        id,
-        Duration::from_secs(15),
-    )
-    .await?
-    else {
-        return Err("Independent native revalidation returned another source result".into());
-    };
-    let completed = control
-        .invoke(Zeroizing::new(serde_json::to_string(
-            &bittery_client_core::NativeAuthorityRequest::CompleteIndependentRevalidation { reply },
-        )?))
-        .await?;
-    if !matches!(
-        serde_json::from_str(&completed)?,
-        NativeAuthorityResponse::Applied
-    ) {
-        return Err("Independent native revalidation did not complete".into());
-    }
+    eprintln!("Actual native binary: Travel mode hid one Vault and brought it back; unrelated Vaults and Accounts stayed available");
     Ok(())
 }

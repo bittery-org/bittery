@@ -3,6 +3,7 @@
 //! The module keeps crypto, authenticated HTTP, authoritative probing, and guarded Replica
 //! publication behind the Runtime request seam. These requests are deliberately not Operations.
 
+use super::changes::AccountScope;
 use super::foreground_attachment_lifecycle::ForegroundAttachmentTarget;
 use super::vault_key::unwrap_vault_key;
 use super::*;
@@ -15,7 +16,6 @@ use crate::{
     platform_storage::CurrentSessionDocument,
     replica::{
         AuthorityAttachmentRecord, AuthorityItemRecord, AuthorityVaultRecord, AuthorityVaultRole,
-        ForegroundAttachmentCommitPlan, ForegroundAttachmentCommitResult,
     },
     server_contract::{
         AttachmentUploadBody, AttachmentUploadResponse, CreateAttachmentBody, UpdateAttachmentBody,
@@ -93,23 +93,7 @@ pub trait AttachmentUploadSourcePort: Send + Sync {
         &self,
         account_id: &AccountId,
     ) -> Result<(), AttachmentUploadSourceError>;
-    /// Fence only Core-supplied Vault scopes; acknowledgement drains their plaintext owners.
-    async fn retire_vaults(
-        &self,
-        account_id: &AccountId,
-        vault_ids: &[String],
-    ) -> Result<(), AttachmentUploadSourceError>;
-    /// Only fresh verified authority may reopen a retired Vault in a new generation.
-    async fn complete_vault_retirement(
-        &self,
-        account_id: &AccountId,
-        vault_ids: &[String],
-    ) -> Result<(), AttachmentUploadSourceError>;
-    /// Remove/Wipe cleanup, after Account retirement; ordinary Lock preserves Vault fences.
-    async fn forget_account_vault_retirements(
-        &self,
-        account_id: &AccountId,
-    ) -> Result<(), AttachmentUploadSourceError>;
+
     async fn retire_runtime(&self) -> Result<(), AttachmentUploadSourceError>;
 }
 #[cfg(target_arch = "wasm32")]
@@ -137,23 +121,7 @@ pub trait AttachmentUploadSourcePort {
         &self,
         account_id: &AccountId,
     ) -> Result<(), AttachmentUploadSourceError>;
-    /// Fence only Core-supplied Vault scopes; acknowledgement drains their plaintext owners.
-    async fn retire_vaults(
-        &self,
-        account_id: &AccountId,
-        vault_ids: &[String],
-    ) -> Result<(), AttachmentUploadSourceError>;
-    /// Only fresh verified authority may reopen a retired Vault in a new generation.
-    async fn complete_vault_retirement(
-        &self,
-        account_id: &AccountId,
-        vault_ids: &[String],
-    ) -> Result<(), AttachmentUploadSourceError>;
-    /// Remove/Wipe cleanup, after Account retirement; ordinary Lock preserves Vault fences.
-    async fn forget_account_vault_retirements(
-        &self,
-        account_id: &AccountId,
-    ) -> Result<(), AttachmentUploadSourceError>;
+
     async fn retire_runtime(&self) -> Result<(), AttachmentUploadSourceError>;
 }
 
@@ -249,33 +217,6 @@ pub(super) struct PreparedAttachmentUpload {
     source: UploadSourceOwner,
 }
 impl AttachmentUploadFacade {
-    pub async fn retire_vaults(
-        &self,
-        account_id: &AccountId,
-        vault_ids: &[String],
-    ) -> Result<(), AttachmentUploadSourceError> {
-        self.sources.retire_vaults(account_id, vault_ids).await
-    }
-
-    pub async fn complete_vault_retirement(
-        &self,
-        account_id: &AccountId,
-        vault_ids: &[String],
-    ) -> Result<(), AttachmentUploadSourceError> {
-        self.sources
-            .complete_vault_retirement(account_id, vault_ids)
-            .await
-    }
-
-    pub async fn forget_account_vault_retirements(
-        &self,
-        account_id: &AccountId,
-    ) -> Result<(), AttachmentUploadSourceError> {
-        self.sources
-            .forget_account_vault_retirements(account_id)
-            .await
-    }
-
     pub fn new(
         sources: Arc<dyn AttachmentUploadSourcePort>,
         transfer: Arc<dyn AttachmentUploadTransferPort>,
@@ -495,23 +436,6 @@ pub trait AttachmentDownloadSinkPort: Send + Sync {
         account_id: &AccountId,
     ) -> Result<(), AttachmentDownloadSinkError>;
 
-    /// Fence only Core-supplied Vault scopes; acknowledgement drains their plaintext owners.
-    async fn retire_vaults(
-        &self,
-        account_id: &AccountId,
-        vault_ids: &[String],
-    ) -> Result<(), AttachmentDownloadSinkError>;
-    /// Only fresh verified authority may reopen a retired Vault in a new generation.
-    async fn complete_vault_retirement(
-        &self,
-        account_id: &AccountId,
-        vault_ids: &[String],
-    ) -> Result<(), AttachmentDownloadSinkError>;
-    /// Remove/Wipe cleanup, after Account retirement; ordinary Lock preserves Vault fences.
-    async fn forget_account_vault_retirements(
-        &self,
-        account_id: &AccountId,
-    ) -> Result<(), AttachmentDownloadSinkError>;
     async fn retire_runtime(&self) -> Result<(), AttachmentDownloadSinkError>;
 }
 
@@ -536,23 +460,6 @@ pub trait AttachmentDownloadSinkPort {
         account_id: &AccountId,
     ) -> Result<(), AttachmentDownloadSinkError>;
 
-    /// Fence only Core-supplied Vault scopes; acknowledgement drains their plaintext owners.
-    async fn retire_vaults(
-        &self,
-        account_id: &AccountId,
-        vault_ids: &[String],
-    ) -> Result<(), AttachmentDownloadSinkError>;
-    /// Only fresh verified authority may reopen a retired Vault in a new generation.
-    async fn complete_vault_retirement(
-        &self,
-        account_id: &AccountId,
-        vault_ids: &[String],
-    ) -> Result<(), AttachmentDownloadSinkError>;
-    /// Remove/Wipe cleanup, after Account retirement; ordinary Lock preserves Vault fences.
-    async fn forget_account_vault_retirements(
-        &self,
-        account_id: &AccountId,
-    ) -> Result<(), AttachmentDownloadSinkError>;
     async fn retire_runtime(&self) -> Result<(), AttachmentDownloadSinkError>;
 }
 
@@ -742,33 +649,6 @@ pub(super) struct PreparedAttachmentDownload {
 }
 
 impl AttachmentDownloadFacade {
-    pub async fn retire_vaults(
-        &self,
-        account_id: &AccountId,
-        vault_ids: &[String],
-    ) -> Result<(), AttachmentDownloadSinkError> {
-        self.sinks.retire_vaults(account_id, vault_ids).await
-    }
-
-    pub async fn complete_vault_retirement(
-        &self,
-        account_id: &AccountId,
-        vault_ids: &[String],
-    ) -> Result<(), AttachmentDownloadSinkError> {
-        self.sinks
-            .complete_vault_retirement(account_id, vault_ids)
-            .await
-    }
-
-    pub async fn forget_account_vault_retirements(
-        &self,
-        account_id: &AccountId,
-    ) -> Result<(), AttachmentDownloadSinkError> {
-        self.sinks
-            .forget_account_vault_retirements(account_id)
-            .await
-    }
-
     pub fn new(
         transfer: Arc<dyn AttachmentDownloadTransferPort>,
         sinks: Arc<dyn AttachmentDownloadSinkPort>,
@@ -1442,21 +1322,13 @@ impl Runtime {
             let authority = fetch_item_authority(self, &http, AttachmentAuthority { account_id: &account_id, item_id: &item_id, attachment_id: &grant.attachment_id, expectation: AttachmentAuthorityExpectation::Uploaded { vault_id: &vault.id, uploaded_by: &snapshot.user_id, body: &body }, cancellation: cancellation.clone() }, &mut session, &mut renewed).await?;
             let execution_guard = tokio::select! { biased; () = cancellation.cancelled() => return Err(cancelled()), guard = execution_lock.lock() => guard };
             self.ensure_attachment_admission(&account_id, &cancellation)?;
-            let result = self.replica.execute_foreground_attachment_exact(ForegroundAttachmentCommitPlan::new(account_id.clone(), snapshot.incarnation.clone(), snapshot.revision, snapshot.lock_epoch, grant.attachment_id.clone(), true, authority)).await?;
-            let replica_revision = match result {
-                ForegroundAttachmentCommitResult::Applied { replica_revision } => replica_revision,
-                _ => return Err(retryable("Replica authority changed before Attachment Upload publication")),
-            };
-            let publication = self.foreground_attachments.publication(source.lifecycle.as_ref().expect("source lifecycle"));
-            let prepared_publications = self.decrypt_visible_items_for_foreground_attachment(&account_id)?;
+            let replica_revision = self.store_changed_item(&snapshot, authority).await?;
             drop(execution_guard);
-            Ok((grant.attachment_id, replica_revision, publication, prepared_publications))
+            self.publish_all_unless_closed();
+            Ok((grant.attachment_id, replica_revision))
         }.await;
         drop(item_guard);
-        let (attachment_id, replica_revision, publication, prepared_publications) = upload_result?;
-        if let Some(prepared_publications) = prepared_publications {
-            prepared_publications.publish(publication);
-        }
+        let (attachment_id, replica_revision) = upload_result?;
         Ok(RuntimeResponse::AttachmentUploaded {
             attachment_id,
             replica_revision,
@@ -1485,8 +1357,8 @@ impl Runtime {
         if snapshot.incarnation != target.scope.incarnation || vault.id != target.scope.vault_id {
             return Err(retryable("Attachment source authority changed after claim"));
         }
-        self.require_vault_accepting_work(&snapshot, &vault.id)?;
-        if snapshot.item_has_optimistic_owner(target.item_id) {
+        snapshot.require_vault_accepting_work(&vault.id)?;
+        if snapshot.waiting_change_of(target.item_id).is_some() {
             return Err(retryable(
                 "an optimistic Item owner must reconcile before Attachment Upload",
             ));
@@ -1506,7 +1378,7 @@ impl Runtime {
     async fn admit_upload_again(
         &self,
         target: &UploadTarget<'_>,
-        before: &crate::replica::ReplicaSnapshot,
+        before: &AccountState,
         cancellation: &RequestCancellation,
     ) -> Result<AdmittedUpload, RuntimeError> {
         let confirmed = self
@@ -1553,13 +1425,13 @@ impl Runtime {
         if current_item_id != item_id || current_vault_id != vault_id {
             return Err(retryable("Attachment authority changed before Delete"));
         }
-        if snapshot.item_has_optimistic_owner(&item_id) {
+        if snapshot.waiting_change_of(&item_id).is_some() {
             return Err(retryable(
                 "an optimistic Item owner must reconcile before Attachment Delete",
             ));
         }
         let (_, vault) = attachment_and_vault(&snapshot, &attachment_id)?;
-        self.require_vault_accepting_work(&snapshot, &vault.id)?;
+        snapshot.require_vault_accepting_work(&vault.id)?;
         if vault.role == AuthorityVaultRole::ReadOnly {
             return Err(RuntimeError::new(
                 RuntimeErrorCode::ReadOnly,
@@ -1668,42 +1540,7 @@ impl Runtime {
             guard = execution_lock.lock() => guard,
         };
         self.ensure_attachment_admission(&account_id, &cancellation)?;
-        let current = self.require_snapshot(&account_id)?;
-        if current.incarnation != snapshot.incarnation {
-            return Err(retryable(
-                "Account incarnation changed before Attachment Delete publication",
-            ));
-        }
-        let result = self
-            .replica
-            .execute_foreground_attachment_exact(ForegroundAttachmentCommitPlan::new(
-                account_id.clone(),
-                snapshot.incarnation.clone(),
-                snapshot.revision,
-                snapshot.lock_epoch,
-                attachment_id.clone(),
-                false,
-                item,
-            ))
-            .await?;
-        match result {
-            ForegroundAttachmentCommitResult::Applied { .. } => {}
-            ForegroundAttachmentCommitResult::StaleReplica { .. }
-            | ForegroundAttachmentCommitResult::StaleAuthority { .. } => {
-                return Err(retryable(
-                    "Replica authority changed before Attachment Delete publication",
-                ));
-            }
-            ForegroundAttachmentCommitResult::Missing => {
-                return Err(RuntimeError::new(
-                    RuntimeErrorCode::AccountMissing,
-                    "Account disappeared before Attachment Delete publication",
-                ));
-            }
-        };
-        let publication = self.foreground_attachments.publication(&foreground_guard);
-        let prepared_publications =
-            self.decrypt_visible_items_for_foreground_attachment(&account_id)?;
+        self.store_changed_item(&snapshot, item).await?;
         let response = RuntimeResponse::AttachmentDeleted {
             account_id,
             attachment_id,
@@ -1712,9 +1549,7 @@ impl Runtime {
         drop(foreground_guard);
         drop(item_guard);
         drop(teardown_admission);
-        if let Some(prepared_publications) = prepared_publications {
-            prepared_publications.publish(publication);
-        }
+        self.publish_all_unless_closed();
         Ok(response)
     }
 
@@ -1753,13 +1588,13 @@ impl Runtime {
         if current_item_id != item_id {
             return Err(retryable("Attachment authority changed before Rename"));
         }
-        if snapshot.item_has_optimistic_owner(&item_id) {
+        if snapshot.waiting_change_of(&item_id).is_some() {
             return Err(retryable(
                 "an optimistic Item owner must reconcile before Attachment Rename",
             ));
         }
         let (mut source_attachment, mut vault) = attachment_and_vault(&snapshot, &attachment_id)?;
-        self.require_vault_accepting_work(&snapshot, &vault.id)?;
+        snapshot.require_vault_accepting_work(&vault.id)?;
         if vault.role == AuthorityVaultRole::ReadOnly {
             return Err(RuntimeError::new(
                 RuntimeErrorCode::ReadOnly,
@@ -1904,42 +1739,7 @@ impl Runtime {
             guard = execution_lock.lock() => guard,
         };
         self.ensure_attachment_admission(&account_id, &cancellation)?;
-        let current = self.require_snapshot(&account_id)?;
-        if current.incarnation != snapshot.incarnation {
-            return Err(retryable(
-                "Account incarnation changed before Attachment Rename publication",
-            ));
-        }
-        let result = self
-            .replica
-            .execute_foreground_attachment_exact(ForegroundAttachmentCommitPlan::new(
-                account_id.clone(),
-                snapshot.incarnation.clone(),
-                snapshot.revision,
-                snapshot.lock_epoch,
-                attachment_id.clone(),
-                true,
-                item,
-            ))
-            .await?;
-        match result {
-            ForegroundAttachmentCommitResult::Applied { .. } => {}
-            ForegroundAttachmentCommitResult::StaleReplica { .. }
-            | ForegroundAttachmentCommitResult::StaleAuthority { .. } => {
-                return Err(retryable(
-                    "Replica authority changed before Attachment Rename publication",
-                ));
-            }
-            ForegroundAttachmentCommitResult::Missing => {
-                return Err(RuntimeError::new(
-                    RuntimeErrorCode::AccountMissing,
-                    "Account disappeared before Attachment Rename publication",
-                ));
-            }
-        };
-        let publication = self.foreground_attachments.publication(&foreground_guard);
-        let prepared_publications =
-            self.decrypt_visible_items_for_foreground_attachment(&account_id)?;
+        self.store_changed_item(&snapshot, item).await?;
         let response = RuntimeResponse::AttachmentRenamed {
             account_id,
             attachment_id,
@@ -1948,9 +1748,7 @@ impl Runtime {
         drop(foreground_guard);
         drop(item_guard);
         drop(teardown_admission);
-        if let Some(prepared_publications) = prepared_publications {
-            prepared_publications.publish(publication);
-        }
+        self.publish_all_unless_closed();
         Ok(response)
     }
 
@@ -1962,17 +1760,37 @@ impl Runtime {
         #[cfg(test)]
         self.foreground_attachments.before_finalization_admission();
         let _publication = self.publication.lock().expect("publication lock poisoned");
-        // Resolving the last live reason can precede its durable false acknowledgment.
-        // Final output shares the current aggregate gate until that receipt is adopted.
         self.replica
             .snapshot(&prepared.account_id)
-            .is_some_and(|current| {
-                current.incarnation == prepared.scope.incarnation
-                    && !self.travel_policy_verification_pending(&current)
-            })
+            .is_some_and(|current| current.incarnation == prepared.scope.incarnation)
             && self
                 .foreground_attachments
                 .admit_finalization(prepared.sink.lifecycle(), cancellation)
+    }
+
+    /// Stores the Item that a file command read after the Server did what it asked for, and leaves
+    /// it to the caller to publish it. Other changes in between do not matter, but under another
+    /// Vault key the Item has to be fetched again.
+    async fn store_changed_item(
+        &self,
+        before: &AccountState,
+        item: AuthorityItemRecord,
+    ) -> Result<u64, RuntimeError> {
+        let key_version = |state: &AccountState| {
+            let vault = state.vault(&item.vault_id);
+            vault.map(|vault| vault.key_version)
+        };
+        let known = key_version(before);
+        self.store_change(&AccountScope::from(before), |state| {
+            if known.is_some() && key_version(state) == known {
+                state.put_item(item.clone());
+            } else {
+                state.needs_refresh = true;
+            }
+            Ok(())
+        })
+        .await?;
+        Ok(self.require_snapshot(&before.account_id)?.revision)
     }
 
     fn ensure_attachment_admission(
@@ -2044,28 +1862,19 @@ fn encrypted_attachment_storage_size(file_size: u64) -> Result<u64, RuntimeError
 }
 
 pub(super) fn item_and_vault(
-    snapshot: &crate::replica::ReplicaSnapshot,
+    state: &AccountState,
     item_id: &str,
-) -> Result<(AuthorityItemRecord, crate::replica::AuthorityVaultRecord), RuntimeError> {
-    let bootstrap = snapshot.bootstrap.snapshot();
-    let item = bootstrap
-        .visible_items
-        .iter()
-        .find(|item| item.id == item_id)
-        .cloned()
-        .ok_or_else(|| {
-            RuntimeError::new(
-                RuntimeErrorCode::AuthorityMissing,
-                "Item authority is missing",
-            )
-        })?;
-    let vault = bootstrap
-        .visible_vaults
-        .iter()
-        .find(|vault| vault.id == item.vault_id)
-        .cloned()
+) -> Result<(AuthorityItemRecord, AuthorityVaultRecord), RuntimeError> {
+    let item = state.item(item_id).ok_or_else(|| {
+        RuntimeError::new(
+            RuntimeErrorCode::AuthorityMissing,
+            "Item authority is missing",
+        )
+    })?;
+    let vault = state
+        .vault(&item.vault_id)
         .ok_or_else(|| invariant("Item Vault authority is missing"))?;
-    Ok((item, vault))
+    Ok((item.clone(), vault.clone()))
 }
 
 struct UploadTarget<'a> {
@@ -2076,7 +1885,7 @@ struct UploadTarget<'a> {
     content_type: &'a str,
 }
 type AdmittedUpload = (
-    crate::replica::ReplicaSnapshot,
+    Arc<AccountState>,
     AuthorityVaultRecord,
     UploadCryptoAuthority,
 );
@@ -2162,7 +1971,7 @@ impl PreparedUploadCrypto {
 
 fn prepare_upload_crypto(
     runtime: &Runtime,
-    snapshot: &crate::replica::ReplicaSnapshot,
+    snapshot: &AccountState,
     vault: &crate::replica::AuthorityVaultRecord,
     name: &str,
     content_type: &str,
@@ -2321,11 +2130,26 @@ async fn fetch_item_authority(
             "Attachment address authority changed during probe",
         ));
     }
-    let mut authority = super::bootstrap::authority_item_from_dto(item)?;
-    authority.attachments = attachments
-        .into_iter()
-        .map(authority_attachment_from_dto)
-        .collect();
+    let authority = AuthorityItemRecord {
+        id: item.id,
+        vault_id: item.vault_id,
+        category: item.category.into(),
+        favorite: item.favorite,
+        encrypted_data: item.encrypted_data,
+        encryption_iv: item.encryption_iv,
+        encryption_algorithm: item.encryption_algorithm,
+        version: item.version,
+        encryption_version: item.encryption_version,
+        encrypted_by_user_id: item.encrypted_by_user_id,
+        last_modified_by: item.last_modified_by,
+        created_at: item.created_at,
+        updated_at: item.updated_at,
+        deleted_at: item.deleted_at,
+        attachments: attachments
+            .into_iter()
+            .map(authority_attachment_from_dto)
+            .collect(),
+    };
     match expectation {
         AttachmentAuthorityExpectation::Renamed {
             body,
@@ -2479,68 +2303,34 @@ async fn renew_once(
 }
 
 fn find_attachment_address(
-    snapshot: &crate::replica::ReplicaSnapshot,
+    state: &AccountState,
     attachment_id: &str,
 ) -> Result<(String, String), RuntimeError> {
-    let bootstrap = snapshot.bootstrap.snapshot();
-    let found: Vec<_> = bootstrap
-        .visible_items
-        .iter()
-        .flat_map(|item| {
-            item.attachments
-                .iter()
-                .filter(move |attachment| attachment.id == attachment_id)
-                .map(move |attachment| (item.id.clone(), attachment.vault_id.clone()))
-        })
-        .collect();
-    match found.as_slice() {
-        [(item_id, vault_id)] => Ok((item_id.clone(), vault_id.clone())),
-        [] => Err(RuntimeError::new(
-            RuntimeErrorCode::AuthorityMissing,
-            "Attachment authority is missing",
-        )),
-        _ => Err(RuntimeError::new(
-            RuntimeErrorCode::InvariantViolation,
-            "Attachment identity is duplicated in the Replica",
-        )),
-    }
+    let (attachment, _) = attachment_and_vault(state, attachment_id)?;
+    Ok((attachment.item_id, attachment.vault_id))
 }
 
 fn attachment_and_vault(
-    snapshot: &crate::replica::ReplicaSnapshot,
+    state: &AccountState,
     attachment_id: &str,
-) -> Result<
-    (
-        AuthorityAttachmentRecord,
-        crate::replica::AuthorityVaultRecord,
-    ),
-    RuntimeError,
-> {
-    let bootstrap = snapshot.bootstrap.snapshot();
-    let attachment = bootstrap
-        .visible_items
-        .iter()
+) -> Result<(AuthorityAttachmentRecord, AuthorityVaultRecord), RuntimeError> {
+    let attachment = state
+        .items
+        .values()
         .flat_map(|item| &item.attachments)
         .find(|attachment| attachment.id == attachment_id)
         .ok_or_else(|| {
             RuntimeError::new(RuntimeErrorCode::AuthorityMissing, "Attachment missing")
         })?;
-    let vault = bootstrap
-        .visible_vaults
-        .iter()
-        .find(|vault| vault.id == attachment.vault_id)
-        .ok_or_else(|| {
-            RuntimeError::new(
-                RuntimeErrorCode::InvariantViolation,
-                "Attachment Vault authority is missing",
-            )
-        })?;
+    let vault = state
+        .vault(&attachment.vault_id)
+        .ok_or_else(|| invariant("Attachment Vault authority is missing"))?;
     Ok((attachment.clone(), vault.clone()))
 }
 
 fn encrypt_attachment_name(
     runtime: &Runtime,
-    snapshot: &crate::replica::ReplicaSnapshot,
+    snapshot: &AccountState,
     attachment: &AuthorityAttachmentRecord,
     vault: &crate::replica::AuthorityVaultRecord,
     name: &str,
@@ -2563,7 +2353,7 @@ fn encrypt_attachment_name(
 
 fn open_attachment_key(
     runtime: &Runtime,
-    snapshot: &crate::replica::ReplicaSnapshot,
+    snapshot: &AccountState,
     attachment: &AuthorityAttachmentRecord,
     vault: &crate::replica::AuthorityVaultRecord,
 ) -> Result<Zeroizing<[u8; 32]>, RuntimeError> {

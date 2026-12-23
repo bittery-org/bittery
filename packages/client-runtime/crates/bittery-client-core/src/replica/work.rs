@@ -1,0 +1,187 @@
+//! Accepted work: one row with the request that is sent, what the person sees of it, and the key it
+//! is sealed under.
+use super::account::{AuthorityAttachmentRecord, AuthorityItemCategory};
+use crate::{
+    http_transport::{HttpHeader, HttpMethod},
+    wire::{decimal_u64, import::ImportRequestBody},
+};
+use serde::{Deserialize, Serialize};
+
+/// The most Items one Import batch may ever carry.
+pub(crate) const MAX_IMPORT_ITEMS: usize = 200;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct OperationRecord {
+    pub operation_id: String,
+    /// The identity the host was given, when this work has been sealed again since.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accepted_as: Option<String>,
+    pub accepted_at: String,
+    pub kind: OperationKind,
+    pub target: ResourceRef,
+    pub request: ImmutableHttpRequest,
+    /// The Item as the person sees it until the Server has answered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overlay: Option<ItemOverlay>,
+    /// Absent when nothing in the request is sealed or wrapped, and once this Device may no longer
+    /// open the Vault.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sealed_under: Option<SealedUnder>,
+    /// The Server will never store these bytes. They wait to be sealed under the current key.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub superseded: bool,
+    /// The final answer. The row stays until the person decides what happens to it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rejected: Option<RejectionCode>,
+    pub scheduling: OperationSchedulingState,
+}
+
+/// The closed set of changes that are stored before they are sent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum OperationKind {
+    CreateVault,
+    UpdateVault,
+    DeleteVault,
+    CreateItem,
+    UpdateItem,
+    SetItemFavorite,
+    TrashItem,
+    RestoreItem,
+    MoveItem,
+    PermanentlyDeleteItem,
+    ImportItems,
+}
+
+/// What an Operation is about. A Move names the Vault it goes to.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub(crate) enum ResourceRef {
+    Item { item_id: String, vault_id: String },
+    Vault { vault_id: String },
+    ImportBatch { vault_id: String },
+}
+
+/// The exact bytes an Operation sends, however often. The Session is added when it is sent.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct ImmutableHttpRequest {
+    pub method: HttpMethod,
+    pub path: String,
+    pub headers: Vec<HttpHeader>,
+    pub body: Vec<u8>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct ItemOverlay {
+    pub category: AuthorityItemCategory,
+    pub encrypted_data: String,
+    pub encryption_iv: String,
+    pub encryption_algorithm: String,
+    pub encryption_version: i32,
+    pub encrypted_by_user_id: String,
+    pub favorite: bool,
+    pub version: i32,
+    /// In the RFC 3339 spelling of the Server, so one list can sort both.
+    pub created_at: String,
+    pub updated_at: String,
+    pub deleted_at: Option<String>,
+    pub attachments: Vec<AuthorityAttachmentRecord>,
+    pub permanently_deleted: bool,
+}
+
+/// The key of the Vault that content is sealed under, wrapped for this Account's own public key. It
+/// opens the content whatever happens to the Vault, and it survives a password change.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct SealedUnder {
+    pub key_version: i32,
+    pub encrypted_vault_key: String,
+}
+
+/// There is no attempt limit. Only an answer of the Server ends accepted work.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct OperationSchedulingState {
+    #[serde(with = "decimal_u64")]
+    pub attempt_count: u64,
+    /// The next attempt starts no earlier. Zero means now.
+    #[serde(with = "decimal_u64")]
+    pub not_before_ms: u64,
+}
+
+/// Every reason the Server gives for refusing accepted work, in its own spelling.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum RejectionCode {
+    InvalidCiphertext,
+    VaultAccessDenied,
+    VaultReadOnly,
+    ItemIdConflict,
+    ItemNotFound,
+    ItemVersionConflict,
+    ItemTrashed,
+    ItemNotTrashed,
+    SourceVaultMismatch,
+    TargetVaultAccessDenied,
+    TargetVaultReadOnly,
+    AttachmentStateConflict,
+    /// Sealed under a Vault key that has been replaced. The same bytes are never stored.
+    VaultKeySuperseded,
+    VaultIdConflict,
+    TeamMembershipRequired,
+    VaultSharingEntitlementDenied,
+    SharedVaultLimitReached,
+}
+
+impl ResourceRef {
+    pub(crate) fn item_id(&self) -> Option<&str> {
+        match self {
+            Self::Item { item_id, .. } => Some(item_id),
+            Self::Vault { .. } | Self::ImportBatch { .. } => None,
+        }
+    }
+
+    pub(crate) fn vault_id(&self) -> &str {
+        match self {
+            Self::Item { vault_id, .. }
+            | Self::Vault { vault_id }
+            | Self::ImportBatch { vault_id } => vault_id,
+        }
+    }
+}
+
+impl OperationRecord {
+    pub(crate) fn vault_id(&self) -> &str {
+        self.target.vault_id()
+    }
+
+    /// The identity that hosts follow. It stays when the work is sealed again.
+    pub(crate) fn given_id(&self) -> &str {
+        self.accepted_as.as_ref().unwrap_or(&self.operation_id)
+    }
+
+    /// Every Vault this is about: both sides of a Move, otherwise one.
+    pub(crate) fn vault_ids(&self) -> Vec<String> {
+        let mut vault_ids = vec![self.vault_id().to_owned()];
+        if self.kind == OperationKind::MoveItem {
+            let body = serde_json::from_slice::<crate::server_contract::MoveItemBody>;
+            vault_ids.extend(body(&self.request.body).map(|body| body.source_vault_id));
+        }
+        vault_ids
+    }
+
+    /// The Items of an Import, which has no overlays while it waits.
+    pub(crate) fn imported(&self) -> Option<ImportRequestBody> {
+        (self.kind == OperationKind::ImportItems)
+            .then(|| serde_json::from_slice(&self.request.body).ok())
+            .flatten()
+    }
+}

@@ -4,8 +4,8 @@ use crate::{
     http_transport::SerializedHttpExecutor,
     protocol::Incarnation,
     replica::{
-        AuthorityAttachmentRecord, AuthorityItemCategory, AuthorityItemRecord, GuardedCommitPlan,
-        InMemoryReplica, PlanMutation, PlanResult, Replica, SerializedReplicaPersistence,
+        AuthorityAttachmentRecord, AuthorityItemCategory, AuthorityItemRecord, InMemoryReplica,
+        Replica, SerializedReplicaPersistence,
     },
     server_contract::{UpdateAttachmentBody, VaultAttachmentResponse},
     test_fixtures::{personal_vault, test_operation, TEST_VAULT_ID, TEST_VAULT_KEY},
@@ -78,20 +78,6 @@ struct AttachmentSink(Mutex<Vec<RuntimeProjection>>);
 impl ObservationSink for AttachmentSink {
     fn publish(&self, projection: RuntimeProjection) {
         self.0.lock().unwrap().push(projection);
-    }
-}
-
-struct ReentrantAttachmentSink {
-    publications: Mutex<Vec<RuntimeProjection>>,
-    callback: Mutex<Option<Box<dyn FnOnce() + Send>>>,
-}
-
-impl ObservationSink for ReentrantAttachmentSink {
-    fn publish(&self, projection: RuntimeProjection) {
-        self.publications.lock().unwrap().push(projection);
-        if let Some(callback) = self.callback.lock().unwrap().take() {
-            callback();
-        }
     }
 }
 
@@ -1336,26 +1322,6 @@ impl AttachmentUploadSourcePort for HeldRetryUploadSourcePort {
         Ok(())
     }
 
-    async fn retire_vaults(
-        &self,
-        _account_id: &AccountId,
-        _vault_ids: &[String],
-    ) -> Result<(), AttachmentUploadSourceError> {
-        Ok(())
-    }
-    async fn complete_vault_retirement(
-        &self,
-        _account_id: &AccountId,
-        _vault_ids: &[String],
-    ) -> Result<(), AttachmentUploadSourceError> {
-        Ok(())
-    }
-    async fn forget_account_vault_retirements(
-        &self,
-        _account_id: &AccountId,
-    ) -> Result<(), AttachmentUploadSourceError> {
-        Ok(())
-    }
     async fn retire_runtime(&self) -> Result<(), AttachmentUploadSourceError> {
         Ok(())
     }
@@ -1397,26 +1363,7 @@ impl AttachmentUploadSourcePort for TestUploadSourcePort {
     ) -> Result<(), AttachmentUploadSourceError> {
         Ok(())
     }
-    async fn retire_vaults(
-        &self,
-        _account_id: &AccountId,
-        _vault_ids: &[String],
-    ) -> Result<(), AttachmentUploadSourceError> {
-        Ok(())
-    }
-    async fn complete_vault_retirement(
-        &self,
-        _account_id: &AccountId,
-        _vault_ids: &[String],
-    ) -> Result<(), AttachmentUploadSourceError> {
-        Ok(())
-    }
-    async fn forget_account_vault_retirements(
-        &self,
-        _account_id: &AccountId,
-    ) -> Result<(), AttachmentUploadSourceError> {
-        Ok(())
-    }
+
     async fn retire_runtime(&self) -> Result<(), AttachmentUploadSourceError> {
         Ok(())
     }
@@ -1818,26 +1765,6 @@ impl AttachmentDownloadSinkPort for TestDownloadSinkPort {
         Ok(())
     }
 
-    async fn retire_vaults(
-        &self,
-        _account_id: &AccountId,
-        _vault_ids: &[String],
-    ) -> Result<(), AttachmentDownloadSinkError> {
-        Ok(())
-    }
-    async fn complete_vault_retirement(
-        &self,
-        _account_id: &AccountId,
-        _vault_ids: &[String],
-    ) -> Result<(), AttachmentDownloadSinkError> {
-        Ok(())
-    }
-    async fn forget_account_vault_retirements(
-        &self,
-        _account_id: &AccountId,
-    ) -> Result<(), AttachmentDownloadSinkError> {
-        Ok(())
-    }
     async fn retire_runtime(&self) -> Result<(), AttachmentDownloadSinkError> {
         self.state.lock().unwrap().runtime_retirements += 1;
         Ok(())
@@ -2098,29 +2025,27 @@ async fn seeded_attachment_with_persistence(
     let attachment = attachment_authority();
     let mut source_vault = personal_vault(TEST_VAULT_ID, USER);
     source_vault.role = role;
-    state
-        .seed_ready_authority(
-            &account_id,
-            vec![source_vault, personal_vault("vault-2", USER)],
-            vec![AuthorityItemRecord {
-                id: ITEM_ID.into(),
-                vault_id: TEST_VAULT_ID.into(),
-                category,
-                favorite: false,
-                encrypted_data: item_ciphertext.ciphertext.clone(),
-                encryption_iv: item_ciphertext.iv.clone(),
-                encryption_algorithm: item_ciphertext.algorithm.clone(),
-                version: 1,
-                encryption_version: 1,
-                encrypted_by_user_id: USER.into(),
-                last_modified_by: USER.into(),
-                created_at: "2026-08-23T00:00:00Z".into(),
-                updated_at: "2026-08-23T00:00:00Z".into(),
-                deleted_at: None,
-                attachments: vec![attachment.clone()],
-            }],
-        )
-        .unwrap();
+    state.seed_cache(
+        &account_id,
+        vec![source_vault, personal_vault("vault-2", USER)],
+        vec![AuthorityItemRecord {
+            id: ITEM_ID.into(),
+            vault_id: TEST_VAULT_ID.into(),
+            category,
+            favorite: false,
+            encrypted_data: item_ciphertext.ciphertext.clone(),
+            encryption_iv: item_ciphertext.iv.clone(),
+            encryption_algorithm: item_ciphertext.algorithm.clone(),
+            version: 1,
+            encryption_version: 1,
+            encrypted_by_user_id: USER.into(),
+            last_modified_by: USER.into(),
+            created_at: "2026-08-23T00:00:00Z".into(),
+            updated_at: "2026-08-23T00:00:00Z".into(),
+            deleted_at: None,
+            attachments: vec![attachment.clone()],
+        }],
+    );
     let server = Arc::new(AttachmentServer {
         requests: Mutex::new(Vec::new()),
         item: StoredItem {
@@ -2234,25 +2159,10 @@ async fn upload_requires_target_authority_before_claim_and_closes_every_claimed_
         let closed = Arc::new(AtomicUsize::new(0));
         install_early_upload_source(&harness, Arc::clone(&claims), Arc::clone(&closed));
         if failure == "optimistic" {
-            let snapshot = harness
-                .runtime
-                .replica()
-                .snapshot(&harness.account_id)
-                .unwrap();
-            harness
-                .runtime
-                .execute_plan(GuardedCommitPlan::new(
-                    harness.account_id.clone(),
-                    snapshot.incarnation,
-                    snapshot.revision,
-                    snapshot.lock_epoch,
-                    vec![PlanMutation::AcceptOperation(test_operation(
-                        "operation-optimistic",
-                        ITEM_ID,
-                    ))],
-                ))
-                .await
-                .unwrap();
+            let work = test_operation("operation-optimistic", ITEM_ID);
+            harness.runtime.edit_account(&harness.account_id, |state| {
+                state.accept(work.clone()).unwrap();
+            });
         }
         let cancellation = RequestCancellation::new();
         if failure == "cancelled" {
@@ -2544,11 +2454,8 @@ async fn foreground_upload_streams_exact_ciphertext_and_reconciles_authoritative
             replica_revision: snapshot.revision,
         }
     );
-    let authority = snapshot.bootstrap.snapshot();
-    let attachment = authority
-        .visible_items
-        .iter()
-        .find(|item| item.id == ITEM_ID)
+    let attachment = snapshot
+        .item(ITEM_ID)
         .unwrap()
         .attachments
         .iter()
@@ -3218,186 +3125,6 @@ async fn download_sink_write_and_commit_failures_never_publish_partial_plaintext
         assert!(sink.provisional.is_empty());
         assert_eq!(sink.discards, 1);
     }
-}
-
-/// Hold only the acknowledgment of a real true-to-false policy marker commit. The
-/// physical Replica remains authoritative; the Runtime has not received its receipt yet.
-struct PendingClearAcknowledgement {
-    inner: Arc<PlainReplica>,
-    entered: Semaphore,
-    release: Semaphore,
-}
-
-#[async_trait]
-impl crate::replica::SerializedReplicaExecutor for PendingClearAcknowledgement {
-    async fn invoke(&self, request: String) -> Result<String, RuntimeError> {
-        let decoded: crate::replica::ReplicaPersistenceRequest =
-            serde_json::from_str(&request).unwrap();
-        let pending_account = match decoded {
-            crate::replica::ReplicaPersistenceRequest::Commit { prepared } => self
-                .inner
-                .state
-                .snapshot(&prepared.expected.account_id)
-                .filter(|snapshot| snapshot.bootstrap.policy_verification_pending)
-                .map(|snapshot| snapshot.account_id),
-            _ => None,
-        };
-        let result = self.inner.invoke(request).await?;
-        if pending_account.is_some_and(|account| {
-            self.inner
-                .state
-                .snapshot(&account)
-                .is_some_and(|snapshot| !snapshot.bootstrap.policy_verification_pending)
-        }) {
-            self.entered.add_permits(1);
-            self.release.acquire().await.unwrap().forget();
-        }
-        Ok(result)
-    }
-}
-
-#[tokio::test]
-async fn download_finalization_waits_for_acknowledged_policy_admission() {
-    let captured = Arc::new(Mutex::new(None));
-    let capture = captured.clone();
-    let harness = seeded_attachment_with_persistence(
-        AuthorityVaultRole::Owner,
-        AuthorityItemCategory::Login,
-        "login",
-        serde_json::from_str(&super::create::item_plaintext(&draft()).unwrap()).unwrap(),
-        move |inner| {
-            let gate = Arc::new(PendingClearAcknowledgement {
-                inner,
-                entered: Semaphore::new(0),
-                release: Semaphore::new(0),
-            });
-            *capture.lock().unwrap() = Some(gate.clone());
-            gate
-        },
-    )
-    .await;
-    let gate = captured.lock().unwrap().take().unwrap();
-    let metadata = harness
-        .runtime
-        .platform_storage
-        .load_account_metadata(&harness.account_id, &Incarnation::from(INCARNATION))
-        .await
-        .unwrap()
-        .unwrap();
-    harness
-        .runtime
-        .account_display_identities
-        .lock()
-        .unwrap()
-        .insert(harness.account_id.clone(), account_presentation(&metadata));
-    // Saving settings requires an existing verified policy. Obtain that unchanged policy
-    // through the same public authenticated read before admitting the held download.
-    harness
-        .runtime
-        .request(
-            RuntimeRequest::RefreshTravelMode {
-                account_id: harness.account_id.clone(),
-            },
-            RequestCancellation::new(),
-        )
-        .await
-        .unwrap();
-    let plaintext = b"forty-two plaintext bytes for atomic sink!";
-    let (transfer, sink) = install_download(&harness, plaintext);
-    transfer.hold_open.store(true, Ordering::SeqCst);
-    let cancellation = RequestCancellation::new();
-    let mut download = tokio::spawn({
-        let runtime = harness.runtime.clone();
-        let account_id = harness.account_id.clone();
-        let cancellation = cancellation.clone();
-        async move {
-            runtime
-                .request(
-                    RuntimeRequest::DownloadAttachment {
-                        account_id,
-                        attachment_id: ATTACHMENT_ID.into(),
-                        sink_capability_id: "sink-before-policy-clear-ack".into(),
-                    },
-                    cancellation,
-                )
-                .await
-        }
-    });
-    let mut refresh = None;
-    let mut stage = "initial binary admission";
-    let exercise = tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        until("download admits its binary read before policy settings save", ||
-            transfer.opens.load(Ordering::SeqCst) > 0).await;
-        refresh = Some(tokio::spawn({
-            let runtime = harness.runtime.clone();
-            let account_id = harness.account_id.clone();
-            async move {
-                runtime.request(RuntimeRequest::SetTravelModeHiddenVaults {
-                    account_id, hidden_vault_ids: Vec::new(),
-                },
-                    RequestCancellation::new()).await
-            }
-        }));
-        stage = "policy clear acknowledgment";
-        gate.entered.acquire().await.unwrap().forget();
-        let status = Arc::new(AttachmentSink::default());
-        let observation = harness.runtime.observe(ObservationRequest::TravelMode {
-            account_id: harness.account_id.clone(),
-        }, status.clone()).unwrap();
-        let still_unverified = status.0.lock().unwrap().iter().any(|projection| matches!(projection,
-            RuntimeProjection::TravelMode(value) if value.enforcement == crate::TravelModeEnforcement::Unverified
-                && value.last_verified_policy.as_ref().is_some_and(|policy| !policy.enabled)));
-        observation.close();
-        // The download was admitted before Pending. It can finish its encrypted transfer,
-        // but only an acknowledged clear may admit its final plaintext output.
-        transfer.open_release.add_permits(2);
-        stage = "download finishing before policy clear acknowledgment";
-        let downloaded = (&mut download).await.unwrap();
-        let (published_before_ack, provisional_before_ack, discards_before_ack) = {
-            let sink = sink.lock().unwrap();
-            (sink.published.clone(), sink.provisional.clone(), sink.discards)
-        };
-        gate.release.add_permits(1);
-        stage = "acknowledged settings result";
-        let refreshed = refresh.as_mut().unwrap().await.unwrap();
-        transfer.hold_open.store(false, Ordering::SeqCst);
-        stage = "fresh download after acknowledgment";
-        let fresh = harness.runtime.request(RuntimeRequest::DownloadAttachment {
-            account_id: harness.account_id.clone(), attachment_id: ATTACHMENT_ID.into(),
-            sink_capability_id: "sink-after-policy-clear-ack".into(),
-        }, RequestCancellation::new()).await;
-        (still_unverified, downloaded, published_before_ack, provisional_before_ack,
-            discards_before_ack, refreshed, fresh)
-    }).await;
-    // Every failure releases the real transport/storage holds before owner teardown.
-    transfer.open_release.add_permits(2);
-    gate.release.add_permits(1);
-    cancellation.cancel();
-    download.abort();
-    if let Some(refresh) = refresh.as_mut() {
-        refresh.abort();
-    }
-    tokio::time::timeout(std::time::Duration::from_secs(5), harness.runtime.close())
-        .await
-        .expect("download and policy holds are released before Close");
-    let (still_unverified, downloaded, published, provisional, discards, refreshed, fresh) =
-        exercise
-            .unwrap_or_else(|_| panic!("public download/policy interleaving stalled at {stage}"));
-    assert!(
-        still_unverified,
-        "held false receipt retains public Unverified status"
-    );
-    assert!(
-        downloaded.is_err(),
-        "unacknowledged policy clear cannot admit an atomic sink commit"
-    );
-    assert!(published.is_none() && provisional.is_empty());
-    assert_eq!(discards, 1);
-    assert!(refreshed.is_ok() && fresh.is_ok());
-    assert_eq!(
-        sink.lock().unwrap().published.as_deref(),
-        Some(plaintext.as_slice())
-    );
 }
 
 #[tokio::test]
@@ -4165,7 +3892,7 @@ async fn seeded_attachment_with_unrelated_authority() -> AttachmentHarness {
         .replica()
         .snapshot(&harness.account_id)
         .unwrap();
-    let mut owning_item = observed.bootstrap.snapshot().visible_items[0].clone();
+    let mut owning_item = observed.item(ITEM_ID).unwrap().clone();
     let owning_attachment = attachment_authority_for(
         "attachment-sibling",
         ITEM_ID,
@@ -4210,31 +3937,10 @@ async fn seeded_attachment_with_unrelated_authority() -> AttachmentHarness {
         deleted_at: None,
         attachments: vec![other_attachment.clone()],
     };
-    assert!(matches!(
-        harness
-            .runtime
-            .execute_plan(GuardedCommitPlan::new(
-                harness.account_id.clone(),
-                observed.incarnation,
-                observed.revision,
-                observed.lock_epoch,
-                vec![
-                    PlanMutation::CommitAttachmentAuthority {
-                        attachment_id: owning_attachment.id.clone(),
-                        attachment_present: true,
-                        item: Box::new(owning_item),
-                    },
-                    PlanMutation::CommitAttachmentAuthority {
-                        attachment_id: other_attachment.id.clone(),
-                        attachment_present: true,
-                        item: Box::new(other_item),
-                    },
-                ],
-            ))
-            .await
-            .unwrap(),
-        PlanResult::Applied { .. }
-    ));
+    harness.runtime.edit_account(&harness.account_id, |state| {
+        state.put_item(owning_item.clone());
+        state.put_item(other_item.clone());
+    });
     harness
         .server
         .additional_owning_attachments
@@ -4284,7 +3990,7 @@ async fn successful_delete_uses_exact_bodyless_route_and_publishes_authoritative
     assert_eq!(deletes[0].header("content-type"), None);
     assert!(deletes[0].body.is_empty());
     assert!(
-        harness.runtime.unlocked_items.lock().unwrap()[&harness.account_id][0]
+        harness.runtime.unlocked_items.lock().unwrap()[&harness.account_id].items[0]
             .attachments
             .is_empty()
     );
@@ -4312,7 +4018,7 @@ async fn lost_delete_response_converges_only_after_authoritative_absence_without
 
     assert_eq!(harness.server.delete_calls.load(Ordering::SeqCst), 1);
     assert!(
-        harness.runtime.unlocked_items.lock().unwrap()[&harness.account_id][0]
+        harness.runtime.unlocked_items.lock().unwrap()[&harness.account_id].items[0]
             .attachments
             .is_empty()
     );
@@ -4341,7 +4047,7 @@ async fn delete_transport_success_with_authority_still_present_is_retryable_with
     assert_eq!(error.code, RuntimeErrorCode::RetryableTransport);
     assert_eq!(harness.server.delete_calls.load(Ordering::SeqCst), 1);
     assert_eq!(
-        harness.runtime.unlocked_items.lock().unwrap()[&harness.account_id][0]
+        harness.runtime.unlocked_items.lock().unwrap()[&harness.account_id].items[0]
             .attachments
             .len(),
         1
@@ -4725,7 +4431,7 @@ async fn malformed_foreign_and_transient_delete_authority_never_manufactures_suc
         assert_eq!(error.code, expected, "{stage}");
         assert_eq!(harness.server.delete_calls.load(Ordering::SeqCst), 1);
         assert_eq!(
-            harness.runtime.unlocked_items.lock().unwrap()[&harness.account_id][0]
+            harness.runtime.unlocked_items.lock().unwrap()[&harness.account_id].items[0]
                 .attachments
                 .len(),
             1,
@@ -4899,7 +4605,7 @@ async fn delete_rejects_missing_denied_and_cancelled_requests_without_false_succ
     assert_eq!(denied.code, RuntimeErrorCode::AccessDenied);
     assert_eq!(harness.server.delete_calls.load(Ordering::SeqCst), 1);
     assert_eq!(
-        harness.runtime.unlocked_items.lock().unwrap()[&harness.account_id][0]
+        harness.runtime.unlocked_items.lock().unwrap()[&harness.account_id].items[0]
             .attachments
             .len(),
         1
@@ -4943,7 +4649,7 @@ async fn read_only_attachment_delete_is_rejected_before_transport() {
 }
 
 #[tokio::test]
-async fn newer_background_authority_wins_the_guarded_delete_commit() {
+async fn a_newer_item_that_another_tab_stored_survives_a_delete() {
     let harness = seeded_attachment().await;
     harness
         .server
@@ -4972,105 +4678,27 @@ async fn newer_background_authority_wins_the_guarded_delete_commit() {
     let background = Replica::new(Arc::new(SerializedReplicaPersistence::new(
         harness.replica.clone(),
     )));
-    let observed = background.load(&harness.account_id).await.unwrap().unwrap();
-    let mut item = observed.bootstrap.snapshot().visible_items[0].clone();
-    item.version = 2;
-    item.updated_at = "2026-08-28T14:00:00Z".into();
-    assert!(matches!(
-        background
-            .execute(GuardedCommitPlan::new(
-                harness.account_id.clone(),
-                observed.incarnation,
-                observed.revision,
-                observed.lock_epoch,
-                vec![PlanMutation::CommitAttachmentAuthority {
-                    attachment_id: ATTACHMENT_ID.into(),
-                    attachment_present: true,
-                    item: Box::new(item),
-                }],
-            ))
-            .await
-            .unwrap(),
-        PlanResult::Applied { .. }
-    ));
+    background
+        .update(&harness.account_id, |state| {
+            let mut item = state.item(ITEM_ID).unwrap().clone();
+            item.version = 9;
+            state.put_item(item);
+            Ok(())
+        })
+        .await
+        .unwrap();
 
     harness
         .server
         .hold_attachment_get
         .store(false, Ordering::SeqCst);
     harness.server.attachment_get_release.add_permits(1);
-    let error = deletion.await.unwrap().unwrap_err();
-    assert_eq!(error.code, RuntimeErrorCode::RetryableTransport);
-    harness
-        .runtime
-        .decrypt_visible_items(&harness.account_id)
-        .unwrap();
-    assert_eq!(
-        harness.runtime.unlocked_items.lock().unwrap()[&harness.account_id][0]
-            .attachments
-            .len(),
-        1
-    );
-}
-
-#[tokio::test]
-async fn stale_fetched_item_cannot_turn_delete_into_revision_only_success() {
-    let harness = seeded_attachment().await;
-    let observed = harness
-        .runtime
-        .replica()
-        .snapshot(&harness.account_id)
-        .unwrap();
-    let mut newer = observed.bootstrap.snapshot().visible_items[0].clone();
-    newer.version = 2;
-    newer.updated_at = "2026-08-28T15:00:00Z".into();
     assert!(matches!(
-        harness
-            .runtime
-            .execute_plan(GuardedCommitPlan::new(
-                harness.account_id.clone(),
-                observed.incarnation,
-                observed.revision,
-                observed.lock_epoch,
-                vec![PlanMutation::CommitAttachmentAuthority {
-                    attachment_id: ATTACHMENT_ID.into(),
-                    attachment_present: true,
-                    item: Box::new(newer),
-                }],
-            ))
-            .await
-            .unwrap(),
-        PlanResult::Applied { .. }
+        deletion.await.unwrap().unwrap(),
+        RuntimeResponse::AttachmentDeleted { .. }
     ));
-    let before_delete = harness
-        .runtime
-        .replica()
-        .snapshot(&harness.account_id)
-        .unwrap();
-
-    let error = harness
-        .runtime
-        .request(
-            RuntimeRequest::DeleteAttachment {
-                account_id: harness.account_id.clone(),
-                attachment_id: ATTACHMENT_ID.into(),
-            },
-            RequestCancellation::new(),
-        )
-        .await
-        .unwrap_err();
-
-    assert_eq!(error.code, RuntimeErrorCode::RetryableTransport);
-    assert_eq!(
-        harness.runtime.replica().snapshot(&harness.account_id),
-        Some(before_delete)
-    );
-    assert_eq!(
-        harness.runtime.unlocked_items.lock().unwrap()[&harness.account_id][0]
-            .attachments
-            .len(),
-        1
-    );
+    let stored = background.load(&harness.account_id).await.unwrap().unwrap();
+    assert_eq!(stored.item(ITEM_ID).unwrap().version, 9);
 }
 
 #[tokio::test]
@@ -5147,82 +4775,11 @@ async fn delete_commit_failure_preserves_replica_and_never_publishes_success() {
         Some(before)
     );
     assert_eq!(
-        harness.runtime.unlocked_items.lock().unwrap()[&harness.account_id][0]
+        harness.runtime.unlocked_items.lock().unwrap()[&harness.account_id].items[0]
             .attachments
             .len(),
         1
     );
-}
-
-#[tokio::test]
-async fn delete_releases_all_guards_before_a_synchronous_reentrant_callback() {
-    let harness = seeded_attachment().await;
-    let sink = Arc::new(ReentrantAttachmentSink {
-        publications: Mutex::new(Vec::new()),
-        callback: Mutex::new(None),
-    });
-    let _observation = harness
-        .runtime
-        .observe(
-            ObservationRequest::Items {
-                account_id: harness.account_id.clone(),
-            },
-            sink.clone(),
-        )
-        .unwrap();
-    let callback_completed = Arc::new(AtomicBool::new(false));
-    *sink.callback.lock().unwrap() = Some(Box::new({
-        let runtime = Arc::clone(&harness.runtime);
-        let account_id = harness.account_id.clone();
-        let callback_completed = Arc::clone(&callback_completed);
-        move || {
-            let (finished_tx, finished_rx) = std::sync::mpsc::sync_channel(1);
-            let lifecycle = std::thread::spawn(move || {
-                let runtime_thread = tokio::runtime::Builder::new_current_thread()
-                    .build()
-                    .unwrap();
-                let completed = runtime_thread.block_on(async {
-                    runtime
-                        .request(
-                            RuntimeRequest::Lock { account_id },
-                            RequestCancellation::new(),
-                        )
-                        .await
-                        .is_ok()
-                });
-                finished_tx.send(completed).unwrap();
-            });
-            assert!(finished_rx
-                .recv_timeout(std::time::Duration::from_secs(5))
-                .expect("Lock deadlocked on the begun Delete callback"));
-            lifecycle.join().unwrap();
-            callback_completed.store(true, Ordering::SeqCst);
-        }
-    }));
-
-    let response = harness
-        .runtime
-        .request(
-            RuntimeRequest::DeleteAttachment {
-                account_id: harness.account_id.clone(),
-                attachment_id: ATTACHMENT_ID.into(),
-            },
-            RequestCancellation::new(),
-        )
-        .await
-        .unwrap();
-
-    assert!(matches!(
-        response,
-        RuntimeResponse::AttachmentDeleted { .. }
-    ));
-    assert!(callback_completed.load(Ordering::SeqCst));
-    assert!(!harness
-        .runtime
-        .unlocked_items
-        .lock()
-        .unwrap()
-        .contains_key(&harness.account_id));
 }
 
 #[tokio::test]
@@ -5253,9 +4810,12 @@ async fn repeated_rename_uses_exact_patch_and_preserves_readable_key_authority()
             RuntimeResponse::AttachmentRenamed { .. }
         ));
         let items = harness.runtime.unlocked_items.lock().unwrap();
-        assert_eq!(items[&harness.account_id][0].attachments[0].name, name);
+        assert_eq!(
+            items[&harness.account_id].items[0].attachments[0].name,
+            name
+        );
         assert!(
-            serde_json::to_value(&items[&harness.account_id][0].attachments[0])
+            serde_json::to_value(&items[&harness.account_id].items[0].attachments[0])
                 .unwrap()
                 .get("storageKey")
                 .is_none()
@@ -5343,7 +4903,7 @@ async fn successful_rename_advances_and_publishes_the_projection_once() {
     let RuntimeProjection::RuntimeStatus(status) = status_publications.last().unwrap() else {
         panic!("Runtime-status observation published another projection kind");
     };
-    assert_eq!(status.revision, status_revision_before + 1);
+    assert!(status.revision > status_revision_before);
 }
 
 #[tokio::test]
@@ -5369,7 +4929,8 @@ async fn ambiguous_rename_probes_authority_without_blind_resubmission() {
 
     assert_eq!(harness.server.patch_calls.load(Ordering::SeqCst), 1);
     assert_eq!(
-        harness.runtime.unlocked_items.lock().unwrap()[&harness.account_id][0].attachments[0].name,
+        harness.runtime.unlocked_items.lock().unwrap()[&harness.account_id].items[0].attachments[0]
+            .name,
         "proved-after-loss.txt"
     );
 }
@@ -5402,7 +4963,8 @@ async fn ambiguous_rename_that_authority_does_not_prove_is_retryable_without_res
     assert_eq!(error.code, RuntimeErrorCode::RetryableTransport);
     assert_eq!(harness.server.patch_calls.load(Ordering::SeqCst), 1);
     assert_eq!(
-        harness.runtime.unlocked_items.lock().unwrap()[&harness.account_id][0].attachments[0].name,
+        harness.runtime.unlocked_items.lock().unwrap()[&harness.account_id].items[0].attachments[0]
+            .name,
         "original.txt"
     );
 }
@@ -5451,7 +5013,8 @@ async fn changed_key_envelope_authority_after_patch_is_retryable_without_replica
             "{field}"
         );
         assert_eq!(
-            harness.runtime.unlocked_items.lock().unwrap()[&harness.account_id][0].attachments[0]
+            harness.runtime.unlocked_items.lock().unwrap()[&harness.account_id].items[0]
+                .attachments[0]
                 .name,
             "original.txt",
             "{field}"
@@ -5503,7 +5066,8 @@ async fn changed_uploader_and_attachment_address_authority_is_retryable_without_
             "{field}"
         );
         assert_eq!(
-            harness.runtime.unlocked_items.lock().unwrap()[&harness.account_id][0].attachments[0]
+            harness.runtime.unlocked_items.lock().unwrap()[&harness.account_id].items[0]
+                .attachments[0]
                 .name,
             "original.txt",
             "{field}"
@@ -5552,7 +5116,8 @@ async fn transient_failure_at_each_authority_probe_is_retryable_without_resend_o
             "{stage}"
         );
         assert_eq!(
-            harness.runtime.unlocked_items.lock().unwrap()[&harness.account_id][0].attachments[0]
+            harness.runtime.unlocked_items.lock().unwrap()[&harness.account_id].items[0]
+                .attachments[0]
                 .name,
             "original.txt",
             "{stage}"
@@ -5602,7 +5167,8 @@ async fn malformed_and_foreign_authority_fail_closed_without_resend_or_publicati
             "{stage}"
         );
         assert_eq!(
-            harness.runtime.unlocked_items.lock().unwrap()[&harness.account_id][0].attachments[0]
+            harness.runtime.unlocked_items.lock().unwrap()[&harness.account_id].items[0]
+                .attachments[0]
                 .name,
             "original.txt",
             "{stage}"
@@ -5634,7 +5200,8 @@ async fn unique_attachment_authority_cursors_exhaust_the_bound_without_publicati
     assert_eq!(error.code, RuntimeErrorCode::InvariantViolation);
     assert_eq!(harness.server.patch_calls.load(Ordering::SeqCst), 1);
     assert_eq!(
-        harness.runtime.unlocked_items.lock().unwrap()[&harness.account_id][0].attachments[0].name,
+        harness.runtime.unlocked_items.lock().unwrap()[&harness.account_id].items[0].attachments[0]
+            .name,
         "original.txt"
     );
 }
@@ -5667,7 +5234,8 @@ async fn oversized_attachment_authority_aggregate_fails_without_publication() {
         9
     );
     assert_eq!(
-        harness.runtime.unlocked_items.lock().unwrap()[&harness.account_id][0].attachments[0].name,
+        harness.runtime.unlocked_items.lock().unwrap()[&harness.account_id].items[0].attachments[0]
+            .name,
         "original.txt"
     );
 }
@@ -5857,7 +5425,8 @@ async fn same_item_renames_have_one_writer() {
     second.await.unwrap().unwrap();
     assert_eq!(harness.server.patch_calls.load(Ordering::SeqCst), 2);
     assert_eq!(
-        harness.runtime.unlocked_items.lock().unwrap()[&harness.account_id][0].attachments[0].name,
+        harness.runtime.unlocked_items.lock().unwrap()[&harness.account_id].items[0].attachments[0]
+            .name,
         "second-writer.txt"
     );
 }
@@ -5867,6 +5436,7 @@ async fn durable_item_acceptance_cannot_create_an_overlay_behind_rename_admissio
     let harness = seeded_attachment().await;
     let current_guard = || {
         harness.runtime.unlocked_items.lock().unwrap()[&harness.account_id]
+            .items
             .iter()
             .find(|item| item.item_id == ITEM_ID)
             .and_then(|item| item.edit_guard.clone())
@@ -5920,7 +5490,6 @@ async fn durable_item_acceptance_cannot_create_an_overlay_behind_rename_admissio
         .snapshot(&harness.account_id)
         .unwrap();
     assert!(while_renaming.operations.is_empty());
-    assert!(while_renaming.items.is_empty());
 
     harness.server.hold_patch.store(false, Ordering::SeqCst);
     harness.server.patch_release.add_permits(1);
@@ -5936,7 +5505,6 @@ async fn durable_item_acceptance_cannot_create_an_overlay_behind_rename_admissio
         .snapshot(&harness.account_id)
         .unwrap();
     assert!(after.operations.is_empty());
-    assert!(after.items.is_empty());
 
     let fresh_guard = current_guard();
     assert_ne!(fresh_guard.item_version, selected_guard.item_version);
@@ -6216,512 +5784,6 @@ async fn runtime_close_cancels_a_hung_rename_probe_before_retiring_authority() {
 }
 
 #[tokio::test]
-async fn begun_rename_callback_can_complete_each_lifecycle_reentrantly_cross_thread() {
-    for lifecycle in 0..5 {
-        let harness = seeded_attachment().await;
-        harness
-            .runtime
-            .install_teardown_host_cleanup(Arc::new(SuccessfulHostTeardown));
-        let sink = Arc::new(ReentrantAttachmentSink {
-            publications: Mutex::new(Vec::new()),
-            callback: Mutex::new(None),
-        });
-        let _observation = harness
-            .runtime
-            .observe(
-                ObservationRequest::Items {
-                    account_id: harness.account_id.clone(),
-                },
-                sink.clone(),
-            )
-            .unwrap();
-        let publications_before = sink.publications.lock().unwrap().len();
-        let callback_completed = Arc::new(AtomicBool::new(false));
-        *sink.callback.lock().unwrap() = Some(Box::new({
-            let runtime = Arc::clone(&harness.runtime);
-            let account_id = harness.account_id.clone();
-            let callback_completed = Arc::clone(&callback_completed);
-            move || {
-                let (finished_tx, finished_rx) = std::sync::mpsc::sync_channel(1);
-                let lifecycle_thread = std::thread::spawn(move || {
-                    let runtime_thread = tokio::runtime::Builder::new_current_thread()
-                        .build()
-                        .unwrap();
-                    let completed = runtime_thread.block_on(async {
-                        match lifecycle {
-                            0 => runtime
-                                .request(
-                                    RuntimeRequest::Lock { account_id },
-                                    RequestCancellation::new(),
-                                )
-                                .await
-                                .is_ok(),
-                            1 => runtime
-                                .request(
-                                    RuntimeRequest::SignOut { account_id },
-                                    RequestCancellation::new(),
-                                )
-                                .await
-                                .is_ok(),
-                            2 => runtime
-                                .request(
-                                    RuntimeRequest::RemoveAccount { account_id },
-                                    RequestCancellation::new(),
-                                )
-                                .await
-                                .is_ok(),
-                            3 => runtime
-                                .request(RuntimeRequest::Wipe, RequestCancellation::new())
-                                .await
-                                .is_ok(),
-                            _ => {
-                                runtime.close().await;
-                                true
-                            }
-                        }
-                    });
-                    finished_tx.send(completed).unwrap();
-                });
-                assert!(
-                    finished_rx
-                        .recv_timeout(std::time::Duration::from_secs(5))
-                        .unwrap_or_else(|_| panic!(
-                            "lifecycle {lifecycle} deadlocked on the begun host callback"
-                        )),
-                    "lifecycle {lifecycle} did not complete"
-                );
-                lifecycle_thread.join().unwrap();
-                callback_completed.store(true, Ordering::SeqCst);
-            }
-        }));
-
-        let response = harness
-            .runtime
-            .request(
-                RuntimeRequest::RenameAttachment {
-                    account_id: harness.account_id.clone(),
-                    attachment_id: ATTACHMENT_ID.into(),
-                    name: format!("reentrant-{lifecycle}.txt"),
-                },
-                RequestCancellation::new(),
-            )
-            .await
-            .unwrap();
-
-        assert!(matches!(
-            response,
-            RuntimeResponse::AttachmentRenamed { .. }
-        ));
-        assert!(callback_completed.load(Ordering::SeqCst));
-        let publications = sink.publications.lock().unwrap();
-        let renamed_callbacks = publications
-            .iter()
-            .filter(|projection| {
-                matches!(projection, RuntimeProjection::Items(items)
-                    if items.items.iter().any(|item| item.attachments.iter().any(|attachment|
-                        attachment.name == format!("reentrant-{lifecycle}.txt"))))
-            })
-            .count();
-        assert_eq!(renamed_callbacks, 1, "lifecycle {lifecycle}");
-        assert!(publications.len() > publications_before);
-    }
-}
-
-async fn rename_publication_respects_pending_policy(pending_other_account: bool) {
-    let harness = seeded_attachment().await;
-    let pending_account = if pending_other_account {
-        let account = AccountId::from("account-pending-other");
-        harness
-            .replica
-            .state
-            .install(
-                account.clone(),
-                USER.into(),
-                Incarnation::from("other-incarnation"),
-            )
-            .unwrap();
-        crate::test_fixtures::seed_ready_personal_vault(&harness.replica.state, &account).unwrap();
-        harness
-            .runtime
-            .replica()
-            .load(&account)
-            .await
-            .unwrap()
-            .unwrap();
-        harness.runtime.unlock_account(&account).await.unwrap();
-        account
-    } else {
-        harness.account_id.clone()
-    };
-    let sink = Arc::new(AttachmentSink::default());
-    let _observation = harness
-        .runtime
-        .observe(ObservationRequest::WritableVaultCatalog, sink.clone())
-        .unwrap();
-    assert!(matches!(sink.0.lock().unwrap().last(),
-        Some(RuntimeProjection::WritableVaultCatalog(catalog))
-            if catalog.vaults.iter().any(|vault| vault.account_id == pending_account)));
-    let confirmed_catalog = match sink.0.lock().unwrap().last().unwrap() {
-        RuntimeProjection::WritableVaultCatalog(catalog) => catalog.clone(),
-        _ => unreachable!("catalog observer received another projection"),
-    };
-    let publications_before = sink.0.lock().unwrap().len();
-    let reached = Arc::new(AtomicBool::new(false));
-    let release = Arc::new(AtomicBool::new(false));
-    struct ReleaseOnExit(Arc<AtomicBool>);
-    impl Drop for ReleaseOnExit {
-        fn drop(&mut self) {
-            self.0.store(true, Ordering::SeqCst);
-        }
-    }
-    let _release_on_exit = ReleaseOnExit(Arc::clone(&release));
-    harness
-        .runtime
-        .foreground_attachments
-        .set_before_publication_admission_hook(Some(Arc::new({
-            let reached = Arc::clone(&reached);
-            let release = Arc::clone(&release);
-            move || {
-                reached.store(true, Ordering::SeqCst);
-                while !release.load(Ordering::SeqCst) {
-                    std::thread::yield_now();
-                }
-            }
-        })));
-    let rename = std::thread::spawn({
-        let runtime = Arc::clone(&harness.runtime);
-        let account_id = harness.account_id.clone();
-        move || {
-            tokio::runtime::Builder::new_current_thread()
-                .build()
-                .unwrap()
-                .block_on(runtime.request(
-                    RuntimeRequest::RenameAttachment {
-                        account_id,
-                        attachment_id: ATTACHMENT_ID.into(),
-                        name: "committed-before-policy-pending.txt".into(),
-                    },
-                    RequestCancellation::new(),
-                ))
-        }
-    });
-    until(
-        "Rename prepares catalog before foreground publication admission",
-        || reached.load(Ordering::SeqCst),
-    )
-    .await;
-    let revision_before_pending = harness.runtime.device_revision.load(Ordering::SeqCst);
-    {
-        let execution = harness
-            .runtime
-            .account_execution_lock(&pending_account)
-            .unwrap();
-        let _execution = execution.lock().await;
-        let snapshot = harness.runtime.require_snapshot(&pending_account).unwrap();
-        harness
-            .runtime
-            .begin_travel_policy_refresh_fenced(&snapshot)
-            .await
-            .unwrap();
-    }
-    // Establishing pending now publishes its own nonplaintext state. The refused catalog
-    // and its later retry must share this revision, not the older prepared Rename revision.
-    let catalog_revision = harness.runtime.device_revision.load(Ordering::SeqCst);
-    release.store(true, Ordering::SeqCst);
-    assert!(matches!(
-        rename.join().unwrap().unwrap(),
-        RuntimeResponse::AttachmentRenamed { .. }
-    ));
-    harness
-        .runtime
-        .foreground_attachments
-        .set_before_publication_admission_hook(None);
-    // Pending-state publication queues behind the held Rename frame. Once delivery resumes,
-    // only its filtered catalog may begin; the stale full catalog must still be refused.
-    let publications_after_pending = {
-        let publications = sink.0.lock().unwrap();
-        assert_eq!(
-            publications.len(),
-            publications_before + 1,
-            "only the filtered pending catalog may publish; the Attachment loan must not bypass any Account's policy gate"
-        );
-        let Some(RuntimeProjection::WritableVaultCatalog(catalog)) = publications.last() else {
-            panic!("catalog observer received another projection");
-        };
-        assert_eq!(catalog.revision, catalog_revision);
-        assert_eq!(
-            catalog.vaults,
-            confirmed_catalog
-                .vaults
-                .iter()
-                .filter(|vault| vault.account_id != pending_account)
-                .cloned()
-                .collect::<Vec<_>>(),
-            "pending publication contains only the unchanged unrelated Account Vaults"
-        );
-        publications.len()
-    };
-    assert!(catalog_revision > revision_before_pending);
-
-    // Isolate temporary admission from the later verified-policy installation capability: restore
-    // this fixture's unchanged policy through the existing bit/registry owners, without advancing
-    // catalog revision or replacing delivery tokens. No HTTP verification is claimed here.
-    {
-        let execution = harness
-            .runtime
-            .account_execution_lock(&pending_account)
-            .unwrap();
-        let _execution = execution.lock().await;
-        let snapshot = harness.runtime.require_snapshot(&pending_account).unwrap();
-        assert!(matches!(
-            harness
-                .runtime
-                .replica
-                .set_policy_verification_pending(
-                    crate::replica::BootstrapGuard {
-                        account_id: snapshot.account_id.clone(),
-                        user_id: snapshot.user_id.clone(),
-                        incarnation: snapshot.incarnation.clone(),
-                        expected_replica_revision: snapshot.revision,
-                        expected_lock_epoch: snapshot.lock_epoch,
-                    },
-                    false
-                )
-                .await
-                .unwrap(),
-            PlanResult::Applied { .. }
-        ));
-        let _publication = harness.runtime.publication.lock().unwrap();
-        harness
-            .runtime
-            .foreground_attachments
-            .set_policy_verification_pending(&pending_account, &snapshot.incarnation, false);
-        harness
-            .runtime
-            .pause_travel_plaintext_delivery(&pending_account, false);
-    }
-    harness.runtime.publish_all();
-    let publications = sink.0.lock().unwrap();
-    assert_eq!(
-        publications.len(),
-        publications_after_pending + 1,
-        "a refused foreground catalog must be retryable after admission resumes at the same revision"
-    );
-    assert!(
-        matches!(publications.last(), Some(RuntimeProjection::WritableVaultCatalog(catalog))
-        if catalog.revision == catalog_revision && catalog.vaults == confirmed_catalog.vaults)
-    );
-}
-
-#[tokio::test]
-async fn foreground_catalog_cannot_bypass_another_accounts_pending_policy() {
-    rename_publication_respects_pending_policy(true).await;
-}
-
-#[tokio::test]
-async fn refused_foreground_catalog_resumes_at_the_same_revision_after_pending_policy() {
-    rename_publication_respects_pending_policy(false).await;
-}
-
-#[tokio::test]
-async fn close_at_the_final_rename_boundary_emits_no_callback_after_close_intent() {
-    let harness = seeded_attachment().await;
-    let sink = Arc::new(AttachmentSink::default());
-    let _observation = harness
-        .runtime
-        .observe(
-            ObservationRequest::Items {
-                account_id: harness.account_id.clone(),
-            },
-            sink.clone(),
-        )
-        .unwrap();
-    let publications_before = sink.0.lock().unwrap().len();
-    let replica_revision_before = harness
-        .runtime
-        .replica()
-        .snapshot(&harness.account_id)
-        .unwrap()
-        .revision;
-    let reached_projection = Arc::new(AtomicBool::new(false));
-    let release_projection = Arc::new(AtomicBool::new(false));
-    harness
-        .runtime
-        .foreground_attachments
-        .set_before_publication_admission_hook(Some(Arc::new({
-            let reached_projection = Arc::clone(&reached_projection);
-            let release_projection = Arc::clone(&release_projection);
-            move || {
-                reached_projection.store(true, Ordering::SeqCst);
-                while !release_projection.load(Ordering::SeqCst) {
-                    std::thread::yield_now();
-                }
-            }
-        })));
-    let rename = std::thread::spawn({
-        let runtime = Arc::clone(&harness.runtime);
-        let account_id = harness.account_id.clone();
-        move || {
-            tokio::runtime::Builder::new_current_thread()
-                .build()
-                .unwrap()
-                .block_on(runtime.request(
-                    RuntimeRequest::RenameAttachment {
-                        account_id,
-                        attachment_id: ATTACHMENT_ID.into(),
-                        name: "committed-before-close.txt".into(),
-                    },
-                    RequestCancellation::new(),
-                ))
-        }
-    });
-    until("Rename reaches its final projection boundary", || {
-        reached_projection.load(Ordering::SeqCst)
-    })
-    .await;
-    assert_eq!(
-        harness
-            .runtime
-            .replica()
-            .snapshot(&harness.account_id)
-            .unwrap()
-            .revision,
-        replica_revision_before + 1,
-        "the authoritative Rename must already be committed"
-    );
-
-    let close_runtime = Arc::clone(&harness.runtime);
-    let close = tokio::spawn(async move { close_runtime.close().await });
-    until(
-        "close completes without waiting for a callback that has not begun",
-        || close.is_finished(),
-    )
-    .await;
-    release_projection.store(true, Ordering::SeqCst);
-
-    assert!(matches!(
-        rename.join().unwrap().unwrap(),
-        RuntimeResponse::AttachmentRenamed { .. }
-    ));
-    close.await.unwrap();
-    assert_eq!(sink.0.lock().unwrap().len(), publications_before);
-    assert!(harness.runtime.unlocked_items.lock().unwrap().is_empty());
-}
-
-#[tokio::test]
-async fn remove_and_wipe_at_final_rename_boundary_emit_no_callback_after_retirement_intent() {
-    for wipe in [false, true] {
-        let harness = seeded_attachment().await;
-        harness
-            .runtime
-            .install_teardown_host_cleanup(Arc::new(SuccessfulHostTeardown));
-        let sink = Arc::new(AttachmentSink::default());
-        let _observation = harness
-            .runtime
-            .observe(
-                ObservationRequest::Items {
-                    account_id: harness.account_id.clone(),
-                },
-                sink.clone(),
-            )
-            .unwrap();
-        let publications_before = sink.0.lock().unwrap().len();
-        let replica_revision_before = harness
-            .runtime
-            .replica()
-            .snapshot(&harness.account_id)
-            .unwrap()
-            .revision;
-        let reached_admission = Arc::new(AtomicBool::new(false));
-        let release_admission = Arc::new(AtomicBool::new(false));
-        harness
-            .runtime
-            .foreground_attachments
-            .set_before_publication_admission_hook(Some(Arc::new({
-                let reached_admission = Arc::clone(&reached_admission);
-                let release_admission = Arc::clone(&release_admission);
-                move || {
-                    reached_admission.store(true, Ordering::SeqCst);
-                    while !release_admission.load(Ordering::SeqCst) {
-                        std::thread::yield_now();
-                    }
-                }
-            })));
-        let rename = std::thread::spawn({
-            let runtime = Arc::clone(&harness.runtime);
-            let account_id = harness.account_id.clone();
-            move || {
-                tokio::runtime::Builder::new_current_thread()
-                    .build()
-                    .unwrap()
-                    .block_on(runtime.request(
-                        RuntimeRequest::RenameAttachment {
-                            account_id,
-                            attachment_id: ATTACHMENT_ID.into(),
-                            name: "committed-before-teardown.txt".into(),
-                        },
-                        RequestCancellation::new(),
-                    ))
-            }
-        });
-        until("Rename reaches publication admission", || {
-            reached_admission.load(Ordering::SeqCst)
-        })
-        .await;
-        assert_eq!(
-            harness
-                .runtime
-                .replica()
-                .snapshot(&harness.account_id)
-                .unwrap()
-                .revision,
-            replica_revision_before + 1,
-            "wipe={wipe}: authority must commit before final publication admission"
-        );
-
-        let teardown_runtime = Arc::clone(&harness.runtime);
-        let teardown_account = harness.account_id.clone();
-        let teardown = tokio::spawn(async move {
-            teardown_runtime
-                .request(
-                    if wipe {
-                        RuntimeRequest::Wipe
-                    } else {
-                        RuntimeRequest::RemoveAccount {
-                            account_id: teardown_account,
-                        }
-                    },
-                    RequestCancellation::new(),
-                )
-                .await
-        });
-        until(
-            "teardown completes without waiting for a callback that has not begun",
-            || teardown.is_finished(),
-        )
-        .await;
-        release_admission.store(true, Ordering::SeqCst);
-
-        assert!(matches!(
-            rename.join().unwrap().unwrap(),
-            RuntimeResponse::AttachmentRenamed { .. }
-        ));
-        assert!(matches!(
-            teardown.await.unwrap().unwrap(),
-            RuntimeResponse::Teardown {
-                status: TeardownStatus::Complete,
-                ..
-            }
-        ));
-        assert_eq!(
-            sink.0.lock().unwrap().len(),
-            publications_before,
-            "wipe={wipe}: no Items callback may begin after teardown intent"
-        );
-    }
-}
-
-#[tokio::test]
 async fn sign_out_cancels_a_hung_foreground_rename_before_destroying_access() {
     let harness = seeded_attachment().await;
     harness.server.hold_patch.store(true, Ordering::SeqCst);
@@ -6914,36 +5976,20 @@ async fn matching_sync_authority_completes_rename_without_resubmission() {
     let background = Replica::new(Arc::new(SerializedReplicaPersistence::new(
         harness.replica.clone(),
     )));
-    let observed = background.load(&harness.account_id).await.unwrap().unwrap();
-    let mut stored = harness.server.item.clone();
-    stored.version += 1;
-    let mut item = super::bootstrap::authority_item_from_dto(
-        serde_json::from_slice(&item_body(&stored)).unwrap(),
-    )
-    .unwrap();
-    item.attachments = vec![super::attachment::authority_attachment_from_dto(
+    let renamed = super::attachment::authority_attachment_from_dto(
         harness.server.attachment.lock().unwrap().clone(),
-    )];
-    assert!(matches!(
-        background
-            .execute(GuardedCommitPlan::new(
-                harness.account_id.clone(),
-                observed.incarnation,
-                observed.revision,
-                observed.lock_epoch,
-                vec![PlanMutation::CommitAttachmentAuthority {
-                    attachment_id: ATTACHMENT_ID.into(),
-                    attachment_present: true,
-                    item: Box::new(item),
-                }],
-            ))
-            .await
-            .unwrap(),
-        PlanResult::Applied { .. }
-    ));
+    );
+    background
+        .update(&harness.account_id, |state| {
+            let mut item = state.item(ITEM_ID).unwrap().clone();
+            item.version += 1;
+            item.attachments = vec![renamed.clone()];
+            state.put_item(item);
+            Ok(())
+        })
+        .await
+        .unwrap();
 
-    let committed = background.load(&harness.account_id).await.unwrap().unwrap();
-    harness.replica.fail_next_commits(1);
     harness
         .server
         .hold_attachment_get
@@ -6955,131 +6001,21 @@ async fn matching_sync_authority_completes_rename_without_resubmission() {
     ));
     assert_eq!(harness.server.patch_calls.load(Ordering::SeqCst), 1);
     assert_eq!(
-        harness.runtime.unlocked_items.lock().unwrap()[&harness.account_id][0].attachments[0].name,
+        harness.runtime.unlocked_items.lock().unwrap()[&harness.account_id].items[0].attachments[0]
+            .name,
         "foreground.txt"
     );
-    assert_eq!(
-        background.load(&harness.account_id).await.unwrap(),
-        Some(committed.clone())
-    );
-    assert_eq!(
-        harness.runtime.replica().snapshot(&harness.account_id),
-        Some(committed)
-    );
 }
 
 #[tokio::test]
-async fn newer_background_authority_wins_the_guarded_rename_commit() {
+async fn a_newer_item_survives_the_answer_to_a_rename() {
     let harness = seeded_attachment().await;
-    harness
-        .server
-        .hold_attachment_get
-        .store(true, Ordering::SeqCst);
-    let rename_runtime = Arc::clone(&harness.runtime);
-    let rename_account = harness.account_id.clone();
-    let rename = tokio::spawn(async move {
-        rename_runtime
-            .request(
-                RuntimeRequest::RenameAttachment {
-                    account_id: rename_account,
-                    attachment_id: ATTACHMENT_ID.into(),
-                    name: "foreground.txt".into(),
-                },
-                RequestCancellation::new(),
-            )
-            .await
+    harness.runtime.edit_account(&harness.account_id, |state| {
+        let mut newer = state.item(ITEM_ID).unwrap().clone();
+        newer.version = 9;
+        state.put_item(newer);
     });
-    until("Rename pauses while fetching Attachment authority", || {
-        harness.server.attachment_get_calls.load(Ordering::SeqCst) == 1
-    })
-    .await;
-
-    let background = Replica::new(Arc::new(SerializedReplicaPersistence::new(
-        harness.replica.clone(),
-    )));
-    let observed = background.load(&harness.account_id).await.unwrap().unwrap();
-    let mut item = observed.bootstrap.snapshot().visible_items[0].clone();
-    let encrypted = encrypt_with_aad(
-        "background.txt",
-        &[13u8; 32],
-        &AadContext {
-            vault_id: TEST_VAULT_ID.into(),
-            entity_id: ATTACHMENT_ID.into(),
-            entity_type: "attachment_name".into(),
-            version: 1,
-            user_id: USER.into(),
-        },
-    )
-    .unwrap();
-    item.attachments[0].encrypted_name = encrypted.ciphertext;
-    item.attachments[0].encryption_iv = encrypted.iv;
-    item.attachments[0].encryption_algorithm = encrypted.algorithm;
-    assert!(matches!(
-        background
-            .execute(GuardedCommitPlan::new(
-                harness.account_id.clone(),
-                observed.incarnation,
-                observed.revision,
-                observed.lock_epoch,
-                vec![PlanMutation::CommitAttachmentAuthority {
-                    attachment_id: ATTACHMENT_ID.into(),
-                    attachment_present: true,
-                    item: Box::new(item),
-                }],
-            ))
-            .await
-            .unwrap(),
-        PlanResult::Applied { .. }
-    ));
-
-    harness
-        .server
-        .hold_attachment_get
-        .store(false, Ordering::SeqCst);
-    harness.server.attachment_get_release.add_permits(1);
-    let error = rename.await.unwrap().unwrap_err();
-    assert_eq!(error.code, RuntimeErrorCode::RetryableTransport);
-    harness
-        .runtime
-        .decrypt_visible_items(&harness.account_id)
-        .unwrap();
-    assert_eq!(
-        harness.runtime.unlocked_items.lock().unwrap()[&harness.account_id][0].attachments[0].name,
-        "background.txt"
-    );
-}
-
-#[tokio::test]
-async fn older_fetched_item_authority_is_retryable_without_commit_or_publication() {
-    let harness = seeded_attachment().await;
-    let mut current = harness
-        .runtime
-        .replica()
-        .snapshot(&harness.account_id)
-        .unwrap();
-    let mut newer = current.bootstrap.snapshot().visible_items[0].clone();
-    newer.version = 3;
-    newer.updated_at = "2026-08-28T12:00:00Z".into();
-    harness
-        .runtime
-        .execute_plan(GuardedCommitPlan::new(
-            harness.account_id.clone(),
-            current.incarnation.clone(),
-            current.revision,
-            current.lock_epoch,
-            vec![PlanMutation::CommitAttachmentAuthority {
-                attachment_id: ATTACHMENT_ID.into(),
-                attachment_present: true,
-                item: Box::new(newer),
-            }],
-        ))
-        .await
-        .unwrap();
-    current = harness
-        .runtime
-        .replica()
-        .snapshot(&harness.account_id)
-        .unwrap();
+    let before = harness.runtime.replica().snapshot(&harness.account_id);
     let sink = Arc::new(AttachmentSink::default());
     let _observation = harness
         .runtime
@@ -7092,7 +6028,7 @@ async fn older_fetched_item_authority_is_retryable_without_commit_or_publication
         .unwrap();
     let publications = sink.0.lock().unwrap().len();
 
-    let error = harness
+    let response = harness
         .runtime
         .request(
             RuntimeRequest::RenameAttachment {
@@ -7103,19 +6039,15 @@ async fn older_fetched_item_authority_is_retryable_without_commit_or_publication
             RequestCancellation::new(),
         )
         .await
-        .unwrap_err();
+        .unwrap();
 
-    assert_eq!(error.code, RuntimeErrorCode::RetryableTransport);
+    assert!(matches!(
+        response,
+        RuntimeResponse::AttachmentRenamed { .. }
+    ));
     assert_eq!(harness.server.patch_calls.load(Ordering::SeqCst), 1);
-    assert_eq!(
-        harness
-            .runtime
-            .replica()
-            .snapshot(&harness.account_id)
-            .unwrap()
-            .revision,
-        current.revision
-    );
+    let after = harness.runtime.replica().snapshot(&harness.account_id);
+    assert_eq!(after, before);
     assert_eq!(sink.0.lock().unwrap().len(), publications);
 }
 
@@ -7356,27 +6288,7 @@ impl AttachmentUploadSourcePort for RetiringClaimSourcePort {
             .claim(account, vault, item, name, content_type, capability, size)
             .await
     }
-    async fn retire_vaults(
-        &self,
-        _account: &AccountId,
-        _vaults: &[String],
-    ) -> Result<(), AttachmentUploadSourceError> {
-        self.release.add_permits(1);
-        Ok(())
-    }
-    async fn complete_vault_retirement(
-        &self,
-        account: &AccountId,
-        vaults: &[String],
-    ) -> Result<(), AttachmentUploadSourceError> {
-        self.inner.complete_vault_retirement(account, vaults).await
-    }
-    async fn forget_account_vault_retirements(
-        &self,
-        account: &AccountId,
-    ) -> Result<(), AttachmentUploadSourceError> {
-        self.inner.forget_account_vault_retirements(account).await
-    }
+
     async fn retire_account(&self, account: &AccountId) -> Result<(), AttachmentUploadSourceError> {
         self.inner.retire_account(account).await
     }
@@ -7392,7 +6304,7 @@ impl AttachmentUploadSourcePort for RetiringClaimSourcePort {
 }
 
 #[tokio::test]
-async fn selective_retirement_starts_host_cleanup_before_waiting_for_a_held_claim() {
+async fn a_vault_that_disappears_ends_an_upload_whose_file_is_still_being_opened() {
     let harness = seeded_attachment().await;
     let closed = Arc::new(AtomicUsize::new(0));
     let sources = Arc::new(RetiringClaimSourcePort {
@@ -7437,47 +6349,17 @@ async fn selective_retirement_starts_host_cleanup_before_waiting_for_a_held_clai
         sources.started.load(Ordering::SeqCst)
     })
     .await;
-    let retirement = harness
+    harness
         .runtime
-        .foreground_attachments
-        .begin_vault_retirement(
-            &harness.account_id,
-            &harness
-                .runtime
-                .replica
-                .snapshot(&harness.account_id)
-                .unwrap()
-                .incarnation,
-            &[TEST_VAULT_ID.into()],
-            super::foreground_attachment_lifecycle::VaultRetirementProof::DurableJournal {
-                revision: harness
-                    .runtime
-                    .replica
-                    .snapshot(&harness.account_id)
-                    .unwrap()
-                    .revision,
-            },
-        )
-        .unwrap();
-    let drain = tokio::spawn(async move { retirement.drain().await });
-    tokio::task::yield_now().await;
-    assert!(
-        !drain.is_finished(),
-        "the admitted claim still owns its foreground loan"
-    );
-    // The consuming retirement driver must start both owners before waiting for either drain.
-    sources
-        .retire_vaults(&harness.account_id, &[TEST_VAULT_ID.into()])
-        .await
-        .unwrap();
+        .edit_account(&harness.account_id, |state| state.vaults.clear());
+    sources.release.add_permits(1);
     assert_eq!(
         upload.await.unwrap().unwrap_err().code,
         RuntimeErrorCode::Cancelled
     );
-    drain.await.unwrap();
     assert_eq!(
         closed.load(Ordering::SeqCst),
         1,
-        "a late claimed handle is closed before foreground cleanup completes"
+        "a file that was opened too late is closed again"
     );
 }

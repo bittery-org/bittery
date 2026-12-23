@@ -4,11 +4,11 @@
 //! nothing is stored on this Device. When the answer is lost, the list of links shows one that
 //! nobody can open; the person revokes it and creates another.
 use super::attachment::item_and_vault;
-use super::bootstrap::{decrypt_item, SealedItem};
 use super::create::{item_plaintext, require_storable_item, ZeroizingJsonValue};
 use super::foreground_server::{
     AttemptFuture, ForegroundServerErrors, ForegroundServerFlow, ServerCommandAttempt,
 };
+use super::item_content::{decrypt_item, SealedItem};
 use super::*;
 use crate::{
     protocol::{CreatedShareLink, ShareRefusal},
@@ -82,7 +82,9 @@ impl Runtime {
             .await?
             .ok_or_else(|| invalid("the share link answer is empty"))?;
         // A Vault that Travel mode hid in the meantime keeps its Items to itself.
-        self.require_vault_accepting_work(&self.require_snapshot(&account_id)?, &vault_id)?;
+        let state = self.require_snapshot(&account_id)?;
+        state.vault(&vault_id).ok_or_else(cancelled)?;
+        state.require_vault_accepting_work(&vault_id)?;
         let response = match answer {
             CreateShareOperationResult::Applied {
                 base_share_url,
@@ -110,18 +112,18 @@ impl Runtime {
                 },
             },
         };
-        flow.publish(response, false).await
+        flow.publish(response).await
     }
 
     /// The Vault of the Item, the request, and the end of the link: the token and the share key.
     fn seal_share<'a>(
         &self,
-        snapshot: &ReplicaSnapshot,
+        snapshot: &AccountState,
         item_id: &'a str,
         draft: CreateShareDraft,
     ) -> Result<(String, CreateShareCommand<'a>, Zeroizing<String>), RuntimeError> {
         let (item, vault) = item_and_vault(snapshot, item_id)?;
-        self.require_vault_accepting_work(snapshot, &vault.id)?;
+        snapshot.require_vault_accepting_work(&vault.id)?;
         if vault.role == AuthorityVaultRole::ReadOnly {
             return Err(RuntimeError::new(
                 RuntimeErrorCode::ReadOnly,

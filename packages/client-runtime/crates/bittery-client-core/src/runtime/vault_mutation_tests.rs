@@ -124,16 +124,10 @@ async fn rename_outcome_completes_once_and_requests_current_authority_without_op
         crate::OperationResolution::Applied
     );
     let snapshot = h.runtime.replica.snapshot(&h.account_id).unwrap();
-    assert_eq!(
-        snapshot.bootstrap.state,
-        crate::replica::ReplicaState::RefreshRequired
-    );
-    assert_eq!(
-        snapshot.bootstrap.snapshot().visible_vaults.len(),
-        original_vaults.len()
-    );
+    assert!(snapshot.needs_refresh);
+    assert_eq!(snapshot.vaults.len(), original_vaults.len());
     assert_ne!(
-        snapshot.bootstrap.snapshot().visible_vaults[0].name,
+        snapshot.vaults.values().next().unwrap().name,
         "Renamed Vault"
     );
     h.runtime.close().await;
@@ -445,80 +439,6 @@ async fn pending_destination_deletion_refuses_move_and_preserves_source_writes()
 }
 
 #[tokio::test]
-async fn stored_vault_work_loads_only_with_its_exact_request() {
-    use crate::replica::persistence_contract::{reconstruct_snapshot, snapshot_rows, ReplicaHead};
-    for kind in ["create", "update", "delete"] {
-        let h = seeded(true).await;
-        let account_id = h.account_id.clone();
-        let vault_id = crate::test_fixtures::TEST_VAULT_ID.to_owned();
-        let request = match kind {
-            "create" => RuntimeRequest::CreateVault {
-                account_id,
-                name: "Accepted Vault".into(),
-                vault_type: crate::CreateVaultType::Shared,
-                icon: "users".into(),
-            },
-            "update" => RuntimeRequest::UpdateVault {
-                account_id,
-                vault_id,
-                name: Some("Accepted rename".into()),
-                icon: VaultIconPatch::Clear,
-            },
-            _ => RuntimeRequest::DeleteVault {
-                account_id,
-                vault_id,
-            },
-        };
-        h.runtime
-            .request(request, RequestCancellation::new())
-            .await
-            .unwrap();
-        let snapshot = h.runtime.replica.snapshot(&h.account_id).unwrap();
-        assert_eq!(snapshot.operations.len(), 1);
-        let operation = &snapshot.operations[0];
-        let head = ReplicaHead {
-            account_id: snapshot.account_id.clone(),
-            user_id: snapshot.user_id.clone(),
-            incarnation: snapshot.incarnation.clone(),
-            replica_revision: snapshot.revision,
-            lock_epoch: snapshot.lock_epoch,
-            failure: snapshot.failure,
-        };
-        let load = |snapshot| {
-            reconstruct_snapshot(
-                &h.account_id,
-                Some(head.clone()),
-                snapshot_rows(snapshot).unwrap(),
-            )
-        };
-        assert_eq!(load(snapshot.clone()).unwrap(), Some(snapshot.clone()));
-        for field in ["body", "path", "method", "headers", "fingerprint", "target"] {
-            let mut changed = operation.clone();
-            match field {
-                "body" => changed.request.body.push(b' '),
-                "path" => changed.request.path.push('/'),
-                "method" => changed.request.method = crate::http_transport::HttpMethod::Get,
-                "headers" => changed.request.headers.clear(),
-                "fingerprint" => changed.request_fingerprint.0[0] ^= 1,
-                "target" => {
-                    changed.target = crate::replica::ResourceRef::Vault {
-                        vault_id: "different-vault".into(),
-                    }
-                }
-                _ => unreachable!(),
-            }
-            let mut stored = snapshot.clone();
-            stored.operations[0] = changed;
-            assert!(
-                load(stored).is_err(),
-                "{kind}: a changed {field} must fail closed"
-            );
-        }
-        h.runtime.close().await;
-    }
-}
-
-#[tokio::test]
 async fn an_icon_patch_keeps_its_exact_three_state_bytes() {
     for (icon, expected) in [
         (VaultIconPatch::Unchanged, "{}"),
@@ -581,58 +501,24 @@ async fn retained_delete_completes_exact_identity_and_refreshes_without_erasing_
             panic!("expected actual public DeleteVault acceptance");
         };
         let before = h.runtime.replica.snapshot(&h.account_id).unwrap();
-        let original = before
-            .operations
-            .iter()
-            .find(|operation| operation.operation_id == operation_id)
-            .unwrap();
         h.runtime
             .dispatch_once_ignoring_lease(&h.account_id, &operation_id)
             .await;
         let after = h.runtime.replica.snapshot(&h.account_id).unwrap();
-        let receipt = after
-            .receipts
-            .iter()
-            .find(|receipt| receipt.operation_id == operation_id)
-            .expect("exact DeleteVault result must complete rather than retry forever");
-        assert_eq!(receipt.kind, crate::replica::OperationKind::DeleteVault);
-        assert_eq!(receipt.request_fingerprint, original.request_fingerprint);
-        assert_eq!(receipt.target, original.target);
-        assert_eq!(
-            serde_json::to_value(&receipt.result).unwrap(),
-            if reject {
-                serde_json::json!({"type":"vaultMutationRejected","code":"vault_access_denied"})
-            } else {
-                serde_json::json!({"type":"vaultApplied","vaultId":vault_id})
-            }
-        );
-        assert!(!after
-            .operations
-            .iter()
-            .any(|operation| operation.operation_id == operation_id));
-        assert_eq!(
-            after.operations,
-            before
-                .operations
-                .into_iter()
-                .filter(|operation| operation.operation_id != operation_id)
-                .collect::<Vec<_>>()
-        );
+        let refused = after
+            .operation(&operation_id)
+            .and_then(|operation| operation.rejected);
+        let expected = reject.then_some(crate::replica::RejectionCode::VaultAccessDenied);
+        assert_eq!(refused, expected);
+        let others = |state: &AccountState| {
+            let mut operations = state.operations.clone();
+            operations.remove(&operation_id);
+            operations
+        };
+        assert_eq!(others(&after), others(&before));
         assert_eq!(after.items, before.items);
-        assert_eq!(after.bootstrap.vaults, before.bootstrap.vaults);
-        assert_eq!(after.bootstrap.items, before.bootstrap.items);
-        assert_eq!(
-            after.bootstrap.active_generation,
-            before.bootstrap.active_generation
-        );
-        assert!(
-            after.bootstrap.pending_vault_retirements.is_empty(),
-            "an old retained delete is not current authority or permission to purge"
-        );
-        assert_eq!(
-            after.bootstrap.state,
-            crate::replica::ReplicaState::RefreshRequired
-        );
+        assert_eq!(after.vaults, before.vaults);
+        assert!(after.needs_refresh);
         h.runtime.close().await;
     }
 }

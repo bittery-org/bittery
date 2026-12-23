@@ -1,7 +1,7 @@
 use super::*;
 use crate::test_fixtures::TEST_MASTER_UNLOCK_KEY;
 use crate::{
-    http_transport::SerializedHttpExecutor, replica::CreateVaultOperationRejectionCode,
+    http_transport::SerializedHttpExecutor, replica::RejectionCode, test_fixtures::rows,
     CreateVaultType, Incarnation,
 };
 use async_trait::async_trait;
@@ -9,9 +9,8 @@ use serde_json::json;
 use std::sync::Arc;
 
 async fn unlocked_runtime() -> (Arc<Runtime>, AccountId, Incarnation) {
-    let persistence = Arc::new(InMemoryReplica::default());
     let runtime = Runtime::with_persistence(
-        persistence.clone(),
+        Arc::new(InMemoryReplica::default()),
         Arc::new(PlatformStorage::new(
             operation_fixtures::MemoryPlatform::new(),
         )),
@@ -20,13 +19,17 @@ async fn unlocked_runtime() -> (Arc<Runtime>, AccountId, Incarnation) {
         true,
         Arc::new(SystemClock),
         Arc::new(SystemDeviceTimer),
-        Some(persistence),
     );
     let account_id = AccountId::from("account-1");
     let incarnation = Incarnation::from("incarnation-1");
     let installed = runtime
         .replica()
-        .install_or_replace(account_id.clone(), "user-1".into(), incarnation.clone())
+        .install(
+            account_id.clone(),
+            "user-1".into(),
+            incarnation.clone(),
+            None,
+        )
         .await
         .unwrap();
     runtime.replica().cache(installed);
@@ -37,19 +40,11 @@ async fn unlocked_runtime() -> (Arc<Runtime>, AccountId, Incarnation) {
 
 #[tokio::test]
 async fn create_vault_coexists_with_an_active_item_operation_without_stealing_item_ownership() {
-    let (runtime, account_id, incarnation) = unlocked_runtime().await;
+    let (runtime, account_id, _) = unlocked_runtime().await;
     let item_operation = crate::test_fixtures::test_operation("operation-item", "item-existing");
-    runtime
-        .replica()
-        .execute(GuardedCommitPlan::new(
-            account_id.clone(),
-            incarnation,
-            0,
-            0,
-            vec![PlanMutation::AcceptOperation(item_operation.clone())],
-        ))
-        .await
-        .unwrap();
+    runtime.edit_account(&account_id, |state| {
+        state.accept(item_operation.clone()).unwrap();
+    });
 
     let response = runtime
         .request(
@@ -70,14 +65,14 @@ async fn create_vault_coexists_with_an_active_item_operation_without_stealing_it
     ));
     let snapshot = runtime.replica().snapshot(&account_id).unwrap();
     assert_eq!(snapshot.operations.len(), 2);
-    assert!(snapshot.operations.iter().any(|operation| {
+    assert!(snapshot.operations.values().any(|operation| {
         operation.operation_id == item_operation.operation_id
             && operation.target == item_operation.target
     }));
     assert_eq!(
         snapshot
             .operations
-            .iter()
+            .values()
             .filter(|operation| operation.target.item_id() == Some("item-existing"))
             .count(),
         1
@@ -88,22 +83,23 @@ async fn create_vault_coexists_with_an_active_item_operation_without_stealing_it
 async fn writable_vault_catalog_is_multi_account_authority_only_and_projects_no_keys_or_pending_intent(
 ) {
     let (runtime, first_account, _) = unlocked_runtime().await;
-    runtime.seed_ready_personal_vault_in_memory(&first_account);
+    runtime.seed_personal_vault(&first_account);
     let second_account = AccountId::from("account-2");
     let second_incarnation = Incarnation::from("incarnation-2");
     let installed = runtime
         .replica()
-        .install_or_replace(
+        .install(
             second_account.clone(),
             "user-2".into(),
             second_incarnation.clone(),
+            None,
         )
         .await
         .unwrap();
     runtime.replica().cache(installed);
     runtime.seed_live_master_unlock_key(&second_account, &second_incarnation);
     runtime.seed_unlocked_preparation_account(&second_account);
-    runtime.seed_ready_personal_vault_in_memory(&second_account);
+    runtime.seed_personal_vault(&second_account);
 
     runtime
         .request(
@@ -160,7 +156,12 @@ async fn accepted_create_vault_restarts_with_identical_bytes_and_outlives_lock_a
         )
         .await
         .unwrap();
-    let accepted = first.replica().snapshot(&account_id).unwrap().operations[0].clone();
+    let accepted = first
+        .replica()
+        .snapshot(&account_id)
+        .unwrap()
+        .operations
+        .clone();
     first
         .request(
             RuntimeRequest::Lock {
@@ -180,7 +181,7 @@ async fn accepted_create_vault_restarts_with_identical_bytes_and_outlives_lock_a
         .await
         .unwrap();
     assert_eq!(
-        first.replica().snapshot(&account_id).unwrap().operations[0],
+        first.replica().snapshot(&account_id).unwrap().operations,
         accepted
     );
     drop(first);
@@ -202,7 +203,7 @@ async fn accepted_create_vault_restarts_with_identical_bytes_and_outlives_lock_a
             .replica()
             .snapshot(&account_id)
             .unwrap()
-            .operations[0],
+            .operations,
         accepted
     );
 }
@@ -311,7 +312,8 @@ async fn an_accepted_vault_is_one_exact_request_with_a_key_for_this_user_only() 
 
     let snapshot = runtime.replica().snapshot(&account_id).unwrap();
     assert_eq!(snapshot.revision, replica_revision);
-    let [operation] = snapshot.operations.as_slice() else {
+    let operations = rows(&snapshot.operations);
+    let [operation] = operations.as_slice() else {
         panic!("one Operation");
     };
     assert_eq!(operation.operation_id, operation_id);
@@ -337,7 +339,7 @@ async fn an_accepted_vault_is_one_exact_request_with_a_key_for_this_user_only() 
     assert!(unwrap("wrong-vault", "user-1").is_err());
     assert!(unwrap(&vault_id, "wrong-user").is_err());
     assert!(
-        snapshot.bootstrap.vaults.is_empty(),
+        snapshot.vaults.is_empty(),
         "not a Vault before the Server says so"
     );
 }
@@ -486,8 +488,20 @@ async fn a_lost_reply_is_looked_up_and_proved_with_the_identical_request() {
         .dispatch_once_ignoring_lease(&harness.account_id, &operation_id)
         .await;
     let waiting = runtime.replica.snapshot(&harness.account_id).unwrap();
-    assert_eq!(waiting.operations[0].request, before.operations[0].request);
-    assert!(waiting.operations[0].scheduling.not_before_ms > 0);
+    assert_eq!(
+        waiting.operations.values().next().unwrap().request,
+        before.operations.values().next().unwrap().request
+    );
+    assert!(
+        waiting
+            .operations
+            .values()
+            .next()
+            .unwrap()
+            .scheduling
+            .not_before_ms
+            > 0
+    );
     harness.clock.advance(60_000);
     runtime
         .dispatch_once_ignoring_lease(&harness.account_id, &operation_id)
@@ -501,18 +515,14 @@ async fn a_lost_reply_is_looked_up_and_proved_with_the_identical_request() {
     assert_eq!(requests[0]["body"], requests[2]["body"]);
     let after = runtime.replica.snapshot(&harness.account_id).unwrap();
     assert!(after.operations.is_empty());
-    assert_eq!(after.receipts[0].operation_id, operation_id);
-    assert_eq!(after.bootstrap.vaults, before.bootstrap.vaults);
-    assert_eq!(
-        after.bootstrap.state,
-        crate::replica::ReplicaState::RefreshRequired
-    );
+    assert_eq!(after.vaults, before.vaults);
+    assert!(after.needs_refresh);
     runtime.close().await;
 }
 
 #[tokio::test]
 async fn every_rejection_ends_the_operation_and_never_shows_a_vault() {
-    use CreateVaultOperationRejectionCode as Code;
+    use RejectionCode as Code;
     for (code, expected) in [
         ("vault_id_conflict", Code::VaultIdConflict),
         ("team_membership_required", Code::TeamMembershipRequired),
@@ -534,19 +544,16 @@ async fn every_rejection_ends_the_operation_and_never_shows_a_vault() {
             .await;
 
         let after = runtime.replica.snapshot(&harness.account_id).unwrap();
-        assert!(after.operations.is_empty());
-        assert_eq!(after.bootstrap, before.bootstrap);
-        assert_eq!(
-            after.receipts[0].result,
-            crate::replica::OperationOutcomeResult::VaultRejected { code: expected }
-        );
+        assert_eq!(after.vaults, before.vaults);
+        let refused = after.operation(&operation_id).unwrap();
+        assert_eq!(refused.rejected, Some(expected));
         runtime.close().await;
     }
 }
 
 #[tokio::test]
 async fn an_answer_about_something_else_changes_nothing_and_is_not_repeated_at_once() {
-    let wrong_answers: [fn(&str, &str) -> serde_json::Value; 6] = [
+    let wrong_answers: [fn(&str, &str) -> serde_json::Value; 5] = [
         |operation, _| {
             json!({"kind": "create_vault", "operationId": operation,
                 "result": {"status": "applied", "vaultId": "foreign-vault"}})
@@ -563,10 +570,6 @@ async fn an_answer_about_something_else_changes_nothing_and_is_not_repeated_at_o
             json!({"kind": "create_item", "operationId": operation,
                 "result": {"status": "applied", "itemId": "foreign-item", "version": 1}})
         },
-        |operation, _| {
-            json!({"kind": "create_vault", "operationId": operation,
-                "result": {"status": "rejected", "code": "item_not_found"}})
-        },
         |_, _| json!({"unexpected": true}),
     ];
     for (case, wrong_answer) in wrong_answers.into_iter().enumerate() {
@@ -580,10 +583,16 @@ async fn an_answer_about_something_else_changes_nothing_and_is_not_repeated_at_o
         let _ = runtime.dispatch_eligible_operations().await;
 
         let after = runtime.replica.snapshot(&harness.account_id).unwrap();
-        assert_eq!(after.bootstrap.vaults, before.bootstrap.vaults, "{case}");
-        assert!(after.receipts.is_empty(), "{case}");
-        assert_eq!(after.operations[0].operation_id, operation_id, "{case}");
-        assert_eq!(after.operations[0].request, before.operations[0].request);
+        assert_eq!(after.vaults, before.vaults, "{case}");
+        assert_eq!(
+            after.operations.values().next().unwrap().operation_id,
+            operation_id,
+            "{case}"
+        );
+        assert_eq!(
+            after.operation(&operation_id).unwrap().request,
+            before.operation(&operation_id).unwrap().request
+        );
         let sent = server.calls().len();
         let _ = runtime.dispatch_eligible_operations().await;
         assert_eq!(server.calls().len(), sent, "{case}");
@@ -608,7 +617,10 @@ async fn one_attempt_renews_the_session_once_and_then_waits_for_a_sign_in() {
         ["PUT vaults", "POST sessions", "PUT vaults"]
     );
     let after = runtime.replica.snapshot(&harness.account_id).unwrap();
-    assert_eq!(after.operations[0].operation_id, operation_id);
+    assert_eq!(
+        after.operations.values().next().unwrap().operation_id,
+        operation_id
+    );
     assert_eq!(
         runtime
             .waiting_reasons

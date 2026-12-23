@@ -106,28 +106,6 @@ test("file claims require their Vault and selective controls are Rust defined", 
 		validators.validateAttachmentDownloadSinkControl(unboundSink),
 		false,
 	);
-	for (const validate of [
-		validateAttachmentUploadSourceControl,
-		validators.validateAttachmentDownloadSinkControl,
-	]) {
-		assert.equal(
-			validate({
-				type: "retireVaults",
-				accountId: "account-1",
-				vaultIds: ["vault-1"],
-				itemIds: ["guessed-item"],
-			}),
-			false,
-		);
-		assert.equal(
-			validate({
-				type: "completeVaultRetirement",
-				accountId: "account-1",
-				vaultIds: "vault-1",
-			}),
-			false,
-		);
-	}
 	assert.equal(
 		validators.validateAttachmentDownloadSinkAnswer({
 			type: "committed",

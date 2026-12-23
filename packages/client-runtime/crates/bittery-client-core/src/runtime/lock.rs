@@ -119,7 +119,9 @@ impl Runtime {
         // And a real unlock ends by projecting what the Replica already holds. Without this the
         // shortcut would show an empty Account after every restart and quietly disagree with the
         // Sign-in and Quick Unlock paths it stands in for.
-        self.decrypt_visible_items(account_id)
+        self.decrypt_visible_items(account_id)?;
+        self.publish_all_unless_closed();
+        Ok(())
     }
 
     #[doc(hidden)]
@@ -160,7 +162,7 @@ impl Runtime {
 
     pub(super) async fn retire_account_generation(
         &self,
-        snapshot: &ReplicaSnapshot,
+        snapshot: &AccountState,
     ) -> Result<AccountAccessState, RuntimeError> {
         self.retire_account_access_guarded(
             &snapshot.account_id,
@@ -174,7 +176,7 @@ impl Runtime {
     async fn require_retirement_authority(
         &self,
         session: Option<(&crate::platform_storage::CurrentSessionDocument, u64)>,
-        generation: Option<&ReplicaSnapshot>,
+        generation: Option<&AccountState>,
     ) -> Result<(), RuntimeError> {
         self.require_refused_session(session).await?;
         self.require_retirement_generation(generation)
@@ -182,7 +184,7 @@ impl Runtime {
 
     fn require_retirement_generation(
         &self,
-        generation: Option<&ReplicaSnapshot>,
+        generation: Option<&AccountState>,
     ) -> Result<(), RuntimeError> {
         if generation.is_some_and(|expected| {
             !self
@@ -263,7 +265,7 @@ impl Runtime {
     /// completion still belongs to the existing scoped retirement path.
     pub(super) fn fence_account_access(
         &self,
-        snapshot: &ReplicaSnapshot,
+        snapshot: &AccountState,
         access: AccountAccessState,
     ) -> Result<(Option<Arc<DeliveryToken>>, u64, bool), RuntimeError> {
         let publication = self.publication.lock().expect("publication lock poisoned");
@@ -274,7 +276,7 @@ impl Runtime {
     pub(super) fn fence_account_access_under_publication(
         &self,
         _publication: &std::sync::MutexGuard<'_, ()>,
-        snapshot: &ReplicaSnapshot,
+        snapshot: &AccountState,
         access: AccountAccessState,
     ) -> Result<(Option<Arc<DeliveryToken>>, u64, bool), RuntimeError> {
         let account_id = &snapshot.account_id;
@@ -331,12 +333,35 @@ impl Runtime {
         Ok((invalidated_delivery, desired_epoch, overflowed))
     }
 
+    /// Every other tab finds the Lock here with its next change, also when it missed the message.
+    pub(super) async fn raise_lock_number(
+        &self,
+        locked: &AccountState,
+        lock_epoch: u64,
+    ) -> Result<(), RuntimeError> {
+        // Another tab removed the Account. This one shows it as locked until the page starts again.
+        if self.replica.stored(&locked.account_id).await?.is_none() {
+            return Err(RuntimeError::new(
+                RuntimeErrorCode::AccountMissing,
+                "the Account is no longer stored",
+            ));
+        }
+        self.replica
+            .update(&locked.account_id, |state| {
+                if state.incarnation == locked.incarnation {
+                    state.lock_epoch = state.lock_epoch.max(lock_epoch);
+                }
+                Ok(())
+            })
+            .await
+    }
+
     async fn retire_account_access_guarded(
         &self,
         account_id: &AccountId,
         retirement: AccessRetirement,
         expected: Option<(&crate::platform_storage::CurrentSessionDocument, u64)>,
-        generation: Option<&ReplicaSnapshot>,
+        generation: Option<&AccountState>,
     ) -> Result<AccountAccessState, RuntimeError> {
         let execution_lock = self.account_execution_lock(account_id)?;
         // Register before waiting on the Account execution fence. Work already inside the fence
@@ -451,17 +476,8 @@ impl Runtime {
                 "Account lock epoch overflowed",
             ));
         }
-        let durable = self
-            .replica
-            .advance_lock_epoch(
-                account_id,
-                &snapshot.user_id,
-                &snapshot.incarnation,
-                desired_epoch,
-            )
-            .await?;
+        self.raise_lock_number(&snapshot, desired_epoch).await?;
         let _publication = self.publication.lock().expect("publication lock poisoned");
-        self.replica.cache(durable);
         self.account_lock_epochs
             .lock()
             .expect("Account lock epoch lock poisoned")

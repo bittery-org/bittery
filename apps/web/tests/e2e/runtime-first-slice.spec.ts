@@ -16,14 +16,14 @@ const TEST_BUDGET_MS = 420_000;
 const TRANSIENT_FAILURES = 6;
 const CLOUD_API_ORIGIN = "http://localhost:3010";
 
-type ReplicaContents = Record<string, unknown[]>;
-
-type StoredHead = { accountId: string; replicaRevision: string };
+type StoredHead = { accountId: string; mark: string; payload: string };
 type StoredRow = {
 	accountId: string;
-	recordId: string;
-	payloadJson: string;
+	kind: "vault" | "item" | "operation";
+	id: string;
+	payload: string;
 };
+type ReplicaContents = { heads: StoredHead[]; rows: StoredRow[] };
 
 const CLOUD_SERVER_DIAGNOSTIC_LOG = new URL(
 	"../../../../node_modules/.cache/e2e-tmp/cloud-api.log",
@@ -51,7 +51,7 @@ async function replicaContents(page: Page): Promise<ReplicaContents> {
 						}),
 				),
 			);
-			return Object.fromEntries(entries);
+			return Object.fromEntries(entries) as ReplicaContents;
 		} finally {
 			database.close();
 		}
@@ -63,25 +63,16 @@ function operationId(route: Route): string | undefined {
 }
 
 function replicaAccountId(contents: ReplicaContents): string {
-	const heads = contents.heads as StoredHead[];
-	expect(heads).toHaveLength(1);
-	const accountId = heads[0]?.accountId;
+	expect(contents.heads).toHaveLength(1);
+	const accountId = contents.heads[0]?.accountId;
 	expect(accountId).toBeTruthy();
-	for (const [store, values] of Object.entries(contents)) {
-		if (store === "heads") continue;
-		for (const value of values as StoredRow[]) {
-			expect(value.accountId, `${store}/${value.recordId}`).toBe(accountId);
-		}
-	}
+	for (const row of contents.rows)
+		expect(row.accountId, `${row.kind}/${row.id}`).toBe(accountId);
 	return accountId ?? "";
 }
 
-function onlyStoredRow(contents: ReplicaContents, store: string): StoredRow {
-	const rows = contents[store] as StoredRow[];
-	expect(rows).toHaveLength(1);
-	const row = rows[0];
-	if (!row) throw new Error(`Replica store ${store} lost its only row.`);
-	return row;
+function operations(contents: ReplicaContents): StoredRow[] {
+	return contents.rows.filter((row) => row.kind === "operation");
 }
 
 async function openRuntimeVault(page: Page, vaultId: string): Promise<void> {
@@ -238,14 +229,13 @@ test("the Rust Runtime durably reconciles an offline create after restart and re
 
 		const acceptedReplica = await replicaContents(page);
 		const persistedAccountId = replicaAccountId(acceptedReplica);
-		expect(acceptedReplica.operations).toHaveLength(1);
-		expect(acceptedReplica.optimistic_items).toHaveLength(1);
+		expect(operations(acceptedReplica)).toHaveLength(1);
 		expect(JSON.stringify(acceptedReplica)).not.toContain(plaintextMarker);
-		const acceptedOperationRow = onlyStoredRow(acceptedReplica, "operations");
-		const acceptedOperation = JSON.parse(acceptedOperationRow.payloadJson) as {
+		const [acceptedOperationRow] = operations(acceptedReplica);
+		if (!acceptedOperationRow) throw new Error("The accepted work is gone.");
+		const acceptedOperation = JSON.parse(acceptedOperationRow.payload) as {
 			operationId: string;
 			target: { type: "item"; itemId: string; vaultId: string };
-			requestFingerprint: string;
 			request: {
 				method: string;
 				path: string;
@@ -262,8 +252,7 @@ test("the Rust Runtime durably reconciles an offline create after restart and re
 			},
 		});
 		expect(acceptedOperation.target).toEqual({ type: "item", itemId, vaultId });
-		expect(acceptedOperation.requestFingerprint).toMatch(/^[0-9a-f]{64}$/);
-		expect(acceptedOperationRow.recordId).toBe(acceptedOperation.operationId);
+		expect(acceptedOperationRow.id).toBe(acceptedOperation.operationId);
 		const durableRequestBody = new TextDecoder().decode(
 			Uint8Array.from(acceptedOperation.request.body),
 		);
@@ -313,11 +302,7 @@ test("the Rust Runtime durably reconciles an offline create after restart and re
 			.toBe(true);
 		const restoredReplica = await replicaContents(page);
 		expect(replicaAccountId(restoredReplica)).toBe(persistedAccountId);
-		expect(restoredReplica.operations).toHaveLength(1);
-		expect(restoredReplica.optimistic_items).toHaveLength(1);
-		expect(onlyStoredRow(restoredReplica, "operations").payloadJson).toBe(
-			acceptedOperationRow.payloadJson,
-		);
+		expect(operations(restoredReplica)).toEqual([acceptedOperationRow]);
 		await expect(
 			page.getByRole("button", { name: "Unlock Vault", exact: true }),
 		).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
@@ -384,39 +369,8 @@ test("the Rust Runtime durably reconciles an offline create after restart and re
 		}
 		const reconciledReplica = await replicaContents(page);
 		expect(replicaAccountId(reconciledReplica)).toBe(persistedAccountId);
-		expect(reconciledReplica.operations).toHaveLength(0);
-		expect(reconciledReplica.optimistic_items).toHaveLength(0);
-		expect(reconciledReplica.operation_receipts).toHaveLength(1);
+		expect(operations(reconciledReplica)).toEqual([]);
 		expect(JSON.stringify(reconciledReplica)).not.toContain(plaintextMarker);
-		const receiptRow = onlyStoredRow(reconciledReplica, "operation_receipts");
-		expect(receiptRow.recordId).toBe(operation);
-		const receipt = JSON.parse(receiptRow.payloadJson) as Record<
-			string,
-			unknown
-		>;
-		expect(Object.keys(receipt).sort()).toEqual(
-			[
-				"completedAtRevision",
-				"kind",
-				"operationId",
-				"requestFingerprint",
-				"result",
-				"target",
-			].sort(),
-		);
-		expect(receipt).toEqual({
-			operationId: operation,
-			kind: "create_item",
-			target: { type: "item", itemId, vaultId },
-			requestFingerprint: acceptedOperation.requestFingerprint,
-			result: { type: "applied", entityId: itemId, version: 1 },
-			completedAtRevision: (reconciledReplica.heads as StoredHead[])[0]
-				?.replicaRevision,
-		});
-		expect(receiptRow.payloadJson).not.toContain('"request":');
-		expect(receiptRow.payloadJson).not.toContain('"body":');
-		expect(receiptRow.payloadJson).not.toContain('"encryptedData":');
-
 		const serverFacts = runE2eSql(`
 			WITH subject AS (
 				SELECT id FROM "user" WHERE email = '${sqlString(user.email)}'

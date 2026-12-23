@@ -4,17 +4,7 @@ use crate::platform_storage::{CurrentSessionDocument, SecretBytes32, SessionProv
 use crate::Incarnation;
 use serde::{Deserialize, Serialize};
 
-#[path = "native_independent_revalidation.rs"]
-mod independent_revalidation;
-#[path = "native_travel.rs"]
-mod native_travel;
-use native_travel::{
-    DestinationRestrictions, GrantRestrictions, SourceKeyAuthority, SourceRestrictions,
-};
-pub use native_travel::{
-    NativeRestrictionAcknowledgement, NativeRestrictionAdoption, NativeRestrictionBatch,
-    NativeRestrictionDisposition, NativeRestrictionEvidence, NativeRestrictiveContinuity,
-};
+const MAX_CHANNELS: usize = 16;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
@@ -42,64 +32,12 @@ pub struct NativeAccountAuthority {
     pub unlocked: bool,
     /// Derived capability readiness; this does not change Desktop Account lock state.
     pub key_authorization_available: bool,
-    #[cfg_attr(
-        feature = "generators",
-        schemars(schema_with = "crate::wire::decimal_u64::json_schema")
-    )]
-    #[serde(with = "crate::wire::decimal_u64")]
-    pub key_generation: u64,
-    pub restrictive_continuity: Option<NativeRestrictiveContinuity>,
-    pub policy_verification: Option<NativePolicyVerification>,
 }
 
 impl NativeAccountAuthority {
     fn authorizes(&self, challenge: &NativeImportChallenge) -> bool {
-        !matches!(
-            self.policy_verification,
-            Some(NativePolicyVerification::Pending { .. })
-        ) && self.authorizes_existing(challenge)
+        self.unlocked && self.key_authorization_available && self.scope == challenge.source
     }
-
-    fn authorizes_existing(&self, challenge: &NativeImportChallenge) -> bool {
-        self.unlocked
-            && self.key_authorization_available
-            && self.scope == challenge.source
-            && self.key_generation == challenge.source_key_generation
-    }
-}
-
-/// Source verification episodes restrict admission without withdrawing an established grant.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(
-    tag = "type",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
-)]
-pub enum NativePolicyVerification {
-    Pending {
-        #[cfg_attr(
-            feature = "generators",
-            schemars(schema_with = "crate::wire::decimal_u64::json_schema")
-        )]
-        #[serde(with = "crate::wire::decimal_u64")]
-        revision: u64,
-    },
-    Verified {
-        #[cfg_attr(
-            feature = "generators",
-            schemars(schema_with = "crate::wire::decimal_u64::json_schema")
-        )]
-        #[serde(with = "crate::wire::decimal_u64")]
-        revision: u64,
-        #[cfg_attr(
-            feature = "generators",
-            schemars(schema_with = "crate::wire::decimal_u64::json_schema")
-        )]
-        #[serde(with = "crate::wire::decimal_u64")]
-        restriction_frontier: u64,
-    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -118,22 +56,12 @@ pub struct NativeAuthoritySnapshot {
     #[serde(with = "crate::wire::decimal_u64")]
     pub sequence: u64,
     pub accounts: Vec<NativeAccountAuthority>,
-    #[cfg_attr(
-        feature = "generators",
-        schemars(schema_with = "crate::wire::decimal_u64::json_schema")
-    )]
-    #[serde(with = "crate::wire::decimal_u64")]
-    pub restriction_frontier: u64,
-    pub restriction_chain_digest: [u8; 32],
-    pub restrictions: Vec<NativeRestrictionBatch>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NativeImportChallenge {
-    #[serde(default)]
-    pub purpose: NativeChallengePurpose,
     pub version: u32,
     pub challenge_id: String,
     pub extension_id: String,
@@ -144,53 +72,9 @@ pub struct NativeImportChallenge {
     pub destination_channel: String,
     pub destination_transport: String,
     pub source: NativeAccountScope,
-    #[cfg_attr(
-        feature = "generators",
-        schemars(schema_with = "crate::wire::decimal_u64::json_schema")
-    )]
-    #[serde(with = "crate::wire::decimal_u64")]
-    pub source_key_generation: u64,
     pub destination: NativeAccountScope,
     pub new_destination: bool,
     pub destination_insecure_transport_confirmed: bool,
-}
-
-/// One native challenge owner serves credential transfer and independent exclusion restoration.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(
-    tag = "type",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
-)]
-pub enum NativeChallengePurpose {
-    #[default]
-    Transfer,
-    RevalidateIndependentRestrictions {
-        #[cfg_attr(
-            feature = "generators",
-            schemars(schema_with = "crate::wire::decimal_u64::json_schema")
-        )]
-        #[serde(with = "crate::wire::decimal_u64")]
-        restriction_frontier: u64,
-        restriction_chain_digest: [u8; 32],
-        excluded_vault_ids: Vec<String>,
-    },
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct NativeIndependentRevalidationReply {
-    pub challenge: NativeImportChallenge,
-    #[cfg_attr(
-        feature = "generators",
-        schemars(schema_with = "crate::wire::decimal_u64::json_schema")
-    )]
-    #[serde(with = "crate::wire::decimal_u64")]
-    pub source_session_expires_at_ms: u64,
-    pub visible_vault_ids: Vec<String>,
 }
 
 /// Nonsecret source policy evidence accompanies, but does not change, encrypted transfer material.
@@ -220,6 +104,16 @@ pub struct NativeTravelEvidence {
     pub verified_at_ms: Option<u64>,
 }
 impl NativeTravelEvidence {
+    fn policy(&self) -> crate::platform_storage::VerifiedTravelModePolicy {
+        crate::platform_storage::VerifiedTravelModePolicy {
+            enabled: self.enabled,
+            hidden_vault_ids: self.hidden_vault_ids.clone(),
+            server_enabled_at_ms: self.server_enabled_at_ms,
+            server_updated_at_ms: self.server_updated_at_ms,
+            verified_at_ms: self.verified_at_ms,
+        }
+    }
+
     fn matches(&self, policy: &crate::platform_storage::VerifiedTravelModePolicy) -> bool {
         self.enabled == policy.enabled
             && self.hidden_vault_ids.len() == policy.hidden_vault_ids.len()
@@ -257,7 +151,6 @@ impl NativeAccountProfile {
     fn destination_metadata(
         &self,
         destination: &NativeAccountScope,
-        travel: &NativeTravelEvidence,
         insecure_transport_confirmed: bool,
     ) -> Result<crate::platform_storage::AccountMetadataDocument, RuntimeError> {
         let mut metadata = crate::platform_storage::AccountMetadataDocument::new(
@@ -274,13 +167,6 @@ impl NativeAccountProfile {
             self.last_active_at_ms,
             insecure_transport_confirmed,
             self.pinned_kdf_profile.clone(),
-            Some(crate::platform_storage::VerifiedTravelModePolicy {
-                enabled: travel.enabled,
-                hidden_vault_ids: travel.hidden_vault_ids.clone(),
-                server_enabled_at_ms: travel.server_enabled_at_ms,
-                server_updated_at_ms: travel.server_updated_at_ms,
-                verified_at_ms: travel.verified_at_ms,
-            }),
         )?;
         metadata.native_only = true;
         Ok(metadata)
@@ -332,17 +218,6 @@ pub enum NativeAuthorityRequest {
         #[serde(default)]
         insecure_transport_confirmed: bool,
     },
-    PrepareIndependentRevalidation {
-        channel_id: String,
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        source_account: AccountId,
-    },
-    RevalidateIndependentRestrictions {
-        challenge: NativeImportChallenge,
-    },
-    CompleteIndependentRevalidation {
-        reply: NativeIndependentRevalidationReply,
-    },
     Export {
         challenge: NativeImportChallenge,
     },
@@ -356,12 +231,6 @@ pub enum NativeAuthorityRequest {
     ApplyAuthority {
         channel_id: String,
         source: NativeAuthoritySnapshot,
-    },
-    RestrictionAcknowledgement {
-        channel_id: String,
-    },
-    AcknowledgeRestrictions {
-        acknowledgement: NativeRestrictionAcknowledgement,
     },
     RetireChannel {
         channel_id: String,
@@ -377,27 +246,11 @@ pub enum NativeAuthorityRequest {
     deny_unknown_fields
 )]
 pub enum NativeAuthorityResponse {
-    Source {
-        snapshot: NativeAuthoritySnapshot,
-    },
-    Attached {
-        channel_id: String,
-    },
-    Prepared {
-        challenge: NativeImportChallenge,
-    },
-    Exported {
-        reply: NativeTransferReply,
-    },
-    IndependentRestrictionsRevalidated {
-        reply: NativeIndependentRevalidationReply,
-    },
-    BiometricRefused {
-        failure: crate::BiometricFailure,
-    },
-    RestrictionAcknowledgement {
-        acknowledgement: NativeRestrictionAcknowledgement,
-    },
+    Source { snapshot: NativeAuthoritySnapshot },
+    Attached { channel_id: String },
+    Prepared { challenge: NativeImportChallenge },
+    Exported { reply: NativeTransferReply },
+    BiometricRefused { failure: crate::BiometricFailure },
     Applied,
 }
 
@@ -419,16 +272,6 @@ pub struct NativeSourceAttachment {
 }
 
 impl NativeSourceAttachment {
-    pub fn acknowledge_restrictions(
-        &self,
-        acknowledgement: NativeRestrictionAcknowledgement,
-    ) -> Result<(), RuntimeError> {
-        if acknowledgement.source_channel != self.channel_id {
-            return Err(native_retired());
-        }
-        self.facade.acknowledge_restrictions(acknowledgement)
-    }
-
     pub fn snapshot(&self) -> Result<NativeAuthoritySnapshot, RuntimeError> {
         self.facade.source_snapshot(&self.channel_id)
     }
@@ -530,10 +373,6 @@ impl NativeSourceAttachment {
         response: &NativeAuthorityResponse,
     ) -> Result<Zeroizing<String>, RuntimeError> {
         match response {
-            NativeAuthorityResponse::IndependentRestrictionsRevalidated { reply } => {
-                self.require_challenge(&reply.challenge)?;
-                self.facade.encode_response(response)
-            }
             NativeAuthorityResponse::Exported { reply } => {
                 self.require_challenge(&reply.challenge)?;
                 self.facade.encode_response(response)
@@ -567,16 +406,6 @@ impl NativeSourceAttachment {
         self.facade.encode_response(response)
     }
 
-    pub async fn revalidate_independent_restrictions(
-        &self,
-        challenge: NativeImportChallenge,
-    ) -> Result<NativeIndependentRevalidationReply, RuntimeError> {
-        self.require_challenge(&challenge)?;
-        self.facade
-            .revalidate_independent_restrictions(challenge)
-            .await
-    }
-
     pub async fn export(
         &self,
         challenge: NativeImportChallenge,
@@ -602,17 +431,14 @@ enum Channel {
         extension_id: String,
         transport_id: String,
         sequence: u64,
-        restrictions: SourceRestrictions,
     },
     Desktop {
         source: NativeAuthoritySnapshot,
         transport_id: String,
-        restrictions: DestinationRestrictions,
     },
 }
 
 struct BorrowedGrant {
-    restrictions: GrantRestrictions,
     binding: NativeImportChallenge,
     session: CurrentSessionDocument,
 }
@@ -625,7 +451,6 @@ struct AuthorityState {
     grants: HashMap<AccountId, BorrowedGrant>,
     standalone_blocked: HashSet<AccountId>,
     retirements: HashMap<AccountId, PendingNativeRetirement>,
-    source_key_generations: HashMap<AccountId, SourceKeyAuthority>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -790,11 +615,6 @@ impl NativeAuthorityState {
         let mut state = self.state.lock().expect("native authority lock poisoned");
         for ceremony in state.ceremonies.values() {
             ceremony.cancellation.cancel();
-        }
-        for channel in state.channels.values() {
-            if let Channel::Desktop { restrictions, .. } = channel {
-                restrictions.cancel_adoption_waiters();
-            }
         }
         *state = AuthorityState::default();
     }
@@ -1054,13 +874,6 @@ impl Runtime {
         }
     }
 
-    fn native_vault_authorization_available(&self, snapshot: &ReplicaSnapshot) -> bool {
-        snapshot.bootstrap.pending_vault_retirements.is_empty()
-            && !self
-                .foreground_attachments
-                .has_pending_vault_retirement(&snapshot.account_id, &snapshot.incarnation)
-    }
-
     pub(super) async fn effective_session(
         &self,
         account: &AccountId,
@@ -1077,8 +890,8 @@ impl Runtime {
                 if &grant.binding.destination.incarnation != incarnation {
                     return Err(native_retired());
                 }
-                self.require_current_native_scope(&grant.binding.destination, true)?;
-                native_travel::require_grant_channel(&state, grant)?;
+                self.require_native_scope(&grant.binding.destination, true)?;
+                require_grant_channel(&state, grant)?;
                 return Ok(Some(grant.session.clone()));
             }
             if state.standalone_blocked.contains(account) {
@@ -1147,8 +960,8 @@ impl Runtime {
                 "Session changed before guarded replacement",
             ));
         }
-        self.require_current_native_scope(&grant.binding.destination, true)?;
-        native_travel::require_grant_channel(&state, grant)?;
+        self.require_native_scope(&grant.binding.destination, true)?;
+        require_grant_channel(&state, grant)?;
         state
             .grants
             .get_mut(&expected.account_id)
@@ -1169,10 +982,10 @@ impl Runtime {
         let identity = identities.get(account).ok_or_else(native_retired)?;
         Ok(NativeAccountScope {
             account_id: account.clone(),
-            incarnation: snapshot.incarnation,
+            incarnation: snapshot.incarnation.clone(),
             lock_epoch: snapshot.lock_epoch,
             server_url: identity.identity.server_url.clone(),
-            user_id: snapshot.user_id,
+            user_id: snapshot.user_id.clone(),
         })
     }
 
@@ -1180,19 +993,7 @@ impl Runtime {
         &self,
         expected: &NativeAccountScope,
         unlocked: bool,
-    ) -> Result<ReplicaSnapshot, RuntimeError> {
-        let snapshot = self.require_current_native_scope(expected, unlocked)?;
-        if self.travel_policy_verification_pending(&snapshot) {
-            return Err(native_retired());
-        }
-        Ok(snapshot)
-    }
-
-    fn require_current_native_scope(
-        &self,
-        expected: &NativeAccountScope,
-        unlocked: bool,
-    ) -> Result<ReplicaSnapshot, RuntimeError> {
+    ) -> Result<Arc<AccountState>, RuntimeError> {
         self.ensure_open()?;
         let current = self.native_account_scope(&expected.account_id)?;
         let snapshot = self.require_snapshot(&expected.account_id)?;
@@ -1204,7 +1005,7 @@ impl Runtime {
                 .lock()
                 .expect("pending epoch lock poisoned")
                 .contains_key(&expected.account_id)
-            || (unlocked && !self.generation_has_current_unlocked_authority(&snapshot))
+            || (unlocked && !self.generation_is_preparation_eligible(&snapshot))
         {
             return Err(native_retired());
         }
@@ -1249,7 +1050,7 @@ impl Runtime {
 
     pub(super) fn native_local_unlock_publication(
         &self,
-        expected: &ReplicaSnapshot,
+        expected: &AccountState,
     ) -> Result<NativeLocalPublicationGuard<'_>, RuntimeError> {
         let state = self
             .native_authority
@@ -1405,23 +1206,6 @@ impl NativeAuthorityFacade {
                     )
                     .await?,
             },
-            NativeAuthorityRequest::PrepareIndependentRevalidation {
-                channel_id,
-                source_account,
-            } => NativeAuthorityResponse::Prepared {
-                challenge: self
-                    .prepare_independent_revalidation(&channel_id, &source_account)
-                    .await?,
-            },
-            NativeAuthorityRequest::RevalidateIndependentRestrictions { challenge } => {
-                NativeAuthorityResponse::IndependentRestrictionsRevalidated {
-                    reply: self.revalidate_independent_restrictions(challenge).await?,
-                }
-            }
-            NativeAuthorityRequest::CompleteIndependentRevalidation { reply } => {
-                self.complete_independent_revalidation(reply).await?;
-                NativeAuthorityResponse::Applied
-            }
             NativeAuthorityRequest::Export { challenge } => NativeAuthorityResponse::Exported {
                 reply: self.export(challenge).await?,
             },
@@ -1438,15 +1222,6 @@ impl NativeAuthorityFacade {
             }
             NativeAuthorityRequest::ApplyAuthority { channel_id, source } => {
                 self.apply_authority(&channel_id, source).await?;
-                NativeAuthorityResponse::Applied
-            }
-            NativeAuthorityRequest::RestrictionAcknowledgement { channel_id } => {
-                NativeAuthorityResponse::RestrictionAcknowledgement {
-                    acknowledgement: self.restriction_acknowledgement(&channel_id)?,
-                }
-            }
-            NativeAuthorityRequest::AcknowledgeRestrictions { acknowledgement } => {
-                self.acknowledge_restrictions(acknowledgement)?;
                 NativeAuthorityResponse::Applied
             }
             NativeAuthorityRequest::RetireChannel { channel_id } => {
@@ -1468,9 +1243,6 @@ impl NativeAuthorityFacade {
         };
         match response {
             NativeAuthorityResponse::Exported { reply } => self.deliver_reply(reply, encode)?,
-            NativeAuthorityResponse::IndependentRestrictionsRevalidated { reply } => {
-                self.deliver_independent_revalidation_reply(reply, encode)?
-            }
             _ => encode(),
         }
     }
@@ -1491,7 +1263,6 @@ impl NativeAuthorityFacade {
         reply: &NativeTransferReply,
         deliver: impl FnOnce() -> T,
     ) -> Result<T, RuntimeError> {
-        independent_revalidation::require_transfer(&reply.challenge)?;
         let state = self
             .runtime
             .native_authority
@@ -1503,7 +1274,7 @@ impl NativeAuthorityFacade {
             &scope.account_id,
             &scope.incarnation,
             scope.lock_epoch,
-            |snapshot| self.require_source_snapshot_in(&state, &reply.challenge, snapshot),
+            |_| self.require_source_channel_in(&state, &reply.challenge),
             deliver,
         )
     }
@@ -1520,6 +1291,33 @@ impl NativeAuthorityFacade {
         let channel = bittery_crypto_core::generate_uuid();
         self.register_source_channel(&channel, extension_id, transport_id)?;
         self.source_snapshot(&channel)
+    }
+
+    fn register_source_channel(
+        &self,
+        channel: &str,
+        extension_id: String,
+        transport_id: String,
+    ) -> Result<(), RuntimeError> {
+        let mut state = self
+            .runtime
+            .native_authority
+            .state
+            .lock()
+            .expect("native authority lock poisoned");
+        self.runtime.ensure_open()?;
+        if state.channels.len() >= MAX_CHANNELS {
+            return Err(native_retired());
+        }
+        state.channels.insert(
+            channel.into(),
+            Channel::Source {
+                extension_id,
+                transport_id,
+                sequence: 0,
+            },
+        );
+        Ok(())
     }
 
     pub fn source_snapshot(&self, channel: &str) -> Result<NativeAuthoritySnapshot, RuntimeError> {
@@ -1552,8 +1350,6 @@ impl NativeAuthorityFacade {
         let mut accounts = Vec::new();
         for snapshot in self.runtime.replica.snapshots() {
             let scope = self.runtime.native_account_scope(&snapshot.account_id)?;
-            let key_generation =
-                source_key_generation(&state, &scope.account_id, &scope.incarnation);
             let unlocked = self
                 .runtime
                 .account_access
@@ -1561,56 +1357,11 @@ impl NativeAuthorityFacade {
                 .expect("Account access lock poisoned")
                 .get(&snapshot.account_id)
                 == Some(&AccountAccessState::Unlocked);
-            if snapshot.bootstrap.policy_verification_pending {
-                self.runtime
-                    .foreground_attachments
-                    .restore_policy_verification_pending(
-                        &snapshot.account_id,
-                        &snapshot.incarnation,
-                    )?;
-            }
-            let policy_verification = self
-                .runtime
-                .foreground_attachments
-                .server_policy_verification_status(&snapshot.account_id, &snapshot.incarnation)
-                .map(|episode| {
-                    if episode.pending || snapshot.bootstrap.policy_verification_pending {
-                        NativePolicyVerification::Pending {
-                            revision: episode.revision,
-                        }
-                    } else {
-                        NativePolicyVerification::Verified {
-                            revision: episode.revision,
-                            restriction_frontier: native_travel::source_restrictions(
-                                &state, channel,
-                            )
-                            .expect("validated source channel")
-                            .last_frontier()
-                            .0,
-                        }
-                    }
-                });
             accounts.push(NativeAccountAuthority {
                 scope,
-                policy_verification,
                 unlocked,
                 key_authorization_available: unlocked
-                    && self
-                        .runtime
-                        .generation_has_current_unlocked_authority(&snapshot)
-                    && self.runtime.native_vault_authorization_available(&snapshot)
-                    && key_generation != u64::MAX,
-                key_generation,
-                restrictive_continuity: state
-                    .source_key_generations
-                    .get(&snapshot.account_id)
-                    .filter(|authority| {
-                        authority.incarnation == snapshot.incarnation
-                            && self
-                                .runtime
-                                .generation_has_current_unlocked_authority(&snapshot)
-                    })
-                    .and_then(|authority| authority.continuity.clone()),
+                    && self.runtime.generation_is_preparation_eligible(&snapshot),
             });
         }
         accounts.sort_by(|a, b| a.scope.account_id.as_str().cmp(b.scope.account_id.as_str()));
@@ -1622,13 +1373,6 @@ impl NativeAuthorityFacade {
             transport_id,
             sequence,
             accounts,
-            restriction_frontier: native_travel::source_restrictions(&state, channel)?
-                .last_frontier()
-                .0,
-            restriction_chain_digest: native_travel::source_restrictions(&state, channel)?
-                .last_frontier()
-                .1,
-            restrictions: native_travel::source_restrictions(&state, channel)?.pending_snapshot(),
         })
     }
 
@@ -1675,22 +1419,13 @@ impl NativeAuthorityFacade {
                 .lock()
                 .expect("native authority lock poisoned");
             self.runtime.ensure_open()?;
-            if state.channels.len() >= native_travel::MAX_CHANNELS {
+            if state.channels.len() >= MAX_CHANNELS {
                 return Err(native_retired());
             }
             self.runtime.device_revision.fetch_add(1, Ordering::SeqCst);
             state.channels.insert(
                 channel.clone(),
                 Channel::Desktop {
-                    restrictions: DestinationRestrictions::new(
-                        &source,
-                        self.runtime
-                            .replica
-                            .snapshots()
-                            .iter()
-                            .map(|snapshot| self.runtime.native_account_scope(&snapshot.account_id))
-                            .collect::<Result<Vec<_>, _>>()?,
-                    )?,
                     source: source.clone(),
                     transport_id,
                 },
@@ -1898,18 +1633,11 @@ impl NativeAuthorityFacade {
             .iter()
             .find(|account| &account.scope.account_id == source_account)
             .ok_or_else(native_retired)?;
-        if !same_identity(&source_account.scope, &destination_scope)
-            || !native_travel::fresh_source_restrictions_adopted(
-                state,
-                channel,
-                &source_account.scope,
-            )
-        {
+        if !same_identity(&source_account.scope, &destination_scope) {
             return Err(native_retired());
         }
         let destination_account = destination_scope.account_id.clone();
         let challenge = NativeImportChallenge {
-            purpose: NativeChallengePurpose::Transfer,
             version: 1,
             challenge_id: bittery_crypto_core::generate_uuid(),
             extension_id: source.extension_id.clone(),
@@ -1920,7 +1648,6 @@ impl NativeAuthorityFacade {
             destination_channel: channel.into(),
             destination_transport: transport_id.clone(),
             source: source_account.scope.clone(),
-            source_key_generation: source_account.key_generation,
             destination: destination_scope,
             new_destination,
             destination_insecure_transport_confirmed,
@@ -1939,7 +1666,6 @@ impl NativeAuthorityFacade {
         challenge: NativeImportChallenge,
         prompt_message: String,
     ) -> Result<NativeAuthorityResponse, RuntimeError> {
-        independent_revalidation::require_transfer(&challenge)?;
         let cancellation = RequestCancellation::new();
         {
             let mut state = self
@@ -2004,7 +1730,6 @@ impl NativeAuthorityFacade {
         &self,
         challenge: NativeImportChallenge,
     ) -> Result<NativeTransferReply, RuntimeError> {
-        independent_revalidation::require_transfer(&challenge)?;
         let lock = self
             .runtime
             .account_execution_lock(&challenge.source.account_id)?;
@@ -2033,8 +1758,10 @@ impl NativeAuthorityFacade {
             .load_account_metadata(&challenge.source.account_id, &challenge.source.incarnation)
             .await?
             .ok_or_else(native_retired)?;
-        let policy = metadata
-            .verified_travel_mode
+        let policy = self
+            .runtime
+            .require_native_scope(&challenge.source, true)?
+            .travel_policy
             .clone()
             .ok_or_else(native_retired)?;
         self.runtime.require_native_scope(&challenge.source, true)?;
@@ -2087,33 +1814,10 @@ impl NativeAuthorityFacade {
         state: &AuthorityState,
         challenge: &NativeImportChallenge,
     ) -> Result<(), RuntimeError> {
-        let snapshot = self
-            .runtime
-            .require_snapshot(&challenge.source.account_id)?;
-        self.require_source_snapshot_in(state, challenge, &snapshot)
-    }
-
-    // Final callers pass the exact snapshot guarded by publication; early admission reuses this
-    // same validation. Native state is already held, so the registry is acquired last.
-    fn require_source_snapshot_in(
-        &self,
-        state: &AuthorityState,
-        challenge: &NativeImportChallenge,
-        snapshot: &ReplicaSnapshot,
-    ) -> Result<(), RuntimeError> {
         if challenge.version != 1
             || challenge.source_owner != self.runtime.native_authority.owner
             || !same_identity(&challenge.source, &challenge.destination)
-            || challenge.source_key_generation == u64::MAX
-            || source_key_generation(
-                state,
-                &challenge.source.account_id,
-                &challenge.source.incarnation,
-            ) != challenge.source_key_generation
         {
-            return Err(native_retired());
-        }
-        if !self.runtime.native_vault_authorization_available(snapshot) {
             return Err(native_retired());
         }
         match state.channels.get(&challenge.source_channel) {
@@ -2134,7 +1838,6 @@ impl NativeAuthorityFacade {
         let _admission = self.runtime.teardown_admission.read().await;
         self.runtime.ensure_open()?;
         let challenge = reply.challenge;
-        independent_revalidation::require_transfer(&challenge)?;
         let cancellation = RequestCancellation::new();
         {
             let mut state = self
@@ -2192,16 +1895,14 @@ impl NativeAuthorityFacade {
             material.session.session_id.clone(),
             material.session.expires_at_ms,
             material.session.server_expires_at_ms,
-            material.session.vault_keys.clone(),
             material.session.encrypted_private_key.clone(),
         )?;
         session.provenance = SessionProvenance::Borrowed {
             grant_id: challenge.challenge_id.clone(),
         };
-        let mut metadata = if challenge.new_destination {
+        let metadata = if challenge.new_destination {
             reply.profile.destination_metadata(
                 &challenge.destination,
-                &reply.travel_evidence,
                 challenge.destination_insecure_transport_confirmed,
             )?
         } else {
@@ -2218,9 +1919,15 @@ impl NativeAuthorityFacade {
             .runtime
             .verify_local_travel_policy(&metadata, &session, cancellation.clone())
             .await
-            .map_err(|failure| match failure {
-                super::local_access::LocalTravelFailure::Runtime(error) => error,
-                _ => native_retired(),
+            .or_else(|failure| match failure {
+                super::local_access::LocalTravelFailure::Runtime(error) => Err(error),
+                // Nothing is known here yet, so the source says what it knows.
+                super::local_access::LocalTravelFailure::Unverified
+                    if challenge.new_destination =>
+                {
+                    Ok((reply.travel_evidence.policy(), false))
+                }
+                _ => Err(native_retired()),
             })?;
         if !fresh && !reply.travel_evidence.matches(&policy) {
             return Err(native_retired());
@@ -2258,7 +1965,7 @@ impl NativeAuthorityFacade {
                 || self
                     .runtime
                     .replica
-                    .load_uncached(&challenge.destination.account_id)
+                    .load(&challenge.destination.account_id)
                     .await?
                     .is_some()
             {
@@ -2277,7 +1984,6 @@ impl NativeAuthorityFacade {
                 }
             }
             require_usable_session(&session, self.runtime.clock.now_ms()?)?;
-            metadata.verified_travel_mode = Some(policy.clone());
             let installed = self
                 .runtime
                 .persist_account_installation(
@@ -2285,6 +1991,7 @@ impl NativeAuthorityFacade {
                     None,
                     super::installation_commit::InstallationDocuments {
                         metadata: &metadata,
+                        travel_policy: &policy,
                         quick_unlock: None,
                         biometric_unlock: None,
                         current_session: None,
@@ -2301,7 +2008,7 @@ impl NativeAuthorityFacade {
                     snapshot,
                 }) => {
                     let invalidated = self.runtime.fence_authenticated_installation(
-                        snapshot.map(|snapshot| *snapshot),
+                        snapshot,
                         &challenge.destination.account_id,
                     );
                     drop(_execution);
@@ -2324,29 +2031,10 @@ impl NativeAuthorityFacade {
             let snapshot = self
                 .runtime
                 .require_native_scope(&challenge.destination, false)?;
-            if fresh {
-                metadata = self
-                    .runtime
-                    .platform_storage
-                    .load_account_metadata(
-                        &challenge.destination.account_id,
-                        &challenge.destination.incarnation,
-                    )
-                    .await?
-                    .ok_or_else(native_retired)?;
-                metadata.verified_travel_mode = Some(policy.clone());
-                self.runtime
-                    .platform_storage
-                    .store_account_metadata(&metadata)
-                    .await?;
-                self.runtime
-                    .require_native_scope(&challenge.destination, false)?;
-            }
-            snapshot
+            self.runtime
+                .apply_travel_policy(&super::changes::AccountScope::from(&snapshot), &policy)
+                .await?
         };
-        if Runtime::hidden_local_authority_remains(&snapshot, &session, &policy) {
-            return Err(native_retired());
-        }
         if self
             .runtime
             .account_access
@@ -2371,8 +2059,6 @@ impl NativeAuthorityFacade {
             self.runtime
                 .require_native_scope(&challenge.destination, false)?;
             require_usable_session(&session, self.runtime.clock.now_ms()?)?;
-            let grant_restrictions =
-                native_travel::new_grant_restrictions(&state, &challenge, &policy, &session)?;
             let invalidated = self.runtime.publish_account_unlock(
                 &snapshot,
                 key,
@@ -2381,18 +2067,9 @@ impl NativeAuthorityFacade {
             state
                 .standalone_blocked
                 .insert(challenge.destination.account_id.clone());
-            if let Some(Channel::Desktop { restrictions, .. }) =
-                state.channels.get_mut(&challenge.destination_channel)
-            {
-                restrictions.bind_import(&challenge);
-                restrictions
-                    .independent_exclusions
-                    .remove(&challenge.destination.account_id);
-            }
             state.grants.insert(
                 challenge.destination.account_id.clone(),
                 BorrowedGrant {
-                    restrictions: grant_restrictions,
                     binding: challenge.clone(),
                     session,
                 },
@@ -2431,8 +2108,7 @@ impl NativeAuthorityFacade {
                 .expect("native authority lock poisoned");
             self.retire_channel_in(&mut state, channel)
         };
-        self.retire_scopes(&scopes, None).await?;
-        self.retire_native_policy_verification(channel).await
+        self.retire_scopes(&scopes, None).await
     }
 
     fn retire_channel_in(
@@ -2589,7 +2265,7 @@ impl NativeAuthorityFacade {
         source: NativeAuthoritySnapshot,
     ) -> Result<(), RuntimeError> {
         validate_snapshot(&source)?;
-        let replaced = {
+        {
             let mut state = self
                 .runtime
                 .native_authority
@@ -2597,9 +2273,7 @@ impl NativeAuthorityFacade {
                 .lock()
                 .expect("native authority lock poisoned");
             let Some(Channel::Desktop {
-                source: current,
-                restrictions,
-                ..
+                source: current, ..
             }) = state.channels.get_mut(channel)
             else {
                 return Err(native_retired());
@@ -2613,19 +2287,10 @@ impl NativeAuthorityFacade {
             {
                 return Err(native_retired());
             }
-            restrictions.require_known_replays(&source)?;
             if *current != source {
                 self.runtime.device_revision.fetch_add(1, Ordering::SeqCst);
                 *current = source.clone();
             }
-            let replaced = {
-                let _publication = self
-                    .runtime
-                    .publication
-                    .lock()
-                    .expect("publication lock poisoned");
-                self.receive_native_policy_verification(&state, channel, &source)?
-            };
             state.challenges.retain(|_, pending| {
                 pending.destination_channel != channel
                     || source
@@ -2644,28 +2309,9 @@ impl NativeAuthorityFacade {
                     ceremony.cancellation.cancel();
                 }
             }
-            replaced
-        };
-        let native_retirements = match self.receive_native_restrictions(channel, &source) {
-            Ok(retirements) => retirements,
-            Err((error, retirements)) => {
-                // A failed projection filter may already own a fence and old delivery token.
-                // Its notifications were emitted outside locks; conserve that drain here.
-                for work in &retirements {
-                    if let native_travel::NativeRestrictionAdoptionWork::New {
-                        token: Some(token),
-                        ..
-                    } = work
-                    {
-                        token.wait_for_other_threads_async().await;
-                    }
-                }
-                self.retire_channel(channel).await?;
-                return Err(error);
-            }
-        };
+        }
         self.runtime.live_sync_wake.notify_waiters();
-        let mut retire = replaced;
+        let mut retire = Vec::new();
         for snapshot in self.runtime.replica.snapshots() {
             let local = self.runtime.native_account_scope(&snapshot.account_id)?;
             let state = self
@@ -2682,14 +2328,11 @@ impl NativeAuthorityFacade {
                 .accounts
                 .iter()
                 .find(|account| same_identity(&account.scope, &local));
-            let authority_lost = source_account.is_some_and(|account| {
-                !account.unlocked
-                    || (!account.key_authorization_available
-                        && account.restrictive_continuity.is_none())
-            }) || borrowed.is_some_and(|grant| {
-                source_account
-                    .is_none_or(|account| !grant.restrictions.authorizes(account, &grant.binding))
-            });
+            let authority_lost = source_account
+                .is_some_and(|account| !account.unlocked || !account.key_authorization_available)
+                || borrowed.is_some_and(|grant| {
+                    source_account.is_none_or(|account| !account.authorizes(&grant.binding))
+                });
             if authority_lost && !retire.contains(&local) {
                 retire.push(local);
             }
@@ -2705,35 +2348,14 @@ impl NativeAuthorityFacade {
                 if ceremony.direction == NativeCeremonyDirection::Destination
                     && ceremony.channel() == channel
                     && ceremony.cancellation.is_cancelled()
-                    && matches!(ceremony.challenge.purpose, NativeChallengePurpose::Transfer)
                     && !retire.contains(ceremony.scope())
                 {
                     retire.push(ceremony.scope().clone());
                 }
             }
         }
-        self.retire_scopes(&retire, Some((channel, &source)))
-            .await?;
-        self.replace_retired_native_policy_scopes(channel, &source, &retire)?;
-        self.persist_native_policy_verification(channel, &source, false)
-            .await?;
-        self.adopt_native_restrictions(channel, native_retirements)
-            .await?;
-        self.persist_native_policy_verification(channel, &source, true)
-            .await
+        self.retire_scopes(&retire, Some((channel, &source))).await
     }
-}
-
-fn source_key_generation(
-    state: &AuthorityState,
-    account: &AccountId,
-    incarnation: &Incarnation,
-) -> u64 {
-    state
-        .source_key_generations
-        .get(account)
-        .filter(|current| &current.incarnation == incarnation)
-        .map_or(0, |current| current.generation)
 }
 
 fn native_retired() -> RuntimeError {
@@ -2767,13 +2389,10 @@ fn validate_snapshot(snapshot: &NativeAuthoritySnapshot) -> Result<(), RuntimeEr
     ] {
         require_identifier(identifier)?;
     }
-    native_travel::validate_restrictions_snapshot(snapshot)?;
     let mut seen = HashSet::new();
     for account in &snapshot.accounts {
         if !seen.insert(account.scope.account_id.clone())
-            || matches!(account.policy_verification, Some(NativePolicyVerification::Verified { restriction_frontier, .. }) if restriction_frontier > snapshot.restriction_frontier)
-            || (account.key_authorization_available
-                && (!account.unlocked || account.key_generation == u64::MAX))
+            || (account.key_authorization_available && !account.unlocked)
         {
             return Err(native_retired());
         }
@@ -2798,17 +2417,19 @@ fn require_destination_channel(
             && source
                 .accounts
                 .iter()
-                .any(|account| account.authorizes(challenge))
-            && native_travel::fresh_source_restrictions_adopted(
-                state,
-                &challenge.destination_channel,
-                &challenge.source,
-            ) =>
+                .any(|account| account.authorizes(challenge)) =>
         {
             Ok(())
         }
         _ => Err(native_retired()),
     }
+}
+
+fn require_grant_channel(
+    state: &AuthorityState,
+    grant: &BorrowedGrant,
+) -> Result<(), RuntimeError> {
+    require_destination_channel(state, &grant.binding)
 }
 
 fn require_usable_session(session: &CurrentSessionDocument, now: u64) -> Result<(), RuntimeError> {
@@ -2827,21 +2448,8 @@ fn retire_channel_in_state(
     state: &mut AuthorityState,
     channel: &str,
 ) -> Vec<NativeAccountScope> {
-    if let Some(removed) = state.channels.remove(channel) {
-        if let Channel::Desktop { restrictions, .. } = removed {
-            restrictions.cancel_adoption_waiters();
-        }
+    if state.channels.remove(channel).is_some() {
         runtime.device_revision.fetch_add(1, Ordering::SeqCst);
-    }
-    if !state
-        .channels
-        .values()
-        .any(|channel| matches!(channel, Channel::Source { .. }))
-    {
-        for authority in state.source_key_generations.values_mut() {
-            authority.continuity = None;
-            authority.excluded_vaults.clear();
-        }
     }
     state
         .challenges
@@ -2855,9 +2463,7 @@ fn retire_channel_in_state(
     for ceremony in state.ceremonies.values() {
         if ceremony.channel() == channel {
             ceremony.cancellation.cancel();
-            if ceremony.direction == NativeCeremonyDirection::Destination
-                && matches!(ceremony.challenge.purpose, NativeChallengePurpose::Transfer)
-            {
+            if ceremony.direction == NativeCeremonyDirection::Destination {
                 scopes.insert(
                     ceremony.scope().account_id.clone(),
                     ceremony.scope().clone(),

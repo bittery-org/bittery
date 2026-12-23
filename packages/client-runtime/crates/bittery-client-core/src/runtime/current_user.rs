@@ -34,7 +34,7 @@ impl Runtime {
             role: role(user.role),
             has_recovery_key: user.has_recovery_key,
         };
-        flow.publish(RuntimeResponse::CurrentUser { user: result }, false)
+        flow.publish(RuntimeResponse::CurrentUser { user: result })
             .await
     }
 }

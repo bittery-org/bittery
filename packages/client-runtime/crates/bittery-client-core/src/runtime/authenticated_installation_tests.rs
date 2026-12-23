@@ -59,7 +59,6 @@ enum ReplicaFault {
     BeforeApply,
     ApplyThenError,
     ApplyThenUnreadable,
-    ThirdHead,
 }
 
 struct Pause {
@@ -330,6 +329,8 @@ struct InstallationReplica {
     fault: Mutex<Option<ReplicaFault>>,
     fail_next_load: AtomicBool,
     fail_next_commit: AtomicBool,
+    /// Others see what is stored before the one that stored it has the answer.
+    answers_commits_late: AtomicBool,
 }
 
 impl InstallationReplica {
@@ -340,6 +341,7 @@ impl InstallationReplica {
             fault: Mutex::new(None),
             fail_next_load: AtomicBool::new(false),
             fail_next_commit: AtomicBool::new(false),
+            answers_commits_late: AtomicBool::new(false),
         }
     }
 
@@ -352,10 +354,19 @@ impl InstallationReplica {
     }
 }
 
+/// Whether this commit gives an Account a new incarnation.
+fn is_sign_in(request: &ReplicaPersistenceRequest) -> bool {
+    let ReplicaPersistenceRequest::Commit { commit } = request else {
+        return false;
+    };
+    let generation = |mark: &str| mark.rsplit_once(':').unwrap().0.to_owned();
+    commit.expected_mark.as_deref().map(generation) != Some(generation(&commit.head.mark))
+}
+
 #[async_trait]
 impl SerializedReplicaExecutor for InstallationReplica {
     async fn invoke(&self, request_json: String) -> Result<String, RuntimeError> {
-        let mut request: ReplicaPersistenceRequest = serde_json::from_str(&request_json).unwrap();
+        let request: ReplicaPersistenceRequest = serde_json::from_str(&request_json).unwrap();
         if matches!(request, ReplicaPersistenceRequest::Load { .. })
             && self.fail_next_load.swap(false, Ordering::SeqCst)
         {
@@ -366,7 +377,7 @@ impl SerializedReplicaExecutor for InstallationReplica {
         {
             return Err(startup_invariant("injected Replica commit failure"));
         }
-        if let ReplicaPersistenceRequest::Install { prepared } = &mut request {
+        if is_sign_in(&request) {
             self.events.lock().unwrap().push(PersistenceStep::Replica);
             let fault = self.fault.lock().unwrap().take();
             match fault {
@@ -382,13 +393,17 @@ impl SerializedReplicaExecutor for InstallationReplica {
                     self.fail_next_load.store(true, Ordering::SeqCst);
                     return Err(startup_invariant("lost Replica apply response"));
                 }
-                Some(ReplicaFault::ThirdHead) => {
-                    prepared.next_head.incarnation = Incarnation::from("third-generation");
-                }
                 None => {}
             }
         }
-        serde_json::to_string(&self.state.invoke(request).await?)
+        let is_commit = matches!(request, ReplicaPersistenceRequest::Commit { .. });
+        let response = self.state.invoke(request).await?;
+        if is_commit && self.answers_commits_late.load(Ordering::SeqCst) {
+            for _ in 0..20 {
+                tokio::task::yield_now().await;
+            }
+        }
+        serde_json::to_string(&response)
             .map_err(|_| startup_invariant("test Replica response could not serialize"))
     }
 }
@@ -1406,12 +1421,7 @@ async fn quick_unlock_reauthenticates_and_updates_only_the_existing_generation_s
         .replica
         .snapshot(&AccountId::from("account-1"))
         .unwrap();
-    assert_eq!(
-        installed.bootstrap.state,
-        crate::replica::ReplicaState::Ready
-    );
-    assert!(!installed.bootstrap.policy_verification_pending);
-    assert!(installed.bootstrap.staging_generation.is_none());
+    assert!(!installed.needs_refresh);
     runtime
         .mark_account_locked(&AccountId::from("account-1"))
         .await
@@ -1468,11 +1478,7 @@ async fn quick_unlock_reauthenticates_and_updates_only_the_existing_generation_s
         ]
     );
     assert_eq!(platform.catalog().unwrap(), catalog_before);
-    let after = runtime
-        .replica
-        .snapshot(&AccountId::from("account-1"))
-        .unwrap();
-    assert_eq!(after, before);
+    assert_same_rows(&runtime, &before);
     assert!(runtime.has_live_master_unlock_key(
         &AccountId::from("account-1"),
         &Incarnation::from("generation-1")
@@ -1492,6 +1498,15 @@ async fn quick_unlock_reauthenticates_and_updates_only_the_existing_generation_s
         .unwrap();
     assert!(quick_unlock.last_master_password_entry_ms.unwrap() > NOW_MS);
     assert!(sink.0.lock().unwrap().len() >= 2);
+}
+
+/// Only what the unlock learned about Travel mode may differ.
+fn assert_same_rows(runtime: &Runtime, before: &AccountState) {
+    let after = runtime.replica.snapshot(&before.account_id).unwrap();
+    assert_eq!(after.incarnation, before.incarnation);
+    assert_eq!(after.vaults, before.vaults);
+    assert_eq!(after.items, before.items);
+    assert_eq!(after.operations, before.operations);
 }
 
 #[tokio::test]
@@ -1767,13 +1782,7 @@ async fn accepted_quick_unlock_write_failures_fence_without_replacing_the_replic
             &AccountId::from("account-1"),
             &Incarnation::from("generation-1")
         ));
-        assert_eq!(
-            runtime
-                .replica
-                .snapshot(&AccountId::from("account-1"))
-                .unwrap(),
-            before
-        );
+        assert_same_rows(&runtime, &before);
         assert!(runtime
             .platform_storage
             .load_quick_unlock(
@@ -1836,8 +1845,6 @@ async fn quick_unlock_cancellation_has_one_final_pre_write_acceptance_boundary()
             PersistenceStep::Metadata,
             PersistenceStep::QuickUnlock,
             PersistenceStep::CurrentSession,
-            // The existing Bootstrap owner persists its freshly verified Travel policy.
-            PersistenceStep::Metadata,
         ]
     );
 }
@@ -1875,10 +1882,11 @@ async fn confirmed_remote_http_is_used_and_persisted_as_account_local_evidence()
             .unwrap()
             .starts_with("http://vault.example.com/")
     }));
-    let incarnation = runtime.replica.snapshot(&account_id).unwrap().incarnation;
+    let installed = runtime.replica.snapshot(&account_id).unwrap();
+    let incarnation = &installed.incarnation;
     let metadata = runtime
         .platform_storage
-        .load_account_metadata(&account_id, &incarnation)
+        .load_account_metadata(&account_id, incarnation)
         .await
         .unwrap()
         .unwrap();
@@ -2144,17 +2152,6 @@ async fn first_install_obeys_the_exact_durable_order_before_publication() {
         &AccountId::from("account-1"),
         &Incarnation::from("generation-1")
     ));
-    let session = runtime
-        .platform_storage
-        .load_current_session(
-            &AccountId::from("account-1"),
-            &Incarnation::from("generation-1"),
-        )
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(session.vault_keys.len(), 1);
-    assert_eq!(session.vault_keys[0].vault_id, "visible");
 }
 
 #[tokio::test]
@@ -2289,7 +2286,6 @@ async fn persistence_failures_rollback_before_replica_and_fence_after_replica() 
         ReplicaFault::BeforeApply,
         ReplicaFault::ApplyThenError,
         ReplicaFault::ApplyThenUnreadable,
-        ReplicaFault::ThirdHead,
     ] {
         let (runtime, replica, _platform) = harness().await;
         replica.fail_with(fault);
@@ -2664,7 +2660,7 @@ fn sealed_login_item_with_key(
 }
 
 #[tokio::test]
-async fn bootstrap_stages_a_standalone_empty_vault_before_the_item_phase() {
+async fn a_first_sync_keeps_a_vault_without_items() {
     let http = Arc::new(RoutingAuthHttp::new(
         current_kdf_profile(),
         RoutingAuthBehavior::Success,
@@ -2711,12 +2707,10 @@ async fn bootstrap_stages_a_standalone_empty_vault_before_the_item_phase() {
     };
 
     let snapshot = runtime.replica.snapshot(&account_id).unwrap();
-    let authority = snapshot.bootstrap.snapshot();
-    assert_eq!(authority.visible_vaults.len(), 1);
-    assert_eq!(authority.visible_vaults[0].id, "vault-1");
-    assert!(authority.visible_items.is_empty());
+    assert_eq!(snapshot.vaults.keys().collect::<Vec<_>>(), ["vault-1"]);
+    assert!(snapshot.items.is_empty());
     assert_eq!(
-        snapshot.bootstrap.active_cursor,
+        snapshot.cursor,
         crate::replica::SyncCursor::CapturedValue {
             id: "evt-empty-vault".into()
         }
@@ -2759,10 +2753,9 @@ async fn bootstrap_rejects_a_response_from_the_wrong_phase_without_promotion() {
     };
 
     let snapshot = runtime.replica.snapshot(&account_id).unwrap();
-    assert_eq!(snapshot.bootstrap.state, crate::replica::ReplicaState::Cold);
-    assert!(snapshot.bootstrap.active_generation.is_none());
-    assert!(snapshot.bootstrap.vaults.is_empty());
-    assert!(snapshot.bootstrap.items.is_empty());
+    assert!(snapshot.needs_refresh);
+    assert_eq!(snapshot.cursor, crate::replica::SyncCursor::Cold);
+    assert!(snapshot.vaults.is_empty() && snapshot.items.is_empty());
     let bootstrap_urls: Vec<_> = http
         .requests()
         .into_iter()
@@ -2792,18 +2785,9 @@ async fn bootstrap_promotes_captured_empty_distinct_from_cold() {
         panic!("expected SignedIn");
     };
     let snapshot = runtime.replica.snapshot(&account_id).unwrap();
-    assert_eq!(
-        snapshot.bootstrap.state,
-        crate::replica::ReplicaState::Ready
-    );
-    assert_eq!(
-        snapshot.bootstrap.active_cursor,
-        crate::replica::SyncCursor::CapturedEmpty
-    );
-    assert_ne!(
-        snapshot.bootstrap.active_cursor,
-        crate::replica::SyncCursor::Cold
-    );
+    assert!(!snapshot.needs_refresh);
+    assert_eq!(snapshot.cursor, crate::replica::SyncCursor::CapturedEmpty);
+    assert_ne!(snapshot.cursor, crate::replica::SyncCursor::Cold);
 }
 
 #[tokio::test]
@@ -2893,18 +2877,18 @@ async fn bootstrap_decrypts_login_items_and_sse_hint_is_not_authority() {
     assert_eq!(projection.items[0].created_at, "2026-08-23T00:00:00Z");
     assert_eq!(projection.items[0].updated_at, "2026-08-23T00:00:00Z");
     let snapshot = runtime.replica.snapshot(&account_id).unwrap();
-    for item in snapshot.bootstrap.items.values() {
+    for item in snapshot.items.values() {
         assert!(!item.encrypted_data.contains("secret-password"));
         assert!(!item.encrypted_data.contains("leaked-plaintext"));
     }
     assert_eq!(
-        snapshot.bootstrap.active_cursor,
+        snapshot.cursor,
         crate::replica::SyncCursor::CapturedValue { id: "evt-1".into() }
     );
 }
 
 #[tokio::test]
-async fn bootstrap_pages_resume_by_fingerprint_and_reject_watermark_races() {
+async fn pages_of_different_moments_are_never_put_together() {
     let http = Arc::new(RoutingAuthHttp::new(
         current_kdf_profile(),
         RoutingAuthBehavior::Success,
@@ -2938,11 +2922,8 @@ async fn bootstrap_pages_resume_by_fingerprint_and_reject_watermark_races() {
         panic!("expected SignedIn");
     };
     let snapshot = runtime.replica.snapshot(&account_id).unwrap();
-    assert_ne!(
-        snapshot.bootstrap.state,
-        crate::replica::ReplicaState::Ready
-    );
-    assert!(snapshot.bootstrap.snapshot().visible_items.is_empty());
+    assert!(snapshot.needs_refresh);
+    assert!(snapshot.items.is_empty());
 }
 
 #[tokio::test]
@@ -3137,7 +3118,7 @@ async fn restart_from_durable_replica_reads_offline_after_online_unlock() {
 }
 
 #[tokio::test]
-async fn expired_cursor_starts_staging_while_old_projection_stays_readable() {
+async fn the_old_items_stay_readable_while_everything_is_fetched_again() {
     let http = Arc::new(RoutingAuthHttp::new(
         current_kdf_profile(),
         RoutingAuthBehavior::Success,
@@ -3174,15 +3155,6 @@ async fn expired_cursor_starts_staging_while_old_projection_stays_readable() {
         panic!("expected Items");
     };
     assert_eq!(before.items[0].data.title(), "Bank");
-    let previous_generation = runtime
-        .replica
-        .snapshot(&account_id)
-        .unwrap()
-        .bootstrap
-        .active_generation
-        .clone()
-        .unwrap();
-
     let (_wrapped, refreshed) = sealed_login_item("item-2", "Treasury", "new-password");
     *http.changes_pages.lock().unwrap() = vec![json!({
         "cursor": null,
@@ -3210,26 +3182,7 @@ async fn expired_cursor_starts_staging_while_old_projection_stays_readable() {
         })
     };
     pause.wait_until_reached().await;
-    let snapshot = runtime.replica.snapshot(&account_id).unwrap();
-    assert_eq!(
-        snapshot.bootstrap.state,
-        crate::replica::ReplicaState::Bootstrapping
-    );
-    assert_eq!(
-        snapshot.bootstrap.active_generation.as_ref(),
-        Some(&previous_generation)
-    );
-    let staging = snapshot.bootstrap.staging_generation.clone().unwrap();
-    assert_ne!(staging, previous_generation);
-    assert_eq!(
-        snapshot
-            .bootstrap
-            .generations
-            .get(&staging)
-            .unwrap()
-            .fallback_state,
-        crate::replica::ReplicaState::RefreshRequired
-    );
+    assert!(runtime.replica.snapshot(&account_id).unwrap().needs_refresh);
     let RuntimeProjection::Items(during) = sink.0.lock().unwrap().last().cloned().unwrap() else {
         panic!("expected Items");
     };
@@ -3244,15 +3197,7 @@ async fn expired_cursor_starts_staging_while_old_projection_stays_readable() {
         panic!("expected Items");
     };
     assert_eq!(after.items[0].data.title(), "Treasury");
-    assert_eq!(
-        runtime
-            .replica
-            .snapshot(&account_id)
-            .unwrap()
-            .bootstrap
-            .state,
-        crate::replica::ReplicaState::Ready
-    );
+    assert!(!runtime.replica.snapshot(&account_id).unwrap().needs_refresh);
 }
 
 #[tokio::test]
@@ -3272,13 +3217,6 @@ async fn lock_during_bootstrap_publishes_no_plaintext() {
     let pause = HttpPause::new(HttpPauseStep::Bootstrap);
     http.pause_at(pause.clone());
     let (runtime, _replica, _platform) = routing_harness(http).await;
-    let reached_plaintext_commit = Arc::new(AtomicBool::new(false));
-    runtime.set_before_plaintext_commit_hook(Some(Arc::new({
-        let reached_plaintext_commit = reached_plaintext_commit.clone();
-        move || {
-            reached_plaintext_commit.store(true, Ordering::SeqCst);
-        }
-    })));
     let running = {
         let runtime = runtime.clone();
         tokio::spawn(async move {
@@ -3328,13 +3266,14 @@ async fn lock_during_bootstrap_publishes_no_plaintext() {
         }
     }
     let snapshot = runtime.replica.snapshot(&account_id).unwrap();
-    for item in snapshot.bootstrap.items.values() {
+    for item in snapshot.items.values() {
         assert!(!item.encrypted_data.contains("secret-password"));
     }
-    assert!(
-        !reached_plaintext_commit.load(Ordering::SeqCst),
-        "queued Lock must fence Bootstrap before plaintext reaches the final commit boundary"
-    );
+    assert!(!runtime
+        .unlocked_items
+        .lock()
+        .unwrap()
+        .contains_key(&account_id));
 }
 
 /// Waits for a point another thread or task has to pass. If that one ends first, the point never
@@ -3368,16 +3307,6 @@ async fn lock_at_the_final_bootstrap_boundary_publishes_no_plaintext() {
     let (runtime, _replica, _platform) = routing_harness(http).await;
     let reached_plaintext_commit = Arc::new(AtomicBool::new(false));
     let release_plaintext_commit = Arc::new(AtomicBool::new(false));
-    runtime.set_before_plaintext_commit_hook(Some(Arc::new({
-        let reached = reached_plaintext_commit.clone();
-        let release = release_plaintext_commit.clone();
-        move || {
-            reached.store(true, Ordering::SeqCst);
-            while !release.load(Ordering::SeqCst) {
-                std::thread::yield_now();
-            }
-        }
-    })));
     let signing_in = std::thread::spawn({
         let runtime = runtime.clone();
         move || {
@@ -3405,6 +3334,16 @@ async fn lock_at_the_final_bootstrap_boundary_publishes_no_plaintext() {
             sink.clone(),
         )
         .unwrap();
+    runtime.set_before_plaintext_commit_hook(Some(Arc::new({
+        let reached = reached_plaintext_commit.clone();
+        let release = release_plaintext_commit.clone();
+        move || {
+            reached.store(true, Ordering::SeqCst);
+            while !release.load(Ordering::SeqCst) {
+                std::thread::yield_now();
+            }
+        }
+    })));
     bootstrap_pause.release();
     wait_while_running(
         || reached_plaintext_commit.load(Ordering::SeqCst),
@@ -3504,7 +3443,7 @@ async fn cancelled_lock_waiter_does_not_fence_bootstrap_decryption() {
 }
 
 #[tokio::test]
-async fn failed_authority_fetch_leaves_prior_generation_and_cursor() {
+async fn a_failed_fetch_leaves_the_items_and_the_cursor() {
     let http = Arc::new(RoutingAuthHttp::new(
         current_kdf_profile(),
         RoutingAuthBehavior::Success,
@@ -3548,15 +3487,14 @@ async fn failed_authority_fetch_leaves_prior_generation_and_cursor() {
     })];
     http.state.lock().unwrap().changes_index = 0;
     *http.item_status.lock().unwrap() = Some(503);
-    let error = runtime
+    runtime
         .bootstrap_account(&account_id, RequestCancellation::new())
         .await
-        .unwrap_err();
-    assert_eq!(error.code, RuntimeErrorCode::RetryableTransport);
+        .unwrap();
     let after = runtime.replica.snapshot(&account_id).unwrap();
     assert_eq!(after, before);
     assert_eq!(
-        runtime.replica.load_uncached(&account_id).await.unwrap(),
+        runtime.replica.load(&account_id).await.unwrap(),
         Some(before.clone())
     );
     // The same page can advance only after an authoritative response; 404 proves absence.
@@ -3567,19 +3505,15 @@ async fn failed_authority_fetch_leaves_prior_generation_and_cursor() {
         .await
         .unwrap();
     let replayed = runtime.replica.snapshot(&account_id).unwrap();
+    assert_eq!(replayed.items, before.items);
     assert_eq!(
-        replayed.bootstrap.active_generation,
-        before.bootstrap.active_generation
-    );
-    assert_eq!(replayed.bootstrap.items, before.bootstrap.items);
-    assert_eq!(
-        replayed.bootstrap.active_cursor,
+        replayed.cursor,
         crate::replica::SyncCursor::CapturedValue { id: "evt-2".into() }
     );
 }
 
 #[tokio::test]
-async fn failed_authority_commit_leaves_prior_generation_and_cursor() {
+async fn a_failed_commit_leaves_the_items_and_the_cursor() {
     let http = Arc::new(RoutingAuthHttp::new(
         current_kdf_profile(),
         RoutingAuthBehavior::Success,
@@ -3633,14 +3567,14 @@ async fn failed_authority_commit_leaves_prior_generation_and_cursor() {
     })];
     http.state.lock().unwrap().changes_index = 0;
     replica.fail_next_commit();
-    runtime
+    assert!(runtime
         .bootstrap_account(&account_id, RequestCancellation::new())
         .await
-        .unwrap();
+        .is_err());
     let after = runtime.replica.snapshot(&account_id).unwrap();
     assert_eq!(after, before);
     assert_eq!(
-        runtime.replica.load_uncached(&account_id).await.unwrap(),
+        runtime.replica.load(&account_id).await.unwrap(),
         Some(before.clone())
     );
 
@@ -3655,11 +3589,7 @@ async fn failed_authority_commit_leaves_prior_generation_and_cursor() {
         .unwrap();
     let replayed = runtime.replica.snapshot(&account_id).unwrap();
     assert_eq!(
-        replayed.bootstrap.active_generation,
-        before.bootstrap.active_generation
-    );
-    assert_eq!(
-        replayed.bootstrap.active_cursor,
+        replayed.cursor,
         crate::replica::SyncCursor::CapturedValue { id: "evt-2".into() }
     );
     let sink = Arc::new(Sink::default());
@@ -3686,7 +3616,7 @@ fn generation_storage_key(account: &str, incarnation: &str, document: &str) -> S
 
 fn signed_in_account(runtime: &Runtime) -> (AccountId, Incarnation) {
     let snapshot = runtime.replica.snapshots().into_iter().next().unwrap();
-    (snapshot.account_id, snapshot.incarnation)
+    (snapshot.account_id.clone(), snapshot.incarnation.clone())
 }
 
 fn last_status_access(sink: &Sink, account_id: &AccountId) -> Option<AccountAccessState> {
@@ -3775,7 +3705,8 @@ async fn sign_out_destroys_live_keys_decrypted_items_and_quick_unlock_material()
         .lock()
         .unwrap()
         .get(&account_id)
-        .is_some_and(|items| items
+        .is_some_and(|shown| shown
+            .items
             .iter()
             .any(|item| item.data.password() == Some("secret-password"))));
     let published_items_before_sign_out = items_sink.0.lock().unwrap().len();
@@ -3832,7 +3763,7 @@ async fn sign_out_destroys_live_keys_decrypted_items_and_quick_unlock_material()
         .snapshot(&account_id)
         .unwrap()
         .operations
-        .iter()
+        .values()
         .any(|operation| operation.operation_id == operation_id));
     assert!(!platform.has_document(account_id.as_str(), incarnation.as_str(), "quick-unlock"));
     assert!(!platform.has_document(account_id.as_str(), incarnation.as_str(), "current-session"));
@@ -4034,21 +3965,8 @@ async fn live_sync_held_stream_does_not_block_real_second_account_sign_in_or_mut
     else {
         panic!("first Sign-in failed")
     };
-    assert_eq!(
-        runtime.replica.snapshot(&first).unwrap().bootstrap.state,
-        crate::replica::ReplicaState::Ready
-    );
-    assert_eq!(
-        runtime
-            .replica
-            .snapshot(&first)
-            .unwrap()
-            .bootstrap
-            .snapshot()
-            .visible_items
-            .len(),
-        1
-    );
+    assert!(!runtime.replica.snapshot(&first).unwrap().needs_refresh);
+    assert_eq!(runtime.replica.snapshot(&first).unwrap().items.len(), 1);
     let runner = tokio::spawn(runtime.clone().run_live_sync());
     tokio::time::timeout(std::time::Duration::from_secs(2), http.opened.acquire())
         .await
@@ -4093,7 +4011,12 @@ async fn live_sync_held_stream_does_not_block_real_second_account_sign_in_or_mut
         runtime.replica.snapshot(&first).unwrap().operations.len(),
         0
     );
-    let second_work = runtime.replica.snapshot(&second).unwrap().operations;
+    let second_work = runtime
+        .replica
+        .snapshot(&second)
+        .unwrap()
+        .operations
+        .clone();
     assert_eq!(second_work.len(), 1);
     tokio::time::timeout(
         std::time::Duration::from_secs(2),

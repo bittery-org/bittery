@@ -45,30 +45,6 @@
           "description": "Derived capability readiness; this does not change Desktop Account lock state.",
           "type": "boolean"
         },
-        "keyGeneration": {
-          "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$",
-          "type": "string"
-        },
-        "policyVerification": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/NativePolicyVerification"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "restrictiveContinuity": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/NativeRestrictiveContinuity"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "scope": {
           "$ref": "#/$defs/NativeAccountScope"
         },
@@ -79,8 +55,7 @@
       "required": [
         "scope",
         "unlocked",
-        "keyAuthorizationAvailable",
-        "keyGeneration"
+        "keyAuthorizationAvailable"
       ],
       "type": "object"
     },
@@ -250,61 +225,6 @@
         {
           "additionalProperties": false,
           "properties": {
-            "channelId": {
-              "type": "string"
-            },
-            "sourceAccount": {
-              "type": "string"
-            },
-            "type": {
-              "const": "prepareIndependentRevalidation",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type",
-            "channelId",
-            "sourceAccount"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "challenge": {
-              "$ref": "#/$defs/NativeImportChallenge"
-            },
-            "type": {
-              "const": "revalidateIndependentRestrictions",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type",
-            "challenge"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "reply": {
-              "$ref": "#/$defs/NativeIndependentRevalidationReply"
-            },
-            "type": {
-              "const": "completeIndependentRevalidation",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type",
-            "reply"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
             "challenge": {
               "$ref": "#/$defs/NativeImportChallenge"
             },
@@ -375,40 +295,6 @@
             "type",
             "channelId",
             "source"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "channelId": {
-              "type": "string"
-            },
-            "type": {
-              "const": "restrictionAcknowledgement",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type",
-            "channelId"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "acknowledgement": {
-              "$ref": "#/$defs/NativeRestrictionAcknowledgement"
-            },
-            "type": {
-              "const": "acknowledgeRestrictions",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type",
-            "acknowledgement"
           ],
           "type": "object"
         },
@@ -504,23 +390,6 @@
         {
           "additionalProperties": false,
           "properties": {
-            "reply": {
-              "$ref": "#/$defs/NativeIndependentRevalidationReply"
-            },
-            "type": {
-              "const": "independentRestrictionsRevalidated",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type",
-            "reply"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
             "failure": {
               "$ref": "#/$defs/BiometricFailure"
             },
@@ -532,23 +401,6 @@
           "required": [
             "type",
             "failure"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "acknowledgement": {
-              "$ref": "#/$defs/NativeRestrictionAcknowledgement"
-            },
-            "type": {
-              "const": "restrictionAcknowledgement",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type",
-            "acknowledgement"
           ],
           "type": "object"
         },
@@ -585,27 +437,6 @@
         "ownerId": {
           "type": "string"
         },
-        "restrictionChainDigest": {
-          "items": {
-            "format": "uint8",
-            "maximum": 255,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "maxItems": 32,
-          "minItems": 32,
-          "type": "array"
-        },
-        "restrictionFrontier": {
-          "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$",
-          "type": "string"
-        },
-        "restrictions": {
-          "items": {
-            "$ref": "#/$defs/NativeRestrictionBatch"
-          },
-          "type": "array"
-        },
         "sequence": {
           "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$",
           "type": "string"
@@ -626,67 +457,9 @@
         "channelId",
         "transportId",
         "sequence",
-        "accounts",
-        "restrictionFrontier",
-        "restrictionChainDigest",
-        "restrictions"
+        "accounts"
       ],
       "type": "object"
-    },
-    "NativeChallengePurpose": {
-      "description": "One native challenge owner serves credential transfer and independent exclusion restoration.",
-      "oneOf": [
-        {
-          "additionalProperties": false,
-          "properties": {
-            "type": {
-              "const": "transfer",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "excludedVaultIds": {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            "restrictionChainDigest": {
-              "items": {
-                "format": "uint8",
-                "maximum": 255,
-                "minimum": 0,
-                "type": "integer"
-              },
-              "maxItems": 32,
-              "minItems": 32,
-              "type": "array"
-            },
-            "restrictionFrontier": {
-              "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$",
-              "type": "string"
-            },
-            "type": {
-              "const": "revalidateIndependentRestrictions",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type",
-            "restrictionFrontier",
-            "restrictionChainDigest",
-            "excludedVaultIds"
-          ],
-          "type": "object"
-        }
-      ]
     },
     "NativeImportChallenge": {
       "additionalProperties": false,
@@ -715,20 +488,10 @@
         "newDestination": {
           "type": "boolean"
         },
-        "purpose": {
-          "$ref": "#/$defs/NativeChallengePurpose",
-          "default": {
-            "type": "transfer"
-          }
-        },
         "source": {
           "$ref": "#/$defs/NativeAccountScope"
         },
         "sourceChannel": {
-          "type": "string"
-        },
-        "sourceKeyGeneration": {
-          "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$",
           "type": "string"
         },
         "sourceOwner": {
@@ -754,362 +517,9 @@
         "destinationChannel",
         "destinationTransport",
         "source",
-        "sourceKeyGeneration",
         "destination",
         "newDestination",
         "destinationInsecureTransportConfirmed"
-      ],
-      "type": "object"
-    },
-    "NativeIndependentRevalidationReply": {
-      "additionalProperties": false,
-      "properties": {
-        "challenge": {
-          "$ref": "#/$defs/NativeImportChallenge"
-        },
-        "sourceSessionExpiresAtMs": {
-          "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$",
-          "type": "string"
-        },
-        "visibleVaultIds": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "challenge",
-        "sourceSessionExpiresAtMs",
-        "visibleVaultIds"
-      ],
-      "type": "object"
-    },
-    "NativePolicyVerification": {
-      "description": "Source verification episodes restrict admission without withdrawing an established grant.",
-      "oneOf": [
-        {
-          "additionalProperties": false,
-          "properties": {
-            "revision": {
-              "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$",
-              "type": "string"
-            },
-            "type": {
-              "const": "pending",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type",
-            "revision"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "restrictionFrontier": {
-              "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$",
-              "type": "string"
-            },
-            "revision": {
-              "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$",
-              "type": "string"
-            },
-            "type": {
-              "const": "verified",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type",
-            "revision",
-            "restrictionFrontier"
-          ],
-          "type": "object"
-        }
-      ]
-    },
-    "NativeRestrictionAcknowledgement": {
-      "additionalProperties": false,
-      "properties": {
-        "adoptions": {
-          "items": {
-            "$ref": "#/$defs/NativeRestrictionAdoption"
-          },
-          "type": "array"
-        },
-        "chainDigest": {
-          "items": {
-            "format": "uint8",
-            "maximum": 255,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "maxItems": 32,
-          "minItems": 32,
-          "type": "array"
-        },
-        "destinationChannel": {
-          "type": "string"
-        },
-        "destinationOwner": {
-          "type": "string"
-        },
-        "destinationTransport": {
-          "type": "string"
-        },
-        "frontier": {
-          "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$",
-          "type": "string"
-        },
-        "sourceChannel": {
-          "type": "string"
-        },
-        "sourceOwner": {
-          "type": "string"
-        },
-        "sourceTransport": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "sourceOwner",
-        "sourceChannel",
-        "sourceTransport",
-        "destinationOwner",
-        "destinationChannel",
-        "destinationTransport",
-        "frontier",
-        "chainDigest",
-        "adoptions"
-      ],
-      "type": "object"
-    },
-    "NativeRestrictionAdoption": {
-      "additionalProperties": false,
-      "properties": {
-        "batchId": {
-          "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$",
-          "type": "string"
-        },
-        "chainDigest": {
-          "items": {
-            "format": "uint8",
-            "maximum": 255,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "maxItems": 32,
-          "minItems": 32,
-          "type": "array"
-        },
-        "contentDigest": {
-          "items": {
-            "format": "uint8",
-            "maximum": 255,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "maxItems": 32,
-          "minItems": 32,
-          "type": "array"
-        },
-        "disposition": {
-          "$ref": "#/$defs/NativeRestrictionDisposition"
-        }
-      },
-      "required": [
-        "batchId",
-        "contentDigest",
-        "chainDigest",
-        "disposition"
-      ],
-      "type": "object"
-    },
-    "NativeRestrictionBatch": {
-      "additionalProperties": false,
-      "properties": {
-        "batchId": {
-          "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$",
-          "type": "string"
-        },
-        "chainDigest": {
-          "items": {
-            "format": "uint8",
-            "maximum": 255,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "maxItems": 32,
-          "minItems": 32,
-          "type": "array"
-        },
-        "contentDigest": {
-          "items": {
-            "format": "uint8",
-            "maximum": 255,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "maxItems": 32,
-          "minItems": 32,
-          "type": "array"
-        },
-        "evidence": {
-          "$ref": "#/$defs/NativeRestrictionEvidence"
-        },
-        "fromKeyGeneration": {
-          "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$",
-          "type": "string"
-        },
-        "previousDigest": {
-          "items": {
-            "format": "uint8",
-            "maximum": 255,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "maxItems": 32,
-          "minItems": 32,
-          "type": "array"
-        },
-        "source": {
-          "$ref": "#/$defs/NativeAccountScope"
-        },
-        "toKeyGeneration": {
-          "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$",
-          "type": "string"
-        },
-        "vaultIds": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "batchId",
-        "previousDigest",
-        "contentDigest",
-        "chainDigest",
-        "source",
-        "fromKeyGeneration",
-        "toKeyGeneration",
-        "evidence",
-        "vaultIds"
-      ],
-      "type": "object"
-    },
-    "NativeRestrictionDisposition": {
-      "oneOf": [
-        {
-          "additionalProperties": false,
-          "properties": {
-            "accountId": {
-              "type": "string"
-            },
-            "incarnation": {
-              "type": "string"
-            },
-            "type": {
-              "const": "journalOwned",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type",
-            "accountId",
-            "incarnation"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "type": {
-              "const": "noTargetAtCapture",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "accountId": {
-              "type": "string"
-            },
-            "incarnation": {
-              "type": "string"
-            },
-            "type": {
-              "const": "targetRemoved",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type",
-            "accountId",
-            "incarnation"
-          ],
-          "type": "object"
-        }
-      ]
-    },
-    "NativeRestrictionEvidence": {
-      "oneOf": [
-        {
-          "additionalProperties": false,
-          "properties": {
-            "policy": {
-              "$ref": "#/$defs/NativeTravelEvidence"
-            },
-            "type": {
-              "const": "verifiedPolicy",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type",
-            "policy"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "type": {
-              "const": "existingRetirement",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type"
-          ],
-          "type": "object"
-        }
-      ]
-    },
-    "NativeRestrictiveContinuity": {
-      "additionalProperties": false,
-      "properties": {
-        "fromGeneration": {
-          "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$",
-          "type": "string"
-        },
-        "throughGeneration": {
-          "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "fromGeneration",
-        "throughGeneration"
       ],
       "type": "object"
     },

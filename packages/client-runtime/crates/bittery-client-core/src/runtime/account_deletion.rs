@@ -121,7 +121,7 @@ impl Runtime {
     pub(super) async fn was_deleted(
         &self,
         http: &AuthHttpClient<'_>,
-        snapshot: &ReplicaSnapshot,
+        snapshot: &AccountState,
         email: &str,
         cancellation: RequestCancellation,
     ) -> Result<bool, RuntimeError> {
@@ -161,7 +161,7 @@ impl Runtime {
 
     async fn note_deletion(
         &self,
-        snapshot: &ReplicaSnapshot,
+        snapshot: &AccountState,
         request_id: Option<&str>,
     ) -> Result<(), RuntimeError> {
         let mut session = self

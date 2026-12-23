@@ -194,7 +194,7 @@ describe("Attachment Upload joined production path in actual Chromium", () => {
 					value: {
 						type: "attachmentUploaded",
 						attachmentId: "attachment-uploaded",
-						replicaRevision: "3",
+						replicaRevision: "2",
 					},
 				},
 				routes: [

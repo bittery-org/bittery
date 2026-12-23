@@ -38,43 +38,14 @@ impl Runtime {
                 true,
             )),
             Err(error) if error.code == RuntimeErrorCode::RetryableTransport => Ok((
-                metadata
-                    .verified_travel_mode
-                    .clone()
+                self.replica
+                    .snapshot(&metadata.account_id)
+                    .and_then(|state| state.travel_policy.clone())
                     .ok_or(LocalTravelFailure::Unverified)?,
                 false,
             )),
             Err(error) => Err(LocalTravelFailure::Runtime(error)),
         }
-    }
-
-    pub(super) fn hidden_local_authority_remains(
-        snapshot: &ReplicaSnapshot,
-        session: &crate::platform_storage::CurrentSessionDocument,
-        policy: &crate::platform_storage::VerifiedTravelModePolicy,
-    ) -> bool {
-        if !policy.enabled {
-            return false;
-        }
-        let hidden = &policy.hidden_vault_ids;
-        snapshot
-            .bootstrap
-            .vaults
-            .keys()
-            .any(|(_, vault)| hidden.contains(vault))
-            || snapshot
-                .bootstrap
-                .items
-                .values()
-                .any(|item| hidden.contains(&item.vault_id))
-            || snapshot
-                .items
-                .iter()
-                .any(|item| hidden.contains(&item.vault_id))
-            || session
-                .vault_keys
-                .iter()
-                .any(|key| hidden.contains(&key.vault_id))
     }
 }
 
@@ -90,7 +61,7 @@ impl Runtime {
         account_id: AccountId,
         master_password: String,
         cancellation: RequestCancellation,
-        expected_unlock: Option<ReplicaSnapshot>,
+        expected_unlock: Option<Arc<AccountState>>,
         before_acceptance: impl FnOnce(),
         accepted: impl FnOnce(),
     ) -> Result<RuntimeResponse, RuntimeError> {
@@ -316,11 +287,10 @@ impl Runtime {
 impl Runtime {
     pub(super) fn delivery_token(
         &self,
-        snapshot: &ReplicaSnapshot,
+        snapshot: &AccountState,
         generation: &DeliveryGeneration,
     ) -> Arc<DeliveryToken> {
         let account_id = &snapshot.account_id;
-        let pending = self.travel_policy_verification_pending(snapshot);
         let mut tokens = self
             .delivery_tokens
             .lock()
@@ -331,14 +301,13 @@ impl Runtime {
         if &entry.0 != generation {
             *entry = (generation.clone(), Arc::new(DeliveryToken::new()));
         }
-        entry.1.pause_admission(pending);
         Arc::clone(&entry.1)
     }
 
     pub(super) fn require_setup_access(
         &self,
         account_id: &AccountId,
-    ) -> Result<ReplicaSnapshot, RuntimeError> {
+    ) -> Result<Arc<AccountState>, RuntimeError> {
         self.ensure_open()?;
         self.reject_request_during_pending_teardown(&RuntimeRequest::DeviceSetup {
             account_id: account_id.clone(),
@@ -392,7 +361,7 @@ impl Runtime {
         Ok(RuntimeResponse::DeviceSetup {
             disclosure: crate::DeviceSetupDisclosure {
                 account_id,
-                incarnation: expected.incarnation,
+                incarnation: expected.incarnation.clone(),
                 lock_epoch: expected.lock_epoch,
                 email: metadata.email.clone(),
                 server_url: metadata.normalized_server_url.clone(),
@@ -432,7 +401,7 @@ impl Runtime {
         account: &AccountId,
         incarnation: &Incarnation,
         epoch: u64,
-        validate: impl FnOnce(&ReplicaSnapshot) -> Result<(), RuntimeError>,
+        validate: impl FnOnce(&AccountState) -> Result<(), RuntimeError>,
         deliver: impl FnOnce() -> T,
     ) -> Result<T, RuntimeError> {
         let lease = {

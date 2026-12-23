@@ -48,19 +48,18 @@ impl Runtime {
         match request {
             RuntimeRequest::ReadTeamAdmin { .. } => {
                 let admin = Box::new(read_team_admin(&mut flow).await?);
-                flow.publish(RuntimeResponse::TeamAdmin { admin }, false)
-                    .await
+                flow.publish(RuntimeResponse::TeamAdmin { admin }).await
             }
             RuntimeRequest::ReadTeamMemberAccess { user_id, .. } => {
                 require_identifier(&user_id)?;
                 let access = Box::new(read_member_access(&mut flow, &user_id).await?);
-                flow.publish(RuntimeResponse::TeamMemberAccess { access }, false)
+                flow.publish(RuntimeResponse::TeamMemberAccess { access })
                     .await
             }
             RuntimeRequest::ReadAuditLog { query, .. } => {
                 let audit = audit_log_request(&query)?;
                 let log = Box::new(read_audit_log(&mut flow, &audit).await?);
-                flow.publish(RuntimeResponse::AuditLog { log }, false).await
+                flow.publish(RuntimeResponse::AuditLog { log }).await
             }
             RuntimeRequest::UpdateTeam { team_id, name, .. } => {
                 require_identifier(&team_id)?;
@@ -71,8 +70,7 @@ impl Runtime {
                     name,
                 })
                 .await?;
-                flow.publish(RuntimeResponse::TeamUpdated { team_id }, true)
-                    .await
+                flow.publish(RuntimeResponse::TeamUpdated { team_id }).await
             }
             RuntimeRequest::DeleteTeam { team_id, .. } => {
                 require_identifier(&team_id)?;
@@ -81,8 +79,7 @@ impl Runtime {
                     team_id: &team_id,
                 })
                 .await?;
-                flow.publish(RuntimeResponse::TeamDeleted { team_id }, true)
-                    .await
+                flow.publish(RuntimeResponse::TeamDeleted { team_id }).await
             }
             RuntimeRequest::UpdateVaultMemberRole {
                 vault_id,
@@ -108,14 +105,11 @@ impl Runtime {
                     role: &role,
                 })
                 .await?;
-                flow.publish(
-                    RuntimeResponse::VaultMemberRoleUpdated {
-                        vault_id,
-                        user_id,
-                        role,
-                    },
-                    true,
-                )
+                flow.publish(RuntimeResponse::VaultMemberRoleUpdated {
+                    vault_id,
+                    user_id,
+                    role,
+                })
                 .await
             }
             RuntimeRequest::SetTeamImage { team_id, image, .. } => {
@@ -173,8 +167,7 @@ async fn change_team(
 ) -> Result<RuntimeResponse, RuntimeError> {
     flow.send_with_one_renewal(&route).await?;
     let team_id = team_id.to_owned();
-    flow.publish(RuntimeResponse::TeamUpdated { team_id }, true)
-        .await
+    flow.publish(RuntimeResponse::TeamUpdated { team_id }).await
 }
 
 async fn change_vault(
@@ -184,7 +177,7 @@ async fn change_vault(
 ) -> Result<RuntimeResponse, RuntimeError> {
     flow.send_with_one_renewal(&route).await?;
     let vault_id = vault_id.to_owned();
-    flow.publish(RuntimeResponse::VaultChanged { vault_id }, true)
+    flow.publish(RuntimeResponse::VaultChanged { vault_id })
         .await
 }
 

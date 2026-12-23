@@ -1,6 +1,5 @@
 //! Foreground Travel settings reuse the Account execution and verified-policy owners.
-use super::foreground_attachment_lifecycle::ServerVerificationToken;
-use super::travel_policy::VerifiedCurrentTravelPolicy;
+use super::changes::AccountScope;
 use super::*;
 use crate::{
     platform_storage::VerifiedTravelModePolicy, TravelModeCommandResult, TravelModeEnforcement,
@@ -23,25 +22,52 @@ pub(super) fn policy_projection(policy: &VerifiedTravelModePolicy) -> TravelMode
     }
 }
 
+/// What one Travel command needs from this Device.
+struct TravelCommand<'a> {
+    state: Arc<AccountState>,
+    session: crate::platform_storage::CurrentSessionDocument,
+    http: AuthHttpClient<'a>,
+    metadata: crate::platform_storage::AccountMetadataDocument,
+}
+
+pub(super) fn travel_enforcement(state: &AccountState) -> TravelModeEnforcement {
+    match &state.travel_policy {
+        None => TravelModeEnforcement::Unverified,
+        Some(policy) if !policy.enabled && state.needs_refresh => TravelModeEnforcement::Refreshing,
+        Some(_) => TravelModeEnforcement::Ready,
+    }
+}
+
 impl Runtime {
-    pub(super) fn travel_enforcement(
+    /// The caller holds Account execution.
+    async fn begin_travel_command(
         &self,
-        snapshot: &ReplicaSnapshot,
-        policy: Option<&VerifiedTravelModePolicy>,
-    ) -> TravelModeEnforcement {
-        let Some(policy) = policy else {
-            return TravelModeEnforcement::Unverified;
-        };
-        if self.travel_policy_verification_pending(snapshot) {
-            TravelModeEnforcement::Unverified
-        } else if self.has_vault_retirement_work(snapshot) {
-            TravelModeEnforcement::Retiring
-        } else if !policy.enabled && snapshot.bootstrap.state != crate::replica::ReplicaState::Ready
-        {
-            TravelModeEnforcement::Refreshing
-        } else {
-            TravelModeEnforcement::Ready
-        }
+        account_id: &AccountId,
+    ) -> Result<TravelCommand<'_>, RuntimeError> {
+        let (state, _) = self.require_accepting_account(account_id)?;
+        let metadata = self
+            .platform_storage
+            .load_account_metadata(account_id, &state.incarnation)
+            .await?
+            .ok_or_else(session_required)?;
+        let session = self
+            .effective_session(account_id, &state.incarnation)
+            .await?
+            .ok_or_else(session_required)?;
+        let http = AuthHttpClient::new(
+            &self.http_transport,
+            &metadata.normalized_server_url,
+            metadata.insecure_transport_confirmed,
+            self.auth_client_config
+                .clone()
+                .ok_or_else(session_required)?,
+        )?;
+        Ok(TravelCommand {
+            state,
+            session,
+            http,
+            metadata,
+        })
     }
 
     pub(super) async fn refresh_travel_mode(
@@ -51,82 +77,22 @@ impl Runtime {
     ) -> Result<RuntimeResponse, RuntimeError> {
         self.ensure_open()?;
         let execution = self.account_execution_lock(&account_id)?;
-        let _execution = execution.lock().await;
-        let expected = self.require_snapshot(&account_id)?;
-        // A settings refresh must remain available to resolve pending verification. It requires
-        // established local access, not the new-work predicate that pending policy deliberately shuts.
-        if !self.generation_has_current_unlocked_authority(&expected) {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::AuthenticationRequired,
-                "Travel settings require the current unlocked Account",
-            ));
-        }
-        let metadata = self
-            .platform_storage
-            .load_account_metadata(&account_id, &expected.incarnation)
-            .await?
-            .ok_or_else(travel_policy::pending_policy)?;
-        let mut session = self
-            .effective_session(&account_id, &expected.incarnation)
-            .await?
-            .ok_or_else(|| {
-                RuntimeError::new(
-                    RuntimeErrorCode::AuthenticationRequired,
-                    "Travel settings require a Session",
-                )
-            })?;
-        let http = AuthHttpClient::new(
-            &self.http_transport,
-            &metadata.normalized_server_url,
-            metadata.insecure_transport_confirmed,
-            self.auth_client_config
-                .clone()
-                .ok_or_else(travel_policy::pending_policy)?,
-        )?;
+        let execution = execution.lock().await;
+        let mut command = self.begin_travel_command(&account_id).await?;
         let mut renewal = outcome::OutcomeResolutionAuthBudget::default();
-        let verified = match self
-            .read_current_travel_policy_fenced(
-                &expected,
-                &http,
-                &mut session,
+        let policy = self
+            .read_travel_policy(
+                &account_id,
+                &command.http,
+                &mut command.session,
                 cancellation,
-                Some(&mut renewal),
+                &mut renewal,
             )
+            .await;
+        self.finish_travel_command(command, execution, policy, |_| true)
             .await
-        {
-            Ok(policy) => policy,
-            Err(error) if error.code == RuntimeErrorCode::RetryableTransport => {
-                self.require_travel_policy_scope(&expected)?;
-                return Ok(RuntimeResponse::TravelMode {
-                    account_id,
-                    result: TravelModeCommandResult::Uncertain {
-                        last_verified_policy: metadata
-                            .verified_travel_mode
-                            .as_ref()
-                            .map(policy_projection),
-                    },
-                });
-            }
-            Err(error) => return Err(error),
-        };
-        // Shared apply prunes effective and dormant Session authority. Keep no pre-prune clone
-        // through that cleanup or any subsequent authority restoration.
-        drop(session);
-        let policy = verified.policy().clone();
-        let snapshot = self
-            .apply_verified_travel_policy_fenced(&expected, verified)
-            .await?;
-        Ok(RuntimeResponse::TravelMode {
-            account_id,
-            result: TravelModeCommandResult::Confirmed {
-                policy: policy_projection(&policy),
-                enforcement: self.travel_enforcement(&snapshot, Some(&policy)),
-            },
-        })
     }
-}
 
-impl Runtime {
     pub(super) async fn change_travel_mode_selection(
         &self,
         account_id: AccountId,
@@ -135,151 +101,61 @@ impl Runtime {
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
         self.ensure_open()?;
-        crate::platform_storage::validate_travel_hidden_vault_ids(&hidden_vault_ids).map_err(
-            |_| {
-                RuntimeError::new(
-                    RuntimeErrorCode::AccessDenied,
-                    "Travel Vault selection is invalid",
-                )
-            },
-        )?;
+        crate::platform_storage::validate_travel_hidden_vault_ids(&hidden_vault_ids)
+            .map_err(|_| denied("Travel Vault selection is invalid"))?;
         if action == TravelSelectionAction::Enable && hidden_vault_ids.is_empty() {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::AccessDenied,
-                "Enabling Travel mode requires a selected Vault",
-            ));
+            return Err(denied("Enabling Travel mode requires a selected Vault"));
         }
         let execution = self.account_execution_lock(&account_id)?;
-        let _execution = execution.lock().await;
-        let expected = self.require_snapshot(&account_id)?;
-        if self.travel_policy_verification_pending(&expected) {
-            return Err(travel_policy::pending_policy());
-        }
-        if !self.generation_has_current_unlocked_authority(&expected) {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::AuthenticationRequired,
-                "Travel settings require the current unlocked Account",
-            ));
-        }
-        let metadata = self
-            .platform_storage
-            .load_account_metadata(&account_id, &expected.incarnation)
-            .await?
-            .ok_or_else(travel_policy::pending_policy)?;
-        let previous = metadata
-            .verified_travel_mode
+        let execution = execution.lock().await;
+        let mut command = self.begin_travel_command(&account_id).await?;
+        let is_enabled = command
+            .state
+            .travel_policy
             .as_ref()
-            .ok_or_else(travel_policy::pending_policy)?;
-        if action == TravelSelectionAction::Save && previous.enabled {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::AccessDenied,
+            .is_some_and(|policy| policy.enabled);
+        if action == TravelSelectionAction::Save && is_enabled {
+            return Err(denied(
                 "Travel Vault selection can be saved only while Travel mode is disabled",
             ));
         }
-        let visible = visible_vaults(&expected);
         for vault_id in &hidden_vault_ids {
-            if !visible.iter().any(|vault| &vault.vault_id == vault_id) {
-                return Err(RuntimeError::new(
-                    RuntimeErrorCode::AccessDenied,
-                    "Travel Vault selection requires current Account-visible authority",
-                ));
+            if command.state.vault(vault_id).is_none() {
+                return Err(denied("Only a visible Vault can be hidden"));
             }
-            self.require_vault_accepting_work(&expected, vault_id)?;
-        }
-        let mut session = self
-            .effective_session(&account_id, &expected.incarnation)
-            .await?
-            .ok_or_else(|| {
-                RuntimeError::new(
-                    RuntimeErrorCode::AuthenticationRequired,
-                    "Travel settings require a Session",
-                )
-            })?;
-        let http = AuthHttpClient::new(
-            &self.http_transport,
-            &metadata.normalized_server_url,
-            metadata.insecure_transport_confirmed,
-            self.auth_client_config
-                .clone()
-                .ok_or_else(travel_policy::pending_policy)?,
-        )?;
-        self.require_travel_policy_scope(&expected)?;
-        if !self.generation_is_preparation_eligible(&expected) {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::AuthenticationRequired,
-                "Travel settings require the current unlocked Account",
-            ));
+            command.state.require_vault_accepting_work(vault_id)?;
         }
         let selection = crate::server_contract::HiddenVaultsRequest {
             hidden_vault_ids: hidden_vault_ids.clone(),
         };
-        // This existing Server verification episode outlives caller/transport loss. Only a
-        // successful marker acknowledgement permits first polling of the mutation request.
-        let verification = self
-            .begin_travel_mutation_verification_fenced(&expected)
-            .await?;
-        self.require_travel_mutation_dispatch_scope(&expected, &verification)?;
-        let response = match action {
+        let token = command.session.token.clone();
+        let answer = match action {
             TravelSelectionAction::Save => {
-                http.set_travel_mode_hidden_vaults(&session.token, &selection, cancellation.clone())
+                command
+                    .http
+                    .set_travel_mode_hidden_vaults(&token, &selection, cancellation.clone())
                     .await
             }
             TravelSelectionAction::Enable => {
-                http.enable_travel_mode(&session.token, &selection, cancellation.clone())
+                command
+                    .http
+                    .enable_travel_mode(&token, &selection, cancellation.clone())
                     .await
             }
         };
-        let verified = match self
-            .resolve_travel_settings_policy(
-                &expected,
-                &http,
-                &mut session,
-                response,
-                verification,
-                cancellation,
-            )
-            .await
-        {
-            Ok(policy) => policy,
-            Err(error) if error.code == RuntimeErrorCode::RetryableTransport => {
-                self.require_travel_policy_scope(&expected)?;
-                return Ok(RuntimeResponse::TravelMode {
-                    account_id,
-                    result: TravelModeCommandResult::Uncertain {
-                        last_verified_policy: metadata
-                            .verified_travel_mode
-                            .as_ref()
-                            .map(policy_projection),
-                    },
-                });
-            }
-            Err(error) => return Err(error),
-        };
-        drop(session);
-        let policy = verified.policy().clone();
-        let snapshot = self
-            .apply_verified_travel_policy_fenced(&expected, verified)
-            .await?;
-        let matches_selection = policy.hidden_vault_ids.len() == hidden_vault_ids.len()
-            && hidden_vault_ids
-                .iter()
-                .all(|id| policy.hidden_vault_ids.contains(id));
-        let result =
-            if policy.enabled == (action == TravelSelectionAction::Enable) && matches_selection {
-                TravelModeCommandResult::Confirmed {
-                    policy: policy_projection(&policy),
-                    enforcement: self.travel_enforcement(&snapshot, Some(&policy)),
-                }
-            } else {
-                TravelModeCommandResult::RetryRequired {
-                    policy: policy_projection(&policy),
-                }
-            };
-        Ok(RuntimeResponse::TravelMode { account_id, result })
+        let policy = self
+            .settle_travel_answer(&mut command, answer, cancellation)
+            .await;
+        self.finish_travel_command(command, execution, policy, |policy| {
+            policy.enabled == (action == TravelSelectionAction::Enable)
+                && policy.hidden_vault_ids.len() == hidden_vault_ids.len()
+                && hidden_vault_ids
+                    .iter()
+                    .all(|id| policy.hidden_vault_ids.contains(id))
+        })
+        .await
     }
-}
 
-impl Runtime {
     pub(super) async fn disable_travel_mode(
         &self,
         account_id: AccountId,
@@ -288,25 +164,11 @@ impl Runtime {
     ) -> Result<RuntimeResponse, RuntimeError> {
         self.ensure_open()?;
         let execution = self.account_execution_lock(&account_id)?;
-        let _execution = execution.lock().await;
-        let expected = self.require_snapshot(&account_id)?;
-        if self.travel_policy_verification_pending(&expected) {
-            return Err(travel_policy::pending_policy());
-        }
-        if !self.generation_has_current_unlocked_authority(&expected) {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::AuthenticationRequired,
-                "Travel settings require the current unlocked Account",
-            ));
-        }
-        let metadata = self
-            .platform_storage
-            .load_account_metadata(&account_id, &expected.incarnation)
-            .await?
-            .ok_or_else(travel_policy::pending_policy)?;
+        let execution = execution.lock().await;
+        let mut command = self.begin_travel_command(&account_id).await?;
         let quick = self
             .platform_storage
-            .load_quick_unlock(&account_id, &expected.incarnation)
+            .load_quick_unlock(&account_id, &command.state.incarnation)
             .await?
             .ok_or_else(|| {
                 RuntimeError::new(
@@ -314,46 +176,23 @@ impl Runtime {
                     "Travel disable requires existing local password-proof credentials",
                 )
             })?;
-        let mut session = self
-            .effective_session(&account_id, &expected.incarnation)
-            .await?
-            .ok_or_else(|| {
-                RuntimeError::new(
-                    RuntimeErrorCode::AuthenticationRequired,
-                    "Travel settings require a Session",
-                )
-            })?;
-        let http = AuthHttpClient::new(
-            &self.http_transport,
-            &metadata.normalized_server_url,
-            metadata.insecure_transport_confirmed,
-            self.auth_client_config
-                .clone()
-                .ok_or_else(travel_policy::pending_policy)?,
-        )?;
-        self.require_travel_policy_scope(&expected)?;
-        if !self.generation_is_preparation_eligible(&expected) {
-            return Err(travel_policy::pending_policy());
-        }
         let proof = crate::authentication::prepare_password_proof(
-            &http,
+            &command.http,
             crate::authentication::AuthenticationInput {
-                email: &metadata.email,
+                email: &command.metadata.email,
                 master_password: &master_password,
                 secret_key: &quick.secret_key,
-                pinned_kdf_profile: Some(&metadata.pinned_kdf_profile),
+                pinned_kdf_profile: Some(&command.metadata.pinned_kdf_profile),
             },
             cancellation.clone(),
         )
         .await?;
-        self.require_travel_policy_scope(&expected)?;
-        if !self.generation_is_preparation_eligible(&expected) {
-            return Err(travel_policy::pending_policy());
-        }
-        // Serialize once before the first POST poll; no proof or local unlock material remains
-        // in this invocation while transport/reconciliation can suspend it.
-        let dispatch = http.disable_travel_mode(
-            &session.token,
+        drop(quick);
+        drop(master_password);
+        // Nothing of the proof stays here once the request has it.
+        let token = command.session.token.clone();
+        let request = command.http.disable_travel_mode(
+            &token,
             crate::server_contract::DisableTravelModeRequest {
                 attempt_id: proof.attempt_id.clone(),
                 client_public_key: proof.client_public_key.clone(),
@@ -362,101 +201,99 @@ impl Runtime {
             cancellation.clone(),
         );
         drop(proof);
-        drop(quick);
-        drop(master_password);
-        // Only the existing zeroizing HTTP body retains proof bytes across this handoff wait.
-        // Caller loss after the marker leaves a current GET duty, never a proof-replay duty.
-        let verification = self
-            .begin_travel_mutation_verification_fenced(&expected)
-            .await?;
-        self.require_travel_mutation_dispatch_scope(&expected, &verification)?;
-        let response = dispatch.await;
-        let verified = match self
-            .resolve_travel_settings_policy(
-                &expected,
-                &http,
-                &mut session,
-                response,
-                verification,
-                cancellation,
-            )
+        let answer = request.await;
+        let policy = self
+            .settle_travel_answer(&mut command, answer, cancellation)
+            .await;
+        self.finish_travel_command(command, execution, policy, |policy| !policy.enabled)
             .await
-        {
-            Ok(policy) => policy,
-            Err(error) if error.code == RuntimeErrorCode::RetryableTransport => {
-                self.require_travel_policy_scope(&expected)?;
-                return Ok(RuntimeResponse::TravelMode {
-                    account_id,
-                    result: TravelModeCommandResult::Uncertain {
-                        last_verified_policy: metadata
-                            .verified_travel_mode
-                            .as_ref()
-                            .map(policy_projection),
-                    },
-                });
-            }
-            Err(error) => return Err(error),
-        };
-        drop(session);
-        let policy = verified.policy().clone();
-        let snapshot = self
-            .apply_verified_travel_policy_fenced(&expected, verified)
-            .await?;
-        let result = if policy.enabled {
-            TravelModeCommandResult::RetryRequired {
-                policy: policy_projection(&policy),
-            }
-        } else {
-            TravelModeCommandResult::Confirmed {
-                policy: policy_projection(&policy),
-                enforcement: self.travel_enforcement(&snapshot, Some(&policy)),
-            }
-        };
-        Ok(RuntimeResponse::TravelMode { account_id, result })
     }
 
-    /// Account execution is already held. A settings mutation is sent once; only a current
-    /// authenticated read resolves an ambiguous response, including invalid policy semantics.
-    async fn resolve_travel_settings_policy(
+    /// A setting is sent once. When its answer is missing or makes no sense, only the current policy
+    /// says what became of it.
+    async fn settle_travel_answer(
         &self,
-        expected: &ReplicaSnapshot,
-        http: &AuthHttpClient<'_>,
-        session: &mut crate::platform_storage::CurrentSessionDocument,
-        response: Result<crate::server_contract::TravelModeResponse, RuntimeError>,
-        verification: ServerVerificationToken,
+        command: &mut TravelCommand<'_>,
+        answer: Result<crate::server_contract::TravelModeResponse, RuntimeError>,
         cancellation: RequestCancellation,
-    ) -> Result<VerifiedCurrentTravelPolicy, RuntimeError> {
-        let response = response.and_then(|response| {
-            let verified_at_ms = self.clock.now_ms()?;
-            crate::authentication_installation::prepare_verified_travel_policy(
-                &response,
-                verified_at_ms,
-            )
-            .map_err(|_| {
-                RuntimeError::new(
-                    RuntimeErrorCode::RetryableTransport,
-                    "Travel settings response requires current-policy reconciliation",
-                )
-            })
-        });
-        match response {
-            Ok(policy) => Ok(VerifiedCurrentTravelPolicy::from_server_verification(
-                policy,
-                verification,
-            )),
-            Err(error) if error.code == RuntimeErrorCode::RetryableTransport => {
-                let mut renewal = outcome::OutcomeResolutionAuthBudget::default();
-                self.read_current_travel_policy_for_episode_fenced(
-                    expected,
-                    http,
-                    session,
+    ) -> Result<VerifiedTravelModePolicy, RuntimeError> {
+        let now_ms = self.clock.now_ms()?;
+        let policy = match answer {
+            Ok(answer) => {
+                crate::authentication_installation::prepare_verified_travel_policy(&answer, now_ms)
+                    .ok()
+            }
+            Err(error) if error.code == RuntimeErrorCode::RetryableTransport => None,
+            Err(error) => return Err(error),
+        };
+        match policy {
+            Some(policy) => Ok(policy),
+            None => {
+                self.read_travel_policy(
+                    &command.state.account_id,
+                    &command.http,
+                    &mut command.session,
                     cancellation,
-                    Some(&mut renewal),
-                    verification,
+                    &mut outcome::OutcomeResolutionAuthBudget::default(),
                 )
                 .await
             }
-            Err(error) => Err(error),
         }
     }
+
+    /// Answers only when no host holds anything of a hidden Vault any more.
+    async fn finish_travel_command(
+        &self,
+        command: TravelCommand<'_>,
+        execution: tokio::sync::MutexGuard<'_, ()>,
+        policy: Result<VerifiedTravelModePolicy, RuntimeError>,
+        is_what_was_asked: impl FnOnce(&VerifiedTravelModePolicy) -> bool,
+    ) -> Result<RuntimeResponse, RuntimeError> {
+        let account_id = command.state.account_id.clone();
+        let result = match policy {
+            Ok(policy) => {
+                let state = self
+                    .apply_travel_policy(&AccountScope::from(&command.state), &policy)
+                    .await?;
+                if is_what_was_asked(&policy) {
+                    TravelModeCommandResult::Confirmed {
+                        policy: policy_projection(&policy),
+                        enforcement: travel_enforcement(&state),
+                    }
+                } else {
+                    TravelModeCommandResult::RetryRequired {
+                        policy: policy_projection(&policy),
+                    }
+                }
+            }
+            Err(error) if error.code == RuntimeErrorCode::RetryableTransport => {
+                // The setting may have arrived. The next refresh reads the policy again.
+                self.require_authority_refresh(&account_id).await?;
+                TravelModeCommandResult::Uncertain {
+                    last_verified_policy: command
+                        .state
+                        .travel_policy
+                        .as_ref()
+                        .map(policy_projection),
+                }
+            }
+            Err(error) => return Err(error),
+        };
+        drop(execution);
+        self.foreground_attachments
+            .ended_work_is_gone(&account_id)
+            .await;
+        Ok(RuntimeResponse::TravelMode { account_id, result })
+    }
+}
+
+fn session_required() -> RuntimeError {
+    RuntimeError::new(
+        RuntimeErrorCode::AuthenticationRequired,
+        "Travel settings require the unlocked Account and a Session",
+    )
+}
+
+fn denied(message: &'static str) -> RuntimeError {
+    RuntimeError::new(RuntimeErrorCode::AccessDenied, message)
 }

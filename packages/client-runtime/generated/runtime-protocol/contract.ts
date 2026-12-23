@@ -248,6 +248,14 @@ accountId: string
 type: "lostChangesAcknowledged"
 } | {
 accountId: string
+changes: UnsavedChange[]
+type: "unsavedChanges"
+} | {
+accountId: string
+operationId: string
+type: "unsavedChangeDismissed"
+} | {
+accountId: string
 type: "signedIn"
 userId: string
 } | {
@@ -380,10 +388,11 @@ type: "retryRequired"
 lastVerifiedPolicy: (TravelModePolicy | null)
 type: "uncertain"
 })
-export type TravelModeEnforcement = ("unverified" | "retiring" | "ready" | "refreshing")
+export type TravelModeEnforcement = ("unverified" | "ready" | "refreshing")
 export type RuntimeErrorCode = (("RECIPIENT_KEY_UNVERIFIED" | "RECIPIENT_KEY_CHANGED" | "RECIPIENT_FINGERPRINT_MISMATCH" | "RUNTIME_CLOSED" | "CANCELLED" | "ACCOUNT_MISSING" | "ACCOUNT_ALREADY_INSTALLED" | "ACCOUNT_FAILED" | "AUTHENTICATION_REQUIRED" | "AUTHENTICATION_UNAVAILABLE" | "CREDENTIAL_UNAVAILABLE" | "STORAGE_UNAVAILABLE" | "RETRYABLE_TRANSPORT" | "VERSION_EVIDENCE_UNAVAILABLE" | "AUTHORITY_MISSING" | "ACCESS_DENIED" | "READ_ONLY" | "QUOTA_EXCEEDED" | "SIZE_REJECTED" | "SOURCE_FAILURE" | "SINK_FAILURE" | "INVARIANT_VIOLATION") | "CREDENTIALS_REJECTED" | "ACCOUNT_DELETED" | "NOT_APPLIED" | "OUTCOME_UNKNOWN" | "CONNECTION_REQUIRED" | "VAULT_KEY_SUPERSEDED")
 export type BiometricFailure = ("unavailable" | "notEnrolled" | "notEnabled" | "passwordRequired" | "cancelled" | "failed" | "lockedOut" | "accountChanged" | "travelUnverified" | "storageUnavailable")
 export type BiometricKind = ("touchId" | "faceId" | "windowsHello" | "fingerprint" | "face" | "other")
+export type OperationProjectionKind = ("createVault" | "updateVault" | "deleteVault" | "createItem" | "updateItem" | "setItemFavorite" | "trashItem" | "restoreItem" | "moveItem" | "permanentlyDeleteItem" | "importItems")
 export type AccountAccessState = ("signedOut" | "locked" | "unlocked")
 export type AccountDeletionOutcome = ({
 /**
@@ -487,7 +496,6 @@ type: "authoritative"
 operationId: string
 type: "acceptedOverlay"
 })
-export type OperationProjectionKind = ("createVault" | "updateVault" | "deleteVault" | "createItem" | "updateItem" | "setItemFavorite" | "trashItem" | "restoreItem" | "moveItem" | "permanentlyDeleteItem" | "importItems")
 export type OperationResolution = ("pending" | "applied" | "rejected")
 export type AccountWaitingReason = "reauthenticationRequired"
 export type RuntimeRequest = ({
@@ -689,6 +697,13 @@ type: "resetLocalData"
 } | {
 accountId: string
 type: "acknowledgeLostChanges"
+} | {
+accountId: string
+type: "listUnsavedChanges"
+} | {
+accountId: string
+operationId: string
+type: "dismissUnsavedChange"
 } | {
 email: string
 insecureTransportConfirmed: boolean
@@ -1300,6 +1315,27 @@ teamAvatarUrl: (string | null)
 teamName: (string | null)
 }
 /**
+ * A change that the Server refused for good. It is only on this Device.
+ */
+export interface UnsavedChange {
+acceptedAt: string
+/**
+ * Empty when the change is about the Vault itself.
+ */
+items: UnsavedItem[]
+kind: OperationProjectionKind
+operationId: string
+rejectionCode: string
+vaultId: string
+}
+export interface UnsavedItem {
+itemId: string
+/**
+ * Absent when no key on this Device opens the content.
+ */
+title: (string | null)
+}
+/**
  * A new share link. `share_url` opens the shared Item, and no other copy of it exists.
  */
 export interface CreatedShareLink {
@@ -1637,7 +1673,7 @@ lockEpoch: string
 vaultId: string
 }
 /**
- * Non-secret progress from accepted Operations and their durable terminal receipts.
+ * Non-secret progress of accepted Operations. An applied one is named until the Runtime ends.
  */
 export interface OperationsProjection {
 accountId: string
@@ -1646,7 +1682,7 @@ replicaRevision: string
 }
 export interface OperationProjection {
 /**
- * Terminal receipts do not retain historical scheduling diagnostics.
+ * Only for work that still waits.
  */
 attemptCount: (string | null)
 importedCount: (number | null)

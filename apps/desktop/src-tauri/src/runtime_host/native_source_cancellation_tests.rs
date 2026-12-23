@@ -184,8 +184,7 @@ async fn source(directory: &Path, prompt: Arc<HeldOsPrompt>) -> Arc<NativeRuntim
             "version":1,"accountId":account,"incarnation":INCARNATION,"userId":format!("user-{account}"),
             "email":format!("{account}@example.test"),"name":"Native fixture","normalizedServerUrl":"https://example.test",
             "teamName":null,"teamAvatarUrl":null,"secretKeyHint":"fixture","addedAtMs":now,"lastActiveAtMs":now,
-            "insecureTransportConfirmed":false,"pinnedKdfProfile":bittery_crypto_core::current_kdf_profile(),
-            "verifiedTravelMode":{"enabled":false,"hiddenVaultIds":[],"serverEnabledAtMs":null,"serverUpdatedAtMs":null,"verifiedAtMs":now}
+            "insecureTransportConfirmed":false,"pinnedKdfProfile":bittery_crypto_core::current_kdf_profile()
         }));
         platform.put(PlatformStorageArea::DeviceSecret, format!("{base}:quick-unlock"), json!({
             "version":1,"accountId":account,"incarnation":INCARNATION,
@@ -197,9 +196,18 @@ async fn source(directory: &Path, prompt: Arc<HeldOsPrompt>) -> Arc<NativeRuntim
         }));
         platform.put(PlatformStorageArea::DeviceSecret, format!("{base}:current-session"), json!({
             "version":1,"accountId":account,"incarnation":INCARNATION,"token":"synthetic-retained-session",
-            "sessionId":"synthetic-session","expiresAtMs":now+3_600_000,"serverExpiresAtMs":null,"vaultKeys":[],"encryptedPrivateKey":"opaque-fixture"
+            "sessionId":"synthetic-session","expiresAtMs":now+3_600_000,"serverExpiresAtMs":null,"encryptedPrivateKey":"opaque-fixture"
         }));
     }
+    // The Server named its Travel policy once, so the Accounts can be opened offline.
+    let policy = json!({"enabled":false,"hiddenVaultIds":[],"serverEnabledAtMs":null,"serverUpdatedAtMs":null,"verifiedAtMs":now});
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute(
+            "UPDATE heads SET payload = json_set(payload, '$.travelPolicy', json(?1))",
+            [policy.to_string()],
+        )
+        .unwrap();
     let core = configured(&path, platform, ClientPlatform::Desktop);
     core.install_biometric_port(prompt);
     core.open().await.unwrap();

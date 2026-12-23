@@ -2673,7 +2673,7 @@
       "type": "object",
       "properties": {
         "attemptCount": {
-          "description": "Terminal receipts do not retain historical scheduling diagnostics.",
+          "description": "Only for work that still waits.",
           "type": [
             "string",
             "null"
@@ -2744,7 +2744,7 @@
       ]
     },
     "OperationsProjection": {
-      "description": "Non-secret progress from accepted Operations and their durable terminal receipts.",
+      "description": "Non-secret progress of accepted Operations. An applied one is named until the Runtime ends.",
       "type": "object",
       "properties": {
         "accountId": {
@@ -4482,6 +4482,46 @@
           "required": [
             "type",
             "accountId"
+          ]
+        },
+        {
+          "description": "The changes that the Server refused, and what they are about.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "listUnsavedChanges"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId"
+          ]
+        },
+        {
+          "description": "Deletes one of them for good.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "operationId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "dismissUnsavedChange"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "operationId"
           ]
         },
         {
@@ -6767,6 +6807,51 @@
             "accountId": {
               "type": "string"
             },
+            "changes": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/UnsavedChange"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "unsavedChanges"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "changes"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "operationId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "unsavedChangeDismissed"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "operationId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
             "type": {
               "type": "string",
               "const": "signedIn"
@@ -8159,7 +8244,6 @@
       "type": "string",
       "enum": [
         "unverified",
-        "retiring",
         "ready",
         "refreshing"
       ]
@@ -8235,6 +8319,63 @@
         "revision",
         "lastVerifiedPolicy",
         "enforcement"
+      ]
+    },
+    "UnsavedChange": {
+      "description": "A change that the Server refused for good. It is only on this Device.",
+      "type": "object",
+      "properties": {
+        "acceptedAt": {
+          "type": "string"
+        },
+        "items": {
+          "description": "Empty when the change is about the Vault itself.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UnsavedItem"
+          }
+        },
+        "kind": {
+          "$ref": "#/$defs/OperationProjectionKind"
+        },
+        "operationId": {
+          "type": "string"
+        },
+        "rejectionCode": {
+          "type": "string"
+        },
+        "vaultId": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operationId",
+        "kind",
+        "vaultId",
+        "acceptedAt",
+        "rejectionCode",
+        "items"
+      ]
+    },
+    "UnsavedItem": {
+      "type": "object",
+      "properties": {
+        "itemId": {
+          "type": "string"
+        },
+        "title": {
+          "description": "Absent when no key on this Device opens the content.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "itemId",
+        "title"
       ]
     },
     "UnverifiedVaultMember": {

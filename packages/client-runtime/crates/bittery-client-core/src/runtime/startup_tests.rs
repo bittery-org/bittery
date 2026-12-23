@@ -234,7 +234,6 @@ fn metadata(account_id: &str, generation: &str, user_id: &str) -> AccountMetadat
             algorithm: "pbkdf2-sha256".into(),
             iterations: 600_000,
         },
-        None,
     )
     .unwrap()
 }

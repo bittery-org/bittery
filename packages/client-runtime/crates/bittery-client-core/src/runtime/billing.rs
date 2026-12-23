@@ -40,32 +40,30 @@ impl Runtime {
                 let value: server_contract::BillingEntitlementsResponse =
                     read(&mut flow, TeamPageHttpRoute::Entitlements).await?;
                 let entitlements = Box::new(entitlements(value)?);
-                flow.publish(RuntimeResponse::BillingEntitlements { entitlements }, false)
+                flow.publish(RuntimeResponse::BillingEntitlements { entitlements })
                     .await
             }
             RuntimeRequest::ReadBillingStatus { .. } => {
                 let value: server_contract::BillingStatusResponse =
                     read(&mut flow, TeamPageHttpRoute::BillingStatus).await?;
                 let status = Box::new(status(value)?);
-                flow.publish(RuntimeResponse::BillingStatus { status }, false)
+                flow.publish(RuntimeResponse::BillingStatus { status })
                     .await
             }
             RuntimeRequest::ReadAttachmentUsage { .. } => {
                 let value: server_contract::AttachmentUsageResponse =
                     read(&mut flow, TeamPageHttpRoute::AttachmentUsage).await?;
                 let usage = attachment_usage(value)?;
-                flow.publish(RuntimeResponse::AttachmentUsage { usage }, false)
+                flow.publish(RuntimeResponse::AttachmentUsage { usage })
                     .await
             }
             RuntimeRequest::StartBillingCheckout { plan, .. } => {
                 let url = redirect(&mut flow, BillingRedirectRoute::Checkout(plan)).await?;
-                flow.publish(RuntimeResponse::BillingRedirect { url }, true)
-                    .await
+                flow.publish(RuntimeResponse::BillingRedirect { url }).await
             }
             RuntimeRequest::OpenBillingPortal { .. } => {
                 let url = redirect(&mut flow, BillingRedirectRoute::Portal).await?;
-                flow.publish(RuntimeResponse::BillingRedirect { url }, true)
-                    .await
+                flow.publish(RuntimeResponse::BillingRedirect { url }).await
             }
             _ => unreachable!("only Billing requests enter this module"),
         }

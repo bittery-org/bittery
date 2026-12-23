@@ -1,14 +1,20 @@
 //! Every tab of a browser runs its own Runtime over the same stored data. A tab may sleep and miss
 //! what the others did, so it compares what it holds with what is stored. Nothing here relies on a
 //! message having arrived.
+//!
+//! No tab can overwrite what another one stored: a change starts again when the Account changed in
+//! between, and it is refused after a Lock. This module only makes a tab notice earlier.
+use super::reseal::take_newly_wrapped_keys;
+use super::vault_key::VaultKeyMaterial;
 use super::*;
 use crate::account_keys::{is_owner_vault_key, open_owner_vault_key};
+use crate::authentication_installation::KeysOnServer;
 use subtle::ConstantTimeEq;
 
 /// One Account as this Runtime holds it, and as it is stored now. `None` when that is another one.
 struct Compared {
-    held: ReplicaSnapshot,
-    stored: Option<ReplicaSnapshot>,
+    held: Arc<AccountState>,
+    stored: Option<Arc<AccountState>>,
 }
 
 impl Runtime {
@@ -26,44 +32,24 @@ impl Runtime {
             if self.account_teardown_is_pending(account_id) {
                 continue;
             }
-            let unlocked = self
-                .account_access
-                .lock()
-                .expect("Account access lock poisoned")
-                .get(account_id)
-                == Some(&AccountAccessState::Unlocked);
             let Some(stored) = stored else {
                 // The keys go now. There may be nothing left to store the lock in.
                 let _ = self.retire_account_generation(&held).await;
                 gone.push(held);
                 continue;
             };
-            if stored.lock_epoch > held.lock_epoch {
-                if unlocked {
-                    // This lock is the stored one, so it must not count as another: that would
-                    // lock a tab that was unlocked again since.
-                    self.lock_epoch_pending
-                        .lock()
-                        .expect("pending lock epoch lock poisoned")
-                        .insert(account_id.clone(), stored.lock_epoch);
-                    match self.retire_account_generation(&held).await {
-                        // This tab locked at the same moment.
-                        Err(error) if error.code == RuntimeErrorCode::Cancelled => {}
-                        other => {
-                            other?;
-                        }
-                    }
-                }
-                if self
-                    .restored_access_state(account_id, &held.incarnation)
-                    .await?
-                    == AccountAccessState::SignedOut
-                {
+            // Not the number in `held`: this tab may have raised it since.
+            if stored.lock_epoch > self.known_lock_number(&held) && self.is_unlocked(account_id) {
+                self.lock_like_another_tab(&held, stored.lock_epoch).await?;
+            }
+            if self.is_locked(account_id) {
+                let access = self.restored_access_state(account_id, &held.incarnation);
+                if access.await? == AccountAccessState::SignedOut {
                     gone.push(held);
                     continue;
                 }
             }
-            behind |= !self.adopt_stored_changes(stored).await?;
+            behind |= !self.show_what_another_tab_stored(stored).await?;
         }
         // Every tab stores its own Session, so the other tab could not delete this one.
         for held in &gone {
@@ -72,16 +58,14 @@ impl Runtime {
                 .await?;
         }
         // Somebody who works here keeps their page. The new Account appears after the next start.
-        let restart_required = !gone.is_empty()
-            || unknown_account
-                && !self
-                    .account_access
-                    .lock()
-                    .expect("Account access lock poisoned")
-                    .values()
-                    .any(|access| *access == AccountAccessState::Unlocked);
+        let is_in_use = self
+            .account_access
+            .lock()
+            .expect("Account access lock poisoned")
+            .values()
+            .any(|access| *access == AccountAccessState::Unlocked);
         Ok(RuntimeResponse::DeviceRechecked {
-            restart_required,
+            restart_required: !gone.is_empty() || unknown_account && !is_in_use,
             behind,
         })
     }
@@ -106,10 +90,7 @@ impl Runtime {
         let mut accounts = Vec::with_capacity(held.len());
         for held in held {
             let stored = if listed.get(&held.account_id) == Some(&held.incarnation) {
-                self.replica
-                    .load_uncached(&held.account_id)
-                    .await?
-                    .filter(|stored| stored.incarnation == held.incarnation)
+                self.stored_generation(&held).await?
             } else {
                 None
             };
@@ -118,100 +99,142 @@ impl Runtime {
         Ok((accounts, unknown))
     }
 
-    /// Shows what another tab stored. False while this tab is working on the same Account.
-    async fn adopt_stored_changes(&self, stored: ReplicaSnapshot) -> Result<bool, RuntimeError> {
+    /// What is stored now for the sign-in that this tab holds.
+    async fn stored_generation(
+        &self,
+        held: &AccountState,
+    ) -> Result<Option<Arc<AccountState>>, RuntimeError> {
+        let stored = self.replica.stored(&held.account_id).await?;
+        Ok(stored.filter(|stored| stored.incarnation == held.incarnation))
+    }
+
+    async fn lock_like_another_tab(
+        &self,
+        held: &AccountState,
+        lock_epoch: u64,
+    ) -> Result<(), RuntimeError> {
+        // This lock is the stored one, so it must not count as another: that would lock a tab that
+        // was unlocked again since.
+        self.lock_epoch_pending
+            .lock()
+            .expect("pending lock epoch lock poisoned")
+            .insert(held.account_id.clone(), lock_epoch);
+        match self.retire_account_generation(held).await {
+            // This tab locked at the same moment.
+            Err(error) if error.code == RuntimeErrorCode::Cancelled => Ok(()),
+            other => other.map(|_| ()),
+        }
+    }
+
+    /// False while this tab is working on the same Account.
+    async fn show_what_another_tab_stored(
+        &self,
+        stored: Arc<AccountState>,
+    ) -> Result<bool, RuntimeError> {
         let execution = self.account_execution_lock(&stored.account_id)?;
         let Ok(_execution) = execution.try_lock() else {
             return Ok(false);
         };
-        self.adopt_stored_changes_fenced(stored).await?;
+        self.take_over(stored).await?;
         Ok(true)
     }
 
     /// One tab at a time sends and syncs, and it starts with what the one before it stored. So a
     /// change is sent once, although every tab knows it.
     ///
-    /// Caller holds Account execution, and has it before it waits here. Otherwise a request could
-    /// overtake the Sync that prepares the data for it, such as an import into a new Vault.
-    pub(super) async fn take_turn_fenced(&self, account_id: &AccountId) -> Option<Turn> {
+    /// The caller holds Account execution, and has it before it waits here. Otherwise a request
+    /// could overtake the Sync that prepares the data for it, such as an import into a new Vault.
+    pub(super) async fn take_turn(&self, account_id: &AccountId) -> Option<Turn> {
         let turn = self.local_databases()?.turn(account_id).await?;
         // The work itself reports storage that cannot be read.
-        let _ = self.follow_other_tabs_fenced(account_id).await;
+        let _ = self.follow_other_tabs(account_id).await;
         Some(turn)
     }
 
-    /// Takes over what another tab stored while this one worked on the same Account. True when
-    /// there was something, so that work for the older data can start again at once.
-    pub(super) async fn follow_other_tabs_fenced(
-        &self,
-        account_id: &AccountId,
-    ) -> Result<bool, RuntimeError> {
-        if !self.shares_stored_data() {
-            return Ok(false);
+    async fn follow_other_tabs(&self, account_id: &AccountId) -> Result<(), RuntimeError> {
+        let held = self.require_snapshot(account_id)?;
+        match self.stored_generation(&held).await? {
+            // After a lock of another tab the next change finds it and ends the access here.
+            Some(stored) if stored.lock_epoch == held.lock_epoch => self.take_over(stored).await,
+            _ => Ok(()),
         }
-        let Some(stored) = self.replica.load_uncached(account_id).await? else {
-            return Ok(false);
-        };
-        // A lock of another tab has to end the access of this one first.
-        if self
-            .replica
-            .snapshot(account_id)
-            .is_none_or(|held| held.lock_epoch != stored.lock_epoch)
-        {
-            return Ok(false);
-        }
-        self.adopt_stored_changes_fenced(stored).await
     }
 
     /// New credentials bring a new master unlock key, and the other tabs keep working with the one
     /// they opened with. The next lock number makes each of them lock before it stores anything.
+    /// The Vault keys come in the same step, because a tab that opens later looks at them to see
+    /// whether this has happened already.
     ///
-    /// Caller holds Account execution and publishes the new key afterwards.
+    /// The caller holds Account execution and publishes the new key afterwards.
     pub(super) async fn lock_other_tabs_for_a_new_key(
         &self,
-        snapshot: ReplicaSnapshot,
-        master_unlock_key: &[u8; 32],
-    ) -> Result<ReplicaSnapshot, RuntimeError> {
+        held: Arc<AccountState>,
+        material: &VaultKeyMaterial,
+        keys_on_server: &KeysOnServer,
+    ) -> Result<Arc<AccountState>, RuntimeError> {
+        let master_unlock_key = &*material.master_unlock_key;
         if !self.shares_stored_data() {
-            return Ok(snapshot);
+            return Ok(held);
         }
-        let account_id = snapshot.account_id.clone();
+        let live = self.copy_live_master_unlock_key(&held.account_id, &held.incarnation);
+        let is_open = live.is_some();
+        if live.is_some_and(|live| bool::from(live.ct_eq(master_unlock_key))) {
+            return Ok(held);
+        }
+        // An open tab may have locked, or stored data under this key already, and this one may have
+        // missed it.
         let stored = self
-            .replica
-            .load_uncached(&account_id)
+            .stored_generation(&held)
             .await?
-            .filter(|stored| stored.incarnation == snapshot.incarnation)
             .ok_or_else(ended_in_another_tab)?;
-        match self.copy_live_master_unlock_key(&account_id, &snapshot.incarnation) {
-            Some(live) if bool::from(live.ct_eq(master_unlock_key)) => return Ok(snapshot),
-            // That lock includes this open tab.
-            Some(_) if stored.lock_epoch != snapshot.lock_epoch => {
-                return Err(ended_in_another_tab())
-            }
-            Some(_) => {}
-            // An open tab stored data under this key already, and this one may have missed it.
-            None if knows_master_unlock_key(&stored, master_unlock_key) => {
-                self.adopt_stored_changes_fenced(stored).await?;
-                return self.require_snapshot(&account_id);
-            }
-            None => {}
-        }
-        let stored = self
+        self.take_over(stored).await?;
+        let raised = self
             .replica
-            .advance_lock_epoch(
-                &account_id,
-                &stored.user_id,
-                &stored.incarnation,
-                stored.lock_epoch.saturating_add(1),
-            )
-            .await?;
-        let _publication = self.publication.lock().expect("publication lock poisoned");
+            .update(&held.account_id, |state| {
+                // That lock includes this open tab.
+                if state.incarnation != held.incarnation
+                    || (is_open && state.lock_epoch != held.lock_epoch)
+                {
+                    return Err(ended_in_another_tab());
+                }
+                if is_open || !knows_master_unlock_key(state, master_unlock_key) {
+                    state.lock_epoch = state.lock_epoch.saturating_add(1);
+                }
+                take_newly_wrapped_keys(state, keys_on_server, material);
+                // This tab may look at the stored number before it hears that it is stored.
+                self.know_lock_number(state);
+                Ok(())
+            })
+            .await;
+        // The old one again if nothing was stored.
+        let stored = self.require_snapshot(&held.account_id)?;
+        self.know_lock_number(&stored);
+        raised.map(|()| stored)
+    }
+
+    fn know_lock_number(&self, state: &AccountState) {
         self.account_lock_epochs
             .lock()
             .expect("Account lock epoch lock poisoned")
-            .insert(account_id, stored.lock_epoch);
-        self.replica.cache(stored.clone());
-        Ok(stored)
+            .insert(state.account_id.clone(), state.lock_epoch);
+    }
+
+    /// The last number that this tab saw or raised.
+    fn known_lock_number(&self, held: &AccountState) -> u64 {
+        *self
+            .account_lock_epochs
+            .lock()
+            .expect("Account lock epoch lock poisoned")
+            .get(&held.account_id)
+            .unwrap_or(&held.lock_epoch)
+    }
+
+    fn is_locked(&self, account_id: &AccountId) -> bool {
+        self.account_access
+            .lock()
+            .expect("Account access lock poisoned")
+            .get(account_id)
+            == Some(&AccountAccessState::Locked)
     }
 
     /// Only a browser runs several Runtimes over the same stored data.
@@ -221,27 +244,19 @@ impl Runtime {
             .is_some_and(|config| matches!(config.platform, crate::ClientPlatform::Web))
     }
 
-    /// Caller holds Account execution.
-    async fn adopt_stored_changes_fenced(
-        &self,
-        stored: ReplicaSnapshot,
-    ) -> Result<bool, RuntimeError> {
+    /// Shows a state that another tab stored. The caller holds Account execution.
+    async fn take_over(&self, stored: Arc<AccountState>) -> Result<(), RuntimeError> {
         let account_id = stored.account_id.clone();
-        if !self.replica.snapshot(&account_id).is_some_and(|held| {
-            held.incarnation == stored.incarnation
-                && held != stored
-                && held.revision <= stored.revision
-                && held.lock_epoch <= stored.lock_epoch
-        }) {
-            return Ok(false);
+        let held = self.require_snapshot(&account_id)?;
+        if held.incarnation != stored.incarnation || held.revision >= stored.revision {
+            return Ok(());
         }
         let metadata = self
             .platform_storage
             .load_account_metadata(&account_id, &stored.incarnation)
             .await?;
-        if let Some(metadata) = &metadata {
-            self.forget_hidden_vault_keys(metadata).await?;
-        }
+        self.replica.cache(stored.clone());
+        self.follow_a_lock_of_another_tab(&account_id, Some(&stored));
         {
             let _publication = self.publication.lock().expect("publication lock poisoned");
             if let Some(metadata) = &metadata {
@@ -250,10 +265,7 @@ impl Runtime {
                     .expect("Account display identity lock poisoned")
                     .insert(account_id.clone(), account_presentation(metadata));
             }
-            self.account_lock_epochs
-                .lock()
-                .expect("Account lock epoch lock poisoned")
-                .insert(account_id.clone(), stored.lock_epoch);
+            self.know_lock_number(&stored);
             let mut pending = self
                 .lock_epoch_pending
                 .lock()
@@ -264,44 +276,11 @@ impl Runtime {
             {
                 pending.remove(&account_id);
             }
-            drop(pending);
-            self.replica.cache(stored);
             self.device_revision.fetch_add(1, Ordering::SeqCst);
         }
-        // Publishes for an unlocked Account.
         self.decrypt_visible_items(&account_id)?;
         self.publish_all_unless_closed();
         self.wake_dispatch();
-        Ok(true)
-    }
-
-    /// Every tab stores its own Session, so the tab that hid a Vault could not clean this one.
-    async fn forget_hidden_vault_keys(
-        &self,
-        metadata: &crate::platform_storage::AccountMetadataDocument,
-    ) -> Result<(), RuntimeError> {
-        let Some(policy) = metadata
-            .verified_travel_mode
-            .as_ref()
-            .filter(|policy| policy.enabled)
-        else {
-            return Ok(());
-        };
-        let Some(session) = self
-            .platform_storage
-            .load_current_session(&metadata.account_id, &metadata.incarnation)
-            .await?
-        else {
-            return Ok(());
-        };
-        let mut remaining = session.clone();
-        remaining
-            .vault_keys
-            .retain(|key| !policy.hidden_vault_ids.contains(&key.vault_id));
-        if remaining != session {
-            self.replace_independent_session(&session, remaining)
-                .await?;
-        }
         Ok(())
     }
 }
@@ -313,10 +292,9 @@ fn ended_in_another_tab() -> RuntimeError {
     )
 }
 
-/// One key that opens is enough: a refresh stores the new ones next to the old ones.
-fn knows_master_unlock_key(stored: &ReplicaSnapshot, master_unlock_key: &[u8; 32]) -> bool {
+/// One key that opens is enough: until the next refresh the others may still be old.
+fn knows_master_unlock_key(stored: &AccountState, master_unlock_key: &[u8; 32]) -> bool {
     let mut own = stored
-        .bootstrap
         .vaults
         .values()
         .filter(|vault| is_owner_vault_key(&vault.encrypted_vault_key))

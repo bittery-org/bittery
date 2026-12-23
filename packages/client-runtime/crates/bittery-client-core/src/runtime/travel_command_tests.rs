@@ -59,14 +59,7 @@ async fn explicit_travel_refresh_verifies_current_policy_without_accepting_an_op
         after.operations, before.operations,
         "settings refresh is not an accepted Operation"
     );
-    let stored = setup
-        .runtime
-        .platform_storage
-        .load_account_metadata(&setup.account, &after.incarnation)
-        .await
-        .unwrap()
-        .unwrap();
-    assert!(!stored.verified_travel_mode.unwrap().enabled);
+    assert!(!after.travel_policy.as_ref().unwrap().enabled);
     setup.runtime.close().await;
 }
 
@@ -175,13 +168,6 @@ async fn unavailable_travel_refresh_reports_uncertainty_and_preserves_verified_c
         panic!("initial policy was not verified")
     };
     let before = setup.runtime.replica.snapshot(&setup.account).unwrap();
-    let metadata = setup
-        .runtime
-        .platform_storage
-        .load_account_metadata(&setup.account, &before.incarnation)
-        .await
-        .unwrap()
-        .unwrap();
     let gate = Arc::new(PolicyReadGate {
         entered: Semaphore::new(0),
         release: Semaphore::new(1),
@@ -214,93 +200,8 @@ async fn unavailable_travel_refresh_reports_uncertainty_and_preserves_verified_c
     );
     let after = setup.runtime.replica.snapshot(&setup.account).unwrap();
     assert_eq!(after.operations, before.operations);
-    assert_eq!(
-        setup
-            .runtime
-            .platform_storage
-            .load_account_metadata(&setup.account, &after.incarnation)
-            .await
-            .unwrap()
-            .unwrap(),
-        metadata,
-        "an unavailable read must not replace verified metadata"
-    );
+    assert_eq!(after.travel_policy, before.travel_policy);
     setup.runtime.close().await;
-}
-
-#[tokio::test]
-async fn mounted_travel_observation_reports_unverified_before_the_policy_read_returns() {
-    let setup = setup().await;
-    let snapshot = setup.runtime.replica.snapshot(&setup.account).unwrap();
-    let metadata = setup
-        .runtime
-        .platform_storage
-        .load_account_metadata(&setup.account, &snapshot.incarnation)
-        .await
-        .unwrap()
-        .unwrap();
-    setup
-        .runtime
-        .account_display_identities
-        .lock()
-        .unwrap()
-        .insert(setup.account.clone(), account_presentation(&metadata));
-    setup
-        .runtime
-        .request(
-            RuntimeRequest::RefreshTravelMode {
-                account_id: setup.account.clone(),
-            },
-            RequestCancellation::new(),
-        )
-        .await
-        .unwrap();
-    let sink = Arc::new(TravelSink::default());
-    let _observer = setup
-        .runtime
-        .observe(
-            ObservationRequest::TravelMode {
-                account_id: setup.account.clone(),
-            },
-            sink.clone(),
-        )
-        .unwrap();
-    assert!(
-        matches!(sink.0.lock().unwrap().last(), Some(RuntimeProjection::TravelMode(value))
-        if value.enforcement == crate::TravelModeEnforcement::Ready)
-    );
-    let runner = tokio::spawn(setup.runtime.clone().run_live_sync());
-    permit(&setup.server.changes).await;
-    until(|| setup.server.stream_reads.load(Ordering::SeqCst) == 1).await;
-    let gate = Arc::new(PolicyReadGate {
-        entered: Semaphore::new(0),
-        release: Semaphore::new(0),
-        response: json!({"type":"networkFailure"}),
-    });
-    *setup.server.policy_read.lock().unwrap() = Some(gate.clone());
-    setup.server.finite.script_sync_page(
-        vec![json!({
-            "id":"settings-policy-invalidation", "type":"travel_mode_updated", "entityType":"user",
-            "entityId":USER, "userId":USER, "vaultId":null, "clientId":"second-device",
-            "metadata":{"enabled":true,"hiddenVaultIds":[TEST_VAULT_ID]},
-            "timestamp":"1700000000001", "version":1
-        })],
-        "settings-policy-invalidation",
-        false,
-    );
-    setup.server.hint(b"event: sync\ndata: {}\n\n");
-    permit(&gate.entered).await;
-    let during_read = sink.0.lock().unwrap().last().cloned();
-    gate.release.add_permits(1);
-    setup.runtime.close().await;
-    runner.await.unwrap();
-    assert!(
-        matches!(during_read, Some(RuntimeProjection::TravelMode(value))
-        if value.account_id == setup.account
-            && value.enforcement == crate::TravelModeEnforcement::Unverified
-            && value.last_verified_policy.as_ref().is_some_and(|policy| !policy.enabled)),
-        "a mounted settings observer must retain prior configuration but report pending verification before GET returns"
-    );
 }
 
 #[tokio::test]
@@ -368,17 +269,8 @@ async fn saving_travel_selection_uses_one_foreground_request_without_hiding_vaul
     }
     let after = setup.runtime.replica.snapshot(&setup.account).unwrap();
     assert_eq!(after.operations, before.operations);
-    assert_eq!(after.bootstrap.vaults, before.bootstrap.vaults);
-    assert!(after.bootstrap.pending_vault_retirements.is_empty());
-    let stored = setup
-        .runtime
-        .platform_storage
-        .load_account_metadata(&setup.account, &after.incarnation)
-        .await
-        .unwrap()
-        .unwrap()
-        .verified_travel_mode
-        .unwrap();
+    assert_eq!(after.vaults, before.vaults);
+    let stored = after.travel_policy.as_ref().unwrap();
     assert!(!stored.enabled);
     assert_eq!(stored.hidden_vault_ids, [TEST_VAULT_ID]);
     setup.runtime.close().await;
@@ -437,15 +329,7 @@ async fn lost_selection_answer_is_reconciled_by_one_current_read_without_reposti
     assert_eq!(setup.server.finite.refresh_calls.load(Ordering::SeqCst), 0);
     let after = setup.runtime.replica.snapshot(&setup.account).unwrap();
     assert_eq!(after.operations, before.operations);
-    let policy = setup
-        .runtime
-        .platform_storage
-        .load_account_metadata(&setup.account, &after.incarnation)
-        .await
-        .unwrap()
-        .unwrap()
-        .verified_travel_mode
-        .unwrap();
+    let policy = after.travel_policy.as_ref().unwrap();
     assert!(!policy.enabled);
     assert_eq!(policy.hidden_vault_ids, [TEST_VAULT_ID]);
     setup.runtime.close().await;
@@ -513,18 +397,8 @@ async fn lost_selection_mutation_reports_conflicting_current_policy_without_over
         assert_eq!(setup.server.finite.refresh_calls.load(Ordering::SeqCst), 0);
         let after = setup.runtime.replica.snapshot(&setup.account).unwrap();
         assert_eq!(after.operations, before.operations);
-        assert_eq!(after.bootstrap.vaults, before.bootstrap.vaults);
-        assert!(after.bootstrap.pending_vault_retirements.is_empty());
-        assert!(!after.bootstrap.policy_verification_pending);
-        let policy = setup
-            .runtime
-            .platform_storage
-            .load_account_metadata(&setup.account, &after.incarnation)
-            .await
-            .unwrap()
-            .unwrap()
-            .verified_travel_mode
-            .unwrap();
+        assert_eq!(after.vaults, before.vaults);
+        let policy = after.travel_policy.as_ref().unwrap();
         assert!(!policy.enabled);
         assert!(policy.hidden_vault_ids.is_empty());
         setup.runtime.close().await;
@@ -595,37 +469,11 @@ async fn enabling_travel_sends_one_selection_and_erases_only_selected_vault_auth
     let after = setup.runtime.replica.snapshot(&setup.account).unwrap();
     assert_eq!(after.operations, before.operations);
     assert!(after
-        .bootstrap
         .items
         .values()
         .all(|item| item.vault_id != TEST_VAULT_ID));
-    assert!(after
-        .bootstrap
-        .vaults
-        .values()
-        .all(|vault| vault.id != TEST_VAULT_ID));
-    assert!(before
-        .bootstrap
-        .vaults
-        .values()
-        .any(|vault| vault.id == "vault-2"));
-    assert!(after
-        .bootstrap
-        .vaults
-        .values()
-        .any(|vault| vault.id == "vault-2"));
-    assert!(after.bootstrap.pending_vault_retirements.is_empty());
-    let session = setup
-        .runtime
-        .effective_session(&setup.account, &after.incarnation)
-        .await
-        .unwrap()
-        .unwrap();
-    assert!(session
-        .vault_keys
-        .iter()
-        .all(|key| key.vault_id != TEST_VAULT_ID));
-    drop(session);
+    assert!(before.vaults.contains_key(TEST_VAULT_ID));
+    assert_eq!(after.vaults.keys().collect::<Vec<_>>(), ["vault-2"]);
     setup.runtime.close().await;
 }
 
@@ -687,141 +535,9 @@ async fn malformed_successful_settings_policy_uses_current_read_without_replayin
             1
         );
         let snapshot = setup.runtime.replica.snapshot(&setup.account).unwrap();
-        assert!(!snapshot.bootstrap.policy_verification_pending);
-        let policy = setup
-            .runtime
-            .platform_storage
-            .load_account_metadata(&setup.account, &snapshot.incarnation)
-            .await
-            .unwrap()
-            .unwrap()
-            .verified_travel_mode
-            .unwrap();
+        let policy = snapshot.travel_policy.as_ref().unwrap();
         assert_eq!(policy.enabled, enable);
         assert_eq!(policy.hidden_vault_ids, [TEST_VAULT_ID]);
         setup.runtime.close().await;
     }
-}
-
-#[tokio::test]
-async fn dropped_settings_caller_leaves_verification_for_existing_sync_without_a_hint() {
-    settings_caller_loss_reconciles(false).await;
-}
-
-#[tokio::test]
-async fn quiet_running_sync_reconciles_settings_caller_loss_without_a_server_hint() {
-    settings_caller_loss_reconciles(true).await;
-}
-
-async fn settings_caller_loss_reconciles(start_with_quiet_connection: bool) {
-    let setup = setup().await;
-    setup
-        .runtime
-        .request(
-            RuntimeRequest::RefreshTravelMode {
-                account_id: setup.account.clone(),
-            },
-            RequestCancellation::new(),
-        )
-        .await
-        .unwrap();
-    let before = setup.runtime.replica.snapshot(&setup.account).unwrap();
-    let runner = if start_with_quiet_connection {
-        let runner = tokio::spawn(setup.runtime.clone().run_live_sync());
-        permit(&setup.server.changes).await;
-        until(|| setup.server.stream_reads.load(Ordering::SeqCst) == 1).await;
-        Some(runner)
-    } else {
-        None
-    };
-    let policy_response = completed(
-        200,
-        serde_json::to_vec(&json!({
-            "enabled": false, "hiddenVaultIds": [TEST_VAULT_ID],
-            "updatedAt": "2023-11-14T22:13:20Z"
-        }))
-        .unwrap(),
-    );
-    let hold = Arc::new(PolicyReadGate {
-        entered: Semaphore::new(0),
-        release: Semaphore::new(0),
-        response: policy_response.clone(),
-    });
-    *setup.server.policy_settings_hold.lock().unwrap() = Some(hold.clone());
-    let runtime = setup.runtime.clone();
-    let account_id = setup.account.clone();
-    let caller = tokio::spawn(async move {
-        runtime
-            .request(
-                RuntimeRequest::SetTravelModeHiddenVaults {
-                    account_id,
-                    hidden_vault_ids: vec![TEST_VAULT_ID.into()],
-                },
-                RequestCancellation::new(),
-            )
-            .await
-    });
-    permit(&hold.entered).await;
-    // The Server committed the selection but its response never reaches the caller.
-    let current = Arc::new(PolicyReadGate {
-        entered: Semaphore::new(0),
-        release: Semaphore::new(1),
-        response: policy_response,
-    });
-    *setup.server.policy_read.lock().unwrap() = Some(current.clone());
-    let admitted = setup.runtime.replica.snapshot(&setup.account).unwrap();
-    caller.abort();
-    assert!(caller.await.unwrap_err().is_cancelled());
-    // An existing driver can finish immediately after execution releases; capture its durable
-    // handoff while the response still holds execution. The startup case also checks after abort.
-    let pending = if start_with_quiet_connection {
-        admitted
-    } else {
-        setup.runtime.replica.snapshot(&setup.account).unwrap()
-    };
-    let runner = runner.unwrap_or_else(|| tokio::spawn(setup.runtime.clone().run_live_sync()));
-    let verified =
-        tokio::time::timeout(std::time::Duration::from_secs(2), current.entered.acquire())
-            .await
-            .is_ok();
-    if verified {
-        until(|| {
-            !setup
-                .runtime
-                .replica
-                .snapshot(&setup.account)
-                .unwrap()
-                .bootstrap
-                .policy_verification_pending
-        })
-        .await;
-    }
-    let after = setup.runtime.replica.snapshot(&setup.account).unwrap();
-    let metadata = setup
-        .runtime
-        .platform_storage
-        .load_account_metadata(&setup.account, &after.incarnation)
-        .await
-        .unwrap()
-        .unwrap();
-    setup.runtime.close().await;
-    runner.await.unwrap();
-    assert!(
-        pending.bootstrap.policy_verification_pending,
-        "an admitted settings exchange must leave durable verification after caller loss"
-    );
-    assert!(
-        verified,
-        "existing Sync must reconcile admitted settings without an SSE hint"
-    );
-    assert_eq!(
-        metadata.verified_travel_mode.unwrap().hidden_vault_ids,
-        [TEST_VAULT_ID]
-    );
-    assert_eq!(
-        setup.server.policy_settings_requests.lock().unwrap().len(),
-        1,
-        "caller loss must never replay the foreground mutation"
-    );
-    assert_eq!(after.operations, before.operations);
 }

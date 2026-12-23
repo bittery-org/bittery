@@ -85,17 +85,15 @@ pub use protocol::{
     ShareAccessMode, ShareAllowedEmail, ShareExpiration, ShareLinkStatus, ShareLinkSummary,
     ShareRefusal, SignupPlan, TeardownPhase, TeardownScope, TeardownStatus, TotpAlgorithm,
     TotpDigits, TravelModeCommandResult, TravelModeEnforcement, TravelModePolicy,
-    TravelModeProjection, UnverifiedVaultMember, VaultExportItem, VaultExportProjection,
-    VaultExportRetirementReason, VaultIconPatch, VaultProjection, VaultProjectionRole,
-    VaultProjectionType, WritableVaultCatalogProjection, WritableVaultProjection,
+    TravelModeProjection, UnsavedChange, UnsavedItem, UnverifiedVaultMember, VaultExportItem,
+    VaultExportProjection, VaultExportRetirementReason, VaultIconPatch, VaultProjection,
+    VaultProjectionRole, VaultProjectionType, WritableVaultCatalogProjection,
+    WritableVaultProjection,
 };
 
 #[cfg(feature = "generators")]
 #[doc(hidden)]
 pub use replica::persistence_contract_schema;
-#[cfg(all(feature = "generators", not(target_arch = "wasm32")))]
-#[doc(hidden)]
-pub use replica::replica_conformance::generate_replica_conformance_corpus;
 #[doc(hidden)]
 pub use replica::SerializedReplicaExecutor;
 #[cfg(not(target_arch = "wasm32"))]
@@ -114,19 +112,13 @@ pub use runtime::{
 pub use runtime::{ObservationHandle, Runtime};
 
 #[doc(hidden)]
-pub use replica::persistence_contract::{ReplicaHead, ReplicaStore};
-
-#[doc(hidden)]
 #[cfg(feature = "generators")]
 pub use runtime::native_authority_contract_schema;
 pub use runtime::{BiometricPort, BiometricPromptResult};
 pub use runtime::{
     NativeAccountAuthority, NativeAccountProfile, NativeAccountScope, NativeAuthorityFacade,
     NativeAuthorityRequest, NativeAuthorityResponse, NativeAuthoritySnapshot,
-    NativeChallengePurpose, NativeImportChallenge, NativeIndependentRevalidationReply,
-    NativePolicyVerification, NativeRestrictionAcknowledgement, NativeRestrictionAdoption,
-    NativeRestrictionBatch, NativeRestrictionDisposition, NativeRestrictionEvidence,
-    NativeRestrictiveContinuity, NativeSourceAttachment, NativeTransferReply, NativeTravelEvidence,
+    NativeImportChallenge, NativeSourceAttachment, NativeTransferReply, NativeTravelEvidence,
 };
 
 mod recipient_keys;

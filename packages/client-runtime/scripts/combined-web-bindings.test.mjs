@@ -754,9 +754,8 @@ test("Web teardown destroys the ciphertext spool and converges", async () => {
 			async (requestJson) => {
 				const request = JSON.parse(requestJson);
 				replicaRequests.push(request);
-				if (request.type === "deleteAccount")
-					return '{"type":"accountDeleted"}';
-				if (request.type === "wipeDevice") return '{"type":"deviceWiped"}';
+				if (["deleteAccount", "wipeDevice"].includes(request.type))
+					return '{"type":"deleted"}';
 				throw new Error(`unexpected Replica request ${request.type}`);
 			},
 			async (requestJson) => {
@@ -882,10 +881,7 @@ test("an observation admitted while a Wipe waits is caught up before it is resum
 		markTransportEntered = resolve;
 	});
 	const runtime = webRuntime(bindings, {
-		replica: async (requestJson) =>
-			JSON.parse(requestJson).type === "wipeDevice"
-				? '{"type":"deviceWiped"}'
-				: '{"type":"accountDeleted"}',
+		replica: async () => '{"type":"deleted"}',
 		http: async () => {
 			markTransportEntered();
 			await transportReleased;
@@ -939,8 +935,8 @@ const teardownRuntime = (bindings, spoolInvoke) => {
 	const runtime = bindings.WebClientRuntime.withConfiguredHost(
 		async (requestJson) => {
 			const request = JSON.parse(requestJson);
-			if (request.type === "deleteAccount") return '{"type":"accountDeleted"}';
-			if (request.type === "wipeDevice") return '{"type":"deviceWiped"}';
+			if (["deleteAccount", "wipeDevice"].includes(request.type))
+				return '{"type":"deleted"}';
 			throw new Error(`unexpected Replica request ${request.type}`);
 		},
 		async (requestJson) =>

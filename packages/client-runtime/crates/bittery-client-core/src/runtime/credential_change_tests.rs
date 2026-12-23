@@ -141,7 +141,7 @@ impl Device {
         let platform = Arc::new(InstallationPlatform::default());
         let runtime = Runtime::with_configured_serialized_executors(
             replica.clone(),
-            Arc::new(crate::runtime::other_tabs_tests::TabStorage {
+            Arc::new(crate::runtime::test_runtime::TabStorage {
                 browser: browser.clone(),
                 tab: platform.clone(),
             }),
@@ -243,7 +243,8 @@ async fn a_change_replaces_the_credentials_and_keeps_the_account_open() {
             .runtime
             .require_snapshot(&account_id)
             .unwrap()
-            .incarnation;
+            .incarnation
+            .clone();
         let (change, after) = device.replacing_changes(&account_id, &before, index).await;
 
         let changed = device.change(&account_id, PASSWORD, change).await.unwrap();
@@ -538,20 +539,10 @@ async fn unsent_changes_survive_and_a_waiting_vault_opens_with_the_new_credentia
     for (index, changed_here) in [(0, true), (1, true), (2, true), (0, false)] {
         let (server, device, account_id, _, before) = open_account().await;
         let old = device.create_vault(&account_id).await;
-        let snapshot = device.runtime.require_snapshot(&account_id).unwrap();
         let edit = crate::test_fixtures::test_operation("offline-edit", "item-1");
-        device
-            .runtime
-            .replica
-            .execute(GuardedCommitPlan::new(
-                account_id.clone(),
-                snapshot.incarnation.clone(),
-                snapshot.revision,
-                snapshot.lock_epoch,
-                vec![PlanMutation::AcceptOperation(edit.clone())],
-            ))
-            .await
-            .unwrap();
+        device.runtime.edit_account(&account_id, |state| {
+            state.accept(edit.clone()).unwrap();
+        });
 
         let (change, after) = device.replacing_changes(&account_id, &before, index).await;
         if changed_here {
@@ -570,9 +561,10 @@ async fn unsent_changes_survive_and_a_waiting_vault_opens_with_the_new_credentia
             .runtime
             .require_snapshot(&account_id)
             .unwrap()
-            .operations;
+            .operations
+            .clone();
         assert_eq!(operations.len(), 2);
-        assert!(operations.contains(&edit));
+        assert!(operations.values().any(|operation| **operation == edit));
         let new = device.waiting_vault(&account_id);
         assert_eq!(new.target, old.target);
         assert_eq!(new.accepted_as, Some(old.operation_id));
@@ -695,6 +687,79 @@ async fn opening_a_tab_after_a_change_leaves_the_open_one_alone() {
         assert_eq!(tab.access(), [AccountAccessState::Unlocked]);
         assert_eq!(items(&tab.runtime, &account_id).len(), 1);
     }
+}
+
+/// The Server answers the change, and the connection is bad afterwards. The sign-in itself brings the
+/// Vault keys as they are wrapped now, so nothing here waits for a refresh.
+#[tokio::test]
+async fn new_credentials_open_every_tab_before_a_refresh() {
+    let (server, _, _, _, before) = open_account().await;
+    let replica = Arc::new(InstallationReplica::new(Arc::default()));
+    let storage = Arc::new(InstallationPlatform::default());
+    let first = Device::tab(&server, &replica, &storage).await;
+    let signed_in = first.sign_in(&before.password, &before.secret_key).await;
+    let RuntimeResponse::SignedIn { account_id, .. } = signed_in.unwrap() else {
+        panic!("a sign-in must answer with the Account")
+    };
+    let second = Device::tab(&server, &replica, &storage).await;
+    second.quick_unlock(&account_id, PASSWORD).await.unwrap();
+
+    server.state.lock().unwrap().no_refresh = true;
+    let (change, after) = first.replacing_changes(&account_id, &before, 0).await;
+    let changed = first.change(&account_id, PASSWORD, change).await;
+    assert_eq!(changed.unwrap(), CHANGED);
+    second.recheck().await;
+    assert_eq!(second.access(), [AccountAccessState::Locked]);
+    let unlocked = second.quick_unlock(&account_id, &after.password).await;
+    unlocked.unwrap();
+    first.recheck().await;
+
+    for tab in [&first, &second] {
+        assert_eq!(tab.access(), [AccountAccessState::Unlocked]);
+        assert_eq!(items(&tab.runtime, &account_id).len(), 1);
+    }
+}
+
+/// The other tab reports what it does all the time, and each message makes this one look.
+#[tokio::test]
+async fn a_tab_that_looks_around_during_its_own_change_stays_open() {
+    let (server, _, _, _, before) = open_account().await;
+    let replica = Arc::new(InstallationReplica::new(Arc::default()));
+    let storage = Arc::new(InstallationPlatform::default());
+    let tab = Device::tab(&server, &replica, &storage).await;
+    let signed_in = tab.sign_in(&before.password, &before.secret_key).await;
+    let RuntimeResponse::SignedIn { account_id, .. } = signed_in.unwrap() else {
+        panic!("a sign-in must answer with the Account")
+    };
+
+    let (change, _) = tab.replacing_changes(&account_id, &before, 0).await;
+    replica.answers_commits_late.store(true, Ordering::SeqCst);
+    let is_changed = AtomicBool::new(false);
+    let changing = async {
+        let changed = tab.change(&account_id, PASSWORD, change).await;
+        is_changed.store(true, Ordering::SeqCst);
+        changed
+    };
+    let looking = async {
+        while !is_changed.load(Ordering::SeqCst) {
+            tab.recheck().await;
+            tokio::task::yield_now().await;
+        }
+    };
+    let (changed, ()) = tokio::join!(changing, looking);
+
+    assert_eq!(changed.unwrap(), CHANGED);
+    assert_eq!(tab.access(), [AccountAccessState::Unlocked]);
+    let created = tab
+        .request(RuntimeRequest::CreateVault {
+            account_id: account_id.clone(),
+            name: "Afterwards".into(),
+            vault_type: crate::CreateVaultType::Personal,
+            icon: "lock".into(),
+        })
+        .await;
+    assert!(created.is_ok(), "{created:?}");
+    assert_eq!(items(&tab.runtime, &account_id).len(), 1);
 }
 
 #[tokio::test]

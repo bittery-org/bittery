@@ -1,47 +1,39 @@
-//! Turning a Server answer into local completion.
+//! What an answer of the Server means for accepted work.
 //!
-//! Three rules run through everything here. A matching semantic outcome is immutable. A result
-//! that carries a known Operation ID with another request fingerprint is identity reuse, which is
-//! fatal rather than retryable. And a transport status is never an outcome: an HTTP `200` only
-//! earns the right to read what the Server decided, while local completion happens in exactly one
-//! reconciliation plan.
-
-use super::bootstrap::{authority_item_from_bootstrap, authority_item_from_dto};
+//! A status code is never a decision. Only an outcome that belongs to this Operation ends it, and
+//! then one change stores everything that follows from it.
+use super::changes::AccountScope;
+use super::sync::take_item;
 use super::*;
 use crate::{
-    auth_http::{AuthenticatedOutcome, CurrentAuthority},
     platform_storage::CurrentSessionDocument,
-    replica::{
-        AuthorityItemRecord, CursorAdvance, ObservedOutcome, OperationKind, OperationOutcomeResult,
-        OperationRejectionCode, PlanResult,
-    },
+    replica::{OperationKind, OperationSchedulingState, RejectionCode, ResourceRef},
     server_contract::{
-        CreateVaultOperationRejectionCode as WireVaultRejectionCode,
-        CreateVaultOperationResult as WireCreateVaultOperationResult,
-        ImportItemsOperationResult as WireImportItemsOperationResult,
-        ItemOperationResult as WireItemOperationResult, OperationOutcome as WireOperationOutcome,
-        OperationRejectionCode as WireOperationRejectionCode,
+        CreateVaultOperationResult, ImportItemsOperationResult, ItemOperationResult,
+        OperationOutcome as WireOutcome, VaultMutationOperationResult,
     },
 };
+use serde::Serialize;
 
-/// What one Server answer was worth.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Outcome {
+    Applied,
+    Rejected(RejectionCode),
+}
+
+/// What one answer was worth.
 pub(super) enum SemanticAnswer {
-    /// The Server decided, and the decision belongs to these exact request bytes.
-    Outcome(ObservedOutcome),
+    Decided(Outcome),
     /// Nothing was decided yet. The identical bytes still have to be sent.
     Undecided,
-    /// No semantic answer. The same work is owed, and the same bytes will go again later.
+    /// No usable answer. The same bytes go again later.
     Transient,
-    /// This attempt already spent its single Session renewal and met another 401.
     ReauthenticationRequired,
-    /// The Server answered this Operation ID for other request bytes, or for another entity.
-    ///
-    /// That is identity reuse. It is neither a retry nor a replay, and the only safe response is
-    /// to fail the Account module rather than to guess which request the answer belongs to.
+    /// The Server knows this Operation ID for other bytes. Nothing here may guess which ones.
     IdentityReused,
 }
 
-/// One renewal allowance shared by every authenticated exchange that resolves one outcome.
+/// One renewal of the Session for every exchange that belongs together.
 #[derive(Default)]
 pub(super) struct OutcomeResolutionAuthBudget {
     renewal_consumed: bool,
@@ -49,1094 +41,257 @@ pub(super) struct OutcomeResolutionAuthBudget {
 
 impl OutcomeResolutionAuthBudget {
     pub(super) fn consume_renewal(&mut self) -> bool {
-        if self.renewal_consumed {
-            false
-        } else {
-            self.renewal_consumed = true;
-            true
-        }
+        !std::mem::replace(&mut self.renewal_consumed, true)
     }
-}
-
-/// What one completion attempt left behind.
-pub(super) enum CompletionResult {
-    /// Authority, receipt, and removal all committed. The Operation is over.
-    Completed,
-    /// Nothing durable moved. The same Operation is owed, and the caller schedules the retry.
-    Retry,
-    /// This Account needs reauthentication before anything else can be read.
-    Reauthenticate,
-    /// The Account module failed. Nothing further is attempted for it.
-    Failed,
 }
 
 impl Runtime {
-    /// Reads a create dispatch response as a semantic answer, and never as a status code.
-    pub(super) fn read_dispatch_answer(
+    /// Stores what one decision means. An error leaves the work as it was, and it is sent again.
+    pub(super) async fn complete_operation(
         &self,
+        scope: &AccountScope,
         operation: &OperationRecord,
-        status: u16,
-        body: &[u8],
-    ) -> SemanticAnswer {
-        match status {
-            200 => match serde_json::from_slice::<WireOperationOutcome>(body) {
-                Ok(outcome) => observed_outcome(operation, outcome),
-                // A `200` this Runtime cannot read is not a decision it may act on. The Operation
-                // survives, and the identical bytes are sent again later.
-                Err(_) => SemanticAnswer::Transient,
-            },
-            // The Server's one structured way of saying "this ID belongs to other bytes".
-            422 if reused_operation_id(body) => SemanticAnswer::IdentityReused,
-            // Everything else is a transport-shaped answer. Nothing durable may end on one.
-            _ => SemanticAnswer::Transient,
+        outcome: Outcome,
+        http: &AuthHttpClient<'_>,
+        session: &mut CurrentSessionDocument,
+        renewal: &mut OutcomeResolutionAuthBudget,
+    ) -> Result<(), RuntimeError> {
+        let account_id = &scope.account_id;
+        let operation_id = &operation.operation_id;
+        let is_superseded = outcome == Outcome::Rejected(RejectionCode::VaultKeySuperseded)
+            && operation.sealed_under.is_some();
+        // Nothing of a refused creation ever existed, so there is nothing to look at.
+        let changes_an_item = match outcome {
+            Outcome::Applied => true,
+            Outcome::Rejected(_) => operation.kind != OperationKind::CreateItem && !is_superseded,
+        };
+        let item_id = operation.target.item_id().filter(|_| changes_an_item);
+        let fetched = match item_id {
+            Some(item_id) => Some(
+                self.fetch_item(account_id, http, session, renewal, item_id)
+                    .await?
+                    .ok_or_else(|| {
+                        RuntimeError::new(
+                            RuntimeErrorCode::RetryableTransport,
+                            "the changed Item could not be read",
+                        )
+                    })?,
+            ),
+            None => None,
+        };
+        let material = self.copy_live_vault_key_material(account_id, &scope.incarnation);
+        let needs_refresh = self
+            .change_account(scope, |state| {
+                if state.operation(operation_id).is_none() {
+                    return Ok(state.needs_refresh);
+                }
+                if let (Some(item_id), Some(fetched)) = (item_id, &fetched) {
+                    take_item(state, material.as_ref(), item_id, fetched);
+                }
+                match outcome {
+                    Outcome::Applied => {
+                        state.operations.remove(operation_id);
+                        state.needs_refresh |= item_id.is_none();
+                    }
+                    Outcome::Rejected(_) if is_superseded => {
+                        state.change_waiting(operation_id, |operation| {
+                            operation.superseded = true;
+                            operation.scheduling = OperationSchedulingState::default();
+                        });
+                        self.seal_waiting_work_again(state, material.as_ref());
+                        state.needs_refresh |= state
+                            .operation(operation_id)
+                            .is_some_and(|operation| operation.rejected.is_none());
+                    }
+                    Outcome::Rejected(code) => {
+                        let is_repeated =
+                            matches!(
+                                code,
+                                RejectionCode::ItemVersionConflict
+                                    | RejectionCode::AttachmentStateConflict
+                            ) && self.repeat_changed_move(state, operation, material.as_ref());
+                        if !is_repeated {
+                            state.change_waiting(operation_id, |operation| {
+                                operation.rejected = Some(code);
+                            });
+                        }
+                        state.needs_refresh |= matches!(
+                            operation.kind,
+                            OperationKind::UpdateVault | OperationKind::DeleteVault
+                        );
+                    }
+                }
+                Ok(state.needs_refresh)
+            })
+            .await?;
+        if needs_refresh {
+            self.live_sync_wake.notify_waiters();
         }
+        Ok(())
     }
 
-    /// Asks the Server what it already decided about one Operation.
-    ///
-    /// A retry that reaches this path has already handed the same bytes over at least once, so
-    /// asking costs one read and can never create a second effect.
+    /// The Server answered this Operation ID for other bytes. The Account stops, because nothing
+    /// says which change that answer is about.
+    pub(super) async fn stop_account(&self, scope: &AccountScope) -> Result<(), RuntimeError> {
+        self.change_account(scope, |state| {
+            state.failure = Some(RuntimeErrorCode::InvariantViolation);
+            Ok(())
+        })
+        .await
+    }
+
+    /// Asks what the Server already decided. It names no bytes, so a decision has to be proved by
+    /// sending the same request again.
     pub(super) async fn lookup_operation_outcome(
         &self,
         account_id: &AccountId,
         operation: &OperationRecord,
         http: &AuthHttpClient<'_>,
         session: &mut CurrentSessionDocument,
-        auth_budget: &mut OutcomeResolutionAuthBudget,
+        renewal: &mut OutcomeResolutionAuthBudget,
     ) -> SemanticAnswer {
-        let cancellation = RequestCancellation::new();
-        let mut answer = http
-            .fetch_operation_outcome(
-                session.token.as_ref(),
-                &operation.operation_id,
-                cancellation.clone(),
-            )
+        let operation_id = operation.operation_id.as_str();
+        let answer = self
+            .with_renewal(account_id, http, session, renewal, |token| async move {
+                http.fetch_operation_outcome(&token, operation_id, RequestCancellation::new())
+                    .await
+            })
             .await;
-        if matches!(answer, Ok(AuthenticatedOutcome::ReauthenticationRequired)) {
-            if !auth_budget.consume_renewal() {
-                self.mark_reauthentication_required(account_id);
-                return SemanticAnswer::ReauthenticationRequired;
-            }
-            let renewed = match self
-                .renew_session(account_id, session, http, cancellation.clone())
-                .await
-            {
-                Ok(renewed) => renewed,
-                Err(error) if error.code == RuntimeErrorCode::AuthenticationRequired => {
-                    self.mark_reauthentication_required(account_id);
-                    return SemanticAnswer::ReauthenticationRequired;
-                }
-                Err(_) => return SemanticAnswer::Transient,
-            };
-            *session = renewed;
-            answer = http
-                .fetch_operation_outcome(
-                    session.token.as_ref(),
-                    &operation.operation_id,
-                    cancellation,
-                )
-                .await;
-        }
         match answer {
-            Ok(AuthenticatedOutcome::Ok(Some(outcome))) => observed_outcome(operation, outcome),
-            Ok(AuthenticatedOutcome::Ok(None)) => SemanticAnswer::Undecided,
-            Ok(AuthenticatedOutcome::ReauthenticationRequired) => {
-                self.mark_reauthentication_required(account_id);
+            Ok(Some(Some(outcome))) => read_outcome(operation, outcome),
+            Ok(Some(None)) => SemanticAnswer::Undecided,
+            Ok(None) => SemanticAnswer::Transient,
+            Err(error) if error.code == RuntimeErrorCode::AuthenticationRequired => {
                 SemanticAnswer::ReauthenticationRequired
             }
-            Ok(AuthenticatedOutcome::Transient) | Err(_) => SemanticAnswer::Transient,
-        }
-    }
-
-    /// Completes one Operation against its authoritative outcome.
-    ///
-    /// For an applied Item outcome current authority (or explicit absence) is fetched first,
-    /// outside any transaction. One plan then reconciles authority, removes its Operation/overlay, and
-    /// insert the compact receipt. Bootstrap advances terminal page progress separately after
-    /// every event succeeds. A fetch or commit failure leaves every semantic fact unchanged.
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "one captured completion scope and authentication budget span dispatch and Sync"
-    )]
-    pub(super) async fn complete_operation_fenced_with_auth_budget(
-        &self,
-        account_id: &AccountId,
-        operation: &OperationRecord,
-        outcome: ObservedOutcome,
-        http: &AuthHttpClient<'_>,
-        session: &mut CurrentSessionDocument,
-        auth_budget: &mut OutcomeResolutionAuthBudget,
-    ) -> CompletionResult {
-        let Some(captured) = self.replica.snapshot(account_id) else {
-            return CompletionResult::Retry;
-        };
-        if !self.completion_scope_is_current(&captured) {
-            return CompletionResult::Retry;
-        }
-        if let Some(receipt) = captured
-            .receipts
-            .iter()
-            .find(|receipt| receipt.operation_id == outcome.operation_id)
-        {
-            return if receipt.kind == operation.kind
-                && receipt.target == operation.target
-                && receipt.request_fingerprint == outcome.request_fingerprint
-                && receipt.result == outcome.result
-            {
-                CompletionResult::Completed
-            } else {
-                self.fail_account_module_at_snapshot(&captured).await
-            };
-        }
-        if !outcome_matches_operation_shape(operation, &outcome.result) {
-            return self.fail_account_module_at_snapshot(&captured).await;
-        }
-        // Work whose key is gone from this Device cannot be sealed again. It ends like any other
-        // rejection.
-        if outcome.result.is_vault_key_superseded() && operation.sealed_under.is_some() {
-            return self
-                .commit_completion_fenced(
-                    account_id,
-                    &captured,
-                    vec![PlanMutation::SupersedeOperation { outcome }],
-                )
-                .await;
-        }
-        let expected_category = captured
-            .operations
-            .iter()
-            .find(|accepted| {
-                accepted.operation_id == operation.operation_id
-                    && accepted.kind == operation.kind
-                    && accepted.request_fingerprint == operation.request_fingerprint
-            })
-            .and_then(|accepted| accepted.accepted_item_category.clone())
-            .or_else(|| {
-                captured
-                    .items
-                    .iter()
-                    .find(|item| item.operation_id == operation.operation_id)
-                    .map(|item| item.category.clone())
-            });
-        let mut repeated = None;
-        let mutation = match &outcome.result {
-            OperationOutcomeResult::Applied { entity_id, version } => {
-                let item = match self
-                    .fetch_authoritative_item(
-                        account_id,
-                        operation.kind,
-                        entity_id,
-                        http,
-                        session,
-                        auth_budget,
-                    )
-                    .await
-                {
-                    Ok(item) => item,
-                    Err(result) => return result,
-                };
-                match item {
-                    // Neither current absence nor access refusal changes the retained result or
-                    // installs authority. The existing refresh establishes current visibility.
-                    CurrentAuthority::Absent | CurrentAuthority::Unavailable => {
-                        PlanMutation::ReconcileRetainedResult { outcome }
-                    }
-                    CurrentAuthority::Present(item) => {
-                        if operation.kind == OperationKind::PermanentlyDeleteItem
-                            || item.id != operation.item_id()
-                            || item.version < *version
-                            || expected_category.as_ref() != Some(&item.category)
-                        {
-                            return self.fail_account_module_at_snapshot(&captured).await;
-                        }
-                        let current_visible =
-                            self.current_item_authority_is_visible(&captured, &item);
-                        if !current_visible {
-                            PlanMutation::ReconcileRetainedResult { outcome }
-                        } else {
-                            match self
-                                .outcome_authority_opens(account_id, &item, &captured)
-                                .await
-                            {
-                                Ok(true) => {}
-                                Ok(false) => {
-                                    return self
-                                        .commit_completion_fenced(
-                                            account_id,
-                                            &captured,
-                                            vec![PlanMutation::ReconcileRetainedResult { outcome }],
-                                        )
-                                        .await;
-                                }
-                                Err(result) => return result,
-                            }
-                            if operation.kind == OperationKind::CreateItem {
-                                PlanMutation::ReconcileAppliedCreate {
-                                    outcome,
-                                    item: Box::new(item),
-                                }
-                            } else {
-                                PlanMutation::ReconcileItemMutation {
-                                    outcome,
-                                    item: Some(Box::new(item)),
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            OperationOutcomeResult::VaultApplied { .. }
-            | OperationOutcomeResult::VaultMutationRejected { .. }
-                if matches!(
-                    operation.kind,
-                    OperationKind::UpdateVault | OperationKind::DeleteVault
-                ) =>
-            {
-                PlanMutation::ReconcileVaultMutation { outcome }
-            }
-            OperationOutcomeResult::VaultApplied { .. }
-            | OperationOutcomeResult::VaultRejected { .. }
-            | OperationOutcomeResult::ImportApplied { .. }
-            | OperationOutcomeResult::ImportRejected { .. } => {
-                PlanMutation::ReconcileRetainedResult { outcome }
-            }
-            OperationOutcomeResult::VaultMutationRejected { .. } => return CompletionResult::Retry,
-            OperationOutcomeResult::Rejected { code } => {
-                if operation.kind != OperationKind::CreateItem {
-                    let item = match self
-                        .fetch_authoritative_item(
-                            account_id,
-                            operation.kind,
-                            operation.item_id(),
-                            http,
-                            session,
-                            auth_budget,
-                        )
-                        .await
-                    {
-                        Ok(CurrentAuthority::Present(item)) => Some(item),
-                        Ok(CurrentAuthority::Absent | CurrentAuthority::Unavailable) => None,
-                        Err(result) => return result,
-                    };
-                    if item
-                        .as_ref()
-                        .is_some_and(|item| expected_category.as_ref() != Some(&item.category))
-                    {
-                        return self.fail_account_module_at_snapshot(&captured).await;
-                    }
-                    if item
-                        .as_ref()
-                        .is_none_or(|item| !self.current_item_authority_is_visible(&captured, item))
-                    {
-                        PlanMutation::ReconcileRetainedResult { outcome }
-                    } else {
-                        if let Some(item) = &item {
-                            match self
-                                .outcome_authority_opens(account_id, item, &captured)
-                                .await
-                            {
-                                Ok(true) => {}
-                                Ok(false) => {
-                                    return self
-                                        .commit_completion_fenced(
-                                            account_id,
-                                            &captured,
-                                            vec![PlanMutation::ReconcileRetainedResult { outcome }],
-                                        )
-                                        .await;
-                                }
-                                Err(result) => return result,
-                            }
-                            if *code == OperationRejectionCode::ItemVersionConflict
-                                || *code == OperationRejectionCode::AttachmentStateConflict
-                            {
-                                repeated = self.repeat_changed_move(&captured, operation, item);
-                            }
-                        }
-                        PlanMutation::ReconcileItemMutation {
-                            outcome,
-                            item: item.map(Box::new),
-                        }
-                    }
-                } else {
-                    PlanMutation::RetainRejection { outcome }
-                }
-            }
-        };
-        let mut mutations = vec![mutation];
-        if let Some((operation, overlay)) = repeated {
-            mutations.push(PlanMutation::AcceptOperation(operation));
-            mutations.push(PlanMutation::PutOptimisticItem(overlay));
-        }
-        self.commit_completion_fenced(account_id, &captured, mutations)
-            .await
-    }
-
-    /// Fetches the authoritative encrypted Item, renewing one expired Session on the way. A Move
-    /// changes the files too, so it reads the Item together with them.
-    async fn fetch_authoritative_item(
-        &self,
-        account_id: &AccountId,
-        kind: OperationKind,
-        item_id: &str,
-        http: &AuthHttpClient<'_>,
-        session: &mut CurrentSessionDocument,
-        auth_budget: &mut OutcomeResolutionAuthBudget,
-    ) -> Result<CurrentAuthority<AuthorityItemRecord>, CompletionResult> {
-        let cancellation = RequestCancellation::new();
-        let mut fetched =
-            request_item_authority(http, session, kind, item_id, cancellation.clone()).await;
-        if matches!(fetched, Ok(AuthenticatedOutcome::ReauthenticationRequired)) {
-            if !auth_budget.consume_renewal() {
-                self.mark_reauthentication_required(account_id);
-                return Err(CompletionResult::Reauthenticate);
-            }
-            match self
-                .renew_session(account_id, session, http, cancellation.clone())
-                .await
-            {
-                Ok(renewed) => {
-                    *session = renewed;
-                    fetched =
-                        request_item_authority(http, session, kind, item_id, cancellation).await;
-                }
-                Err(error) if error.code == RuntimeErrorCode::AuthenticationRequired => {
-                    self.mark_reauthentication_required(account_id);
-                    return Err(CompletionResult::Reauthenticate);
-                }
-                Err(_) => return Err(CompletionResult::Retry),
-            }
-        }
-        match fetched {
-            Ok(AuthenticatedOutcome::Ok(authority)) => Ok(authority),
-            Ok(AuthenticatedOutcome::ReauthenticationRequired) => {
-                self.mark_reauthentication_required(account_id);
-                Err(CompletionResult::Reauthenticate)
-            }
-            Ok(AuthenticatedOutcome::Transient) | Err(_) => Err(CompletionResult::Retry),
-        }
-    }
-
-    /// Retained Sessions can finish sending accepted ciphertext while locked. Authority still
-    /// needs live keys before reconciliation; their absence defers completion, not Account health.
-    ///
-    /// An Item that does not open means that the keys here are outdated, because its Vault has a
-    /// new one. The result is still valid, and a refresh brings the Item together with its key.
-    async fn outcome_authority_opens(
-        &self,
-        account_id: &AccountId,
-        item: &AuthorityItemRecord,
-        captured: &ReplicaSnapshot,
-    ) -> Result<bool, CompletionResult> {
-        if !self.completion_scope_is_current(captured) {
-            return Err(CompletionResult::Retry);
-        }
-        match self.authoritative_item_opens(account_id, item) {
-            Ok(opens) => Ok(opens),
-            Err(error) if error.code == RuntimeErrorCode::AuthenticationRequired => {
-                Err(CompletionResult::Retry)
-            }
-            Err(_) => Err(self.fail_account_module_at_snapshot(captured).await),
-        }
-    }
-
-    pub(super) fn completion_scope_is_current(&self, captured: &ReplicaSnapshot) -> bool {
-        let account_id = &captured.account_id;
-        !self.is_closed()
-            && !self.account_teardown_is_pending(account_id)
-            && !self.account_access_retirement_is_pending(account_id)
-            && !self
-                .lock_epoch_pending
-                .lock()
-                .expect("pending lock epoch lock poisoned")
-                .contains_key(account_id)
-            && self
-                .account_lock_epochs
-                .lock()
-                .expect("Account lock epoch lock poisoned")
-                .get(account_id)
-                .is_none_or(|epoch| *epoch == captured.lock_epoch)
-            && self.replica.snapshot(account_id).is_some_and(|current| {
-                current.incarnation == captured.incarnation
-                    && current.lock_epoch == captured.lock_epoch
-                    && current.revision == captured.revision
-            })
-    }
-
-    /// Commits the captured completion under the caller-held Account execution fence.
-    pub(super) async fn commit_completion_fenced(
-        &self,
-        account_id: &AccountId,
-        captured: &ReplicaSnapshot,
-        mutations: Vec<PlanMutation>,
-    ) -> CompletionResult {
-        if !self.completion_scope_is_current(captured) {
-            return CompletionResult::Retry;
-        }
-        let installs_authority = !matches!(
-            &mutations[..],
-            [PlanMutation::ReconcileRetainedResult { .. }]
-        );
-        let result = self
-            .replica
-            .execute_exact(GuardedCommitPlan::new(
-                account_id.clone(),
-                captured.incarnation.clone(),
-                captured.revision,
-                captured.lock_epoch,
-                mutations,
-            ))
-            .await;
-        match result {
-            Ok(PlanResult::Applied { .. }) => {
-                let publication = self.publication.lock().expect("publication lock poisoned");
-                self.device_revision.fetch_add(1, Ordering::SeqCst);
-                drop(publication);
-                if installs_authority {
-                    let _ = self.decrypt_visible_items(account_id);
-                }
-                self.publish_all_unless_closed();
-                CompletionResult::Completed
-            }
-            // A fenced or removed Account keeps every durable row it still has. Nothing here may
-            // reverse a Server effect, so the Operation simply stays owed until it can commit.
-            Ok(PlanResult::Stale { .. }) | Ok(PlanResult::Missing) => CompletionResult::Retry,
-            // A persistence failure is a failure to write, never a semantic verdict. Everything
-            // this plan would have moved is still exactly where it was.
-            Err(_) => CompletionResult::Retry,
-        }
-    }
-
-    pub(super) async fn fail_account_module_fenced(
-        &self,
-        account_id: &AccountId,
-    ) -> CompletionResult {
-        let Some(snapshot) = self.replica.snapshot(account_id) else {
-            return CompletionResult::Failed;
-        };
-        self.fail_account_module_at_snapshot(&snapshot).await
-    }
-
-    pub(super) async fn fail_account_module_at_snapshot(
-        &self,
-        snapshot: &ReplicaSnapshot,
-    ) -> CompletionResult {
-        if !self.completion_scope_is_current(snapshot) {
-            return CompletionResult::Retry;
-        }
-        if snapshot.failure.is_some() {
-            return CompletionResult::Failed;
-        }
-        match self
-            .replica
-            .execute_exact(GuardedCommitPlan::new(
-                snapshot.account_id.clone(),
-                snapshot.incarnation.clone(),
-                snapshot.revision,
-                snapshot.lock_epoch,
-                vec![PlanMutation::FailAccount {
-                    code: RuntimeErrorCode::InvariantViolation,
-                }],
-            ))
-            .await
-        {
-            Ok(PlanResult::Applied { .. }) => {
-                let publication = self.publication.lock().expect("publication lock poisoned");
-                self.device_revision.fetch_add(1, Ordering::SeqCst);
-                drop(publication);
-                self.publish_all_unless_closed();
-                CompletionResult::Failed
-            }
-            _ => CompletionResult::Retry,
-        }
-    }
-
-    /// Completes one Operation because the Sync feed says the Server resolved it.
-    ///
-    /// The feed carries identity, never the decision, so the outcome is still read from the
-    /// Server. Page progress remains owned by Bootstrap after every event has reconciled.
-    /// Bootstrap already owns the Account execution fence across Sync reconciliation.
-    pub(super) async fn reconcile_resolved_operation_fenced(
-        &self,
-        account_id: &AccountId,
-        operation_id: &str,
-        http: &AuthHttpClient<'_>,
-        session: &mut CurrentSessionDocument,
-        auth_budget: &mut OutcomeResolutionAuthBudget,
-    ) -> CompletionResult {
-        let Some(snapshot) = self.replica.snapshot(account_id) else {
-            return CompletionResult::Retry;
-        };
-        let Some(operation) = snapshot
-            .operations
-            .iter()
-            .find(|operation| operation.operation_id == operation_id)
-            // The answer to superseded work is known. It waits for the refresh that this may be.
-            .filter(|operation| !operation.superseded)
-            .cloned()
-        else {
-            // Another Device's Operation, or one this Device already completed. Bootstrap owns
-            // the page watermark and advances it only after every event has been processed.
-            return CompletionResult::Completed;
-        };
-        match self
-            .lookup_operation_outcome(account_id, &operation, http, session, auth_budget)
-            .await
-        {
-            SemanticAnswer::Outcome(_) => {
-                // Lookup is only a hint because it carries no request fingerprint. Replay the
-                // exact immutable request under this same Sync fence so identity remains proven
-                // before Bootstrap advances the page watermark, including Create with Item404.
-                self.replay_lookup_hint_for_sync_fenced(
-                    &snapshot,
-                    &operation,
-                    http,
-                    session,
-                    auth_budget,
-                )
-                .await
-            }
-            SemanticAnswer::IdentityReused => self.fail_account_module_fenced(account_id).await,
-            SemanticAnswer::Transient | SemanticAnswer::Undecided => CompletionResult::Retry,
-            SemanticAnswer::ReauthenticationRequired => CompletionResult::Reauthenticate,
-        }
-    }
-
-    pub(super) async fn advance_sync_page_cursor_fenced(
-        &self,
-        account_id: &AccountId,
-        operation_ids: Vec<String>,
-        cursor: CursorAdvance,
-    ) -> CompletionResult {
-        let Some(snapshot) = self.replica.snapshot(account_id) else {
-            return CompletionResult::Retry;
-        };
-        if snapshot.bootstrap.active_cursor != cursor.expected || cursor.expected == cursor.next {
-            return CompletionResult::Retry;
-        }
-        match self
-            .replica
-            .execute_recomputing(GuardedCommitPlan::new(
-                account_id.clone(),
-                snapshot.incarnation.clone(),
-                snapshot.revision,
-                snapshot.lock_epoch,
-                vec![PlanMutation::AdvanceSyncPageCursor {
-                    operation_ids,
-                    cursor,
-                }],
-            ))
-            .await
-        {
-            Ok(RecomputedPlanResult::Applied { snapshot }) => {
-                let publication = self.publication.lock().expect("publication lock poisoned");
-                self.replica.cache(snapshot);
-                self.device_revision.fetch_add(1, Ordering::SeqCst);
-                drop(publication);
-                self.publish_all_unless_closed();
-                CompletionResult::Completed
-            }
-            Ok(RecomputedPlanResult::Fenced { .. })
-            | Ok(RecomputedPlanResult::Missing)
-            | Err(_) => CompletionResult::Retry,
+            Err(_) => SemanticAnswer::Transient,
         }
     }
 }
 
-async fn request_item_authority(
-    http: &AuthHttpClient<'_>,
-    session: &CurrentSessionDocument,
-    kind: OperationKind,
-    item_id: &str,
-    cancellation: RequestCancellation,
-) -> Result<AuthenticatedOutcome<CurrentAuthority<AuthorityItemRecord>>, RuntimeError> {
-    let token = session.token.as_ref();
-    if kind == OperationKind::MoveItem {
-        http.fetch_moved_item_authority(token, item_id, cancellation)
-            .await?
-            .try_map_present(|item| Ok(authority_item_from_bootstrap(&item)))
-    } else {
-        http.fetch_retained_item_authority(token, item_id, cancellation)
-            .await?
-            .try_map_present(authority_item_from_dto)
-    }
-}
-
-fn outcome_matches_operation_shape(
+pub(super) fn read_dispatch_answer(
     operation: &OperationRecord,
-    result: &OperationOutcomeResult,
-) -> bool {
-    let item_target = operation.target.item_id().is_some();
-    match result {
-        OperationOutcomeResult::Applied { .. } => {
-            item_target
-                && matches!(
-                    operation.kind,
-                    OperationKind::CreateItem
-                        | OperationKind::UpdateItem
-                        | OperationKind::SetItemFavorite
-                        | OperationKind::TrashItem
-                        | OperationKind::RestoreItem
-                        | OperationKind::MoveItem
-                        | OperationKind::PermanentlyDeleteItem
-                )
-        }
-        OperationOutcomeResult::Rejected { .. } => {
-            item_target
-                && !matches!(
-                    operation.kind,
-                    OperationKind::CreateVault
-                        | OperationKind::UpdateVault
-                        | OperationKind::DeleteVault
-                )
-        }
-        OperationOutcomeResult::VaultApplied { vault_id } => {
-            matches!(operation.target, crate::replica::ResourceRef::Vault { .. })
-                && matches!(
-                    operation.kind,
-                    OperationKind::CreateVault
-                        | OperationKind::UpdateVault
-                        | OperationKind::DeleteVault
-                )
-                && vault_id == operation.vault_id()
-        }
-        OperationOutcomeResult::VaultRejected { .. } => {
-            !item_target && operation.kind == OperationKind::CreateVault
-        }
-        OperationOutcomeResult::VaultMutationRejected { .. } => {
-            matches!(operation.target, crate::replica::ResourceRef::Vault { .. })
-                && matches!(
-                    operation.kind,
-                    OperationKind::UpdateVault | OperationKind::DeleteVault
-                )
-        }
-        OperationOutcomeResult::ImportApplied {
-            vault_id,
-            imported_count,
-        } => {
-            matches!(
-                operation.target,
-                crate::replica::ResourceRef::ImportBatch { .. }
-            ) && operation.kind == OperationKind::ImportItems
-                && vault_id == operation.vault_id()
-                && super::import::decode_import_request(operation)
-                    .is_ok_and(|body| body.items.len() == usize::from(*imported_count))
-        }
-        OperationOutcomeResult::ImportRejected { .. } => {
-            matches!(
-                operation.target,
-                crate::replica::ResourceRef::ImportBatch { .. }
-            ) && operation.kind == OperationKind::ImportItems
-        }
-    }
-}
-
-/// Reads one wire outcome as this Operation's outcome, or refuses it.
-///
-/// The lookup route answers one union tagged on `kind`, so the first thing that happens here is
-/// the check the contract was designed for: does the kind the Server answered match the kind this
-/// Device durably accepted? A `kind` this Runtime does not carry fails to deserialize; a `kind` it
-/// carries but did not ask for is identity reuse. Neither is ever read as this Operation's answer.
-fn observed_outcome(operation: &OperationRecord, outcome: WireOperationOutcome) -> SemanticAnswer {
-    macro_rules! ordinary {
-        ($operation_id:expr, $kind:expr, $result:expr) => {
-            match ordinary_item_outcome(operation, $operation_id, $kind, $result) {
-                Some(outcome) => outcome,
-                None => return SemanticAnswer::IdentityReused,
-            }
-        };
-    }
-    let (operation_id, expected_kind, result) = match outcome {
-        WireOperationOutcome::CreateItem {
-            operation_id,
-            result,
-        } => {
-            if operation.kind != OperationKind::CreateItem || operation.target.item_id().is_none() {
-                return SemanticAnswer::IdentityReused;
-            }
-            let result = match result {
-                WireItemOperationResult::Applied { item_id, version } => {
-                    if item_id != operation.item_id() || version < 1 {
-                        return SemanticAnswer::IdentityReused;
-                    }
-                    OperationOutcomeResult::Applied {
-                        entity_id: item_id,
-                        version,
-                    }
-                }
-                WireItemOperationResult::Rejected { code, .. } => {
-                    OperationOutcomeResult::Rejected {
-                        code: rejection_code(code),
-                    }
-                }
-            };
-            (operation_id, OperationKind::CreateItem, result)
-        }
-        WireOperationOutcome::UpdateItem {
-            operation_id,
-            result,
-        } => ordinary!(operation_id, OperationKind::UpdateItem, result),
-        WireOperationOutcome::SetItemFavorite {
-            operation_id,
-            result,
-        } => ordinary!(operation_id, OperationKind::SetItemFavorite, result),
-        WireOperationOutcome::TrashItem {
-            operation_id,
-            result,
-        } => ordinary!(operation_id, OperationKind::TrashItem, result),
-        WireOperationOutcome::RestoreItem {
-            operation_id,
-            result,
-        } => ordinary!(operation_id, OperationKind::RestoreItem, result),
-        WireOperationOutcome::MoveItem {
-            operation_id,
-            result,
-        } => ordinary!(operation_id, OperationKind::MoveItem, result),
-        WireOperationOutcome::PermanentlyDeleteItem {
-            operation_id,
-            result,
-        } => ordinary!(operation_id, OperationKind::PermanentlyDeleteItem, result),
-        // A share link is never accepted work of this Device.
-        WireOperationOutcome::CreateShare { .. } => return SemanticAnswer::IdentityReused,
-        WireOperationOutcome::UpdateVault {
-            operation_id,
-            result,
-        } => {
-            match vault_mutation_outcome(
-                operation,
-                operation_id,
-                OperationKind::UpdateVault,
-                result,
-            ) {
-                Some(outcome) => outcome,
-                None => return SemanticAnswer::IdentityReused,
-            }
-        }
-        WireOperationOutcome::DeleteVault {
-            operation_id,
-            result,
-        } => {
-            match vault_mutation_outcome(
-                operation,
-                operation_id,
-                OperationKind::DeleteVault,
-                result,
-            ) {
-                Some(outcome) => outcome,
-                None => return SemanticAnswer::IdentityReused,
-            }
-        }
-        WireOperationOutcome::CreateVault {
-            operation_id,
-            result,
-        } => {
-            if !matches!(operation.target, crate::replica::ResourceRef::Vault { .. }) {
-                return SemanticAnswer::IdentityReused;
-            }
-            let result = match result {
-                WireCreateVaultOperationResult::Applied { vault_id } => {
-                    if vault_id != operation.vault_id() {
-                        return SemanticAnswer::IdentityReused;
-                    }
-                    OperationOutcomeResult::VaultApplied { vault_id }
-                }
-                WireCreateVaultOperationResult::Rejected { code } => {
-                    OperationOutcomeResult::VaultRejected {
-                        code: vault_rejection_code(code),
-                    }
-                }
-            };
-            (operation_id, OperationKind::CreateVault, result)
-        }
-        // An Import answer is eligible only for an Operation this Device accepted as an Import
-        // batch against the same Vault. Under any other accepted kind or target the Server is
-        // describing other bytes under this ID, which is identity reuse, never a decision.
-        WireOperationOutcome::ImportItems {
-            operation_id,
-            result,
-        } => {
-            let accepted_import = operation.kind == OperationKind::ImportItems
-                && matches!(
-                    operation.target,
-                    crate::replica::ResourceRef::ImportBatch { .. }
-                );
-            let result = match result {
-                WireImportItemsOperationResult::Applied {
-                    imported_count,
-                    vault_id,
-                } => {
-                    // The Server's closed schema, and the frozen migration behind it, constrain an
-                    // applied count to the accepted batch bound. A count outside that range, or
-                    // one too wide for the durable field, is a payload this Runtime cannot read at
-                    // all: malformed exactly like a negative count, so it retries and never
-                    // fences. Widening the batch bound needs a new Server migration first.
-                    let Some(imported_count) = u16::try_from(imported_count)
-                        .ok()
-                        .filter(|count| usize::from(*count) <= crate::replica::MAX_IMPORT_ITEMS)
-                    else {
-                        return SemanticAnswer::Transient;
-                    };
-                    if vault_id.is_empty() {
-                        return SemanticAnswer::Transient;
-                    }
-                    if !accepted_import || vault_id != operation.vault_id() {
-                        return SemanticAnswer::IdentityReused;
-                    }
-                    OperationOutcomeResult::ImportApplied {
-                        vault_id,
-                        imported_count,
-                    }
-                }
-                WireImportItemsOperationResult::Rejected { code } => {
-                    if !accepted_import {
-                        return SemanticAnswer::IdentityReused;
-                    }
-                    OperationOutcomeResult::ImportRejected {
-                        code: import_rejection_code(code),
-                    }
-                }
-            };
-            (operation_id, OperationKind::ImportItems, result)
-        }
-    };
-    if operation_id != operation.operation_id || operation.kind != expected_kind {
-        // The Operation ID is ours; the kind is not. Keeping the fingerprint independent of the
-        // Operation ID is what makes that visible at all.
-        return SemanticAnswer::IdentityReused;
-    }
-    SemanticAnswer::Outcome(ObservedOutcome {
-        operation_id: operation.operation_id.clone(),
-        request_fingerprint: operation.request_fingerprint,
-        result,
-    })
-}
-
-fn vault_rejection_code(
-    code: WireVaultRejectionCode,
-) -> crate::replica::CreateVaultOperationRejectionCode {
-    use crate::replica::CreateVaultOperationRejectionCode as Local;
-    match code {
-        WireVaultRejectionCode::VaultIdConflict => Local::VaultIdConflict,
-        WireVaultRejectionCode::TeamMembershipRequired => Local::TeamMembershipRequired,
-        WireVaultRejectionCode::VaultSharingEntitlementDenied => {
-            Local::VaultSharingEntitlementDenied
-        }
-        WireVaultRejectionCode::SharedVaultLimitReached => Local::SharedVaultLimitReached,
-    }
-}
-
-fn ordinary_item_outcome(
-    operation: &OperationRecord,
-    operation_id: String,
-    kind: OperationKind,
-    result: WireItemOperationResult,
-) -> Option<(String, OperationKind, OperationOutcomeResult)> {
-    if operation.kind != kind || operation.target.item_id().is_none() {
-        return None;
-    }
-    let result = match result {
-        WireItemOperationResult::Applied { item_id, version } => {
-            if item_id != operation.item_id() || version < 1 {
-                return None;
-            }
-            OperationOutcomeResult::Applied {
-                entity_id: item_id,
-                version,
-            }
-        }
-        WireItemOperationResult::Rejected { code, .. } => {
-            let code = rejection_code(code);
-            if !rejection_allowed(kind, code) {
-                return None;
-            }
-            OperationOutcomeResult::Rejected { code }
-        }
-    };
-    Some((operation_id, kind, result))
-}
-
-fn rejection_allowed(kind: OperationKind, code: OperationRejectionCode) -> bool {
-    use OperationKind::{
-        MoveItem, PermanentlyDeleteItem, RestoreItem, SetItemFavorite, TrashItem, UpdateItem,
-    };
-    use OperationRejectionCode::{
-        AttachmentStateConflict, InvalidCiphertext, ItemNotFound, ItemNotTrashed, ItemTrashed,
-        ItemVersionConflict, SourceVaultMismatch, TargetVaultAccessDenied, TargetVaultReadOnly,
-        VaultAccessDenied, VaultKeySuperseded, VaultReadOnly,
-    };
-
-    match kind {
-        UpdateItem => matches!(
-            code,
-            InvalidCiphertext
-                | VaultKeySuperseded
-                | VaultAccessDenied
-                | VaultReadOnly
-                | ItemNotFound
-                | ItemVersionConflict
-        ),
-        SetItemFavorite => matches!(
-            code,
-            VaultAccessDenied | VaultReadOnly | ItemNotFound | ItemVersionConflict
-        ),
-        TrashItem => matches!(
-            code,
-            InvalidCiphertext
-                | VaultAccessDenied
-                | VaultReadOnly
-                | ItemNotFound
-                | ItemVersionConflict
-        ),
-        RestoreItem | PermanentlyDeleteItem => matches!(
-            code,
-            InvalidCiphertext
-                | VaultAccessDenied
-                | VaultReadOnly
-                | ItemNotFound
-                | ItemNotTrashed
-                | ItemVersionConflict
-        ),
-        MoveItem => matches!(
-            code,
-            InvalidCiphertext
-                | VaultKeySuperseded
-                | VaultAccessDenied
-                | VaultReadOnly
-                | ItemNotFound
-                | SourceVaultMismatch
-                | ItemTrashed
-                | TargetVaultAccessDenied
-                | TargetVaultReadOnly
-                | ItemVersionConflict
-                | AttachmentStateConflict
-        ),
-        OperationKind::CreateVault
-        | OperationKind::UpdateVault
-        | OperationKind::DeleteVault
-        | OperationKind::CreateItem
-        | OperationKind::ImportItems => false,
-    }
-}
-
-fn vault_mutation_outcome(
-    operation: &OperationRecord,
-    operation_id: String,
-    kind: OperationKind,
-    result: crate::server_contract::VaultMutationOperationResult,
-) -> Option<(String, OperationKind, OperationOutcomeResult)> {
-    if operation.kind != kind
-        || !matches!(operation.target, crate::replica::ResourceRef::Vault { .. })
-    {
-        return None;
-    }
-    let result = match result {
-        crate::server_contract::VaultMutationOperationResult::Applied { vault_id } => {
-            if vault_id != operation.vault_id() {
-                return None;
-            }
-            OperationOutcomeResult::VaultApplied { vault_id }
-        }
-        crate::server_contract::VaultMutationOperationResult::Rejected { code } => {
-            let code = match code {
-                crate::server_contract::VaultMutationOperationRejectionCode::VaultAccessDenied => {
-                    crate::replica::VaultMutationOperationRejectionCode::VaultAccessDenied
-                }
-            };
-            OperationOutcomeResult::VaultMutationRejected { code }
-        }
-    };
-    Some((operation_id, kind, result))
-}
-
-fn import_rejection_code(
-    code: crate::server_contract::ImportItemsOperationRejectionCode,
-) -> crate::replica::ImportItemsOperationRejectionCode {
-    use crate::replica::ImportItemsOperationRejectionCode as Local;
-    match code {
-        crate::server_contract::ImportItemsOperationRejectionCode::InvalidCiphertext => {
-            Local::InvalidCiphertext
-        }
-        crate::server_contract::ImportItemsOperationRejectionCode::VaultAccessDenied => {
-            Local::VaultAccessDenied
-        }
-        crate::server_contract::ImportItemsOperationRejectionCode::VaultReadOnly => {
-            Local::VaultReadOnly
-        }
-        crate::server_contract::ImportItemsOperationRejectionCode::ItemIdConflict => {
-            Local::ItemIdConflict
-        }
-        crate::server_contract::ImportItemsOperationRejectionCode::VaultKeySuperseded => {
-            Local::VaultKeySuperseded
-        }
-    }
-}
-
-pub(super) fn rejection_code(code: WireOperationRejectionCode) -> OperationRejectionCode {
-    match code {
-        WireOperationRejectionCode::InvalidCiphertext => OperationRejectionCode::InvalidCiphertext,
-        WireOperationRejectionCode::VaultAccessDenied => OperationRejectionCode::VaultAccessDenied,
-        WireOperationRejectionCode::VaultReadOnly => OperationRejectionCode::VaultReadOnly,
-        WireOperationRejectionCode::ItemIdConflict => OperationRejectionCode::ItemIdConflict,
-        WireOperationRejectionCode::ItemNotFound => OperationRejectionCode::ItemNotFound,
-        WireOperationRejectionCode::ItemVersionConflict => {
-            OperationRejectionCode::ItemVersionConflict
-        }
-        WireOperationRejectionCode::ItemTrashed => OperationRejectionCode::ItemTrashed,
-        WireOperationRejectionCode::ItemNotTrashed => OperationRejectionCode::ItemNotTrashed,
-        WireOperationRejectionCode::SourceVaultMismatch => {
-            OperationRejectionCode::SourceVaultMismatch
-        }
-        WireOperationRejectionCode::TargetVaultAccessDenied => {
-            OperationRejectionCode::TargetVaultAccessDenied
-        }
-        WireOperationRejectionCode::TargetVaultReadOnly => {
-            OperationRejectionCode::TargetVaultReadOnly
-        }
-        WireOperationRejectionCode::AttachmentStateConflict => {
-            OperationRejectionCode::AttachmentStateConflict
-        }
-        WireOperationRejectionCode::VaultKeySuperseded => {
-            OperationRejectionCode::VaultKeySuperseded
-        }
+    status: u16,
+    body: &[u8],
+) -> SemanticAnswer {
+    match status {
+        200 => match serde_json::from_slice::<WireOutcome>(body) {
+            Ok(outcome) => read_outcome(operation, outcome),
+            Err(_) => SemanticAnswer::Transient,
+        },
+        422 if is_reused_operation_id(body) => SemanticAnswer::IdentityReused,
+        _ => SemanticAnswer::Transient,
     }
 }
 
 /// The Server's one structured way of saying "this Operation ID belongs to other bytes".
-fn reused_operation_id(body: &[u8]) -> bool {
+fn is_reused_operation_id(body: &[u8]) -> bool {
     serde_json::from_slice::<serde_json::Value>(body)
-        .ok()
-        .and_then(|problem| {
-            problem
-                .get("code")
-                .and_then(serde_json::Value::as_str)
-                .map(str::to_owned)
-        })
-        .is_some_and(|code| code == "OPERATION_ID_REUSED")
+        .is_ok_and(|problem| problem["code"] == "OPERATION_ID_REUSED")
 }
 
-impl Runtime {
-    fn current_item_authority_is_visible(
-        &self,
-        snapshot: &ReplicaSnapshot,
-        item: &AuthorityItemRecord,
-    ) -> bool {
-        // Frozen ciphertext can finish while current policy is unknown. Its retained result
-        // does not authorize installing freshly fetched Item authority during that interval.
-        !self.travel_policy_verification_pending(snapshot)
-            && snapshot.bootstrap.state == crate::replica::ReplicaState::Ready
-            && !snapshot
-                .bootstrap
-                .pending_vault_retirements
-                .contains(&item.vault_id)
-            && snapshot
-                .bootstrap
-                .active_generation
-                .as_ref()
-                .is_some_and(|generation| {
-                    snapshot
-                        .bootstrap
-                        .vaults
-                        .contains_key(&(generation.clone(), item.vault_id.clone()))
-                })
+/// An outcome of another kind, or about something else, is not the answer to this Operation.
+fn read_outcome(operation: &OperationRecord, outcome: WireOutcome) -> SemanticAnswer {
+    use OperationKind as Kind;
+    let about_item = |result| match result {
+        ItemOperationResult::Applied { item_id, .. } => {
+            (Some(item_id.as_str()) == operation.target.item_id()).then_some(Ok(Outcome::Applied))
+        }
+        ItemOperationResult::Rejected { code, .. } => Some(rejected(code)),
+    };
+    let about_vault = |vault_id: &str| {
+        let is_same = vault_id == operation.vault_id();
+        (is_same && !matches!(operation.target, ResourceRef::Item { .. }))
+            .then_some(Ok(Outcome::Applied))
+    };
+    let vault_change = |result| match result {
+        VaultMutationOperationResult::Applied { vault_id } => about_vault(&vault_id),
+        VaultMutationOperationResult::Rejected { code } => Some(rejected(code)),
+    };
+    let (operation_id, kind, result) = match outcome {
+        WireOutcome::CreateItem {
+            operation_id,
+            result,
+        } => (operation_id, Kind::CreateItem, about_item(result)),
+        WireOutcome::UpdateItem {
+            operation_id,
+            result,
+        } => (operation_id, Kind::UpdateItem, about_item(result)),
+        WireOutcome::SetItemFavorite {
+            operation_id,
+            result,
+        } => (operation_id, Kind::SetItemFavorite, about_item(result)),
+        WireOutcome::TrashItem {
+            operation_id,
+            result,
+        } => (operation_id, Kind::TrashItem, about_item(result)),
+        WireOutcome::RestoreItem {
+            operation_id,
+            result,
+        } => (operation_id, Kind::RestoreItem, about_item(result)),
+        WireOutcome::MoveItem {
+            operation_id,
+            result,
+        } => (operation_id, Kind::MoveItem, about_item(result)),
+        WireOutcome::PermanentlyDeleteItem {
+            operation_id,
+            result,
+        } => (
+            operation_id,
+            Kind::PermanentlyDeleteItem,
+            about_item(result),
+        ),
+        // A share link is never accepted work of this Device.
+        WireOutcome::CreateShare { .. } => return SemanticAnswer::IdentityReused,
+        WireOutcome::UpdateVault {
+            operation_id,
+            result,
+        } => (operation_id, Kind::UpdateVault, vault_change(result)),
+        WireOutcome::DeleteVault {
+            operation_id,
+            result,
+        } => (operation_id, Kind::DeleteVault, vault_change(result)),
+        WireOutcome::CreateVault {
+            operation_id,
+            result,
+        } => {
+            let result = match result {
+                CreateVaultOperationResult::Applied { vault_id } => about_vault(&vault_id),
+                CreateVaultOperationResult::Rejected { code } => Some(rejected(code)),
+            };
+            (operation_id, Kind::CreateVault, result)
+        }
+        WireOutcome::ImportItems {
+            operation_id,
+            result,
+        } => {
+            let result = match result {
+                ImportItemsOperationResult::Applied {
+                    vault_id,
+                    imported_count,
+                } => about_vault(&vault_id).filter(|_| {
+                    let sent = operation.imported().map(|body| body.items.len());
+                    sent == usize::try_from(imported_count).ok()
+                }),
+                ImportItemsOperationResult::Rejected { code } => Some(rejected(code)),
+            };
+            (operation_id, Kind::ImportItems, result)
+        }
+    };
+    if operation_id != operation.operation_id || kind != operation.kind {
+        return SemanticAnswer::IdentityReused;
     }
+    match result {
+        Some(Ok(outcome)) => SemanticAnswer::Decided(outcome),
+        Some(Err(())) => SemanticAnswer::Transient,
+        None => SemanticAnswer::IdentityReused,
+    }
+}
+
+/// The Server has one set of codes per kind of work. Here they are one set in the same spelling.
+fn rejected(code: impl Serialize) -> Result<Outcome, ()> {
+    serde_json::to_value(code)
+        .and_then(serde_json::from_value)
+        .map(Outcome::Rejected)
+        .map_err(|_| ())
 }

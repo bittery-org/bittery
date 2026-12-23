@@ -63,27 +63,6 @@ pub(crate) enum CurrentAuthority<T> {
     Unavailable,
 }
 
-impl<T> AuthenticatedOutcome<CurrentAuthority<T>> {
-    pub(crate) fn try_map_present<U>(
-        self,
-        map: impl FnOnce(T) -> Result<U, RuntimeError>,
-    ) -> Result<AuthenticatedOutcome<CurrentAuthority<U>>, RuntimeError> {
-        Ok(match self {
-            Self::Ok(CurrentAuthority::Present(value)) => {
-                AuthenticatedOutcome::Ok(CurrentAuthority::Present(map(value)?))
-            }
-            Self::Ok(CurrentAuthority::Absent) => {
-                AuthenticatedOutcome::Ok(CurrentAuthority::Absent)
-            }
-            Self::Ok(CurrentAuthority::Unavailable) => {
-                AuthenticatedOutcome::Ok(CurrentAuthority::Unavailable)
-            }
-            Self::ReauthenticationRequired => AuthenticatedOutcome::ReauthenticationRequired,
-            Self::Transient => AuthenticatedOutcome::Transient,
-        })
-    }
-}
-
 impl<T> AuthenticatedOutcome<T> {
     pub(crate) fn map<U>(self, map: impl FnOnce(T) -> U) -> AuthenticatedOutcome<U> {
         match self {
@@ -97,8 +76,7 @@ impl<T> AuthenticatedOutcome<T> {
 /// What one dispatched Operation attempt brought back, before anyone reads meaning into it.
 ///
 /// Transport status is deliberately preserved rather than interpreted here. Turning this into a
-/// semantic outcome, with fingerprint and Item-version verification, belongs to the outcome and
-/// reconciliation slice.
+/// semantic outcome belongs to `runtime/outcome.rs`.
 pub(crate) struct OperationDispatchResponse {
     pub status: u16,
     pub body: Vec<u8>,
@@ -638,30 +616,8 @@ impl<'transport> AuthHttpClient<'transport> {
         .await
     }
 
-    pub(crate) async fn fetch_retained_item_authority(
-        &self,
-        token: &str,
-        item_id: &str,
-        cancellation: RequestCancellation,
-    ) -> Result<
-        AuthenticatedOutcome<CurrentAuthority<crate::server_contract::ItemResponseDto>>,
-        RuntimeError,
-    > {
-        validate_bearer(token)?;
-        validate_identifier(item_id, "Item")?;
-        let url = self.endpoint(&["api", "v1", "items", item_id])?;
-        self.get_current_authenticated_json(
-            url,
-            VAULT_KEY_RESPONSE_BYTES,
-            token,
-            cancellation,
-            false,
-        )
-        .await
-    }
-
-    /// What a completed Move needs: the Item together with its files, as Bootstrap returns them.
-    pub(crate) async fn fetch_moved_item_authority(
+    /// One Item together with its files, as a refresh returns them.
+    pub(crate) async fn fetch_item_authority(
         &self,
         token: &str,
         item_id: &str,
@@ -683,30 +639,6 @@ impl<'transport> AuthHttpClient<'transport> {
         .await
     }
 
-    /// Complete encrypted Item authority uses Bootstrap's metadata visibility policy. A forbidden
-    /// response remains unavailable; only the Server's explicit404 proves absence.
-    pub(crate) async fn fetch_sync_item_authority(
-        &self,
-        token: &str,
-        item_id: &str,
-        cancellation: RequestCancellation,
-    ) -> Result<
-        AuthenticatedOutcome<Option<crate::server_contract::BootstrapItemResponse>>,
-        RuntimeError,
-    > {
-        validate_bearer(token)?;
-        validate_identifier(item_id, "Item")?;
-        let url = self.endpoint(&["api", "v1", "items", item_id, "authority"])?;
-        self.get_optional_authenticated_json(
-            url,
-            VAULT_KEY_RESPONSE_BYTES,
-            token,
-            cancellation,
-            false,
-        )
-        .await
-    }
-
     async fn get_optional_authenticated_json<T: DeserializeOwned>(
         &self,
         url: Url,
@@ -715,8 +647,7 @@ impl<'transport> AuthHttpClient<'transport> {
         cancellation: RequestCancellation,
         transport_is_transient: bool,
     ) -> Result<AuthenticatedOutcome<Option<T>>, RuntimeError> {
-        // Ordinary authority readers retain their existing access-refusal behavior. Only exact
-        // retained-result completion can use Unavailable to finish a receipt without authority.
+        // For a reader of anything but an Item, a refused access is only an answer to try again.
         Ok(
             match self
                 .get_current_authenticated_json(
@@ -2369,7 +2300,7 @@ mod tests {
                 AuthHttpClient::new(&transport, "https://server.test/prefix", false, metadata())
                     .unwrap();
             let actual = match client
-                .fetch_retained_item_authority("session-7", "item-7", RequestCancellation::new())
+                .fetch_item_authority("session-7", "item-7", RequestCancellation::new())
                 .await
             {
                 Ok(AuthenticatedOutcome::Ok(CurrentAuthority::Unavailable)) => "unavailable",
@@ -2386,7 +2317,7 @@ mod tests {
             assert_eq!(requests[0]["method"], "GET");
             assert_eq!(
                 requests[0]["url"],
-                "https://server.test/prefix/api/v1/items/item-7"
+                "https://server.test/prefix/api/v1/items/item-7/authority"
             );
             assert_eq!(requests[0]["maxResponseBytes"], VAULT_KEY_RESPONSE_BYTES);
         }
@@ -2412,14 +2343,7 @@ mod tests {
                 .unwrap(),
             AuthenticatedOutcome::Transient
         ));
-        assert!(matches!(
-            client
-                .fetch_sync_item_authority("session-7", "item-7", RequestCancellation::new())
-                .await
-                .unwrap(),
-            AuthenticatedOutcome::Transient
-        ));
-        assert_eq!(executor.requests().len(), 2);
+        assert_eq!(executor.requests().len(), 1);
     }
 
     #[tokio::test]

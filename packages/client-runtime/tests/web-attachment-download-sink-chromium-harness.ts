@@ -41,29 +41,28 @@ function sink(state: SinkState) {
 }
 
 Object.assign(globalThis, {
-	async exerciseSelectiveVaultSinks() {
+	async exerciseSinksOfAnEndedAccount() {
 		const composition = createWebClientRuntime({
 			createWorker: () => new Worker("/worker.js", { type: "module" }),
 		});
 		await composition.runtime.request("scope-warmup", "warmup");
 		const grants = composition.attachmentDownloadSinks;
-		const oldScope = grants.captureScope("account-one", "hidden");
+		const oldScope = grants.captureScope("account-one", "vault-one");
 		const cleaned: string[] = [];
 		const add = (
 			accountId: string,
-			vaultId: string,
-			scope = grants.captureScope(accountId, vaultId),
+			scope = grants.captureScope(accountId, "vault-one"),
 		) =>
 			grants.grant({
 				scope,
 				accountId,
-				vaultId,
+				vaultId: "vault-one",
 				attachmentId: "same-attachment",
 				sink: {
 					write: async () => {},
 					commit: async () => {},
 					discard: async () => {
-						cleaned.push(`${accountId}/${vaultId}`);
+						cleaned.push(accountId);
 					},
 				},
 			});
@@ -76,62 +75,35 @@ Object.assign(globalThis, {
 				)
 				.then(JSON.parse);
 		try {
-			add("account-one", "hidden", oldScope);
-			const visible = add("account-one", "visible");
-			add("account-two", "hidden");
+			add("account-one", oldScope);
+			const other = add("account-two");
 			const retirement = await send({
-				type: "retireVaults",
+				type: "retireAccount",
 				accountId: "account-one",
-				vaultIds: ["hidden"],
 			});
 			const cleanedAfterRetire = [...cleaned];
-			let blocked = false;
-			try {
-				add("account-one", "hidden");
-			} catch {
-				blocked = true;
-			}
-			const visibleBegin = await send({
-				type: "begin",
-				capabilityId: visible,
-				requestScope: visible,
-				accountId: "account-one",
-				vaultId: "visible",
-				attachmentId: "same-attachment",
-			});
-			await send({ type: "retireAccount", accountId: "account-one" });
 			await send({
 				type: "completeAccountRetirement",
 				accountId: "account-one",
 			});
-			let stillHidden = false;
-			try {
-				add("account-one", "hidden");
-			} catch {
-				stillHidden = true;
-			}
-			await send({
-				type: "completeVaultRetirement",
-				accountId: "account-one",
-				vaultIds: ["hidden"],
+			const otherBegin = await send({
+				type: "begin",
+				capabilityId: other,
+				requestScope: other,
+				accountId: "account-two",
+				vaultId: "vault-one",
+				attachmentId: "same-attachment",
 			});
 			let oldRejected = false;
 			try {
-				add("account-one", "hidden", oldScope);
+				add("account-one", oldScope);
 			} catch {
 				oldRejected = true;
 			}
-			const fresh = add("account-one", "hidden");
+			const fresh = add("account-one");
 			await grants.release(fresh);
 			await grants.release(fresh);
-			return {
-				retirement,
-				cleanedAfterRetire,
-				blocked,
-				visibleBegin,
-				stillHidden,
-				oldRejected,
-			};
+			return { retirement, cleanedAfterRetire, otherBegin, oldRejected };
 		} finally {
 			await composition.close();
 		}
@@ -430,7 +402,7 @@ Object.assign(globalThis, {
 });
 
 declare global {
-	var exerciseSelectiveVaultSinks: () => Promise<unknown>;
+	var exerciseSinksOfAnEndedAccount: () => Promise<unknown>;
 	var exerciseAttachmentDownloadSink: (downloadUrl: string) => Promise<unknown>;
 	var exerciseAttachmentDownloadTimerProbe: (mode: string) => Promise<unknown>;
 	var exerciseAttachmentDownloadOpenFailureWipe: () => Promise<unknown>;

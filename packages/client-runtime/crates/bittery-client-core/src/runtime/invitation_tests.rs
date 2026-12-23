@@ -184,7 +184,7 @@ impl SerializedHttpExecutor for InvitationServer {
                     "phase": phase, "nextCursor": null, "syncCursor": null, "hasMore": false
                 });
                 page[phase] = if vaults {
-                    json!([*self.vault.lock().unwrap()])
+                    crate::test_fixtures::as_sent([&*self.vault.lock().unwrap()])
                 } else {
                     json!([])
                 };
@@ -311,15 +311,7 @@ impl SerializedHttpExecutor for InvitationServer {
 #[tokio::test]
 async fn vault_member_requires_exact_verified_current_candidate_and_seals_inside_core() {
     let seed = seeded_with_team_vault(true).await;
-    let vault = seed
-        .replica
-        .state
-        .snapshot(&seed.account_id)
-        .unwrap()
-        .bootstrap
-        .snapshot()
-        .visible_vaults[0]
-        .clone();
+    let vault = first_vault(&seed);
     let recipient = crate::test_fixtures::rsa_identity();
     let fingerprint = rsa_public_key_fingerprint(&recipient.public_key).unwrap();
     let server = Arc::new(InvitationServer {
@@ -675,15 +667,7 @@ impl SerializedHttpExecutor for HoldSecondAvailableRead {
 async fn vault_member_held_after_sealing_retires_on_caller_loss_lock_and_replacement() {
     for retirement in ["caller-loss", "lock", "replacement"] {
         let seed = seeded_with_team_vault(true).await;
-        let vault = seed
-            .replica
-            .state
-            .snapshot(&seed.account_id)
-            .unwrap()
-            .bootstrap
-            .snapshot()
-            .visible_vaults[0]
-            .clone();
+        let vault = first_vault(&seed);
         let recipient = crate::test_fixtures::rsa_identity();
         let fingerprint = rsa_public_key_fingerprint(&recipient.public_key).unwrap();
         let inner = Arc::new(InvitationServer {
@@ -754,7 +738,7 @@ async fn vault_member_held_after_sealing_retires_on_caller_loss_lock_and_replace
                 )
                 .is_none());
         } else if retirement == "replacement" {
-            let user_id = runtime.require_snapshot(&account).unwrap().user_id;
+            let user_id = runtime.require_snapshot(&account).unwrap().user_id.clone();
             replica
                 .state
                 .invoke(crate::replica::ReplicaPersistenceRequest::DeleteAccount {
@@ -795,15 +779,7 @@ async fn vault_member_held_after_sealing_retires_on_caller_loss_lock_and_replace
 #[tokio::test]
 async fn existing_recipient_invitation_uses_one_bound_verified_continuation() {
     let seed = seeded_with_team_vault(true).await;
-    let vault = seed
-        .replica
-        .state
-        .snapshot(&seed.account_id)
-        .unwrap()
-        .bootstrap
-        .snapshot()
-        .visible_vaults[0]
-        .clone();
+    let vault = first_vault(&seed);
     let recipient = crate::test_fixtures::rsa_identity();
     let fingerprint = rsa_public_key_fingerprint(&recipient.public_key).unwrap();
     let server = Arc::new(InvitationServer {
@@ -966,15 +942,7 @@ async fn prepared_invitation(
     Arc<TestClock>,
 ) {
     let seed = seeded_with_team_vault(true).await;
-    let vault = seed
-        .replica
-        .state
-        .snapshot(&seed.account_id)
-        .unwrap()
-        .bootstrap
-        .snapshot()
-        .visible_vaults[0]
-        .clone();
+    let vault = first_vault(&seed);
     let recipient = crate::test_fixtures::rsa_identity();
     let fingerprint = rsa_public_key_fingerprint(&recipient.public_key).unwrap();
     let server = Arc::new(InvitationServer {
@@ -1468,4 +1436,9 @@ fn continuation_has_exact_scope_capacity_deadline_and_retirement() {
         "continuationId": "forged", "publicKey": "host-chosen-key"
     }))
     .is_err());
+}
+
+fn first_vault(seed: &Harness) -> AuthorityVaultRecord {
+    let stored = seed.replica.state.snapshot(&seed.account_id).unwrap();
+    crate::test_fixtures::rows(&stored.vaults).remove(0)
 }

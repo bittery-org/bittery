@@ -125,9 +125,7 @@ impl Runtime {
                     },
                 )
                 .await?;
-                let response = flow
-                    .publish(RuntimeResponse::TeamLeft { team_id }, true)
-                    .await?;
+                let response = flow.publish(RuntimeResponse::TeamLeft { team_id }).await?;
                 // The Session is over. Core drops the keys as for any other refused Session; should
                 // that fail, the next refused request does it.
                 let (session, lock_epoch) = (flow.session.clone(), flow.expected.lock_epoch);
@@ -202,7 +200,7 @@ impl Runtime {
                         ));
                     }
                 };
-                flow.publish(response, true).await
+                flow.publish(response).await
             }
             _ => unreachable!("only membership and key requests enter this module"),
         }
@@ -242,22 +240,19 @@ impl Runtime {
     /// A Vault hidden by Travel mode is not visible, so its key stays as it is.
     fn managed_vault(
         &self,
-        expected: &ReplicaSnapshot,
+        expected: &AccountState,
         vault_id: &str,
     ) -> Option<AuthorityVaultRecord> {
         self.replica
             .snapshot(&expected.account_id)?
-            .bootstrap
-            .snapshot()
-            .visible_vaults
-            .into_iter()
-            .find(|vault| {
-                vault.id == vault_id
-                    && matches!(
-                        vault.role,
-                        AuthorityVaultRole::Owner | AuthorityVaultRole::Admin
-                    )
+            .vault(vault_id)
+            .filter(|vault| {
+                matches!(
+                    vault.role,
+                    AuthorityVaultRole::Owner | AuthorityVaultRole::Admin
+                )
             })
+            .cloned()
     }
 
     /// `removed_user_id` is somebody who has just lost access and must not get the new key.

@@ -2,7 +2,7 @@
 use super::{tests, NativeRuntime};
 use bittery_client_core::{
     AccountId, ObservationRequest, RequestCancellation, RuntimeProjection, RuntimeRequest,
-    RuntimeResponse, SecretString, TravelModeCommandResult, TravelModeEnforcement,
+    RuntimeResponse, SecretString, TravelModeCommandResult,
 };
 
 #[path = "native_travel_selection_acceptance.rs"]
@@ -197,8 +197,7 @@ pub(super) async fn exercise(
             },
         )?;
         if !matches!(projection, RuntimeProjection::TravelMode(value)
-            if value.account_id == *account && value.enforcement == TravelModeEnforcement::Unverified
-                && value.last_verified_policy.as_ref().is_some_and(|policy| policy.enabled && policy.hidden_vault_ids == selection))
+            if value.account_id == *account && value.last_verified_policy.as_ref().is_some_and(|policy| policy.enabled && policy.hidden_vault_ids == selection))
         {
             return Err(
                 "Native uncertain Travel projection incorrectly confirmed current policy".into(),

@@ -89,20 +89,22 @@ impl Runtime {
         incarnation: crate::protocol::Incarnation,
     ) -> Result<(), RuntimeError> {
         self.ensure_open()?;
+        if self.replica.snapshot(&account_id).is_some() {
+            return Err(RuntimeError::new(
+                RuntimeErrorCode::AccountAlreadyInstalled,
+                "account is already installed",
+            ));
+        }
+        let installed = crate::test_fixtures::now(self.replica.install(
+            account_id.clone(),
+            user_id,
+            incarnation.clone(),
+            None,
+        ))?;
+        self.replica.cache(installed);
         let _publication = self.publication.lock().expect("publication lock poisoned");
-        self.test_persistence
-            .as_ref()
-            .expect("test Account installation requires in-memory persistence")
-            .install(account_id.clone(), user_id, incarnation.clone())?;
         // A real Sign-in installs an Account already unlocked, with its master unlock key live.
         self.seed_live_master_unlock_key(&account_id, &incarnation);
-        self.replica.cache(
-            self.test_persistence
-                .as_ref()
-                .expect("test Account installation requires in-memory persistence")
-                .snapshot(&account_id)
-                .expect("installed Account must have a snapshot"),
-        );
         self.recovery_accounts
             .lock()
             .expect("recovery Account lock poisoned")
@@ -146,14 +148,14 @@ impl Runtime {
         self.ensure_open()?;
         let snapshot = self
             .replica
-            .install_or_replace(account_id.clone(), user_id, incarnation)
+            .install(account_id.clone(), user_id, incarnation, None)
             .await?;
         let next_lock_epoch = snapshot.lock_epoch;
         self.native_authority.retire_account(&account_id);
         let _biometric_retirement = self.biometric.retire_for_publication(&account_id);
         let _publication = self.publication.lock().expect("publication lock poisoned");
-        let invalidated_delivery = self.invalidate_delivery(&account_id);
         self.replica.cache(snapshot);
+        let invalidated_delivery = self.invalidate_delivery(&account_id);
         self.recovery_accounts
             .lock()
             .expect("recovery Account lock poisoned")
@@ -214,11 +216,7 @@ impl Runtime {
         clock: &dyn Clock,
         entropy: &dyn InstallationEntropy,
     ) -> Result<RuntimeResponse, RuntimeError> {
-        let vaults_on_server = verified
-            .vault_keys
-            .iter()
-            .map(|key| key.vault_id.clone())
-            .collect();
+        let keys_on_server = crate::authentication_installation::keys_on_server(&verified);
         let catalog_guard = self.catalog_transition.lock().await;
         self.ensure_open()?;
         self.require_native_identity_local_unlock_allowed(
@@ -346,9 +344,10 @@ impl Runtime {
         let installed = self
             .persist_account_installation(
                 original_catalog.as_ref(),
-                previous_snapshot.as_ref(),
+                previous_snapshot.as_deref(),
                 InstallationDocuments {
                     metadata: &prepared.metadata,
+                    travel_policy: &prepared.travel_policy,
                     quick_unlock: Some(&prepared.quick_unlock),
                     biometric_unlock: prepared.biometric_unlock.as_ref(),
                     current_session: Some(&prepared.current_session),
@@ -358,20 +357,21 @@ impl Runtime {
         // Before the publication below, so that nothing sends this work with its old key.
         let installed = match installed {
             Ok(snapshot) => self
-                .reseal_waiting_vault_creations(
-                    snapshot.clone(),
+                .adopt_master_unlock_key(
+                    &snapshot,
                     &super::vault_key::VaultKeyMaterial {
                         master_unlock_key: prepared.master_unlock_key.clone(),
                         encrypted_private_key: Some(
                             prepared.current_session.encrypted_private_key.clone(),
                         ),
                     },
-                    &vaults_on_server,
+                    &keys_on_server,
+                    None,
                 )
                 .await
                 .map_err(|error| InstallationCommitFailure::AfterReplica {
                     error,
-                    snapshot: Some(Box::new(snapshot)),
+                    snapshot: Some(snapshot),
                 }),
             Err(failure) => Err(failure),
         };
@@ -384,10 +384,7 @@ impl Runtime {
                 return Err(error);
             }
             Err(InstallationCommitFailure::AfterReplica { error, snapshot }) => {
-                let invalidated = self.fence_authenticated_installation(
-                    snapshot.map(|snapshot| *snapshot),
-                    &account_id,
-                );
+                let invalidated = self.fence_authenticated_installation(snapshot, &account_id);
                 drop(execution_guard);
                 drop(catalog_guard);
                 finish_generation_fence(invalidated);
@@ -428,10 +425,13 @@ impl Runtime {
                 return Err(error);
             }
         };
+        // What is here already is readable at once, also without a connection.
+        let shown = self.decrypt_visible_items(&account_id);
         drop(execution_guard);
         drop(catalog_guard);
         finish_generation_fence(invalidated);
         self.publish_all_unless_closed();
+        shown?;
         if let Some(old_incarnation) = expected_active_incarnation {
             let _ = self
                 .platform_storage
@@ -488,7 +488,7 @@ impl Runtime {
 
     pub(super) fn fence_authenticated_installation(
         &self,
-        snapshot: Option<crate::replica::ReplicaSnapshot>,
+        snapshot: Option<Arc<AccountState>>,
         account_id: &AccountId,
     ) -> Option<Arc<DeliveryToken>> {
         self.native_authority.retire_account(account_id);
@@ -552,7 +552,7 @@ impl Runtime {
 
     fn publish_authenticated_installation(
         &self,
-        snapshot: crate::replica::ReplicaSnapshot,
+        snapshot: Arc<AccountState>,
         account_id: AccountId,
         display_identity: AccountPresentation,
         master_unlock_key: Zeroizing<[u8; 32]>,
@@ -578,7 +578,7 @@ impl Runtime {
     /// installation admission and any required retirement of an existing Account generation.
     pub(super) fn publish_installed_account(
         &self,
-        snapshot: ReplicaSnapshot,
+        snapshot: Arc<AccountState>,
         display_identity: AccountPresentation,
         material: Option<LiveMasterUnlockKey>,
     ) -> Result<Option<Arc<DeliveryToken>>, RuntimeError> {
@@ -607,7 +607,7 @@ impl Runtime {
             self.unlocked_items
                 .lock()
                 .expect("unlocked projection lock poisoned")
-                .insert(account_id.clone(), Vec::new());
+                .insert(account_id.clone(), shown_items::ShownItems::default());
             self.live_master_unlock_keys
                 .lock()
                 .expect("live master unlock key lock poisoned")
@@ -638,36 +638,30 @@ impl Runtime {
 
     pub(crate) async fn commit_quick_unlock(
         &self,
-        snapshot: crate::replica::ReplicaSnapshot,
+        snapshot: Arc<AccountState>,
         prepared: PreparedQuickUnlock,
         execution_guard: tokio::sync::MutexGuard<'_, ()>,
     ) -> Result<RuntimeResponse, RuntimeError> {
         let account_id = snapshot.account_id.clone();
         let user_id = snapshot.user_id.clone();
         // The credentials may be new, and with them the master unlock key. Nothing that is sealed
-        // under the old one may be sent or read after the publication below.
+        // under the old one may be sent or read after the publication below, and nothing of a Vault
+        // that Travel mode hides.
+        let material = super::vault_key::VaultKeyMaterial {
+            master_unlock_key: prepared.master_unlock_key.clone(),
+            encrypted_private_key: Some(prepared.current_session.encrypted_private_key.clone()),
+        };
         let snapshot = self
-            .lock_other_tabs_for_a_new_key(snapshot, &prepared.master_unlock_key)
+            .lock_other_tabs_for_a_new_key(snapshot, &material, &prepared.keys_on_server)
             .await?;
         let snapshot = self
-            .require_current_vault_keys(snapshot, &prepared.master_unlock_key)
-            .await?;
-        let snapshot = self
-            .reseal_waiting_vault_creations(
-                snapshot,
-                &super::vault_key::VaultKeyMaterial {
-                    master_unlock_key: prepared.master_unlock_key.clone(),
-                    encrypted_private_key: Some(
-                        prepared.current_session.encrypted_private_key.clone(),
-                    ),
-                },
-                &prepared.vaults_on_server,
+            .adopt_master_unlock_key(
+                &snapshot,
+                &material,
+                &prepared.keys_on_server,
+                Some(&prepared.travel_policy),
             )
             .await?;
-        {
-            let _publication = self.publication.lock().expect("publication lock poisoned");
-            self.replica.cache(snapshot.clone());
-        }
 
         if let Err(error) = self
             .platform_storage
@@ -738,9 +732,12 @@ impl Runtime {
                 return Err(error);
             }
         };
+        // What is here already is readable at once, also without a connection.
+        let shown = self.decrypt_visible_items(&account_id);
         drop(execution_guard);
         finish_generation_fence(invalidated);
         self.publish_all_unless_closed();
+        shown?;
         // A Session is installed again, so anything parked on one may resume.
         self.note_local_unlock_completed(&account_id).await;
         self.note_session_available(&account_id);
@@ -755,7 +752,7 @@ impl Runtime {
 
     async fn finish_failed_quick_unlock(
         &self,
-        snapshot: &crate::replica::ReplicaSnapshot,
+        snapshot: &AccountState,
         execution_guard: tokio::sync::MutexGuard<'_, ()>,
         error: RuntimeError,
     ) -> Result<RuntimeResponse, RuntimeError> {
@@ -768,7 +765,7 @@ impl Runtime {
 
     pub(super) fn publish_account_unlock(
         &self,
-        expected: &crate::replica::ReplicaSnapshot,
+        expected: &AccountState,
         master_unlock_key: Zeroizing<[u8; 32]>,
         encrypted_private_key: Option<String>,
     ) -> Result<Option<Arc<DeliveryToken>>, RuntimeError> {
@@ -790,7 +787,6 @@ impl Runtime {
                 .contains_key(&expected.account_id)
             || current.incarnation != expected.incarnation
             || current.user_id != expected.user_id
-            || current.revision != expected.revision
             || current.lock_epoch != expected.lock_epoch
         {
             return Err(RuntimeError::new(
@@ -822,16 +818,13 @@ impl Runtime {
         Ok(invalidated)
     }
 
-    fn fence_quick_unlock(
-        &self,
-        expected: &crate::replica::ReplicaSnapshot,
-    ) -> Option<Arc<DeliveryToken>> {
+    fn fence_quick_unlock(&self, expected: &AccountState) -> Option<Arc<DeliveryToken>> {
         self.fence_account_unlock(expected, AccountAccessState::SignedOut)
     }
 
     pub(super) fn fence_account_unlock(
         &self,
-        expected: &crate::replica::ReplicaSnapshot,
+        expected: &AccountState,
         access: AccountAccessState,
     ) -> Option<Arc<DeliveryToken>> {
         let _publication = self.publication.lock().expect("publication lock poisoned");

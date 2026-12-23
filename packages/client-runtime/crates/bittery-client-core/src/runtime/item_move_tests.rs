@@ -106,12 +106,15 @@ impl Harness {
     fn pending(&self) -> Vec<OperationRecord> {
         let snapshot = self.runtime.replica().snapshot(&self.account_id).unwrap();
         assert_eq!(snapshot.failure, None);
-        snapshot.operations
+        snapshot
+            .waiting()
+            .map(|work| work.as_ref().clone())
+            .collect()
     }
 
     fn stored_item(&self) -> AuthorityItemRecord {
         let snapshot = self.runtime.replica().snapshot(&self.account_id).unwrap();
-        snapshot.bootstrap.snapshot().visible_items[0].clone()
+        crate::test_fixtures::rows(&snapshot.items).remove(0)
     }
 
     fn shown_item(&self) -> ItemProjection {
@@ -362,16 +365,14 @@ async fn a_repeated_move_uses_only_the_target_key_the_person_moved_to() {
         &VaultKeyWrapContext::new("vault-2", USER, 1),
     )
     .unwrap();
+    // What a refresh notes about a key that replaces another one of the same version.
+    replaced.confirmed_from = 2;
     let item = harness.stored_item();
-    harness
-        .replica
-        .state
-        .seed_ready_authority(
-            &harness.account_id,
-            vec![personal_vault(TEST_VAULT_ID, USER), replaced],
-            vec![item],
-        )
-        .unwrap();
+    harness.replica.state.seed_cache(
+        &harness.account_id,
+        vec![personal_vault(TEST_VAULT_ID, USER), replaced],
+        vec![item],
+    );
     harness
         .runtime
         .replica()

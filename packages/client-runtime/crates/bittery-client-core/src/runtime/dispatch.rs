@@ -10,20 +10,10 @@
 #[path = "dispatch_failure_scope_tests.rs"]
 mod failure_scope_tests;
 
-#[cfg(test)]
-#[path = "vault_retirement_dispatch_tests.rs"]
-mod vault_retirement_dispatch_tests;
-
-use super::outcome::{CompletionResult, OutcomeResolutionAuthBudget, SemanticAnswer};
-use super::reseal::Resealed;
+use super::changes::AccountScope;
+use super::outcome::{read_dispatch_answer, OutcomeResolutionAuthBudget, SemanticAnswer};
 use super::*;
-use crate::{
-    auth_http::AuthenticatedOutcome,
-    platform_storage::CurrentSessionDocument,
-    replica::{OperationKind, OperationSchedulingState, ReplicaSnapshot},
-    AccountId,
-};
-use async_trait::async_trait;
+use crate::{replica::OperationSchedulingState, AccountId};
 use std::collections::HashMap;
 
 /// How long one local send may hold an Operation before another pass may try it again.
@@ -152,302 +142,17 @@ pub(super) enum DispatchPass {
     WaitFor { milliseconds: u64 },
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-type VaultRetirementFuture<'a> =
-    std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'a>>;
-#[cfg(target_arch = "wasm32")]
-type VaultRetirementFuture<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = ()> + 'a>>;
-
-/// One local cleanup attempt stays owned by the existing dispatch driver across unrelated wakes.
-struct VaultRetirementAttempt<'a> {
-    account_id: AccountId,
-    work: VaultRetirementFuture<'a>,
-}
-
-fn poll_vault_retirement_attempts(
-    active: &mut Vec<VaultRetirementAttempt<'_>>,
-    context: &mut std::task::Context<'_>,
-) -> std::task::Poll<()> {
-    let mut progressed = false;
-    let mut index = 0;
-    while index < active.len() {
-        if active[index].work.as_mut().poll(context).is_ready() {
-            drop(active.swap_remove(index));
-            progressed = true;
-        } else {
-            index += 1;
-        }
-    }
-    if progressed {
-        std::task::Poll::Ready(())
-    } else {
-        std::task::Poll::Pending
-    }
-}
-
 /// What one attempt at one Operation left behind.
 enum AttemptOutcome {
-    /// Backoff moved, or the Server answered. Either way the next scan sees new durable truth.
+    /// Something was stored. The next scan sees it.
     Progressed,
-    /// This Account needs reauthentication. The Operation stays; the scan skips the Account.
+    /// Only an event can change that.
     Parked,
-    /// Local scheduling storage failed; retain this dispatch registration until the next attempt.
+    /// The retry time could not be stored, so only memory can hold the next attempt back.
     RetryAfter { milliseconds: u64 },
 }
 
-/// The fence-safe authenticated send shared by Sync catch-up and the background dispatcher.
-/// Semantic completion belongs to the caller; Bootstrap owns terminal Sync page progress.
-enum ExactSendOutcome {
-    Outcome(crate::replica::ObservedOutcome),
-    IdentityReused,
-    Deferred,
-    RetryScheduled,
-    /// The retry time could not be stored, so only memory can hold the next attempt back.
-    RetryUnscheduled,
-    Reauthenticate,
-}
-
-pub(super) struct ProductionOperationPort<'a> {
-    runtime: &'a Runtime,
-    account_id: AccountId,
-    http: AuthHttpClient<'a>,
-    session: tokio::sync::Mutex<CurrentSessionDocument>,
-}
-
-fn import_exchange<T>(
-    result: Result<AuthenticatedOutcome<T>, RuntimeError>,
-) -> Result<T, super::import_executor::ImportExecutorError> {
-    match result {
-        Ok(AuthenticatedOutcome::Ok(value)) => Ok(value),
-        Ok(AuthenticatedOutcome::ReauthenticationRequired) => {
-            Err(super::import_executor::ImportExecutorError::Unauthorized)
-        }
-        Ok(AuthenticatedOutcome::Transient) | Err(_) => {
-            Err(super::import_executor::ImportExecutorError::Retryable)
-        }
-    }
-}
-
-#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
-#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
-impl super::import_executor::ImportExecutorPort for ProductionOperationPort<'_> {
-    async fn lookup(
-        &self,
-        operation: &OperationRecord,
-    ) -> Result<
-        Option<super::import_executor::ImportExchangeResponse>,
-        super::import_executor::ImportExecutorError,
-    > {
-        let session = self.session.lock().await;
-        import_exchange(
-            self.http
-                .fetch_operation_outcome(
-                    session.token.as_ref(),
-                    &operation.operation_id,
-                    RequestCancellation::new(),
-                )
-                .await,
-        )?
-        .map(|value| {
-            serde_json::to_vec(&value)
-                .map(|body| super::import_executor::ImportExchangeResponse { status: 200, body })
-                .map_err(|_| super::import_executor::ImportExecutorError::Retryable)
-        })
-        .transpose()
-    }
-    async fn post_exact(
-        &self,
-        operation: &OperationRecord,
-    ) -> Result<
-        super::import_executor::ImportExchangeResponse,
-        super::import_executor::ImportExecutorError,
-    > {
-        let session = self.session.lock().await;
-        let value = import_exchange(
-            self.http
-                .dispatch_operation(
-                    session.token.as_ref(),
-                    &operation.operation_id,
-                    &operation.request,
-                    RequestCancellation::new(),
-                )
-                .await,
-        )?;
-        Ok(super::import_executor::ImportExchangeResponse {
-            status: value.status,
-            body: value.body,
-        })
-    }
-    async fn renew_session(&self) -> Result<(), super::import_executor::ImportExecutorError> {
-        let mut session = self.session.lock().await;
-        *session = self
-            .runtime
-            .renew_session(
-                &self.account_id,
-                &session,
-                &self.http,
-                RequestCancellation::new(),
-            )
-            .await
-            .map_err(|error| match error.code {
-                RuntimeErrorCode::AuthenticationRequired => {
-                    super::import_executor::ImportExecutorError::Unauthorized
-                }
-                _ => super::import_executor::ImportExecutorError::Retryable,
-            })?;
-        Ok(())
-    }
-}
-
 impl Runtime {
-    /// Proves a lookup hint by replaying the exact accepted request while Sync owns the Account
-    /// fence. This completes semantics without page progress; Bootstrap advances the terminal
-    /// page Cursor only after every event succeeds.
-    pub(super) async fn replay_lookup_hint_for_sync_fenced(
-        &self,
-        snapshot: &ReplicaSnapshot,
-        operation: &OperationRecord,
-        http: &AuthHttpClient<'_>,
-        session: &mut CurrentSessionDocument,
-        auth_budget: &mut OutcomeResolutionAuthBudget,
-    ) -> CompletionResult {
-        match self
-            .send_exact_operation_fenced(snapshot, operation, http, session, auth_budget)
-            .await
-        {
-            ExactSendOutcome::Outcome(outcome) => {
-                self.complete_operation_fenced_with_auth_budget(
-                    &snapshot.account_id,
-                    operation,
-                    outcome,
-                    http,
-                    session,
-                    auth_budget,
-                )
-                .await
-            }
-            ExactSendOutcome::IdentityReused => {
-                self.fail_account_module_fenced(&snapshot.account_id).await
-            }
-            ExactSendOutcome::Deferred
-            | ExactSendOutcome::RetryScheduled
-            | ExactSendOutcome::RetryUnscheduled => CompletionResult::Retry,
-            ExactSendOutcome::Reauthenticate => CompletionResult::Reauthenticate,
-        }
-    }
-
-    /// Sends the immutable accepted request under a caller-held Account execution fence.
-    ///
-    /// This is the sole exact-send Session-renewal and transport-classification policy. Failures
-    /// move the durable Operation schedule here, before either caller decides how to continue.
-    async fn send_exact_operation_fenced(
-        &self,
-        snapshot: &ReplicaSnapshot,
-        operation: &OperationRecord,
-        http: &AuthHttpClient<'_>,
-        session: &mut CurrentSessionDocument,
-        auth_budget: &mut OutcomeResolutionAuthBudget,
-    ) -> ExactSendOutcome {
-        let Ok(now_ms) = self.clock.now_ms() else {
-            return ExactSendOutcome::Deferred;
-        };
-        if operation.scheduling.not_before_ms > now_ms {
-            return ExactSendOutcome::Deferred;
-        }
-
-        let account_id = &snapshot.account_id;
-        let cancellation = RequestCancellation::new();
-        let mut answer = http
-            .dispatch_operation(
-                session.token.as_ref(),
-                &operation.operation_id,
-                &operation.request,
-                cancellation.clone(),
-            )
-            .await;
-
-        if matches!(answer, Ok(AuthenticatedOutcome::ReauthenticationRequired)) {
-            if !auth_budget.consume_renewal() {
-                self.persist_backoff(snapshot, operation).await;
-                self.mark_reauthentication_required(account_id);
-                return ExactSendOutcome::Reauthenticate;
-            }
-            match self
-                .renew_session(account_id, session, http, cancellation.clone())
-                .await
-            {
-                Ok(renewed) => {
-                    *session = renewed;
-                    answer = http
-                        .dispatch_operation(
-                            session.token.as_ref(),
-                            &operation.operation_id,
-                            &operation.request,
-                            cancellation,
-                        )
-                        .await;
-                }
-                Err(error) if error.code == RuntimeErrorCode::AuthenticationRequired => {
-                    self.persist_backoff(snapshot, operation).await;
-                    self.mark_reauthentication_required(account_id);
-                    return ExactSendOutcome::Reauthenticate;
-                }
-                Err(_) => {
-                    return self.schedule_exact_retry(snapshot, operation).await;
-                }
-            }
-        }
-
-        match answer {
-            Ok(AuthenticatedOutcome::Ok(response)) => {
-                match self.read_dispatch_answer(operation, response.status, &response.body) {
-                    SemanticAnswer::Outcome(outcome) => ExactSendOutcome::Outcome(outcome),
-                    SemanticAnswer::IdentityReused => ExactSendOutcome::IdentityReused,
-                    SemanticAnswer::Undecided | SemanticAnswer::Transient => {
-                        self.schedule_exact_retry(snapshot, operation).await
-                    }
-                    SemanticAnswer::ReauthenticationRequired => ExactSendOutcome::Reauthenticate,
-                }
-            }
-            Ok(AuthenticatedOutcome::ReauthenticationRequired) => {
-                self.persist_backoff(snapshot, operation).await;
-                self.mark_reauthentication_required(account_id);
-                ExactSendOutcome::Reauthenticate
-            }
-            Ok(AuthenticatedOutcome::Transient) | Err(_) => {
-                self.schedule_exact_retry(snapshot, operation).await
-            }
-        }
-    }
-
-    async fn schedule_exact_retry(
-        &self,
-        snapshot: &ReplicaSnapshot,
-        operation: &OperationRecord,
-    ) -> ExactSendOutcome {
-        if self.persist_backoff(snapshot, operation).await {
-            ExactSendOutcome::RetryScheduled
-        } else {
-            ExactSendOutcome::RetryUnscheduled
-        }
-    }
-
-    /// Another attempt later. Without a stored retry time this dispatcher itself waits, so failing
-    /// storage never turns one Operation into a busy loop.
-    async fn retry_later(
-        &self,
-        snapshot: &ReplicaSnapshot,
-        operation: &OperationRecord,
-    ) -> AttemptOutcome {
-        if self.persist_backoff(snapshot, operation).await {
-            AttemptOutcome::Progressed
-        } else {
-            AttemptOutcome::RetryAfter {
-                milliseconds: BASE_BACKOFF_MS,
-            }
-        }
-    }
-
     /// The Runtime's only background loop: it owns every accepted Operation until an authoritative
     /// semantic outcome ends it.
     ///
@@ -469,128 +174,35 @@ impl Runtime {
         );
     }
 
-    async fn run_dispatch_loop(&self) {
-        let mut retirements = Vec::new();
+    async fn closing(&self) {
         loop {
             let mut wake = std::pin::pin!(self.dispatch_wake.notified());
             wake.as_mut().enable();
             if self.is_closed() {
                 return;
             }
-            self.admit_vault_retirement_attempts(&mut retirements);
-            let active_accounts = retirements
-                .iter()
-                .map(|attempt| attempt.account_id.clone())
-                .collect();
-            let mut scan = std::pin::pin!(self.scan_eligible_operations(false, &active_accounts));
-            let mut retirement_completed = false;
-            // A wake may add another Account's cleanup while ordinary HTTP is in flight. Keep
-            // that exact dispatch future alive; a wake is not permission to cancel its request.
-            let pass = loop {
-                let mut changed = std::pin::pin!(self.dispatch_wake.notified());
-                changed.as_mut().enable();
-                if self.is_closed() {
-                    return;
-                }
-                self.admit_vault_retirement_attempts(&mut retirements);
-                let completed = std::future::poll_fn(|context| {
-                    poll_vault_retirement_attempts(&mut retirements, context)
-                });
-                tokio::select! {
-                    pass = &mut scan => break pass,
-                    () = completed => retirement_completed = true,
-                    () = changed => {},
-                }
-            };
+            wake.await;
+        }
+    }
+
+    async fn run_dispatch_loop(&self) {
+        loop {
+            let mut wake = std::pin::pin!(self.dispatch_wake.notified());
+            wake.as_mut().enable();
             if self.is_closed() {
                 return;
             }
-            // The preserved scan excludes its original active retirement Accounts. Even a stale
-            // cleanup attempt that another caller already finished must release that exclusion.
-            // Its completion need not publish another wake, so scan fresh before parking.
-            if retirement_completed || matches!(pass, DispatchPass::Progressed) {
-                continue;
-            }
-            let retirement_deadline = self.admit_vault_retirement_attempts(&mut retirements);
-            let retirement_wait = retirement_deadline.and_then(|deadline| {
-                self.clock
-                    .now_ms()
-                    .ok()
-                    .map(|now| deadline.saturating_sub(now))
-            });
-            let wait = match (pass, retirement_wait) {
-                (DispatchPass::WaitFor { milliseconds }, Some(retirement)) => {
-                    Some(milliseconds.min(retirement))
-                }
-                (DispatchPass::WaitFor { milliseconds }, None) => Some(milliseconds),
-                (_, retirement) => retirement,
+            let pass = tokio::select! {
+                pass = self.dispatch_eligible_operations() => pass,
+                () = self.closing() => return,
             };
-            let completed = std::future::poll_fn(|context| {
-                poll_vault_retirement_attempts(&mut retirements, context)
-            });
-            match wait {
-                Some(milliseconds) => tokio::select! {
-                    () = completed => {},
+            match pass {
+                DispatchPass::Progressed => {}
+                DispatchPass::WaitFor { milliseconds } => tokio::select! {
                     () = wake => {},
                     () = self.device_timer.sleep_ms(milliseconds) => {},
                 },
-                None => tokio::select! { () = completed => {}, () = wake => {} },
-            }
-        }
-    }
-
-    fn admit_vault_retirement_attempts<'a>(
-        &'a self,
-        active: &mut Vec<VaultRetirementAttempt<'a>>,
-    ) -> Option<u64> {
-        let now = self.clock.now_ms().ok()?;
-        let mut earliest: Option<u64> = None;
-        for snapshot in self.replica.snapshots() {
-            if self.account_teardown_is_pending(&snapshot.account_id)
-                || !self.has_vault_retirement_work(&snapshot)
-                || active
-                    .iter()
-                    .any(|attempt| attempt.account_id == snapshot.account_id)
-            {
-                continue;
-            }
-            let deadline = self.vault_retirement_retry_deadline(&snapshot);
-            if deadline > now {
-                earliest = Some(earliest.map_or(deadline, |old| old.min(deadline)));
-                continue;
-            }
-            active.push(VaultRetirementAttempt {
-                account_id: snapshot.account_id.clone(),
-                work: Box::pin(async move {
-                    // Retain the failed attempt's existing backoff inside this same owner even if
-                    // an initial storage failure prevented publication of a foreground proof.
-                    match self.attempt_vault_retirement(snapshot).await {
-                        DispatchPass::Progressed => {}
-                        DispatchPass::WaitFor { milliseconds } => {
-                            self.device_timer.sleep_ms(milliseconds).await
-                        }
-                        DispatchPass::Parked => self.device_timer.sleep_ms(BASE_BACKOFF_MS).await,
-                    }
-                }),
-            });
-        }
-        earliest
-    }
-
-    async fn attempt_vault_retirement(&self, snapshot: ReplicaSnapshot) -> DispatchPass {
-        let Ok(execution) = self.account_execution_lock(&snapshot.account_id) else {
-            return DispatchPass::Parked;
-        };
-        let _execution = execution.lock().await;
-        match self.resume_vault_retirements(&snapshot).await {
-            Ok(()) => DispatchPass::Progressed,
-            Err(_) => {
-                if let Ok(now) = self.clock.now_ms() {
-                    self.defer_vault_retirements(&snapshot, now.saturating_add(BASE_BACKOFF_MS));
-                }
-                DispatchPass::WaitFor {
-                    milliseconds: BASE_BACKOFF_MS,
-                }
+                DispatchPass::Parked => wake.await,
             }
         }
     }
@@ -611,599 +223,265 @@ impl Runtime {
         self.publish_all_unless_closed();
     }
 
-    /// Finds the first Operation this Device may send right now, and says what to do afterwards.
-    #[cfg(test)]
-    pub(super) async fn dispatch_eligible_operations(&self) -> DispatchPass {
-        self.scan_eligible_operations(true, &HashSet::new()).await
-    }
-
-    fn dispatch_account_is_eligible(&self, captured: &ReplicaSnapshot) -> bool {
-        let Some(current) = self.replica.snapshot(&captured.account_id) else {
-            return false;
-        };
-        current.incarnation == captured.incarnation
-            && current.user_id == captured.user_id
-            && current.lock_epoch == captured.lock_epoch
-            && current.failure.is_none()
-            && self.completion_scope_is_current(&current)
-            && !self.has_vault_retirement_work(&current)
+    fn dispatch_account_is_eligible(&self, state: &AccountState) -> bool {
+        let account_id = &state.account_id;
+        !self.is_closed()
+            && state.failure.is_none()
+            && !self.account_teardown_is_pending(account_id)
+            && !self.account_access_retirement_is_pending(account_id)
+            && !self
+                .lock_epoch_pending
+                .lock()
+                .expect("pending lock epoch lock poisoned")
+                .contains_key(account_id)
             && self
                 .waiting_reasons
                 .lock()
                 .expect("waiting reason lock poisoned")
-                .get(&current.account_id)
+                .get(account_id)
                 != Some(&AccountWaitingReason::ReauthenticationRequired)
     }
 
-    async fn scan_eligible_operations(
-        &self,
-        drive_retirements: bool,
-        active_retirements: &HashSet<AccountId>,
-    ) -> DispatchPass {
+    /// Refused work waits for the keys of an unlocked Account, and for the refresh that brings the
+    /// new one.
+    fn can_be_attempted(&self, state: &AccountState, operation: &OperationRecord) -> bool {
+        !operation.superseded
+            || (!state.needs_refresh
+                && self
+                    .copy_live_vault_key_material(&state.account_id, &state.incarnation)
+                    .is_some())
+    }
+
+    /// Sends the first Operation this Device may send right now, and says what to do afterwards.
+    pub(super) async fn dispatch_eligible_operations(&self) -> DispatchPass {
         let Ok(now_ms) = self.clock.now_ms() else {
             return DispatchPass::Parked;
         };
         let mut earliest: Option<u64> = None;
-        let mut leased_elsewhere = false;
-        'accounts: for captured in self.replica.snapshots() {
-            // Earlier Accounts can await HTTP while another Account gains a physical retirement
-            // journal. Read that Account again at admission instead of relying on the old scan.
-            let Some(snapshot) = self.replica.snapshot(&captured.account_id) else {
-                continue;
-            };
-            if snapshot.incarnation != captured.incarnation {
-                continue;
-            }
-            if active_retirements.contains(&snapshot.account_id) {
-                continue;
-            }
-            // Visibility retirement is local work, independent of Session availability and of
-            // whether any accepted Operation remains. It must precede ordinary dispatch.
-            if !self.account_teardown_is_pending(&snapshot.account_id)
-                && self.has_vault_retirement_work(&snapshot)
-            {
-                if !drive_retirements {
-                    continue;
+        let mut wait_until = |deadline: u64| {
+            earliest = Some(earliest.map_or(deadline, |current| current.min(deadline)));
+        };
+        for account in self.replica.snapshots() {
+            let account_id = &account.account_id;
+            for operation in account.waiting() {
+                // An earlier attempt may have changed the Account, so it is read again.
+                let Some(state) = self.replica.snapshot(account_id) else {
+                    break;
+                };
+                if !self.dispatch_account_is_eligible(&state) {
+                    break;
                 }
-                let deadline = self.vault_retirement_retry_deadline(&snapshot);
-                if deadline > now_ms {
-                    earliest = Some(earliest.map_or(deadline, |current| current.min(deadline)));
-                    continue;
-                }
-                match self.attempt_vault_retirement(snapshot).await {
-                    DispatchPass::Progressed => return DispatchPass::Progressed,
-                    DispatchPass::WaitFor { milliseconds } => {
-                        let deadline = now_ms.saturating_add(milliseconds);
-                        earliest = Some(earliest.map_or(deadline, |current| current.min(deadline)));
-                    }
-                    DispatchPass::Parked => {}
-                }
-                continue;
-            }
-            if snapshot.operations.is_empty() || !self.dispatch_account_is_eligible(&snapshot) {
-                continue;
-            }
-            let mut account_earliest: Option<u64> = None;
-            let mut account_leased_elsewhere = false;
-            for operation in &snapshot.operations {
-                if !self.dispatch_account_is_eligible(&snapshot) {
-                    continue 'accounts;
-                }
-                if operation.scheduling.not_before_ms > now_ms {
-                    account_earliest = Some(
-                        account_earliest.map_or(operation.scheduling.not_before_ms, |current| {
-                            current.min(operation.scheduling.not_before_ms)
-                        }),
-                    );
-                    continue;
-                }
-                let Some(lease) = self
-                    .dispatch_leases
-                    .acquire(&operation.operation_id, now_ms)
-                else {
-                    account_leased_elsewhere = true;
-                    if let Some(deadline) = self.dispatch_leases.deadline(&operation.operation_id) {
-                        account_earliest = Some(
-                            account_earliest.map_or(deadline, |current| current.min(deadline)),
-                        );
-                    }
+                let operation_id = operation.operation_id.as_str();
+                let Some(operation) = state.operation(operation_id) else {
                     continue;
                 };
-                match self.attempt_dispatch(&snapshot, operation).await {
-                    AttemptOutcome::Progressed => {
-                        drop(lease);
-                        return DispatchPass::Progressed;
-                    }
-                    AttemptOutcome::Parked => {
-                        drop(lease);
-                        // A selective Import fence must not starve another Vault or Account.
-                        // Continue this finite scan; never report progress merely to retry it.
-                    }
+                if operation.rejected.is_some() || !self.can_be_attempted(&state, operation) {
+                    continue;
+                }
+                if operation.scheduling.not_before_ms > now_ms {
+                    wait_until(operation.scheduling.not_before_ms);
+                    continue;
+                }
+                let Some(lease) = self.dispatch_leases.acquire(operation_id, now_ms) else {
+                    let deadline = self.dispatch_leases.deadline(operation_id);
+                    wait_until(deadline.unwrap_or(now_ms.saturating_add(DISPATCH_LEASE_MS)));
+                    continue;
+                };
+                match self.attempt_dispatch(account_id, operation_id).await {
+                    AttemptOutcome::Progressed => return DispatchPass::Progressed,
+                    AttemptOutcome::Parked => {}
                     AttemptOutcome::RetryAfter { milliseconds } => {
-                        let deadline = self
-                            .clock
-                            .now_ms()
-                            .unwrap_or(now_ms)
-                            .saturating_add(milliseconds);
+                        let now_ms = self.clock.now_ms().unwrap_or(now_ms);
+                        let deadline = now_ms.saturating_add(milliseconds);
                         lease.defer_until(deadline);
-                        account_earliest = Some(
-                            account_earliest.map_or(deadline, |current| current.min(deadline)),
-                        );
+                        wait_until(deadline);
                     }
                 }
-            }
-            // An awaited attempt may have parked the whole Account. Its stale deadlines
-            // cannot schedule a wake; other Accounts keep their own eligible deadlines.
-            if self.dispatch_account_is_eligible(&snapshot) {
-                if let Some(deadline) = account_earliest {
-                    earliest = Some(earliest.map_or(deadline, |current| current.min(deadline)));
-                }
-                leased_elsewhere |= account_leased_elsewhere;
             }
         }
         match earliest {
             Some(deadline) => DispatchPass::WaitFor {
                 milliseconds: deadline.saturating_sub(now_ms).max(1),
             },
-            None if leased_elsewhere => DispatchPass::WaitFor {
-                milliseconds: DISPATCH_LEASE_MS,
-            },
             None => DispatchPass::Parked,
         }
     }
 
-    /// Replays one Operation's immutable bytes against the Session that is current right now.
-    ///
-    /// Every exit either moves durable backoff, parks the Account on a Session, or records that
-    /// the Server already holds an answer. That is what keeps the loop from spinning.
-    async fn attempt_dispatch(
-        &self,
-        snapshot: &ReplicaSnapshot,
-        operation: &OperationRecord,
-    ) -> AttemptOutcome {
-        if operation.superseded {
-            return self.attempt_reseal(snapshot, operation).await;
-        }
-        if operation.kind == OperationKind::ImportItems {
-            return self.attempt_import_dispatch(snapshot, operation).await;
-        }
-        let account_id = snapshot.account_id.clone();
-        let expected_incarnation = snapshot.incarnation.clone();
-        let execution_lock = match self.account_execution_lock(&account_id) {
-            Ok(lock) => lock,
-            Err(_) => return AttemptOutcome::Parked,
-        };
-        let _execution_guard = execution_lock.lock().await;
-        // Another tab may have sent it while this one waited.
-        let turn = self.take_turn_fenced(&account_id).await;
-        if self.is_closed() || self.account_teardown_is_pending(&account_id) {
-            return AttemptOutcome::Parked;
-        }
-        let Some(snapshot) = self.replica.snapshot(&account_id) else {
-            return AttemptOutcome::Progressed;
-        };
-        if snapshot.incarnation != expected_incarnation {
-            return AttemptOutcome::Progressed;
-        }
-        let Some(operation) = snapshot
-            .operations
-            .iter()
-            .find(|candidate| candidate.operation_id == operation.operation_id)
-            .cloned()
-        else {
-            return AttemptOutcome::Progressed;
-        };
-        let Ok(now_ms) = self.clock.now_ms() else {
-            return AttemptOutcome::Parked;
-        };
-        if operation.scheduling.not_before_ms > now_ms {
-            return AttemptOutcome::Progressed;
-        }
-        let account_id = &snapshot.account_id;
-        let Some(auth_config) = self.auth_client_config.clone() else {
-            return AttemptOutcome::Parked;
-        };
-        let metadata = match self
-            .platform_storage
-            .load_account_metadata(account_id, &snapshot.incarnation)
-            .await
-        {
-            Ok(Some(metadata)) => metadata,
-            Ok(None) => {
-                self.mark_reauthentication_required(account_id);
-                return AttemptOutcome::Parked;
-            }
-            Err(_) => {
-                return self.retry_later(&snapshot, &operation).await;
-            }
-        };
-        let session = match self
-            .effective_session(account_id, &snapshot.incarnation)
-            .await
-        {
-            Ok(Some(session)) => session,
-            // No Session is the same answer as an unrenewable one: preserve the Operation and say
-            // what the Account is waiting for.
-            Ok(None) => {
-                self.mark_reauthentication_required(account_id);
-                return AttemptOutcome::Parked;
-            }
-            Err(_) => {
-                return self.retry_later(&snapshot, &operation).await;
-            }
-        };
-        let http = match AuthHttpClient::new(
-            &self.http_transport,
-            &metadata.normalized_server_url,
-            metadata.insecure_transport_confirmed,
-            auth_config,
-        ) {
-            Ok(http) => http,
-            Err(_) => {
-                return self.retry_later(&snapshot, &operation).await;
-            }
-        };
-        self.send_with_session(&snapshot, &operation, &http, session, turn.is_some())
-            .await
-    }
-
-    /// Seals superseded work again, so that the next pass sends it as new work.
-    ///
-    /// It waits while the Account is locked or its authority is not refreshed yet. The end of a
-    /// refresh wakes the dispatcher.
-    async fn attempt_reseal(
-        &self,
-        captured: &ReplicaSnapshot,
-        operation: &OperationRecord,
-    ) -> AttemptOutcome {
-        let account_id = &captured.account_id;
+    /// Sends the exact bytes of one Operation and stores what the Server decided.
+    async fn attempt_dispatch(&self, account_id: &AccountId, operation_id: &str) -> AttemptOutcome {
         let Ok(execution_lock) = self.account_execution_lock(account_id) else {
             return AttemptOutcome::Parked;
         };
         let _execution_guard = execution_lock.lock().await;
-        let Some(snapshot) = self.replica.snapshot(account_id) else {
+        // Another tab may have sent it while this one waited.
+        let _turn = self.take_turn(account_id).await;
+        let Some(state) = self.replica.snapshot(account_id) else {
             return AttemptOutcome::Progressed;
         };
-        let Some(operation) = snapshot
-            .operations
-            .iter()
-            .find(|candidate| candidate.operation_id == operation.operation_id)
-            .filter(|_| snapshot.incarnation == captured.incarnation)
-        else {
+        let Some(operation) = state.operation(operation_id) else {
             return AttemptOutcome::Progressed;
         };
-        if !self.dispatch_account_is_eligible(&snapshot)
-            || snapshot.bootstrap.state != crate::replica::ReplicaState::Ready
-            || self
-                .copy_live_vault_key_material(account_id, &snapshot.incarnation)
-                .is_none()
-        {
+        let Ok(now_ms) = self.clock.now_ms() else {
+            return AttemptOutcome::Parked;
+        };
+        if !self.dispatch_account_is_eligible(&state) {
             return AttemptOutcome::Parked;
         }
-        let mutation = match self.seal_again(&snapshot, operation) {
-            Resealed::Work(work, overlay) => PlanMutation::ReplaceSealedOperation {
-                operation_id: operation.operation_id.clone(),
-                operation: work,
-                overlay,
-            },
-            Resealed::Unsaved(overlays) => PlanMutation::KeepUnsavedWork {
-                operation_id: operation.operation_id.clone(),
-                overlays,
-            },
-            Resealed::NotYet => {
-                // Refused for a newer key that this Device has not seen. The delay keeps a Server
-                // that contradicts itself from starting one refresh after the other.
-                let attempt = self.retry_later(&snapshot, operation).await;
-                let _ = self.require_authority_refresh(account_id).await;
-                return attempt;
-            }
+        if operation.rejected.is_some() || operation.scheduling.not_before_ms > now_ms {
+            return AttemptOutcome::Progressed;
+        }
+        let scope = AccountScope::from(&state);
+        let result = if operation.superseded {
+            self.attempt_reseal(&scope, operation_id).await
+        } else {
+            self.send(&scope, operation).await
         };
-        match self
-            .commit_completion_fenced(account_id, &snapshot, vec![mutation])
-            .await
-        {
-            CompletionResult::Completed => AttemptOutcome::Progressed,
-            _ => self.retry_later(&snapshot, operation).await,
+        match result {
+            Ok(outcome) => outcome,
+            Err(error) if error.code == RuntimeErrorCode::AuthenticationRequired => {
+                self.mark_reauthentication_required(account_id);
+                AttemptOutcome::Parked
+            }
+            Err(_) => self.retry_later(&scope, operation_id).await,
         }
     }
 
-    async fn attempt_import_dispatch(
+    async fn send(
         &self,
-        snapshot: &ReplicaSnapshot,
+        scope: &AccountScope,
         operation: &OperationRecord,
-    ) -> AttemptOutcome {
-        let account_id = snapshot.account_id.clone();
-        let Some(auth_config) = self.auth_client_config.clone() else {
-            return AttemptOutcome::Parked;
+    ) -> Result<AttemptOutcome, RuntimeError> {
+        let account_id = &scope.account_id;
+        let session_required = || {
+            RuntimeError::new(
+                RuntimeErrorCode::AuthenticationRequired,
+                "no Session is left",
+            )
         };
-        let metadata = match self
+        let metadata = self
             .platform_storage
-            .load_account_metadata(&account_id, &snapshot.incarnation)
-            .await
-        {
-            Ok(Some(metadata)) => metadata,
-            Ok(None) => {
-                self.mark_reauthentication_required(&account_id);
-                return AttemptOutcome::Parked;
-            }
-            Err(_) => {
-                return if self.persist_backoff(snapshot, operation).await {
-                    AttemptOutcome::Progressed
-                } else {
-                    AttemptOutcome::Parked
-                };
-            }
-        };
-        let session = match self
-            .effective_session(&account_id, &snapshot.incarnation)
-            .await
-        {
-            Ok(Some(session)) => session,
-            Ok(None) => {
-                self.mark_reauthentication_required(&account_id);
-                return AttemptOutcome::Parked;
-            }
-            Err(_) => {
-                return if self.persist_backoff(snapshot, operation).await {
-                    AttemptOutcome::Progressed
-                } else {
-                    AttemptOutcome::Parked
-                };
-            }
-        };
-        let http = match AuthHttpClient::new(
+            .load_account_metadata(account_id, &scope.incarnation)
+            .await?
+            .ok_or_else(session_required)?;
+        let mut session = self
+            .effective_session(account_id, &scope.incarnation)
+            .await?
+            .ok_or_else(session_required)?;
+        let http = AuthHttpClient::new(
             &self.http_transport,
             &metadata.normalized_server_url,
             metadata.insecure_transport_confirmed,
-            auth_config,
-        ) {
-            Ok(http) => http,
-            Err(_) => {
-                return if self.persist_backoff(snapshot, operation).await {
-                    AttemptOutcome::Progressed
-                } else {
-                    AttemptOutcome::Parked
-                };
-            }
-        };
-        let port = ProductionOperationPort {
-            runtime: self,
-            account_id: account_id.clone(),
-            http,
-            session: tokio::sync::Mutex::new(session),
-        };
-        match self
-            .drive_import_executor_cycle(&account_id, &operation.operation_id, &port)
-            .await
-        {
-            Ok(
-                super::import_executor::ImportExecutorPass::Completed
-                | super::import_executor::ImportExecutorPass::RetryScheduled,
-            ) => AttemptOutcome::Progressed,
-            Ok(
-                super::import_executor::ImportExecutorPass::ParkedFenced
-                | super::import_executor::ImportExecutorPass::ReauthenticationRequired,
-            ) => AttemptOutcome::Parked,
-            Err(error) => match error.code {
-                RuntimeErrorCode::InvariantViolation => {
-                    self.fail_import_dispatch(snapshot, operation).await
-                }
-                RuntimeErrorCode::AuthenticationRequired
-                | RuntimeErrorCode::AuthenticationUnavailable => {
-                    self.mark_reauthentication_required(&account_id);
-                    AttemptOutcome::Parked
-                }
-                RuntimeErrorCode::RuntimeClosed
-                | RuntimeErrorCode::Cancelled
-                | RuntimeErrorCode::AccountMissing
-                | RuntimeErrorCode::AccountFailed => AttemptOutcome::Parked,
-                _ => {
-                    if self.persist_backoff(snapshot, operation).await {
-                        AttemptOutcome::Progressed
-                    } else {
-                        AttemptOutcome::Parked
-                    }
-                }
-            },
-        }
-    }
-
-    async fn fail_import_dispatch(
-        &self,
-        snapshot: &ReplicaSnapshot,
-        operation: &OperationRecord,
-    ) -> AttemptOutcome {
-        let Ok(execution_lock) = self.account_execution_lock(&snapshot.account_id) else {
-            return AttemptOutcome::Parked;
-        };
-        let _execution_guard = execution_lock.lock().await;
-        // The executor released execution before returning its local error. Never apply that
-        // error to authority accepted in the meantime, and retry a failed failure write normally.
-        self.fail_dispatch_at_snapshot(snapshot, operation).await
-    }
-
-    async fn send_with_session(
-        &self,
-        snapshot: &ReplicaSnapshot,
-        operation: &OperationRecord,
-        http: &AuthHttpClient<'_>,
-        mut session: CurrentSessionDocument,
-        has_turn: bool,
-    ) -> AttemptOutcome {
-        let account_id = &snapshot.account_id;
-        let mut auth_budget = OutcomeResolutionAuthBudget::default();
-
-        // Lookup safely handles both an undecided attempt and an answer this Device never saw;
-        // replay below proves the exact immutable request in either case.
+            self.auth_client_config
+                .clone()
+                .ok_or_else(session_required)?,
+        )?;
+        let mut renewal = OutcomeResolutionAuthBudget::default();
+        // An earlier attempt may have been decided. Asking costs one read, and the same bytes prove
+        // afterwards that the decision is about them.
+        let mut answer = SemanticAnswer::Undecided;
         if operation.scheduling.attempt_count > 0 {
-            match self
-                .lookup_operation_outcome(
+            answer = self
+                .lookup_operation_outcome(account_id, operation, &http, &mut session, &mut renewal)
+                .await;
+        }
+        if matches!(
+            answer,
+            SemanticAnswer::Undecided | SemanticAnswer::Decided(_)
+        ) {
+            let http = &http;
+            let sent = self
+                .with_renewal(
                     account_id,
-                    operation,
                     http,
                     &mut session,
-                    &mut auth_budget,
+                    &mut renewal,
+                    |token| async move {
+                        let (id, request) = (&operation.operation_id, &operation.request);
+                        http.dispatch_operation(&token, id, request, RequestCancellation::new())
+                            .await
+                    },
                 )
-                .await
-            {
-                // Lookup carries no request fingerprint. Replay the exact immutable request
-                // for every kind: matching bytes replay the retained result; identity reuse
-                // answers 422 without another semantic effect.
-                SemanticAnswer::Outcome(_) => {}
-                SemanticAnswer::IdentityReused => {
-                    return self.fail_dispatch_at_snapshot(snapshot, operation).await;
-                }
-                // Nothing was decided yet, so the identical bytes still have to go.
-                SemanticAnswer::Undecided => {}
-                SemanticAnswer::Transient => return self.retry_later(snapshot, operation).await,
-                SemanticAnswer::ReauthenticationRequired => return AttemptOutcome::Parked,
-            }
+                .await?;
+            answer = match sent {
+                Some(answer) => read_dispatch_answer(operation, answer.status, &answer.body),
+                None => SemanticAnswer::Transient,
+            };
         }
-
-        match self
-            .send_exact_operation_fenced(snapshot, operation, http, &mut session, &mut auth_budget)
-            .await
-        {
-            ExactSendOutcome::Outcome(outcome) => {
-                self.finish_operation(
-                    snapshot,
+        match answer {
+            SemanticAnswer::Decided(outcome) => {
+                self.complete_operation(
+                    scope,
                     operation,
                     outcome,
-                    http,
+                    &http,
                     &mut session,
-                    &mut auth_budget,
-                    has_turn,
+                    &mut renewal,
                 )
+                .await?;
+                Ok(AttemptOutcome::Progressed)
+            }
+            SemanticAnswer::IdentityReused => {
+                self.stop_account(scope).await?;
+                Ok(AttemptOutcome::Parked)
+            }
+            SemanticAnswer::ReauthenticationRequired => Err(session_required()),
+            SemanticAnswer::Undecided | SemanticAnswer::Transient => {
+                Ok(self.retry_later(scope, &operation.operation_id).await)
+            }
+        }
+    }
+
+    /// Seals refused work again, so that the next pass sends it as new work. It waits while the
+    /// Account is locked or a refresh is due; the end of the refresh wakes the dispatcher.
+    async fn attempt_reseal(
+        &self,
+        scope: &AccountScope,
+        operation_id: &str,
+    ) -> Result<AttemptOutcome, RuntimeError> {
+        let material = self.copy_live_vault_key_material(&scope.account_id, &scope.incarnation);
+        let is_due = self
+            .replica
+            .snapshot(&scope.account_id)
+            .is_some_and(|state| state.needs_refresh);
+        if material.is_none() || is_due {
+            return Ok(AttemptOutcome::Parked);
+        }
+        let now_ms = self.clock.now_ms()?;
+        self.change_account(scope, |state| {
+            self.seal_waiting_work_again(state, material.as_ref());
+            let is_unchanged = |operation: &OperationRecord| operation.superseded;
+            if state.operation(operation_id).is_some_and(is_unchanged) {
+                // Refused for a newer key that this Device has not seen. The delay keeps a Server
+                // that contradicts itself from starting one refresh after the other.
+                state.change_waiting(operation_id, |operation| reschedule(operation, now_ms));
+                state.needs_refresh = true;
+            }
+            Ok(())
+        })
+        .await?;
+        self.live_sync_wake.notify_waiters();
+        Ok(AttemptOutcome::Progressed)
+    }
+
+    /// Another attempt later. Without a stored retry time this dispatcher itself waits, so failing
+    /// storage never turns one Operation into a busy loop.
+    async fn retry_later(&self, scope: &AccountScope, operation_id: &str) -> AttemptOutcome {
+        let stored = match self.clock.now_ms() {
+            Ok(now_ms) => {
+                self.change_account(scope, |state| {
+                    state.change_waiting(operation_id, |operation| reschedule(operation, now_ms));
+                    Ok(())
+                })
                 .await
             }
-            ExactSendOutcome::IdentityReused => {
-                self.fail_dispatch_at_snapshot(snapshot, operation).await
-            }
-            ExactSendOutcome::Deferred | ExactSendOutcome::RetryScheduled => {
-                AttemptOutcome::Progressed
-            }
-            ExactSendOutcome::RetryUnscheduled => AttemptOutcome::RetryAfter {
+            Err(error) => Err(error),
+        };
+        match stored {
+            Ok(()) => AttemptOutcome::Progressed,
+            Err(_) => AttemptOutcome::RetryAfter {
                 milliseconds: BASE_BACKOFF_MS,
             },
-            ExactSendOutcome::Reauthenticate => AttemptOutcome::Parked,
         }
-    }
-
-    async fn fail_dispatch_at_snapshot(
-        &self,
-        snapshot: &ReplicaSnapshot,
-        operation: &OperationRecord,
-    ) -> AttemptOutcome {
-        match self.fail_account_module_at_snapshot(snapshot).await {
-            CompletionResult::Retry if self.completion_scope_is_current(snapshot) => {
-                if self.persist_backoff(snapshot, operation).await {
-                    AttemptOutcome::Progressed
-                } else {
-                    AttemptOutcome::Parked
-                }
-            }
-            _ => AttemptOutcome::Parked,
-        }
-    }
-
-    /// Completes one Operation on an authoritative outcome, or schedules another try.
-    ///
-    /// A reconciliation that cannot commit is exactly as durable as a failed send: the Operation,
-    /// its immutable request, any overlay, and prior authority remain unchanged, with no receipt
-    /// retained. Durable scheduling or reauthentication decides when this Device looks again.
-    #[allow(clippy::too_many_arguments, reason = "one attempt owns all of it")]
-    async fn finish_operation(
-        &self,
-        snapshot: &ReplicaSnapshot,
-        operation: &OperationRecord,
-        outcome: crate::replica::ObservedOutcome,
-        http: &AuthHttpClient<'_>,
-        session: &mut CurrentSessionDocument,
-        auth_budget: &mut OutcomeResolutionAuthBudget,
-        has_turn: bool,
-    ) -> AttemptOutcome {
-        let revision = |runtime: &Self| {
-            runtime
-                .replica
-                .snapshot(&snapshot.account_id)
-                .map(|current| current.revision)
-        };
-        let result = loop {
-            let before = revision(self);
-            let result = self
-                .complete_operation_fenced_with_auth_budget(
-                    &snapshot.account_id,
-                    operation,
-                    outcome.clone(),
-                    http,
-                    session,
-                    auth_budget,
-                )
-                .await;
-            // Another tab accepted a change in between. This one still has its turn, so it stores
-            // the answer now, and nobody sends the change again.
-            if !matches!(result, CompletionResult::Retry) || revision(self) == before || !has_turn {
-                break result;
-            }
-        };
-        match result {
-            CompletionResult::Completed => AttemptOutcome::Progressed,
-            CompletionResult::Retry => self.retry_later(snapshot, operation).await,
-            CompletionResult::Reauthenticate | CompletionResult::Failed => AttemptOutcome::Parked,
-        }
-    }
-
-    /// Moves the only two things an attempt is allowed to move.
-    ///
-    /// The whole record travels so the Replica can refuse any commit that would change the
-    /// immutable half, and a rejected or fenced commit simply leaves the durable schedule alone.
-    pub(super) async fn persist_backoff(
-        &self,
-        snapshot: &ReplicaSnapshot,
-        operation: &OperationRecord,
-    ) -> bool {
-        let Ok(now_ms) = self.clock.now_ms() else {
-            return false;
-        };
-        let attempt_count = operation.scheduling.attempt_count.saturating_add(1);
-        let rescheduled = OperationRecord {
-            scheduling: OperationSchedulingState {
-                attempt_count,
-                not_before_ms: now_ms.saturating_add(backoff_ms(attempt_count)),
-            },
-            ..operation.clone()
-        };
-        let result = self
-            .replica
-            .execute_recomputing(GuardedCommitPlan::new(
-                snapshot.account_id.clone(),
-                snapshot.incarnation.clone(),
-                snapshot.revision,
-                snapshot.lock_epoch,
-                vec![PlanMutation::RescheduleOperation(rescheduled)],
-            ))
-            .await;
-        if let Ok(RecomputedPlanResult::Applied { snapshot }) = result {
-            let publication = self.publication.lock().expect("publication lock poisoned");
-            self.replica.cache(snapshot);
-            self.device_revision.fetch_add(1, Ordering::SeqCst);
-            drop(publication);
-            self.publish_all_unless_closed();
-            true
-        } else {
-            false
-        }
-    }
-
-    /// Sends a record a test captured earlier, which is what a second Runtime holding the same
-    /// accepted work would send: identical bytes, identical identity, no shared local state.
-    #[cfg(test)]
-    pub(crate) async fn dispatch_captured_ignoring_lease(
-        &self,
-        snapshot: &ReplicaSnapshot,
-        operation: &OperationRecord,
-    ) {
-        let _ = self.attempt_dispatch(snapshot, operation).await;
     }
 
     /// Sends one Operation as if this Runtime held its lease, so a test can put two senders on the
@@ -1214,17 +492,14 @@ impl Runtime {
         account_id: &AccountId,
         operation_id: &str,
     ) {
-        let Some(snapshot) = self.replica.snapshot(account_id) else {
-            return;
-        };
-        let Some(operation) = snapshot
-            .operations
-            .iter()
-            .find(|candidate| candidate.operation_id == operation_id)
-            .cloned()
-        else {
-            return;
-        };
-        let _ = self.attempt_dispatch(&snapshot, &operation).await;
+        let _ = self.attempt_dispatch(account_id, operation_id).await;
     }
+}
+
+fn reschedule(operation: &mut OperationRecord, now_ms: u64) {
+    let attempt_count = operation.scheduling.attempt_count.saturating_add(1);
+    operation.scheduling = OperationSchedulingState {
+        attempt_count,
+        not_before_ms: now_ms.saturating_add(backoff_ms(attempt_count)),
+    };
 }

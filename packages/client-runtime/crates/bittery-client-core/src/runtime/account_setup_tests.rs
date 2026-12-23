@@ -84,6 +84,8 @@ struct SetupState {
     next_key: Option<(String, String, u64)>,
     requests: Vec<(String, Value)>,
     offline: bool,
+    /// Sign-ins are answered, and what follows them is not.
+    no_refresh: bool,
     /// The tokens that still open a Session.
     sessions: Vec<String>,
     items: Vec<Value>,
@@ -152,6 +154,9 @@ impl SetupServer {
             return Some((401, problem(401, "Session expired")));
         };
         let email = state.users.keys().next().unwrap().clone();
+        if state.no_refresh && path.starts_with("sync/") {
+            return Some((503, json!({})));
+        }
         if let Some(query) = path.strip_prefix("sync/bootstrap?") {
             let vaults: Vec<_> = state.users[&email]
                 .vault_keys
@@ -982,9 +987,9 @@ impl Device {
         let snapshot = self.runtime.replica.snapshot(account_id).unwrap();
         let mut creations = snapshot
             .operations
-            .iter()
+            .values()
             .filter(|operation| operation.kind == OperationKind::CreateVault);
-        let creation = creations.next().unwrap().clone();
+        let creation = creations.next().unwrap().as_ref().clone();
         assert!(creations.next().is_none());
         creation
     }
@@ -1003,20 +1008,10 @@ async fn a_waiting_vault_opens_with_the_new_password() {
         let server = SetupServer::new();
         let (device, kit, account_id) = Device::signed_up(&server).await;
         let old = device.create_vault(&account_id).await;
-        let before = device.runtime.replica.snapshot(&account_id).unwrap();
         let edit = crate::test_fixtures::test_operation("offline-edit", "item-1");
-        device
-            .runtime
-            .replica
-            .execute(GuardedCommitPlan::new(
-                account_id.clone(),
-                before.incarnation.clone(),
-                before.revision,
-                before.lock_epoch,
-                vec![PlanMutation::AcceptOperation(edit.clone())],
-            ))
-            .await
-            .unwrap();
+        device.runtime.edit_account(&account_id, |state| {
+            state.accept(edit.clone()).unwrap();
+        });
         device
             .request(RuntimeRequest::SignOut {
                 account_id: account_id.clone(),
@@ -1036,7 +1031,10 @@ async fn a_waiting_vault_opens_with_the_new_password() {
         assert_eq!(device.access(), [AccountAccessState::Unlocked]);
         let after = device.runtime.replica.snapshot(&account_id).unwrap();
         assert_eq!(after.operations.len(), 2);
-        assert!(after.operations.contains(&edit));
+        assert!(after
+            .operations
+            .values()
+            .any(|operation| **operation == edit));
         let new = device.waiting_vault(&account_id);
         assert_eq!(new.target, old.target);
         assert_ne!(new.operation_id, old.operation_id);

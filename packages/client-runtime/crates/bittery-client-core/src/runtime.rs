@@ -13,7 +13,7 @@ mod account_refresh;
 mod account_refresh_tests;
 mod account_setup;
 mod biometric;
-mod bootstrap;
+mod changes;
 mod inactivity;
 mod local_access;
 mod local_data;
@@ -27,10 +27,7 @@ pub use native_authority::native_authority_contract_schema;
 pub use native_authority::{
     NativeAccountAuthority, NativeAccountProfile, NativeAccountScope, NativeAuthorityFacade,
     NativeAuthorityRequest, NativeAuthorityResponse, NativeAuthoritySnapshot,
-    NativeChallengePurpose, NativeImportChallenge, NativeIndependentRevalidationReply,
-    NativePolicyVerification, NativeRestrictionAcknowledgement, NativeRestrictionAdoption,
-    NativeRestrictionBatch, NativeRestrictionDisposition, NativeRestrictionEvidence,
-    NativeRestrictiveContinuity, NativeSourceAttachment, NativeTransferReply, NativeTravelEvidence,
+    NativeImportChallenge, NativeSourceAttachment, NativeTransferReply, NativeTravelEvidence,
 };
 mod account_deletion;
 mod audit_log;
@@ -61,7 +58,6 @@ mod dispatch_tests;
 mod foreground_attachment_lifecycle;
 mod foreground_server;
 mod import;
-mod import_executor;
 #[cfg(test)]
 mod import_tests;
 mod install;
@@ -69,6 +65,7 @@ mod installation_commit;
 #[cfg(test)]
 mod invitation_tests;
 mod invitations;
+mod item_content;
 #[cfg(test)]
 mod item_move_tests;
 mod live_sync;
@@ -84,8 +81,6 @@ mod other_tabs;
 #[cfg(test)]
 mod other_tabs_tests;
 mod outcome;
-#[cfg(test)]
-mod outcome_tests;
 mod private_item_commands;
 mod recipient_keys;
 mod reseal;
@@ -97,6 +92,10 @@ mod rotation_tests;
 mod share_management;
 #[cfg(test)]
 mod share_management_tests;
+mod shown_items;
+#[cfg(test)]
+mod store_tests;
+mod sync;
 mod team_admin;
 #[cfg(test)]
 mod team_admin_tests;
@@ -106,15 +105,16 @@ mod team_page_tests;
 mod teardown;
 #[cfg(test)]
 mod teardown_tests;
+#[cfg(test)]
+mod test_runtime;
+#[cfg(test)]
+mod test_server;
+mod unsaved_changes;
 mod vault_key;
 mod vault_members;
 mod vault_mutation;
 #[cfg(test)]
 mod vault_mutation_tests;
-mod vault_retirement;
-#[cfg(all(test, not(target_arch = "wasm32")))]
-mod vault_retirement_integration_tests;
-mod vault_visibility;
 
 use crate::AccountUnlockCapabilities;
 use dispatch::DispatchLeases;
@@ -122,8 +122,6 @@ pub use local_data::{LocalDatabases, Turn};
 use lock::AccessRetirement;
 pub use teardown::{TeardownHostCleanup, TeardownHostCleanupRequest, TeardownHostCleanupResponse};
 
-#[cfg(any(test, feature = "binding-test-harness"))]
-use crate::replica::PlanResult;
 use crate::{
     auth_http::{AuthClientConfig, AuthHttpClient},
     authentication::{
@@ -141,10 +139,8 @@ use crate::{
         SerializedPlatformStorageExecutor,
     },
     replica::{
-        AuthorityVaultRole, AuthorityVaultType, GuardedCommitPlan, InMemoryReplica,
-        OperationRecord, PlanMutation, RecomputedPlanResult, Replica, ReplicaItemRecord,
-        ReplicaPersistence, ReplicaSnapshot, SerializedReplicaExecutor,
-        SerializedReplicaPersistence,
+        AccountState, AuthorityVaultRole, AuthorityVaultType, InMemoryReplica, OperationRecord,
+        Replica, ReplicaPersistence, SerializedReplicaExecutor, SerializedReplicaPersistence,
     },
     AccountAccessState, AccountDisplayIdentity, AccountId, AccountStatus, AccountWaitingReason,
     ItemProjection, ItemProjectionStatus, ItemsProjection, ObservationRequest, ObservationSink,
@@ -215,8 +211,6 @@ struct DeliveryGeneration {
 struct AccountPresentation {
     identity: AccountDisplayIdentity,
     native_only: bool,
-    // Display-only copy of durable Account metadata; never consulted for authority or admission.
-    verified_travel_mode: Option<crate::platform_storage::VerifiedTravelModePolicy>,
 }
 
 #[cfg(test)]
@@ -225,7 +219,6 @@ impl From<AccountDisplayIdentity> for AccountPresentation {
         Self {
             identity,
             native_only: false,
-            verified_travel_mode: None,
         }
     }
 }
@@ -277,12 +270,10 @@ fn take_zeroized_live_master_unlock_key_drops() -> usize {
 struct DeliveryToken {
     state: Mutex<DeliveryTokenState>,
     finished: Condvar,
-    finished_async: tokio::sync::Notify,
 }
 
 struct DeliveryTokenState {
     invalidated: bool,
-    admission_paused: bool,
     active: HashMap<ThreadId, usize>,
 }
 
@@ -291,18 +282,16 @@ impl DeliveryToken {
         Self {
             state: Mutex::new(DeliveryTokenState {
                 invalidated: false,
-                admission_paused: false,
                 active: HashMap::new(),
             }),
             finished: Condvar::new(),
-            finished_async: tokio::sync::Notify::new(),
         }
     }
 
     fn begin(self: &Arc<Self>) -> Option<DeliveryLease> {
         let thread = std::thread::current().id();
         let mut state = self.state.lock().expect("delivery token lock poisoned");
-        if state.invalidated || state.admission_paused {
+        if state.invalidated {
             return None;
         }
         *state.active.entry(thread).or_insert(0) += 1;
@@ -310,13 +299,6 @@ impl DeliveryToken {
             token: Arc::clone(self),
             thread,
         })
-    }
-
-    fn pause_admission(&self, paused: bool) {
-        let mut state = self.state.lock().expect("delivery token lock poisoned");
-        if !state.invalidated {
-            state.admission_paused = paused;
-        }
     }
 
     fn invalidate(&self) {
@@ -338,28 +320,6 @@ impl DeliveryToken {
                 .finished
                 .wait(state)
                 .expect("delivery token lock poisoned while invalidating");
-        }
-    }
-
-    async fn wait_for_other_threads_async(&self) {
-        // Keep the reentrant caller's thread identity even if the suspended future moves threads.
-        let current = std::thread::current().id();
-        loop {
-            let notified = self.finished_async.notified();
-            tokio::pin!(notified);
-            // Register before reading active leases so their final drop cannot lose our wakeup.
-            notified.as_mut().enable();
-            let has_other_threads = self
-                .state
-                .lock()
-                .expect("delivery token lock poisoned")
-                .active
-                .iter()
-                .any(|(thread, depth)| *thread != current && *depth > 0);
-            if !has_other_threads {
-                return;
-            }
-            notified.await;
         }
     }
 }
@@ -386,7 +346,6 @@ impl Drop for DeliveryLease {
         }
         drop(state);
         self.token.finished.notify_all();
-        self.token.finished_async.notify_waiters();
     }
 }
 
@@ -636,21 +595,6 @@ impl Subscription {
     }
 }
 
-pub(in crate::runtime) struct PreparedForegroundAttachmentPublications {
-    deliveries: Vec<(Arc<Subscription>, ProjectedDelivery)>,
-}
-
-impl PreparedForegroundAttachmentPublications {
-    pub(in crate::runtime) fn publish(
-        self,
-        admission: foreground_attachment_lifecycle::ForegroundAttachmentPublication,
-    ) {
-        for (subscription, projection) in self.deliveries {
-            subscription.publish_with_foreground_attachment(projection, Some(admission.clone()));
-        }
-    }
-}
-
 type ItemMutationLocks = HashMap<(AccountId, String), Arc<tokio::sync::Mutex<()>>>;
 
 pub struct Runtime {
@@ -658,8 +602,6 @@ pub struct Runtime {
     platform_storage: Arc<PlatformStorage>,
     http_transport: Arc<HttpTransport>,
     auth_client_config: Option<AuthClientConfig>,
-    #[cfg(test)]
-    test_persistence: Option<Arc<InMemoryReplica>>,
     observers: Mutex<HashMap<u64, Arc<Subscription>>>,
     next_observer_id: AtomicU64,
     device_revision: AtomicU64,
@@ -670,7 +612,7 @@ pub struct Runtime {
     close_finished: tokio::sync::Notify,
     catalog_transition: tokio::sync::Mutex<()>,
     publication: Mutex<()>,
-    unlocked_items: Mutex<HashMap<AccountId, Vec<ItemProjection>>>,
+    unlocked_items: Mutex<HashMap<AccountId, shown_items::ShownItems>>,
     live_master_unlock_keys:
         Arc<Mutex<HashMap<(AccountId, crate::protocol::Incarnation), LiveMasterUnlockKey>>>,
     account_access: Mutex<HashMap<AccountId, AccountAccessState>>,
@@ -717,8 +659,7 @@ impl Runtime {
         )
     )]
     pub fn new() -> Arc<Self> {
-        let in_memory = Arc::new(InMemoryReplica::default());
-        let persistence: Arc<dyn ReplicaPersistence> = in_memory.clone();
+        let persistence: Arc<dyn ReplicaPersistence> = Arc::new(InMemoryReplica::default());
         Self::with_persistence(
             persistence,
             Arc::new(PlatformStorage::unavailable()),
@@ -727,8 +668,6 @@ impl Runtime {
             true,
             Arc::new(SystemClock),
             Arc::new(SystemDeviceTimer),
-            #[cfg(test)]
-            Some(in_memory),
         )
     }
 
@@ -754,8 +693,6 @@ impl Runtime {
             true,
             Arc::new(SystemClock),
             Arc::new(SystemDeviceTimer),
-            #[cfg(test)]
-            None,
         )
     }
 
@@ -799,8 +736,6 @@ impl Runtime {
             false,
             Arc::new(SystemClock),
             Arc::new(SystemDeviceTimer),
-            #[cfg(test)]
-            None,
         )
     }
 
@@ -826,7 +761,6 @@ impl Runtime {
             true,
             clock,
             device_timer,
-            None,
         )
     }
 
@@ -847,7 +781,6 @@ impl Runtime {
             true,
             Arc::new(SystemClock),
             Arc::new(SystemDeviceTimer),
-            None,
         );
         runtime.install_teardown_host_cleanup(cleanup);
         runtime
@@ -867,7 +800,6 @@ impl Runtime {
             false,
             Arc::new(SystemClock),
             Arc::new(SystemDeviceTimer),
-            None,
         );
         runtime.install_teardown_host_cleanup(cleanup);
         runtime
@@ -914,7 +846,6 @@ impl Runtime {
         ready: bool,
         clock: Arc<dyn Clock>,
         device_timer: Arc<dyn DeviceTimer>,
-        #[cfg(test)] test_persistence: Option<Arc<InMemoryReplica>>,
     ) -> Arc<Self> {
         let replica = Arc::new(Replica::new(persistence));
         let live_master_unlock_keys = Arc::new(Mutex::new(HashMap::new()));
@@ -923,8 +854,6 @@ impl Runtime {
             platform_storage,
             http_transport,
             auth_client_config,
-            #[cfg(test)]
-            test_persistence,
             observers: Mutex::new(HashMap::new()),
             next_observer_id: AtomicU64::new(1),
             device_revision: AtomicU64::new(0),
@@ -1165,6 +1094,19 @@ impl Runtime {
                 let _admission = self.teardown_admission.read().await;
                 self.reject_request_during_pending_teardown(&request)?;
                 return self.acknowledge_lost_changes(account_id.clone()).await;
+            }
+            RuntimeRequest::ListUnsavedChanges { account_id } => {
+                return self.list_unsaved_changes(account_id);
+            }
+            RuntimeRequest::DismissUnsavedChange {
+                account_id,
+                operation_id,
+            } => {
+                let _admission = self.teardown_admission.read().await;
+                self.reject_request_during_pending_teardown(&request)?;
+                return self
+                    .dismiss_unsaved_change(account_id.clone(), operation_id.clone())
+                    .await;
             }
             RuntimeRequest::Lock { account_id } => {
                 return self
@@ -1616,6 +1558,8 @@ impl Runtime {
             | RuntimeRequest::RecheckDevice
             | RuntimeRequest::InspectLocalData
             | RuntimeRequest::ResetLocalData
+            | RuntimeRequest::ListUnsavedChanges { .. }
+            | RuntimeRequest::DismissUnsavedChange { .. }
             | RuntimeRequest::AcknowledgeLostChanges { .. } => Err(RuntimeError::new(
                 RuntimeErrorCode::InvariantViolation,
                 "teardown and local data requests are handled before ordinary admission",
@@ -1623,41 +1567,34 @@ impl Runtime {
         }
     }
 
+    /// Changes an Account like another tab would, and shows it.
     #[cfg(test)]
-    pub(crate) async fn execute_plan(
+    pub(crate) fn edit_account<T>(
         &self,
-        plan: GuardedCommitPlan,
-    ) -> Result<PlanResult, RuntimeError> {
-        self.ensure_open()?;
-        let result = self.replica.execute(plan).await?;
-        if matches!(result, PlanResult::Applied { .. }) {
-            self.device_revision.fetch_add(1, Ordering::SeqCst);
-            self.publish_all();
-        }
-        Ok(result)
+        account_id: &AccountId,
+        mut change: impl FnMut(&mut AccountState) -> T,
+    ) -> T {
+        let value =
+            crate::test_fixtures::now(self.replica.update(account_id, |state| Ok(change(state))));
+        self.decrypt_visible_items(account_id).unwrap();
+        self.device_revision.fetch_add(1, Ordering::SeqCst);
+        self.publish_all();
+        value.unwrap()
+    }
+
+    /// Leaves an Account as ready for local writes as a first Sync would.
+    #[cfg(test)]
+    pub(crate) fn seed_personal_vault(&self, account_id: &AccountId) {
+        self.edit_account(account_id, |state| {
+            let vault = crate::test_fixtures::personal_vault("vault-1", &state.user_id);
+            let cursor = crate::replica::SyncCursor::CapturedEmpty;
+            state.replace_cache(vec![vault], Vec::new(), cursor);
+        });
     }
 
     #[cfg(test)]
-    pub(crate) fn fail_account(
-        &self,
-        account_id: &AccountId,
-        code: RuntimeErrorCode,
-    ) -> Result<(), RuntimeError> {
-        self.ensure_open()?;
-        self.test_persistence
-            .as_ref()
-            .expect("test Account failure requires in-memory persistence")
-            .fail(account_id, code)?;
-        self.replica.cache(
-            self.test_persistence
-                .as_ref()
-                .expect("test Account failure requires in-memory persistence")
-                .snapshot(account_id)
-                .expect("failed Account must have a snapshot"),
-        );
-        self.device_revision.fetch_add(1, Ordering::SeqCst);
-        self.publish_all();
-        Ok(())
+    pub(crate) fn fail_account(&self, account_id: &AccountId, code: RuntimeErrorCode) {
+        self.edit_account(account_id, |state| state.failure = Some(code));
     }
 
     #[cfg_attr(
@@ -1692,19 +1629,6 @@ impl Runtime {
             .and_then(|initial| self.install_vault_export_lifetime(&subscription, initial))
         {
             Ok(initial) => initial,
-            Err(error)
-                if error.code == RuntimeErrorCode::AuthorityMissing
-                    && matches!(&subscription.request, ObservationRequest::Items { account_id }
-                        if self.replica.snapshot(account_id).is_some_and(|snapshot|
-                            self.travel_policy_verification_pending(&snapshot))
-                            && self.account_access.lock().expect("Account access lock poisoned")
-                                .get(account_id) == Some(&AccountAccessState::Unlocked)) =>
-            {
-                // Keep only this ordinary subscription while its current policy is unknown.
-                // The projection path above refused before constructing Item plaintext; the
-                // existing publication owner supplies its first frame after verification.
-                (None, None)
-            }
             Err(error) => {
                 self.observers
                     .lock()
@@ -1757,31 +1681,6 @@ impl Runtime {
                 subscription.publish(projection);
             }
         }
-    }
-
-    fn prepare_all_for_foreground_attachment(&self) -> PreparedForegroundAttachmentPublications {
-        let subscriptions: Vec<_> = self
-            .observers
-            .lock()
-            .expect("observer lock poisoned")
-            .values()
-            .cloned()
-            .collect();
-        let deliveries = subscriptions
-            .into_iter()
-            .filter_map(|subscription| {
-                if matches!(
-                    &subscription.request,
-                    ObservationRequest::VaultExport { .. }
-                ) {
-                    return None;
-                }
-                self.projection(&subscription.request)
-                    .ok()
-                    .map(|projection| (subscription, projection))
-            })
-            .collect();
-        PreparedForegroundAttachmentPublications { deliveries }
     }
 
     fn publish_all_unless_closed(&self) {
@@ -1900,15 +1799,7 @@ impl Runtime {
                 .expect("observer lock poisoned")
                 .clear();
             for (snapshot, desired_epoch) in durable_advances {
-                let _ = self
-                    .replica
-                    .advance_lock_epoch(
-                        &snapshot.account_id,
-                        &snapshot.user_id,
-                        &snapshot.incarnation,
-                        desired_epoch,
-                    )
-                    .await;
+                let _ = self.raise_lock_number(&snapshot, desired_epoch).await;
             }
             self.close_complete.store(true, Ordering::SeqCst);
             self.close_finished.notify_waiters();
@@ -1970,12 +1861,7 @@ impl Runtime {
             .clone()
     }
 
-    fn generation_is_preparation_eligible(&self, snapshot: &ReplicaSnapshot) -> bool {
-        self.generation_has_current_unlocked_authority(snapshot)
-            && !self.travel_policy_verification_pending(snapshot)
-    }
-
-    fn generation_has_current_unlocked_authority(&self, snapshot: &ReplicaSnapshot) -> bool {
+    fn generation_is_preparation_eligible(&self, snapshot: &AccountState) -> bool {
         !self.is_closed()
             && self.ready.load(Ordering::SeqCst)
             && !self.account_teardown_is_pending(&snapshot.account_id)
@@ -1995,34 +1881,6 @@ impl Runtime {
                         && current.incarnation == snapshot.incarnation
                         && current.lock_epoch == snapshot.lock_epoch
                 })
-    }
-
-    /// Publication is held and the caller has committed metadata for this exact Account scope.
-    fn update_travel_policy_presentation(
-        &self,
-        expected: &ReplicaSnapshot,
-        policy: &crate::platform_storage::VerifiedTravelModePolicy,
-    ) {
-        if let Some(presentation) = self
-            .account_display_identities
-            .lock()
-            .expect("Account display identity lock poisoned")
-            .get_mut(&expected.account_id)
-        {
-            presentation.verified_travel_mode = Some(policy.clone());
-        }
-    }
-
-    /// Publication is held. Existing admitted callbacks remain live; only new leases pause.
-    pub(super) fn pause_travel_plaintext_delivery(&self, account_id: &AccountId, paused: bool) {
-        if let Some((_, token)) = self
-            .delivery_tokens
-            .lock()
-            .expect("delivery token map poisoned")
-            .get(account_id)
-        {
-            token.pause_admission(paused);
-        }
     }
 
     fn invalidate_delivery(&self, account_id: &AccountId) -> Option<Arc<DeliveryToken>> {
@@ -2211,42 +2069,31 @@ impl Runtime {
         if mode == "read-only" {
             vault.role = AuthorityVaultRole::ReadOnly;
         }
-        let mut snapshot = self
-            .replica
-            .seed_attachment_upload_authority(
+        self.replica
+            .install(
                 account_id.clone(),
                 user_id.clone(),
                 incarnation.clone(),
-                vault,
-                item,
+                None,
             )
             .await?;
-        if mode == "optimistic" {
-            let optimistic = self
-                .replica
-                .execute(GuardedCommitPlan::new(
-                    account_id.clone(),
-                    snapshot.incarnation.clone(),
-                    snapshot.revision,
-                    snapshot.lock_epoch,
-                    vec![PlanMutation::AcceptOperation(
-                        crate::test_fixtures::test_operation("binding-upload-optimistic", item_id),
-                    )],
-                ))
-                .await?;
-            if !matches!(optimistic, PlanResult::Applied { .. }) {
-                return Err(RuntimeError::new(
-                    RuntimeErrorCode::InvariantViolation,
-                    "binding Upload seed could not retain optimistic authority",
-                ));
-            }
-            snapshot = self.replica.load(&account_id).await?.ok_or_else(|| {
-                RuntimeError::new(
-                    RuntimeErrorCode::InvariantViolation,
-                    "binding Upload seed lost optimistic authority",
-                )
-            })?;
-        }
+        self.replica
+            .update(&account_id, |state| {
+                state.replace_cache(
+                    vec![vault.clone()],
+                    vec![item.clone()],
+                    crate::replica::SyncCursor::CapturedEmpty,
+                );
+                if mode == "optimistic" {
+                    state.accept(crate::test_fixtures::test_operation(
+                        "binding-upload-optimistic",
+                        item_id,
+                    ))?;
+                }
+                Ok(())
+            })
+            .await?;
+        let snapshot = self.require_snapshot(&account_id)?;
         self.platform_storage
             .store_account_metadata(&AccountMetadataDocument::new(
                 account_id.clone(),
@@ -2267,7 +2114,6 @@ impl Runtime {
                 1_777_500_000_000,
                 true,
                 bittery_crypto_core::current_kdf_profile(),
-                None,
             )?)
             .await?;
         self.platform_storage
@@ -2283,7 +2129,6 @@ impl Runtime {
                 Some("joined-session".into()),
                 4_102_444_800_000,
                 Some(4_102_444_800_000),
-                Vec::new(),
                 "joined-encrypted-private-key".into(),
             )?)
             .await?;
@@ -2381,7 +2226,6 @@ impl Runtime {
                 1_777_500_000_000,
                 true,
                 bittery_crypto_core::current_kdf_profile(),
-                None,
             )?)
             .await?;
         self.platform_storage
@@ -2392,7 +2236,6 @@ impl Runtime {
                 Some("joined-session".into()),
                 4_102_444_800_000,
                 Some(4_102_444_800_000),
-                Vec::new(),
                 "joined-encrypted-private-key".into(),
             )?)
             .await?;
@@ -2455,7 +2298,7 @@ impl Runtime {
             catalog_accounts.retain(|entry| entry.account_id != account);
             catalog_accounts.push(DeviceCatalogAccount {
                 account_id: account,
-                active_incarnation: Some(snapshot.incarnation),
+                active_incarnation: Some(snapshot.incarnation.clone()),
                 removal_pending: false,
                 pending_install: None,
             });
@@ -2520,19 +2363,14 @@ impl Runtime {
                 Ok(delivery)
             }
             ObservationRequest::TravelMode { account_id } => {
-                let snapshot = self.require_snapshot(account_id)?;
-                let policy = self
-                    .account_display_identities
-                    .lock()
-                    .expect("Account display identity lock poisoned")
-                    .get(account_id)
-                    .and_then(|presentation| presentation.verified_travel_mode.clone());
+                let state = self.require_snapshot(account_id)?;
                 Ok(ProjectedDelivery {
                     projection: RuntimeProjection::TravelMode(crate::TravelModeProjection {
                         account_id: account_id.clone(),
                         revision: self.device_revision.load(Ordering::SeqCst),
-                        enforcement: self.travel_enforcement(&snapshot, policy.as_ref()),
-                        last_verified_policy: policy
+                        enforcement: travel_commands::travel_enforcement(&state),
+                        last_verified_policy: state
+                            .travel_policy
                             .as_ref()
                             .map(travel_commands::policy_projection),
                     }),
@@ -2554,7 +2392,6 @@ impl Runtime {
                 for snapshot in snapshots {
                     if access.get(&snapshot.account_id) != Some(&AccountAccessState::Unlocked)
                         || self.account_teardown_is_pending(&snapshot.account_id)
-                        || self.travel_policy_verification_pending(&snapshot)
                     {
                         continue;
                     }
@@ -2566,17 +2403,17 @@ impl Runtime {
                         },
                     ));
                     vaults.extend(visible_vaults(&snapshot).into_iter().filter_map(|vault| {
-                        (vault.role != VaultProjectionRole::ReadOnly
-                            && !self.vault_is_fenced(&snapshot, &vault.vault_id))
-                        .then_some(WritableVaultProjection {
-                            account_id: snapshot.account_id.clone(),
-                            vault_id: vault.vault_id,
-                            name: vault.name,
-                            vault_type: vault.vault_type,
-                            icon: vault.icon,
-                            image_url: vault.image_url,
-                            role: vault.role,
-                        })
+                        (vault.role != VaultProjectionRole::ReadOnly).then_some(
+                            WritableVaultProjection {
+                                account_id: snapshot.account_id.clone(),
+                                vault_id: vault.vault_id,
+                                name: vault.name,
+                                vault_type: vault.vault_type,
+                                icon: vault.icon,
+                                image_url: vault.image_url,
+                                role: vault.role,
+                            },
+                        )
                     }));
                 }
                 vaults.sort_by(|left, right| {
@@ -2597,79 +2434,22 @@ impl Runtime {
                 })
             }
             ObservationRequest::Operations { account_id } => {
-                let snapshot = self.replica.snapshot(account_id).ok_or_else(|| {
-                    RuntimeError::new(RuntimeErrorCode::AccountMissing, "account is not installed")
-                })?;
-                let mut operations = snapshot
+                let snapshot = self.require_snapshot(account_id)?;
+                let mut operations: Vec<_> = snapshot
                     .operations
-                    .iter()
-                    .map(|operation| crate::OperationProjection {
-                        operation_id: operation
-                            .accepted_as
-                            .as_ref()
-                            .unwrap_or(&operation.operation_id)
-                            .clone(),
-                        kind: operation.kind.into(),
-                        attempt_count: Some(operation.scheduling.attempt_count.to_string()),
-                        next_attempt_at_ms: Some(operation.scheduling.not_before_ms.to_string()),
-                        resolution: crate::OperationResolution::Pending,
-                        imported_count: None,
-                        rejection_code: None,
-                    })
-                    .collect::<Vec<_>>();
-                operations.extend(snapshot.receipts.iter().map(|receipt| {
-                    use crate::replica::OperationOutcomeResult;
-                    let (resolution, imported_count, rejection_code) = match &receipt.result {
-                        OperationOutcomeResult::ImportApplied { imported_count, .. } => (
-                            crate::OperationResolution::Applied,
-                            Some(*imported_count),
-                            None,
-                        ),
-                        OperationOutcomeResult::Rejected { code } => (
-                            crate::OperationResolution::Rejected,
-                            None,
-                            serde_json::to_value(code)
-                                .ok()
-                                .and_then(|v| v.as_str().map(str::to_owned)),
-                        ),
-                        OperationOutcomeResult::VaultRejected { code } => (
-                            crate::OperationResolution::Rejected,
-                            None,
-                            serde_json::to_value(code)
-                                .ok()
-                                .and_then(|v| v.as_str().map(str::to_owned)),
-                        ),
-                        OperationOutcomeResult::VaultMutationRejected { code } => (
-                            crate::OperationResolution::Rejected,
-                            None,
-                            serde_json::to_value(code)
-                                .ok()
-                                .and_then(|v| v.as_str().map(str::to_owned)),
-                        ),
-                        OperationOutcomeResult::ImportRejected { code } => (
-                            crate::OperationResolution::Rejected,
-                            None,
-                            serde_json::to_value(code)
-                                .ok()
-                                .and_then(|v| v.as_str().map(str::to_owned)),
-                        ),
-                        OperationOutcomeResult::Applied { .. }
-                        | OperationOutcomeResult::VaultApplied { .. } => {
-                            (crate::OperationResolution::Applied, None, None)
-                        }
-                    };
+                    .values()
+                    .map(|operation| shown_operation(operation))
+                    .collect();
+                // The Server has these, so their rows are gone. A host may still wait for one.
+                operations.extend(self.replica.applied(account_id).into_iter().map(|applied| {
                     crate::OperationProjection {
-                        operation_id: receipt
-                            .accepted_as
-                            .as_ref()
-                            .unwrap_or(&receipt.operation_id)
-                            .clone(),
-                        kind: receipt.kind.into(),
+                        operation_id: applied.given_id,
+                        kind: applied.kind.into(),
                         attempt_count: None,
                         next_attempt_at_ms: None,
-                        resolution,
-                        imported_count,
-                        rejection_code,
+                        resolution: crate::OperationResolution::Applied,
+                        imported_count: applied.imported_count,
+                        rejection_code: None,
                     }
                 }));
                 operations.sort_by(|left, right| left.operation_id.cmp(&right.operation_id));
@@ -2687,9 +2467,6 @@ impl Runtime {
                 let snapshot = self.replica.snapshot(account_id).ok_or_else(|| {
                     RuntimeError::new(RuntimeErrorCode::AccountMissing, "account is not installed")
                 })?;
-                if self.travel_policy_verification_pending(&snapshot) {
-                    return Err(travel_policy::pending_policy());
-                }
                 if self
                     .account_access
                     .lock()
@@ -2713,23 +2490,27 @@ impl Runtime {
                     epoch,
                 };
                 let token = self.delivery_token(&snapshot, &generation);
-                let mut items = self
+                let mut shown = self
                     .unlocked_items
                     .lock()
                     .expect("unlocked projection lock poisoned")
                     .get(account_id)
                     .cloned()
                     .unwrap_or_default();
-                self.filter_vault_item_projections(&snapshot, &mut items)?;
+                // The plaintext may be one change behind. The frame says which state it shows, and
+                // nothing of a Vault that is gone meanwhile.
+                shown
+                    .items
+                    .retain(|item| snapshot.vaults.contains_key(&item.vault_id));
+                let state = shown.state.unwrap_or_else(|| snapshot.clone());
+                let mut vaults = visible_vaults(&state);
+                vaults.retain(|vault| snapshot.vaults.contains_key(&vault.vault_id));
                 Ok(ProjectedDelivery {
                     projection: RuntimeProjection::Items(ItemsProjection {
                         account_id: account_id.clone(),
-                        replica_revision: snapshot.revision,
-                        items,
-                        vaults: visible_vaults(&snapshot)
-                            .into_iter()
-                            .filter(|vault| !self.vault_is_fenced(&snapshot, &vault.vault_id))
-                            .collect(),
+                        replica_revision: state.revision,
+                        items: shown.items,
+                        vaults,
                     }),
                     generation: Some(generation),
                     tokens: vec![token],
@@ -2776,7 +2557,7 @@ impl Runtime {
                                 .expect("waiting reason lock poisoned")
                                 .get(&value.account_id)
                                 .copied(),
-                            account_id: value.account_id,
+                            account_id: value.account_id.clone(),
                             replica_revision: value.revision,
                             lost_changes: value.lost_changes,
                             failure: value.failure,
@@ -2860,7 +2641,7 @@ impl Runtime {
 
 fn reconcile_catalog_account(
     account: &DeviceCatalogAccount,
-    snapshot: Option<&crate::replica::ReplicaSnapshot>,
+    snapshot: Option<&AccountState>,
 ) -> Result<
     (
         Option<crate::protocol::Incarnation>,
@@ -2957,13 +2738,6 @@ fn promote_catalog_install(
     staged.with_accounts(accounts)
 }
 
-fn durable_installation_is_unchanged(
-    durable: Option<&crate::replica::ReplicaSnapshot>,
-    previous: Option<&crate::replica::ReplicaSnapshot>,
-) -> bool {
-    durable == previous
-}
-
 fn account_presentation(
     metadata: &crate::platform_storage::AccountMetadataDocument,
 ) -> AccountPresentation {
@@ -2977,7 +2751,6 @@ fn account_presentation(
             secret_key_hint: metadata.secret_key_hint.clone(),
         },
         native_only: metadata.native_only,
-        verified_travel_mode: metadata.verified_travel_mode.clone(),
     }
 }
 
@@ -2987,20 +2760,31 @@ fn finish_generation_fence(token: Option<Arc<DeliveryToken>>) {
     }
 }
 
-/// The Vaults of the active Bootstrap generation, in the order a host can rely on.
-///
-/// This reads authority the Account already holds, so it needs no key and no decryption: a Vault
-/// name has never been ciphertext. Nothing else is copied out of the authority record.
-fn visible_vaults(snapshot: &ReplicaSnapshot) -> Vec<VaultProjection> {
-    let Some(generation) = snapshot.bootstrap.active_generation.clone() else {
-        return Vec::new();
-    };
-    let mut vaults: Vec<_> = snapshot
-        .bootstrap
-        .vaults
-        .iter()
-        .filter(|((vault_generation, _), _)| vault_generation == &generation)
-        .map(|(_, vault)| VaultProjection {
+fn shown_operation(operation: &OperationRecord) -> crate::OperationProjection {
+    let is_waiting = operation.rejected.is_none();
+    let scheduling = operation.scheduling;
+    crate::OperationProjection {
+        operation_id: operation.given_id().to_owned(),
+        kind: operation.kind.into(),
+        attempt_count: is_waiting.then(|| scheduling.attempt_count.to_string()),
+        next_attempt_at_ms: is_waiting.then(|| scheduling.not_before_ms.to_string()),
+        resolution: match operation.rejected {
+            None => crate::OperationResolution::Pending,
+            Some(_) => crate::OperationResolution::Rejected,
+        },
+        imported_count: None,
+        rejection_code: operation.rejected.and_then(|code| {
+            let code = serde_json::to_value(code).ok()?;
+            code.as_str().map(str::to_owned)
+        }),
+    }
+}
+
+/// The Vaults of an Account, in the order a host can rely on. Their names were never ciphertext.
+fn visible_vaults(state: &AccountState) -> Vec<VaultProjection> {
+    let vaults = state.vaults.values();
+    vaults
+        .map(|vault| VaultProjection {
             vault_id: vault.id.clone(),
             name: vault.name.clone(),
             vault_type: match vault.vault_type {
@@ -3017,9 +2801,7 @@ fn visible_vaults(snapshot: &ReplicaSnapshot) -> Vec<VaultProjection> {
                 AuthorityVaultRole::ReadOnly => VaultProjectionRole::ReadOnly,
             },
         })
-        .collect();
-    vaults.sort_by(|left, right| left.vault_id.cmp(&right.vault_id));
-    vaults
+        .collect()
 }
 
 fn startup_invariant(message: impl Into<String>) -> RuntimeError {

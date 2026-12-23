@@ -22,7 +22,6 @@ use crate::{
 };
 use async_trait::async_trait;
 use bittery_crypto_core::{encrypt_with_aad, AadContext};
-use create::{create_item_fingerprint, item_operation_fingerprint};
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, VecDeque},
@@ -222,6 +221,12 @@ pub(super) struct RecordedRequest {
 }
 
 impl RecordedRequest {
+    fn identity(&self) -> (String, Vec<u8>) {
+        let precondition = self.header("if-match").unwrap_or_default();
+        let target = format!("{} {} {precondition}", self.method, self.url);
+        (target, self.body.clone())
+    }
+
     pub(super) fn header(&self, name: &str) -> Option<&str> {
         self.headers
             .iter()
@@ -245,7 +250,8 @@ pub(super) enum RefreshBehavior {
 /// What the Server retained for one `(User, Operation ID)`. Final only, exactly like the real row.
 #[derive(Clone)]
 pub(super) struct StoredOutcome {
-    pub(super) fingerprint: [u8; 32],
+    /// Method, path, precondition and body, as they arrived first.
+    pub(super) request: (String, Vec<u8>),
     pub(super) result: StoredResult,
 }
 
@@ -307,8 +313,6 @@ pub(super) struct FakeServer {
     pub(super) item_faults: Mutex<VecDeque<Fault>>,
     /// Faults for the outcome lookup.
     pub(super) outcome_faults: Mutex<VecDeque<Fault>>,
-    pub(super) mutation_response_overrides: Mutex<VecDeque<Vec<u8>>>,
-    pub(super) lookup_response_overrides: Mutex<VecDeque<Vec<u8>>>,
     /// Rejection codes the Server answers instead of applying, one per create.
     pub(super) rejections: Mutex<VecDeque<&'static str>>,
     /// Drops the create response *after* the Server committed, which is response loss.
@@ -339,8 +343,6 @@ impl FakeServer {
             faults: Mutex::new(VecDeque::new()),
             item_faults: Mutex::new(VecDeque::new()),
             outcome_faults: Mutex::new(VecDeque::new()),
-            mutation_response_overrides: Mutex::new(VecDeque::new()),
-            lookup_response_overrides: Mutex::new(VecDeque::new()),
             rejections: Mutex::new(VecDeque::new()),
             lose_responses: AtomicUsize::new(0),
             accepted_tokens: Mutex::new(vec![FIRST_TOKEN.to_owned()]),
@@ -371,20 +373,6 @@ impl FakeServer {
 
     pub(super) fn set_attachment_authority(&self, attachments: Vec<Value>) {
         *self.attachments.lock().unwrap() = attachments;
-    }
-
-    pub(super) fn answer_next_mutation_with(&self, body: Vec<u8>) {
-        self.mutation_response_overrides
-            .lock()
-            .unwrap()
-            .push_back(body);
-    }
-
-    pub(super) fn answer_next_lookup_with(&self, body: Vec<u8>) {
-        self.lookup_response_overrides
-            .lock()
-            .unwrap()
-            .push_back(body);
     }
 
     /// The Server commits, and the client never sees the answer.
@@ -466,11 +454,11 @@ impl FakeServer {
         let path = request.url.trim_start_matches(SERVER_URL);
         let segments: Vec<&str> = path.split('/').collect();
         let (vault_id, item_id) = (segments[4], segments[6]);
-        let fingerprint = create_item_fingerprint(vault_id, item_id, &request.body).0;
+        let fingerprint = request.identity();
 
         let mut outcomes = self.outcomes.lock().unwrap();
         if let Some(stored) = outcomes.get(operation_id) {
-            if stored.fingerprint != fingerprint {
+            if stored.request != fingerprint {
                 // The same Operation ID with other bytes is identity reuse, never a replay.
                 return completed(
                     422,
@@ -511,7 +499,7 @@ impl FakeServer {
         outcomes.insert(
             operation_id.to_owned(),
             StoredOutcome {
-                fingerprint,
+                request: fingerprint,
                 result: result.clone(),
             },
         );
@@ -543,10 +531,10 @@ impl FakeServer {
         let Some(operation_id) = request.header("idempotency-key") else {
             return completed(400, b"{}".to_vec());
         };
-        let fingerprint = crate::replica::Sha256Fingerprint::of_bytes(&request.body).0;
+        let fingerprint = request.identity();
         let mut outcomes = self.outcomes.lock().unwrap();
         if let Some(stored) = outcomes.get(operation_id) {
-            if stored.fingerprint != fingerprint {
+            if stored.request != fingerprint {
                 return completed(
                     422,
                     serde_json::to_vec(&json!({
@@ -584,7 +572,7 @@ impl FakeServer {
         outcomes.insert(
             operation_id.to_owned(),
             StoredOutcome {
-                fingerprint,
+                request: fingerprint,
                 result: result.clone(),
             },
         );
@@ -619,9 +607,6 @@ impl FakeServer {
                 Fault::Status(status) => completed(status, b"{}".to_vec()),
             };
         }
-        if let Some(body) = self.mutation_response_overrides.lock().unwrap().pop_front() {
-            return completed(200, body);
-        }
         let Some(operation_id) = request.header("idempotency-key") else {
             return completed(400, b"{}".to_vec());
         };
@@ -636,50 +621,25 @@ impl FakeServer {
         let Some(suffix) = path.strip_prefix(&item_path) else {
             return completed(404, b"{}".to_vec());
         };
-        let (kind, operation_kind, route) = match (request.method.as_str(), suffix) {
-            ("PATCH", "") => (
-                "update_item",
-                crate::replica::OperationKind::UpdateItem,
-                "PATCH /api/v1/items/{itemId}",
-            ),
+        let (kind, operation_kind) = match (request.method.as_str(), suffix) {
+            ("PATCH", "") => ("update_item", crate::replica::OperationKind::UpdateItem),
             ("PATCH", "/favorite") => (
                 "set_item_favorite",
                 crate::replica::OperationKind::SetItemFavorite,
-                "PATCH /api/v1/items/{itemId}/favorite",
             ),
-            ("DELETE", "") => (
-                "trash_item",
-                crate::replica::OperationKind::TrashItem,
-                "DELETE /api/v1/items/{itemId}",
-            ),
-            ("POST", "/restore") => (
-                "restore_item",
-                crate::replica::OperationKind::RestoreItem,
-                "POST /api/v1/items/{itemId}/restore",
-            ),
-            ("POST", "/moves") => (
-                "move_item",
-                crate::replica::OperationKind::MoveItem,
-                "POST /api/v1/items/{itemId}/moves",
-            ),
+            ("DELETE", "") => ("trash_item", crate::replica::OperationKind::TrashItem),
+            ("POST", "/restore") => ("restore_item", crate::replica::OperationKind::RestoreItem),
+            ("POST", "/moves") => ("move_item", crate::replica::OperationKind::MoveItem),
             ("DELETE", "/permanent") => (
                 "permanently_delete_item",
                 crate::replica::OperationKind::PermanentlyDeleteItem,
-                "DELETE /api/v1/items/{itemId}/permanent",
             ),
             _ => return completed(404, b"{}".to_vec()),
         };
-        let fingerprint = item_operation_fingerprint(
-            operation_kind,
-            route,
-            item_id,
-            &request.body,
-            expected_version,
-        )
-        .0;
+        let fingerprint = request.identity();
         let mut outcomes = self.outcomes.lock().unwrap();
         if let Some(stored) = outcomes.get(operation_id) {
-            if stored.fingerprint != fingerprint {
+            if stored.request != fingerprint {
                 return completed(
                     422,
                     serde_json::to_vec(&json!({
@@ -766,7 +726,7 @@ impl FakeServer {
         outcomes.insert(
             operation_id.to_owned(),
             StoredOutcome {
-                fingerprint,
+                request: fingerprint,
                 result: result.clone(),
             },
         );
@@ -850,9 +810,6 @@ impl FakeServer {
                 Fault::NetworkFailure => json!({ "type": "networkFailure" }),
                 Fault::Status(status) => completed(status, b"{}".to_vec()),
             };
-        }
-        if let Some(body) = self.lookup_response_overrides.lock().unwrap().pop_front() {
-            return completed(200, body);
         }
         let operation_id = request.url.rsplit('/').next().unwrap();
         match self.outcomes.lock().unwrap().get(operation_id) {
@@ -1261,55 +1218,18 @@ pub(super) async fn seeded_with(
     vaults: Vec<AuthorityVaultRecord>,
     items: Vec<AuthorityItemRecord>,
 ) -> Harness {
-    let state = InMemoryReplica::default();
     let account_id = AccountId::from(ACCOUNT);
-    state
-        .install(
-            account_id.clone(),
-            USER.to_owned(),
-            Incarnation::from(INCARNATION),
-        )
-        .unwrap();
-    let attachments = items
-        .iter()
-        .flat_map(|item| &item.attachments)
-        .map(|attachment| serde_json::to_value(attachment).unwrap())
-        .collect();
-    state
-        .seed_ready_authority(&account_id, vaults, items)
-        .unwrap();
-    let seeded_server_items = state
-        .snapshot(&account_id)
-        .unwrap()
-        .bootstrap
-        .snapshot()
-        .visible_items
-        .into_iter()
-        .map(|item| StoredItem {
-            id: item.id,
-            vault_id: item.vault_id,
-            category: match item.category {
-                AuthorityItemCategory::Login => "login",
-                AuthorityItemCategory::SecureNote => "secure-note",
-                AuthorityItemCategory::CreditCard => "credit-card",
-                AuthorityItemCategory::Identity => "identity",
-                AuthorityItemCategory::Totp => "totp",
-            }
-            .into(),
-            encrypted_data: item.encrypted_data,
-            encryption_iv: item.encryption_iv,
-            encryption_algorithm: item.encryption_algorithm,
-            encryption_version: item.encryption_version,
-            version: item.version,
-            favorite: item.favorite,
-            deleted_at: item.deleted_at,
-        })
-        .collect();
-    let replica = PlainReplica::new(state);
-    let platform = MemoryPlatform::new();
     let server = FakeServer::new();
-    *server.created_items.lock().unwrap() = seeded_server_items;
-    server.set_attachment_authority(attachments);
+    server.set_attachment_authority(
+        items
+            .iter()
+            .flat_map(|item| &item.attachments)
+            .map(|attachment| serde_json::to_value(attachment).unwrap())
+            .collect(),
+    );
+    *server.created_items.lock().unwrap() = items.iter().cloned().map(stored_item).collect();
+    let replica = PlainReplica::new(InMemoryReplica::default());
+    let platform = MemoryPlatform::new();
     let clock = TestClock::new();
     let timer = if hold_time {
         TestTimer::holding(clock.clone())
@@ -1324,7 +1244,13 @@ pub(super) async fn seeded_with(
         clock.clone(),
         timer.clone(),
     );
-    runtime.replica().load(&account_id).await.unwrap().unwrap();
+    let incarnation = Incarnation::from(INCARNATION);
+    runtime
+        .replica()
+        .install(account_id.clone(), USER.to_owned(), incarnation, None)
+        .await
+        .unwrap();
+    crate::test_fixtures::seed_cache(&runtime.replica, &account_id, vaults, items).await;
     runtime.unlock_account(&account_id).await.unwrap();
     store_session(&runtime, &account_id, FIRST_TOKEN).await;
     Harness {
@@ -1335,6 +1261,28 @@ pub(super) async fn seeded_with(
         server,
         clock,
         timer,
+    }
+}
+
+fn stored_item(item: AuthorityItemRecord) -> StoredItem {
+    StoredItem {
+        id: item.id,
+        vault_id: item.vault_id,
+        category: match item.category {
+            AuthorityItemCategory::Login => "login",
+            AuthorityItemCategory::SecureNote => "secure-note",
+            AuthorityItemCategory::CreditCard => "credit-card",
+            AuthorityItemCategory::Identity => "identity",
+            AuthorityItemCategory::Totp => "totp",
+        }
+        .into(),
+        encrypted_data: item.encrypted_data,
+        encryption_iv: item.encryption_iv,
+        encryption_algorithm: item.encryption_algorithm,
+        encryption_version: item.encryption_version,
+        version: item.version,
+        favorite: item.favorite,
+        deleted_at: item.deleted_at,
     }
 }
 
@@ -1356,7 +1304,6 @@ pub(super) async fn store_session(runtime: &Runtime, account_id: &AccountId, tok
                 START_MS,
                 false,
                 bittery_crypto_core::current_kdf_profile(),
-                None,
             )
             .unwrap(),
         )
@@ -1372,7 +1319,6 @@ pub(super) async fn store_session(runtime: &Runtime, account_id: &AccountId, tok
                 Some("session-1".to_owned()),
                 START_MS + 3_600_000,
                 Some(START_MS + 3_600_000),
-                Vec::new(),
                 "encrypted-private-key".to_owned(),
             )
             .unwrap(),
@@ -1449,8 +1395,9 @@ impl Harness {
             .snapshot(&self.account_id)
             .unwrap()
             .operations
-            .first()
-            .cloned()
+            .values()
+            .next()
+            .map(|operation| OperationRecord::clone(operation))
     }
 
     pub(super) fn waiting_reason(&self) -> Option<AccountWaitingReason> {

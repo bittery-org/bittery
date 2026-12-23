@@ -55,16 +55,14 @@ fn decode(text: &str) -> Result<Value, String> {
     serde_json::from_str(text).map_err(|_| "Invalid physical Vault edit evidence".into())
 }
 
-fn replica_row(
-    directory: &Path,
-    account: &AccountId,
-    store: i64,
-    operation: &str,
-) -> Result<Value, String> {
-    let payload: String = database(directory, "replica.sqlite")?.query_row(
-        "SELECT payload_json FROM replica_rows WHERE account_id=?1 AND store=?2 AND record_id=?3",
-        params![account.as_str(), store, operation], |row| row.get(0),
-    ).map_err(|_| "Missing Vault edit Operation or receipt")?;
+fn accepted_row(directory: &Path, account: &AccountId, operation: &str) -> Result<Value, String> {
+    let payload: String = database(directory, "replica.sqlite")?
+        .query_row(
+            "SELECT payload FROM rows WHERE account_id=?1 AND kind='operation' AND id=?2",
+            params![account.as_str(), operation],
+            |row| row.get(0),
+        )
+        .map_err(|_| "Missing Vault edit Operation")?;
     decode(&payload)
 }
 
@@ -153,7 +151,7 @@ pub(super) async fn accept(
         return Err("Vault edit was not accepted offline".into());
     };
     let witness = Witness {
-        operation: replica_row(directory, account, 1, &operation_id)?,
+        operation: accepted_row(directory, account, &operation_id)?,
         operation_id,
         vault_id,
     };
@@ -166,14 +164,8 @@ pub(super) async fn accept(
 
 pub(super) fn verify_pending(account: &AccountId, directory: &Path) -> Result<(), String> {
     let witness = load(directory)?;
-    let current = replica_row(directory, account, 1, &witness.operation_id)?;
-    for field in [
-        "operationId",
-        "kind",
-        "target",
-        "request",
-        "requestFingerprint",
-    ] {
+    let current = accepted_row(directory, account, &witness.operation_id)?;
+    for field in ["operationId", "kind", "target", "request"] {
         if witness.operation.get(field) != current.get(field) {
             return Err("The accepted Vault edit changed before it was sent".into());
         }
@@ -195,50 +187,28 @@ pub(super) async fn converge(
         &witness.operation_id,
     )
     .await?;
-    let receipt = replica_row(directory, account, 2, &witness.operation_id)?;
-    if receipt["result"] != json!({"type":"vaultApplied","vaultId":witness.vault_id}) {
-        return Err("The Vault edit receipt does not name its Vault".into());
-    }
     eprintln!("Actual native Vault edit accepted offline kept its request through a restart and reached current Vault authority");
     Ok(())
 }
 
-fn ready_without_authority(
-    directory: &Path,
-    account: &AccountId,
-    vault: &str,
-    require_ready: bool,
-) -> Result<bool, String> {
+/// Whether nothing of a Vault is stored except the work that waits for it.
+fn is_erased(directory: &Path, account: &AccountId, vault: &str) -> Result<bool, String> {
     let db = database(directory, "replica.sqlite")?;
-    let mut statement = db.prepare("SELECT store,payload_json FROM replica_rows WHERE account_id=?1 AND store IN (0,3,6,7,9)")
-        .map_err(|_| "Cannot inspect hidden Vault physical generations")?;
+    let mut statement = db
+        .prepare("SELECT id, payload FROM rows WHERE account_id=?1 AND kind<>'operation'")
+        .map_err(|_| "Cannot inspect stored Vaults and Items")?;
     let rows = statement
         .query_map([account.as_str()], |row| {
-            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
         })
-        .map_err(|_| "Cannot read hidden Vault physical generations")?;
-    let mut ready = false;
+        .map_err(|_| "Cannot read stored Vaults and Items")?;
     for row in rows {
-        let (store, payload) = row.map_err(|_| "Cannot read hidden authority row")?;
-        let value = decode(&payload)?;
-        if store == 3 && value["state"] == "ready" {
-            ready = true;
-        }
-        if store == 3
-            && value["vaultIds"]
-                .as_array()
-                .is_some_and(|ids| ids.iter().any(|id| id.as_str() == Some(vault)))
-        {
-            return Ok(false);
-        }
-        if matches!(store, 0 | 6 | 7 | 9)
-            && (value["vaultId"].as_str() == Some(vault)
-                || (store == 6 && value["id"].as_str() == Some(vault)))
-        {
+        let (id, payload) = row.map_err(|_| "Cannot read a stored row")?;
+        if id == vault || decode(&payload)?["vaultId"].as_str() == Some(vault) {
             return Ok(false);
         }
     }
-    Ok(ready || !require_ready)
+    Ok(true)
 }
 fn diagnose_hidden(
     native: &NativeRuntime,
@@ -259,58 +229,8 @@ fn diagnose_hidden(
             items.vaults.iter().any(|entry| entry.vault_id == unrelated)
         );
     }
-    let physical = (|| -> Result<(), String> {
-        let db = database(directory, "replica.sqlite")?;
-        let mut statement = db.prepare("SELECT store,payload_json FROM replica_rows WHERE account_id=?1 AND store IN (0,3,6,7,9)").map_err(|_| "diagnostic query")?;
-        let rows = statement
-            .query_map([account.as_str()], |row| {
-                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
-            })
-            .map_err(|_| "diagnostic rows")?;
-        let mut matched = [0_u64; 10];
-        let mut journal = false;
-        for row in rows {
-            let (store, payload) = row.map_err(|_| "diagnostic row")?;
-            let value = decode(&payload)?;
-            if store == 3 {
-                if value.get("state").is_some() {
-                    eprintln!(
-                        "Hidden predicate Bootstrap: state={}, activeCursor={}",
-                        value["state"], value["activeCursor"]
-                    );
-                }
-                journal |= value["vaultIds"]
-                    .as_array()
-                    .is_some_and(|ids| ids.iter().any(|id| id.as_str() == Some(vault)));
-            }
-            if matches!(store, 0 | 6 | 7 | 9)
-                && (value["vaultId"].as_str() == Some(vault)
-                    || (store == 6 && value["id"].as_str() == Some(vault)))
-            {
-                matched[store as usize] += 1;
-            }
-        }
-        eprintln!("Hidden predicate physical matches: optimistic={}, Vault={}, Item={}, share={}, retirementPending={}", matched[0], matched[6], matched[7], matched[9], journal);
-        let platform = database(directory, "platform.sqlite")?;
-        let mut metadata = platform
-            .prepare("SELECT value FROM platform_records WHERE key LIKE '%:metadata'")
-            .map_err(|_| "diagnostic metadata query")?;
-        let rows = metadata
-            .query_map([], |row| row.get::<_, String>(0))
-            .map_err(|_| "diagnostic metadata rows")?;
-        for row in rows {
-            let payload = row.map_err(|_| "diagnostic metadata")?;
-            let value = decode(&payload)?;
-            if value["accountId"].as_str() == Some(account.as_str()) {
-                let policy = &value["verifiedTravelMode"];
-                eprintln!("Hidden predicate stored verified policy: present={}, enabled={}, containsSelected={}", !policy.is_null(), policy["enabled"] == true, policy["hiddenVaultIds"].as_array().is_some_and(|ids| ids.iter().any(|id| id.as_str() == Some(vault))));
-            }
-        }
-        Ok(())
-    })();
-    if physical.is_err() {
-        eprintln!("Hidden predicate physical diagnostics unavailable");
-    }
+    let erased = is_erased(directory, account, vault);
+    eprintln!("Hidden predicate physical: erased={erased:?}");
 }
 
 async fn policy(
@@ -403,7 +323,7 @@ pub(super) async fn exercise_hidden(
                         .vaults
                         .iter()
                         .any(|vault| vault.vault_id == credentials.target_vault_id)
-                    && ready_without_authority(directory, account, &witness.vault_id, true)?
+                    && is_erased(directory, account, &witness.vault_id)?
                 {
                     break Ok::<_, String>(());
                 }
@@ -420,7 +340,7 @@ pub(super) async fn exercise_hidden(
             &witness.vault_id,
             &credentials.target_vault_id,
         );
-        "Incoming hidden policy did not erase all physical Vault authority generations"
+        "Incoming hidden policy did not erase the stored Vault"
     })??;
     let refusal = native
         .core
@@ -443,7 +363,7 @@ pub(super) async fn exercise_hidden(
     // Unrelated accepted work finishes, and nothing brings the hidden Vault back.
     super::vault_acceptance::converge(native, account, directory).await?;
     tests::acceptance_converged_move(native, account, credentials, directory).await?;
-    if !ready_without_authority(directory, account, &witness.vault_id, false)? {
+    if !is_erased(directory, account, &witness.vault_id)? {
         return Err("Unrelated work restored hidden Vault authority".into());
     }
     policy(credentials, &witness, "disable").await?;

@@ -220,7 +220,7 @@ impl Runtime {
     pub(super) async fn team_read<T: DeserializeOwned>(
         &self,
         http: &AuthHttpClient<'_>,
-        expected: &ReplicaSnapshot,
+        expected: &AccountState,
         session: &mut CurrentSessionDocument,
         route: TeamPageHttpRoute<'_>,
         lifetime: &mut TeamReadLifetime<'_>,
@@ -240,7 +240,7 @@ impl Runtime {
     pub(super) async fn server_read<T: DeserializeOwned>(
         &self,
         http: &AuthHttpClient<'_>,
-        expected: &ReplicaSnapshot,
+        expected: &AccountState,
         session: &mut CurrentSessionDocument,
         route: TeamPageHttpRoute<'_>,
         lifetime: &mut TeamReadLifetime<'_>,
@@ -259,7 +259,7 @@ impl Runtime {
     async fn team_read_with<T: DeserializeOwned>(
         &self,
         http: &AuthHttpClient<'_>,
-        expected: &ReplicaSnapshot,
+        expected: &AccountState,
         session: &mut CurrentSessionDocument,
         route: TeamPageHttpRoute<'_>,
         lifetime: &mut TeamReadLifetime<'_>,
@@ -292,7 +292,7 @@ impl Runtime {
     pub(super) async fn settle_with_one_renewal<T>(
         &self,
         http: &AuthHttpClient<'_>,
-        expected: &ReplicaSnapshot,
+        expected: &AccountState,
         session: &mut CurrentSessionDocument,
         lifetime: &mut TeamReadLifetime<'_>,
         answer: TeamPageHttpAnswer<T>,
@@ -329,7 +329,7 @@ impl Runtime {
     pub(super) async fn team_pages<T: DeserializeOwned>(
         &self,
         http: &AuthHttpClient<'_>,
-        expected: &ReplicaSnapshot,
+        expected: &AccountState,
         session: &mut CurrentSessionDocument,
         team_id: &str,
         kind: TeamPageListKind,
@@ -351,7 +351,7 @@ impl Runtime {
     pub(super) async fn server_pages<T: DeserializeOwned>(
         &self,
         http: &AuthHttpClient<'_>,
-        expected: &ReplicaSnapshot,
+        expected: &AccountState,
         session: &mut CurrentSessionDocument,
         team_id: &str,
         kind: TeamPageListKind,
@@ -373,7 +373,7 @@ impl Runtime {
     async fn team_pages_with<T: DeserializeOwned>(
         &self,
         http: &AuthHttpClient<'_>,
-        expected: &ReplicaSnapshot,
+        expected: &AccountState,
         session: &mut CurrentSessionDocument,
         team_id: &str,
         kind: TeamPageListKind,
@@ -447,7 +447,7 @@ impl Runtime {
 
     pub(super) fn require_team_page_scope(
         &self,
-        expected: &ReplicaSnapshot,
+        expected: &AccountState,
         cancellation: &RequestCancellation,
     ) -> Result<(), RuntimeError> {
         self.ensure_open()?;
@@ -462,7 +462,7 @@ impl Runtime {
         {
             return Err(cancelled());
         }
-        if !self.generation_has_current_unlocked_authority(&current) {
+        if !self.generation_is_preparation_eligible(&current) {
             return Err(authentication_required());
         }
         Ok(())
@@ -470,7 +470,7 @@ impl Runtime {
 
     pub(super) async fn require_team_page_session(
         &self,
-        expected: &ReplicaSnapshot,
+        expected: &AccountState,
         session: &CurrentSessionDocument,
         cancellation: &RequestCancellation,
     ) -> Result<(), RuntimeError> {

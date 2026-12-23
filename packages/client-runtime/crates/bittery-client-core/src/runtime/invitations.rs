@@ -19,7 +19,7 @@ use std::collections::{HashMap, HashSet};
 
 struct InvitationFlow<'a> {
     runtime: &'a Runtime,
-    expected: ReplicaSnapshot,
+    expected: Arc<AccountState>,
     metadata: AccountMetadataDocument,
     session: CurrentSessionDocument,
     http: AuthHttpClient<'a>,
@@ -704,12 +704,10 @@ impl<'a> InvitationFlow<'a> {
         let mut current = self
             .runtime
             .require_snapshot(&self.expected.account_id)?
-            .bootstrap
-            .snapshot()
-            .visible_vaults
-            .into_iter()
+            .vaults
+            .values()
             .filter(|vault| vault.vault_type == AuthorityVaultType::Team)
-            .map(|vault| (vault.id.clone(), vault))
+            .map(|vault| (vault.id.clone(), AuthorityVaultRecord::clone(vault)))
             .collect::<HashMap<String, AuthorityVaultRecord>>();
         let material = self
             .runtime

@@ -176,10 +176,11 @@ impl Runtime {
                 .await?
             {
                 self.replica
-                    .install_or_replace(
+                    .install(
                         account.account_id.clone(),
                         metadata.user_id.clone(),
                         active.clone(),
+                        None,
                     )
                     .await?;
             }
@@ -196,28 +197,11 @@ impl Runtime {
         let execution = self.account_execution_lock(&account_id)?;
         let _execution = execution.lock().await;
         let snapshot = self.require_snapshot(&account_id)?;
-        if snapshot.lost_changes > 0 {
-            let result = self
-                .replica
-                .execute_recomputing(GuardedCommitPlan::new(
-                    account_id.clone(),
-                    snapshot.incarnation,
-                    snapshot.revision,
-                    snapshot.lock_epoch,
-                    vec![PlanMutation::AcknowledgeLostChanges],
-                ))
-                .await?;
-            let RecomputedPlanResult::Applied { snapshot } = result else {
-                return Err(RuntimeError::new(
-                    RuntimeErrorCode::AuthenticationRequired,
-                    "the Account changed during the acknowledgement",
-                ));
-            };
-            let _publication = self.publication.lock().expect("publication lock poisoned");
-            self.replica.cache(snapshot);
-            self.device_revision.fetch_add(1, Ordering::SeqCst);
-        }
-        self.publish_all_unless_closed();
+        self.change_account(&super::changes::AccountScope::from(&snapshot), |state| {
+            state.lost_changes = 0;
+            Ok(())
+        })
+        .await?;
         Ok(RuntimeResponse::LostChangesAcknowledged { account_id })
     }
 }

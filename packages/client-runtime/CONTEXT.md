@@ -1,7 +1,7 @@
 # Client Runtime boundaries
 
 `bittery-client-core` is the single behavioral and semantic source for the Runtime protocol,
-Replica plans, errors, and projections. It depends on the unchanged `bittery-crypto-core`, but it
+the local store, errors, and projections. It depends on the unchanged `bittery-crypto-core`, but it
 has no binding-generator, browser, UI, or platform dependency.
 
 `bittery-client-bindings` is the Web binding. It does not restate the protocol: it serializes the
@@ -74,11 +74,20 @@ document. The generator is deterministic, committed output is compiled into the 
 fails on either OpenAPI drift or generator drift. Expanding the allowlist is an explicit Runtime
 network-contract change; unrelated Server schemas never enter this package automatically.
 
-Plaintext Login drafts and decrypted Item projections exist only at the external Runtime seam and in
-the unlocked in-memory projection cache. Replica records and durable Operation bytes are encrypted
-authority. Ticket 16 uses an unmistakable simulated sealed marker only to prove ownership and
-atomicity; the Sign-in/create slice replaces it with existing crypto-core encryption and AAD before
-production use.
+The local store is `replica/` in Core. An Account is one head and three kinds of rows: `vault`, `item`
+and `operation`. `Replica::update` is the only way to change it: a change runs on a copy of the Account,
+and what differs afterwards is stored in one transaction. When another tab was faster, the change runs
+again on what is there now, so every check belongs into the change itself. SQLite and IndexedDB compare
+one mark and write rows; they never look into a row. All adapters run the cases in
+`replica-adapter-cases.json`. A database of another version is refused, and the person resets their local
+data.
+
+`runtime/changes.rs` adds what every change of an Account needs: it was not locked or replaced meanwhile,
+and what is stored is shown. A refresh (`runtime/sync.rs`) collects every page first and replaces the
+Vaults and Items at once, together with the Travel policy and the proof of a new Vault key.
+
+Decrypted Items exist only at the external Runtime seam and in the unlocked projection in memory. Every
+row holds ciphertext, names of Vaults and what the Server needs to route a request.
 
 The `Items` observation carries the Vaults its Items live in, each with the Account's role in the
 Server's own closed `VaultRole` spelling. A host derives "may I write an Item here" from the role

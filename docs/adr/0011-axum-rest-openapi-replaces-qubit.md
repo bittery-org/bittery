@@ -68,8 +68,8 @@ Attachments continue using authorized presigned storage transfers.
 
 SSE remains the only realtime transport. It carries notifications and control events, not
 authoritative data. Durable sync uses cursor-paginated HTTP bootstrap and change endpoints.
-Full bootstrap writes into a staging cache generation and atomically promotes it only after
-completion. The previous offline cache remains usable during failures.
+A full bootstrap replaces the cache in one step, after every page has arrived. The previous
+offline cache remains usable until then.
 
 `GET /api/meta` advertises supported API majors, preferred major, capabilities and protocol
 limits. `/api/v1` is additive and independent of the product release number. Future

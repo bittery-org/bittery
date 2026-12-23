@@ -29,13 +29,7 @@ pub struct NativeRuntimeRequest {
 pub enum NativeRuntimeCommand {
     Connect {},
     Snapshot {},
-    AcknowledgeRestrictions {
-        acknowledgement: String,
-    },
     Export {
-        challenge: String,
-    },
-    RevalidateIndependentRestrictions {
         challenge: String,
     },
     ExportWithBiometric {
