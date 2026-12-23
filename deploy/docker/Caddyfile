@@ -16,6 +16,16 @@
 		reverse_proxy server:3000
 	}
 
+	# Bundled object storage (profile `storage`). Uploads are untrusted files on the app's origin, so
+	# the browser must never run one as a page.
+	handle /bittery-storage/* {
+		header {
+			Content-Security-Policy "sandbox; default-src 'none'"
+			Content-Disposition "attachment"
+		}
+		reverse_proxy storage:9000
+	}
+
 	# Favicon proxy route → server
 	handle /favicon/* {
 		reverse_proxy server:3000

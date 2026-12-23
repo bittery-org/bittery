@@ -36,7 +36,6 @@ const DOCS_ONLY_VARS = new Map([
 	],
 	["DOMAIN", "consumed by Caddy and Compose for TLS; never reaches the server"],
 	["COMPOSE_PROFILES", "a docker compose flag, not an application variable"],
-	["MINIO_ROOT_PASSWORD", "read by the bundled MinIO image, not by the server"],
 	[
 		"DB_PASSWORD",
 		"interpolated into DATABASE_URL by Compose; the server only sees DATABASE_URL",

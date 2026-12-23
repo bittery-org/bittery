@@ -87,21 +87,44 @@ All services should show `(healthy)`. Open `https://your-domain.com` to create y
 
 ## Enabling optional services
 
-### File storage (MinIO)
+### File storage
 
-Enable S3-compatible storage for file attachments:
+Attachments and images need S3-compatible storage. The `storage` profile runs
+[Silo](https://github.com/pgsty/silo), the maintained fork of MinIO, and keeps the data in the
+`storage_data` volume. Caddy publishes it under `https://your-domain.com/bittery-storage/`.
+
+The installer already wrote these lines to `.env`; remove the `#` in front of them. In a manual setup,
+add them with your own domain and a secret from `openssl rand -hex 32`:
 
 ```bash
-# Add to .env
-MINIO_ROOT_PASSWORD=your-secure-password
-BITTERY_STORAGE_ENDPOINT=http://minio:9000
-BITTERY_STORAGE_BUCKET=bittery
+BITTERY_STORAGE_ENDPOINT=https://bittery.example.com
+BITTERY_STORAGE_BUCKET=bittery-storage
 BITTERY_STORAGE_ACCESS_KEY_ID=bittery
 BITTERY_STORAGE_SECRET_ACCESS_KEY=your-secure-password
+BITTERY_STORAGE_CDN_URL=https://bittery.example.com/cdn
 ```
 
 ```bash
 COMPOSE_PROFILES=builtin-db,storage docker compose up -d
+```
+
+Keep the bucket name, because the Caddy route and the volume depend on it.
+
+#### External S3 service
+
+Set the same variables to the values of your provider and leave the `storage` profile off. Then:
+
+1. Create the bucket. In its CORS rules, allow `GET` and `PUT` from any origin with the headers
+   `Content-Type`, `x-amz-content-sha256` and `x-amz-checksum-sha256`.
+2. The web app may only connect to your own domain. Allow the storage host in the last `handle` block
+   of the `Caddyfile`:
+
+```text
+handle {
+	reverse_proxy web:8080 {
+		header_down Content-Security-Policy "connect-src 'self'" "connect-src 'self' https://s3.example.com"
+	}
+}
 ```
 
 ### Cache (Valkey)
@@ -165,7 +188,7 @@ The public deployment must use HTTPS. Non-loopback HTTP is an explicit insecure 
 exceptional private-network deployments: the operator must enable it for the server, and each
 client account must separately confirm it. An operator setting alone does not authorize clients
 to send sessions over plaintext HTTP. Internal container traffic such as Caddy-to-server and
-server-to-MinIO may remain HTTP when it is confined to the deployment's private network.
+Caddy-to-storage may remain HTTP when it is confined to the deployment's private network.
 
 The `BITTERY_RELEASE` value pins the server and web images to the same release. Change that one
 value to upgrade or roll back the pair; do not replace it with `latest` on a durable install.
@@ -178,6 +201,14 @@ If using the built-in PostgreSQL, back up the database regularly:
 
 ```bash
 docker compose exec postgres pg_dump -U bittery bittery > backup-$(date +%Y%m%d).sql
+```
+
+### File storage
+
+If you use the `storage` profile, copy its data directory as well:
+
+```bash
+docker compose cp storage:/data ./storage-$(date +%Y%m%d)
 ```
 
 ### Restoring

@@ -100,16 +100,19 @@ Override the maximum request counts below. The time windows are fixed in code; o
 
 ## Object storage (S3-compatible)
 
-Required only if you enable the `storage` profile for file attachments.
+Required for attachments and images. Browsers and apps upload and download directly, so the endpoint
+must be a URL they can reach, not an address inside the Docker network. See
+[File storage](/docs/self-hosting/docker-compose#file-storage) for the bundled service and for
+external providers.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `BITTERY_STORAGE_ENDPOINT` | — | S3 endpoint URL (e.g. `http://minio:9000`) |
-| `BITTERY_STORAGE_BUCKET` | — | S3 bucket name |
+| `BITTERY_STORAGE_ENDPOINT` | — | S3 endpoint URL that clients can reach. `https://<your domain>` for the bundled storage |
+| `BITTERY_STORAGE_BUCKET` | — | S3 bucket name. `bittery-storage` for the bundled storage |
 | `BITTERY_STORAGE_ACCESS_KEY_ID` | — | S3 access key |
 | `BITTERY_STORAGE_SECRET_ACCESS_KEY` | — | S3 secret key |
 | `BITTERY_STORAGE_REGION` | `auto` | S3 region |
-| `BITTERY_STORAGE_CDN_URL` | — | Public CDN URL for uploaded files |
+| `BITTERY_STORAGE_CDN_URL` | — | Public base URL for team and vault images. `https://<your domain>/cdn` lets the server deliver them |
 
 ## Cache (Redis / Valkey)
 

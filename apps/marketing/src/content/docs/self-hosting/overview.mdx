@@ -24,7 +24,7 @@ Optional services can be enabled via Docker Compose profiles:
 | Service | Profile | Description |
 |---------|---------|------------|
 | **PostgreSQL** | `builtin-db` | Built-in database (or bring your own) |
-| **MinIO** | `storage` | S3-compatible object storage for file attachments |
+| **Silo** | `storage` | S3-compatible object storage for attachments and images (or bring your own) |
 | **Valkey** | `cache` | Redis-compatible cache for rate limiting and pub/sub |
 
 Self-hosted deployments do not require Stripe or hosted-cloud billing. In `BITTERY_MODE=self-hosted`, team sharing, share links, and attachments are available without a subscription gate.

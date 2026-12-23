@@ -143,6 +143,7 @@ prompt_config() {
 generate_secrets() {
   JWT_SECRET=$(openssl rand -hex 32)
   DB_PASSWORD=$(openssl rand -hex 16)
+  STORAGE_SECRET=$(openssl rand -hex 32)
   log "Generated secrets"
 }
 
@@ -171,7 +172,13 @@ DB_PASSWORD=${DB_PASSWORD}
 # CORS_ORIGIN must be a comma-separated list of bare origins.
 # TRUST_PROXY_MODE can be none, cloudflare, or forwarded.
 # BITTERY_ALLOW_INSECURE_HTTP defaults to false; enabling it still requires confirmation per client account.
-# MINIO_ROOT_PASSWORD must be set before enabling the storage profile.
+# Optional file storage. Remove the "# " in front of the variables, then start it with:
+#   docker compose --profile storage up -d
+# BITTERY_STORAGE_ENDPOINT=https://${DOMAIN}
+# BITTERY_STORAGE_BUCKET=bittery-storage
+# BITTERY_STORAGE_ACCESS_KEY_ID=bittery
+# BITTERY_STORAGE_SECRET_ACCESS_KEY=${STORAGE_SECRET}
+# BITTERY_STORAGE_CDN_URL=https://${DOMAIN}/cdn
 EOF
 
   if [[ -n "$DATABASE_URL" ]]; then
@@ -240,7 +247,7 @@ print_summary() {
   echo "    docker compose logs -f     # View logs"
   echo "    docker compose down        # Stop services"
   echo "    Edit BITTERY_RELEASE in .env, then pull and restart server and web together to update."
-  echo "    Set MINIO_ROOT_PASSWORD in .env before using: docker compose --profile storage up -d"
+  echo "    To store files, enable the BITTERY_STORAGE_* lines in .env, then: docker compose --profile storage up -d"
   echo ""
 }
 

@@ -1028,7 +1028,6 @@ jobs:
           BITTERY_RELEASE: 0.0.0-ci-validation-only
           JWT_SECRET: ci-validation-only
           DB_PASSWORD: ci-validation-only
-          MINIO_ROOT_PASSWORD: ci-validation-only
         run: docker compose -f deploy/docker/docker-compose.yml config --quiet
 
   # Vulnerability-database gate. This repo has five independent Cargo lockfiles

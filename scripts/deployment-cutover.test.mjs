@@ -25,7 +25,10 @@ test("recommended Compose deployment pins server and web as one release", () => 
 	);
 	assert.equal(pinnedImages?.length, 2);
 	assert.doesNotMatch(compose, /bittery-(?:server|web):latest/);
-	assert.match(compose, /minio\/minio:latest/);
+	assert.doesNotMatch(compose, /image: .*:latest/);
+	// Storage without credentials would fall back to the image's published defaults.
+	assert.match(compose, /\$\$\{MINIO_ROOT_USER:\?/);
+	assert.match(compose, /\$\$\{MINIO_ROOT_PASSWORD:\?/);
 });
 
 test("installer persists the exact coordinated release", () => {
