@@ -1,9 +1,6 @@
 //! One reservation holds the quota and the scope of one Attachment upload until it is registered.
 use super::*;
-use crate::{
-    domains::billing::entitlements::load_team_billing_entitlement_locked,
-    shared::transaction::{acquire_team_authority_lock, acquire_user_authority_lock},
-};
+use crate::domains::billing::entitlements::load_team_billing_entitlement_locked;
 use sqlx::{Postgres, Transaction};
 
 struct UploadAuthority<'a> {
@@ -15,7 +12,7 @@ struct UploadAuthority<'a> {
 /// Both steps of an upload name the Vault its key is wrapped for. If the Item is in another Vault by
 /// now, that is a conflict.
 ///
-/// Sync -> User/Team/billing -> quota -> Vault membership/Item -> reservation.
+/// Sync -> billing -> quota -> Vault membership/Item -> reservation.
 async fn authority<'a>(
     pool: &'a PgPool,
     deployment_mode: DeploymentMode,
@@ -36,30 +33,7 @@ async fn authority<'a>(
     crate::db::events::lock_sync_event_order(&mut transaction)
         .await
         .map_err(|e| database_error(e, "Failed to lock Attachment Sync order"))?;
-    acquire_user_authority_lock(&mut transaction, user_id, "Failed to lock Attachment actor")
-        .await?;
     let item = load_item_row(&mut *transaction, item_id).await?;
-    let user_team = query_scalar::<_, Option<String>>("SELECT team_id FROM \"user\" WHERE id=$1")
-        .bind(user_id)
-        .fetch_optional(&mut *transaction)
-        .await
-        .map_err(|e| database_error(e, "Failed to locate Attachment actor"))?
-        .flatten()
-        .ok_or_else(|| AppError::forbidden("Attachment actor is unavailable"))?;
-    let vault_team = query_scalar::<_, Option<String>>("SELECT team_id FROM vault WHERE id=$1")
-        .bind(&item.vault_id)
-        .fetch_optional(&mut *transaction)
-        .await
-        .map_err(|e| database_error(e, "Failed to locate Attachment Vault"))?
-        .flatten();
-    let mut teams = vec![user_team];
-    teams.extend(vault_team);
-    teams.sort();
-    teams.dedup();
-    for team in teams {
-        acquire_team_authority_lock(&mut *transaction, &team, "Failed to lock Attachment Team")
-            .await?;
-    }
     let entitlement = load_team_billing_entitlement_locked(
         &mut transaction,
         user_id,

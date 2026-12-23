@@ -179,6 +179,7 @@ async function fixture(withAttachment = false) {
 				name: "Runtime Vault",
 				vaultType: "team",
 				role: "member",
+				keyRotationDue: false,
 				icon: "key",
 			},
 		],

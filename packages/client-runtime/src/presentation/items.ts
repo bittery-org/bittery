@@ -25,6 +25,8 @@ export type RuntimeVaultOption = VaultOption & {
 	readonly role: VaultRole;
 	/** Whether this Device may write Items here. The Vault's role, not the create rule. */
 	readonly writable: boolean;
+	/** Somebody lost access, and this Account is an owner or admin who can replace the key. */
+	readonly needsNewKey: boolean;
 	/** The Account the Vault belongs to, as the Runtime names it. */
 	readonly accountId: string;
 };
@@ -42,6 +44,7 @@ export interface VaultNavEntry {
 	readonly vaultIcon: string | null;
 	readonly vaultImageUrl: string | null;
 	readonly role: VaultRole;
+	readonly needsNewKey: boolean;
 	readonly accountId: string;
 }
 
@@ -224,6 +227,9 @@ export function mapRuntimeVaults(
 		// Every role but read-only may write an Item. The Runtime publishes the role and
 		// the host asks its own question of it, so "may I write here" is answered once.
 		writable: vault.role !== "read-only",
+		needsNewKey:
+			vault.keyRotationDue &&
+			(vault.role === "owner" || vault.role === "admin"),
 		accountId: projection.accountId,
 	}));
 }
@@ -247,6 +253,7 @@ export function vaultNavEntries(
 		vaultIcon: vault.icon ?? null,
 		vaultImageUrl: vault.imageUrl ?? null,
 		role: vault.role,
+		needsNewKey: vault.needsNewKey,
 		accountId: vault.accountId,
 	}));
 }

@@ -47,6 +47,8 @@ export {
 export {
 	useRuntimeAuditLog,
 	useRuntimeDeleteTeam,
+	useRuntimeRemoveTeamMember,
+	useRuntimeRemoveVaultMember,
 	useRuntimeSetTeamImage,
 	useRuntimeTeamAdmin,
 	useRuntimeTeamMemberAccess,

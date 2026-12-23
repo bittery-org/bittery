@@ -41,7 +41,7 @@ use crate::{
             self, generic_ip_limit, rate_limited_error, signup_email_limit, signup_ip_limit,
             signup_verification_request_limit,
         },
-        transaction::{acquire_team_authority_lock, database_error},
+        transaction::database_error,
     },
     AppState,
 };
@@ -247,7 +247,7 @@ pub(crate) async fn signup(
         )
         .await?;
     }
-    ensure_user_does_not_exist(pool, &normalized_email).await?;
+    ensure_user_does_not_exist(pool, &normalized_email, input.user_id.as_deref()).await?;
 
     let selected_plan = if self_hosted_mode || !app_state.config.server.cloud_billing {
         BillingPlan::Free
@@ -400,7 +400,7 @@ pub(crate) async fn signup_with_invitation(
         )
         .await?;
     }
-    ensure_user_does_not_exist(pool, &normalized_email).await?;
+    ensure_user_does_not_exist(pool, &normalized_email, input.user_id.as_deref()).await?;
 
     let user_id = input
         .user_id
@@ -417,12 +417,6 @@ pub(crate) async fn signup_with_invitation(
     let invitation =
         get_pending_signup_invitation(&mut transaction, mode, &input.token, &normalized_email)
             .await?;
-    acquire_team_authority_lock(
-        &mut *transaction,
-        &invitation.team_id,
-        "Failed to lock Team invitation signup",
-    )
-    .await?;
     if let Some(member_limit) = invitation.member_limit {
         let current_members =
             query_scalar::<_, i64>("SELECT COUNT(*)::bigint FROM \"user\" WHERE team_id = $1")
@@ -652,14 +646,21 @@ async fn assert_valid_signup_verification_token(
     Ok(())
 }
 
-async fn ensure_user_does_not_exist(pool: &PgPool, email: &str) -> Result<(), AppError> {
-    let existing =
-        query_scalar::<_, String>("SELECT id FROM \"user\" WHERE LOWER(email) = $1 LIMIT 1")
-            .bind(email)
-            .fetch_optional(pool)
-            .await
-            .map_err(|error| database_error(error, "Failed to check account"))?;
-    if existing.is_some() {
+/// The ID of a deleted User stays taken: it still names the author of what the User left behind.
+async fn ensure_user_does_not_exist(
+    pool: &PgPool,
+    email: &str,
+    user_id: Option<&str>,
+) -> Result<(), AppError> {
+    let taken = query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM \"user\" WHERE LOWER(email) = $1) OR EXISTS(SELECT 1 FROM audit_log WHERE user_id = $2 AND action = 'account_deleted')",
+    )
+    .bind(email)
+    .bind(user_id)
+    .fetch_one(pool)
+    .await
+    .map_err(|error| database_error(error, "Failed to check account"))?;
+    if taken {
         return Err(AppError::bad_request("Unable to create account"));
     }
     Ok(())

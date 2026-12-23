@@ -29,10 +29,7 @@ pub use invitations::{
     InvitationSeatPreview, InvitationSeatPreviewLine, InvitationToken, InvitationUncertainPhase,
 };
 pub use my_invitations::{MyInvitationAction, MyTeamInvitation};
-pub use rotation::{
-    RotationCandidate, RotationFinalizeRejectionCode, RotationIntent, RotationPlanSelection,
-    RotationSelection, RotationStartRejectionCode, RotationTerminalOutcome, TeamLeaveAttempt,
-};
+pub use rotation::UnverifiedVaultMember;
 pub use team_admin::{
     AuditActionGroup, AuditActionGroupFilter, AuditEventActor, AuditEventEntity, AuditEventNetwork,
     AuditEventResult, AuditEventSource, AuditLogData, AuditLogEvent, AuditLogQuery,
@@ -106,31 +103,28 @@ pub enum RuntimeRequest {
         user_id: String,
         role: crate::server_contract::VaultRole,
     },
-    PrepareRotation {
+    /// Ends this User's membership and, with it, the Session.
+    LeaveTeam {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
-        intent: RotationIntent,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        start_operation_id: Option<String>,
+        team_id: String,
     },
-    CompleteRotation {
+    RemoveTeamMember {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
-        selection: RotationSelection,
+        team_id: String,
+        user_id: String,
     },
-    InspectRotation {
+    RemoveVaultMember {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
-        start_operation_id: String,
+        vault_id: String,
+        user_id: String,
     },
-    ListTeamLeaveAttempts {
+    ReplaceVaultKey {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
-    },
-    AcknowledgeTeamLeaveAttempt {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        account_id: AccountId,
-        start_operation_id: String,
+        vault_id: String,
     },
     ListMyTeamInvitations {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
@@ -626,11 +620,10 @@ impl fmt::Debug for RuntimeRequest {
                 .field("account_id", account_id)
                 .field("vault_id", vault_id)
                 .finish_non_exhaustive(),
-            Self::PrepareRotation { account_id, .. }
-            | Self::CompleteRotation { account_id, .. }
-            | Self::InspectRotation { account_id, .. }
-            | Self::ListTeamLeaveAttempts { account_id }
-            | Self::AcknowledgeTeamLeaveAttempt { account_id, .. } => formatter
+            Self::LeaveTeam { account_id, .. }
+            | Self::RemoveTeamMember { account_id, .. }
+            | Self::RemoveVaultMember { account_id, .. }
+            | Self::ReplaceVaultKey { account_id, .. } => formatter
                 .debug_struct("Rotation")
                 .field("account_id", account_id)
                 .finish_non_exhaustive(),
@@ -1008,11 +1001,10 @@ impl RuntimeRequest {
             Self::ListAvailableVaultMembers { account_id, .. }
             | Self::ListVaultMembers { account_id, .. }
             | Self::AddVaultMember { account_id, .. } => Some(account_id),
-            Self::PrepareRotation { account_id, .. }
-            | Self::CompleteRotation { account_id, .. }
-            | Self::InspectRotation { account_id, .. }
-            | Self::ListTeamLeaveAttempts { account_id }
-            | Self::AcknowledgeTeamLeaveAttempt { account_id, .. } => Some(account_id),
+            Self::LeaveTeam { account_id, .. }
+            | Self::RemoveTeamMember { account_id, .. }
+            | Self::RemoveVaultMember { account_id, .. }
+            | Self::ReplaceVaultKey { account_id, .. } => Some(account_id),
             Self::ListMyTeamInvitations { account_id }
             | Self::AcceptMyTeamInvitation { account_id, .. }
             | Self::DeclineMyTeamInvitation { account_id, .. } => Some(account_id),
@@ -1929,38 +1921,21 @@ pub enum RuntimeResponse {
         user_id: String,
         current_role: Option<crate::server_contract::VaultRole>,
     },
-    RotationPrepared {
-        selection: RotationSelection,
+    TeamLeft {
+        team_id: String,
     },
-    RotationStartPending {
-        start_operation_id: String,
+    /// The Member has lost access. The named Vaults, which this Account manages, still need a new
+    /// key.
+    MemberRemoved {
+        vault_ids_due: Vec<String>,
     },
-    TeamLeaveAttempts {
-        attempts: Vec<TeamLeaveAttempt>,
+    VaultKeyReplaced {
+        vault_id: String,
     },
-    TeamLeaveAttemptAcknowledged,
-    RotationStartRejected {
-        code: RotationStartRejectionCode,
-    },
-    RotationPreparationRequiresCrypto {
-        start_operation_id: String,
-        plans: Vec<RotationPlanSelection>,
-    },
-    RotationAttemptConsumed {
-        start_operation_id: String,
-    },
-    RotationFinalizePending {
-        finalize_operation_id: String,
-    },
-    RotationRefreshRequired {
-        finalize_operation_id: String,
-        outcome: RotationTerminalOutcome,
-    },
-    RotationCompleted {
-        personal_team_id: String,
-    },
-    RotationRejected {
-        code: RotationFinalizeRejectionCode,
+    /// Nothing was replaced. These Members have to be verified first.
+    VaultKeyNeedsVerification {
+        vault_id: String,
+        members: Vec<UnverifiedVaultMember>,
     },
     MyTeamInvitations {
         invitations: Vec<MyTeamInvitation>,
@@ -2649,6 +2624,8 @@ pub struct VaultProjection {
     /// and a Member does not. The first slice's narrower create rule filters on the Vault
     /// type as well.
     pub role: VaultProjectionRole,
+    /// Somebody lost access since the last new key. Owners and admins can replace it.
+    pub key_rotation_due: bool,
 }
 
 /// One Account's membership in one Vault.
@@ -3270,12 +3247,6 @@ pub enum OperationProjectionKind {
     MoveItem,
     PermanentlyDeleteItem,
     ImportItems,
-    CreateVaultMemberRemovalRotationPlans,
-    FinalizeVaultMemberRemovalRotationPlans,
-    CreateTeamLeaveRotationPlans,
-    FinalizeTeamLeaveRotationPlans,
-    CreateTeamMemberRemovalRotationPlans,
-    FinalizeTeamMemberRemovalRotationPlans,
 }
 
 impl From<crate::replica::OperationKind> for OperationProjectionKind {
@@ -3292,24 +3263,6 @@ impl From<crate::replica::OperationKind> for OperationProjectionKind {
             crate::replica::OperationKind::MoveItem => Self::MoveItem,
             crate::replica::OperationKind::PermanentlyDeleteItem => Self::PermanentlyDeleteItem,
             crate::replica::OperationKind::ImportItems => Self::ImportItems,
-            crate::replica::OperationKind::CreateVaultMemberRemovalRotationPlans => {
-                Self::CreateVaultMemberRemovalRotationPlans
-            }
-            crate::replica::OperationKind::FinalizeVaultMemberRemovalRotationPlans => {
-                Self::FinalizeVaultMemberRemovalRotationPlans
-            }
-            crate::replica::OperationKind::CreateTeamLeaveRotationPlans => {
-                Self::CreateTeamLeaveRotationPlans
-            }
-            crate::replica::OperationKind::FinalizeTeamLeaveRotationPlans => {
-                Self::FinalizeTeamLeaveRotationPlans
-            }
-            crate::replica::OperationKind::CreateTeamMemberRemovalRotationPlans => {
-                Self::CreateTeamMemberRemovalRotationPlans
-            }
-            crate::replica::OperationKind::FinalizeTeamMemberRemovalRotationPlans => {
-                Self::FinalizeTeamMemberRemovalRotationPlans
-            }
         }
     }
 }

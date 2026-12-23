@@ -1,15 +1,21 @@
 use bittery_crypto_core::normalize_email;
 use sha2::{Digest, Sha256};
-use sqlx::{query, query_as, query_scalar, FromRow, Postgres, Transaction};
+use sqlx::{query, query_as, query_scalar, FromRow, PgConnection, Postgres, Transaction};
 use subtle::ConstantTimeEq;
 use uuid::Uuid;
 
 use crate::{
-    db::events::{generate_resource_id, hash_token, insert_audit_event},
+    db::{
+        enums::BillingPlan,
+        events::{
+            begin_sync_event_transaction, generate_resource_id, hash_token, insert_audit_event,
+        },
+    },
+    domains::{billing::sync_team_seats_best_effort, vaults::departure::end_vault_access},
     http::{error::ApiError, error_code::ErrorCode},
     shared::{
         rate_limit::{account_mutation_limit, SCOPE_DELETE_ACCOUNT_USER},
-        transaction::{acquire_team_authority_lock, database_error},
+        transaction::database_error,
     },
     AppState,
 };
@@ -18,7 +24,6 @@ use super::enforce_window_limit;
 
 const PROOF_DOMAIN: &[u8] = b"bittery/account-deletion-proof/v1";
 const REQUEST_DOMAIN: &[u8] = b"bittery/account-deletion-request/v1";
-const ADVISORY_DOMAIN: &[u8] = b"bittery/account-deletion-advisory/v1";
 const DELETE_METHOD: &[u8] = b"DELETE";
 const DELETE_PATH: &[u8] = b"/api/v1/users/me";
 
@@ -48,6 +53,7 @@ struct LiveDeletionAuthority {
     user_id: String,
     email: String,
     team_id: Option<String>,
+    billing_plan: Option<BillingPlan>,
 }
 
 pub(crate) async fn delete_server_account(
@@ -66,41 +72,40 @@ pub(crate) async fn delete_server_account(
     let proof = credential_proof(bearer);
     let fingerprint = request_fingerprint(&request_uuid.to_string(), &canonical_body);
 
-    let mut transaction = state.db_pool.begin().await.map_err(|error| {
+    // Nobody without a Session or an answered request gets to occupy the Server-wide write order.
+    // The Session is read first: if the same request just deleted it, the answer is there already.
+    let mut connection = state.db_pool.acquire().await.map_err(|error| {
         ApiError::from(database_error(error, "Failed to begin Account deletion"))
     })?;
-    lock_request_id(&mut transaction, &request_uuid).await?;
-
+    let user_id = session_user(&mut connection, bearer).await?;
     if let Some(answer) =
-        retained_answer(&mut transaction, request_uuid, &proof, &fingerprint).await?
+        retained_answer(&mut connection, request_uuid, &proof, &fingerprint).await?
     {
-        transaction.commit().await.map_err(|error| {
-            ApiError::from(database_error(error, "Failed to replay Account deletion"))
-        })?;
-        tracing::info!(request_id, outcome = ?answer.outcome, "Account deletion outcome replayed");
         return Ok(answer);
     }
-
-    let authority = live_authority(&mut transaction, bearer)
-        .await?
-        .ok_or_else(unauthorized)?;
+    drop(connection);
     enforce_window_limit(
         state.rate_limiter.as_ref(),
         SCOPE_DELETE_ACCOUNT_USER,
-        &authority.user_id,
+        &user_id.ok_or_else(unauthorized)?,
         account_mutation_limit(&state.config.rate_limit),
     )
     .await
     .map_err(ApiError::from)?;
-    if let Some(team_id) = authority.team_id.as_deref() {
-        acquire_team_authority_lock(
-            &mut *transaction,
-            team_id,
-            "Failed to lock Team authority for Account deletion",
-        )
+
+    let mut transaction = begin_sync_event_transaction(&state.db_pool)
         .await
-        .map_err(ApiError::from)?;
+        .map_err(|error| {
+            ApiError::from(database_error(error, "Failed to begin Account deletion"))
+        })?;
+    if let Some(answer) =
+        retained_answer(&mut transaction, request_uuid, &proof, &fingerprint).await?
+    {
+        return Ok(answer);
     }
+    let authority = live_authority(&mut transaction, bearer)
+        .await?
+        .ok_or_else(unauthorized)?;
 
     let outcome = decide_outcome(&mut transaction, &authority, &normalized_email).await?;
     #[cfg(test)]
@@ -122,6 +127,22 @@ pub(crate) async fn delete_server_account(
             "account_deleted",
             "user",
             &authority.user_id,
+            None,
+        )
+        .await
+        .map_err(ApiError::from)?;
+        let shared: Vec<String> = query_scalar(
+            "SELECT own.vault_id FROM vault_key own WHERE own.user_id = $1 AND EXISTS (SELECT 1 FROM vault_key other WHERE other.vault_id = own.vault_id AND other.user_id <> $1) ORDER BY own.vault_id",
+        )
+        .bind(&authority.user_id)
+        .fetch_all(&mut *transaction)
+        .await
+        .map_err(|error| database_error(error, "Failed to load shared Vaults"))?;
+        end_vault_access(
+            &mut transaction,
+            &authority.user_id,
+            &authority.user_id,
+            &shared,
             None,
         )
         .await
@@ -150,6 +171,18 @@ pub(crate) async fn delete_server_account(
         .await
         .map_err(|error| database_error(error, "Failed to commit Account deletion"))?;
     tracing::info!(request_id, ?outcome, "Account deletion decided");
+    if outcome == AccountDeletionOutcome::Deleted {
+        state.notify_sync();
+        if let (Some(team_id), Some(billing_plan)) = (&authority.team_id, authority.billing_plan) {
+            sync_team_seats_best_effort(
+                &state.db_pool,
+                state.billing_gateway.as_deref(),
+                team_id,
+                billing_plan,
+            )
+            .await;
+        }
+    }
     Ok(AccountDeletionAnswer {
         request_id: request_uuid.to_string(),
         outcome,
@@ -210,25 +243,19 @@ fn request_fingerprint(request_id: &str, body: &[u8]) -> [u8; 32] {
     hasher.finalize().into()
 }
 
-async fn lock_request_id(
-    transaction: &mut Transaction<'_, Postgres>,
-    request_id: &Uuid,
-) -> Result<(), ApiError> {
-    let mut hasher = Sha256::new();
-    frame(&mut hasher, ADVISORY_DOMAIN);
-    frame(&mut hasher, request_id.to_string().as_bytes());
-    let digest: [u8; 32] = hasher.finalize().into();
-    let key = i64::from_be_bytes(digest[..8].try_into().expect("eight-byte advisory key"));
-    query("SELECT pg_advisory_xact_lock($1)")
-        .bind(key)
-        .execute(&mut **transaction)
+async fn session_user(
+    connection: &mut PgConnection,
+    bearer: &str,
+) -> Result<Option<String>, ApiError> {
+    query_scalar("SELECT user_id FROM session WHERE id = $1 AND expires_at > NOW()")
+        .bind(hash_token(bearer))
+        .fetch_optional(connection)
         .await
-        .map_err(|error| database_error(error, "Failed to lock Account deletion request"))?;
-    Ok(())
+        .map_err(|error| database_error(error, "Failed to authenticate Account deletion").into())
 }
 
 async fn retained_answer(
-    transaction: &mut Transaction<'_, Postgres>,
+    connection: &mut PgConnection,
     request_id: Uuid,
     proof: &[u8; 32],
     fingerprint: &[u8; 32],
@@ -237,7 +264,7 @@ async fn retained_answer(
         "SELECT credential_proof, request_fingerprint, outcome FROM account_deletion_outcome WHERE request_id = $1::uuid",
     )
     .bind(request_id.to_string())
-    .fetch_optional(&mut **transaction)
+    .fetch_optional(connection)
     .await
     .map_err(|error| database_error(error, "Failed to read Account deletion outcome"))?;
     let Some(row) = row else {
@@ -262,9 +289,10 @@ async fn live_authority(
 ) -> Result<Option<LiveDeletionAuthority>, ApiError> {
     query_as::<_, LiveDeletionAuthority>(
         r#"
-        SELECT u.id AS user_id, u.email, u.team_id
+        SELECT u.id AS user_id, u.email, u.team_id, t.billing_plan
         FROM session s
         JOIN "user" u ON u.id = s.user_id
+        LEFT JOIN team t ON t.id = u.team_id
         WHERE s.id = $1 AND s.expires_at > NOW()
         FOR UPDATE OF s, u
         "#,
@@ -283,12 +311,12 @@ async fn decide_outcome(
     if normalize_email(&authority.email) != normalized_email {
         return Ok(AccountDeletionOutcome::ConfirmationEmailMismatch);
     }
-    // Leaving a Team replaces the keys the User knows. Deleting the Account must not skip that.
+    // The Team belongs to its owner and would disappear with the Account.
     let blocked = query_scalar::<_, bool>(
         r#"
         SELECT EXISTS(
             SELECT 1 FROM team t
-            WHERE t.id = $1 AND t.type <> 'personal'
+            WHERE t.id = $1 AND t.type <> 'personal' AND t.owner_id = $2
               AND (EXISTS(SELECT 1 FROM "user" u WHERE u.team_id = t.id AND u.id <> $2)
                    OR EXISTS(SELECT 1 FROM vault v WHERE v.team_id = t.id))
         )

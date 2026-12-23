@@ -3,6 +3,7 @@ import type {
 	RuntimeAuditLog,
 	RuntimeAuditLogQuery,
 	RuntimeClient,
+	RuntimeMemberRemoval,
 	RuntimeTeamAdmin,
 	RuntimeTeamDeleted,
 	RuntimeTeamMemberAccess,
@@ -126,5 +127,38 @@ export function useRuntimeUpdateVaultMemberRole(
 		send: (runtime, accountId, input, signal) =>
 			runtime.updateVaultMemberRole({ accountId, ...input }, { signal }),
 		invalidates: () => [...teamAdminServerReadKeys(), ...hostKeys],
+	});
+}
+
+/**
+ * Removes one Team member. Access ends at once; Core then replaces the keys of the shared
+ * Vaults this Account manages and names those that still need one. Online-only.
+ */
+export function useRuntimeRemoveTeamMember(hostKeys: readonly QueryKey[] = []) {
+	return useRuntimeServerCommand<
+		CommandInput<"removeTeamMember">,
+		RuntimeMemberRemoval
+	>({
+		send: (runtime, accountId, input, signal) =>
+			runtime.removeTeamMember({ accountId, ...input }, { signal }),
+		invalidates: () => [...teamAdminServerReadKeys(), ...hostKeys],
+		pendingKey: ({ userId }) => userId,
+		invalidateAfterReconnect: true,
+	});
+}
+
+/** Removes one Vault member, with the same two steps as a removal from the Team. */
+export function useRuntimeRemoveVaultMember(
+	hostKeys: readonly QueryKey[] = [],
+) {
+	return useRuntimeServerCommand<
+		CommandInput<"removeVaultMember">,
+		RuntimeMemberRemoval
+	>({
+		send: (runtime, accountId, input, signal) =>
+			runtime.removeVaultMember({ accountId, ...input }, { signal }),
+		invalidates: () => [...teamAdminServerReadKeys(), ...hostKeys],
+		pendingKey: ({ userId }) => userId,
+		invalidateAfterReconnect: true,
 	});
 }

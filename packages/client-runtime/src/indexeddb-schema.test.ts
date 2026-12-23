@@ -169,8 +169,8 @@ test("the current replica layout refuses extra indexes without changing stored r
 });
 
 test("every schema creation failure leaves no partially created database", async () => {
-	// One heads store, nine record stores and their Account indexes.
-	for (let boundary = 1; boundary <= 19; boundary += 1) {
+	// One heads store, eight record stores and their Account indexes.
+	for (let boundary = 1; boundary <= 17; boundary += 1) {
 		installFactory();
 		const executor = createTestIndexedDbReplicaExecutor({
 			failAfterSchemaWrite: boundary,

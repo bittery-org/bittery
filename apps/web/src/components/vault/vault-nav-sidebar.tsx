@@ -20,6 +20,7 @@ import {
 import {
 	IconEllipsis as Dots,
 	IconLayoutGrid as Grid,
+	IconKey as Key,
 	IconPencil as Pen,
 	IconStar as Star,
 	IconTrash as Trash,
@@ -148,6 +149,13 @@ function DroppableVaultEntry({
 						size="xs"
 					/>
 					<div className="truncate">{vault.vaultName}</div>
+					{vault.needsNewKey && (
+						<Key
+							role="img"
+							aria-label={m.vault_key_notice_title()}
+							className="size-3 shrink-0 text-warning"
+						/>
+					)}
 				</div>
 				<SidebarCount
 					count={count}

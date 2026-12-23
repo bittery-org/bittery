@@ -34,6 +34,7 @@ pub struct BootstrapVersionedVaultRow {
     pub encrypted_vault_key: String,
     pub role: VaultRole,
     pub key_version: i32,
+    pub key_rotation_due: bool,
 }
 
 pub struct BoundedSyncEventRows {
@@ -361,7 +362,7 @@ pub async fn fetch_bootstrap_vaults(
         .is_some_and(|last| last.position < last.candidate_count);
     let vault_ids: Vec<String> = weights.into_iter().map(|weight| weight.id).collect();
     let rows = query_as::<_, BootstrapVersionedVaultRow>(
-        "SELECT vk.vault_id, v.name AS vault_name, v.type::text AS vault_type, v.icon AS vault_icon, v.image_key AS vault_image_key, vk.encrypted_vault_key, vk.role::text AS role, v.key_version FROM vault_key vk INNER JOIN vault v ON vk.vault_id = v.id WHERE vk.user_id = $1 AND vk.vault_id = ANY($2) ORDER BY array_position($2::text[], vk.vault_id)",
+        "SELECT vk.vault_id, v.name AS vault_name, v.type::text AS vault_type, v.icon AS vault_icon, v.image_key AS vault_image_key, vk.encrypted_vault_key, vk.role::text AS role, v.key_version, v.key_rotation_due FROM vault_key vk INNER JOIN vault v ON vk.vault_id = v.id WHERE vk.user_id = $1 AND vk.vault_id = ANY($2) ORDER BY array_position($2::text[], vk.vault_id)",
     )
     .bind(user_id)
     .bind(&vault_ids)

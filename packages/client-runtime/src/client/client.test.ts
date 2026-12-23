@@ -10,111 +10,42 @@ import {
 } from "./index";
 
 describe("Runtime client requests", () => {
-	test("Team leave recovery lists Core-retained original start Operations", async () => {
+	test("a removal and a new Vault key report what is left to do", async () => {
 		const transport = createFakeRuntimeTransport();
 		const client = createRuntimeClient({ transport });
-		const reading = client.listTeamLeaveAttempts({ accountId: "same-account" });
-		await transport.settled();
-		expect(transport.pendingRequests()[0]?.request).toEqual({
-			type: "listTeamLeaveAttempts",
-			accountId: "same-account",
-		});
-		transport.answer({
-			type: "succeeded",
-			value: {
-				type: "teamLeaveAttempts",
-				attempts: [{ teamId: "old-team", startOperationId: "original-start" }],
-			},
-		});
-		expect(await reading).toEqual([
-			{ teamId: "old-team", startOperationId: "original-start" },
-		]);
-		const acknowledging = client.acknowledgeTeamLeaveAttempt({
-			accountId: "same-account",
-			startOperationId: "original-start",
+		const accountId = "account-1";
+		const removing = client.removeTeamMember({
+			accountId,
+			teamId: "team",
+			userId: "bob",
 		});
 		await transport.settled();
 		expect(transport.pendingRequests()[0]?.request).toEqual({
-			type: "acknowledgeTeamLeaveAttempt",
-			accountId: "same-account",
-			startOperationId: "original-start",
+			type: "removeTeamMember",
+			accountId,
+			teamId: "team",
+			userId: "bob",
 		});
 		transport.answer({
 			type: "succeeded",
-			value: { type: "teamLeaveAttemptAcknowledged" },
+			value: { type: "memberRemoved", vaultIdsDue: ["vault-1"] },
 		});
-		await acknowledging;
-		await client.close();
-	});
-	test("Rotation facade carries closed Account-scoped selection and retained identities", async () => {
-		const transport = createFakeRuntimeTransport();
-		const client = createRuntimeClient({ transport });
-		const input = {
-			accountId: "account-1",
-			intent: { type: "teamLeave" as const, teamId: "team-1" },
-		};
-		const preparing = client.prepareRotation(input);
-		await transport.settled();
-		expect(transport.pendingRequests()[0]?.request).toEqual({
-			type: "prepareRotation",
-			...input,
-		});
-		const selection = {
-			accountId: input.accountId,
-			authorityGenerationId: "generation-1",
-			incarnationId: "incarnation-1",
-			intent: input.intent,
-			lockEpoch: "epoch-1",
-			plans: [],
-			candidates: [],
-			startOperationId: "start-1",
-		};
-		transport.answer({
-			type: "succeeded",
-			value: { type: "rotationPrepared", selection },
-		});
-		expect(await preparing).toEqual({ type: "rotationPrepared", selection });
+		expect((await removing).vaultIdsDue).toEqual(["vault-1"]);
 
-		const completing = client.completeRotation({
-			accountId: input.accountId,
-			selection,
-		});
+		const replacing = client.replaceVaultKey({ accountId, vaultId: "vault-1" });
 		await transport.settled();
 		expect(transport.pendingRequests()[0]?.request).toEqual({
-			type: "completeRotation",
-			accountId: input.accountId,
-			selection,
+			type: "replaceVaultKey",
+			accountId,
+			vaultId: "vault-1",
 		});
-		transport.answer({
-			type: "succeeded",
-			value: {
-				type: "rotationFinalizePending",
-				finalizeOperationId: "finalize-1",
-			},
-		});
-		expect(await completing).toEqual({
-			type: "rotationFinalizePending",
-			finalizeOperationId: "finalize-1",
-		});
-
-		const inspecting = client.inspectRotation({
-			accountId: input.accountId,
-			startOperationId: selection.startOperationId,
-		});
-		await transport.settled();
-		expect(transport.pendingRequests()[0]?.request).toEqual({
-			type: "inspectRotation",
-			accountId: input.accountId,
-			startOperationId: "start-1",
-		});
-		transport.answer({
-			type: "succeeded",
-			value: { type: "rotationCompleted", personalTeamId: "team-2" },
-		});
-		expect(await inspecting).toEqual({
-			type: "rotationCompleted",
-			personalTeamId: "team-2",
-		});
+		const unverified = {
+			type: "vaultKeyNeedsVerification" as const,
+			vaultId: "vault-1",
+			members: [{ userId: "carol", publicKey: "PEM" }],
+		};
+		transport.answer({ type: "succeeded", value: unverified });
+		expect(await replacing).toEqual(unverified);
 		await client.close();
 	});
 

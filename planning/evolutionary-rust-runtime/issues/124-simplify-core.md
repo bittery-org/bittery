@@ -20,14 +20,14 @@ and 30,000 lines. The maintainer agreed to the product changes on 2026-12-23; th
 Each step leaves the tree green and goes through Core, bindings, TypeScript, hosts, Server and tests.
 
 1. Done: dead code and the unused native bindings are gone. They return with 128 in a much smaller form.
-2. First [107](107-remove-members-and-replace-keys.md). Then make Key rotation safe for work accepted before it
+2. Members can be removed and Vault keys replaced. Now make Key rotation safe for work accepted before it
    (with 123): the Server compares the Vault and the key version, and Core seals refused work again.
 3. Done: "Reset local data" replaced recovery export and repair.
 4. Done: the durable cross-Account Move is gone. Desktop keeps its TypeScript one until step 12 and 66.
 5. Move Items without uploading their files again.
 6. Done: a Vault or Team picture is one request.
 7. Share links online only.
-8. Done with 107: rotation as one online command.
+8. Done: replacing a Vault key is one online command.
 9. The new store.
 10. The worker, the error rule and request deadlines.
 11. The Session object and the new Lock.

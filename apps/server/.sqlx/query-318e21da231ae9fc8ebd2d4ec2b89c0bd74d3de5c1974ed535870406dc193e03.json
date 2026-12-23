@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT v.key_version, vk.encrypted_vault_key FROM vault v JOIN vault_key vk ON vk.vault_id = v.id WHERE v.id = $1 AND vk.user_id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "key_version",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "vault",
+            "name": "key_version"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "encrypted_vault_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "vault_key",
+            "name": "encrypted_vault_key"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "318e21da231ae9fc8ebd2d4ec2b89c0bd74d3de5c1974ed535870406dc193e03"
+}

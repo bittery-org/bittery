@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE vault_key_rotation_plan_record SET output = $4 WHERE plan_id = $1 AND kind = $2::vault_key_rotation_manifest_kind AND entity_id = $3 AND (output IS NULL OR output = $4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        {
+          "Custom": {
+            "name": "vault_key_rotation_manifest_kind",
+            "kind": {
+              "Enum": [
+                "member",
+                "item",
+                "attachment"
+              ]
+            }
+          }
+        },
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "eec3321fcd0f5aecd0d15c91d88b8ace84b1a74e3711f4157781ce03537a67a6"
+}

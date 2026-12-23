@@ -26,7 +26,6 @@ export const REPLICA_STORE_MAP = {
 	optimisticItems: "optimistic_items",
 	operations: "operations",
 	operationReceipts: "operation_receipts",
-	rotationAttempts: "rotation_attempts",
 	replicaMetadata: "replica_metadata",
 	bootstrapGenerations: "bootstrap_generations",
 	bootstrapPages: "bootstrap_pages",

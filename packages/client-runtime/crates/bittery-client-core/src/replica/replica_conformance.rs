@@ -446,7 +446,6 @@ fn store_order(store: ReplicaStore) -> u8 {
         ReplicaStore::BootstrapPages => 5,
         ReplicaStore::AuthorityVaults => 6,
         ReplicaStore::AuthorityItems => 7,
-        ReplicaStore::RotationAttempts => 11,
     }
 }
 
@@ -538,6 +537,7 @@ fn vault(account_id: &str) -> AuthorityVaultRecord {
         encrypted_vault_key: format!("opaque-wrapped-vault-key-{account_id}"),
         role: AuthorityVaultRole::Owner,
         key_version: 1,
+        key_rotation_due: false,
     }
 }
 
@@ -1769,7 +1769,6 @@ fn known_plaintext_marker_is_encrypted_before_the_create_plan_reaches_durable_ro
         items: Vec::new(),
         operations: Vec::new(),
         receipts: Vec::new(),
-        rotation_attempts: Vec::new(),
         lost_changes: 0,
         failure: None,
         bootstrap: BootstrapAuthority::default(),

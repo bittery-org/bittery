@@ -615,7 +615,6 @@
         "optimisticItems",
         "operations",
         "operationReceipts",
-        "rotationAttempts",
         "replicaMetadata",
         "bootstrapGenerations",
         "bootstrapPages",

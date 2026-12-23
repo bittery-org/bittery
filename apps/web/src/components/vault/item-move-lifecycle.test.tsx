@@ -144,6 +144,7 @@ for (const departure of ["projection", "lock", "account", "unmount"] as const)
 				name: vaultId,
 				vaultType: "personal",
 				role: "owner",
+				keyRotationDue: false,
 			})),
 			items: [
 				{

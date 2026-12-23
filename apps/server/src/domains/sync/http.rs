@@ -542,6 +542,7 @@ mod tests {
                 encrypted_vault_key: "wrapped-key".to_string(),
                 role: VaultRole::Owner,
                 key_version: 1,
+                key_rotation_due: true,
             }],
             next_cursor: None,
             sync_cursor: None,
@@ -552,7 +553,7 @@ mod tests {
             .expect("ordinary bootstrap vault response should serialize");
         assert_eq!(
             vault_bytes,
-            r#"{"phase":"vaults","vaults":[{"id":"vault_test","name":"encrypted-vault-name","vaultType":"personal","icon":null,"imageUrl":null,"encryptedVaultKey":"wrapped-key","role":"owner","keyVersion":1}],"nextCursor":null,"syncCursor":null,"hasMore":false}"#
+            r#"{"phase":"vaults","vaults":[{"id":"vault_test","name":"encrypted-vault-name","vaultType":"personal","icon":null,"imageUrl":null,"encryptedVaultKey":"wrapped-key","role":"owner","keyVersion":1,"keyRotationDue":true}],"nextCursor":null,"syncCursor":null,"hasMore":false}"#
         );
         let vault_json =
             serde_json::to_value(vault_response).expect("vault response should serialize");

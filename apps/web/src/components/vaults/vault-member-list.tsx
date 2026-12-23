@@ -1,6 +1,9 @@
 import type { VaultMember } from "@bittery/api-contract";
 import { isConnectionRequired } from "@bittery/client-runtime/presentation";
-import { useRuntimeUpdateVaultMemberRole } from "@bittery/client-runtime/react";
+import {
+	useRuntimeRemoveVaultMember,
+	useRuntimeUpdateVaultMemberRole,
+} from "@bittery/client-runtime/react";
 import {
 	Avatar,
 	AvatarFallback,
@@ -20,14 +23,11 @@ import {
 	IconTrash as Trash2,
 	IconUsers as Users,
 } from "@bittery/ui/icons";
-import { useState } from "react";
-import { useVaultKeyRotation } from "@/hooks/use-vault-key-rotation";
-import { storage } from "@/lib/storage";
 import { useI18n } from "@/providers/i18n-provider";
 import { useQueryInvalidator } from "../../providers/transitional-sync-provider";
 
 /** The vault page lists members under `["runtime", "vaultMembers", accountId, vaultId]`. */
-const VAULT_MEMBER_KEYS = [["runtime", "vaultMembers"]];
+export const VAULT_MEMBER_KEYS = [["runtime", "vaultMembers"]];
 
 interface VaultMemberListProps {
 	vaultId: string;
@@ -40,16 +40,14 @@ export function VaultMemberList({
 	members,
 	userRole,
 }: VaultMemberListProps) {
-	const rotation = useVaultKeyRotation();
 	const invalidator = useQueryInvalidator();
 	const { m } = useI18n();
 	const canManage = userRole === "owner" || userRole === "admin";
-	const [isRotating, setIsRotating] = useState(false);
-	const [rotatingUserId, setRotatingUserId] = useState<string | null>(null);
 
 	// A closed, online-only Runtime command. The member's changed access reaches their
 	// Replica through Sync; this list only re-reads its Server members.
 	const updateRoleMutation = useRuntimeUpdateVaultMemberRole(VAULT_MEMBER_KEYS);
+	const removal = useRuntimeRemoveVaultMember(VAULT_MEMBER_KEYS);
 
 	const handleRoleChange = (
 		userId: string,
@@ -72,55 +70,28 @@ export function VaultMemberList({
 		);
 	};
 
-	const handleRemove = async (userId: string) => {
-		setIsRotating(true);
-		setRotatingUserId(userId);
-
-		try {
-			const currentUserId = await storage.getActiveAccountUserId();
-			if (!currentUserId) {
-				throw new Error("session_data_missing");
-			}
-
-			const outcome = await rotation.rotate({
-				intent: { kind: "vault-member-removal", vaultId, userId },
-				currentUserId,
-			});
-			toast.success(
-				m.vaults_member_list_toast_member_removed(),
-				outcome.kind === "refresh_required"
-					? { description: m.vault_key_rotation_refresh_required() }
-					: undefined,
-			);
-			await invalidator.invalidateVaultMembers(vaultId);
-		} catch (error) {
-			console.error("Key rotation failed:", error);
-			if (error instanceof Error) {
-				switch (error.message) {
-					case "vault_key_decrypt_failed":
-						toast.error(m.vaults_member_list_error_vault_key_decrypt_failed());
-						break;
-					case "master_unlock_key_missing":
-					case "The account is locked.":
-						toast.error(m.vaults_member_list_error_master_unlock_key_missing());
-						break;
-					case "session_data_missing":
-						toast.error(m.vaults_member_list_error_session_data_missing());
-						break;
-					case "rotated_key_missing":
-						toast.error(m.vaults_member_list_error_rotated_key_missing());
-						break;
-					default:
-						toast.error(m.vaults_member_list_toast_remove_failed());
-						break;
-				}
-			} else {
-				toast.error(m.vaults_member_list_toast_remove_failed());
-			}
-		} finally {
-			setIsRotating(false);
-			setRotatingUserId(null);
-		}
+	const handleRemove = (userId: string) => {
+		removal.mutate(
+			{ vaultId, userId },
+			{
+				onSuccess: async ({ vaultIdsDue }) => {
+					toast.success(
+						m.vaults_member_list_toast_member_removed(),
+						vaultIdsDue.length > 0
+							? { description: m.vaults_member_list_toast_key_due() }
+							: undefined,
+					);
+					await invalidator.invalidateVaultMembers(vaultId);
+				},
+				onError: (error) => {
+					toast.error(
+						isConnectionRequired(error)
+							? m.server_command_offline()
+							: m.vaults_member_list_toast_remove_failed(),
+					);
+				},
+			},
+		);
 	};
 
 	const getInitials = (name: string) =>
@@ -264,10 +235,10 @@ export function VaultMemberList({
 												variant="ghost"
 												size="icon"
 												className="h-7 w-7 text-muted-foreground hover:text-destructive"
-												disabled={isRotating}
+												disabled={removal.isPending}
 												aria-label={m.vaults_member_list_remove_dialog_title()}
 											>
-												{rotatingUserId === member.userId ? (
+												{removal.isPendingFor(member.userId) ? (
 													<Loader2 className="h-3.5 w-3.5 animate-spin" />
 												) : (
 													<Trash2 className="h-3.5 w-3.5" />
@@ -289,7 +260,7 @@ export function VaultMemberList({
 										}
 										cancelLabel={m.vaults_member_list_remove_dialog_action_cancel()}
 										confirmLabel={
-											isRotating ? (
+											removal.isPending ? (
 												<>
 													<Loader2 className="mr-2 h-4 w-4 animate-spin" />
 													{m.vaults_member_list_remove_dialog_action_rotating()}
@@ -299,7 +270,7 @@ export function VaultMemberList({
 											)
 										}
 										onConfirm={() => handleRemove(member.userId)}
-										busy={isRotating}
+										busy={removal.isPending}
 										destructive
 									/>
 								)}

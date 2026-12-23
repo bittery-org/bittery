@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS(SELECT 1 FROM vault_key_rotation_plan_record WHERE plan_id = $1 AND output IS NULL) AS \"incomplete!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "incomplete!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "083c31d57c689d869e86f98070855ad07e8e978e31555e82da93bcb53cbd2c6b"
+}

@@ -13,6 +13,8 @@ macro_rules! bootstrap_vault_summary_shape {
             role: $crate::db::enums::VaultRole,
             @schema(minimum = 1)
             key_version: i32,
+            // Somebody lost access since the last new key.
+            key_rotation_due: bool,
         } }
     };
 }

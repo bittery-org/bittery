@@ -33,7 +33,13 @@ function item(
 }
 
 function vault(vaultId: string, vaultType: "personal" | "team" = "personal") {
-	return { vaultId, name: vaultId, vaultType, role: "owner" as const };
+	return {
+		vaultId,
+		name: vaultId,
+		vaultType,
+		role: "owner" as const,
+		keyRotationDue: false,
+	};
 }
 
 function stats(

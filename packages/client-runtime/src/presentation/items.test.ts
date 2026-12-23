@@ -25,6 +25,7 @@ const PERSONAL_VAULT = {
 	name: "Personal",
 	vaultType: "personal" as const,
 	role: "owner" as const,
+	keyRotationDue: false,
 };
 
 const ONE_ITEM: ItemsProjection = {
@@ -232,6 +233,7 @@ describe("Runtime Items projection mapping", () => {
 					icon: "lock",
 					imageUrl: "https://images.test/vault.png",
 					role: "owner",
+					keyRotationDue: false,
 				},
 			],
 		});
@@ -403,18 +405,21 @@ describe("the Vaults a create can use", () => {
 			name: "Personal",
 			vaultType: "personal" as const,
 			role: "owner" as const,
+			keyRotationDue: true,
 		},
 		{
 			vaultId: "readonly-1",
 			name: "Shared with me",
 			vaultType: "personal" as const,
 			role: "read-only" as const,
+			keyRotationDue: true,
 		},
 		{
 			vaultId: "team-1",
 			name: "Team",
 			vaultType: "team" as const,
 			role: "member" as const,
+			keyRotationDue: true,
 		},
 	];
 
@@ -474,6 +479,7 @@ describe("the Vaults a create can use", () => {
 				vaultIcon: null,
 				vaultImageUrl: null,
 				role: "owner",
+				needsNewKey: true,
 				accountId: "account-1",
 			},
 			{
@@ -483,6 +489,7 @@ describe("the Vaults a create can use", () => {
 				vaultIcon: null,
 				vaultImageUrl: null,
 				role: "read-only",
+				needsNewKey: false,
 				accountId: "account-1",
 			},
 			{
@@ -492,6 +499,7 @@ describe("the Vaults a create can use", () => {
 				vaultIcon: null,
 				vaultImageUrl: null,
 				role: "member",
+				needsNewKey: false,
 				accountId: "account-1",
 			},
 		]);

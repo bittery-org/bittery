@@ -12,8 +12,6 @@ mod domain;
 pub(crate) mod persistence_contract;
 #[cfg(all(any(test, feature = "generators"), not(target_arch = "wasm32")))]
 pub(crate) mod replica_conformance;
-#[cfg(test)]
-mod rotation_start_tests;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod sqlite;
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -31,23 +29,20 @@ use domain::AccountReplica;
     reason = "closed Replica types are re-exported for Runtime"
 )]
 pub(crate) use domain::{
-    create_item_fingerprint, create_vault_fingerprint, create_vault_request, encode_component,
-    import_items_fingerprint, import_items_path, item_operation_fingerprint, rotation_plan_digest,
-    team_leave_finalize_operation, team_leave_start_operation, validate_authority_page,
-    validate_create_vault_text_fields, validate_vault_update_fields, vault_deletion_fingerprint,
-    vault_update_fields, vault_update_fingerprint, AbandonBootstrapPlan, AuthorityAttachmentRecord,
-    AuthorityItemCategory, AuthorityItemRecord, AuthorityVaultRecord, AuthorityVaultRole,
-    AuthorityVaultType, BeginBootstrapPlan, BootstrapAuthority, BootstrapAuthoritySnapshot,
-    BootstrapContinuation, BootstrapGenerationId, BootstrapGuard, BootstrapPageCursor,
-    BootstrapPageIdentity, BootstrapPhase, CreateVaultOperationRejectionCode, CursorAdvance,
-    ForegroundAttachmentCommitPlan, ForegroundAttachmentCommitResult, GuardedCommitPlan,
-    ImmutableHttpRequest, ImportItemsOperationRejectionCode, MarkRefreshRequiredPlan,
-    ObservedOutcome, OperationKind, OperationOutcomeResult, OperationReceiptRecord,
-    OperationRecord, OperationRejectionCode, OperationSchedulingState, PlanMutation, PlanResult,
-    PromoteBootstrapPlan, RecomputedPlanResult, ReplicaItemRecord, ReplicaSnapshot, ReplicaState,
-    ResourceRef, RotationAttemptPhase, RotationAttemptRecord, RotationFinalizeRejectionCode,
-    RotationIntent, RotationMemberRecord, RotationPlanRecord, RotationResultRecord,
-    RotationStaleDetails, RotationStaleReason, RotationStartRejectionCode, Sha256Fingerprint,
+    create_item_fingerprint, create_vault_fingerprint, create_vault_request,
+    import_items_fingerprint, import_items_path, item_operation_fingerprint,
+    validate_authority_page, validate_create_vault_text_fields, validate_vault_update_fields,
+    vault_deletion_fingerprint, vault_update_fields, vault_update_fingerprint,
+    AbandonBootstrapPlan, AuthorityAttachmentRecord, AuthorityItemCategory, AuthorityItemRecord,
+    AuthorityVaultRecord, AuthorityVaultRole, AuthorityVaultType, BeginBootstrapPlan,
+    BootstrapAuthority, BootstrapAuthoritySnapshot, BootstrapContinuation, BootstrapGenerationId,
+    BootstrapGuard, BootstrapPageCursor, BootstrapPageIdentity, BootstrapPhase,
+    CreateVaultOperationRejectionCode, CursorAdvance, ForegroundAttachmentCommitPlan,
+    ForegroundAttachmentCommitResult, GuardedCommitPlan, ImmutableHttpRequest,
+    ImportItemsOperationRejectionCode, MarkRefreshRequiredPlan, ObservedOutcome, OperationKind,
+    OperationOutcomeResult, OperationReceiptRecord, OperationRecord, OperationRejectionCode,
+    OperationSchedulingState, PlanMutation, PlanResult, PromoteBootstrapPlan, RecomputedPlanResult,
+    ReplicaItemRecord, ReplicaSnapshot, ReplicaState, ResourceRef, Sha256Fingerprint,
     StageBootstrapPagePlan, StageBootstrapPageResult, SyncCursor,
     VaultMutationOperationRejectionCode, MAX_IMPORT_ITEMS,
 };
@@ -126,6 +121,7 @@ mod bootstrap_authority_tests {
             encrypted_vault_key: format!("wrapped-{value}"),
             role: AuthorityVaultRole::Owner,
             key_version: 1,
+            key_rotation_due: false,
         }
     }
 
@@ -1578,6 +1574,7 @@ impl Replica {
         }
     }
 
+    #[cfg(any(test, feature = "binding-test-harness"))]
     pub(crate) async fn execute(
         &self,
         mut plan: GuardedCommitPlan,
@@ -2202,7 +2199,6 @@ impl InMemoryReplica {
                 items: HashMap::new(),
                 operations: HashMap::new(),
                 receipts: HashMap::new(),
-                rotation_attempts: HashMap::new(),
                 lost_changes: 0,
                 failure: None,
                 bootstrap: domain::BootstrapAuthority::default(),
@@ -2560,7 +2556,6 @@ impl ReplicaPersistence for InMemoryReplica {
                                 items: HashMap::new(),
                                 operations: HashMap::new(),
                                 receipts: HashMap::new(),
-                                rotation_attempts: HashMap::new(),
                                 lost_changes: 0,
                                 failure: head.failure,
                                 bootstrap: domain::BootstrapAuthority::default(),
@@ -3093,7 +3088,6 @@ mod persistence_contract_tests {
                     items: vec![item("account-1", "item-1", "operation-1")],
                     operations: vec![operation("operation-1", "item-1")],
                     receipts: vec![],
-                    rotation_attempts: vec![],
                     lost_changes: 0,
                     failure: None,
                     bootstrap: BootstrapAuthority::default(),
@@ -3129,7 +3123,6 @@ mod persistence_contract_tests {
                 items: vec![item("account-1", "item-1", "operation-1")],
                 operations: vec![operation("operation-1", "item-1")],
                 receipts: vec![],
-                rotation_attempts: vec![],
                 lost_changes: 0,
                 failure: None,
                 bootstrap: BootstrapAuthority::default(),
@@ -3506,7 +3499,6 @@ mod persistence_contract_tests {
                 items: vec![],
                 operations: vec![operation("operation-1", "item-1")],
                 receipts: vec![],
-                rotation_attempts: vec![],
                 lost_changes: 0,
                 failure: None,
                 bootstrap: BootstrapAuthority::default(),
@@ -3628,7 +3620,6 @@ mod persistence_contract_tests {
             items: vec![],
             operations: vec![operation("operation-old", "item-old")],
             receipts: vec![],
-            rotation_attempts: vec![],
             lost_changes: 0,
             failure: None,
             bootstrap: BootstrapAuthority::default(),

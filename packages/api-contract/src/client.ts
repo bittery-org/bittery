@@ -56,9 +56,6 @@ import type {
 	ResendTeamInvitationResponse,
 	ResetPasswordInput,
 	ResetPasswordResponse,
-	RotationPlanSetFinalizeInput,
-	RotationPreparationPage,
-	RotationStageInput,
 	SecretKeyRotationInput,
 	SendTeamInvitationInput,
 	SendTeamInvitationResponse,
@@ -230,27 +227,6 @@ export interface ApiClient {
 			options: ApiWriteOptions & { readonly idempotencyKey: string },
 		): Promise<ApiResult<BulkImportResponse>>;
 		members: {
-			startRemovalRotation(
-				vaultId: string,
-				userId: string,
-				options: Final.RotationOperationWriteOptions,
-				signal?: AbortSignal,
-			): Promise<
-				ApiResult<
-					Final.RotationOutcome<"create_vault_member_removal_rotation_plans">
-				>
-			>;
-			finalizeRemovalRotation(
-				vaultId: string,
-				userId: string,
-				input: RotationPlanSetFinalizeInput,
-				options: Final.RotationOperationWriteOptions,
-				signal?: AbortSignal,
-			): Promise<
-				ApiResult<
-					Final.RotationOutcome<"finalize_vault_member_removal_rotation_plans">
-				>
-			>;
 			list(vaultId: string): Promise<ApiResult<readonly VaultMember[]>>;
 			add(
 				vaultId: string,
@@ -338,21 +314,6 @@ export interface ApiClient {
 		): Promise<ApiResult<AttachmentDownload>>;
 	};
 	readonly teams: {
-		startLeaveRotation(
-			teamId: string,
-			options: Final.RotationOperationWriteOptions,
-			signal?: AbortSignal,
-		): Promise<
-			ApiResult<Final.RotationOutcome<"create_team_leave_rotation_plans">>
-		>;
-		finalizeLeaveRotation(
-			teamId: string,
-			input: RotationPlanSetFinalizeInput,
-			options: Final.RotationOperationWriteOptions,
-			signal?: AbortSignal,
-		): Promise<
-			ApiResult<Final.RotationOutcome<"finalize_team_leave_rotation_plans">>
-		>;
 		create(
 			input: CreateTeamInput,
 			options?: ApiWriteOptions,
@@ -404,27 +365,6 @@ export interface ApiClient {
 			): Promise<ApiResult<unknown>>;
 		};
 		members: {
-			startRemovalRotation(
-				teamId: string,
-				userId: string,
-				options: Final.RotationOperationWriteOptions,
-				signal?: AbortSignal,
-			): Promise<
-				ApiResult<
-					Final.RotationOutcome<"create_team_member_removal_rotation_plans">
-				>
-			>;
-			finalizeRemovalRotation(
-				teamId: string,
-				userId: string,
-				input: RotationPlanSetFinalizeInput,
-				options: Final.RotationOperationWriteOptions,
-				signal?: AbortSignal,
-			): Promise<
-				ApiResult<
-					Final.RotationOutcome<"finalize_team_member_removal_rotation_plans">
-				>
-			>;
 			list(teamId: string): Promise<ApiResult<readonly TeamMember[]>>;
 			access(
 				teamId: string,
@@ -432,21 +372,6 @@ export interface ApiClient {
 			): Promise<ApiResult<TeamMemberAccess>>;
 		};
 		vaults(teamId: string): Promise<ApiResult<readonly TeamVault[]>>;
-	};
-	readonly vaultKeyRotation: {
-		preparationPage(
-			planId: string,
-			kind: string,
-			cursor: string | null,
-			signal?: AbortSignal,
-		): Promise<ApiResult<RotationPreparationPage>>;
-		stage(
-			planId: string,
-			kind: string,
-			input: RotationStageInput,
-			signal?: AbortSignal,
-		): Promise<ApiResult<unknown>>;
-		abandon(planId: string, signal?: AbortSignal): Promise<ApiResult<unknown>>;
 	};
 	readonly sync: {
 		bootstrap(
@@ -765,20 +690,6 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
 		};
 	}
 
-	async function rotationOperationCall<
-		Kind extends Final.RotationOperationOutcome["kind"],
-	>(
-		kind: Kind,
-		operationId: string,
-		response: Promise<ApiResult<OperationOutcome>>,
-	): Promise<ApiResult<Final.RotationOutcome<Kind>>> {
-		const result = await response;
-		if (result.data.kind !== kind || result.data.operationId !== operationId) {
-			throw new TypeError("Rotation returned another Operation identity.");
-		}
-		return { ...result, data: result.data as Final.RotationOutcome<Kind> };
-	}
-
 	async function itemOperationCall(
 		response: Promise<ApiResult<OperationOutcome>>,
 	): Promise<ApiResult<ItemOperationOutcome>> {
@@ -797,12 +708,6 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
 			case "update_vault":
 			case "delete_vault":
 			case "import_items":
-			case "create_vault_member_removal_rotation_plans":
-			case "finalize_vault_member_removal_rotation_plans":
-			case "create_team_leave_rotation_plans":
-			case "finalize_team_leave_rotation_plans":
-			case "create_team_member_removal_rotation_plans":
-			case "finalize_team_member_removal_rotation_plans":
 				throw new TypeError(
 					"An Item mutation returned a non-Item Operation outcome.",
 				);
@@ -1092,41 +997,6 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
 					headers: writeHeaders(write),
 				}),
 			members: {
-				startRemovalRotation: (vaultId, userId, write, signal) =>
-					rotationOperationCall(
-						"create_vault_member_removal_rotation_plans",
-						write.idempotencyKey,
-						call(
-							"POST",
-							"/api/v1/vaults/{vaultId}/members/{userId}/removal-rotation-plans",
-							{
-								params: {
-									path: { vaultId, userId },
-									header: { "Idempotency-Key": write.idempotencyKey },
-								},
-								headers: writeHeaders(write),
-								signal,
-							},
-						),
-					),
-				finalizeRemovalRotation: (vaultId, userId, input, write, signal) =>
-					rotationOperationCall(
-						"finalize_vault_member_removal_rotation_plans",
-						write.idempotencyKey,
-						call(
-							"POST",
-							"/api/v1/vaults/{vaultId}/members/{userId}/removal-rotation-plans/finalize",
-							{
-								params: {
-									path: { vaultId, userId },
-									header: { "Idempotency-Key": write.idempotencyKey },
-								},
-								body: input,
-								headers: writeHeaders(write),
-								signal,
-							},
-						),
-					),
 				list: (vaultId) =>
 					drainPages("/api/v1/vaults/{vaultId}/members", {
 						params: { path: { vaultId } },
@@ -1248,33 +1118,6 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
 				}),
 		},
 		teams: {
-			startLeaveRotation: (teamId, write, signal) =>
-				rotationOperationCall(
-					"create_team_leave_rotation_plans",
-					write.idempotencyKey,
-					call("POST", "/api/v1/teams/{teamId}/leave-rotation-plans", {
-						params: {
-							path: { teamId },
-							header: { "Idempotency-Key": write.idempotencyKey },
-						},
-						headers: writeHeaders(write),
-						signal,
-					}),
-				),
-			finalizeLeaveRotation: (teamId, input, write, signal) =>
-				rotationOperationCall(
-					"finalize_team_leave_rotation_plans",
-					write.idempotencyKey,
-					call("POST", "/api/v1/teams/{teamId}/leave-rotation-plans/finalize", {
-						params: {
-							path: { teamId },
-							header: { "Idempotency-Key": write.idempotencyKey },
-						},
-						body: input,
-						headers: writeHeaders(write),
-						signal,
-					}),
-				),
 			create: (input, write) =>
 				call("POST", "/api/v1/teams", {
 					body: input,
@@ -1356,41 +1199,6 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
 					}),
 			},
 			members: {
-				startRemovalRotation: (teamId, userId, write, signal) =>
-					rotationOperationCall(
-						"create_team_member_removal_rotation_plans",
-						write.idempotencyKey,
-						call(
-							"POST",
-							"/api/v1/teams/{teamId}/members/{userId}/removal-rotation-plans",
-							{
-								params: {
-									path: { teamId, userId },
-									header: { "Idempotency-Key": write.idempotencyKey },
-								},
-								headers: writeHeaders(write),
-								signal,
-							},
-						),
-					),
-				finalizeRemovalRotation: (teamId, userId, input, write, signal) =>
-					rotationOperationCall(
-						"finalize_team_member_removal_rotation_plans",
-						write.idempotencyKey,
-						call(
-							"POST",
-							"/api/v1/teams/{teamId}/members/{userId}/removal-rotation-plans/finalize",
-							{
-								params: {
-									path: { teamId, userId },
-									header: { "Idempotency-Key": write.idempotencyKey },
-								},
-								body: input,
-								headers: writeHeaders(write),
-								signal,
-							},
-						),
-					),
 				list: (teamId) =>
 					drainPages("/api/v1/teams/{teamId}/members", {
 						params: { path: { teamId } },
@@ -1403,31 +1211,6 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
 			vaults: (teamId) =>
 				drainPages("/api/v1/teams/{teamId}/vaults", {
 					params: { path: { teamId } },
-				}),
-		},
-		vaultKeyRotation: {
-			preparationPage: (planId, kind, cursor, signal) =>
-				call(
-					"GET",
-					"/api/v1/vault-key-rotation-plans/{planId}/preparation/{kind}",
-					{
-						params: {
-							path: { planId, kind },
-							query: { cursor: cursor ?? undefined },
-						},
-						signal,
-					},
-				),
-			stage: (planId, kind, input, signal) =>
-				call("PUT", "/api/v1/vault-key-rotation-plans/{planId}/staged/{kind}", {
-					params: { path: { planId, kind } },
-					body: input,
-					signal,
-				}),
-			abandon: (planId, signal) =>
-				call("DELETE", "/api/v1/vault-key-rotation-plans/{planId}", {
-					params: { path: { planId } },
-					signal,
 				}),
 		},
 		sync: {

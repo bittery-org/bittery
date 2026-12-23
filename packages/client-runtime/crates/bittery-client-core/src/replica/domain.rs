@@ -1,6 +1,3 @@
-#[path = "rotation_start.rs"]
-mod rotation_start;
-pub(crate) use rotation_start::*;
 #[path = "vault_retirement.rs"]
 mod vault_retirement;
 use crate::http_transport::{HttpHeader, HttpMethod};
@@ -96,43 +93,6 @@ pub(crate) enum PlanMutation {
     },
     PutOptimisticItem(ReplicaItemRecord),
     AcceptOperation(OperationRecord),
-    /// Shares the start Operation's atomic commit and freezes its proved preparation generation.
-    BindRotationStart {
-        start_operation_id: String,
-        intent: RotationIntent,
-        authority_generation_id: String,
-        team_role: crate::server_contract::TeamRole,
-    },
-    /// The start answer, compact receipt, and full non-secret plan journal move together.
-    ReconcileRotationStart {
-        outcome: ObservedOutcome,
-        intent: RotationIntent,
-        validated_plans: Vec<RotationPlanRecord>,
-    },
-    BindRotationManifest {
-        start_operation_id: String,
-        members: Vec<RotationMemberRecord>,
-    },
-    AcknowledgeRotationAttempt {
-        start_operation_id: String,
-    },
-    ConsumeRotationAttempt {
-        start_operation_id: String,
-        attempt_id: String,
-    },
-    AcceptRotationFinalize {
-        start_operation_id: String,
-        attempt_id: String,
-        operation: OperationRecord,
-    },
-    ReconcileRotationFinalize {
-        start_operation_id: String,
-        outcome: ObservedOutcome,
-    },
-    CompleteRotationRefresh {
-        start_operation_id: String,
-        finalize_operation_id: String,
-    },
     /// Records one dispatch attempt's diagnostic count and next eligible time.
     ///
     /// The whole record travels so the Replica can prove the immutable half did not move. No
@@ -236,26 +196,6 @@ pub(crate) enum OperationRejectionCode {
     deny_unknown_fields
 )]
 pub(crate) enum OperationOutcomeResult {
-    /// Transient exact Server result. This full list is never retained in a receipt.
-    RotationStartApplied {
-        plans: Vec<RotationPlanRecord>,
-    },
-    RotationStartAppliedReceipt {
-        plan_set_fingerprint: Sha256Fingerprint,
-        plan_count: u16,
-    },
-    RotationStartRejected {
-        code: RotationStartRejectionCode,
-    },
-    RotationFinalizeApplied {
-        personal_team_id: String,
-        #[serde(default)]
-        rotations: Vec<RotationResultRecord>,
-    },
-    RotationFinalizeRejected {
-        code: RotationFinalizeRejectionCode,
-        details: Option<RotationStaleDetails>,
-    },
     Applied {
         entity_id: String,
         version: i32,
@@ -350,29 +290,22 @@ pub(crate) enum ResourceRef {
     Item { item_id: String, vault_id: String },
     Vault { vault_id: String },
     ImportBatch { vault_id: String },
-    Team { team_id: String },
 }
 
 impl ResourceRef {
     pub(crate) fn item_id(&self) -> Option<&str> {
         match self {
             Self::Item { item_id, .. } => Some(item_id),
-            Self::Vault { .. } | Self::ImportBatch { .. } | Self::Team { .. } => None,
-        }
-    }
-
-    pub(crate) fn vault_id_opt(&self) -> Option<&str> {
-        match self {
-            Self::Item { vault_id, .. }
-            | Self::Vault { vault_id }
-            | Self::ImportBatch { vault_id } => Some(vault_id),
-            Self::Team { .. } => None,
+            Self::Vault { .. } | Self::ImportBatch { .. } => None,
         }
     }
 
     pub(crate) fn vault_id(&self) -> &str {
-        self.vault_id_opt()
-            .expect("Vault-only Operation path received a Team target")
+        match self {
+            Self::Item { vault_id, .. }
+            | Self::Vault { vault_id }
+            | Self::ImportBatch { vault_id } => vault_id,
+        }
     }
 }
 
@@ -391,26 +324,6 @@ pub(crate) enum OperationKind {
     MoveItem,
     PermanentlyDeleteItem,
     ImportItems,
-    CreateVaultMemberRemovalRotationPlans,
-    FinalizeVaultMemberRemovalRotationPlans,
-    CreateTeamLeaveRotationPlans,
-    FinalizeTeamLeaveRotationPlans,
-    CreateTeamMemberRemovalRotationPlans,
-    FinalizeTeamMemberRemovalRotationPlans,
-}
-
-impl OperationKind {
-    pub(crate) fn is_rotation(self) -> bool {
-        matches!(
-            self,
-            Self::CreateVaultMemberRemovalRotationPlans
-                | Self::FinalizeVaultMemberRemovalRotationPlans
-                | Self::CreateTeamLeaveRotationPlans
-                | Self::FinalizeTeamLeaveRotationPlans
-                | Self::CreateTeamMemberRemovalRotationPlans
-                | Self::FinalizeTeamMemberRemovalRotationPlans
-        )
-    }
 }
 
 /// The exact bytes an accepted Operation will send, forever.
@@ -824,6 +737,7 @@ pub(crate) struct AuthorityVaultRecord {
     pub encrypted_vault_key: String,
     pub role: AuthorityVaultRole,
     pub key_version: i32,
+    pub key_rotation_due: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1031,8 +945,6 @@ pub(crate) struct ReplicaSnapshot {
     pub items: Vec<ReplicaItemRecord>,
     pub operations: Vec<OperationRecord>,
     pub receipts: Vec<OperationReceiptRecord>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub rotation_attempts: Vec<RotationAttemptRecord>,
     #[serde(default, skip_serializing_if = "crate::protocol::is_zero")]
     pub lost_changes: u32,
     pub failure: Option<RuntimeErrorCode>,
@@ -1067,16 +979,6 @@ pub(super) fn apply_plan(
 impl ReplicaSnapshot {
     /// Pending deletion is derived from accepted work, never a second host or in-memory list.
     pub(crate) fn require_vault_accepting_work(&self, vault_id: &str) -> Result<(), RuntimeError> {
-        if self
-            .rotation_attempts
-            .iter()
-            .any(|attempt| attempt.fences_vault(vault_id))
-        {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::AccessDenied,
-                "Vault Key rotation awaits current authority",
-            ));
-        }
         if self
             .bootstrap
             .pending_vault_retirements
@@ -1117,7 +1019,6 @@ pub(super) struct AccountReplica {
     pub(super) items: HashMap<String, ReplicaItemRecord>,
     pub(super) operations: HashMap<String, OperationRecord>,
     pub(super) receipts: HashMap<String, OperationReceiptRecord>,
-    pub(super) rotation_attempts: HashMap<String, RotationAttemptRecord>,
     pub(super) lost_changes: u32,
     pub(super) failure: Option<RuntimeErrorCode>,
     pub(super) bootstrap: BootstrapAuthority,
@@ -1145,11 +1046,6 @@ impl AccountReplica {
                 .receipts
                 .into_iter()
                 .map(|receipt| (receipt.operation_id.clone(), receipt))
-                .collect(),
-            rotation_attempts: snapshot
-                .rotation_attempts
-                .into_iter()
-                .map(|attempt| (attempt.start_operation_id.clone(), attempt))
                 .collect(),
             lost_changes: snapshot.lost_changes,
             failure: snapshot.failure,
@@ -1180,7 +1076,6 @@ impl AccountReplica {
         for receipt in self.receipts.values() {
             self.check_receipt(receipt)?;
         }
-        self.validate_rotation_attempts()?;
         Ok(())
     }
 
@@ -1725,56 +1620,6 @@ impl AccountReplica {
                 self.operations
                     .insert(operation.operation_id.clone(), operation);
             }
-            PlanMutation::BindRotationStart {
-                start_operation_id,
-                intent,
-                authority_generation_id,
-                team_role,
-            } => self.bind_rotation_start(
-                &start_operation_id,
-                intent,
-                authority_generation_id,
-                team_role,
-            )?,
-            PlanMutation::ReconcileRotationStart {
-                outcome,
-                intent,
-                validated_plans,
-            } => self.reconcile_rotation_start(outcome, intent, validated_plans)?,
-            PlanMutation::BindRotationManifest {
-                start_operation_id,
-                members,
-            } => {
-                self.bind_rotation_manifest(&start_operation_id, members)?;
-            }
-            PlanMutation::AcknowledgeRotationAttempt { start_operation_id } => {
-                self.acknowledge_rotation_attempt(&start_operation_id)?;
-            }
-            PlanMutation::ConsumeRotationAttempt {
-                start_operation_id,
-                attempt_id,
-            } => {
-                self.consume_rotation_attempt(&start_operation_id, attempt_id)?;
-            }
-            PlanMutation::AcceptRotationFinalize {
-                start_operation_id,
-                attempt_id,
-                operation,
-            } => {
-                self.accept_rotation_finalize(&start_operation_id, &attempt_id, operation)?;
-            }
-            PlanMutation::ReconcileRotationFinalize {
-                start_operation_id,
-                outcome,
-            } => {
-                self.reconcile_rotation_finalize(&start_operation_id, outcome)?;
-            }
-            PlanMutation::CompleteRotationRefresh {
-                start_operation_id,
-                finalize_operation_id,
-            } => {
-                self.complete_rotation_refresh(&start_operation_id, &finalize_operation_id)?;
-            }
             PlanMutation::RescheduleOperation(operation) => {
                 let existing = self
                     .operations
@@ -1898,11 +1743,6 @@ impl AccountReplica {
             }
             PlanMutation::ReconcileRetainedResult { outcome } => {
                 let operation = self.operation_for(&outcome)?;
-                if operation.kind.is_rotation() {
-                    return Err(replica_invariant(
-                        "Rotation work requires its atomic reconciliation",
-                    ));
-                }
                 let refresh = match (&operation.kind, &outcome.result) {
                     (
                         OperationKind::CreateItem
@@ -2200,8 +2040,6 @@ impl AccountReplica {
         operations.sort_by(|a, b| a.operation_id.cmp(&b.operation_id));
         let mut receipts: Vec<_> = self.receipts.values().cloned().collect();
         receipts.sort_by(|a, b| a.operation_id.cmp(&b.operation_id));
-        let mut rotation_attempts: Vec<_> = self.rotation_attempts.values().cloned().collect();
-        rotation_attempts.sort_by(|a, b| a.start_operation_id.cmp(&b.start_operation_id));
         ReplicaSnapshot {
             account_id: self.account_id.clone(),
             user_id: self.user_id.clone(),
@@ -2211,7 +2049,6 @@ impl AccountReplica {
             items,
             operations,
             receipts,
-            rotation_attempts,
             lost_changes: self.lost_changes,
             failure: self.failure,
             bootstrap: self.bootstrap.clone(),
@@ -2266,20 +2103,6 @@ pub(crate) fn item_operation_fingerprint(
         OperationKind::MoveItem => "move_item",
         OperationKind::PermanentlyDeleteItem => "permanently_delete_item",
         OperationKind::ImportItems => "import_items",
-        OperationKind::CreateVaultMemberRemovalRotationPlans => {
-            "create_vault_member_removal_rotation_plans"
-        }
-        OperationKind::FinalizeVaultMemberRemovalRotationPlans => {
-            "finalize_vault_member_removal_rotation_plans"
-        }
-        OperationKind::CreateTeamLeaveRotationPlans => "create_team_leave_rotation_plans",
-        OperationKind::FinalizeTeamLeaveRotationPlans => "finalize_team_leave_rotation_plans",
-        OperationKind::CreateTeamMemberRemovalRotationPlans => {
-            "create_team_member_removal_rotation_plans"
-        }
-        OperationKind::FinalizeTeamMemberRemovalRotationPlans => {
-            "finalize_team_member_removal_rotation_plans"
-        }
     };
     let expected_version = expected_version.to_string();
     let mut hasher = Sha256::new();
@@ -2301,8 +2124,7 @@ pub(crate) fn item_operation_fingerprint(
 fn check_immutable_request(operation: &OperationRecord) -> Result<(), RuntimeError> {
     vault_retirement::validate_operation_category(operation)?;
     if operation.operation_id.is_empty()
-        || operation.target.vault_id_opt().is_some_and(str::is_empty)
-        || matches!(&operation.target, ResourceRef::Team { team_id } if team_id.is_empty())
+        || operation.target.vault_id().is_empty()
         || operation.target.item_id().is_some_and(str::is_empty)
     {
         return Err(replica_invariant("Operation identity is empty"));
@@ -2316,20 +2138,11 @@ fn check_immutable_request(operation: &OperationRecord) -> Result<(), RuntimeErr
             OperationKind::TrashItem
                 | OperationKind::RestoreItem
                 | OperationKind::PermanentlyDeleteItem
-                | OperationKind::CreateVaultMemberRemovalRotationPlans
-                | OperationKind::CreateTeamLeaveRotationPlans
-                | OperationKind::CreateTeamMemberRemovalRotationPlans
         )
     {
         return Err(replica_invariant("Operation request body is empty"));
     }
     match (operation.kind, &operation.target) {
-        (OperationKind::CreateTeamLeaveRotationPlans, ResourceRef::Team { .. }) => {
-            validate_team_leave_rotation_start(operation)?;
-        }
-        (OperationKind::FinalizeTeamLeaveRotationPlans, ResourceRef::Team { .. }) => {
-            validate_team_leave_rotation_finalize(operation)?;
-        }
         (OperationKind::CreateVault, ResourceRef::Vault { .. }) => {
             validate_create_vault_operation(operation)?;
         }
@@ -2359,9 +2172,7 @@ fn check_immutable_request(operation: &OperationRecord) -> Result<(), RuntimeErr
         // Closes the kinds with their own validation. Without this arm such a record with an Item
         // target would reach the permissive arm below.
         (
-            OperationKind::CreateTeamLeaveRotationPlans
-            | OperationKind::FinalizeTeamLeaveRotationPlans
-            | OperationKind::CreateVault
+            OperationKind::CreateVault
             | OperationKind::UpdateVault
             | OperationKind::DeleteVault
             | OperationKind::ImportItems,
@@ -2388,117 +2199,6 @@ fn check_immutable_request(operation: &OperationRecord) -> Result<(), RuntimeErr
         }
     }
     Ok(())
-}
-
-fn validate_team_leave_rotation_start(operation: &OperationRecord) -> Result<(), RuntimeError> {
-    let ResourceRef::Team { team_id } = &operation.target else {
-        return Err(replica_invariant(
-            "Team-leave Rotation start has no Team target",
-        ));
-    };
-    let path = format!(
-        "/api/v1/teams/{}/leave-rotation-plans",
-        encode_component(team_id)
-    );
-    let fingerprint = rotation_start_fingerprint(
-        b"create_team_leave_rotation_plans",
-        b"POST /api/v1/teams/{teamId}/leave-rotation-plans",
-        &[team_id],
-    );
-    if operation.request.method != HttpMethod::Post
-        || operation.request.path != path
-        || !operation.request.headers.is_empty()
-        || !operation.request.body.is_empty()
-        || operation.request_fingerprint != fingerprint
-        || operation.accepted_item_category.is_some()
-    {
-        return Err(replica_invariant(
-            "Team-leave Rotation start request changed",
-        ));
-    }
-    Ok(())
-}
-
-fn validate_team_leave_rotation_finalize(operation: &OperationRecord) -> Result<(), RuntimeError> {
-    let ResourceRef::Team { team_id } = &operation.target else {
-        return Err(replica_invariant(
-            "Team-leave Rotation finalize has no Team target",
-        ));
-    };
-    #[derive(Serialize, Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct FinalizePlanSet {
-        #[serde(rename = "planIds")]
-        plan_ids: Vec<String>,
-    }
-    let request: FinalizePlanSet = serde_json::from_slice(&operation.request.body)
-        .map_err(|_| replica_invariant("Team-leave Rotation finalize body is invalid"))?;
-    let mut seen = HashSet::new();
-    if request.plan_ids.len() > 21_000
-        || request
-            .plan_ids
-            .iter()
-            .any(|id| id.is_empty() || id.len() > 128 || !seen.insert(id))
-    {
-        return Err(replica_invariant(
-            "Team-leave Rotation finalize plan list is invalid",
-        ));
-    }
-    let body = serde_json::to_vec(&request)
-        .map_err(|_| replica_invariant("Team-leave Rotation finalize body is invalid"))?;
-    let fingerprint = rotation_request_fingerprint(
-        b"finalize_team_leave_rotation_plans",
-        b"POST /api/v1/teams/{teamId}/leave-rotation-plans/finalize",
-        &[team_id],
-        &body,
-    );
-    if operation.request.method != HttpMethod::Post
-        || operation.request.path
-            != format!(
-                "/api/v1/teams/{}/leave-rotation-plans/finalize",
-                encode_component(team_id)
-            )
-        || operation.request.headers
-            != [HttpHeader {
-                name: "Content-Type".into(),
-                value: "application/json".into(),
-            }]
-        || operation.request.body != body
-        || operation.request_fingerprint != fingerprint
-        || operation.accepted_item_category.is_some()
-    {
-        return Err(replica_invariant(
-            "Team-leave Rotation finalize request changed",
-        ));
-    }
-    Ok(())
-}
-
-fn rotation_start_fingerprint(
-    kind: &[u8],
-    route: &[u8],
-    path_values: &[&str],
-) -> Sha256Fingerprint {
-    rotation_request_fingerprint(kind, route, path_values, b"")
-}
-
-fn rotation_request_fingerprint(
-    kind: &[u8],
-    route: &[u8],
-    path_values: &[&str],
-    body: &[u8],
-) -> Sha256Fingerprint {
-    use sha2::{Digest, Sha256};
-    let mut hasher = Sha256::new();
-    for part in [b"bittery.operation.v1".as_slice(), kind, route]
-        .into_iter()
-        .chain(path_values.iter().map(|value| value.as_bytes()))
-        .chain([body, b"".as_slice()])
-    {
-        hasher.update((part.len() as u64).to_be_bytes());
-        hasher.update(part);
-    }
-    Sha256Fingerprint(hasher.finalize().into())
 }
 
 pub(crate) fn vault_update_fingerprint(vault_id: &str, body: &[u8]) -> Sha256Fingerprint {
@@ -2655,17 +2355,6 @@ fn validate_import_operation(operation: &OperationRecord) -> Result<(), RuntimeE
 pub(super) fn validate_operation_receipt(
     receipt: &OperationReceiptRecord,
 ) -> Result<(), RuntimeError> {
-    if matches!(receipt.target, ResourceRef::Team { .. })
-        && !matches!(
-            receipt.kind,
-            OperationKind::CreateTeamLeaveRotationPlans
-                | OperationKind::FinalizeTeamLeaveRotationPlans
-        )
-    {
-        return Err(replica_invariant(
-            "Operation receipt kind cannot have a Team target",
-        ));
-    }
     let item_target = match &receipt.target {
         ResourceRef::Item { item_id, vault_id } if !item_id.is_empty() && !vault_id.is_empty() => {
             Some(item_id.as_str())
@@ -2675,7 +2364,6 @@ pub(super) fn validate_operation_receipt(
         {
             None
         }
-        ResourceRef::Team { team_id } if !team_id.is_empty() => None,
         _ => return Err(replica_invariant("Operation receipt target is empty")),
     };
     if receipt.operation_id.is_empty() {
@@ -2683,50 +2371,6 @@ pub(super) fn validate_operation_receipt(
     }
 
     let result_matches = match (receipt.kind, item_target, &receipt.result) {
-        (
-            OperationKind::FinalizeTeamLeaveRotationPlans,
-            None,
-            OperationOutcomeResult::RotationFinalizeApplied {
-                personal_team_id, ..
-            },
-        ) => {
-            matches!(receipt.target, ResourceRef::Team { .. })
-                && !personal_team_id.is_empty()
-                && personal_team_id.len() <= 128
-        }
-        (
-            OperationKind::FinalizeTeamLeaveRotationPlans,
-            None,
-            OperationOutcomeResult::RotationFinalizeRejected { code, details },
-        ) => {
-            matches!(receipt.target, ResourceRef::Team { .. })
-                && (details.is_none()
-                    || (*code == RotationFinalizeRejectionCode::RotationPlanStale
-                        && details
-                            .as_ref()
-                            .is_some_and(|detail| !detail.plan_id.is_empty())))
-        }
-        (
-            OperationKind::CreateTeamLeaveRotationPlans,
-            None,
-            OperationOutcomeResult::RotationStartAppliedReceipt {
-                plan_set_fingerprint: _,
-                plan_count: _,
-            },
-        ) => matches!(receipt.target, ResourceRef::Team { .. }),
-        (
-            OperationKind::CreateTeamLeaveRotationPlans,
-            None,
-            OperationOutcomeResult::RotationStartRejected { code },
-        ) => {
-            matches!(receipt.target, ResourceRef::Team { .. })
-                && matches!(
-                    code,
-                    RotationStartRejectionCode::TeamMemberNotFound
-                        | RotationStartRejectionCode::PersonalTeamDepartureForbidden
-                        | RotationStartRejectionCode::TeamOwnerLeaveForbidden
-                )
-        }
         (
             OperationKind::CreateVault | OperationKind::UpdateVault | OperationKind::DeleteVault,
             None,
@@ -3262,6 +2906,7 @@ mod bootstrap_head_invariant_tests {
             encrypted_vault_key: "wrapped".into(),
             role: AuthorityVaultRole::Owner,
             key_version,
+            key_rotation_due: false,
         };
         assert!(validate_authority_page(&[vault(7)], &[]).is_ok());
         assert!(validate_authority_page(&[vault(0)], &[]).is_err());
@@ -3502,22 +3147,4 @@ mod create_vault_work_tests {
         );
         accept(with_body(largest)).unwrap();
     }
-}
-
-pub(crate) fn encode_component(value: &str) -> String {
-    let mut encoded = String::new();
-    for byte in value.bytes() {
-        if byte.is_ascii_alphanumeric()
-            || matches!(
-                byte,
-                b'-' | b'_' | b'.' | b'!' | b'~' | b'*' | b'\'' | b'(' | b')'
-            )
-        {
-            encoded.push(char::from(byte));
-        } else {
-            use std::fmt::Write;
-            write!(&mut encoded, "%{byte:02X}").expect("writing to String cannot fail");
-        }
-    }
-    encoded
 }

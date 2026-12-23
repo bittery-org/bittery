@@ -1,4 +1,6 @@
 import type { TeamMember } from "@bittery/api-contract";
+import { isConnectionRequired } from "@bittery/client-runtime/presentation";
+import { useRuntimeRemoveTeamMember } from "@bittery/client-runtime/react";
 import { formatDate } from "@bittery/i18n/format/browser";
 import {
 	Avatar,
@@ -9,12 +11,9 @@ import {
 	toast,
 } from "@bittery/ui";
 import { IconUser as UserMinus } from "@bittery/ui/icons";
-import { useState } from "react";
-import { useVaultKeyRotation } from "@/hooks/use-vault-key-rotation";
-import { storage } from "@/lib/storage";
 import { useI18n } from "@/providers/i18n-provider";
 import { useQueryInvalidator } from "../../providers/transitional-sync-provider";
-import { TeamRotationError } from "./team-rotation-error";
+import { VAULT_MEMBER_KEYS } from "../vaults/vault-member-list";
 
 interface MemberListProps {
 	teamId: string;
@@ -31,59 +30,32 @@ export function MemberList({
 	canManageMembers,
 	isSelfHostedMode = false,
 }: MemberListProps) {
-	const rotation = useVaultKeyRotation();
 	const invalidator = useQueryInvalidator();
-	const [removingUserId, setRemovingUserId] = useState<string | null>(null);
-	const [isRotating, setIsRotating] = useState(false);
+	const removal = useRuntimeRemoveTeamMember(VAULT_MEMBER_KEYS);
 	const { m } = useI18n();
 
-	const handleRemoveMember = async (userId: string) => {
-		setIsRotating(true);
-		setRemovingUserId(userId);
-
-		try {
-			const currentUserId = await storage.getActiveAccountUserId();
-			if (!currentUserId) {
-				throw new TeamRotationError("SESSION_DATA_MISSING");
-			}
-
-			const outcome = await rotation.rotate({
-				intent: { kind: "team-member-removal", teamId, userId },
-				currentUserId,
-			});
-			toast.success(
-				m.team_members_toast_remove_success(),
-				outcome.kind === "refresh_required"
-					? { description: m.vault_key_rotation_refresh_required() }
-					: undefined,
-			);
-			await invalidator.invalidateTeam();
-		} catch (error) {
-			console.error("Team member removal with key rotation failed:", error);
-			if (error instanceof TeamRotationError) {
-				if (error.code === "MASTER_UNLOCK_KEY_MISSING") {
-					toast.error(m.team_error_master_unlock_key_missing());
-				} else if (error.code === "SESSION_DATA_MISSING") {
-					toast.error(m.team_error_session_data_missing());
-				} else {
-					toast.error(
-						m.team_error_vault_key_decrypt_failed({
-							vaultName:
-								error.params.vaultName ?? m.team_common_unknown_vault(),
-						}),
+	const handleRemoveMember = (userId: string) => {
+		removal.mutate(
+			{ teamId, userId },
+			{
+				onSuccess: async ({ vaultIdsDue }) => {
+					toast.success(
+						m.team_members_toast_remove_success(),
+						vaultIdsDue.length > 0
+							? { description: m.team_members_toast_keys_due() }
+							: undefined,
 					);
-				}
-			} else {
-				toast.error(
-					error instanceof Error
-						? error.message
-						: m.team_members_toast_remove_failed(),
-				);
-			}
-		} finally {
-			setIsRotating(false);
-			setRemovingUserId(null);
-		}
+					await invalidator.invalidateTeam();
+				},
+				onError: (error) => {
+					toast.error(
+						isConnectionRequired(error)
+							? m.server_command_offline()
+							: m.team_members_toast_remove_failed(),
+					);
+				},
+			},
+		);
 	};
 
 	const getInitials = (name: string) =>
@@ -113,8 +85,6 @@ export function MemberList({
 		if (role === "admin") return "secondary" as const;
 		return "outline" as const;
 	};
-
-	const isBusy = isRotating;
 
 	if (members.length === 0) {
 		return (
@@ -191,7 +161,7 @@ export function MemberList({
 											<Button
 												variant="ghost"
 												size="sm"
-												disabled={isBusy}
+												disabled={removal.isPending}
 												className="h-7 gap-1.5 px-2 text-muted-foreground text-xs hover:text-foreground"
 											>
 												<UserMinus className="h-3.5 w-3.5" />
@@ -204,12 +174,12 @@ export function MemberList({
 										})}
 										cancelLabel={m.team_common_action_cancel()}
 										confirmLabel={
-											removingUserId === member.userId
+											removal.isPendingFor(member.userId)
 												? m.team_members_remove_dialog_action_removing()
 												: m.team_members_remove_dialog_action_confirm()
 										}
 										onConfirm={() => handleRemoveMember(member.userId)}
-										busy={isBusy}
+										busy={removal.isPending}
 									/>
 								</div>
 							)}

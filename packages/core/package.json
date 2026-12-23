@@ -35,7 +35,6 @@
 		"./services/travel-mode-sync": "./src/services/travel-mode-sync.ts",
 		"./services/unlock": "./src/services/unlock.ts",
 		"./services/vault-crypto": "./src/services/vault-crypto.ts",
-		"./services/vault-key-rotation": "./src/services/vault-key-rotation.ts",
 		"./services/vault-repository": "./src/services/vault-repository.ts",
 		"./services/vault-runtime": "./src/services/vault-runtime.ts"
 	},

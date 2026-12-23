@@ -60,7 +60,6 @@ async function rawDatabaseContents(): Promise<unknown[]> {
 		"optimistic_items",
 		"operations",
 		"operation_receipts",
-		"rotation_attempts",
 		"replica_metadata",
 		"bootstrap_generations",
 		"bootstrap_pages",
@@ -196,7 +195,6 @@ describe("IndexedDbReplicaExecutor", () => {
 			"optimistic_items",
 			"operations",
 			"operation_receipts",
-			"rotation_attempts",
 			"replica_metadata",
 			"bootstrap_generations",
 			"bootstrap_pages",
@@ -767,11 +765,6 @@ describe("IndexedDbReplicaExecutor", () => {
 		const writes = [
 			put("optimisticItems", "item-a", "not-json"),
 			put("operations", "operation-a", '{"sealed":[4,5,6]}'),
-			put(
-				"rotationAttempts",
-				"start-a",
-				'{"phase":{"type":"starting"},"authorityGenerationId":"proved-a"}',
-			),
 		];
 		expect(await invoke(commit(prepared(writes)))).toEqual({
 			type: "committed",
