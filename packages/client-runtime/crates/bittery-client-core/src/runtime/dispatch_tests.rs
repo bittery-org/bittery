@@ -280,7 +280,7 @@ impl SerializedHttpExecutor for ProductionVaultImageHttp {
         } else if method == "GET" && url.contains("/api/v1/operations/") {
             if self
                 .lookup_unauthorized
-                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |value| {
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |value| {
                     value.checked_sub(1)
                 })
                 .is_ok()
@@ -303,7 +303,7 @@ impl SerializedHttpExecutor for ProductionVaultImageHttp {
         } else if method == "PUT" && url.contains("/api/v1/vaults/") {
             if self
                 .put_unauthorized
-                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |value| {
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |value| {
                     value.checked_sub(1)
                 })
                 .is_ok()
@@ -394,7 +394,7 @@ impl SerializedHttpExecutor for ProductionVaultImageHttp {
             self.cleanup_bodies.lock().unwrap().push(body.clone());
             if self
                 .cleanup_unauthorized
-                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |value| {
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |value| {
                     value.checked_sub(1)
                 })
                 .is_ok()
@@ -402,7 +402,7 @@ impl SerializedHttpExecutor for ProductionVaultImageHttp {
                 completed(401, b"{}".to_vec())
             } else if self
                 .cleanup_failures
-                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |value| {
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |value| {
                     value.checked_sub(1)
                 })
                 .is_ok()

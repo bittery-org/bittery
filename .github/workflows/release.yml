@@ -197,9 +197,7 @@ jobs:
             librsvg2-dev \
             patchelf
 
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }},wasm32-unknown-unknown
+      - run: rustup toolchain install
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -272,9 +270,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
+      - run: rustup toolchain install
 
       - uses: Swatinem/rust-cache@v2
         with:

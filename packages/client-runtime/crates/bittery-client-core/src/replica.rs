@@ -2282,7 +2282,7 @@ impl InMemoryReplica {
     pub(crate) fn execute(&self, plan: GuardedCommitPlan) -> Result<PlanResult, RuntimeError> {
         if self
             .pending_commit_failures
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |pending| {
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |pending| {
                 pending.checked_sub(1)
             })
             .is_ok()

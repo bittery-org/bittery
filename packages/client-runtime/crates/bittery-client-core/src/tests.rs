@@ -75,7 +75,7 @@ impl SerializedReplicaExecutor for StaleOnceExecutor {
             self.requested_commits.fetch_add(1, Ordering::SeqCst);
             if let Ok(previous) =
                 self.remaining_races
-                    .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| {
+                    .try_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| {
                         (remaining > 0).then(|| remaining - 1)
                     })
             {

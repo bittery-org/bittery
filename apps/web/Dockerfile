@@ -6,14 +6,16 @@ FROM node:24-bookworm AS wasm-builder
 RUN apt-get update \
  && apt-get install -y --no-install-recommends build-essential curl \
  && rm -rf /var/lib/apt/lists/* \
- && curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+ && curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none
 
 ENV PATH="/root/.cargo/bin:${PATH}"
 
-RUN corepack enable && corepack prepare pnpm@10.18.3 --activate \
- && rustup target add wasm32-unknown-unknown
+RUN corepack enable && corepack prepare pnpm@10.18.3 --activate
 
 WORKDIR /build
+
+COPY rust-toolchain.toml ./
+RUN rustup toolchain install
 
 # Copy the generator's locked dependency graph and Rust workspace.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./

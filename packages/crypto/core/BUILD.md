@@ -6,7 +6,8 @@ source for the generated WASM bindings.
 
 ## Prerequisites
 
-- Rust stable with `wasm32-unknown-unknown` installed.
+- Rust through [rustup](https://rustup.rs). `rust-toolchain.toml` names the version and the WASM
+  target, and `rustup toolchain install` in the repository root installs both.
 - Node.js 24 and the repository's pinned pnpm version.
 - The repository dependencies installed with `pnpm install`.
 
@@ -16,7 +17,7 @@ JavaScript runtime, Prettier, and Binaryen 131.0.0 are exact dependencies of
 `packages/crypto/wasm`. Binaryen runs `wasm-opt -Oz` after binding generation.
 
 ```bash
-rustup target add wasm32-unknown-unknown
+rustup toolchain install
 pnpm install
 ```
 

@@ -196,7 +196,7 @@ impl SerializedReplicaExecutor for PlainReplica {
         if matches!(request, ReplicaPersistenceRequest::Commit { .. })
             && self
                 .pending_commit_failures
-                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |pending| {
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |pending| {
                     pending.checked_sub(1)
                 })
                 .is_ok()
@@ -540,7 +540,7 @@ impl FakeServer {
         drop(outcomes);
         if self
             .lose_responses
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |pending| {
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |pending| {
                 pending.checked_sub(1)
             })
             .is_ok()
@@ -619,7 +619,7 @@ impl FakeServer {
         drop(outcomes);
         if self
             .lose_responses
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |pending| {
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |pending| {
                 pending.checked_sub(1)
             })
             .is_ok()
@@ -778,7 +778,7 @@ impl FakeServer {
         drop(outcomes);
         if self
             .lose_responses
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |pending| {
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |pending| {
                 pending.checked_sub(1)
             })
             .is_ok()

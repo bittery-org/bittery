@@ -58,9 +58,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
+      - run: rustup toolchain install
 
       - uses: mozilla-actions/sccache-action@v0.0.11
 
@@ -89,10 +87,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-          targets: wasm32-unknown-unknown
+      - run: rustup toolchain install
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -120,10 +115,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
-          targets: wasm32-unknown-unknown
+      - run: rustup toolchain install
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -195,7 +187,7 @@ jobs:
             libayatana-appindicator3-dev \
             librsvg2-dev
 
-      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup toolchain install
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -239,7 +231,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup toolchain install
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -490,7 +482,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup toolchain install
 
       - uses: mozilla-actions/sccache-action@v0.0.11
 
@@ -626,7 +618,7 @@ jobs:
           name: crypto-wasm
           path: packages/crypto/wasm
 
-      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup toolchain install
 
       - uses: mozilla-actions/sccache-action@v0.0.11
 
@@ -791,7 +783,7 @@ jobs:
           name: crypto-wasm
           path: packages/crypto/wasm
 
-      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup toolchain install
 
       - uses: mozilla-actions/sccache-action@v0.0.11
 
@@ -1070,7 +1062,7 @@ jobs:
 
       # cargo-deny shells out to `cargo metadata`, so a toolchain is still
       # needed even though nothing is compiled.
-      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup toolchain install
 
       # A security gate must not itself be an unpinned download.
       - name: Install cargo-deny

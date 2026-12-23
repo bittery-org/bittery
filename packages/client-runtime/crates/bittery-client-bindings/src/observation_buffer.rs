@@ -110,7 +110,7 @@ impl BufferedSink {
     /// Resumes delivery after one asynchronous retirement request finishes.
     pub(crate) fn end_retirement(&self) {
         self.retirements
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |active| {
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |active| {
                 active.checked_sub(1)
             })
             .expect("Web observation retirement must be balanced");

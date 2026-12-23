@@ -2313,8 +2313,6 @@ export const uniffi_bittery_client_bindings_fn_clone_securenoteitemdata: (
   a: bigint,
   b: number,
 ) => bigint;
-export const uniffi_bittery_client_bindings_checksum_method_passkey_status_reason: () => number;
-export const uniffi_bittery_client_bindings_checksum_method_securenoteitemdata_title: () => number;
 export const ffi_bittery_client_bindings_rust_future_free_f32: (
   a: bigint,
 ) => void;
@@ -2351,10 +2349,16 @@ export const ffi_bittery_client_bindings_rust_future_free_u8: (
 export const ffi_bittery_client_bindings_rust_future_free_void: (
   a: bigint,
 ) => void;
+export const uniffi_bittery_client_bindings_checksum_method_passkey_status_reason: () => number;
+export const uniffi_bittery_client_bindings_checksum_method_securenoteitemdata_title: () => number;
 export const uniffi_bittery_client_bindings_fn_constructor_secretstring_new: (
   a: number,
   b: number,
 ) => bigint;
+export const uniffi_bittery_client_bindings_fn_free_passwordhistoryentry: (
+  a: bigint,
+  b: number,
+) => void;
 export const ffi_bittery_client_bindings_rust_future_cancel_rust_buffer: (
   a: bigint,
 ) => void;
@@ -2388,10 +2392,6 @@ export const ffi_bittery_client_bindings_rust_future_cancel_i64: (
 export const ffi_bittery_client_bindings_rust_future_cancel_u64: (
   a: bigint,
 ) => void;
-export const uniffi_bittery_client_bindings_fn_free_passwordhistoryentry: (
-  a: bigint,
-  b: number,
-) => void;
 export const ffi_bittery_crypto_api_rustbuffer_alloc: (
   a: number,
   b: bigint,
@@ -2412,12 +2412,12 @@ export const ffi_bittery_crypto_api_rustbuffer_reserve: (
   c: bigint,
   d: number,
 ) => void;
-export const wasm_bindgen_88aa78bf58ca4e52___convert__closures_____invoke___wasm_bindgen_88aa78bf58ca4e52___JsValue__core_9b3796e30d99ddb7___result__Result_____wasm_bindgen_88aa78bf58ca4e52___JsError___true_: (
+export const wasm_bindgen_37e978252abb4d06___convert__closures_____invoke___wasm_bindgen_37e978252abb4d06___JsValue__core_6a51abefd5362b2___result__Result_____wasm_bindgen_37e978252abb4d06___JsError___true_: (
   a: number,
   b: number,
   c: any,
 ) => [number, number];
-export const wasm_bindgen_88aa78bf58ca4e52___convert__closures_____invoke___js_sys_1f029db3366a8cf4___Function_fn_wasm_bindgen_88aa78bf58ca4e52___JsValue_____wasm_bindgen_88aa78bf58ca4e52___sys__Undefined___js_sys_1f029db3366a8cf4___Function_fn_wasm_bindgen_88aa78bf58ca4e52___JsValue_____wasm_bindgen_88aa78bf58ca4e52___sys__Undefined_______true_: (
+export const wasm_bindgen_37e978252abb4d06___convert__closures_____invoke___js_sys_c8027628e89e8120___Function_fn_wasm_bindgen_37e978252abb4d06___JsValue_____wasm_bindgen_37e978252abb4d06___sys__Undefined___js_sys_c8027628e89e8120___Function_fn_wasm_bindgen_37e978252abb4d06___JsValue_____wasm_bindgen_37e978252abb4d06___sys__Undefined_______true_: (
   a: number,
   b: number,
   c: any,

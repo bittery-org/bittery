@@ -1,3 +1,7 @@
+# `cargo update` skips releases that are younger than a week.
+[registry]
+global-min-publish-age = "7 days"
+
 # Fewer and smaller files, because the virus scanner reads everything a build writes. Backtraces keep
 # file and line; for a debugger, set CARGO_PROFILE_DEV_DEBUG=true.
 [profile.dev]

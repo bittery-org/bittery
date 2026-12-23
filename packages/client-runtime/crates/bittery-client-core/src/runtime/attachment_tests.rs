@@ -978,7 +978,7 @@ impl SerializedHttpExecutor for AttachmentServer {
             }
             if self
                 .unauthorized_download_grants
-                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| {
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| {
                     remaining.checked_sub(1)
                 })
                 .is_ok()
@@ -987,7 +987,7 @@ impl SerializedHttpExecutor for AttachmentServer {
             }
             if self
                 .denied_download_grants
-                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| {
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| {
                     remaining.checked_sub(1)
                 })
                 .is_ok()
@@ -1045,7 +1045,7 @@ impl SerializedHttpExecutor for AttachmentServer {
             self.delete_calls.fetch_add(1, Ordering::SeqCst);
             if self
                 .unauthorized_deletes
-                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| {
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| {
                     remaining.checked_sub(1)
                 })
                 .is_ok()
@@ -1054,7 +1054,7 @@ impl SerializedHttpExecutor for AttachmentServer {
             }
             if self
                 .denied_deletes
-                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| {
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| {
                     remaining.checked_sub(1)
                 })
                 .is_ok()
@@ -1079,7 +1079,7 @@ impl SerializedHttpExecutor for AttachmentServer {
             self.patch_calls.fetch_add(1, Ordering::SeqCst);
             if self
                 .unauthorized_patches
-                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| {
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| {
                     remaining.checked_sub(1)
                 })
                 .is_ok()

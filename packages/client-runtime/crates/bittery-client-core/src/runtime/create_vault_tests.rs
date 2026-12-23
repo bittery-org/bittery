@@ -172,7 +172,7 @@ impl crate::VaultImageSourcePort for FailEndOnceImageSourcePort {
         self.inner.acceptance.lock().unwrap().push("end");
         if self
             .failures_left
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |value| {
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |value| {
                 value.checked_sub(1)
             })
             .is_ok()
@@ -664,7 +664,7 @@ impl super::create_vault_staging::CreateVaultStagingPort for FailingThenExactSta
         self.calls.lock().unwrap().push("grant");
         if self
             .failures_left
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |value| {
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |value| {
                 value.checked_sub(1)
             })
             .is_ok()
@@ -1324,7 +1324,7 @@ impl super::create_vault_cleanup::CreateVaultCleanupPort for UnauthorizedCleanup
         self.calls.fetch_add(1, Ordering::SeqCst);
         if self
             .unauthorized_left
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |value| {
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |value| {
                 value.checked_sub(1)
             })
             .is_ok()
@@ -1355,7 +1355,7 @@ impl super::create_vault_cleanup::CreateVaultCleanupPort for FailingThenExactCle
         assert_eq!(binding.content_type, "image/png");
         if self
             .failures_left
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |value| {
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |value| {
                 value.checked_sub(1)
             })
             .is_ok()
@@ -2178,7 +2178,7 @@ impl RecoveryExchangeMatrixPort {
         if self.target == exchange
             && self
                 .failures_left
-                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |value| {
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |value| {
                     value.checked_sub(1)
                 })
                 .is_ok()
@@ -2816,7 +2816,7 @@ impl super::create_vault_cleanup::CreateVaultCleanupPort for ExactTeardownCleanu
         self.calls.lock().unwrap().push(binding.clone());
         if self
             .unauthorized_left
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
                 left.checked_sub(1)
             })
             .is_ok()

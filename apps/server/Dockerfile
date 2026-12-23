@@ -1,4 +1,5 @@
-FROM rust:1-bookworm AS builder
+# The version matches rust-toolchain.toml.
+FROM rust:1.100.1-bookworm AS builder
 
 RUN apt-get update \
 	&& apt-get install -y --no-install-recommends \
