@@ -241,9 +241,6 @@ test("the recipient gets the own fields and further websites of a login, and all
 		await sheet.getByPlaceholder(uiText(`${fields}_value`)).fill("Berlin");
 	});
 	const loginLink = await createShareLink(page);
-	await page
-		.getByRole("button", { name: uiText("sharing_item_dialog_action_done") })
-		.click();
 
 	await createItem(page, "identity", async (sheet) => {
 		await sheet.locator("#title").fill("Ada");
