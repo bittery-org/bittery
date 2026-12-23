@@ -18,7 +18,7 @@ import { createContext, type ReactNode, useContext, useMemo } from "react";
  * Two things still need a context in their shape:
  *
  *   - React Query invalidation for the transitional REST surfaces still on the page
- *     (Teams, invitations, Vault members, billing). Those never went through Sync events;
+ *     (Teams, invitations, Vault members). Those never went through Sync events;
  *     they only ever needed the invalidator, which is a plain function over the client.
  *   - `PlatformProvider`, which refuses to build item mutations without a Sync capability.
  *     The remaining transitional write kinds move in ticket 28. Until then they keep the

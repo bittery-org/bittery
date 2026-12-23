@@ -1,16 +1,11 @@
-import { RuntimeRequestError } from "@bittery/client-runtime/client";
-import {
-	billingBytes,
-	observeAccountDeparture,
-} from "@bittery/client-runtime/presentation";
+import { observeAccountDeparture } from "@bittery/client-runtime/presentation";
 import type { ItemProjectionStatus } from "@bittery/client-runtime/protocol";
 import {
 	useRuntimeClient,
-	useRuntimeEntitlements,
 	useRuntimeMutation,
 } from "@bittery/client-runtime/react";
 import type { AtomicAttachmentUploadSource } from "@bittery/client-runtime/web";
-import type { AttachmentItem, AttachmentUploadErrorCode } from "@bittery/ui";
+import type { AttachmentItem } from "@bittery/ui";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { createAttachmentDownloadBuffer } from "@/lib/attachment-download-buffer";
 import { attachmentDownloadSinks, attachmentUploadSources } from "@/lib/crypto";
@@ -39,15 +34,6 @@ export function createFileAttachmentUploadSource(
 	};
 }
 
-export function getRuntimeAttachmentUploadErrorCode(
-	error: unknown,
-): AttachmentUploadErrorCode {
-	if (!(error instanceof RuntimeRequestError)) return "unknown";
-	if (error.code === "SIZE_REJECTED") return "file-too-large";
-	if (error.code === "QUOTA_EXCEEDED") return "storage-limit-reached";
-	return "unknown";
-}
-
 interface RuntimeAttachmentOwner {
 	vaultId: string;
 	id: string;
@@ -59,11 +45,6 @@ interface RuntimeAttachmentOwner {
 
 export function useRuntimeItemAttachments(item: RuntimeAttachmentOwner | null) {
 	const runtime = useRuntimeClient();
-	// Online-only: until the plan's limits are read, uploading is unavailable rather than
-	// offered without its limit (or refused as if the plan forbade it).
-	const entitlements = useRuntimeEntitlements();
-	const uploadLimits =
-		entitlements.status === "ready" ? entitlements.data.limits : null;
 	const accountId = item?.accountId;
 	const itemId = item?.id;
 	const vaultId = item?.vaultId;
@@ -137,8 +118,6 @@ export function useRuntimeItemAttachments(item: RuntimeAttachmentOwner | null) {
 			!vaultId
 		)
 			throw new DOMException("Upload presentation detached", "AbortError");
-		if (uploadLimits === null)
-			throw new Error("Attachment upload limits are unavailable");
 		const scope = attachmentUploadSources.captureScope(accountId, vaultId);
 		return (file: File & { displayName?: string }) => {
 			if (!mounted.current || displayedOwner.current !== owner)
@@ -234,15 +213,7 @@ export function useRuntimeItemAttachments(item: RuntimeAttachmentOwner | null) {
 	return {
 		attachments: item?.attachments ?? [],
 		isLoading: false,
-		attachmentUploadAvailable:
-			uploadLimits !== null && item?.runtimeStatus !== "pending",
-		/** Known to be missing from the plan, unlike a plan that could not be read. */
-		notInPlan:
-			entitlements.status === "ready" &&
-			!entitlements.data.entitlements.attachments,
-		attachmentMaxFileSizeBytes: billingBytes(
-			uploadLimits?.attachmentMaxFileSizeBytes ?? null,
-		),
+		attachmentUploadAvailable: item?.runtimeStatus !== "pending",
 		decryptMeta: async (attachment: AttachmentItem) => {
 			if (!attachment.name)
 				throw new Error("Runtime Attachment name is unavailable");

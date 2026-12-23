@@ -28,7 +28,6 @@ import {
 } from "@bittery/ui/icons";
 import { useRef, useState } from "react";
 import { useI18n } from "@/providers/i18n-provider";
-import { DeleteTeamDialog } from "./delete-team-dialog";
 import { LeaveTeamDialog } from "./leave-team-dialog";
 
 /** The Team page's own reads, refreshed with the Runtime's Team reads after a rename. */
@@ -47,7 +46,6 @@ interface TeamSettingsProps {
 	imageUrl?: string | null;
 	createdAt: Date | string;
 	updatedAt: Date | string;
-	isSelfHostedMode?: boolean;
 }
 
 export function TeamSettings({
@@ -57,7 +55,6 @@ export function TeamSettings({
 	imageUrl,
 	createdAt,
 	updatedAt,
-	isSelfHostedMode = false,
 }: TeamSettingsProps) {
 	const [isEditing, setIsEditing] = useState(false);
 	const [name, setName] = useState(teamName);
@@ -319,7 +316,7 @@ export function TeamSettings({
 			</Card>
 
 			{/* Danger Zone */}
-			{!isSelfHostedMode && (
+			{!isOwner && (
 				<Card className="overflow-hidden border-destructive/30 pt-0">
 					<CardContent className="p-0">
 						<div className="border-destructive/20 border-b bg-destructive/5 px-6 py-4">
@@ -339,35 +336,17 @@ export function TeamSettings({
 						</div>
 
 						<div className="space-y-4 p-6">
-							{/* Leave Team (for non-owners) */}
-							{!isOwner && (
-								<div className="flex flex-col gap-3 rounded-lg border bg-background/70 p-4 sm:flex-row sm:items-center sm:justify-between">
-									<div className="space-y-0.5">
-										<span className="font-medium text-sm">
-											{m.team_settings_danger_leave_title()}
-										</span>
-										<p className="text-muted-foreground text-xs">
-											{m.team_settings_danger_leave_description()}
-										</p>
-									</div>
-									<LeaveTeamDialog teamId={teamId} teamName={teamName} />
+							<div className="flex flex-col gap-3 rounded-lg border bg-background/70 p-4 sm:flex-row sm:items-center sm:justify-between">
+								<div className="space-y-0.5">
+									<span className="font-medium text-sm">
+										{m.team_settings_danger_leave_title()}
+									</span>
+									<p className="text-muted-foreground text-xs">
+										{m.team_settings_danger_leave_description()}
+									</p>
 								</div>
-							)}
-
-							{/* Delete Team (for owners only) */}
-							{isOwner && (
-								<div className="flex flex-col gap-3 rounded-lg border bg-background/70 p-4 sm:flex-row sm:items-center sm:justify-between">
-									<div className="space-y-0.5">
-										<span className="font-medium text-sm">
-											{m.team_settings_danger_delete_title()}
-										</span>
-										<p className="text-muted-foreground text-xs">
-											{m.team_settings_danger_delete_description()}
-										</p>
-									</div>
-									<DeleteTeamDialog teamId={teamId} teamName={teamName} />
-								</div>
-							)}
+								<LeaveTeamDialog teamId={teamId} teamName={teamName} />
+							</div>
 						</div>
 					</CardContent>
 				</Card>

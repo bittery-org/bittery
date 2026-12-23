@@ -2,7 +2,7 @@ import { isUnauthorizedApiError } from "@bittery/api-contract";
 import { lockInvalidSession } from "@bittery/core/services/account-lifecycle";
 import { m } from "@bittery/i18n/paraglide/messages";
 import { createSessionRefreshingApiClient } from "@bittery/shared/api-session-refresh";
-import { normalizeServerUrl } from "@bittery/shared/server-url";
+import { NO_SERVER_URL, normalizeServerUrl } from "@bittery/shared/server-url";
 import { toast } from "@bittery/ui";
 import { MutationCache, QueryCache, QueryClient } from "@tanstack/react-query";
 import { resolveActiveAuthServerUrl } from "@/lib/auth-server";
@@ -12,17 +12,6 @@ import { getOrCreateDesktopSyncClientId } from "@/lib/sync-client-id";
 import { reauthenticateDesktopSession } from "./session-reauth";
 
 const discoveryPolicy = { operatorEnabled: true, accountConfirmed: true };
-
-function resolveFallbackServerUrl(): string {
-	const configured = import.meta.env.VITE_SERVER_URL;
-	if (!configured?.trim()) return "http://localhost:3000";
-	const normalized = normalizeServerUrl(configured, discoveryPolicy);
-	if (normalized) return normalized;
-	throw new TypeError(
-		"Configured server URL is invalid or remote HTTP transport is not authorized.",
-	);
-}
-const fallbackServerUrl = resolveFallbackServerUrl();
 
 let isHandlingAuthError = false;
 
@@ -89,7 +78,7 @@ async function resolveDesktopServerUrl(): Promise<string> {
 	return (
 		normalizeServerUrl(accountServerUrl ?? "", discoveryPolicy) ??
 		activeAuthServerUrl ??
-		fallbackServerUrl
+		NO_SERVER_URL
 	);
 }
 
@@ -127,7 +116,7 @@ export async function createDesktopApiClient() {
 
 			return {
 				accountId: activeAccount,
-				serverUrl: normalizedAccountServerUrl ?? fallbackServerUrl,
+				serverUrl: normalizedAccountServerUrl ?? NO_SERVER_URL,
 				token,
 				issuedAt: sessionData?.createdAt ?? null,
 				expiresAt: sessionData?.expiresAt ?? null,

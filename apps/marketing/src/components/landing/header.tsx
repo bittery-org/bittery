@@ -5,7 +5,6 @@ import { useContext, useEffect, useState } from "react";
 import { BitteryLogo } from "@/components/bittery-logo";
 import { Button } from "@/components/ui/button";
 import { ThemeContext } from "@/lib/theme-context";
-import { billingMarketingEnabled, signupUrl } from "@/lib/urls";
 import { cn } from "@/lib/utils";
 
 interface NavLink {
@@ -16,30 +15,14 @@ interface NavLink {
 	isExternal?: boolean;
 }
 
-const baseNavLinks: NavLink[] = [
+const navLinks: NavLink[] = [
 	{ label: "Features", href: "/", hash: "features", sectionId: "features" },
 	{ label: "FAQ", href: "/", hash: "faq", sectionId: "faq" },
 	{ label: "Download", href: "/download", sectionId: null },
 	{ label: "Docs", href: "/docs", sectionId: null },
 ];
 
-function getNavLinks(): NavLink[] {
-	const billingEnabled = billingMarketingEnabled();
-	return [
-		{ label: "Features", href: "/", hash: "features", sectionId: "features" },
-		billingEnabled
-			? { label: "Pricing", href: "/", hash: "pricing", sectionId: "pricing" }
-			: {
-					label: "Waitlist",
-					href: "/",
-					hash: "waitlist",
-					sectionId: "waitlist",
-				},
-		...baseNavLinks.slice(1),
-	];
-}
-
-const sectionIds = ["features", "pricing", "waitlist", "faq"];
+const sectionIds = ["features", "faq"];
 
 function useActiveSection() {
 	const [active, setActive] = useState<string | null>(null);
@@ -128,7 +111,6 @@ export function Header() {
 	const [mobileOpen, setMobileOpen] = useState(false);
 	const activeSection = useActiveSection();
 	const location = useLocation();
-	const navLinks = getNavLinks();
 
 	useEffect(() => {
 		const onScroll = () => setScrolled(window.scrollY > 20);
@@ -226,9 +208,7 @@ export function Header() {
 						className="rounded-md border-0 bg-linear-to-b from-primary to-primary-deep px-4 font-medium text-primary-foreground text-xs shadow-[inset_0_1px_0_oklch(1_0_0/0.22),0_1px_2px_oklch(0_0_0/0.3)] transition-[filter] duration-150 hover:brightness-108 dark:shadow-[inset_0_1px_0_oklch(1_0_0/0.22),0_1px_2px_oklch(0_0_0/0.3),0_0_14px_color-mix(in_oklab,var(--color-primary-deep)_35%,transparent)]"
 						asChild
 					>
-						<a href={billingMarketingEnabled() ? signupUrl() : "/#waitlist"}>
-							{billingMarketingEnabled() ? "Get Bittery free" : "Join waitlist"}
-						</a>
+						<a href="/docs/self-hosting/overview">Set up your server</a>
 					</Button>
 					<button
 						type="button"

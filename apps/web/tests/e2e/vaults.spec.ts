@@ -5,10 +5,10 @@ import {
 	generateTestUser,
 	signIn,
 	signUp,
+	signUpFromInvite,
 	type TestUser,
 	test,
 } from "../fixtures/auth";
-import { activateTeamPlan } from "../fixtures/billing";
 import { uiText } from "../fixtures/messages";
 import {
 	GIF_PICTURE,
@@ -20,7 +20,6 @@ import {
 	inviteMember,
 	openTeamPage,
 	readOwnFingerprint,
-	signUpFromInvite,
 } from "../fixtures/team";
 import {
 	createVault,
@@ -35,9 +34,7 @@ import {
  * Vault lifecycle: create, edit, delete, and the personal <-> shared
  * conversion, including the case the UI has to refuse.
  *
- * One signup for the whole file, on a throwaway context. That account's team is
- * then put on an active Team plan (see `../fixtures/billing`), because a
- * shared vault is a paid entitlement the E2E stack cannot buy.
+ * One signup for the whole file, on a throwaway context.
  */
 
 /** One SRP handshake plus a vault and its assertions. */
@@ -61,7 +58,6 @@ test.beforeAll(async ({ browser }) => {
 	} finally {
 		await context.close();
 	}
-	activateTeamPlan(user.email);
 });
 
 async function openEditDialog(page: Page, vaultId: string) {

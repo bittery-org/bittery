@@ -11,7 +11,6 @@ import {
 import { motion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { seo } from "@/lib/seo";
-import { billingMarketingEnabled } from "@/lib/urls";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/roadmap")({
@@ -51,11 +50,6 @@ const roadmapCategories: RoadmapCategory[] = [
 		title: "Critical for Launch",
 		description: "Core features required before our public release.",
 		items: [
-			{
-				title: "Billing",
-				description: "Plans, payment processing, and upgrade/downgrade flows.",
-				status: "done",
-			},
 			{
 				title: "Onboarding",
 				description: "First-run onboarding flow and import handoff.",
@@ -163,7 +157,7 @@ const roadmapCategories: RoadmapCategory[] = [
 			{
 				title: "Offboarding Flow",
 				description:
-					"Cleanly revoke access on team removal and mark shared passwords as compromised.",
+					"Mark shared passwords as compromised when somebody leaves the team.",
 				status: "planned",
 			},
 		],
@@ -228,16 +222,6 @@ const statusConfig: Record<
 };
 
 // ─── Stats ───────────────────────────────────────────────────────────
-
-function getVisibleRoadmapCategories() {
-	if (billingMarketingEnabled()) {
-		return roadmapCategories;
-	}
-	return roadmapCategories.map((category) => ({
-		...category,
-		items: category.items.filter((item) => item.title !== "Billing"),
-	}));
-}
 
 function getRoadmapStats(categories: RoadmapCategory[]) {
 	const all = categories.flatMap((c) => c.items);
@@ -317,8 +301,6 @@ function ProgressBar({ categories }: { categories: RoadmapCategory[] }) {
 }
 
 function RoadmapPage() {
-	const visibleRoadmapCategories = getVisibleRoadmapCategories();
-
 	return (
 		<>
 			{/* ─── Hero ──────────────────────────────────────────── */}
@@ -356,7 +338,7 @@ function RoadmapPage() {
 						transition={{ duration: 0.5, delay: 0.2, ease: "easeOut" }}
 					>
 						<div className="rounded-2xl border border-border/60 bg-card p-5 sm:p-6">
-							<ProgressBar categories={visibleRoadmapCategories} />
+							<ProgressBar categories={roadmapCategories} />
 						</div>
 					</motion.div>
 				</div>
@@ -365,7 +347,7 @@ function RoadmapPage() {
 			{/* ─── Roadmap categories ────────────────────────────── */}
 			<section className="px-4 pt-16 pb-16 sm:pb-20">
 				<div className="mx-auto max-w-5xl space-y-12 sm:space-y-16">
-					{visibleRoadmapCategories.map((category, categoryIndex) => (
+					{roadmapCategories.map((category, categoryIndex) => (
 						<motion.div
 							key={category.title}
 							initial={{ opacity: 0, y: 16 }}

@@ -13,7 +13,6 @@ import { motion } from "motion/react";
 import { GitHubIcon } from "@/components/landing/platform-icons";
 import { Button } from "@/components/ui/button";
 import { seo } from "@/lib/seo";
-import { signupUrl } from "@/lib/urls";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/contact")({
@@ -78,11 +77,6 @@ const faqs = [
 		question: "Where should I report a bug?",
 		answer:
 			"For bugs and technical issues, please open a GitHub issue. This helps us track, discuss, and resolve problems transparently.",
-	},
-	{
-		question: "Do you offer enterprise plans?",
-		answer:
-			"We're working on plans for teams and organizations. If you're interested, reach out via email and we'll keep you in the loop.",
 	},
 	{
 		question: "Can I contribute to Bittery?",
@@ -300,13 +294,13 @@ function ContactPage() {
 								Ready to take back your privacy?
 							</h2>
 							<p className="mx-auto mt-4 max-w-md text-base text-muted-foreground sm:text-lg">
-								Join the people who decided their passwords deserve better. Free
-								to start, no credit card needed.
+								Run Bittery on your own server. Every feature is included, and
+								it costs nothing.
 							</p>
 							<div className="mt-8 flex flex-wrap items-center justify-center gap-3">
 								<Button size="lg" className="gap-2 rounded-full px-7" asChild>
-									<a href={signupUrl()}>
-										Get started free
+									<a href="/docs/self-hosting/overview">
+										Set up your server
 										<ArrowRight className="size-4" />
 									</a>
 								</Button>

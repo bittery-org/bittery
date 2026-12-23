@@ -146,8 +146,6 @@ pub(crate) enum RejectionCode {
     VaultKeySuperseded,
     VaultIdConflict,
     TeamMembershipRequired,
-    VaultSharingEntitlementDenied,
-    SharedVaultLimitReached,
     /// The Server took none of it and gave no reason of its own.
     Refused,
 }

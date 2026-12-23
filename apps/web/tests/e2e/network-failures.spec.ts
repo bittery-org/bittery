@@ -48,7 +48,7 @@ import {
  * tested - the server is gone, the client is not.
  */
 
-/** The API the cloud project boots on; see `playwright.config.ts`. */
+/** The API server; see `playwright.config.ts`. */
 const API_ORIGIN = "http://localhost:3010";
 
 /** Every request the app makes to the API. */
@@ -203,13 +203,13 @@ test("a page that needs the Server says so when it is gone, and opens on the nex
 	test.setTimeout(SETUP_BUDGET_MS);
 	await simulator.simulateDnsFailure(API_URL_PATTERN);
 	const offline = page.getByTestId("server-read-offline");
-	await gotoRoute(page, "/billing", offline);
+	await gotoRoute(page, "/admin", offline);
 	await expect(offline).toContainText(uiText("server_read_offline_title"));
 
 	await simulator.clearInterceptions();
 	await offline.getByRole("button", { name: RETRY_ACTION_LABEL }).click();
 	await expect(
-		page.getByRole("heading", { name: uiText("billing_page_heading") }),
+		page.getByRole("tab", { name: uiText("admin_console_tab_people") }),
 	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 });
 

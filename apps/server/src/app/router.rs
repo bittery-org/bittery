@@ -165,8 +165,6 @@ mod tests {
 
     #[tokio::test]
     async fn test_support_matches_production_router_shape() {
-        let _env_lock = acquire_env_lock_async().await;
-        let _env = EnvVarGuard::set(&[("BITTERY_MODE", "cloud")]);
         let production = create_app(AppState::database_free_test(), EdgeHttpConfig::default());
         let test_support = create_test_router(AppState::database_free_test());
 
@@ -190,20 +188,6 @@ mod tests {
         assert_eq!(health.status, StatusCode::OK);
         assert_eq!(health.body, br#"{"status":"ok"}"#);
 
-        let api_meta = assert_matching_response(&production, &test_support, || {
-            Request::builder()
-                .uri("/api/meta")
-                .body(Body::empty())
-                .expect("API metadata request should build")
-        })
-        .await;
-        assert_eq!(api_meta.status, StatusCode::OK);
-        let metadata = serde_json::from_slice::<serde_json::Value>(&api_meta.body)
-            .expect("API metadata should be JSON");
-        assert_eq!(metadata["serverRelease"], env!("CARGO_PKG_VERSION"));
-        assert_eq!(metadata["api"]["supportedMajors"], json!([1]));
-        assert_eq!(metadata["api"]["preferredMajor"], json!(1));
-
         let api_v1 = assert_matching_response(&production, &test_support, || {
             Request::builder()
                 .uri("/api/v1")
@@ -224,10 +208,8 @@ mod tests {
 
         let public = assert_matching_response(&production, &test_support, || {
             Request::builder()
-                .method("POST")
-                .uri("/waitlist")
-                .header(header::CONTENT_TYPE, "application/json")
-                .body(Body::from("{}"))
+                .uri("/cdn/teams/team/avatar.png")
+                .body(Body::empty())
                 .expect("public request should build")
         })
         .await;

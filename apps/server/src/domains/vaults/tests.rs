@@ -1,6 +1,6 @@
 use super::{
-    assert_item_write_access, attachment_quota_lock_key, base64_encoded_length,
-    encrypted_attachment_storage_size, pending_attachment_upload_expiry,
+    assert_item_write_access, base64_encoded_length, encrypted_attachment_storage_size,
+    pending_attachment_upload_expiry,
 };
 use crate::db::enums::VaultRole;
 use crate::domains::sessions::service::VerifiedSession;
@@ -241,7 +241,7 @@ pub(crate) struct VaultRouterFixture {
     addable_user_id: String,
     outsider_user_id: String,
     solo_user_id: String,
-    paid_team_id: String,
+    team_id: String,
     other_team_id: String,
     main_vault_id: String,
     target_vault_id: String,
@@ -262,7 +262,7 @@ pub(crate) async fn build_vault_router_fixture(pool: &PgPool) -> VaultRouterFixt
         addable_user_id: "vault_addable_user".to_string(),
         outsider_user_id: "vault_outsider_user".to_string(),
         solo_user_id: "vault_solo_user".to_string(),
-        paid_team_id: "vault_paid_team".to_string(),
+        team_id: "vault_team".to_string(),
         other_team_id: "vault_other_team".to_string(),
         main_vault_id: "vault_main_team_vault".to_string(),
         target_vault_id: "vault_target_team_vault".to_string(),
@@ -326,12 +326,10 @@ pub(crate) async fn build_vault_router_fixture(pool: &PgPool) -> VaultRouterFixt
 
     seed_team(
         pool,
-        &fixture.paid_team_id,
+        &fixture.team_id,
         "Vault Paid Team",
         &fixture.owner_user_id,
-        "family",
-        "family",
-        "active",
+        "organization",
     )
     .await;
     seed_team(
@@ -339,35 +337,15 @@ pub(crate) async fn build_vault_router_fixture(pool: &PgPool) -> VaultRouterFixt
         &fixture.other_team_id,
         "Vault Other Team",
         &fixture.outsider_user_id,
-        "family",
-        "family",
-        "active",
+        "organization",
     )
     .await;
 
-    assign_user_to_team(pool, &fixture.owner_user_id, &fixture.paid_team_id, "owner").await;
-    assign_user_to_team(pool, &fixture.admin_user_id, &fixture.paid_team_id, "admin").await;
-    assign_user_to_team(
-        pool,
-        &fixture.member_user_id,
-        &fixture.paid_team_id,
-        "member",
-    )
-    .await;
-    assign_user_to_team(
-        pool,
-        &fixture.readonly_user_id,
-        &fixture.paid_team_id,
-        "member",
-    )
-    .await;
-    assign_user_to_team(
-        pool,
-        &fixture.addable_user_id,
-        &fixture.paid_team_id,
-        "member",
-    )
-    .await;
+    assign_user_to_team(pool, &fixture.owner_user_id, &fixture.team_id, "owner").await;
+    assign_user_to_team(pool, &fixture.admin_user_id, &fixture.team_id, "admin").await;
+    assign_user_to_team(pool, &fixture.member_user_id, &fixture.team_id, "member").await;
+    assign_user_to_team(pool, &fixture.readonly_user_id, &fixture.team_id, "member").await;
+    assign_user_to_team(pool, &fixture.addable_user_id, &fixture.team_id, "member").await;
     assign_user_to_team(
         pool,
         &fixture.outsider_user_id,
@@ -382,7 +360,7 @@ pub(crate) async fn build_vault_router_fixture(pool: &PgPool) -> VaultRouterFixt
         "Main Team Vault",
         "team",
         &fixture.owner_user_id,
-        Some(&fixture.paid_team_id),
+        Some(&fixture.team_id),
     )
     .await;
     seed_vault(
@@ -391,7 +369,7 @@ pub(crate) async fn build_vault_router_fixture(pool: &PgPool) -> VaultRouterFixt
         "Target Team Vault",
         "team",
         &fixture.owner_user_id,
-        Some(&fixture.paid_team_id),
+        Some(&fixture.team_id),
     )
     .await;
     seed_vault(
@@ -558,7 +536,7 @@ async fn seed_attachment(
     uploaded_by: &str,
 ) {
     query(
-			"INSERT INTO item_attachment (id, item_id, vault_id, blob_vault_id, storage_key, encrypted_attachment_key, attachment_key_iv, attachment_key_algorithm, envelope_version, encrypted_name, encrypted_content_type, encryption_iv, encrypted_content_type_iv, encryption_algorithm, file_size, storage_size, uploaded_by, created_at) VALUES ($1, $2, $3, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
+			"INSERT INTO item_attachment (id, item_id, vault_id, blob_vault_id, storage_key, encrypted_attachment_key, attachment_key_iv, attachment_key_algorithm, envelope_version, encrypted_name, encrypted_content_type, encryption_iv, encrypted_content_type_iv, encryption_algorithm, file_size, uploaded_by, created_at) VALUES ($1, $2, $3, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
 		)
 		.bind(attachment_id)
 		.bind(item_id)
@@ -573,7 +551,6 @@ async fn seed_attachment(
 		.bind("attachment-iv")
 		.bind(Some("attachment-content-type-iv"))
 		.bind("AES-GCM-AAD-V1")
-		.bind(128_i32)
 		.bind(128_i32)
 		.bind(uploaded_by)
 		.bind(OffsetDateTime::now_utc())
@@ -591,18 +568,6 @@ async fn mark_item_deleted(pool: &PgPool, item_id: &str) {
         .expect("item should mark deleted");
 }
 
-async fn set_team_billing(pool: &PgPool, team_id: &str, plan: &str, status: &str) {
-    query(
-			"UPDATE team SET billing_plan = $1::billing_plan, billing_status = $2::billing_status WHERE id = $3",
-		)
-		.bind(plan)
-		.bind(status)
-		.bind(team_id)
-		.execute(pool)
-		.await
-		.expect("team billing should update");
-}
-
 #[test]
 fn assert_item_write_access_rejects_read_only_access() {
     assert_item_write_access(VaultRole::Owner, "write denied").unwrap();
@@ -612,14 +577,6 @@ fn assert_item_write_access_rejects_read_only_access() {
     let error = assert_item_write_access(VaultRole::ReadOnly, "write denied").unwrap_err();
     assert_eq!(error.code, AppErrorCode::Forbidden);
     assert_eq!(error.message, "write denied");
-}
-
-#[test]
-fn attachment_quota_lock_key_scopes_by_team() {
-    assert_eq!(
-        attachment_quota_lock_key("team_123"),
-        "attachment-quota:team_123"
-    );
 }
 
 #[test]
@@ -2743,8 +2700,6 @@ async fn create_share_outcome_schema_keeps_payload_and_rejection_sets_closed() {
         for (index, code) in [
             "item_not_found",
             "vault_read_only",
-            "share_entitlement_denied",
-            "share_limit_reached",
         ]
         .into_iter()
         .enumerate()
@@ -2770,14 +2725,6 @@ async fn create_share_outcome_schema_keeps_payload_and_rejection_sets_closed() {
         .await;
         assert!(foreign_share_rejection.is_err());
 
-        let share_only_item_rejection = query(
-            "INSERT INTO operation_outcome (user_id, operation_id, operation_kind, request_fingerprint, result_status, rejection_code) VALUES ($1, 'share-only-item-rejection', 'update_item', $2, 'rejected', 'share_limit_reached')",
-        )
-        .bind(user_id)
-        .bind(vec![9_u8; 32])
-        .execute(&app.pool)
-        .await;
-        assert!(share_only_item_rejection.is_err());
     })
     .await;
 }
@@ -2807,7 +2754,7 @@ async fn operation_lookup_reads_preseeded_applied_and_rejected_share_outcomes() 
         .await
         .expect("applied Share outcome should seed");
         query(
-            "INSERT INTO operation_outcome (user_id, operation_id, operation_kind, request_fingerprint, result_status, rejection_code) VALUES ($1, 'share-rejected', 'create_share', $2, 'rejected', 'share_limit_reached')",
+            "INSERT INTO operation_outcome (user_id, operation_id, operation_kind, request_fingerprint, result_status, rejection_code) VALUES ($1, 'share-rejected', 'create_share', $2, 'rejected', 'vault_read_only')",
         )
         .bind(user_id)
         .bind(vec![2_u8; 32])
@@ -2853,7 +2800,7 @@ async fn operation_lookup_reads_preseeded_applied_and_rejected_share_outcomes() 
             json!({
                 "kind": "create_share",
                 "operationId": "share-rejected",
-                "result": { "status": "rejected", "code": "share_limit_reached" }
+                "result": { "status": "rejected", "code": "vault_read_only" }
             })
         );
     })
@@ -3366,7 +3313,7 @@ async fn create_vault_operation_commits_every_history_once_and_rejects_identity_
 				"History Vault".into(),
 				"team".into(),
 				Some("users".into()),
-				Some(fixture.paid_team_id.clone()),
+				Some(fixture.team_id.clone()),
 				fixture.owner_user_id.clone(),
 			)
 		);
@@ -3518,7 +3465,6 @@ async fn create_vault_team_authority_is_read_at_its_turn() {
 		let request = tokio::spawn(async move {
 			super::execute_create_vault_operation(
 				&request_pool,
-				crate::config::DeploymentMode::Cloud,
 				&request_session,
 				super::CreateVaultOperationInput {
 					operation_id: "locked-team-authority".into(),
@@ -3572,272 +3518,6 @@ async fn create_vault_team_authority_is_read_at_its_turn() {
         );
     })
     .await;
-}
-
-#[tokio::test]
-async fn create_vault_holds_team_billing_authority_through_its_authorized_commit() {
-    with_api_test_app("create_vault_team_billing_contention", |app| async move {
-        let fixture = build_vault_router_fixture(&app.pool).await;
-        set_team_billing(&app.pool, &fixture.paid_team_id, "family", "active").await;
-        query(
-            r#"CREATE FUNCTION test_hold_team_billing_create() RETURNS trigger AS $$
-               BEGIN
-                 PERFORM pg_advisory_xact_lock(hashtext('test-team-billing-create'));
-                 RETURN NEW;
-               END;
-               $$ LANGUAGE plpgsql"#,
-        )
-        .execute(&app.pool)
-        .await
-        .unwrap();
-        query(
-            "CREATE TRIGGER test_hold_team_billing_create BEFORE INSERT ON vault FOR EACH ROW WHEN (NEW.id = 'team-billing-authorized-vault') EXECUTE FUNCTION test_hold_team_billing_create()",
-        )
-        .execute(&app.pool)
-        .await
-        .unwrap();
-
-        let mut barrier = app.pool.begin().await.unwrap();
-        query("SELECT pg_advisory_xact_lock(hashtext('test-team-billing-create'))")
-            .execute(&mut *barrier)
-            .await
-            .unwrap();
-        let create_pool = app.pool.clone();
-        let create_session = app.issue_session(&fixture.owner_user_id).await;
-        let create = tokio::spawn(async move {
-            super::execute_create_vault_operation(
-                &create_pool,
-                crate::config::DeploymentMode::Cloud,
-                &create_session,
-                super::CreateVaultOperationInput {
-                    operation_id: "team-billing-authorized-operation".into(),
-                    raw_body: br#"{"name":"Authorized before downgrade","vaultType":"team","encryptedVaultKey":"team-billing-owner-key","icon":"users"}"#.to_vec(),
-                    vault: super::CreateVaultInput {
-                        vault_id: Some("team-billing-authorized-vault".into()),
-                        name: "Authorized before downgrade".into(),
-                        vault_type: crate::db::enums::VaultType::Team,
-                        encrypted_vault_key: "team-billing-owner-key".into(),
-                        icon: Some("users".into()),
-                        client_id: Some("integration-test".into()),
-                    },
-                },
-            )
-            .await
-        });
-        wait_for_advisory_waiters(&app.pool, 1).await;
-
-        let billing_pool = app.pool.clone();
-        let billing_team_id = fixture.paid_team_id.clone();
-        let billing = tokio::spawn(async move {
-            query("UPDATE team SET billing_plan = 'free', billing_status = 'active' WHERE id = $1")
-                .bind(billing_team_id)
-                .execute(&billing_pool)
-                .await
-        });
-        let mut billing_waited = false;
-        for _ in 0..200 {
-            query("SELECT pg_stat_clear_snapshot()")
-                .execute(&mut *barrier)
-                .await
-                .unwrap();
-            let blocked = query_scalar::<_, i64>(
-                "SELECT COUNT(*)::bigint FROM pg_stat_activity activity WHERE activity.datname = current_database() AND cardinality(pg_blocking_pids(activity.pid)) > 0",
-            )
-            .fetch_one(&mut *barrier)
-            .await
-            .unwrap();
-            if blocked >= 2 {
-                billing_waited = true;
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }
-        assert!(
-            billing_waited,
-            "the billing writer did not wait for create-Vault Team authority"
-        );
-        assert_eq!(
-            retained_outcome_count(
-                &app.pool,
-                &fixture.owner_user_id,
-                "team-billing-authorized-operation",
-            )
-            .await,
-            0,
-            "no semantic history may publish before the authorized transaction commits",
-        );
-
-        barrier.commit().await.unwrap();
-        let resolution = create.await.unwrap().unwrap();
-        billing.await.unwrap().unwrap();
-        let outcome = match resolution {
-            crate::domains::operations::OperationResolution::Outcome {
-                outcome,
-                newly_committed,
-            } => {
-                assert!(newly_committed);
-                serde_json::to_value(outcome).unwrap()
-            }
-            crate::domains::operations::OperationResolution::IdReused => {
-                panic!("fresh Operation identity was reused")
-            }
-        };
-        assert_eq!(outcome["result"]["status"], json!("applied"));
-        assert_eq!(
-            outcome["result"]["vaultId"],
-            json!("team-billing-authorized-vault")
-        );
-        assert_eq!(
-            query_as::<_, (String, String, Option<String>, String)>(
-                "SELECT v.type::text, v.created_by_id, v.team_id, vk.encrypted_vault_key FROM vault v JOIN vault_key vk ON vk.vault_id = v.id AND vk.user_id = $1 WHERE v.id = $2",
-            )
-            .bind(&fixture.owner_user_id)
-            .bind("team-billing-authorized-vault")
-            .fetch_all(&app.pool)
-            .await
-            .unwrap(),
-            vec![(
-                "team".into(),
-                fixture.owner_user_id.clone(),
-                Some(fixture.paid_team_id.clone()),
-                "team-billing-owner-key".into(),
-            )]
-        );
-        assert_eq!(
-            query_as::<_, (String, String, Option<String>, Option<Value>)>(
-                "SELECT operation_kind::text, result_status::text, rejection_code::text, applied_payload FROM operation_outcome WHERE user_id = $1 AND operation_id = $2",
-            )
-            .bind(&fixture.owner_user_id)
-            .bind("team-billing-authorized-operation")
-            .fetch_all(&app.pool)
-            .await
-            .unwrap(),
-            vec![(
-                "create_vault".into(),
-                "applied".into(),
-                None,
-                Some(json!({ "vaultId": "team-billing-authorized-vault" })),
-            )]
-        );
-        assert_eq!(
-            query_as::<_, (String, Option<String>, String, Option<Value>)>(
-                "SELECT action, entity_type, entity_id, metadata::jsonb FROM audit_log WHERE user_id = $1 AND entity_id = $2",
-            )
-            .bind(&fixture.owner_user_id)
-            .bind("team-billing-authorized-vault")
-            .fetch_all(&app.pool)
-            .await
-            .unwrap(),
-            vec![(
-                "vault_created".into(),
-                Some("vault".into()),
-                "team-billing-authorized-vault".into(),
-                None,
-            )]
-        );
-        assert_eq!(
-            query_as::<_, (String, Option<String>, String, String, Option<String>, i32, Option<String>)>(
-                "SELECT event_type::text, vault_id, entity_id, entity_type::text, client_id, version, metadata FROM sync_event WHERE user_id = $1 AND (entity_id = $2 OR entity_id = $3) ORDER BY event_type::text",
-            )
-            .bind(&fixture.owner_user_id)
-            .bind("team-billing-authorized-vault")
-            .bind("team-billing-authorized-operation")
-            .fetch_all(&app.pool)
-            .await
-            .unwrap(),
-            vec![
-                (
-                    "operation_resolved".into(),
-                    None,
-                    "team-billing-authorized-operation".into(),
-                    "operation".into(),
-                    Some("integration-test".into()),
-                    1,
-                    None,
-                ),
-                (
-                    "vault_created".into(),
-                    Some("team-billing-authorized-vault".into()),
-                    "team-billing-authorized-vault".into(),
-                    "vault".into(),
-                    Some("integration-test".into()),
-                    1,
-                    None,
-                ),
-            ]
-        );
-        assert_eq!(
-            query_as::<_, (String, String)>(
-                "SELECT billing_plan::text, billing_status::text FROM team WHERE id = $1",
-            )
-            .bind(&fixture.paid_team_id)
-            .fetch_one(&app.pool)
-            .await
-            .unwrap(),
-            ("free".into(), "active".into()),
-        );
-    })
-    .await;
-}
-
-#[tokio::test]
-async fn create_vault_route_retains_shared_vault_limit_reached() {
-    with_api_test_app("create_vault_shared_limit", |app| async move {
-		let fixture = build_vault_router_fixture(&app.pool).await;
-		set_team_billing(&app.pool, &fixture.paid_team_id, "family", "active").await;
-		let existing = query_scalar::<_, i64>(
-			"SELECT COUNT(*)::bigint FROM vault WHERE team_id = $1 AND type = 'team'",
-		)
-		.bind(&fixture.paid_team_id)
-		.fetch_one(&app.pool)
-		.await
-		.unwrap();
-		for index in existing..5 {
-			query("INSERT INTO vault (id, name, type, created_by_id, team_id) VALUES ($1, $2, 'team'::vault_type, $3, $4)")
-				.bind(format!("shared-limit-existing-{index}"))
-				.bind(format!("Existing {index}"))
-				.bind(&fixture.owner_user_id)
-				.bind(&fixture.paid_team_id)
-				.execute(&app.pool)
-				.await
-				.unwrap();
-		}
-		let session = app.issue_session(&fixture.owner_user_id).await;
-		let operation_id = "create-vault-shared-limit";
-		let response = app
-			.api_json(
-				Method::PUT,
-				"/api/v1/vaults/shared-limit-new",
-				Some(json!({
-					"name": "At limit",
-					"vaultType": "team",
-					"encryptedVaultKey": "wrapped",
-					"icon": "users"
-				})),
-				idempotency_headers(&session.token, operation_id),
-			)
-			.await;
-		assert_eq!(response.status, StatusCode::OK, "{}", response.body);
-		assert_rejected(&response.body, "create_vault", "shared_vault_limit_reached");
-		assert_eq!(
-			retained_outcome_count(&app.pool, &fixture.owner_user_id, operation_id).await,
-			1
-		);
-		assert_eq!(
-			entity_event_count(&app.pool, operation_id, "operation_resolved").await,
-			1
-		);
-		assert_create_vault_rejection_history(
-			&app.pool,
-			&fixture.owner_user_id,
-			operation_id,
-			"shared-limit-new",
-			"shared_vault_limit_reached",
-			true,
-		)
-		.await;
-	})
-	.await;
 }
 
 #[tokio::test]
@@ -3902,272 +3582,8 @@ async fn create_vault_semantic_rejections_have_exact_uncontaminated_history() {
             )
             .await;
         }
-
-        set_team_billing(&app.pool, &fixture.paid_team_id, "free", "active").await;
-        let operation_id = "reject-sharing-entitlement";
-        let vault_id = "entitlement-rejected-vault";
-        let denied = app
-            .api_json(
-                Method::PUT,
-                &format!("/api/v1/vaults/{vault_id}"),
-                Some(json!({
-                    "name": "Denied Vault",
-                    "vaultType": "team",
-                    "encryptedVaultKey": "denied-wrapped-key",
-                    "icon": "users"
-                })),
-                idempotency_headers(&owner_session.token, operation_id),
-            )
-            .await;
-        assert_rejected(
-            &denied.body,
-            "create_vault",
-            "vault_sharing_entitlement_denied",
-        );
-        assert_create_vault_rejection_history(
-            &app.pool,
-            &fixture.owner_user_id,
-            operation_id,
-            vault_id,
-            "vault_sharing_entitlement_denied",
-            true,
-        )
-        .await;
     })
     .await;
-}
-
-#[tokio::test]
-async fn concurrent_cross_user_shared_vault_admission_serializes_at_the_inclusive_limit() {
-    with_api_test_app("create_vault_concurrent_shared_limit", |app| async move {
-		let fixture = build_vault_router_fixture(&app.pool).await;
-		set_team_billing(&app.pool, &fixture.paid_team_id, "family", "active").await;
-		let existing = query_scalar::<_, i64>(
-			"SELECT COUNT(*)::bigint FROM vault WHERE team_id = $1 AND type = 'team'",
-		)
-		.bind(&fixture.paid_team_id)
-		.fetch_one(&app.pool)
-		.await
-		.unwrap();
-		for index in existing..4 {
-			query("INSERT INTO vault (id, name, type, created_by_id, team_id) VALUES ($1, $2, 'team'::vault_type, $3, $4)")
-				.bind(format!("concurrent-existing-{index}"))
-				.bind(format!("Existing {index}"))
-				.bind(&fixture.owner_user_id)
-				.bind(&fixture.paid_team_id)
-				.execute(&app.pool)
-				.await
-				.unwrap();
-		}
-
-		let mut barrier = crate::db::events::begin_sync_event_transaction(&app.pool)
-			.await
-			.unwrap();
-		let concurrency_pool = PgPoolOptions::new()
-			.max_connections(3)
-			.connect_with(app.pool.connect_options().as_ref().clone())
-			.await
-			.unwrap();
-		let spawn = |session: VerifiedSession, operation_id: &'static str, vault_id: &'static str| {
-			let pool = concurrency_pool.clone();
-			tokio::spawn(async move {
-				super::execute_create_vault_operation(
-					&pool,
-					crate::config::DeploymentMode::Cloud,
-					&session,
-					super::CreateVaultOperationInput {
-						operation_id: operation_id.into(),
-						raw_body: format!(r#"{{"name":"Concurrent","vaultType":"team","encryptedVaultKey":"{operation_id}-key","icon":"users"}}"#).into_bytes(),
-						vault: super::CreateVaultInput {
-							vault_id: Some(vault_id.into()),
-							name: "Concurrent".into(),
-							vault_type: crate::db::enums::VaultType::Team,
-							encrypted_vault_key: format!("{operation_id}-key"),
-							icon: Some("users".into()),
-							client_id: Some("integration-test".into()),
-						},
-					},
-				)
-				.await
-			})
-		};
-		let first = spawn(
-			app.issue_session(&fixture.owner_user_id).await,
-			"concurrent-owner-operation",
-			"concurrent-owner-vault",
-		);
-		let mut first_reached_barrier = false;
-		for _ in 0..200 {
-			query("SELECT pg_stat_clear_snapshot()")
-				.execute(&mut *barrier)
-				.await
-				.unwrap();
-			let waiting = query_scalar::<_, i64>(
-				"SELECT COUNT(*)::bigint FROM pg_stat_activity activity WHERE activity.datname = current_database() AND cardinality(pg_blocking_pids(activity.pid)) > 0",
-			)
-			.fetch_one(&mut *barrier)
-			.await
-			.unwrap();
-			if waiting >= 1 {
-				first_reached_barrier = true;
-				break;
-			}
-			tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-		}
-		assert!(
-			first_reached_barrier,
-			"first admission did not wait for its turn"
-		);
-		let second = spawn(
-			app.issue_session(&fixture.admin_user_id).await,
-			"concurrent-admin-operation",
-			"concurrent-admin-vault",
-		);
-		let mut both_admissions_blocked = false;
-		for _ in 0..200 {
-			query("SELECT pg_stat_clear_snapshot()")
-				.execute(&mut *barrier)
-				.await
-				.unwrap();
-			let waiting = query_scalar::<_, i64>(
-				"SELECT COUNT(*)::bigint FROM pg_stat_activity activity WHERE activity.datname = current_database() AND cardinality(pg_blocking_pids(activity.pid)) > 0",
-			)
-			.fetch_one(&mut *barrier)
-			.await
-			.unwrap();
-			if waiting >= 2 {
-				both_admissions_blocked = true;
-				break;
-			}
-			tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-		}
-		assert!(
-			both_admissions_blocked,
-			"second admission did not contend behind the blocked first admission"
-		);
-		barrier.commit().await.unwrap();
-
-		let outcomes = [first.await.unwrap().unwrap(), second.await.unwrap().unwrap()]
-			.into_iter()
-			.map(|resolution| match resolution {
-				crate::domains::operations::OperationResolution::Outcome { outcome, .. } =>
-					serde_json::to_value(outcome).unwrap(),
-				crate::domains::operations::OperationResolution::IdReused =>
-					panic!("fresh concurrent Operation ID was reused"),
-			})
-			.collect::<Vec<_>>();
-		assert_eq!(
-			outcomes
-				.iter()
-				.filter(|outcome| outcome["result"]["status"] == "applied")
-				.count(),
-			1
-		);
-		let rejected = outcomes
-			.iter()
-			.find(|outcome| outcome["result"]["status"] == "rejected")
-			.expect("one admission must be rejected");
-		assert_eq!(rejected["result"]["code"], json!("shared_vault_limit_reached"));
-		let applied = outcomes
-			.iter()
-			.find(|outcome| outcome["result"]["status"] == "applied")
-			.expect("one admission must apply");
-		let (applied_user, applied_operation, applied_vault) =
-			if applied["operationId"] == "concurrent-owner-operation" {
-				(&fixture.owner_user_id, "concurrent-owner-operation", "concurrent-owner-vault")
-			} else {
-				(&fixture.admin_user_id, "concurrent-admin-operation", "concurrent-admin-vault")
-			};
-		assert_eq!(applied["result"]["vaultId"], json!(applied_vault));
-		assert_eq!(
-			query_as::<_, (String, String, String, Option<String>, String)>(
-				"SELECT v.name, v.type::text, v.created_by_id, v.team_id, vk.encrypted_vault_key FROM vault v JOIN vault_key vk ON vk.vault_id = v.id AND vk.user_id = $1 WHERE v.id = $2",
-			)
-			.bind(applied_user)
-			.bind(applied_vault)
-			.fetch_all(&app.pool)
-			.await
-			.unwrap(),
-			vec![(
-				"Concurrent".into(),
-				"team".into(),
-				applied_user.to_string(),
-				Some(fixture.paid_team_id.clone()),
-				format!("{applied_operation}-key"),
-			)]
-		);
-		assert_eq!(
-			query_as::<_, (String, String, Option<String>, Option<Value>)>(
-				"SELECT operation_kind::text, result_status::text, rejection_code::text, applied_payload FROM operation_outcome WHERE user_id = $1 AND operation_id = $2",
-			)
-			.bind(applied_user)
-			.bind(applied_operation)
-			.fetch_all(&app.pool)
-			.await
-			.unwrap(),
-			vec![(
-				"create_vault".into(),
-				"applied".into(),
-				None,
-				Some(json!({ "vaultId": applied_vault })),
-			)]
-		);
-		assert_eq!(
-			query_as::<_, (String, Option<String>, String, Option<Value>)>(
-				"SELECT action, entity_type, entity_id, metadata::jsonb FROM audit_log WHERE user_id = $1 AND entity_id = $2",
-			)
-			.bind(applied_user)
-			.bind(applied_vault)
-			.fetch_all(&app.pool)
-			.await
-			.unwrap(),
-			vec![(
-				"vault_created".into(),
-				Some("vault".into()),
-				applied_vault.into(),
-				None,
-			)]
-		);
-		assert_eq!(
-			query_scalar::<_, i64>(
-				"SELECT COUNT(*)::bigint FROM sync_event WHERE user_id = $1 AND ((entity_id = $2 AND event_type = 'vault_created') OR (entity_id = $3 AND event_type = 'operation_resolved'))",
-			)
-			.bind(applied_user)
-			.bind(applied_vault)
-			.bind(applied_operation)
-			.fetch_one(&app.pool)
-			.await
-			.unwrap(),
-			2
-		);
-		let (rejected_user, rejected_operation, rejected_vault) =
-			if rejected["operationId"] == "concurrent-owner-operation" {
-				(&fixture.owner_user_id, "concurrent-owner-operation", "concurrent-owner-vault")
-			} else {
-				(&fixture.admin_user_id, "concurrent-admin-operation", "concurrent-admin-vault")
-			};
-		assert_create_vault_rejection_history(
-			&app.pool,
-			rejected_user,
-			rejected_operation,
-			rejected_vault,
-			"shared_vault_limit_reached",
-			true,
-		)
-		.await;
-		assert_eq!(
-			query_scalar::<_, i64>(
-				"SELECT COUNT(*)::bigint FROM vault WHERE team_id = $1 AND type = 'team'",
-			)
-			.bind(&fixture.paid_team_id)
-			.fetch_one(&app.pool)
-			.await
-			.unwrap(),
-			5
-		);
-		concurrency_pool.close().await;
-	})
-	.await;
 }
 
 #[tokio::test]
@@ -4206,7 +3622,6 @@ async fn concurrent_distinct_operations_for_one_fresh_vault_id_resolve_apply_the
             tokio::spawn(async move {
                 super::execute_create_vault_operation(
                     &pool,
-                    crate::config::DeploymentMode::Cloud,
                     &session,
                     super::CreateVaultOperationInput {
                         operation_id: operation_id.into(),
@@ -4318,7 +3733,6 @@ async fn concurrent_distinct_operations_for_one_fresh_vault_id_resolve_apply_the
             };
             let replay = super::execute_create_vault_operation(
                 &app.pool,
-                crate::config::DeploymentMode::Cloud,
                 &app.issue_session(user_id).await,
                 super::CreateVaultOperationInput {
                     operation_id: operation_id.into(),
@@ -4345,49 +3759,6 @@ async fn concurrent_distinct_operations_for_one_fresh_vault_id_resolve_apply_the
             assert_eq!(replay, outcome);
         }
         concurrency_pool.close().await;
-    })
-    .await;
-}
-
-#[tokio::test]
-async fn create_vault_corrupt_billing_is_internal_and_retains_no_semantic_rejection() {
-    with_api_test_app("create_vault_corrupt_billing", |app| async move {
-        let fixture = build_vault_router_fixture(&app.pool).await;
-        query("ALTER TABLE team ALTER COLUMN billing_plan DROP NOT NULL")
-            .execute(&app.pool)
-            .await
-            .unwrap();
-        query("UPDATE team SET billing_plan = NULL WHERE id = $1")
-            .bind(&fixture.paid_team_id)
-            .execute(&app.pool)
-            .await
-            .unwrap();
-        let session = app.issue_session(&fixture.owner_user_id).await;
-        let operation_id = "corrupt-team-billing";
-        let mut headers = authenticated_json_headers(&session.token);
-        headers.insert("idempotency-key", operation_id.parse().unwrap());
-        let response = app
-            .api_json(
-                Method::PUT,
-                "/api/v1/vaults/corrupt-team-vault",
-                Some(json!({
-                    "name": "Corrupt billing",
-                    "vaultType": "team",
-                    "encryptedVaultKey": "runtime-owner-key",
-                    "icon": "users"
-                })),
-                headers,
-            )
-            .await;
-        assert_eq!(response.status, StatusCode::INTERNAL_SERVER_ERROR);
-        assert_eq!(
-            retained_outcome_count(&app.pool, &fixture.owner_user_id, operation_id).await,
-            0
-        );
-        assert_eq!(
-            entity_event_count(&app.pool, operation_id, "operation_resolved").await,
-            0
-        );
     })
     .await;
 }
@@ -4955,7 +4326,7 @@ async fn vault_management_handlers_manage_vault_lifecycle() {
                 assert_eq!(created_team_type, "team");
                 assert_eq!(
                     created_team_team_id.as_deref(),
-                    Some(fixture.paid_team_id.as_str())
+                    Some(fixture.team_id.as_str())
                 );
 
                 let update_response = app
@@ -5000,7 +4371,7 @@ async fn vault_management_handlers_manage_vault_lifecycle() {
                 assert_eq!(converted_personal_type, "team");
                 assert_eq!(
                     converted_personal_team_id.as_deref(),
-                    Some(fixture.paid_team_id.as_str())
+                    Some(fixture.team_id.as_str())
                 );
 
                 let owner_key_of = |vault_id: String| {
@@ -5120,17 +4491,6 @@ async fn vault_management_handlers_enforce_access_and_validation() {
 				&member_delete_response.body,
 				"FORBIDDEN",
 				"Only the vault owner can delete the vault",
-			);
-
-			set_team_billing(&app.pool, &fixture.paid_team_id, "free", "active").await;
-			let plan_forbidden_create_response = app
-				.api_json(Method::PUT, &format!("/api/v1/vaults/{}", "vault_explicit_request"), Some(json!({ "name": "Blocked Team Vault", "vaultType": "team", "encryptedVaultKey": "blocked-key", "icon": "users" })), idempotency_headers(&owner_session.token, "legacy-blocked-team-create-vault"))
-				.await;
-			plan_forbidden_create_response.assert_contract_status();
-			assert_rejected(
-				&plan_forbidden_create_response.body,
-				"create_vault",
-				"vault_sharing_entitlement_denied",
 			);
 		})
 		.await;

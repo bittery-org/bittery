@@ -34,9 +34,6 @@ pub(crate) enum TeamAdminMutationRoute<'a> {
         team_id: &'a str,
         name: &'a str,
     },
-    DeleteTeam {
-        team_id: &'a str,
-    },
     UpdateVaultMemberRole {
         vault_id: &'a str,
         user_id: &'a str,
@@ -109,11 +106,6 @@ impl AuthHttpClient<'_> {
                     MERGE_PATCH,
                     json_body(&serde_json::json!({ "name": name }))?,
                 )),
-            ),
-            TeamAdminMutationRoute::DeleteTeam { team_id } => (
-                HttpMethod::Delete,
-                self.endpoint(&["api", "v1", "teams", team_id])?,
-                None,
             ),
             TeamAdminMutationRoute::UpdateVaultMemberRole {
                 vault_id,

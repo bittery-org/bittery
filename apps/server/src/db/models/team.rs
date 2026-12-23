@@ -1,9 +1,7 @@
 use sqlx::FromRow;
 use time::OffsetDateTime;
 
-use crate::db::enums::{
-    BillingPlan, BillingStatus, InvitationStatus, TeamRole, TeamType, VaultRole,
-};
+use crate::db::enums::{InvitationStatus, TeamRole, TeamType, VaultRole};
 
 #[derive(Clone, Debug, FromRow)]
 pub struct DbTeamInvitationDetailsRow {
@@ -37,8 +35,6 @@ pub struct DbTeamInvitationAcceptRow {
     pub role: TeamRole,
     pub invited_by_id: String,
     pub expires_at: OffsetDateTime,
-    pub billing_plan: BillingPlan,
-    pub billing_status: BillingStatus,
     pub pending_vault_keys: Option<String>,
 }
 
@@ -71,17 +67,7 @@ pub struct DbTeamInvitationListRow {
 pub struct DbManageTeamInvitationRow {
     pub id: String,
     pub team_id: String,
-    pub billing_plan: BillingPlan,
-    pub billing_status: BillingStatus,
     pub pending_vault_keys: Option<String>,
-}
-
-#[derive(Clone, Debug, FromRow)]
-pub struct DbTeamInvitationSendTeamRow {
-    pub id: String,
-    pub member_limit: Option<i32>,
-    pub billing_plan: BillingPlan,
-    pub billing_status: BillingStatus,
 }
 
 #[derive(Clone, Debug, FromRow)]
@@ -99,7 +85,6 @@ pub struct DbTeamSummaryRow {
     pub owner_id: String,
     pub role: TeamRole,
     pub member_count: i64,
-    pub member_limit: Option<i32>,
     pub image_key: Option<String>,
     pub created_at: OffsetDateTime,
 }
@@ -113,7 +98,6 @@ pub struct DbTeamDetailsRow {
     pub owner_name: String,
     pub user_role: TeamRole,
     pub member_count: i64,
-    pub member_limit: Option<i32>,
     pub image_key: Option<String>,
     pub created_at: OffsetDateTime,
     pub updated_at: OffsetDateTime,
@@ -139,13 +123,4 @@ pub struct DbTeamMemberRow {
     pub role: TeamRole,
     pub joined_at: OffsetDateTime,
     pub skipped_vaults: Vec<String>,
-}
-
-#[derive(Clone, Debug, FromRow)]
-pub struct DbDeleteTeamActorRow {
-    pub user_id: String,
-    pub user_name: String,
-    pub team_id: String,
-    pub role: TeamRole,
-    pub team_type: TeamType,
 }

@@ -223,7 +223,7 @@ the app bar shows `offline` or `signInAgain`; it never blocks reading.
 │ [logo]                    │ │ (AM) Anna Muster       ▾  │ │ [(Q) Search items...](AM) │
 │ Sign in to your account   │ │      anna@example.com     │ │ (All)(Logins)(Cards)(N →  │
 │                           │ │                           │ │ Offline · synced 10:42    │
-│ Server   Bittery Cloud ▾  │ │       [vault icon]        │ │ FAVORITES                 │
+│ Server   [______________] │ │       [vault icon]        │ │ FAVORITES                 │
 │ Email    [______________] │ │       Welcome back        │ │ [G] GitHub              ★ │
 │ Secret Key [A3-_________] │ │                           │ │     anna@example.com      │
 │ Password [___________(o)] │ │ Password [___________(o)] │ │ ALL ITEMS                 │
@@ -247,7 +247,7 @@ the app bar shows `offline` or `signInAgain`; it never blocks reading.
 └───────────────────────────┘ └───────────────────────────┘ └───────────────────────────┘
 ```
 
-- **1 Sign in.** Server is a menu: Bittery Cloud, or Self-hosted with an address field. A remote `http://` address shows the existing warning
+- **1 Sign in.** The address of the Server comes first. The app suggests none and remembers the last one. A remote `http://` address shows the existing warning
   with a switch. "Setting up this device?" opens the camera scanner (step 18); Web and Desktop already show that QR code. States: idle;
   working (fields locked, button shows progress, Back cancels); error under the form (wrong details, unreachable, Account already on this
   device). Success opens Items; if biometrics are `Ready`, a sheet offers them once.
@@ -341,7 +341,7 @@ for passkeys. Domain matching belongs in Core with the vectors of the Extension.
 | --- | --- | --- |
 | 1 | May the password open local data while the Server cannot be reached? Today only biometrics can, so without them a person on a plane is locked out after a restart. It needs no new key or format (password, stored Secret Key, email and KDF profile give the master unlock key without the Server (V), and the stored private key proves it), but ADR 0015 and CONTEXT.md must change. A password changed elsewhere would still open the old local data | Follow ADR 0015. **I recommend yes**; only Core and one text change |
 | 2 | Application ID, signing owner and place of publishing? The first two can never change afterwards | `com.bittery.mobile`, as the old app. Play internal test first, and the same signed APK on the GitHub release for people without Google |
-| 3 | Address of Bittery Cloud for the server menu. The repository sets it at build time (`VITE_SERVER_URL`) | The same variable as a Gradle property |
+| 3 | Answered 2026-12-23: which address does the app suggest for the Server? None. There is no hosted one ([ADR 0016](../../docs/adr/0016-bittery-is-only-self-hosted.md)) | Ask for the address first and remember it, as Desktop does |
 | 4 | Android 11 as the minimum? Android 12 and later alone are about 78 % of devices (third-party report of Google's October 2026 numbers) | Yes |
 | 5 | Dark text on purple buttons in dark mode, unlike DESIGN.md | Yes, for contrast; amend DESIGN.md |
 | 6 | Should people be able to allow screenshots? | No |

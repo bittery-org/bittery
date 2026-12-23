@@ -20,20 +20,14 @@ use super::{
 };
 
 use crate::{
-    config::DeploymentMode,
     db::events::{begin_sync_event_transaction, generate_resource_id},
     db::{
         enums::{SyncEventType, VaultRole},
         models::{DbBootstrapAttachmentRow, DbBootstrapItemRow},
     },
-    domains::billing::entitlements::{
-        load_team_billing_entitlement, resolve_attachment_entitlement,
-    },
     error::AppError,
     integrations::storage,
-    shared::transaction::{
-        acquire_advisory_lock, acquire_item_attachment_writer_lock, database_error,
-    },
+    shared::transaction::{acquire_item_attachment_writer_lock, database_error},
 };
 
 const ATTACHMENT_ENVELOPE_VERSION: i32 = 1;
@@ -64,17 +58,10 @@ struct DbScopedAttachmentAccessRow {
     role: VaultRole,
 }
 
-struct AttachmentActor {
-    team_id: String,
-    attachment_max_file_size_bytes: Option<i64>,
-    attachment_storage_bytes: Option<i64>,
-}
-
 pub(crate) async fn create_vault_attachment_upload(
     pool: &PgPool,
     object_storage: &dyn storage::ObjectStorage,
     attachment_upload_secret: &str,
-    deployment_mode: DeploymentMode,
     user_id: &str,
     input: CreateAttachmentUploadInput,
 ) -> Result<CreateAttachmentUploadResponse, AppError> {
@@ -82,7 +69,6 @@ pub(crate) async fn create_vault_attachment_upload(
         pool,
         object_storage,
         attachment_upload_secret,
-        deployment_mode,
         user_id,
         input,
     )
@@ -93,7 +79,6 @@ pub(crate) async fn create_vault_attachment(
     pool: &PgPool,
     object_storage: &dyn storage::ObjectStorage,
     attachment_upload_secret: &str,
-    deployment_mode: DeploymentMode,
     user_id: &str,
     request_client_id: Option<&str>,
     input: CreateAttachmentInput,
@@ -102,7 +87,6 @@ pub(crate) async fn create_vault_attachment(
         pool,
         object_storage,
         attachment_upload_secret,
-        deployment_mode,
         user_id,
         request_client_id,
         input,
@@ -117,10 +101,9 @@ async fn insert_registered_attachment(
     user_id: &str,
     request_client_id: Option<&str>,
     reservation_id: &str,
-    storage_size: i32,
 ) -> Result<(), AppError> {
     query(
-		"INSERT INTO item_attachment (id, item_id, vault_id, blob_vault_id, storage_key, encrypted_attachment_key, attachment_key_iv, attachment_key_algorithm, envelope_version, encrypted_name, encrypted_content_type, encryption_iv, encrypted_content_type_iv, encryption_algorithm, file_size, storage_size, uploaded_by, created_at) VALUES ($1, $2, $3, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
+		"INSERT INTO item_attachment (id, item_id, vault_id, blob_vault_id, storage_key, encrypted_attachment_key, attachment_key_iv, attachment_key_algorithm, envelope_version, encrypted_name, encrypted_content_type, encryption_iv, encrypted_content_type_iv, encryption_algorithm, file_size, uploaded_by, created_at) VALUES ($1, $2, $3, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
 	)
 	.bind(&input.attachment_id)
 	.bind(&input.item_id)
@@ -136,7 +119,6 @@ async fn insert_registered_attachment(
 	.bind(&input.encrypted_content_type_iv)
 	.bind(&input.encryption_algorithm)
 	.bind(input.file_size)
-	.bind(storage_size)
 	.bind(user_id)
 	.bind(OffsetDateTime::now_utc())
 	.execute(&mut **transaction)
@@ -275,13 +257,11 @@ fn random_uuid_like() -> String {
 
 pub(crate) async fn list_vault_attachments_page(
     pool: &PgPool,
-    deployment_mode: DeploymentMode,
     user_id: &str,
     input: ItemIdInput,
     cursor: Option<(OffsetDateTime, String)>,
     limit: i64,
 ) -> Result<Vec<VaultAttachmentResponse>, AppError> {
-    let _actor = load_attachment_actor(pool, user_id, deployment_mode).await?;
     let scoped_item = load_item_row(pool, &input.item_id).await?;
     let _access = load_vault_access(pool, &scoped_item.vault_id, user_id).await?;
     let cursor_timestamp = cursor.as_ref().map(|(timestamp, _)| *timestamp);
@@ -302,11 +282,9 @@ pub(crate) async fn list_vault_attachments_page(
 pub(crate) async fn get_attachment_download_url(
     pool: &PgPool,
     object_storage: &dyn storage::ObjectStorage,
-    deployment_mode: DeploymentMode,
     user_id: &str,
     input: AttachmentIdInput,
 ) -> Result<AttachmentDownloadResponse, AppError> {
-    let _actor = load_attachment_actor(pool, user_id, deployment_mode).await?;
     let attachment = load_attachment_access(pool, &input.attachment_id, user_id).await?;
     let download_url = object_storage
         .presign_download(&attachment.storage_key, Some(300))
@@ -338,7 +316,6 @@ pub(crate) async fn get_attachment_download_url(
 /// a Move or a new Vault key does not apply afterwards.
 async fn begin_attachment_change<'a>(
     pool: &'a PgPool,
-    deployment_mode: DeploymentMode,
     user_id: &str,
     attachment_id: &str,
 ) -> Result<
@@ -358,7 +335,6 @@ async fn begin_attachment_change<'a>(
         "Failed to lock Item Attachment writer",
     )
     .await?;
-    let _actor = load_attachment_actor(&mut *transaction, user_id, deployment_mode).await?;
     let current = load_attachment_access(&mut *transaction, attachment_id, user_id).await?;
     if (&current.vault_id, current.envelope_version) != (&seen.vault_id, seen.envelope_version) {
         return Err(AppError::conflict("Attachment authority changed"));
@@ -368,13 +344,12 @@ async fn begin_attachment_change<'a>(
 
 pub(crate) async fn update_vault_attachment(
     pool: &PgPool,
-    deployment_mode: DeploymentMode,
     user_id: &str,
     request_client_id: Option<&str>,
     input: UpdateAttachmentInput,
 ) -> Result<SuccessResponse, AppError> {
     let (mut transaction, attachment) =
-        begin_attachment_change(pool, deployment_mode, user_id, &input.attachment_id).await?;
+        begin_attachment_change(pool, user_id, &input.attachment_id).await?;
     assert_item_write_access(attachment.role, "Access denied")?;
     // The new name is encrypted for the Vault that the request names.
     if attachment.vault_id != input.vault_id {
@@ -429,13 +404,12 @@ pub(crate) async fn update_vault_attachment(
 
 pub(crate) async fn delete_vault_attachment(
     pool: &PgPool,
-    deployment_mode: DeploymentMode,
     user_id: &str,
     request_client_id: Option<&str>,
     input: AttachmentIdInput,
 ) -> Result<SuccessResponse, AppError> {
     let (mut transaction, attachment) =
-        begin_attachment_change(pool, deployment_mode, user_id, &input.attachment_id).await?;
+        begin_attachment_change(pool, user_id, &input.attachment_id).await?;
     match attachment.role {
         VaultRole::Owner | VaultRole::Admin => {}
         VaultRole::Member if attachment.uploaded_by == user_id => {}
@@ -504,72 +478,6 @@ pub(super) async fn load_item_attachments(
             .push(map_attachment(attachment));
     }
     Ok(grouped)
-}
-
-async fn load_attachment_actor<'e>(
-    executor: impl sqlx::Executor<'e, Database = sqlx::Postgres>,
-    user_id: &str,
-    deployment_mode: DeploymentMode,
-) -> Result<AttachmentActor, AppError> {
-    let actor =
-        load_team_billing_entitlement(executor, user_id, "Failed to load attachment entitlements")
-            .await?;
-    resolve_attachment_actor(actor, deployment_mode, user_id)
-}
-
-fn resolve_attachment_actor(
-    actor: Option<crate::db::models::DbTeamBillingEntitlementRow>,
-    deployment_mode: DeploymentMode,
-    user_id: &str,
-) -> Result<AttachmentActor, AppError> {
-    let mode = deployment_mode.as_str();
-    let Some(actor) = actor else {
-        if mode == "self-hosted" {
-            return Ok(AttachmentActor {
-                team_id: format!("self-hosted:{user_id}"),
-                attachment_max_file_size_bytes: None,
-                attachment_storage_bytes: None,
-            });
-        }
-        return Err(AppError::forbidden(
-            "Attachments are only available on paid plans with active billing.",
-        ));
-    };
-    let Some(team_id) = actor.team_id else {
-        if mode == "self-hosted" {
-            return Ok(AttachmentActor {
-                team_id: format!("self-hosted:{user_id}"),
-                attachment_max_file_size_bytes: None,
-                attachment_storage_bytes: None,
-            });
-        }
-        return Err(AppError::forbidden(
-            "Attachments are only available on paid plans with active billing.",
-        ));
-    };
-    if mode == "self-hosted" {
-        return Ok(AttachmentActor {
-            team_id,
-            attachment_max_file_size_bytes: None,
-            attachment_storage_bytes: None,
-        });
-    }
-    let entitlement =
-        resolve_attachment_entitlement(mode, actor.billing_plan, actor.billing_status);
-    if !entitlement.enabled {
-        return Err(AppError::forbidden(
-            "Attachments are only available on paid plans with active billing.",
-        ));
-    }
-    Ok(AttachmentActor {
-        team_id,
-        attachment_max_file_size_bytes: entitlement.max_file_size_bytes,
-        attachment_storage_bytes: entitlement.storage_bytes,
-    })
-}
-
-pub(super) fn attachment_quota_lock_key(team_id: &str) -> String {
-    format!("attachment-quota:{team_id}")
 }
 
 pub(super) fn base64_encoded_length(byte_length: i64) -> i64 {

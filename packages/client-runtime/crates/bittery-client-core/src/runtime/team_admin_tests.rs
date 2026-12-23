@@ -154,7 +154,7 @@ impl SerializedHttpExecutor for AdminServer {
                     return Ok(problem(
                         400,
                         "BAD_REQUEST",
-                        "Team deletion is blocked until the owner is the only remaining member.",
+                        "Team name is not allowed",
                         "request-400",
                     ));
                 }
@@ -214,7 +214,6 @@ impl SerializedHttpExecutor for AdminServer {
                 return Ok(problem(404, "NOT_FOUND", "Member not found", "request-404"));
             }
             ("PATCH", TEAM)
-            | ("DELETE", TEAM)
             | ("PATCH", VAULT_MEMBER)
             | ("PUT" | "DELETE", TEAM_IMAGE | VAULT_IMAGE)
             | ("POST", CONVERSION) => {
@@ -270,13 +269,6 @@ fn rename(account_id: AccountId) -> RuntimeRequest {
     }
 }
 
-fn delete(account_id: AccountId) -> RuntimeRequest {
-    RuntimeRequest::DeleteTeam {
-        account_id,
-        team_id: "team-1".to_owned(),
-    }
-}
-
 fn change_role(account_id: AccountId) -> RuntimeRequest {
     RuntimeRequest::UpdateVaultMemberRole {
         account_id,
@@ -326,7 +318,6 @@ fn every_request(account_id: &AccountId) -> Vec<RuntimeRequest> {
         read_admin(account_id.clone()),
         read_member_access(account_id.clone()),
         rename(account_id.clone()),
-        delete(account_id.clone()),
         change_role(account_id.clone()),
     ]);
     requests
@@ -556,20 +547,6 @@ async fn commands_send_fixed_routes_and_merge_patch_bodies() {
     );
 
     let answer = runtime
-        .request(delete(account.clone()), RequestCancellation::new())
-        .await
-        .unwrap();
-    assert_eq!(
-        answer,
-        RuntimeResponse::TeamDeleted {
-            team_id: "team-1".to_owned()
-        }
-    );
-    let removal = server.only("DELETE", TEAM);
-    assert!(body(&removal).is_empty());
-    assert_eq!(header(&removal, "Content-Type"), None);
-
-    let answer = runtime
         .request(change_role(account), RequestCancellation::new())
         .await
         .unwrap();
@@ -591,14 +568,12 @@ async fn commands_send_fixed_routes_and_merge_patch_bodies() {
         json!({"role": "read-only"})
     );
 
-    // Team commands confirm the Team is still current first; the role command needs no read.
+    // Renaming confirms first that the Team is still current; the role command needs no read.
     assert_eq!(
         server.calls(),
         vec![
             format!("GET {CURRENT}"),
             format!("PATCH {TEAM}"),
-            format!("GET {CURRENT}"),
-            format!("DELETE {TEAM}"),
             format!("PATCH {VAULT_MEMBER}"),
         ]
     );
@@ -619,9 +594,10 @@ async fn invalid_command_input_never_reaches_the_server() {
         });
     }
     for team_id in ["", "..", "team/1", "team 1", long_id.as_str()] {
-        refused.push(RuntimeRequest::DeleteTeam {
+        refused.push(RuntimeRequest::UpdateTeam {
             account_id: account.clone(),
             team_id: team_id.to_owned(),
+            name: "Renamed Team".to_owned(),
         });
     }
     refused.push(RuntimeRequest::UpdateVaultMemberRole {
@@ -692,17 +668,12 @@ async fn invalid_command_input_never_reaches_the_server() {
 #[tokio::test]
 async fn a_team_that_is_no_longer_current_is_never_changed() {
     let (runtime, account, server) = setup(AdminScenario::OtherTeam).await;
-    for request in [rename(account.clone()), delete(account)] {
-        let error = runtime
-            .request(request, RequestCancellation::new())
-            .await
-            .unwrap_err();
-        assert_eq!(error.code, RuntimeErrorCode::AuthorityMissing);
-    }
-    assert_eq!(
-        server.calls(),
-        vec![format!("GET {CURRENT}"), format!("GET {CURRENT}")]
-    );
+    let error = runtime
+        .request(rename(account), RequestCancellation::new())
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, RuntimeErrorCode::AuthorityMissing);
+    assert_eq!(server.calls(), vec![format!("GET {CURRENT}")]);
     runtime.close().await;
 }
 
@@ -728,7 +699,6 @@ async fn refusals_keep_the_typed_server_problem() {
     for request in [
         read_member_access(account.clone()),
         rename(account.clone()),
-        delete(account.clone()),
         change_role(account),
     ] {
         let error = runtime
@@ -745,16 +715,13 @@ async fn refusals_keep_the_typed_server_problem() {
 
     let (runtime, account, _) = setup(AdminScenario::BadRequest).await;
     let error = runtime
-        .request(delete(account), RequestCancellation::new())
+        .request(rename(account), RequestCancellation::new())
         .await
         .unwrap_err();
     assert_eq!(error.code, RuntimeErrorCode::AuthenticationUnavailable);
     let problem = error.team_page_problem.unwrap();
     assert_eq!(problem.code, ErrorCode::BadRequest);
-    assert_eq!(
-        problem.message,
-        "Team deletion is blocked until the owner is the only remaining member."
-    );
+    assert_eq!(problem.message, "Team name is not allowed");
     runtime.close().await;
 }
 
@@ -762,11 +729,7 @@ async fn refusals_keep_the_typed_server_problem() {
 async fn an_unapplied_change_or_a_negative_count_is_refused() {
     // `{"success": false}` is the shared success-command answer for "not applied".
     let (runtime, account, _) = setup(AdminScenario::NotConfirmed).await;
-    for request in [
-        rename(account.clone()),
-        delete(account.clone()),
-        change_role(account),
-    ] {
+    for request in [rename(account.clone()), change_role(account)] {
         let error = runtime
             .request(request, RequestCancellation::new())
             .await

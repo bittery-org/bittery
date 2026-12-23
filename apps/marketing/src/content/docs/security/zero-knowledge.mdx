@@ -1,22 +1,22 @@
 ---
 title: Zero-Knowledge Architecture
-description: How Bittery ensures that nobody — not even us — can access your data.
+description: How Bittery ensures that nobody — not even whoever runs the server — can access your data.
 category: security
 order: 1
 ---
 
 # Zero-Knowledge Architecture
 
-Bittery is built on a **zero-knowledge** security model. This means your sensitive data is encrypted and decrypted entirely on your device. Our servers never see your master password, Secret Key, or any plaintext vault data.
+Bittery is built on a **zero-knowledge** security model. This means your sensitive data is encrypted and decrypted entirely on your device. The server never sees your master password, Secret Key, or any plaintext vault data.
 
 ## What "zero-knowledge" means
 
 In a zero-knowledge system:
 
 - **Your password never leaves your device.** We use SRP-6a (Secure Remote Password) for authentication — even during login, your password is never transmitted.
-- **Encryption happens locally.** Vault data is encrypted with AES-256-GCM (`AES-GCM-AAD-V1`) on your device before being sent to our servers.
-- **We cannot read your data.** Even with full database access, your vault contents remain encrypted and unreadable without your keys.
-- **We cannot reset your password.** Because we don't have it. Only you can decrypt your vault.
+- **Encryption happens locally.** Vault data is encrypted with AES-256-GCM (`AES-GCM-AAD-V1`) on your device before being sent to the server.
+- **The server cannot read your data.** Even with full database access, your vault contents remain encrypted and unreadable without your keys.
+- **Nobody can reset your password.** The server does not have it. Only you can decrypt your vault.
 
 ## The encryption flow
 
@@ -65,9 +65,9 @@ Each vault has its own **symmetric key** (AES-256). This vault key is encrypted 
 Every encryption operation uses a fresh random IV. For item and attachment data, context binding also ensures ciphertext cannot be moved between entities without decryption failing.
 </Callout>
 
-## What we store
+## What the server stores
 
-| Data | Encrypted? | Can we read it? |
+| Data | Encrypted? | Can the server read it? |
 |------|-----------|----------------|
 | Email | No | Yes |
 | SRP verifier | No (but it's a one-way value) | Cannot derive password |
@@ -78,4 +78,4 @@ Every encryption operation uses a fresh random IV. For item and attachment data,
 
 ## Why this matters
 
-If Bittery's servers were ever breached, attackers would get encrypted blobs that are computationally infeasible to decrypt. Your data remains safe even in the worst-case scenario.
+If your server were ever breached, attackers would get encrypted blobs that are computationally infeasible to decrypt. Your data remains safe even in the worst-case scenario.

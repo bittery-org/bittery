@@ -1,11 +1,8 @@
 use super::{
-    assert_optional_team_management_entitlement, assert_team_management_entitlement,
     ensure_team_admin, generate_secure_token, normalize_pending_vault_keys,
     parse_pending_vault_keys, validate_token, PendingVaultKeyEntry,
-    TEAM_MANAGEMENT_UNAVAILABLE_MESSAGE,
 };
-use crate::config::DeploymentMode;
-use crate::db::enums::{BillingPlan, BillingStatus, TeamRole};
+use crate::db::enums::TeamRole;
 use crate::db::events::hash_token;
 use crate::error::AppErrorCode;
 use crate::test_support::{
@@ -14,16 +11,9 @@ use crate::test_support::{
 };
 use axum::http::{header::CONTENT_TYPE, HeaderMap, HeaderValue, Method, StatusCode};
 use serde_json::{json, Value};
-use sqlx::{query, query_scalar, PgPool};
+use sqlx::{query, query_as, query_scalar, PgPool};
 use std::{future::Future, sync::Arc};
 use time::{Duration, OffsetDateTime};
-
-fn with_deployment_mode(mut state: crate::AppState, mode: DeploymentMode) -> crate::AppState {
-    let mut config = (*state.config).clone();
-    config.server.mode = mode;
-    state.config = Arc::new(config);
-    state
-}
 
 async fn with_team_storage_test_app<T, F, Fut>(test_name: &str, test_fn: F) -> T
 where
@@ -150,8 +140,6 @@ async fn build_team_router_fixture(pool: &PgPool) -> TeamRouterFixture {
         "Router Team",
         &owner_user_id,
         "organization",
-        "team",
-        "active",
     )
     .await;
     assign_user_to_team(pool, &owner_user_id, &team_id, "owner").await;
@@ -163,8 +151,6 @@ async fn build_team_router_fixture(pool: &PgPool) -> TeamRouterFixture {
         "Other Team",
         &outsider_user_id,
         "organization",
-        "team",
-        "active",
     )
     .await;
     assign_user_to_team(pool, &outsider_user_id, &outsider_team_id, "owner").await;
@@ -237,59 +223,6 @@ async fn seed_team_invitation(
 		.execute(pool)
 		.await
 		.expect("team invitation should seed");
-}
-
-#[test]
-fn assert_team_management_entitlement_respects_mode_and_billing() {
-    assert!(assert_team_management_entitlement(
-        DeploymentMode::SelfHosted,
-        BillingPlan::Free,
-        BillingStatus::None,
-    )
-    .is_ok());
-
-    assert!(assert_team_management_entitlement(
-        DeploymentMode::Cloud,
-        BillingPlan::Team,
-        BillingStatus::Active,
-    )
-    .is_ok());
-    assert!(assert_team_management_entitlement(
-        DeploymentMode::Cloud,
-        BillingPlan::Family,
-        BillingStatus::Trialing,
-    )
-    .is_ok());
-
-    let error = assert_team_management_entitlement(
-        DeploymentMode::Cloud,
-        BillingPlan::Free,
-        BillingStatus::None,
-    )
-    .unwrap_err();
-    assert_eq!(error.code, AppErrorCode::Forbidden);
-    assert_eq!(error.message, TEAM_MANAGEMENT_UNAVAILABLE_MESSAGE);
-}
-
-#[test]
-fn assert_optional_team_management_entitlement_requires_team_billing_fields() {
-    let missing_plan = assert_optional_team_management_entitlement(
-        DeploymentMode::Cloud,
-        None,
-        Some(BillingStatus::Active),
-    )
-    .unwrap_err();
-    assert_eq!(missing_plan.code, AppErrorCode::NotFound);
-    assert_eq!(missing_plan.message, "Team not found");
-
-    let missing_status = assert_optional_team_management_entitlement(
-        DeploymentMode::Cloud,
-        Some(BillingPlan::Team),
-        None,
-    )
-    .unwrap_err();
-    assert_eq!(missing_status.code, AppErrorCode::NotFound);
-    assert_eq!(missing_status.message, "Team not found");
 }
 
 #[test]
@@ -403,11 +336,6 @@ async fn team_protected_handlers_require_authentication() {
             (Method::GET, "/api/v1/teams/team_test", None),
             (Method::GET, "/api/v1/teams/team_test/vaults", None),
             (
-                Method::POST,
-                "/api/v1/teams",
-                Some(json!({ "name": "Example Team" })),
-            ),
-            (
                 Method::PATCH,
                 "/api/v1/teams/team_test",
                 Some(json!({ "name": "Updated Team" })),
@@ -418,7 +346,6 @@ async fn team_protected_handlers_require_authentication() {
                 Some(json!({})),
             ),
             (Method::DELETE, "/api/v1/teams/team_test/image", None),
-            (Method::DELETE, "/api/v1/teams/team_test", None),
             (Method::GET, "/api/v1/teams/team_test/members", None),
             (Method::GET, "/api/v1/teams/team_test/invitations", None),
             (Method::GET, "/api/v1/users/me/team-invitations", None),
@@ -700,7 +627,7 @@ async fn team_invitation_lookup_send_list_pending_cancel_and_resend_paths() {
 }
 
 #[tokio::test]
-async fn team_list_get_create_and_update_paths() {
+async fn team_list_get_and_update_paths() {
     with_team_storage_test_app("team_core_mutations", |app| async move {
         let fixture = build_team_router_fixture(&app.pool).await;
         let owner_session = app.issue_session(&fixture.owner_user_id).await;
@@ -759,21 +686,6 @@ async fn team_list_get_create_and_update_paths() {
             &forbidden_get.body,
             "FORBIDDEN",
             "You are not a member of this team",
-        );
-
-        let create_response = app
-            .api_json(
-                Method::POST,
-                "/api/v1/teams",
-                Some(json!({ "name": "Manual Team" })),
-                owner_headers.clone(),
-            )
-            .await;
-        create_response.assert_contract_status();
-        assert_handler_error(
-            &create_response.body,
-            "BAD_REQUEST",
-            "Teams are automatically created on signup. Contact support to upgrade your team type.",
         );
 
         let member_session = app.issue_session(&fixture.member_user_id).await;
@@ -1612,190 +1524,54 @@ async fn team_invitation_accept_and_decline_paths() {
     .await;
 }
 
+/// Whoever is removed owns a personal Team afterwards. An Invitation from there would give an
+/// outsider an Account on this Server.
 #[tokio::test]
-async fn team_delete_paths() {
-    with_api_test_app_state(
-        "team_delete_self_hosted",
-        |state| with_deployment_mode(state, DeploymentMode::SelfHosted),
-        |app| async move {
-            let fixture = build_team_router_fixture(&app.pool).await;
-            let owner_session = app.issue_session(&fixture.owner_user_id).await;
-            let response = app
-                .api_json(
-                    Method::DELETE,
-                    &format!("/api/v1/teams/{}", fixture.team_id),
-                    None,
-                    authenticated_json_headers(&owner_session.token),
-                )
-                .await;
-            response.assert_contract_status();
-            assert_handler_error(
-                &response.body,
-                "BAD_REQUEST",
-                "Team deletion is disabled in self-hosted mode. This instance uses a single team.",
-            );
-        },
-    )
-    .await;
-
-    with_api_test_app("team_delete", |app| async move {
-        let fixture = build_team_router_fixture(&app.pool).await;
-
-        let member_session = app.issue_session(&fixture.member_user_id).await;
-        let forbidden_delete = app
-            .api_json(
-                Method::DELETE,
-                &format!("/api/v1/teams/{}", fixture.team_id),
-                None,
-                authenticated_json_headers(&member_session.token),
-            )
-            .await;
-        forbidden_delete.assert_contract_status();
-        assert_handler_error(
-            &forbidden_delete.body,
-            "FORBIDDEN",
-            "Only the team owner can delete the team",
-        );
-
-        let owner_session = app.issue_session(&fixture.owner_user_id).await;
-        let members_blocked = app
-            .api_json(
-                Method::DELETE,
-                &format!("/api/v1/teams/{}", fixture.team_id),
-                None,
-                authenticated_json_headers(&owner_session.token),
-            )
-            .await;
-        members_blocked.assert_contract_status();
-        assert_handler_error(
-            &members_blocked.body,
-            "BAD_REQUEST",
-            "Team deletion is blocked until the owner is the only remaining member.",
-        );
-
-        let vault_owner_id = "team_delete_vault_owner";
-        let vault_team_id = "team_delete_vault_team";
-        seed_user(
-            &app.pool,
-            vault_owner_id,
-            "Vault Delete Owner",
-            "team-delete-vault-owner@example.com",
-        )
-        .await;
-        seed_team(
-            &app.pool,
-            vault_team_id,
-            "Vault Delete Team",
-            vault_owner_id,
-            "organization",
-            "team",
-            "active",
-        )
-        .await;
-        assign_user_to_team(&app.pool, vault_owner_id, vault_team_id, "owner").await;
-        seed_vault(
-            &app.pool,
-            "team_delete_blocking_vault",
-            "Blocking Vault",
-            "personal",
-            vault_owner_id,
-            Some(vault_team_id),
-        )
-        .await;
-        let vault_owner_session = app.issue_session(vault_owner_id).await;
-        let vault_blocked = app
-            .api_json(
-                Method::DELETE,
-                &format!("/api/v1/teams/{}", vault_team_id),
-                None,
-                authenticated_json_headers(&vault_owner_session.token),
-            )
-            .await;
-        vault_blocked.assert_contract_status();
-        assert_handler_error(
-            &vault_blocked.body,
-            "BAD_REQUEST",
-            "Team deletion is blocked until all team vaults have been removed or converted.",
-        );
-
-        let success_owner_id = "team_delete_success_owner";
-        let success_team_id = "team_delete_success_team";
-        seed_user(
-            &app.pool,
-            success_owner_id,
-            "Delete Success Owner",
-            "team-delete-success-owner@example.com",
-        )
-        .await;
-        seed_team(
-            &app.pool,
-            success_team_id,
-            "Delete Success Team",
-            success_owner_id,
-            "organization",
-            "team",
-            "active",
-        )
-        .await;
-        assign_user_to_team(&app.pool, success_owner_id, success_team_id, "owner").await;
-        let success_session = app.issue_session(success_owner_id).await;
-        let delete_success = app
-            .api_json(
-                Method::DELETE,
-                &format!("/api/v1/teams/{}", success_team_id),
-                None,
-                authenticated_json_headers(&success_session.token),
-            )
-            .await;
-        delete_success.assert_contract_status();
-        assert_eq!(delete_success.body["success"], json!(true));
-        let deleted_team_exists =
-            query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM team WHERE id = $1)")
-                .bind(success_team_id)
-                .fetch_one(&app.pool)
-                .await
-                .expect("deleted team existence query should load");
-        let reassigned_team_type = query_scalar::<_, String>(
-				"SELECT t.type::text FROM team t INNER JOIN \"user\" u ON u.team_id = t.id WHERE u.id = $1",
-			)
-			.bind(success_owner_id)
-			.fetch_one(&app.pool)
-			.await
-			.expect("reassigned team type should load");
-        assert!(!deleted_team_exists);
-        assert_eq!(reassigned_team_type, "personal");
-    })
-    .await;
-}
-
-/// Somebody joins while the deletion waits for its turn.
-#[tokio::test]
-async fn deleting_a_team_decides_at_its_turn() {
-    with_api_test_app("team_delete_order", |app| async move {
+async fn a_removed_member_cannot_bring_anybody_onto_the_server() {
+    with_api_test_app("team_personal_invitation", |app| async move {
         for user in ["alice", "bob"] {
             seed_user(&app.pool, user, user, &format!("{user}@example.com")).await;
         }
-        seed_team(
-            &app.pool, "team", "Team", "alice", "family", "family", "active",
-        )
-        .await;
+        seed_team(&app.pool, "team", "Team", "alice", "organization").await;
         assign_user_to_team(&app.pool, "alice", "team", "owner").await;
-        let session = app.issue_session("alice").await;
-        let request = app.api_json(
-            Method::DELETE,
-            "/api/v1/teams/team",
-            None,
-            authenticated_json_headers(&session.token),
+        assign_user_to_team(&app.pool, "bob", "team", "admin").await;
+        let alice = app.issue_session("alice").await;
+        let removed = app
+            .api_json(
+                Method::DELETE,
+                "/api/v1/teams/team/members/bob",
+                None,
+                authenticated_json_headers(&alice.token),
+            )
+            .await;
+        assert_eq!(removed.status, StatusCode::OK, "{}", removed.body);
+        let (personal, role): (String, String) =
+            query_as("SELECT team_id, role::text FROM \"user\" WHERE id = 'bob'")
+                .fetch_one(&app.pool)
+                .await
+                .unwrap();
+        assert_eq!(role, "owner");
+
+        let bob = app.issue_session("bob").await;
+        let invitation = app
+            .api_json(
+                Method::POST,
+                &format!("/api/v1/teams/{personal}/invitations"),
+                Some(json!({ "email": "outsider@example.com" })),
+                authenticated_json_headers(&bob.token),
+            )
+            .await;
+
+        assert_handler_error(
+            &invitation.body,
+            "BAD_REQUEST",
+            "A personal team has no other members",
         );
-
-        let answer = overtaken_by(
-            &app.pool,
-            "UPDATE \"user\" SET team_id = 'team' WHERE id = 'bob'",
-            request,
-        )
-        .await;
-
-        assert_eq!(answer.status, StatusCode::BAD_REQUEST, "{}", answer.body);
+        let invitations: i64 = query_scalar("SELECT COUNT(*) FROM team_invitation")
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
+        assert_eq!(invitations, 0);
     })
     .await;
 }

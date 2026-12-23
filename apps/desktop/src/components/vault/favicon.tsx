@@ -6,6 +6,9 @@ type FaviconProps = Omit<VaultFaviconProps, "defaultServerUrl">;
 
 export function Favicon(props: FaviconProps) {
 	return (
-		<VaultFavicon {...props} defaultServerUrl={readCurrentAuthServerUrl()} />
+		<VaultFavicon
+			{...props}
+			defaultServerUrl={readCurrentAuthServerUrl() ?? undefined}
+		/>
 	);
 }

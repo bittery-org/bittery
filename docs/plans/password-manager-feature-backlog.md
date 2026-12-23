@@ -1,5 +1,8 @@
 # Bittery Password Manager Feature Backlog
 
+> Outdated since 2026-12-23 wherever it speaks of plans, billing or a hosted service. Bittery is only
+> self-hosted ([ADR 0016](../adr/0016-bittery-is-only-self-hosted.md)).
+
 ## Purpose
 
 This document is a planning scratchpad for deciding what should be added to the public roadmap next.

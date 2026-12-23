@@ -7,6 +7,10 @@ Move autofill, capture, TOTP, popup, content scripts and the Desktop connection 
 switch and delete the old background. Connected to Desktop, the Extension follows its lock state and
 keeps its own pending work.
 
+Desktop does not tell the Extension which Server an Account belongs to. The old background fills in its own
+address, or none, so an Extension without an Account of its own cannot reach the Server. The new connection has to
+carry the address with each Account.
+
 Background: `../desktop-extension/extension-cutover.md`, which lists every existing route.
 
 ## Done when

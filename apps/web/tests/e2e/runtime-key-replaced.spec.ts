@@ -6,18 +6,15 @@ import {
 	signUp,
 	test,
 } from "../fixtures/auth";
-import { activateTeamPlan } from "../fixtures/billing";
 import { runE2eSql, sqlString } from "../fixtures/e2e-database";
 import { uiText } from "../fixtures/messages";
 import {
-	appShell,
 	createItem,
 	createVault,
 	itemRow,
 	openItem,
 	openItemMenu,
 	openVault,
-	reloadRoute,
 	toastWithText,
 	VAULT_READY_TIMEOUT_MS,
 } from "../fixtures/vault";
@@ -35,9 +32,6 @@ test("work accepted offline arrives after another device replaced the key of its
 	test.setTimeout(300000);
 	const person = generateTestUser();
 	const user = await signUp(page, person);
-	activateTeamPlan(person.email);
-	// The app keeps the plan's limits it read once. A new document reads them again.
-	await reloadRoute(page, "/home", user.password, appShell(page));
 	const sourceId = await createVault(page, `Source ${nanoid(6)}`);
 	const moved = `Moved ${nanoid(6)}`;
 	await createItem(page, "login", async (sheet) => {

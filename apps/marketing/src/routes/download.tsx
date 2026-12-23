@@ -119,9 +119,10 @@ const browserDownloads: DownloadOption[] = [
 	},
 	{
 		label: "Firefox",
-		description: "Sideload extension (.zip)",
-		href: extensionDownloadUrl,
+		description: "Firefox Add-ons",
+		href: "#",
 		icon: FirefoxIcon,
+		badge: "Coming soon",
 	},
 	{
 		label: "Edge",
@@ -289,9 +290,8 @@ function DownloadPage() {
 							</span>
 						</h1>
 						<p className="mx-auto mt-4 max-w-2xl text-base text-muted-foreground leading-relaxed sm:text-lg">
-							Download native desktop apps and the browser extension, use the
-							web app during hosted beta, or self-host Bittery on your own
-							infrastructure.
+							Download the desktop app and the browser extension, and connect
+							them to your own server.
 						</p>
 
 						<div className="mt-8 flex flex-wrap items-center justify-center gap-3">
@@ -362,7 +362,7 @@ function DownloadPage() {
 					<SectionBlock
 						icon={Puzzle}
 						title="Browser Extensions"
-						subtitle="Autofill passwords in any browser"
+						subtitle="Autofill passwords in Chrome, Edge and Brave"
 						delay={0.2}
 					>
 						<div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -393,19 +393,12 @@ function DownloadPage() {
 										Web App
 									</h3>
 									<p className="mt-1 text-muted-foreground text-sm leading-relaxed">
-										Access your vault from any modern browser — no installation
-										required. Works on any device with a web browser.
+										The web app comes with your server. Open its address in any
+										modern browser — no installation required.
 									</p>
 								</div>
 								<Button size="lg" className="gap-2 rounded-full px-7" asChild>
-									<a
-										href="https://app.bittery.com"
-										target="_blank"
-										rel="noopener noreferrer"
-									>
-										Open Web App
-										<ExternalLink className="size-4" />
-									</a>
+									<a href="/docs/self-hosting/overview">Set up your server</a>
 								</Button>
 							</div>
 						</div>

@@ -6,9 +6,7 @@ use super::*;
 use crate::{
     auth_http::{InvitationMutationAnswer, TeamPageHttpRoute},
     protocol::{
-        InvitationAdminAction, InvitationCandidate, InvitationComposerData,
-        InvitationComposerVault, InvitationSeatPreview, InvitationSeatPreviewLine, InvitationToken,
-        InvitationUncertainPhase,
+        InvitationAdminAction, InvitationCandidate, InvitationToken, InvitationUncertainPhase,
     },
     replica::{AuthorityVaultRecord, AuthorityVaultType},
     server_contract,
@@ -80,12 +78,6 @@ impl Runtime {
         }
         let mut flow = ForegroundServerFlow::open(self, &account_id, &cancellation, ERRORS).await?;
         match request {
-            RuntimeRequest::ReadInvitationComposer { team_id, .. } => {
-                let composer = flow.read_composer(&team_id).await?;
-                flow.publish(RuntimeResponse::InvitationComposer {
-                    composer: Box::new(composer),
-                })
-            }
             RuntimeRequest::CreateTeamInvitation {
                 team_id,
                 email,
@@ -111,19 +103,6 @@ impl Runtime {
 }
 
 impl ForegroundServerFlow<'_> {
-    /// Inviting somebody needs a plan with Team management.
-    async fn require_team_authority(&mut self, team_id: &str) -> Result<(), RuntimeError> {
-        self.require_team_role(team_id).await?;
-        let billing: server_contract::BillingEntitlementsResponse = self
-            .read(TeamPageHttpRoute::Entitlements)
-            .await?
-            .ok_or_else(invitation_authority_missing)?;
-        if !billing.entitlements.team_management {
-            return Err(invitation_access_denied());
-        }
-        Ok(())
-    }
-
     async fn require_team_role(&mut self, team_id: &str) -> Result<(), RuntimeError> {
         let user: server_contract::MeResponse = self
             .read(TeamPageHttpRoute::User)
@@ -153,50 +132,6 @@ impl ForegroundServerFlow<'_> {
             return Err(invitation_access_denied());
         }
         Ok(())
-    }
-
-    async fn read_composer(
-        &mut self,
-        team_id: &str,
-    ) -> Result<InvitationComposerData, RuntimeError> {
-        self.require_team_authority(team_id).await?;
-        let vaults: Vec<server_contract::TeamVaultResponse> =
-            self.pages(team_id, TeamPageListKind::Vaults).await?;
-        let billing: server_contract::BillingStatusResponse = self
-            .read(TeamPageHttpRoute::BillingStatus)
-            .await?
-            .ok_or_else(invitation_authority_missing)?;
-        let team_plan_active = billing.enabled
-            && billing.is_active
-            && billing.plan == server_contract::BillingPlan::Team;
-        let seat_preview: Option<server_contract::TeamSeatInvoicePreviewResponse> =
-            if team_plan_active {
-                self.read(TeamPageHttpRoute::SeatPreview)
-                    .await?
-                    .ok_or_else(invitation_authority_missing)?
-            } else {
-                None
-            };
-        let mut seen = HashSet::new();
-        let vaults = vaults
-            .into_iter()
-            .map(|vault| {
-                if !seen.insert(vault.id.clone()) {
-                    return Err(invitation_authority_missing());
-                }
-                Ok(InvitationComposerVault {
-                    id: vault.id,
-                    name: vault.name,
-                })
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(InvitationComposerData {
-            team_id: team_id.to_owned(),
-            vaults,
-            billing_enabled: billing.enabled,
-            team_plan_active,
-            seat_preview: seat_preview.map(map_seat_preview),
-        })
     }
 
     async fn require_admin_invitation(
@@ -254,7 +189,7 @@ impl ForegroundServerFlow<'_> {
         team_id: &str,
         invitation_id: &str,
     ) -> Result<RuntimeResponse, RuntimeError> {
-        self.require_team_authority(team_id).await?;
+        self.require_team_role(team_id).await?;
         self.require_admin_invitation(team_id, invitation_id)
             .await?;
         let token = self.token().await?;
@@ -320,7 +255,7 @@ impl ForegroundServerFlow<'_> {
         {
             return Err(invitation_invalid_input());
         }
-        self.require_team_authority(team_id).await?;
+        self.require_team_role(team_id).await?;
         self.require_current()?;
         self.runtime
             .foreground_attachments
@@ -440,7 +375,7 @@ impl ForegroundServerFlow<'_> {
             reserved_at_ms,
             consumed: false,
         };
-        self.require_team_authority(&binding.team_id).await?;
+        self.require_team_role(&binding.team_id).await?;
         let invitations: Vec<server_contract::InvitationListResponse> = self
             .pages(&binding.team_id, TeamPageListKind::Invitations)
             .await?;
@@ -476,7 +411,7 @@ impl ForegroundServerFlow<'_> {
                 invitation_id: binding.invitation_id,
             });
         }
-        self.require_team_authority(&binding.team_id).await?;
+        self.require_team_role(&binding.team_id).await?;
         let latest: Vec<server_contract::TeamVaultResponse> = self
             .pages(&binding.team_id, TeamPageListKind::Vaults)
             .await?;
@@ -513,7 +448,7 @@ impl ForegroundServerFlow<'_> {
         if !cancelled.success {
             return self.incomplete_after_cancel(&binding.invitation_id).await;
         }
-        if self.require_team_authority(&binding.team_id).await.is_err() {
+        if self.require_team_role(&binding.team_id).await.is_err() {
             return self.incomplete_after_cancel(&binding.invitation_id).await;
         }
         let latest: Vec<server_contract::TeamVaultResponse> =
@@ -648,33 +583,6 @@ fn vault_evidence(
         .collect::<Result<Vec<_>, _>>()?;
     result.sort();
     Ok(result)
-}
-
-fn map_seat_preview(
-    source: server_contract::TeamSeatInvoicePreviewResponse,
-) -> InvitationSeatPreview {
-    InvitationSeatPreview {
-        currency: source.currency,
-        current_quantity: source.current_quantity,
-        next_quantity: source.next_quantity,
-        estimated_next_payment_cents: source.estimated_next_payment_cents,
-        total_line_items_cents: source.total_line_items_cents,
-        lines: source
-            .lines
-            .into_iter()
-            .map(|line| InvitationSeatPreviewLine {
-                id: line.id,
-                description: line.description,
-                amount_cents: line.amount_cents,
-                currency: line.currency,
-                period_start: line.period_start,
-                period_end: line.period_end,
-                quantity: line.quantity,
-                unit_amount_cents: line.unit_amount_cents,
-                is_proration: line.is_proration,
-            })
-            .collect(),
-    }
 }
 
 fn invitation_cancelled() -> RuntimeError {

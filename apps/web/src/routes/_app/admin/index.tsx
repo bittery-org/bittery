@@ -58,14 +58,13 @@ import {
 	IconVault as Vault,
 } from "@bittery/ui/icons";
 import { useQueryClient } from "@tanstack/react-query";
-import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import {
 	ServerReadRouteError,
 	ServerReadUnavailable,
 } from "@/components/server-read-route-error";
 import { requireTeamManagerRole } from "@/lib/current-user-guard";
-import { requireRouteEntitlements } from "@/lib/runtime-route-guard";
 import { useI18n } from "@/providers/i18n-provider";
 
 type ActionGroup =
@@ -246,18 +245,7 @@ export const Route = createFileRoute("/_app/admin/")({
 	validateSearch: (search: Record<string, unknown>): { tab: AdminTab } => ({
 		tab: search.tab === "activity" ? "activity" : "people",
 	}),
-	beforeLoad: async ({ context }) => {
-		// Online-only: unreadable entitlements render the unavailable state, never a redirect.
-		const access = await requireRouteEntitlements(context.queryClient);
-		const mode = access.mode;
-		if (!access.entitlements.teamManagement) {
-			throw redirect({ to: mode === "cloud" ? "/billing" : "/home" });
-		}
-		if (mode === "cloud" && access.plan !== "team") {
-			throw redirect({ to: "/billing" });
-		}
-		await requireTeamManagerRole(context.queryClient);
-	},
+	beforeLoad: ({ context }) => requireTeamManagerRole(context.queryClient),
 	component: TeamAdminConsolePage,
 	errorComponent: ServerReadRouteError,
 	head: () => ({ meta: [{ title: messages.admin_page_meta_title() }] }),

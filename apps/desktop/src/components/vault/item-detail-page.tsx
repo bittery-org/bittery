@@ -1,5 +1,4 @@
 import {
-	getAttachmentUploadErrorCode,
 	useCreateItem,
 	useDeleteItem,
 	useItem,
@@ -425,9 +424,6 @@ export function ItemDetailPage({
 						<ItemAttachments
 							attachments={itemAttachments.attachments}
 							isLoading={itemAttachments.isLoading}
-							attachmentMaxFileSizeBytes={
-								itemAttachments.attachmentMaxFileSizeBytes
-							}
 							onDecryptMeta={(attachment) =>
 								itemAttachments.decryptMeta(
 									resolveAttachmentMetadata(
@@ -451,7 +447,6 @@ export function ItemDetailPage({
 							onDelete={(attachmentId) =>
 								itemAttachments.remove.mutateAsync(attachmentId)
 							}
-							getUploadErrorCode={getAttachmentUploadErrorCode}
 							canEdit
 						/>
 					)}

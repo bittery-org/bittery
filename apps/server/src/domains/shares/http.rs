@@ -298,7 +298,6 @@ async fn create_share_link(
             encrypted_share_key: body.encrypted_share_key,
             share_key_iv: body.share_key_iv,
             client_id,
-            deployment_mode: state.config.server.mode,
             base_share_url: share::base_share_url(&state.config.server),
         },
     )
@@ -361,7 +360,6 @@ async fn access_logs(
     .transpose()?;
     let values = share::get_share_access_logs(
         &state.db_pool,
-        state.config.server.mode,
         &request.session.user_id,
         share::LinkIdInput {
             link_id: link_id.clone(),
@@ -390,13 +388,9 @@ async fn public_info(
     Path(token): Path<ShareToken>,
 ) -> Result<Json<PublicShareInfoResponse>, ApiError> {
     Ok(Json(
-        share::get_public_info(
-            &state.db_pool,
-            state.config.server.mode,
-            share::PublicTokenInput { token: token.0 },
-        )
-        .await?
-        .into(),
+        share::get_public_info(&state.db_pool, share::PublicTokenInput { token: token.0 })
+            .await?
+            .into(),
     ))
 }
 
@@ -406,13 +400,9 @@ async fn access_public(
     Path(token): Path<ShareToken>,
 ) -> Result<Json<PublicShareAccessResponse>, ApiError> {
     Ok(Json(
-        share::access_public(
-            &state.db_pool,
-            state.config.server.mode,
-            share::PublicTokenInput { token: token.0 },
-        )
-        .await?
-        .into(),
+        share::access_public(&state.db_pool, share::PublicTokenInput { token: token.0 })
+            .await?
+            .into(),
     ))
 }
 

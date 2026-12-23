@@ -248,15 +248,12 @@ async fn a_move_uses_the_authority_at_its_turn() {
     const SOURCE_LOST: &str = "DELETE FROM vault_key WHERE user_id = 'vault_owner_user' AND vault_id = 'vault_main_team_vault'";
     const TARGET_LOST: &str = "DELETE FROM vault_key WHERE user_id = 'vault_owner_user' AND vault_id = 'vault_target_team_vault'";
     const TARGET_READ_ONLY: &str = "UPDATE vault_key SET role = 'read-only' WHERE user_id = 'vault_owner_user' AND vault_id = 'vault_target_team_vault'";
-    const PLAN_ENDED: &str =
-        "UPDATE team SET billing_status = 'canceled' WHERE id = 'vault_paid_team'";
     const FILE_RENAMED: &str = "UPDATE item SET version = 2 WHERE id = 'vault_movable_item'";
     const FILE_REMOVED: &str = "DELETE FROM item_attachment WHERE id = 'move_attachment'";
     for (change, code) in [
         (SOURCE_LOST, "vault_access_denied"),
         (TARGET_LOST, "target_vault_access_denied"),
         (TARGET_READ_ONLY, "target_vault_read_only"),
-        (PLAN_ENDED, "attachment_state_conflict"),
         (FILE_RENAMED, "item_version_conflict"),
         (FILE_REMOVED, "attachment_state_conflict"),
     ] {

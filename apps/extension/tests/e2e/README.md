@@ -163,10 +163,8 @@ npx playwright test --headed --slow-mo=1000
 ## Test Data
 
 Tests use isolated test data:
-- **Test user:** `e2e-extension-save-<random>@test.bittery.com`, generated per
-  run. Do not pin this to a fixed address: signup-code verification keeps a
-  lifetime wrong-code counter keyed on the email hash that requesting a new code
-  does not reset, so a reused address eventually locks itself out.
+- **Test user:** `e2e-extension-save-<random>@test.bittery.com`, generated per run. The Server
+  creates an Account without an Invitation only for the first person, so the database must be empty.
 - **Test vaults:** Auto-created during test setup
 - **Test credentials:** Unique per test to avoid conflicts
 

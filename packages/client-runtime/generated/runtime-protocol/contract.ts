@@ -100,9 +100,6 @@ invitationId: string
 pending: (boolean | null)
 type: "myTeamInvitationUncertain"
 } | {
-composer: InvitationComposerData
-type: "invitationComposer"
-} | {
 candidate: (InvitationCandidate | null)
 continuationId: (string | null)
 invitationId: string
@@ -140,18 +137,6 @@ type: "teamPage"
 type: "currentUser"
 user: CurrentUserData
 } | {
-entitlements: BillingEntitlementsData
-type: "billingEntitlements"
-} | {
-status: BillingStatusData
-type: "billingStatus"
-} | {
-type: "attachmentUsage"
-usage: AttachmentUsageData
-} | {
-type: "billingRedirect"
-url: string
-} | {
 sessions: DeviceSession[]
 type: "deviceSessions"
 } | {
@@ -179,9 +164,6 @@ type: "teamUpdated"
 } | {
 type: "vaultChanged"
 vaultId: string
-} | {
-teamId: string
-type: "teamDeleted"
 } | {
 role: VaultRole
 type: "vaultMemberRoleUpdated"
@@ -372,9 +354,6 @@ export type InvitationUncertainPhase = ("firstSend" | "cancelOriginal" | "replac
 export type InvitationAdminAction = ("cancel" | "resend")
 export type TeamPageRole = ("owner" | "admin" | "member")
 export type InvitationStatus = ("pending" | "accepted" | "declined" | "expired")
-export type BillingDeploymentMode = ("cloud" | "self-hosted")
-export type BillingPlanId = ("free" | "personal" | "family" | "team")
-export type BillingSubscriptionStatus = ("none" | "incomplete" | "trialing" | "active" | "past_due" | "canceled" | "unpaid")
 export type TeamMemberShareLinkStatus = ("active" | "expired" | "exhausted" | "revoked")
 export type AuditActionGroup = ("auth" | "team" | "vault" | "item" | "share" | "other")
 export type AuditEventResult = ("success" | "failure")
@@ -410,7 +389,7 @@ type: "blocked"
  * Closed, bounded failure vocabulary. It deliberately carries no host detail or identity.
  */
 export type TeardownPhase = ("hostCleanup" | "platformStorage" | "replica")
-export type ShareRefusal = ("itemMissing" | "readOnly" | "notInPlan" | "limitReached")
+export type ShareRefusal = ("itemMissing" | "readOnly")
 export type ShareAccessMode = ("anyone" | "email-restricted")
 export type ShareLinkStatus = ("active" | "expired" | "exhausted" | "revoked")
 export type TeardownScope = ({
@@ -420,7 +399,7 @@ type: "account"
 type: "device"
 })
 export type TeardownStatus = ("complete" | "incomplete")
-export type ErrorCode = ("INTERNAL_ERROR" | "BAD_REQUEST" | "NOT_FOUND" | "FORBIDDEN" | "UNAUTHORIZED" | "CONFLICT" | "RATE_LIMITED" | "PAYLOAD_TOO_LARGE" | "INVALID_REQUEST" | "UNSUPPORTED_MEDIA_TYPE" | "PRECONDITION_REQUIRED" | "VERSION_CONFLICT" | "API_ROUTE_NOT_FOUND" | "METHOD_NOT_ALLOWED" | "SERVICE_UNAVAILABLE" | "INVALID_QUERY" | "INVALID_PAGE_LIMIT" | "INVALID_LIMIT" | "INVALID_CURSOR" | "INVALID_IF_MATCH" | "INVALID_VERSION" | "INVALID_ITEM_STATE" | "INVALID_EMAIL" | "ACCOUNT_DELETION_CONFIRMATION_MISMATCH" | "ACCOUNT_DELETION_BLOCKED" | "FIELD_CANNOT_BE_CLEARED" | "SEARCH_TOO_LONG" | "TOO_MANY_HIDDEN_VAULTS" | "INVALID_IDEMPOTENCY_KEY" | "IDEMPOTENCY_NOT_ALLOWED" | "INVALID_OPERATION_ID" | "OPERATION_ID_REUSED" | "OPERATION_OUTCOME_NOT_FOUND" | "ATTACHMENT_QUOTA_EXCEEDED" | "VAULT_KEY_SUPERSEDED" | "RECENT_SIGN_IN_REQUIRED")
+export type ErrorCode = ("INTERNAL_ERROR" | "BAD_REQUEST" | "NOT_FOUND" | "FORBIDDEN" | "UNAUTHORIZED" | "CONFLICT" | "RATE_LIMITED" | "PAYLOAD_TOO_LARGE" | "INVALID_REQUEST" | "UNSUPPORTED_MEDIA_TYPE" | "PRECONDITION_REQUIRED" | "VERSION_CONFLICT" | "API_ROUTE_NOT_FOUND" | "METHOD_NOT_ALLOWED" | "SERVICE_UNAVAILABLE" | "INVALID_QUERY" | "INVALID_PAGE_LIMIT" | "INVALID_LIMIT" | "INVALID_CURSOR" | "INVALID_IF_MATCH" | "INVALID_VERSION" | "INVALID_ITEM_STATE" | "INVALID_EMAIL" | "ACCOUNT_DELETION_CONFIRMATION_MISMATCH" | "ACCOUNT_DELETION_BLOCKED" | "FIELD_CANNOT_BE_CLEARED" | "SEARCH_TOO_LONG" | "TOO_MANY_HIDDEN_VAULTS" | "INVALID_IDEMPOTENCY_KEY" | "IDEMPOTENCY_NOT_ALLOWED" | "INVALID_OPERATION_ID" | "OPERATION_ID_REUSED" | "OPERATION_OUTCOME_NOT_FOUND" | "VAULT_KEY_SUPERSEDED" | "RECENT_SIGN_IN_REQUIRED")
 export type RuntimeProjection = ({
 type: "vaultExport"
 value: VaultExportProjection
@@ -554,10 +533,6 @@ invitationId: string
 type: "declineMyTeamInvitation"
 } | {
 accountId: string
-teamId: string
-type: "readInvitationComposer"
-} | {
-accountId: string
 email: string
 role: TeamRole
 teamId: string
@@ -588,22 +563,6 @@ accountId: string
 type: "readCurrentUser"
 } | {
 accountId: string
-type: "readEntitlements"
-} | {
-accountId: string
-type: "readBillingStatus"
-} | {
-accountId: string
-type: "readAttachmentUsage"
-} | {
-accountId: string
-plan: BillingCheckoutPlan
-type: "startBillingCheckout"
-} | {
-accountId: string
-type: "openBillingPortal"
-} | {
-accountId: string
 type: "readDeviceSessions"
 } | {
 accountId: string
@@ -630,10 +589,6 @@ accountId: string
 name: string
 teamId: string
 type: "updateTeam"
-} | {
-accountId: string
-teamId: string
-type: "deleteTeam"
 } | {
 accountId: string
 role: VaultRole
@@ -728,13 +683,7 @@ insecureTransportConfirmed: boolean
 invitationToken: (string | null)
 masterPassword: string
 name: string
-organizationName: (string | null)
-plan: (SignupPlan | null)
 serverUrl: string
-/**
- * Empty on a Server that does not verify the email address.
- */
-signupVerificationToken: string
 type: "completeSignup"
 } | {
 code: string
@@ -931,17 +880,9 @@ name: string
 sourceCapabilityId: string
 type: "uploadAttachment"
 })
-/**
- * The paid plans a checkout may target; the free plan never needs one.
- */
-export type BillingCheckoutPlan = ("personal" | "family" | "team")
 export type AuditActionGroupFilter = ("all" | "auth" | "team" | "vault" | "item" | "share" | "other")
 export type AuditResultFilter = ("all" | "success" | "failure")
 export type CreateVaultType = ("personal" | "shared")
-/**
- * The plan a cloud signup starts with. The checkout of a paid one follows the signup.
- */
-export type SignupPlan = ("free" | "personal" | "family" | "team")
 export type AccountKeyKind = ("secretKey" | "recoveryKey")
 /**
  * The two keys are the ones that `PrepareAccountKey` created.
@@ -1025,36 +966,6 @@ role: TeamRole
 teamId: string
 teamName: string
 }
-export interface InvitationComposerData {
-billingEnabled: boolean
-seatPreview: (InvitationSeatPreview | null)
-teamId: string
-teamPlanActive: boolean
-vaults: InvitationComposerVault[]
-}
-export interface InvitationSeatPreview {
-currency: string
-currentQuantity: string
-estimatedNextPaymentCents: string
-lines: InvitationSeatPreviewLine[]
-nextQuantity: string
-totalLineItemsCents: string
-}
-export interface InvitationSeatPreviewLine {
-amountCents: string
-currency: string
-description: string
-id: string
-isProration: boolean
-periodEnd: string
-periodStart: string
-quantity: (string | null)
-unitAmountCents: (string | null)
-}
-export interface InvitationComposerVault {
-id: string
-name: string
-}
 export interface InvitationCandidate {
 fingerprint: string
 publicKey: string
@@ -1064,7 +975,6 @@ export interface TeamPageData {
 invitations: TeamPageInvitation[]
 members: TeamPageMember[]
 team: (TeamPageDetails | null)
-teamManagementEnabled: boolean
 user: TeamPageUser
 }
 export interface TeamPageInvitation {
@@ -1093,7 +1003,6 @@ createdAt: string
 id: string
 imageUrl: (string | null)
 memberCount: string
-memberLimit: (number | null)
 name: string
 ownerId: string
 ownerName: string
@@ -1112,57 +1021,6 @@ name: string
 export interface CurrentUserData {
 hasRecoveryKey: boolean
 role: TeamPageRole
-}
-export interface BillingEntitlementsData {
-billingEnabled: boolean
-entitlements: BillingEntitlementFlags
-isActive: boolean
-limits: BillingEntitlementLimits
-mode: BillingDeploymentMode
-plan: BillingPlanId
-status: BillingSubscriptionStatus
-}
-export interface BillingEntitlementFlags {
-attachments: boolean
-billingPortal: boolean
-sentinel: boolean
-shareLinks: boolean
-teamManagement: boolean
-vaultSharing: boolean
-}
-/**
- * `None` is unlimited. Byte and count limits are canonical decimal strings on the wire.
- */
-export interface BillingEntitlementLimits {
-attachmentMaxFileSizeBytes: (string | null)
-attachmentStorageBytes: (string | null)
-shareLinks: (string | null)
-sharedVaults: (string | null)
-}
-/**
- * The subscription as the owner or an admin sees it. Payment-provider customer, price and
- * subscription identifiers stay on the Server; only whether a customer exists is exposed.
- */
-export interface BillingStatusData {
-cancelAtPeriodEnd: boolean
-currentPeriodEnd: (string | null)
-enabled: boolean
-hasBillingCustomer: boolean
-isActive: boolean
-plan: BillingPlanId
-providerConfigured: boolean
-requiresPayment: boolean
-seatsPurchased: (number | null)
-status: BillingSubscriptionStatus
-}
-export interface AttachmentUsageData {
-attachmentsEnabled: boolean
-committedStorageBytes: string
-mode: BillingDeploymentMode
-/**
- * `None` is unlimited.
- */
-quotaBytes: (string | null)
 }
 /**
  * One signed-in Session of this User, as the Server lists it. Never carries a credential.

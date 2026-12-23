@@ -110,9 +110,8 @@ export default function SignInForm({
 		enabled:
 			!requiresInsecureTransportConfirmation || insecureTransportConfirmed,
 	});
-	const isCloudMode = registrationStatusQuery.data?.mode !== "self-hosted";
 	const allowPublicSignup =
-		registrationStatusQuery.data?.allowPublicSignup ?? true;
+		registrationStatusQuery.data?.allowPublicSignup === true;
 	const hasInvitationRedirect = !!redirectTo?.startsWith("/invite/");
 	const canShowSignup = allowPublicSignup || hasInvitationRedirect;
 	const sessionExpired = Boolean(
@@ -175,9 +174,7 @@ export default function SignInForm({
 					quickUnlockAccountId={
 						runtimeSession.accountId ?? sessionState?.accountId ?? undefined
 					}
-					isCloudMode={isCloudMode}
 					canShowSignup={canShowSignup}
-					hasInvitationRedirect={hasInvitationRedirect}
 					serverUrl={serverUrl}
 					requiresInsecureTransportConfirmation={
 						requiresInsecureTransportConfirmation
@@ -198,9 +195,7 @@ function SignInFormContent({
 	initialSecretKey,
 	isQuickUnlock,
 	quickUnlockAccountId,
-	isCloudMode,
 	canShowSignup,
-	hasInvitationRedirect,
 	serverUrl,
 	requiresInsecureTransportConfirmation,
 	insecureTransportConfirmed,
@@ -213,9 +208,7 @@ function SignInFormContent({
 	initialSecretKey: string;
 	isQuickUnlock: boolean;
 	quickUnlockAccountId?: string;
-	isCloudMode: boolean;
 	canShowSignup: boolean;
-	hasInvitationRedirect: boolean;
 	serverUrl: string;
 	requiresInsecureTransportConfirmation: boolean;
 	insecureTransportConfirmed: boolean;
@@ -458,34 +451,6 @@ function SignInFormContent({
 		}
 	};
 
-	const renderCloudSignupPrompt = () => (
-		<>
-			{m.auth_signin_signup_cloud_prefix()}{" "}
-			<button
-				type="button"
-				onClick={onSwitchToSignUp}
-				className="font-medium text-primary underline-offset-4 hover:underline"
-			>
-				{hasInvitationRedirect
-					? m.auth_signin_signup_cloud_create_account()
-					: m.auth_signin_signup_cloud_get_started()}
-			</button>
-		</>
-	);
-
-	const renderSelfHostedSignupPrompt = () => (
-		<>
-			{m.auth_signin_signup_self_hosted_prefix()}{" "}
-			<button
-				type="button"
-				onClick={onSwitchToSignUp}
-				className="font-medium text-primary underline-offset-4 hover:underline"
-			>
-				{m.auth_signin_signup_self_hosted_button()}
-			</button>
-		</>
-	);
-
 	return (
 		<form
 			onSubmit={(e) => {
@@ -690,15 +655,18 @@ function SignInFormContent({
 			{!quickUnlockActive &&
 				(canShowSignup ? (
 					<div className="mt-4 text-center text-muted-foreground text-sm">
-						{isCloudMode
-							? renderCloudSignupPrompt()
-							: renderSelfHostedSignupPrompt()}
+						{m.auth_signin_signup_prefix()}{" "}
+						<button
+							type="button"
+							onClick={onSwitchToSignUp}
+							className="font-medium text-primary underline-offset-4 hover:underline"
+						>
+							{m.auth_signin_signup_button()}
+						</button>
 					</div>
 				) : (
 					<div className="mt-4 text-center text-muted-foreground text-sm">
-						{isCloudMode
-							? m.auth_signin_signup_disabled_cloud()
-							: m.auth_signin_signup_disabled_self_hosted()}
+						{m.auth_signin_signup_closed()}
 					</div>
 				))}
 		</form>

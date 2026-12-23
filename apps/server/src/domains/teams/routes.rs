@@ -9,7 +9,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
     app::NotifySyncExt,
-    db::enums::{InvitationStatus, TeamRole, TeamType},
+    db::enums::{InvitationStatus, TeamRole},
     AppState,
 };
 
@@ -38,10 +38,6 @@ use crate::http::{
 
 const TEAM_IMAGE_LIMIT_BYTES: usize = 5 * 1024 * 1024;
 
-request_dto!(CreateTeamRequest {
-    name: String,
-    team_type: Option<TeamType>,
-});
 request_dto!(UpdateTeamRequest {
     #[serde(default)]
     #[schema(value_type = Option<String>)]
@@ -268,7 +264,6 @@ async fn list_team_vaults(
 ) -> Result<Json<CursorPage<TeamVaultResponse>>, ApiError> {
     let values: Vec<TeamVaultResponse> = team::get_team_vaults(
         &state.db_pool,
-        state.config.server.mode,
         &request.session.user_id,
         team::TeamIdInput {
             team_id: team_id.clone(),
@@ -289,26 +284,6 @@ async fn list_team_vaults(
         ),
         |vault| vault.id.clone(),
     )?))
-}
-
-#[utoipa::path(post, path = "/teams", operation_id = "createTeam", tag = "teams", request_body = CreateTeamRequest, responses((status = 200, body = SuccessResponse), TeamErrorResponses))]
-async fn create_team(
-    State(state): State<AppState>,
-    request: AuthenticatedRequest,
-    ApiJson(body): ApiJson<CreateTeamRequest>,
-) -> Result<Json<SuccessResponse>, ApiError> {
-    Ok(Json(
-        team::create_team(
-            &state.db_pool,
-            &request.session.user_id,
-            team::CreateTeamInput {
-                name: body.name,
-                team_type: body.team_type,
-            },
-        )
-        .await?
-        .into(),
-    ))
 }
 
 #[utoipa::path(patch, path = "/teams/{teamId}", operation_id = "updateTeam", tag = "teams", params(("teamId" = String, Path)), request_body(content = UpdateTeamRequest, content_type = "application/merge-patch+json"), responses((status = 200, body = SuccessResponse), TeamErrorResponses))]
@@ -372,24 +347,6 @@ async fn remove_image(
     ))
 }
 
-#[utoipa::path(delete, path = "/teams/{teamId}", operation_id = "deleteTeam", tag = "teams", params(("teamId" = String, Path)), responses((status = 200, body = SuccessResponse), TeamErrorResponses))]
-async fn delete_team(
-    State(state): State<AppState>,
-    request: AuthenticatedRequest,
-    Path(team_id): Path<String>,
-) -> Result<Json<SuccessResponse>, ApiError> {
-    Ok(Json(
-        team::delete_team(
-            &state.db_pool,
-            state.config.server.mode,
-            &request.session.user_id,
-            team::TeamIdInput { team_id },
-        )
-        .await?
-        .into(),
-    ))
-}
-
 /// The Vaults that others still use. Each of them is due for a new key.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -405,7 +362,6 @@ async fn remove_member(
 ) -> Result<Json<RemoveTeamMemberResponse>, ApiError> {
     let shared_vault_ids = team::remove_team_member(
         &state.db_pool,
-        state.billing_gateway.as_deref(),
         &request.session.user_id,
         team::RemoveTeamMemberInput {
             team_id,
@@ -508,7 +464,6 @@ async fn send_invitation(
     Ok(Json(
         team::send_invitation(
             &state.db_pool,
-            state.config.server.mode,
             &request.session.user_id,
             team::SendInvitationInput {
                 team_id,
@@ -531,8 +486,6 @@ async fn accept_invitation(
     Ok(Json(
         team::accept_invitation(
             &state.db_pool,
-            state.config.server.mode,
-            state.billing_gateway.as_deref(),
             &request.session.user_id,
             team::TokenInput { token },
         )
@@ -550,8 +503,6 @@ async fn accept_invitation_by_id(
     Ok(Json(
         team::accept_invitation_by_id(
             &state.db_pool,
-            state.config.server.mode,
-            state.billing_gateway.as_deref(),
             &request.session.user_id,
             team::InvitationIdInput { invitation_id },
         )
@@ -622,7 +573,6 @@ async fn resend_invitation(
     Ok(Json(
         team::resend_invitation(
             &state.db_pool,
-            state.config.server.mode,
             &request.session.user_id,
             team::InvitationIdInput { invitation_id },
         )
@@ -672,7 +622,6 @@ async fn member_access(
         access::get_member_access(
             &state.db_pool,
             &request.session.user_id,
-            state.config.server.mode,
             MemberAccessInput { user_id },
         )
         .await?
@@ -685,10 +634,8 @@ pub(crate) fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(current_team))
         .routes(routes!(get_team))
         .routes(routes!(list_team_vaults))
-        .routes(routes!(create_team))
         .routes(routes!(update_team))
         .routes(routes!(set_image, remove_image))
-        .routes(routes!(delete_team))
         .routes(routes!(remove_member))
         .routes(routes!(invitation_by_token))
         .routes(routes!(pending_invitations))
@@ -721,10 +668,7 @@ mod tests {
             .values()
             .map(|path| path.as_object().unwrap().len())
             .sum::<usize>();
-        assert_eq!(operation_count, 21);
-        let serialized = document.to_string();
-        assert!(!serialized.contains("deleteTeamAccount"));
-        assert!(!serialized.contains("delete-account"));
+        assert_eq!(operation_count, 19);
     }
 
     #[test]

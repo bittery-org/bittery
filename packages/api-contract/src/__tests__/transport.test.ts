@@ -18,7 +18,7 @@ function streamResponse(): Response {
 
 function transportOptions() {
 	return {
-		baseUrl: "http://self-hosted.example/bittery",
+		baseUrl: "http://server.example/bittery",
 		getAccessToken: () => "session-token",
 		getClientMetadata: () => ({
 			id: "client-1",
@@ -52,7 +52,7 @@ describe("request transport", () => {
 			headers: requestOriginHeaders({
 				kind: "persistedAccount",
 				accountId: "account_1",
-				serverUrl: "http://self-hosted.example/bittery",
+				serverUrl: "http://server.example/bittery",
 			}),
 		});
 
@@ -60,7 +60,7 @@ describe("request transport", () => {
 		expect(call?.origin).toEqual({
 			kind: "persistedAccount",
 			accountId: "account_1",
-			serverUrl: "http://self-hosted.example/bittery",
+			serverUrl: "http://server.example/bittery",
 		});
 		expect(call?.body).toBe(JSON.stringify({ email: "test@example.com" }));
 		expect(
@@ -159,7 +159,7 @@ describe("sync event transport", () => {
 		expect(requests).toEqual([]);
 	});
 
-	test("preserves a self-hosted base path after remote HTTP is authorized", async () => {
+	test("preserves a base path after remote HTTP is authorized", async () => {
 		const requests: Request[] = [];
 		const authorizedServers: string[] = [];
 		const transport = createApiTransport({
@@ -176,9 +176,9 @@ describe("sync event transport", () => {
 
 		await transport.openSyncEvents();
 
-		expect(authorizedServers).toEqual(["http://self-hosted.example/bittery"]);
+		expect(authorizedServers).toEqual(["http://server.example/bittery"]);
 		expect(requests[0]?.url).toBe(
-			"http://self-hosted.example/bittery/api/v1/sync/events",
+			"http://server.example/bittery/api/v1/sync/events",
 		);
 		expect(requests[0]?.headers.get("Authorization")).toBe(
 			"Bearer session-token",

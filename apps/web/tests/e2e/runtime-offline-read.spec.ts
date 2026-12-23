@@ -36,8 +36,8 @@ type RuntimeObservationCommand = {
 };
 type TransportRecord = { method: string; pathname: string };
 
-const CLOUD_SERVER_DIAGNOSTIC_LOG = new URL(
-	"../../../../node_modules/.cache/e2e-tmp/cloud-api.log",
+const SERVER_DIAGNOSTIC_LOG = new URL(
+	"../../../../node_modules/.cache/e2e-tmp/api.log",
 	import.meta.url,
 );
 
@@ -475,7 +475,7 @@ test("a replaced Runtime renders bootstrapped encrypted authority after transpor
 		// Bootstrap, changes, exact Item GET, SSE, or other API response supplied the Item.
 		expect(authorityTransport.responsesAfterDisconnect).toEqual([]);
 		expect(consoleMessages.join("\n")).not.toContain(plaintextMarker);
-		expect(readFileSync(CLOUD_SERVER_DIAGNOSTIC_LOG, "utf8")).not.toContain(
+		expect(readFileSync(SERVER_DIAGNOSTIC_LOG, "utf8")).not.toContain(
 			plaintextMarker,
 		);
 		const serverFacts = JSON.parse(

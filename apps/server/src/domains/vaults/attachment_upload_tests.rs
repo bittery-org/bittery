@@ -1,4 +1,4 @@
-//! One upload reservation: its quota, its scope and its end.
+//! One upload reservation: its size, its scope and its end.
 use super::*;
 use crate::jobs::sql::cleanup_pending_attachment_uploads;
 
@@ -28,59 +28,6 @@ async fn reservations(pool: &PgPool) -> i64 {
         .fetch_one(pool)
         .await
         .unwrap()
-}
-
-#[tokio::test]
-async fn an_open_upload_holds_exactly_its_quota_until_it_expires() {
-    with_api_test_app_state(
-        "attachment_upload_quota",
-        |state| state.with_object_storage(Arc::new(RecordingObjectStorage::succeeding(None))),
-        |app| async move {
-            let fixture = build_vault_router_fixture(&app.pool).await;
-            let session = app.issue_session(&fixture.owner_user_id).await;
-            let headers = authenticated_json_headers(&session.token);
-            let path = format!(
-                "/api/v1/items/{}/attachment-uploads",
-                fixture.movable_item_id
-            );
-            query("UPDATE item_attachment SET storage_size=$1 WHERE id=$2")
-                .bind(1024_i64 * 1024 * 1024 - storage_size())
-                .bind(&fixture.attachment_id)
-                .execute(&app.pool)
-                .await
-                .unwrap();
-            let upload = || {
-                app.api_json(
-                    Method::POST,
-                    &path,
-                    Some(grant_body(&fixture.main_vault_id)),
-                    headers.clone(),
-                )
-            };
-
-            // Only one file still fits, also when two devices ask at once.
-            let (first, second) = tokio::join!(upload(), upload());
-            let mut statuses = [first.status, second.status];
-            statuses.sort();
-            assert_eq!(
-                statuses[0],
-                StatusCode::OK,
-                "{} {}",
-                first.body,
-                second.body
-            );
-            assert!(!statuses[1].is_success(), "{} {}", first.body, second.body);
-            assert_eq!(reservations(&app.pool).await, 1);
-
-            query("UPDATE pending_attachment_upload SET expires_at=NOW()-INTERVAL '1 second'")
-                .execute(&app.pool)
-                .await
-                .unwrap();
-            let next = upload().await;
-            assert_eq!(next.status, StatusCode::OK, "{}", next.body);
-        },
-    )
-    .await;
 }
 
 #[tokio::test]
@@ -125,8 +72,8 @@ async fn an_object_of_another_size_is_never_registered() {
 }
 
 #[tokio::test]
-async fn a_reservation_ends_with_the_item_vault_user_or_team_it_belongs_to() {
-    for parent in ["item", "vault", "user", "team"] {
+async fn a_reservation_ends_with_the_item_vault_or_user_it_belongs_to() {
+    for parent in ["item", "vault", "user"] {
         with_api_test_app_state(
             &format!("attachment_upload_without_{parent}"),
             |state| state.with_object_storage(Arc::new(RecordingObjectStorage::succeeding(None))),
@@ -154,24 +101,10 @@ async fn a_reservation_ends_with_the_item_vault_user_or_team_it_belongs_to() {
                     )
                     .await;
                 assert_eq!(grant.status, StatusCode::OK, "{}", grant.body);
-                if parent == "team" {
-                    // A Team is only deleted after its members and Vaults have left it.
-                    for detach in [
-                        "UPDATE \"user\" SET team_id=NULL WHERE team_id=$1",
-                        "DELETE FROM vault WHERE team_id=$1",
-                    ] {
-                        query(detach)
-                            .bind(&fixture.paid_team_id)
-                            .execute(&app.pool)
-                            .await
-                            .unwrap();
-                    }
-                }
                 let (delete, id) = match parent {
                     "item" => ("DELETE FROM item WHERE id=$1", item),
                     "vault" => ("DELETE FROM vault WHERE id=$1", &fixture.main_vault_id),
-                    "user" => ("DELETE FROM \"user\" WHERE id=$1", actor),
-                    _ => ("DELETE FROM team WHERE id=$1", &fixture.paid_team_id),
+                    _ => ("DELETE FROM \"user\" WHERE id=$1", actor),
                 };
                 query(delete).bind(id).execute(&app.pool).await.unwrap();
                 assert_eq!(reservations(&app.pool).await, 0, "{parent}");

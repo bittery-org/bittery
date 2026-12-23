@@ -72,13 +72,6 @@ impl Runtime {
                 .await?;
                 flow.publish(RuntimeResponse::TeamUpdated { team_id })
             }
-            RuntimeRequest::DeleteTeam { team_id, .. } => {
-                require_identifier(&team_id)?;
-                require_current_team(&mut flow, &team_id).await?;
-                flow.send(&TeamAdminMutationRoute::DeleteTeam { team_id: &team_id })
-                    .await?;
-                flow.publish(RuntimeResponse::TeamDeleted { team_id })
-            }
             RuntimeRequest::UpdateVaultMemberRole {
                 vault_id,
                 user_id,

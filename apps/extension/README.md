@@ -119,20 +119,15 @@ apps/extension/
 The extension uses shared packages:
 
 - **@bittery/ui**: shadcn components (Button, Input, Card, etc.)
-- **@bittery/shared**: Utilities (crypto wrappers, favicon, API clients, billing metadata)
+- **@bittery/shared**: Utilities (crypto wrappers, favicon, API clients)
 - **@bittery/crypto**: Core cryptography (including chrome.storage adapter)
 
 ## Configuration
 
-### API Server URL
+### Server address
 
-Update the API server URL in:
-
-- `src/popup.tsx`
-- `src/pages/login.tsx`
-- `src/background/services/sync-cache-service.ts`
-
-Default: `http://localhost:3000`
+The sign-in page asks for the address of the Server and remembers it. For development,
+`VITE_SERVER_URL` fills it in.
 
 ## Permissions
 

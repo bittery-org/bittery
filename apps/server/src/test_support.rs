@@ -441,48 +441,6 @@ impl ApiTestApp {
             .issue_session_for_tests(user_id, "desktop", Some(client_id.as_str()))
             .await
     }
-
-    pub(crate) async fn post_public_json(
-        &self,
-        path: &str,
-        payload: Value,
-        headers: HeaderMap,
-    ) -> ApiTestResponse {
-        let mut builder = Request::builder().method("POST").uri(path);
-        for (name, value) in &headers {
-            builder = builder.header(name, value);
-        }
-
-        let response = self
-            .router
-            .clone()
-            .oneshot(
-                builder
-                    .body(Body::from(payload.to_string()))
-                    .expect("public test request should build"),
-            )
-            .await
-            .expect("public test request should resolve");
-
-        let status = response.status();
-        let headers = response.headers().clone();
-        let bytes = to_bytes(response.into_body(), usize::MAX)
-            .await
-            .expect("public response body should be readable");
-        let body = if bytes.is_empty() {
-            Value::Null
-        } else {
-            serde_json::from_slice(&bytes)
-                .unwrap_or_else(|_| json!({ "raw": String::from_utf8_lossy(&bytes) }))
-        };
-
-        ApiTestResponse {
-            status,
-            headers,
-            body,
-            body_bytes: bytes.len(),
-        }
-    }
 }
 
 fn validate_openapi_response(method: &Method, uri: &str, response: &ApiTestResponse) {
@@ -856,21 +814,15 @@ pub(crate) async fn seed_team(
     name: &str,
     owner_user_id: &str,
     team_type: &str,
-    billing_plan: &str,
-    billing_status: &str,
 ) {
-    query(
-		"INSERT INTO team (id, name, owner_id, type, billing_plan, billing_status) VALUES ($1, $2, $3, $4::team_type, $5::billing_plan, $6::billing_status)",
-	)
-	.bind(team_id)
-	.bind(name)
-	.bind(owner_user_id)
-	.bind(team_type)
-	.bind(billing_plan)
-	.bind(billing_status)
-	.execute(pool)
-	.await
-	.expect("team should seed");
+    query("INSERT INTO team (id, name, owner_id, type) VALUES ($1, $2, $3, $4::team_type)")
+        .bind(team_id)
+        .bind(name)
+        .bind(owner_user_id)
+        .bind(team_type)
+        .execute(pool)
+        .await
+        .expect("team should seed");
 }
 
 pub(crate) async fn assign_user_to_team(pool: &PgPool, user_id: &str, team_id: &str, role: &str) {

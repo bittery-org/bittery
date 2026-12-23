@@ -24,34 +24,13 @@ const CURRENT_KDF_ITERATIONS: u32 = 600_000;
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RegistrationStatusResponse {
-    pub mode: String,
-    pub billing_enabled: bool,
     pub allow_public_signup: bool,
-    pub requires_email_verification: bool,
-    pub reason: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CheckEmailInput {
     pub email: String,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-#[serde(deny_unknown_fields)]
-pub struct RequestSignupVerificationInput {
-    pub email: String,
-    pub invitation_token: Option<String>,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-#[serde(deny_unknown_fields)]
-pub struct VerifySignupVerificationInput {
-    pub email: String,
-    pub code: String,
-    pub invitation_token: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -70,13 +49,6 @@ me_shape!(service_struct {
 #[derive(Debug, Clone, Serialize)]
 pub struct LogoutResponse {
     pub success: bool,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct VerifySignupVerificationResponse {
-    pub success: bool,
-    pub signup_verification_token: Option<String>,
 }
 
 /// KDF parameters the client derived its SRP verifier with.
@@ -133,10 +105,7 @@ pub struct SignupInput {
     pub user_id: Option<String>,
     pub vault_id: Option<String>,
     pub email: String,
-    pub signup_verification_token: String,
     pub name: String,
-    pub plan: Option<String>,
-    pub organization_name: Option<String>,
     pub secret_key_hint: String,
     pub srp_salt: String,
     pub srp_verifier: String,
@@ -156,7 +125,6 @@ pub struct SignupWithInvitationInput {
     pub user_id: Option<String>,
     pub vault_id: Option<String>,
     pub email: String,
-    pub signup_verification_token: String,
     pub name: String,
     pub secret_key_hint: String,
     pub srp_salt: String,
@@ -263,7 +231,7 @@ pub struct LoginUserResponse {
     pub public_key: String,
     pub encrypted_private_key: String,
     /// The badge account metadata is written from. Every user has a team, so this is absent
-    /// only for a row with no team at all — never as a function of the team's billing plan.
+    /// only for a row with no team at all.
     pub team_name: Option<String>,
     pub team_avatar_url: Option<String>,
 }
@@ -430,15 +398,9 @@ pub(crate) use login::{
 pub(crate) use recovery::{
     get_recovery_data, request_recovery_verification, reset_password, verify_recovery_code,
 };
-pub(crate) use registration::{
-    check_email, registration_status, request_signup_verification, signup, signup_with_invitation,
-    verify_signup_verification,
-};
+pub(crate) use registration::{check_email, registration_status, signup, signup_with_invitation};
 #[cfg(test)]
-use registration::{
-    deterministic_fake_hint, map_plan_to_team_type, normalize_signup_plan, plan_member_limit,
-    signup_team_name, validate_token,
-};
+use registration::{deterministic_fake_hint, validate_token};
 pub use request_context::request_context_middleware;
 #[cfg(test)]
 use request_context::{header_value, parse_bearer_token};

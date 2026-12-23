@@ -5,7 +5,6 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import type { Page } from "@playwright/test";
 import { expect, generateTestUser, signUp, test } from "../fixtures/auth";
-import { activateTeamPlan } from "../fixtures/billing";
 import { nativeNetwork } from "../fixtures/native-network";
 import { nativeReadOnlyVault } from "../fixtures/native-read-only-vault";
 import { nativeTravelPolicy } from "../fixtures/native-travel-policy";
@@ -119,7 +118,6 @@ async function nativeFoundationAcceptance(
 	let accepted = false;
 	let cleanupFailed = false;
 	try {
-		activateTeamPlan(user.email);
 		const expectedItemTitle = `Native foundation ${Date.now()}`;
 		const expectedVaultId = await createVault(page, "Native foundation");
 		await createItem(page, "login", async (sheet) => {
@@ -399,7 +397,6 @@ test("native executable transfers two real Accounts and preserves Desktop lock a
 		);
 	try {
 		const firstUser = await signUp(page, generateTestUser());
-		activateTeamPlan(firstUser.email);
 		const firstTitle = `Native source first ${Date.now()}`;
 		const firstAccount = {
 			email: firstUser.email,
@@ -425,7 +422,6 @@ test("native executable transfers two real Accounts and preserves Desktop lock a
 		await save();
 		second = await browser.newPage({ baseURL: new URL(page.url()).origin });
 		const secondUser = await signUp(second, generateTestUser());
-		activateTeamPlan(secondUser.email);
 		const secondTitle = `Native source second ${Date.now()}`;
 		const secondAccount = {
 			email: secondUser.email,

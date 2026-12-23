@@ -28,12 +28,15 @@ test("a Session is renewed while somebody works, also when the first answer is l
 
 	const context = await browser.newContext();
 	try {
-		await context.route("**/api/v1/auth/login-attempts/*/finish", async (route) => {
-			const response = await route.fetch();
-			const expiresAt = new Date(Date.now() + 2 * MINUTE_MS).toISOString();
-			const json = { ...(await response.json()), expiresAt };
-			await route.fulfill({ response, json });
-		});
+		await context.route(
+			"**/api/v1/auth/login-attempts/*/finish",
+			async (route) => {
+				const response = await route.fetch();
+				const expiresAt = new Date(Date.now() + 2 * MINUTE_MS).toISOString();
+				const json = { ...(await response.json()), expiresAt };
+				await route.fulfill({ response, json });
+			},
+		);
 		let renewals = 0;
 		await context.route("**/api/v1/sessions/current/refresh", async (route) => {
 			renewals += 1;

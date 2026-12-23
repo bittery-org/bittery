@@ -434,8 +434,6 @@ fn is_sensitive_path(path: &str) -> bool {
         || path.starts_with("/api/v1/")
         || path == "/sync"
         || path.starts_with("/sync/")
-        || path == "/webhooks"
-        || path.starts_with("/webhooks/")
 }
 
 fn is_cdn_path(path: &str) -> bool {
@@ -760,7 +758,7 @@ mod tests {
 
     #[test]
     fn does_not_add_wildcard_cors_for_other_paths() {
-        for path in ["/rpc", "/sync", "/cdn/teams/1/avatar.png", "/waitlist"] {
+        for path in ["/rpc", "/sync", "/cdn/teams/1/avatar.png"] {
             let mut response = Response::new(Body::empty());
             apply_public_asset_cors(path, &mut response);
             assert!(

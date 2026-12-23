@@ -2,7 +2,6 @@ import { Link } from "@tanstack/react-router";
 import {
 	BookOpen,
 	ChevronDown,
-	CreditCard,
 	Menu,
 	Rocket,
 	Server,
@@ -20,7 +19,6 @@ const iconMap: Record<string, React.ComponentType<{ className?: string }>> = {
 	Rocket,
 	ShieldCheck,
 	UserCog,
-	CreditCard,
 	Server,
 };
 

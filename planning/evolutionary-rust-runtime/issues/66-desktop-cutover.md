@@ -9,7 +9,8 @@ the native messaging source in one change. There is no profile to carry over.
 - Host: open the Runtime in `lib.rs::run()`, shut it down on exit, keep a client identity, connect
   biometrics and grant files through the dialog plugin.
 - Core: one `ItemTotp` request, so the renderer never sees a TOTP secret.
-- Renderer: use the Web hooks from `client-runtime/react`; move shared ones there first.
+- Renderer: use the pages of the Web app from 136 instead of keeping own ones, on the same `RuntimeClient`. Desktop
+  adds what only it has: the window, biometric unlock, the address of the Server and files.
 - Delete the old providers, storage, crypto, Sync, key and cache handlers in the same ticket.
 
 The released Extension loses its Desktop connection until 76. Do not release in between.

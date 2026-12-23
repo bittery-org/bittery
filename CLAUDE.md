@@ -28,7 +28,7 @@ moved yet; new code does not copy their patterns.
   `pnpm check:server`.
 - One test: `pnpm --filter <pkg> exec bun test <file>`,
   `cargo test --manifest-path <Cargo.toml> <name>`, or
-  `pnpm --filter web exec playwright test --project=cloud <spec>` (slow: rebuilds the Server).
+  `pnpm --filter web exec playwright test <spec>` (slow: rebuilds the Server).
 - Format: `pnpm exec biome check --write <files>`.
 - Before a ticket is done: `pnpm check:ci`, and `pnpm check:ci:rust` if Rust changed.
 

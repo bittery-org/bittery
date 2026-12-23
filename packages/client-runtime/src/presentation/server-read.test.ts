@@ -55,7 +55,7 @@ test("a Server read never pauses on the browser's online flag", () => {
 });
 
 test("a resource key prefixes every Account's key", () => {
-	expect([...serverReadKey("billingStatus", "a").slice(0, 2)]).toEqual([
-		...serverReadKey("billingStatus"),
+	expect([...serverReadKey("currentUser", "a").slice(0, 2)]).toEqual([
+		...serverReadKey("currentUser"),
 	]);
 });

@@ -9,7 +9,6 @@ import {
 	type TestUser,
 	test,
 } from "../fixtures/auth";
-import { activateTeamPlan } from "../fixtures/billing";
 import { mailOutboxNow, waitForCode } from "../fixtures/mail-outbox";
 import { uiText, uiTextIn } from "../fixtures/messages";
 import {
@@ -37,9 +36,7 @@ import {
  *
  * One signup for the whole file, on a throwaway context - PBKDF2 at 600k
  * iterations plus SRP and RSA key generation is far too expensive to repeat per
- * test. That account's team is then put on an active Team plan (see
- * `../fixtures/billing`), because `resolve_share_links_policy` allows a Free
- * plan zero active share links and every create would 403.
+ * test.
  *
  * No test here needs a second *account*: a share link is explicitly for someone
  * who has none, so every recipient is an anonymous browser context.
@@ -78,7 +75,6 @@ test.beforeAll(async ({ browser }) => {
 	} finally {
 		await context.close();
 	}
-	activateTeamPlan(user.email);
 });
 
 /** The row of the revealed item that holds one field. */

@@ -14,9 +14,8 @@ use crate::{
             insert_sync_event,
         },
     },
-    domains::{billing::sync_team_seats_best_effort, vaults::departure::end_vault_access},
+    domains::vaults::departure::end_vault_access,
     error::AppError,
-    integrations::stripe::BillingGateway,
     shared::transaction::database_error,
 };
 
@@ -30,7 +29,6 @@ pub(crate) struct RemoveTeamMemberInput {
 /// Removing yourself is leaving.
 pub(crate) async fn remove_team_member(
     pool: &PgPool,
-    billing_gateway: Option<&dyn BillingGateway>,
     actor_id: &str,
     input: RemoveTeamMemberInput,
 ) -> Result<Vec<String>, AppError> {
@@ -61,7 +59,6 @@ pub(crate) async fn remove_team_member(
         return Err(AppError::bad_request("A personal team cannot be left"));
     }
     if !leaving {
-        // No plan is needed for this. Otherwise nobody could be removed after a failed payment.
         ensure_team_admin(actor.role)?;
     }
     if role == TeamRole::Owner {
@@ -128,9 +125,6 @@ pub(crate) async fn remove_team_member(
         .await
         .map_err(|error| database_error(error, "Failed to commit Team departure"))?;
 
-    if let Some(billing_plan) = actor.billing_plan {
-        sync_team_seats_best_effort(pool, billing_gateway, &team_id, billing_plan).await;
-    }
     Ok(shared)
 }
 

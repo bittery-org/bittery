@@ -9,7 +9,6 @@ import {
 } from "lucide-react";
 import { motion } from "motion/react";
 import { Fragment } from "react";
-import { billingMarketingEnabled, signupUrl } from "@/lib/urls";
 import { ArrowLink, PrimaryCta } from "./cta-button";
 
 const EASE = [0.16, 1, 0.3, 1] as const;
@@ -18,7 +17,7 @@ const STEPS = [
 	{
 		title: "Import in one click",
 		time: "≈ 2 min",
-		body: "Bring everything over from 1Password, Bitwarden, LastPass, Chrome, and most other managers. Export a file, upload it, done — items are encrypted on your device before they're stored.",
+		body: "Bring everything over from 1Password, Bitwarden, KeePassXC, Chrome or Firefox. Export a file, upload it, done — items are encrypted on your device before they're stored.",
 	},
 	{
 		title: "Sync everywhere, encrypted",
@@ -93,7 +92,7 @@ function ImportDemo() {
 				</div>
 			</div>
 			<div className="flex flex-wrap gap-1.5">
-				{["1Password", "Bitwarden", "LastPass", "Chrome"].map((source) => (
+				{["1Password", "Bitwarden", "KeePassXC", "Chrome"].map((source) => (
 					<span
 						key={source}
 						className="rounded-[4px] border bg-foreground/3 px-1.5 py-0.5 text-[10px] text-muted-foreground"
@@ -284,13 +283,8 @@ export function HowItWorks() {
 					transition={{ duration: 0.5, delay: 0.2 }}
 					className="mt-12 flex flex-wrap items-center gap-5"
 				>
-					<PrimaryCta
-						href={billingMarketingEnabled() ? signupUrl() : "/#waitlist"}
-						size="lg"
-					>
-						{billingMarketingEnabled()
-							? "Get Bittery free"
-							: "Join the waitlist"}
+					<PrimaryCta href="/docs/self-hosting/overview" size="lg">
+						Set up your server
 					</PrimaryCta>
 					<ArrowLink href="/docs/getting-started/import-passwords">
 						Read the import guide

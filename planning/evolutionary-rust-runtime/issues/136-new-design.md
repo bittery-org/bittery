@@ -1,7 +1,7 @@
 # 136 — A better design for every client
 
 Status: needs-info
-Blocked by: 135
+Blocked by: none
 
 The maintainer wants Bittery to be the best looking password manager: modern, clean, not crowded, clear without
 explanation. They chose the third prototype (`c2-sheet.html`) on 2026-12-23: dark character, search first, open entry,
@@ -14,14 +14,15 @@ The maintainer's company has about 50 Vaults, one per customer, and more to come
 person has to work with 60 Vaults and 1,500 Items as well as with five Vaults, also in the code: a list of that size
 must stay quick.
 
-It comes after 135, because the billing pages are gone then, and before 66, because Web, Desktop and Extension
-share `packages/ui`. It changes views, tokens and texts, not Core.
+It comes before 66, because Web, Desktop and Extension share `packages/ui`. It changes views, tokens and texts, not Core.
 
 1. The prototype shows every page in dark and light, on a desktop and on a phone, and the maintainer approves it before
    code follows. It lies in `docs/design-explorations/web-2027`, which Git ignores.
 2. `DESIGN.md` and `packages/ui/src/tokens.css` describe the result. The base components follow, with their
    keyboard and screen reader behaviour.
 3. The Web app, page by page: the other entries, unlock and sign-in, then the rest. No page mixes both looks.
+   Build the pages where Desktop can use them as they are: only the start of the app, the window, biometric unlock and
+   files differ. They work from 850 px, the smallest Desktop window, with the column of Vaults.
 4. Desktop and Extension take it over with their cutover (66 and 76), the native apps with 128 and 129. The
    marketing site follows last.
 

@@ -21,7 +21,7 @@ const PLATFORMS: {
 	{ label: "iOS", icon: AppleIcon, comingSoon: true },
 	{ label: "Android", icon: AndroidIcon, comingSoon: true },
 	{ label: "Chrome", icon: ChromeIcon },
-	{ label: "Firefox", icon: FirefoxIcon },
+	{ label: "Firefox", icon: FirefoxIcon, comingSoon: true },
 	{ label: "Edge", icon: EdgeIcon },
 ];
 

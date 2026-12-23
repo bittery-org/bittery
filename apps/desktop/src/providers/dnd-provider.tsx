@@ -157,7 +157,7 @@ export function VaultDndProvider({ children }: VaultDndProviderProps) {
 					{activeItem && (
 						<ItemDragPreview
 							item={activeItem}
-							defaultServerUrl={readCurrentAuthServerUrl()}
+							defaultServerUrl={readCurrentAuthServerUrl() ?? undefined}
 						/>
 					)}
 				</DragOverlay>

@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use serde_json::json;
 use sqlx::{query, query_as, query_scalar, AssertSqlSafe, PgPool, Postgres, Transaction};
 use time::OffsetDateTime;
@@ -19,7 +17,6 @@ use super::{
     VaultItemDetailsResponse,
 };
 use crate::{
-    config::DeploymentMode,
     db::events::{
         begin_sync_event_transaction, generate_resource_id, insert_audit_event, insert_sync_event,
     },
@@ -27,7 +24,6 @@ use crate::{
         enums::{OperationKind, OperationRejectionCode, SyncEntityType, SyncEventType},
         models::{DbBootstrapItemRow, BOOTSTRAP_ITEM_COLUMNS},
     },
-    domains::billing::entitlements::attachments_enabled_for_user,
     domains::operations::{
         begin_operation, finish_operation, operation_fingerprint, Decision, Operation,
         OperationResolution,
@@ -38,7 +34,6 @@ use crate::{
 
 pub(crate) async fn list_vault_items_page(
     pool: &PgPool,
-    deployment_mode: DeploymentMode,
     user_id: &str,
     input: VaultIdInput,
     cursor: Option<(OffsetDateTime, String)>,
@@ -99,12 +94,7 @@ pub(crate) async fn list_vault_items_page(
     .fetch_all(pool)
     .await
     .map_err(|error| database_error(error, "Failed to materialize bounded vault item page"))?;
-    let attachments_enabled = attachments_enabled_for_user(pool, user_id, deployment_mode).await?;
-    let attachments_by_item = if attachments_enabled {
-        load_item_attachments(pool, &item_rows).await?
-    } else {
-        HashMap::new()
-    };
+    let attachments_by_item = load_item_attachments(pool, &item_rows).await?;
 
     let values = item_rows
         .into_iter()
@@ -124,7 +114,6 @@ pub(crate) async fn list_vault_items_page(
 
 pub(crate) async fn get_vault_item(
     pool: &PgPool,
-    deployment_mode: DeploymentMode,
     user_id: &str,
     input: ItemIdInput,
 ) -> Result<VaultItemDetailsResponse, AppError> {
@@ -137,12 +126,7 @@ pub(crate) async fn get_vault_item(
     .map_err(|error| database_error(error, "Failed to load item"))?
     .ok_or_else(|| AppError::not_found("Item not found"))?;
     assert_item_read_access(pool, &item_row.vault_id, user_id).await?;
-    let attachments_enabled = attachments_enabled_for_user(pool, user_id, deployment_mode).await?;
-    let attachments_by_item = if attachments_enabled {
-        load_item_attachments(pool, std::slice::from_ref(&item_row)).await?
-    } else {
-        HashMap::new()
-    };
+    let attachments_by_item = load_item_attachments(pool, std::slice::from_ref(&item_row)).await?;
 
     Ok(VaultItemDetailsResponse {
         attachments: attachments_by_item
@@ -831,7 +815,6 @@ pub(crate) async fn apply_restore_item(
 /// Collapsing them into the source codes would tell a client to look at the wrong Vault.
 pub(crate) async fn apply_move_item(
     transaction: &mut Transaction<'_, Postgres>,
-    deployment_mode: DeploymentMode,
     user_id: &str,
     input: MoveItemEffectInput,
 ) -> Result<ItemEffect, AppError> {
@@ -842,9 +825,7 @@ pub(crate) async fn apply_move_item(
         "Failed to lock Item Attachment writer",
     )
     .await?;
-    if let Some((vault_id, code)) =
-        move_rejection(transaction, deployment_mode, user_id, &input).await?
-    {
+    if let Some((vault_id, code)) = move_rejection(transaction, user_id, &input).await? {
         return reject_item_operation(
             transaction,
             REJECTED,
@@ -971,7 +952,6 @@ fn is_storable_move(input: &MoveItemEffectInput) -> bool {
 /// the update itself to check.
 async fn move_rejection(
     transaction: &mut Transaction<'_, Postgres>,
-    deployment_mode: DeploymentMode,
     user_id: &str,
     input: &MoveItemEffectInput,
 ) -> Result<Option<(Option<String>, OperationRejectionCode)>, AppError> {
@@ -1037,11 +1017,7 @@ async fn move_rejection(
         })
         .collect::<Vec<_>>();
     expected.sort();
-    // Files need a plan that includes them, also to move them.
-    if current != expected
-        || (!current.is_empty()
-            && !attachments_enabled_for_user(&mut **transaction, user_id, deployment_mode).await?)
-    {
+    if current != expected {
         let code = OperationRejectionCode::AttachmentStateConflict;
         return Ok(Some((Some(input.source_vault_id.clone()), code)));
     }

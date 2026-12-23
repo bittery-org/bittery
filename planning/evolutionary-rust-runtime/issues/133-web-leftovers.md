@@ -1,7 +1,7 @@
 # 133 — Small faults on the Web, second part
 
 Status: ready-for-agent
-Blocked by: 135
+Blocked by: none
 
 - The public share page leaves out what it has no place for: own fields, further websites, addresses, phone numbers
   and passport data. Whoever shares an Item believes that all of it arrives. Show everything that was shared.

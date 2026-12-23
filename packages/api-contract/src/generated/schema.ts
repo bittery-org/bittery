@@ -196,38 +196,6 @@ export interface paths {
         readonly patch?: never;
         readonly trace?: never;
     };
-    readonly "/api/v1/auth/signup-verifications": {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        readonly get?: never;
-        readonly put?: never;
-        readonly post: operations["requestSignupVerification"];
-        readonly delete?: never;
-        readonly options?: never;
-        readonly head?: never;
-        readonly patch?: never;
-        readonly trace?: never;
-    };
-    readonly "/api/v1/auth/signup-verifications/verify": {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        readonly get?: never;
-        readonly put?: never;
-        readonly post: operations["verifySignupVerification"];
-        readonly delete?: never;
-        readonly options?: never;
-        readonly head?: never;
-        readonly patch?: never;
-        readonly trace?: never;
-    };
     readonly "/api/v1/auth/signups": {
         readonly parameters: {
             readonly query?: never;
@@ -238,102 +206,6 @@ export interface paths {
         readonly get?: never;
         readonly put?: never;
         readonly post: operations["signup"];
-        readonly delete?: never;
-        readonly options?: never;
-        readonly head?: never;
-        readonly patch?: never;
-        readonly trace?: never;
-    };
-    readonly "/api/v1/billing/attachment-usage": {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        readonly get: operations["getAttachmentUsage"];
-        readonly put?: never;
-        readonly post?: never;
-        readonly delete?: never;
-        readonly options?: never;
-        readonly head?: never;
-        readonly patch?: never;
-        readonly trace?: never;
-    };
-    readonly "/api/v1/billing/checkout-sessions": {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        readonly get?: never;
-        readonly put?: never;
-        readonly post: operations["createBillingCheckoutSession"];
-        readonly delete?: never;
-        readonly options?: never;
-        readonly head?: never;
-        readonly patch?: never;
-        readonly trace?: never;
-    };
-    readonly "/api/v1/billing/entitlements": {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        readonly get: operations["getBillingEntitlements"];
-        readonly put?: never;
-        readonly post?: never;
-        readonly delete?: never;
-        readonly options?: never;
-        readonly head?: never;
-        readonly patch?: never;
-        readonly trace?: never;
-    };
-    readonly "/api/v1/billing/portal-sessions": {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        readonly get?: never;
-        readonly put?: never;
-        readonly post: operations["createBillingPortalSession"];
-        readonly delete?: never;
-        readonly options?: never;
-        readonly head?: never;
-        readonly patch?: never;
-        readonly trace?: never;
-    };
-    readonly "/api/v1/billing/status": {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        readonly get: operations["getBillingStatus"];
-        readonly put?: never;
-        readonly post?: never;
-        readonly delete?: never;
-        readonly options?: never;
-        readonly head?: never;
-        readonly patch?: never;
-        readonly trace?: never;
-    };
-    readonly "/api/v1/billing/team-seats/addition-preview": {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        readonly get: operations["previewAdditionalTeamSeat"];
-        readonly put?: never;
-        readonly post?: never;
         readonly delete?: never;
         readonly options?: never;
         readonly head?: never;
@@ -740,22 +612,6 @@ export interface paths {
         readonly patch?: never;
         readonly trace?: never;
     };
-    readonly "/api/v1/teams": {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        readonly get?: never;
-        readonly put?: never;
-        readonly post: operations["createTeam"];
-        readonly delete?: never;
-        readonly options?: never;
-        readonly head?: never;
-        readonly patch?: never;
-        readonly trace?: never;
-    };
     readonly "/api/v1/teams/current": {
         readonly parameters: {
             readonly query?: never;
@@ -782,7 +638,7 @@ export interface paths {
         readonly get: operations["getTeam"];
         readonly put?: never;
         readonly post?: never;
-        readonly delete: operations["deleteTeam"];
+        readonly delete?: never;
         readonly options?: never;
         readonly head?: never;
         readonly patch: operations["updateTeam"];
@@ -1450,12 +1306,6 @@ export interface components {
             readonly key: string;
             readonly uploadUrl: string;
         };
-        readonly AttachmentUsageResponse: {
-            readonly attachmentsEnabled: boolean;
-            readonly committedStorageBytes: components["schemas"]["DecimalString"];
-            readonly mode: string;
-            readonly quotaBytes?: components["schemas"]["DecimalString"] | null;
-        };
         /** @enum {string} */
         readonly AuditActionGroup: "auth" | "team" | "vault" | "item" | "share" | "other";
         readonly AuditEventsResponse: {
@@ -1485,48 +1335,6 @@ export interface components {
             readonly vaultImageUrl?: string | null;
             readonly vaultName: string;
             readonly vaultType: components["schemas"]["VaultType"];
-        };
-        readonly BillingEntitlements: {
-            readonly attachments: boolean;
-            readonly billingPortal: boolean;
-            readonly sentinel: boolean;
-            readonly shareLinks: boolean;
-            readonly teamManagement: boolean;
-            readonly vaultSharing: boolean;
-        };
-        readonly BillingEntitlementsResponse: {
-            readonly billingEnabled: boolean;
-            readonly entitlements: components["schemas"]["BillingEntitlements"];
-            readonly isActive: boolean;
-            readonly limits: components["schemas"]["EntitlementLimits"];
-            readonly mode: string;
-            readonly plan: components["schemas"]["BillingPlan"];
-            readonly status: components["schemas"]["BillingStatus"];
-        };
-        /**
-         * @description Billing plan — maps to PostgreSQL `billing_plan` enum.
-         * @enum {string}
-         */
-        readonly BillingPlan: "free" | "personal" | "family" | "team";
-        /**
-         * @description Billing status — maps to PostgreSQL `billing_status` enum.
-         * @enum {string}
-         */
-        readonly BillingStatus: "none" | "incomplete" | "trialing" | "active" | "past_due" | "canceled" | "unpaid";
-        readonly BillingStatusResponse: {
-            readonly cancelAtPeriodEnd: boolean;
-            readonly currentPeriodEnd?: string | null;
-            readonly enabled: boolean;
-            readonly isActive: boolean;
-            readonly isStripeConfigured: boolean;
-            readonly plan: components["schemas"]["BillingPlan"];
-            readonly requiresPayment: boolean;
-            /** Format: int32 */
-            readonly seatsPurchased?: number | null;
-            readonly status: components["schemas"]["BillingStatus"];
-            readonly stripeCustomerId?: string | null;
-            readonly stripePriceId?: string | null;
-            readonly stripeSubscriptionId?: string | null;
         };
         readonly BootstrapAttachmentResponse: {
             readonly attachmentKeyAlgorithm: string;
@@ -1612,15 +1420,6 @@ export interface components {
             readonly favorite?: boolean | null;
             readonly itemId: string;
         };
-        /** @enum {string} */
-        readonly CheckoutPlan: "personal" | "family" | "team";
-        readonly CheckoutSessionRequest: {
-            readonly plan?: components["schemas"]["CheckoutPlan"] | null;
-        };
-        readonly CheckoutSessionResponse: {
-            readonly sessionId: string;
-            readonly url: string;
-        };
         readonly ConvertVaultBody: {
             readonly targetType: components["schemas"]["VaultType"];
         };
@@ -1669,7 +1468,7 @@ export interface components {
             readonly tokenHash: string;
         };
         /** @enum {string} */
-        readonly CreateShareOperationRejectionCode: "item_not_found" | "vault_read_only" | "share_entitlement_denied" | "share_limit_reached";
+        readonly CreateShareOperationRejectionCode: "item_not_found" | "vault_read_only";
         /**
          * @description The non-secret answer retained for Share creation. The raw token and Share key exist only in
          *     the Client that asked, and can never be reconstructed from this value.
@@ -1685,10 +1484,6 @@ export interface components {
             /** @enum {string} */
             readonly status: "rejected";
         };
-        readonly CreateTeamRequest: {
-            readonly name: string;
-            readonly teamType?: components["schemas"]["TeamType"] | null;
-        };
         readonly CreateVaultBody: {
             readonly encryptedVaultKey: string;
             readonly icon: string;
@@ -1696,7 +1491,7 @@ export interface components {
             readonly vaultType: components["schemas"]["VaultType"];
         };
         /** @enum {string} */
-        readonly CreateVaultOperationRejectionCode: "vault_id_conflict" | "team_membership_required" | "vault_sharing_entitlement_denied" | "shared_vault_limit_reached";
+        readonly CreateVaultOperationRejectionCode: "vault_id_conflict" | "team_membership_required";
         /** @description The closed, non-secret answer retained for Vault creation. */
         readonly CreateVaultOperationResult: {
             /** @enum {string} */
@@ -1931,17 +1726,11 @@ export interface components {
             /** Format: int32 */
             readonly vaultKeyVersion: number;
         };
-        readonly EntitlementLimits: {
-            readonly attachmentMaxFileSizeBytes?: components["schemas"]["DecimalString"] | null;
-            readonly attachmentStorageBytes?: components["schemas"]["DecimalString"] | null;
-            readonly shareLinks?: components["schemas"]["DecimalString"] | null;
-            readonly sharedVaults?: components["schemas"]["DecimalString"] | null;
-        };
         /**
          * @description A stable, machine-readable Bittery error code.
          * @enum {string}
          */
-        readonly ErrorCode: "INTERNAL_ERROR" | "BAD_REQUEST" | "NOT_FOUND" | "FORBIDDEN" | "UNAUTHORIZED" | "CONFLICT" | "RATE_LIMITED" | "PAYLOAD_TOO_LARGE" | "INVALID_REQUEST" | "UNSUPPORTED_MEDIA_TYPE" | "PRECONDITION_REQUIRED" | "VERSION_CONFLICT" | "API_ROUTE_NOT_FOUND" | "METHOD_NOT_ALLOWED" | "SERVICE_UNAVAILABLE" | "INVALID_QUERY" | "INVALID_PAGE_LIMIT" | "INVALID_LIMIT" | "INVALID_CURSOR" | "INVALID_IF_MATCH" | "INVALID_VERSION" | "INVALID_ITEM_STATE" | "INVALID_EMAIL" | "ACCOUNT_DELETION_CONFIRMATION_MISMATCH" | "ACCOUNT_DELETION_BLOCKED" | "FIELD_CANNOT_BE_CLEARED" | "SEARCH_TOO_LONG" | "TOO_MANY_HIDDEN_VAULTS" | "INVALID_IDEMPOTENCY_KEY" | "IDEMPOTENCY_NOT_ALLOWED" | "INVALID_OPERATION_ID" | "OPERATION_ID_REUSED" | "OPERATION_OUTCOME_NOT_FOUND" | "ATTACHMENT_QUOTA_EXCEEDED" | "VAULT_KEY_SUPERSEDED" | "RECENT_SIGN_IN_REQUIRED";
+        readonly ErrorCode: "INTERNAL_ERROR" | "BAD_REQUEST" | "NOT_FOUND" | "FORBIDDEN" | "UNAUTHORIZED" | "CONFLICT" | "RATE_LIMITED" | "PAYLOAD_TOO_LARGE" | "INVALID_REQUEST" | "UNSUPPORTED_MEDIA_TYPE" | "PRECONDITION_REQUIRED" | "VERSION_CONFLICT" | "API_ROUTE_NOT_FOUND" | "METHOD_NOT_ALLOWED" | "SERVICE_UNAVAILABLE" | "INVALID_QUERY" | "INVALID_PAGE_LIMIT" | "INVALID_LIMIT" | "INVALID_CURSOR" | "INVALID_IF_MATCH" | "INVALID_VERSION" | "INVALID_ITEM_STATE" | "INVALID_EMAIL" | "ACCOUNT_DELETION_CONFIRMATION_MISMATCH" | "ACCOUNT_DELETION_BLOCKED" | "FIELD_CANNOT_BE_CLEARED" | "SEARCH_TOO_LONG" | "TOO_MANY_HIDDEN_VAULTS" | "INVALID_IDEMPOTENCY_KEY" | "IDEMPOTENCY_NOT_ALLOWED" | "INVALID_OPERATION_ID" | "OPERATION_ID_REUSED" | "OPERATION_OUTCOME_NOT_FOUND" | "VAULT_KEY_SUPERSEDED" | "RECENT_SIGN_IN_REQUIRED";
         /** @enum {string} */
         readonly EventSource: "audit_log" | "share_access_log";
         readonly FavoriteBody: {
@@ -2256,9 +2045,6 @@ export interface components {
             /** Format: int32 */
             readonly vaultKeyVersion: number;
         };
-        readonly PortalSessionResponse: {
-            readonly url: string;
-        };
         readonly PreparationPage: {
             readonly nextCursor?: string | null;
             readonly records: readonly components["schemas"]["PreparationRecord"][];
@@ -2327,18 +2113,12 @@ export interface components {
             readonly token: string;
         };
         readonly RegistrationMetadata: {
+            /** @description True until the first person has signed up. */
             readonly allowPublicSignup: boolean;
-            readonly billingEnabled: boolean;
-            readonly mode: string;
-            readonly reason?: string | null;
-            readonly requiresEmailVerification: boolean;
         };
         readonly RegistrationStatusResponse: {
+            /** @description True until the first person has signed up. */
             readonly allowPublicSignup: boolean;
-            readonly billingEnabled: boolean;
-            readonly mode: string;
-            readonly reason?: string | null;
-            readonly requiresEmailVerification: boolean;
         };
         /** @description The Vaults that others still use. Each of them is due for a new key. */
         readonly RemoveTeamMemberResponse: {
@@ -2460,12 +2240,9 @@ export interface components {
             readonly invitationToken?: string | null;
             readonly kdfParams: components["schemas"]["KdfParamsRequest"];
             readonly name: string;
-            readonly organizationName?: string | null;
-            readonly plan?: string | null;
             readonly publicKey: string;
             readonly recoveryKeyHint: string;
             readonly secretKeyHint: string;
-            readonly signupVerificationToken: string;
             readonly srpSalt: string;
             readonly srpVerifier: string;
             readonly userId?: string | null;
@@ -2479,10 +2256,6 @@ export interface components {
             readonly user: components["schemas"]["AuthUserResponse"];
             readonly userId: string;
             readonly vaultKeys: components["schemas"]["CursorPage_AuthVaultKeyResponse"];
-        };
-        readonly SignupVerificationRequest: {
-            readonly email: string;
-            readonly invitationToken?: string | null;
         };
         readonly StageRequest: {
             readonly outputs: readonly components["schemas"]["StagedOutput"][];
@@ -2536,8 +2309,6 @@ export interface components {
             readonly id: string;
             readonly imageUrl?: string | null;
             readonly memberCount: components["schemas"]["DecimalString"];
-            /** Format: int32 */
-            readonly memberLimit?: number | null;
             readonly name: string;
             readonly ownerId: string;
             readonly ownerName: string;
@@ -2588,24 +2359,11 @@ export interface components {
          * @enum {string}
          */
         readonly TeamRole: "owner" | "admin" | "member";
-        readonly TeamSeatInvoicePreviewLineResponse: {
-            readonly amountCents: components["schemas"]["DecimalString"];
-            readonly currency: string;
-            readonly description: string;
-            readonly id: string;
-            readonly isProration: boolean;
-            readonly periodEnd: string;
-            readonly periodStart: string;
-            readonly quantity?: components["schemas"]["DecimalString"] | null;
-            readonly unitAmountCents?: components["schemas"]["DecimalString"] | null;
-        };
         readonly TeamSummaryResponse: {
             readonly createdAt: string;
             readonly id: string;
             readonly imageUrl?: string | null;
             readonly memberCount: components["schemas"]["DecimalString"];
-            /** Format: int32 */
-            readonly memberLimit?: number | null;
             readonly name: string;
             readonly ownerId: string;
             readonly role: components["schemas"]["TeamRole"];
@@ -2615,7 +2373,7 @@ export interface components {
          * @description Team type — maps to PostgreSQL `team_type` enum.
          * @enum {string}
          */
-        readonly TeamType: "personal" | "family" | "organization";
+        readonly TeamType: "personal" | "organization";
         readonly TeamVaultResponse: {
             readonly encryptedVaultKey?: string | null;
             readonly id: string;
@@ -2770,15 +2528,6 @@ export interface components {
         };
         readonly VerifyRecoveryResponse: {
             readonly recoveryToken?: string | null;
-            readonly success: boolean;
-        };
-        readonly VerifySignupVerificationRequest: {
-            readonly code: string;
-            readonly email: string;
-            readonly invitationToken?: string | null;
-        };
-        readonly VerifySignupVerificationResponse: {
-            readonly signupVerificationToken?: string | null;
             readonly success: boolean;
         };
     };
@@ -3673,112 +3422,6 @@ export interface operations {
             };
         };
     };
-    readonly requestSignupVerification: {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        readonly requestBody: {
-            readonly content: {
-                readonly "application/json": components["schemas"]["SignupVerificationRequest"];
-            };
-        };
-        readonly responses: {
-            /** @description Accepted */
-            readonly 202: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["SuccessResponse"];
-                };
-            };
-            /** @description Bad Request */
-            readonly 400: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Forbidden */
-            readonly 403: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Too Many Requests */
-            readonly 429: {
-                headers: {
-                    /** @description Seconds before retrying */
-                    readonly "Retry-After"?: string;
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-        };
-    };
-    readonly verifySignupVerification: {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        readonly requestBody: {
-            readonly content: {
-                readonly "application/json": components["schemas"]["VerifySignupVerificationRequest"];
-            };
-        };
-        readonly responses: {
-            /** @description OK */
-            readonly 200: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["VerifySignupVerificationResponse"];
-                };
-            };
-            /** @description Bad Request */
-            readonly 400: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Not Found */
-            readonly 404: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Too Many Requests */
-            readonly 429: {
-                headers: {
-                    /** @description Seconds before retrying */
-                    readonly "Retry-After"?: string;
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-        };
-    };
     readonly signup: {
         readonly parameters: {
             readonly query?: never;
@@ -3803,15 +3446,6 @@ export interface operations {
             };
             /** @description Bad Request */
             readonly 400: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Signup verification token is missing or invalid */
-            readonly 401: {
                 headers: {
                     readonly [name: string]: unknown;
                 };
@@ -3851,407 +3485,6 @@ export interface operations {
                 headers: {
                     /** @description Seconds before retrying */
                     readonly "Retry-After"?: string;
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-        };
-    };
-    readonly getAttachmentUsage: {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        readonly requestBody?: never;
-        readonly responses: {
-            /** @description OK */
-            readonly 200: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["AttachmentUsageResponse"];
-                };
-            };
-            /** @description Bad request */
-            readonly 400: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Authentication required */
-            readonly 401: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Forbidden */
-            readonly 403: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Not found */
-            readonly 404: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Internal error */
-            readonly 500: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-        };
-    };
-    readonly createBillingCheckoutSession: {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        readonly requestBody: {
-            readonly content: {
-                readonly "application/json": components["schemas"]["CheckoutSessionRequest"];
-            };
-        };
-        readonly responses: {
-            /** @description OK */
-            readonly 200: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["CheckoutSessionResponse"];
-                };
-            };
-            /** @description Bad request */
-            readonly 400: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Authentication required */
-            readonly 401: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Forbidden */
-            readonly 403: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Not found */
-            readonly 404: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Internal error */
-            readonly 500: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-        };
-    };
-    readonly getBillingEntitlements: {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        readonly requestBody?: never;
-        readonly responses: {
-            /** @description OK */
-            readonly 200: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["BillingEntitlementsResponse"];
-                };
-            };
-            /** @description Bad request */
-            readonly 400: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Authentication required */
-            readonly 401: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Forbidden */
-            readonly 403: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Not found */
-            readonly 404: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Internal error */
-            readonly 500: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-        };
-    };
-    readonly createBillingPortalSession: {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        readonly requestBody?: never;
-        readonly responses: {
-            /** @description OK */
-            readonly 200: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["PortalSessionResponse"];
-                };
-            };
-            /** @description Bad request */
-            readonly 400: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Authentication required */
-            readonly 401: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Forbidden */
-            readonly 403: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Not found */
-            readonly 404: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Internal error */
-            readonly 500: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-        };
-    };
-    readonly getBillingStatus: {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        readonly requestBody?: never;
-        readonly responses: {
-            /** @description OK */
-            readonly 200: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["BillingStatusResponse"];
-                };
-            };
-            /** @description Bad request */
-            readonly 400: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Authentication required */
-            readonly 401: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Forbidden */
-            readonly 403: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Not found */
-            readonly 404: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Internal error */
-            readonly 500: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-        };
-    };
-    readonly previewAdditionalTeamSeat: {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        readonly requestBody?: never;
-        readonly responses: {
-            /** @description OK */
-            readonly 200: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": {
-                        readonly currency: string;
-                        readonly currentQuantity: components["schemas"]["DecimalString"];
-                        readonly estimatedNextPaymentCents: components["schemas"]["DecimalString"];
-                        readonly lines: readonly components["schemas"]["TeamSeatInvoicePreviewLineResponse"][];
-                        readonly nextQuantity: components["schemas"]["DecimalString"];
-                        readonly totalLineItemsCents: components["schemas"]["DecimalString"];
-                    } | null;
-                };
-            };
-            /** @description Bad request */
-            readonly 400: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Authentication required */
-            readonly 401: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Forbidden */
-            readonly 403: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Not found */
-            readonly 404: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Internal error */
-            readonly 500: {
-                headers: {
                     readonly [name: string]: unknown;
                 };
                 content: {
@@ -6873,104 +6106,6 @@ export interface operations {
             };
         };
     };
-    readonly createTeam: {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        readonly requestBody: {
-            readonly content: {
-                readonly "application/json": components["schemas"]["CreateTeamRequest"];
-            };
-        };
-        readonly responses: {
-            /** @description OK */
-            readonly 200: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["SuccessResponse"];
-                };
-            };
-            /** @description Bad request */
-            readonly 400: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Authentication required */
-            readonly 401: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Forbidden */
-            readonly 403: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Not found */
-            readonly 404: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Conflict */
-            readonly 409: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Unsupported media type */
-            readonly 415: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Rate limited */
-            readonly 429: {
-                headers: {
-                    /** @description Seconds before retrying */
-                    readonly "Retry-After"?: string;
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Internal error */
-            readonly 500: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-        };
-    };
     readonly getCurrentTeam: {
         readonly parameters: {
             readonly query?: never;
@@ -7083,102 +6218,6 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["TeamDetailsResponse"];
-                };
-            };
-            /** @description Bad request */
-            readonly 400: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Authentication required */
-            readonly 401: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Forbidden */
-            readonly 403: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Not found */
-            readonly 404: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Conflict */
-            readonly 409: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Unsupported media type */
-            readonly 415: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Rate limited */
-            readonly 429: {
-                headers: {
-                    /** @description Seconds before retrying */
-                    readonly "Retry-After"?: string;
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Internal error */
-            readonly 500: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-        };
-    };
-    readonly deleteTeam: {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path: {
-                readonly teamId: string;
-            };
-            readonly cookie?: never;
-        };
-        readonly requestBody?: never;
-        readonly responses: {
-            /** @description OK */
-            readonly 200: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["SuccessResponse"];
                 };
             };
             /** @description Bad request */

@@ -1,40 +1,28 @@
-# 135 — Self-hosted only: remove Bittery Cloud and billing
+# 135 — Switch off the hosted service
 
-Status: ready-for-agent
+Status: ready-for-human
 Blocked by: none
 
-Maintainer decision, 2026-12-23: Bittery is software that people host themselves. The hosted service with its
-plans goes away, and `app.bittery.com` is switched off, not kept as a demo. The maintainer agreed to steps 1 to
-5. The switch-off itself (step 6) needs a separate go.
+Bittery is only self-hosted ([ADR 0016](../../../docs/adr/0016-bittery-is-only-self-hosted.md)). The code, the
+documentation and the tests no longer know a hosted service. The service itself is still running, and only the
+maintainer can end it, or somebody after a separate go.
 
-The rule for every place in the code: what a self-hosted Server does today is what Bittery does. It already
-enables everything without a plan, so checks of plans, limits and modes disappear instead of being replaced.
+Know this before the branch reaches `main`:
 
-1. **ADR and words.** A short ADR for the decision. `CONTEXT.md` loses "Bittery Cloud"; "Self-hosted" becomes
-   simply the Server. The licence stays.
-2. **Server.** Delete `domains/billing`, `integrations/stripe.rs`, `DeploymentMode`, the three `BITTERY_*` mode
-   and Cloud settings, entitlements, storage, share, connection and member limits that come from a plan, the
-   confirmation of an email at signup, and Team types that only a plan creates. A new migration drops the
-   billing columns, types and `stripe_event_log`. Signup stays as it is: the first person becomes the
-   administrator, everybody else needs an Invitation.
-3. **Core and clients.** Delete the billing commands, entitlements in the Team page, "not in plan" refusals and
-   their texts, the Billing page, the checkout after signup and the plan choice.
-4. **Server address.** The Web app uses the Server it was loaded from. Desktop, Extension and the native apps
-   ask for the address first, remember it and suggest nothing. `VITE_SERVER_URL` remains for development.
-5. **Tests, CI and texts.** One browser project against one kind of Server replaces `cloud` and `self-hosted`,
-   also in `CLAUDE.md` and `ci.yml`. A fixture creates the Team and the Invitation for each test, because there
-   is no open signup. README, documentation and marketing lead to the self-hosting guide instead of
-   `app.bittery.com`; prices, waitlist, terms, privacy, FAQ and roadmap follow. Agree with GitHub issue 46.
-6. **Switch-off, by the maintainer or after a separate go:** look at what the hosted database and storage still
-   hold, back it up or delete it, end the Stripe products, take down the deployment, `api.bittery.com`,
-   `app.bittery.com` and the status page, redirect the old address, then delete `deploy/railway`.
+- A deployment that follows `main` runs the migration `self_hosted_only`. It drops the Stripe columns and tables
+  and `beta_waitlist` for good. The hosted database has no users and its content does not matter, so no backup is
+  needed.
+- The Server does not start without `WEB_APP_URL`, and the Railway template does not set it.
 
-Tickets this changes: 123 (upload test against the hosted storage) is deleted with step 2, because five storage
-services that people host themselves pass it. 132 loses its part about paid plans. Question 3 of
-`android-design.md` is answered by step 4.
+Then:
+
+1. End the Stripe products.
+2. Take down the deployment, `api.bittery.com`, `app.bittery.com` and the status page, with the database and the
+   storage.
+3. Redirect the old address.
+4. Delete `deploy/railway`, `docs/railway.md` and their job in `ci.yml`. Decide then whether the self-hosting guide
+   keeps its page about Railway; the link to the template there is still a placeholder.
 
 ## Done when
 
-`git grep -i "stripe\|billing\|entitlement\|bittery cloud\|DeploymentMode"` finds only merged migrations, Git
-history and the ADR. A new Server starts with fewer settings than today, and both CI commands and the whole
-browser suite pass.
+`app.bittery.com` leads to the website and nothing hosted is left.

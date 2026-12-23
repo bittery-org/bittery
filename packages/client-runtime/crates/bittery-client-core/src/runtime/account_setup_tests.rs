@@ -3,7 +3,7 @@
 use super::*;
 use crate::{
     replica::{OperationKind, OperationRecord},
-    InvitationToken, SignupPlan,
+    InvitationToken,
 };
 #[path = "account_deletion_tests.rs"]
 mod account_deletion;
@@ -323,8 +323,8 @@ impl SetupServer {
             );
         }
         match path {
-            "auth/signups" if text("signupVerificationToken") == "expired" => {
-                (401, problem(401, "Invalid signup verification"))
+            "auth/signups" if body["invitationToken"] == "expired" => {
+                (400, problem(400, "Invitation has expired"))
             }
             "auth/signups" => {
                 let email = text("email");
@@ -615,22 +615,19 @@ impl Device {
     }
 }
 
-fn signup_with(token: &str, invitation: Option<&str>, plan: Option<SignupPlan>) -> RuntimeRequest {
+fn signup_with(invitation: Option<&str>) -> RuntimeRequest {
     RuntimeRequest::CompleteSignup {
         server_url: "https://vault.example.com".into(),
         email: "  Alice@Example.com ".into(),
         name: "Alice".into(),
         master_password: PASSWORD.into(),
-        signup_verification_token: token.into(),
         invitation_token: invitation.map(|token| InvitationToken::from(token.to_owned())),
-        plan,
-        organization_name: None,
         insecure_transport_confirmed: false,
     }
 }
 
 fn signup() -> RuntimeRequest {
-    signup_with("signup-token-secret", None, Some(SignupPlan::Free))
+    signup_with(None)
 }
 
 /// Opens what the Server stores exactly as `vault-crypto.ts` does, and returns the master unlock key.
@@ -682,19 +679,12 @@ fn open_keys(user: &StoredUser, email: &str, password: &str, secret_key: &str) -
 
 #[tokio::test]
 async fn every_way_to_sign_up_ends_in_an_unlocked_account() {
-    for (token, invitation, plan) in [
-        ("signup-token-secret", None, Some(SignupPlan::Team)),
-        ("signup-token-secret", Some("invitation-token-secret"), None),
-        // The first administrator of a self-hosted Server verifies no email address.
-        ("", None, None),
-    ] {
+    // The first person on a Server has no Invitation.
+    for invitation in [None, Some("invitation-token-secret")] {
         let server = SetupServer::new();
         let device = Device::new(&server).await;
         let kit = device.prepare().await;
-        let response = device
-            .request(signup_with(token, invitation, plan))
-            .await
-            .unwrap();
+        let response = device.request(signup_with(invitation)).await.unwrap();
 
         assert!(matches!(
             response,
@@ -705,9 +695,7 @@ async fn every_way_to_sign_up_ends_in_an_unlocked_account() {
         assert_eq!(device.access(), [AccountAccessState::Unlocked]);
         let sent = &server.sent("auth/signups")[0];
         assert_eq!(sent["email"], EMAIL);
-        assert_eq!(sent["signupVerificationToken"], token);
         assert_eq!(sent["invitationToken"].as_str(), invitation);
-        assert_eq!(sent["plan"].as_str(), plan.map(SignupPlan::as_str));
         assert_eq!(sent["recoveryKeyHint"], kit.recovery_key[..9]);
         open_as_the_person(&server.user(), PASSWORD, &kit);
     }
@@ -727,7 +715,7 @@ async fn no_secret_leaves_core_except_the_two_keys_of_the_kit() {
     let status = serde_json::to_string(&runtime_status(&device.runtime)).unwrap();
     let debug = format!(
         "{recovered:?} {:?} {:?} {:?}",
-        signup_with("signup-token-secret", Some("invitation-token-secret"), None),
+        signup_with(Some("invitation-token-secret")),
         RuntimeRequest::RecoverAccount {
             recovery_key: kit.recovery_key.as_str().into(),
             new_master_password: NEW_PASSWORD.into(),
@@ -770,10 +758,10 @@ async fn a_refused_signup_creates_nothing_and_drops_the_prepared_keys() {
 
     device.prepare().await;
     let expired = device
-        .request(signup_with("expired", None, None))
+        .request(signup_with(Some("expired")))
         .await
         .unwrap_err();
-    assert_eq!(expired.team_page_problem.unwrap().status, 401);
+    assert_eq!(expired.message, "Invitation has expired");
 }
 
 #[tokio::test]

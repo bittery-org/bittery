@@ -210,78 +210,14 @@ closed_enum!(VaultType, "vault_type", {
 pub enum TeamType {
     #[serde(rename = "personal")]
     Personal,
-    #[serde(rename = "family")]
-    Family,
     #[serde(rename = "organization")]
     Organization,
 }
 
 closed_enum!(TeamType, "team_type", {
     Personal => "personal",
-    Family => "family",
     Organization => "organization",
 });
-
-/// Billing plan — maps to PostgreSQL `billing_plan` enum.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-pub enum BillingPlan {
-    #[serde(rename = "free")]
-    Free,
-    #[serde(rename = "personal")]
-    Personal,
-    #[serde(rename = "family")]
-    Family,
-    #[serde(rename = "team")]
-    Team,
-}
-
-closed_enum!(BillingPlan, "billing_plan", {
-    Free => "free",
-    Personal => "personal",
-    Family => "family",
-    Team => "team",
-});
-
-impl BillingPlan {
-    pub fn is_paid(&self) -> bool {
-        !matches!(self, Self::Free)
-    }
-}
-
-/// Billing status — maps to PostgreSQL `billing_status` enum.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-pub enum BillingStatus {
-    #[serde(rename = "none")]
-    None,
-    #[serde(rename = "incomplete")]
-    Incomplete,
-    #[serde(rename = "trialing")]
-    Trialing,
-    #[serde(rename = "active")]
-    Active,
-    #[serde(rename = "past_due")]
-    PastDue,
-    #[serde(rename = "canceled")]
-    Canceled,
-    #[serde(rename = "unpaid")]
-    Unpaid,
-}
-
-closed_enum!(BillingStatus, "billing_status", {
-    None => "none",
-    Incomplete => "incomplete",
-    Trialing => "trialing",
-    Active => "active",
-    PastDue => "past_due",
-    Canceled => "canceled",
-    Unpaid => "unpaid",
-});
-
-impl BillingStatus {
-    pub fn is_active(&self) -> bool {
-        matches!(self, Self::Active | Self::Trialing)
-    }
-}
 
 /// Invitation status — maps to PostgreSQL `invitation_status` enum.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -516,12 +452,8 @@ pub enum OperationRejectionCode {
     TargetVaultAccessDenied,
     TargetVaultReadOnly,
     AttachmentStateConflict,
-    ShareEntitlementDenied,
-    ShareLimitReached,
     VaultIdConflict,
     TeamMembershipRequired,
-    VaultSharingEntitlementDenied,
-    SharedVaultLimitReached,
     VaultKeySuperseded,
 }
 
@@ -538,12 +470,8 @@ closed_enum!(OperationRejectionCode, "operation_rejection_code", {
     TargetVaultAccessDenied => "target_vault_access_denied",
     TargetVaultReadOnly => "target_vault_read_only",
     AttachmentStateConflict => "attachment_state_conflict",
-    ShareEntitlementDenied => "share_entitlement_denied",
-    ShareLimitReached => "share_limit_reached",
     VaultIdConflict => "vault_id_conflict",
     TeamMembershipRequired => "team_membership_required",
-    VaultSharingEntitlementDenied => "vault_sharing_entitlement_denied",
-    SharedVaultLimitReached => "shared_vault_limit_reached",
     VaultKeySuperseded => "vault_key_superseded",
 });
 

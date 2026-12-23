@@ -13,7 +13,6 @@ use tracing::warn;
 
 use crate::config::Config;
 use crate::integrations::storage::object_storage_from_config;
-use crate::integrations::stripe::StripeBillingGateway;
 use crate::{
     build_rate_limiter, create_app, db, init_redis, validate_sync_fanout_requirement, AppState,
     EdgeHttpConfig, JobRunner, SyncPubSub,
@@ -50,17 +49,11 @@ impl ServerRuntime {
             .map_err(std::io::Error::other)?;
 
         let object_storage = object_storage_from_config(&config.storage)?;
-        let billing_gateway = StripeBillingGateway::from_config(&config.stripe)?;
         let mut state = AppState::from_pool_with_config(pool.clone(), Arc::clone(&config))
             .with_object_storage(object_storage)
-            .with_rate_limiter(rate_limiter)
-            .with_redis(redis.clone());
-        if let Some(gateway) = billing_gateway {
-            state = state.with_billing_gateway(Arc::new(gateway));
-        }
+            .with_rate_limiter(rate_limiter);
         let mut redis_sync_pubsub = None;
         if let Some(redis) = redis {
-            state.connection_registry.load_scripts().await?;
             let sync_pubsub = Arc::new(SyncPubSub::with_redis(redis).await);
             state = state.with_sync_pubsub((*sync_pubsub).clone());
             redis_sync_pubsub = Some(sync_pubsub);

@@ -5,10 +5,10 @@ import {
 	generateTestUser,
 	signIn,
 	signUp,
+	signUpFromInvite,
 	type TestUser,
 	test,
 } from "../fixtures/auth";
-import { activateTeamPlan } from "../fixtures/billing";
 import { uiText } from "../fixtures/messages";
 import { PAGE_NAMED_PICTURE, PNG_PICTURE } from "../fixtures/pictures";
 import {
@@ -19,7 +19,6 @@ import {
 	openTeamPage,
 	openTeamTab,
 	readOwnFingerprint,
-	signUpFromInvite,
 } from "../fixtures/team";
 import {
 	createItem,
@@ -39,17 +38,12 @@ import {
  * member removal, and the three ways a member stops being one - removed by an
  * owner, leaving, or deleting the account - with the new Vault key that follows.
  *
- * The owner signs up once for the whole file, on a throwaway context, and its
- * team is put on an active Team plan (see `../fixtures/billing`) because
- * `assert_team_management_entitlement` refuses every invitation on Free.
+ * The owner signs up once for the whole file, on a throwaway context.
  *
- * Four tests below pay for further signups, and there is no way around
- * it: `send_invitation` refuses any address whose user already has a `team_id`
- * and every signup creates a team, so a second team member can only ever be
- * minted by signing up through the invitation link. Removing a member and
- * leaving a team each consume that member permanently (both hand them a fresh
- * personal team), and the pending-invitation surface needs an account that
- * signed up *outside* the invitation - so the four cannot share one account.
+ * Four tests below pay for further signups. Removing a member and leaving a team each
+ * consume that member for good (both hand them a fresh personal team), and the
+ * pending-invitation surface needs an account of another team - so the four cannot share
+ * one account.
  */
 
 // Every test accumulates members, vaults and invitations on the one owner team,
@@ -99,17 +93,12 @@ test.beforeAll(async ({ browser }) => {
 	test.setTimeout(300000);
 	const context = await browser.newContext();
 	try {
-		// The Team plan's signup step is the product's only "create a team" form:
-		// it is what names the team the new account owns.
 		const ownerPage = await context.newPage();
-		owner = await signUp(ownerPage, generateTestUser(), {
-			plan: "team",
-		});
+		owner = await signUp(ownerPage, generateTestUser());
 		fingerprints.set(owner.email, await readOwnFingerprint(ownerPage));
 	} finally {
 		await context.close();
 	}
-	activateTeamPlan(owner.email);
 });
 
 /**
@@ -367,7 +356,7 @@ async function joinTeamThroughInvite(
 	return { invitee, memberPage, close: () => context.close() };
 }
 
-test("the Team plan signup names the team the new account owns", async ({
+test("the team page shows the team, its owner and nobody else", async ({
 	page,
 }) => {
 	test.setTimeout(TEST_BUDGET_MS);
@@ -390,7 +379,7 @@ test("the Team plan signup names the team the new account owns", async ({
 	const row = memberRow(page, owner.email);
 	await expect(row).toContainText(owner.name);
 	await expect(row).toContainText(uiText("team_members_badge_you"));
-	await expect(row).toContainText(uiText("team_role_owner"));
+	await expect(row).toContainText(uiText("team_members_role_owner"));
 	await expect(
 		page.getByRole("button", { name: uiText("team_invite_dialog_trigger") }),
 	).toBeVisible();
@@ -413,6 +402,10 @@ test("the owner sets and removes the picture of the team", async ({ page }) => {
 	});
 	await expect(input).toBeAttached({ timeout: VAULT_READY_TIMEOUT_MS });
 	await expect(picture).toHaveCount(0);
+	// The owner cannot leave, so nothing offers it.
+	await expect(
+		page.getByText(uiText("team_settings_danger_leave_title")),
+	).toHaveCount(0);
 
 	await input.setInputFiles(PAGE_NAMED_PICTURE);
 	await expect(
@@ -895,19 +888,17 @@ test("leaving and deleting an account leave a Vault that asks its owner for a ne
 		await expect(
 			member.getByText(uiText("team_settings_danger_leave_title")).first(),
 		).toBeVisible();
-		// Only a non-owner is offered the exit; the owner gets deletion instead.
-		await expect(
-			member.getByRole("button", {
-				name: uiText("team_delete_dialog_trigger"),
-			}),
-		).toHaveCount(0);
 
 		// Leaving needs no keys of anybody else, so nothing has to be verified first.
 		await member
 			.getByRole("button", { name: uiText("team_leave_dialog_trigger") })
 			.click();
 		const confirm = member.getByRole("alertdialog");
-		await expect(confirm).toContainText(owner.organizationName);
+		await expect(confirm).toContainText(
+			uiText("team_leave_dialog_description", {
+				teamName: owner.organizationName,
+			}),
+		);
 		await confirm
 			.getByRole("button", {
 				name: uiText("team_leave_dialog_action_confirm"),
@@ -1002,8 +993,8 @@ test("a pending invitation reaches an account that signed up on its own", async 
 	page,
 	browser,
 }) => {
-	// Pays for one second signup. It cannot be an invitation signup: this is the
-	// only way an account can exist *and* still have an invitation outstanding.
+	// Pays for one second signup, into a team of its own: an account that exists *and*
+	// still has an invitation outstanding.
 	test.setTimeout(SECOND_ACCOUNT_BUDGET_MS);
 	await signIn(page, owner);
 	await openTeamPage(page);
@@ -1036,8 +1027,7 @@ test("a pending invitation reaches an account that signed up on its own", async 
 		).toBeVisible();
 
 		// Accepting is refused: `accept_invitation_by_id` requires a null
-		// `team_id`, and an ordinary signup has already created a team of one.
-		// See the product gap called out in the step report.
+		// `team_id`, and this account has a team. Ticket 132 changes that.
 		const accept = invitedPage.getByRole("button", {
 			name: uiText("dashboard_pending_action_accept"),
 		});

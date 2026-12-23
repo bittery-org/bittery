@@ -30,11 +30,6 @@ pub struct TeamPageDetails {
     pub owner_name: String,
     pub user_role: TeamPageRole,
     pub member_count: String,
-    #[cfg_attr(
-        feature = "generators",
-        schemars(schema_with = "nullable_integer_schema")
-    )]
-    pub member_limit: Option<i32>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -74,7 +69,6 @@ pub struct TeamPageData {
     pub team: Option<TeamPageDetails>,
     pub members: Vec<TeamPageMember>,
     pub invitations: Vec<TeamPageInvitation>,
-    pub team_management_enabled: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

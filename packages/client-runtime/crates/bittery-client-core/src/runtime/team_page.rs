@@ -72,7 +72,6 @@ impl Runtime {
                     team: None,
                     members: Vec::new(),
                     invitations: Vec::new(),
-                    team_management_enabled: false,
                 }),
             });
         };
@@ -87,13 +86,8 @@ impl Runtime {
                 "Team page returned inconsistent Team authority",
             ));
         }
-        let billing: server_contract::BillingEntitlementsResponse = flow
-            .read(TeamPageHttpRoute::Entitlements)
-            .await?
-            .ok_or_else(|| missing("Team entitlements are missing"))?;
         let members: Vec<server_contract::TeamMemberResponse> =
             flow.pages(&team.id, TeamPageListKind::Members).await?;
-        // An open Invitation can be cancelled without a plan, so it has to be visible.
         let can_view_invitations = matches!(
             details.user_role,
             server_contract::TeamRole::Owner | server_contract::TeamRole::Admin
@@ -117,7 +111,6 @@ impl Runtime {
             team: Some(team_details(details)),
             members: members.into_iter().map(team_member).collect(),
             invitations: invitations.collect(),
-            team_management_enabled: billing.entitlements.team_management,
         };
         flow.publish(RuntimeResponse::TeamPage {
             page: Box::new(page),
@@ -157,7 +150,6 @@ pub(super) fn team_details(details: server_contract::TeamDetailsResponse) -> Tea
         owner_name: details.owner_name,
         user_role: role(details.user_role),
         member_count: details.member_count,
-        member_limit: details.member_limit,
         created_at: details.created_at,
         updated_at: details.updated_at,
     }

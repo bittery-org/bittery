@@ -14,7 +14,7 @@ import {
 
 const TEST_BUDGET_MS = 420_000;
 const TRANSIENT_FAILURES = 6;
-const CLOUD_API_ORIGIN = "http://localhost:3010";
+const API_ORIGIN = "http://localhost:3010";
 
 type StoredHead = { accountId: string; mark: string; payload: string };
 type StoredRow = {
@@ -25,8 +25,8 @@ type StoredRow = {
 };
 type ReplicaContents = { heads: StoredHead[]; rows: StoredRow[] };
 
-const CLOUD_SERVER_DIAGNOSTIC_LOG = new URL(
-	"../../../../node_modules/.cache/e2e-tmp/cloud-api.log",
+const SERVER_DIAGNOSTIC_LOG = new URL(
+	"../../../../node_modules/.cache/e2e-tmp/api.log",
 	import.meta.url,
 );
 
@@ -328,7 +328,7 @@ test("the Rust Runtime durably reconciles an offline create after restart and re
 			new Set([
 				JSON.stringify({
 					method: "PUT",
-					url: `${CLOUD_API_ORIGIN}/api/v1/vaults/${vaultId}/items/${itemId}`,
+					url: `${API_ORIGIN}/api/v1/vaults/${vaultId}/items/${itemId}`,
 					contentType: "application/json",
 				}),
 			]),
@@ -376,7 +376,7 @@ test("the Rust Runtime durably reconciles an offline create after restart and re
 			operation_events: 1,
 			plaintext: 0,
 		});
-		const serverDiagnostics = readFileSync(CLOUD_SERVER_DIAGNOSTIC_LOG, "utf8");
+		const serverDiagnostics = readFileSync(SERVER_DIAGNOSTIC_LOG, "utf8");
 		expect(serverDiagnostics).toContain(
 			"method=PUT path=/api/v1/vaults/{vaultId}/items/{itemId}",
 		);

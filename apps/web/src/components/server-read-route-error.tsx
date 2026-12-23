@@ -42,8 +42,8 @@ export function ServerReadUnavailable({
 }
 
 /**
- * The error surface of a route whose guard needs an online-only Server read (the current
- * User's role, or entitlements). Guards reject with the Runtime's error: an unreachable
+ * The error surface of a route whose guard needs an online-only Server read, such as the
+ * current User's role. Guards reject with the Runtime's error: an unreachable
  * Server (`CONNECTION_REQUIRED`) is an explicit offline-unavailable state, distinct from a
  * failed answer. Retry re-runs the guard.
  */

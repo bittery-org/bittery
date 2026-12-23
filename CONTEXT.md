@@ -212,7 +212,7 @@ A share link that stops working after its first successful access.
 _Avoid_: single use, burn after reading
 
 **Team**:
-The group that owns shared vaults, members and a plan. Every user has one — a solo user's team is just a team of one — so "has a team" never means "is on a paid plan".
+The group that owns shared vaults and members. Every user has one — a solo user's team is just a team of one — so "has a team" never means "shares with somebody".
 _Avoid_: organization, workspace, company, family
 
 **Member**:
@@ -331,10 +331,6 @@ _Avoid_: auto-type, form fill, auto-complete
 The small binary the browser launches so the extension can reach the running desktop app. While that connection is up the desktop app owns the extension's lock state — the extension is locked and unlocked there, not on its own. In user-facing copy, call the far end "the desktop app".
 _Avoid_: companion, bridge, agent, daemon
 
-**Self-hosted**:
-A Bittery server the user runs themselves. Signup there is invite-only and the first account created is the server administrator.
-_Avoid_: on-premise, private instance
-
-**Bittery Cloud**:
-The hosted service Bittery operates. The alternative to self-hosting, not a separate product.
-_Avoid_: SaaS, the cloud, hosted mode
+**Server**:
+The Bittery server that a client talks to. People run it themselves, and there is no other kind. The first person who signs up becomes its administrator; everybody else needs an Invitation.
+_Avoid_: self-hosted server, instance, backend, cloud

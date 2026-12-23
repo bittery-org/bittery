@@ -218,7 +218,6 @@ export class SyncManager {
 	 *   event: sync       → something changed, client should fetch `/sync/changes`
 	 *   event: session_revoked → a session was revoked
 	 *   event: connected   → connection established
-	 *   event: limit_exceeded → plan connection limit reached
 	 */
 	private processEvent(eventStr: string): void {
 		const lines = eventStr.trim().split(/\r?\n/);
@@ -282,12 +281,6 @@ export class SyncManager {
 						typeof event.timestamp === "number" ? event.timestamp : Date.now(),
 					reason: typeof event.reason === "string" ? event.reason : undefined,
 				});
-				return;
-			}
-
-			// Handle limit exceeded
-			if (eventType === "limit_exceeded" || event.type === "limit_exceeded") {
-				console.warn("SSE connection limit exceeded");
 				return;
 			}
 		} catch (error) {

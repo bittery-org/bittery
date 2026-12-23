@@ -269,7 +269,8 @@ export function VaultPage() {
 			const serverUrl = accountId
 				? await storage.getServerUrl(accountId)
 				: null;
-			await chrome.tabs.create({ url: serverUrl || "https://app.bittery.com" });
+			if (!serverUrl) throw new Error("The account has no server address");
+			await chrome.tabs.create({ url: serverUrl });
 			window.close();
 		} catch (error) {
 			console.error("Failed to open web vault:", error);
@@ -302,13 +303,11 @@ export function VaultPage() {
 			}
 
 			try {
-				const base = (
+				const serverUrl =
 					item.serverUrl ||
-					(item.accountId
-						? await storage.getServerUrl(item.accountId)
-						: null) ||
-					"https://app.bittery.com"
-				).replace(/\/$/, "");
+					(item.accountId ? await storage.getServerUrl(item.accountId) : null);
+				if (!serverUrl) throw new Error("The item has no server address");
+				const base = serverUrl.replace(/\/$/, "");
 				await chrome.tabs.create({
 					url: `${base}/vaults/${item.vaultId}?itemId=${encodeURIComponent(item.id)}`,
 				});
