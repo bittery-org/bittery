@@ -15,12 +15,8 @@ pub(crate) enum TeamPageHttpRoute<'a> {
     Invitations(&'a str, Option<&'a str>),
     MyInvitations(Option<&'a str>),
     Vaults(&'a str, Option<&'a str>),
-    Entitlements,
-    BillingStatus,
-    SeatPreview,
     AvailableVaultMembers(&'a str, Option<&'a str>),
     VaultMembers(&'a str, Option<&'a str>),
-    AttachmentUsage,
     DeviceSessions(Option<&'a str>),
     MemberAccess(&'a str, &'a str),
     AuditEvents(AuditEventsFilter<'a>, Option<&'a str>, u32),
@@ -80,21 +76,6 @@ impl AuthHttpClient<'_> {
                 false,
                 cursor,
             ),
-            TeamPageHttpRoute::Entitlements => (
-                self.endpoint(&["api", "v1", "billing", "entitlements"])?,
-                false,
-                None,
-            ),
-            TeamPageHttpRoute::BillingStatus => (
-                self.endpoint(&["api", "v1", "billing", "status"])?,
-                false,
-                None,
-            ),
-            TeamPageHttpRoute::SeatPreview => (
-                self.endpoint(&["api", "v1", "billing", "team-seats", "addition-preview"])?,
-                false,
-                None,
-            ),
             TeamPageHttpRoute::AvailableVaultMembers(id, cursor) => (
                 self.endpoint(&["api", "v1", "vaults", id, "available-team-members"])?,
                 false,
@@ -104,11 +85,6 @@ impl AuthHttpClient<'_> {
                 self.endpoint(&["api", "v1", "vaults", id, "members"])?,
                 false,
                 cursor,
-            ),
-            TeamPageHttpRoute::AttachmentUsage => (
-                self.endpoint(&["api", "v1", "billing", "attachment-usage"])?,
-                false,
-                None,
             ),
             TeamPageHttpRoute::DeviceSessions(cursor) => {
                 (self.endpoint(&["api", "v1", "sessions"])?, false, cursor)

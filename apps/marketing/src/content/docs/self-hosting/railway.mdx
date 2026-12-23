@@ -49,7 +49,8 @@ The template pre-configures most variables, including `DATABASE_URL`, storage bu
 
 | Variable | Service | Default | Description |
 |----------|---------|---------|-------------|
-| `JWT_SECRET` | server | Auto-generated | Secret for signing auth tokens |
+| `JWT_SECRET` | server | Auto-generated | Secret that signs short-lived tokens |
+| `WEB_APP_URL` | server | None, set it yourself | Address people open in the browser, which is the public URL of Caddy. The server does not start without it |
 | `CORS_ORIGIN` | server | Caddy public URL | Allowed origins for API requests |
 | `SHARE_LINK_DAILY_LIMIT` | server | `50` | Max shared links per user per day |
 

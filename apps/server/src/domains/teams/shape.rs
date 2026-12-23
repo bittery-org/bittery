@@ -11,8 +11,6 @@ macro_rules! team_summary_shape {
             role: $crate::db::enums::TeamRole,
             member_count: $count = into,
             #[serde(skip_serializing_if = "Option::is_none")]
-            member_limit: Option<i32>,
-            #[serde(skip_serializing_if = "Option::is_none")]
             image_url: Option<String>,
             created_at: String,
         } }
@@ -30,8 +28,6 @@ macro_rules! team_details_shape {
             owner_name: String,
             user_role: $crate::db::enums::TeamRole,
             member_count: $count = into,
-            #[serde(skip_serializing_if = "Option::is_none")]
-            member_limit: Option<i32>,
             #[serde(skip_serializing_if = "Option::is_none")]
             image_url: Option<String>,
             created_at: String,

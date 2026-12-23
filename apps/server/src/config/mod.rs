@@ -2,9 +2,6 @@ use std::{fmt, path::PathBuf, time::Duration};
 
 use time::OffsetDateTime;
 
-pub(crate) const CLOUD_MODE: &str = "cloud";
-pub(crate) const SELF_HOSTED_MODE: &str = "self-hosted";
-
 const DEFAULT_DATABASE_MAX_CONNECTIONS: u32 = 5;
 const DEFAULT_DATABASE_ACQUIRE_TIMEOUT_SECONDS: u64 = 5;
 const DEFAULT_REQUEST_TIMEOUT_SECONDS: u64 = 30;
@@ -13,7 +10,6 @@ const DEFAULT_REQUEST_TIMEOUT_SECONDS: u64 = 30;
 pub struct Config {
     pub database: DatabaseConfig,
     pub auth: AuthConfig,
-    pub stripe: StripeConfig,
     pub storage: StorageConfig,
     pub server: ServerConfig,
     pub redis: RedisConfig,
@@ -33,15 +29,6 @@ pub struct AuthConfig {
     pub jwt_secret: String,
     pub dev_stubs_enabled: bool,
     pub dev_mail_outbox: Option<PathBuf>,
-}
-
-#[derive(Clone, Default)]
-pub struct StripeConfig {
-    pub secret_key: Option<String>,
-    pub webhook_secret: Option<String>,
-    pub personal_monthly_price_id: Option<String>,
-    pub family_monthly_price_id: Option<String>,
-    pub team_seat_monthly_price_id: Option<String>,
 }
 
 #[derive(Clone)]
@@ -65,13 +52,10 @@ pub struct ServerConfig {
     pub host: String,
     pub port: u16,
     pub node_environment: String,
-    pub mode: DeploymentMode,
-    pub cloud_public_signup: bool,
-    pub cloud_billing: bool,
     pub allow_insecure_http: bool,
     pub trust_proxy_mode: TrustProxyMode,
     pub cors_origin: Option<String>,
-    pub web_app_url: Option<String>,
+    pub web_app_url: String,
     pub request_timeout: Duration,
 }
 
@@ -102,7 +86,6 @@ pub struct RateLimitConfig {
     pub login_email: i64,
     pub signup_ip: i64,
     pub signup_email: i64,
-    pub signup_verify_request: i64,
     pub recovery_request: i64,
     pub auth_ip: i64,
     pub account_mutation: i64,
@@ -110,31 +93,10 @@ pub struct RateLimitConfig {
     pub device_revoke: i64,
     pub device_rename: i64,
     pub share_link_daily: i64,
-    pub signup_verify_max: i64,
-    pub signup_verify_lock: Duration,
     pub recovery_verify_max: i64,
     pub recovery_verify_lock: Duration,
     pub share_email_verify_max: i64,
     pub share_email_verify_lock: Duration,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DeploymentMode {
-    Cloud,
-    SelfHosted,
-}
-
-impl DeploymentMode {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Cloud => CLOUD_MODE,
-            Self::SelfHosted => SELF_HOSTED_MODE,
-        }
-    }
-
-    pub fn is_self_hosted(self) -> bool {
-        matches!(self, Self::SelfHosted)
-    }
 }
 
 /// How the client IP is derived, per `TRUST_PROXY_MODE`.
@@ -179,14 +141,6 @@ impl Config {
         let node_environment =
             optional(&mut lookup, "NODE_ENV").unwrap_or_else(|| "development".to_string());
         let production = node_environment.eq_ignore_ascii_case("production");
-        let mode_value =
-            optional(&mut lookup, "BITTERY_MODE").map(|value| value.to_ascii_lowercase());
-        let mode = match mode_value.as_deref() {
-            None | Some(CLOUD_MODE) => DeploymentMode::Cloud,
-            Some(SELF_HOSTED_MODE) => DeploymentMode::SelfHosted,
-            Some(_) => return Err(invalid("BITTERY_MODE", "cloud or self-hosted")),
-        };
-
         let database_max_connections = match optional(&mut lookup, "DATABASE_MAX_CONNECTIONS") {
             Some(value) => parse_positive(&value, "DATABASE_MAX_CONNECTIONS")?,
             None if production => {
@@ -277,13 +231,6 @@ impl Config {
                 dev_mail_outbox: optional(&mut lookup, "BITTERY_DEV_MAIL_OUTBOX")
                     .map(PathBuf::from),
             },
-            stripe: StripeConfig {
-                secret_key: optional(&mut lookup, "STRIPE_SECRET_KEY"),
-                webhook_secret: optional(&mut lookup, "STRIPE_WEBHOOK_SECRET"),
-                personal_monthly_price_id: optional(&mut lookup, "STRIPE_PRICE_PERSONAL_MONTHLY"),
-                family_monthly_price_id: optional(&mut lookup, "STRIPE_PRICE_FAMILY_MONTHLY"),
-                team_seat_monthly_price_id: optional(&mut lookup, "STRIPE_PRICE_TEAM_SEAT_MONTHLY"),
-            },
             storage: StorageConfig {
                 s3,
                 cdn_url: optional(&mut lookup, "BITTERY_STORAGE_CDN_URL"),
@@ -296,17 +243,6 @@ impl Config {
                     .transpose()?
                     .unwrap_or(3000),
                 node_environment,
-                mode,
-                cloud_public_signup: boolean(
-                    optional(&mut lookup, "BITTERY_CLOUD_PUBLIC_SIGNUP"),
-                    "BITTERY_CLOUD_PUBLIC_SIGNUP",
-                    true,
-                )?,
-                cloud_billing: boolean(
-                    optional(&mut lookup, "BITTERY_CLOUD_BILLING_ENABLED"),
-                    "BITTERY_CLOUD_BILLING_ENABLED",
-                    true,
-                )?,
                 allow_insecure_http: boolean(
                     optional(&mut lookup, "BITTERY_ALLOW_INSECURE_HTTP"),
                     "BITTERY_ALLOW_INSECURE_HTTP",
@@ -327,7 +263,11 @@ impl Config {
                     }
                 },
                 cors_origin: optional(&mut lookup, "CORS_ORIGIN"),
-                web_app_url: optional(&mut lookup, "WEB_APP_URL"),
+                web_app_url: optional(&mut lookup, "WEB_APP_URL").ok_or_else(|| {
+                    ConfigError::new(
+                        "WEB_APP_URL is required. It is the address people open in the browser, for example https://bittery.example.com",
+                    )
+                })?,
                 request_timeout: positive_seconds(
                     optional(&mut lookup, "REQUEST_TIMEOUT_SECONDS"),
                     "REQUEST_TIMEOUT_SECONDS",
@@ -348,11 +288,6 @@ impl Config {
                 login_email: positive_i64(&mut lookup, "RATE_LIMIT_LOGIN_EMAIL", 10)?,
                 signup_ip: positive_i64(&mut lookup, "RATE_LIMIT_SIGNUP_IP", 10)?,
                 signup_email: positive_i64(&mut lookup, "RATE_LIMIT_SIGNUP_EMAIL", 5)?,
-                signup_verify_request: positive_i64(
-                    &mut lookup,
-                    "RATE_LIMIT_SIGNUP_VERIFY_REQUEST",
-                    5,
-                )?,
                 recovery_request: positive_i64(&mut lookup, "RATE_LIMIT_RECOVERY_REQUEST", 5)?,
                 auth_ip: positive_i64(&mut lookup, "RATE_LIMIT_AUTH_IP", 30)?,
                 account_mutation: positive_i64(&mut lookup, "RATE_LIMIT_ACCOUNT_MUTATION", 5)?,
@@ -360,12 +295,6 @@ impl Config {
                 device_revoke: positive_i64(&mut lookup, "RATE_LIMIT_DEVICE_REVOKE", 10)?,
                 device_rename: positive_i64(&mut lookup, "RATE_LIMIT_DEVICE_RENAME", 30)?,
                 share_link_daily: positive_i64(&mut lookup, "SHARE_LINK_DAILY_LIMIT", 50)?,
-                signup_verify_max: positive_i64(&mut lookup, "RATE_LIMIT_SIGNUP_VERIFY_MAX", 10)?,
-                signup_verify_lock: positive_minutes(
-                    &mut lookup,
-                    "RATE_LIMIT_SIGNUP_VERIFY_LOCK_MINUTES",
-                    15,
-                )?,
                 recovery_verify_max: positive_i64(
                     &mut lookup,
                     "RATE_LIMIT_RECOVERY_VERIFY_MAX",
@@ -523,6 +452,7 @@ mod tests {
         vec![
             ("DATABASE_URL", "postgres://localhost/bittery"),
             ("JWT_SECRET", "test-jwt-secret"),
+            ("WEB_APP_URL", "https://bittery.test"),
         ]
     }
 
@@ -531,7 +461,6 @@ mod tests {
         let _lock = crate::test_support::acquire_env_lock_async().await;
         let _env = crate::test_support::EnvVarGuard::set(&[
             ("NODE_ENV", "production"),
-            ("BITTERY_MODE", "invalid"),
             ("BITTERY_ENABLE_DEV_AUTH_STUBS", "true"),
             ("DATABASE_MAX_CONNECTIONS", "0"),
             ("JWT_SECRET", "  "),
@@ -540,7 +469,6 @@ mod tests {
         let config = Config::for_test();
 
         assert_eq!(config.server.node_environment, "development");
-        assert_eq!(config.server.mode, DeploymentMode::Cloud);
         assert!(config.auth.dev_stubs_enabled);
         assert_eq!(config.database.max_connections, 5);
         assert_eq!(config.auth.jwt_secret, "bittery-test-jwt-secret");
@@ -552,7 +480,6 @@ mod tests {
 
         assert_eq!(config.database.max_connections, 5);
         assert_eq!(config.database.acquire_timeout, Duration::from_secs(5));
-        assert_eq!(config.server.mode, DeploymentMode::Cloud);
         assert_eq!(config.server.request_timeout, Duration::from_secs(30));
         assert_eq!(config.rate_limit.adapter, RateLimitAdapter::Auto);
         assert_eq!(config.rate_limit.login_ip, 20);
@@ -566,12 +493,10 @@ mod tests {
 
         let mut case_insensitive = required_values();
         case_insensitive.extend([
-            ("BITTERY_MODE", "SELF-HOSTED"),
             ("TRUST_PROXY_MODE", "Cloudflare"),
             ("RATE_LIMIT_ADAPTER", "POSTGRES"),
         ]);
         let config = parse(&case_insensitive).expect("legacy enum casing should remain accepted");
-        assert_eq!(config.server.mode, DeploymentMode::SelfHosted);
         assert_eq!(config.server.trust_proxy_mode, TrustProxyMode::Cloudflare);
         assert_eq!(config.rate_limit.adapter, RateLimitAdapter::Postgres);
     }
@@ -579,9 +504,7 @@ mod tests {
     #[test]
     fn startup_config_rejects_invalid_security_and_tunable_values() {
         for (name, value) in [
-            ("BITTERY_MODE", "hybrid"),
             ("TRUST_PROXY_MODE", "always"),
-            ("BITTERY_CLOUD_PUBLIC_SIGNUP", "perhaps"),
             ("REQUEST_TIMEOUT_SECONDS", "0"),
             ("DATABASE_ACQUIRE_TIMEOUT_SECONDS", "later"),
             ("RATE_LIMIT_LOGIN_IP", "-1"),
@@ -624,6 +547,19 @@ mod tests {
         dev_stubs.push(("DATABASE_MAX_CONNECTIONS", "12"));
         dev_stubs.push(("BITTERY_ENABLE_DEV_AUTH_STUBS", "true"));
         assert!(parse(&dev_stubs).is_err());
+    }
+
+    #[test]
+    fn a_missing_address_stops_the_start_and_says_what_belongs_there() {
+        let mut values = required_values();
+        values.retain(|(name, _)| *name != "WEB_APP_URL");
+
+        let error = parse(&values)
+            .err()
+            .expect("the address is required")
+            .to_string();
+
+        assert!(error.contains("WEB_APP_URL") && error.contains("https://bittery.example.com"));
     }
 
     #[test]

@@ -14,20 +14,11 @@ const ADMIN_ID: &str = "access-admin";
 const MEMBER_ID: &str = "access-member";
 const TEAM_ID: &str = "access-team";
 
-/// A team on an active Team plan: an owner/admin plus one ordinary member.
+/// A team: an owner/admin plus one ordinary member.
 async fn seed_team_fixture(pool: &PgPool) {
     seed_user(pool, ADMIN_ID, "Admin", "admin@example.com").await;
     seed_user(pool, MEMBER_ID, "Member", "member@example.com").await;
-    seed_team(
-        pool,
-        TEAM_ID,
-        "Access Team",
-        ADMIN_ID,
-        "organization",
-        "team",
-        "active",
-    )
-    .await;
+    seed_team(pool, TEAM_ID, "Access Team", ADMIN_ID, "organization").await;
     assign_user_to_team(pool, ADMIN_ID, TEAM_ID, "admin").await;
     assign_user_to_team(pool, MEMBER_ID, TEAM_ID, "member").await;
 }
@@ -121,7 +112,6 @@ async fn member_access_reports_team_vaults_and_excludes_personal_ones() {
         let access = get_member_access(
             &app.pool,
             ADMIN_ID,
-            app.state.config.server.mode,
             MemberAccessInput {
                 user_id: MEMBER_ID.to_string(),
             },
@@ -205,7 +195,6 @@ async fn member_access_counts_only_unexpired_active_share_links() {
         let access = get_member_access(
             &app.pool,
             ADMIN_ID,
-            app.state.config.server.mode,
             MemberAccessInput {
                 user_id: MEMBER_ID.to_string(),
             },
@@ -260,7 +249,6 @@ async fn member_access_reports_each_device_once_with_masked_ip() {
         let access = get_member_access(
             &app.pool,
             ADMIN_ID,
-            app.state.config.server.mode,
             MemberAccessInput {
                 user_id: MEMBER_ID.to_string(),
             },
@@ -286,7 +274,6 @@ async fn member_access_rejects_non_admin_callers() {
         let error = get_member_access(
             &app.pool,
             MEMBER_ID,
-            app.state.config.server.mode,
             MemberAccessInput {
                 user_id: ADMIN_ID.to_string(),
             },
@@ -326,7 +313,6 @@ async fn member_access_returns_empty_for_users_outside_the_team() {
         let access = get_member_access(
             &app.pool,
             ADMIN_ID,
-            app.state.config.server.mode,
             MemberAccessInput {
                 user_id: "outsider".to_string(),
             },

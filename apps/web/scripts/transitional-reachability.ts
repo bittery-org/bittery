@@ -245,7 +245,6 @@ export const TRANSITIONAL_SURFACE: readonly TransitionalEntry[] = [
 	},
 
 	// --- Product surfaces the Runtime does not model at all yet ----------------------
-	{ module: HOOKS, symbol: "getAttachmentUploadErrorCode", kind: "product" },
 	{
 		module: "@bittery/core/services/attachment-crypto",
 		symbol: "decryptAttachmentParts",

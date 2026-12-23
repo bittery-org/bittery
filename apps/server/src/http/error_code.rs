@@ -89,8 +89,6 @@ pub enum ErrorCode {
     OperationIdReused,
     /// No retained outcome exists for this User and Operation ID.
     OperationOutcomeNotFound,
-    /// 403 — the Team's Attachment storage quota cannot admit another upload.
-    AttachmentQuotaExceeded,
     /// 409 — the request was sealed or wrapped under a Vault key that has been replaced.
     VaultKeySuperseded,
     /// 403 — a credential change needs a recent sign-in, and this Session's is too old.
@@ -134,7 +132,6 @@ impl ErrorCode {
         Self::InvalidOperationId,
         Self::OperationIdReused,
         Self::OperationOutcomeNotFound,
-        Self::AttachmentQuotaExceeded,
         Self::VaultKeySuperseded,
         Self::RecentSignInRequired,
     ];
@@ -174,7 +171,6 @@ impl ErrorCode {
             Self::InvalidOperationId => "INVALID_OPERATION_ID",
             Self::OperationIdReused => "OPERATION_ID_REUSED",
             Self::OperationOutcomeNotFound => "OPERATION_OUTCOME_NOT_FOUND",
-            Self::AttachmentQuotaExceeded => "ATTACHMENT_QUOTA_EXCEEDED",
             Self::VaultKeySuperseded => "VAULT_KEY_SUPERSEDED",
             Self::RecentSignInRequired => "RECENT_SIGN_IN_REQUIRED",
         }

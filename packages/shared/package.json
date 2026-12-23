@@ -7,7 +7,6 @@
 		"test": "bun test src/__tests__"
 	},
 	"exports": {
-		"./billing": "./src/billing.ts",
 		"./credit-card": "./src/credit-card.ts",
 		"./password": "./src/password.ts",
 		"./password-analysis": "./src/password-analysis.ts",
@@ -24,7 +23,6 @@
 		"./server-transport-policy": "./src/server-transport-policy.ts",
 		"./session-refresh": "./src/session-refresh.ts",
 		"./types": "./src/types.ts",
-		"./pricing": "./src/pricing.ts",
 		"./releases": "./src/releases.ts",
 		"./vault-mapping": "./src/vault-mapping.ts",
 		"./item-mapping": "./src/item-mapping.ts",

@@ -3,7 +3,6 @@ import {
 	useRuntimeAccountIdentity,
 	useRuntimeClient,
 	useRuntimeCurrentUser,
-	useRuntimeEntitlements,
 } from "@bittery/client-runtime/react";
 import {
 	ActiveRail,
@@ -54,11 +53,6 @@ import {
 	removeAccountFromDevice,
 } from "@/lib/account-removal";
 import {
-	normalizeCloudPlanId,
-	normalizeDeploymentMode,
-	normalizeEntitlements,
-} from "@/lib/api-normalizers";
-import {
 	clearActiveAccountData,
 	forgetWebAccountId,
 	getTransitionalAccountId,
@@ -73,8 +67,6 @@ function getNavLabel(path: string, m: ReturnType<typeof useI18n>["m"]) {
 			return m.nav_item_dashboard();
 		case "/security":
 			return m.nav_item_sentinel();
-		case "/billing":
-			return m.nav_item_billing();
 		case "/team":
 			return m.nav_item_team();
 		case "/admin":
@@ -438,19 +430,12 @@ export function AppSidebar() {
 	const handleMobileLinkClick = () => {
 		if (isMobile) setOpenMobile(false);
 	};
-	// Online-only: until entitlements are read, gated destinations stay hidden, not offered.
-	const entitlementRead = useRuntimeEntitlements();
-	const access =
-		entitlementRead.status === "ready" ? entitlementRead.data : undefined;
 	// Role is Server-only: while it is unavailable, role-gated entries stay hidden.
 	const currentUser = useRuntimeCurrentUser();
-	const navItems = filterNavItems(appNavItems, {
-		mode: normalizeDeploymentMode(access?.mode),
-		billingEnabled: access?.billingEnabled === true,
-		entitlements: normalizeEntitlements(access?.entitlements),
-		plan: normalizeCloudPlanId(access?.plan),
-		role: currentUser.status === "ready" ? currentUser.data.role : undefined,
-	});
+	const navItems = filterNavItems(
+		appNavItems,
+		currentUser.status === "ready" ? currentUser.data.role : undefined,
+	);
 
 	return (
 		<Sidebar collapsible="icon">

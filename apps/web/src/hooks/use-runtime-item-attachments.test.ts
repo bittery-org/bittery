@@ -1,9 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { RuntimeRequestError } from "@bittery/client-runtime/client";
 import {
 	createAttachmentDownloadBuffer,
 	createFileAttachmentUploadSource,
-	getRuntimeAttachmentUploadErrorCode,
 } from "./use-runtime-item-attachments";
 
 describe("Web Runtime Attachment host adapters", () => {
@@ -34,21 +32,5 @@ describe("Web Runtime Attachment host adapters", () => {
 		await discarded.write(retained);
 		await discarded.discard();
 		expect(() => discarded.take()).toThrow();
-	});
-
-	test("maps only closed Runtime Upload failures into existing UI categories", () => {
-		expect(
-			getRuntimeAttachmentUploadErrorCode(
-				new RuntimeRequestError("SIZE_REJECTED", "private"),
-			),
-		).toBe("file-too-large");
-		expect(
-			getRuntimeAttachmentUploadErrorCode(
-				new RuntimeRequestError("QUOTA_EXCEEDED", "private"),
-			),
-		).toBe("storage-limit-reached");
-		expect(getRuntimeAttachmentUploadErrorCode(new Error("quota"))).toBe(
-			"unknown",
-		);
 	});
 });

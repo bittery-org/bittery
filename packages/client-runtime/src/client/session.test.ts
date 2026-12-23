@@ -142,10 +142,7 @@ describe("active Account reconciliation", () => {
 			email: "a@b.test",
 			name: "A",
 			masterPassword: "password",
-			signupVerificationToken: "",
 			invitationToken: null,
-			plan: null,
-			organizationName: null,
 			insecureTransportConfirmed: false,
 		});
 		await transport.settled();

@@ -1,15 +1,10 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { z } from "zod";
 import SignUpForm from "@/components/sign-up-form";
 import { returnPathSearch } from "@/lib/return-path";
 
-const searchSchema = returnPathSearch.extend({
-	plan: z.string().optional(),
-});
-
 export const Route = createFileRoute("/_auth/signup")({
 	component: RouteComponent,
-	validateSearch: searchSchema,
+	validateSearch: returnPathSearch,
 	head: () => ({
 		meta: [{ title: "Sign Up - Bittery" }],
 	}),
@@ -17,7 +12,7 @@ export const Route = createFileRoute("/_auth/signup")({
 
 function RouteComponent() {
 	const navigate = useNavigate();
-	const { redirect, plan } = Route.useSearch();
+	const { redirect } = Route.useSearch();
 
 	const invitationToken = redirect?.match(/^\/invite\/(.+)$/)?.[1] || undefined;
 
@@ -33,7 +28,6 @@ function RouteComponent() {
 			}}
 			invitationToken={invitationToken}
 			redirectTo={redirect}
-			initialPlan={plan}
 		/>
 	);
 }

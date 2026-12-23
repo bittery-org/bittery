@@ -36,11 +36,6 @@
 		reverse_proxy server:3000
 	}
 
-	# Stripe webhooks → server
-	handle /webhooks/* {
-		reverse_proxy server:3000
-	}
-
 	# Everything else → web SPA
 	handle {
 		reverse_proxy web:8080

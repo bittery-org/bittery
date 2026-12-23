@@ -1,7 +1,7 @@
 import { errorText } from "@bittery/client-runtime/presentation";
 import { useI18n } from "@bittery/i18n/react";
 import { useQuery } from "@tanstack/react-query";
-import { type ReactNode, useCallback, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import {
 	IconCheck as Check,
 	IconFileLock as FileIcon,
@@ -27,15 +27,9 @@ export interface AttachmentItem {
 	createdAt: Date | string;
 }
 
-export type AttachmentUploadErrorCode =
-	| "file-too-large"
-	| "storage-limit-reached"
-	| "unknown";
-
 export interface ItemAttachmentsProps {
 	attachments: AttachmentItem[];
 	isLoading: boolean;
-	attachmentMaxFileSizeBytes: number | bigint | null;
 	onDecryptMeta: (attachment: AttachmentItem) => Promise<{ name: string }>;
 	onUpload: (file: File & { displayName?: string }) => Promise<unknown>;
 	onPrepareUpload?: () => ItemAttachmentsProps["onUpload"];
@@ -45,12 +39,9 @@ export interface ItemAttachmentsProps {
 	}>;
 	onRename: (attachmentId: string, newName: string) => Promise<unknown>;
 	onDelete: (attachmentId: string) => Promise<unknown>;
-	getUploadErrorCode: (error: unknown) => AttachmentUploadErrorCode;
 	canEdit?: boolean;
-	/** False while the plan's upload limits are unknown (e.g. offline): uploading is unavailable. */
+	/** False while the Server does not have the Item yet. */
 	canUpload?: boolean;
-	/** Says why nobody can attach a file here, in place of the button that would. */
-	uploadNotice?: ReactNode;
 	handleDownloadedFile?: (bytes: Uint8Array, fileName: string) => void;
 }
 
@@ -277,17 +268,14 @@ function AttachmentRowContent({
 export function ItemAttachments({
 	attachments,
 	isLoading,
-	attachmentMaxFileSizeBytes,
 	onDecryptMeta,
 	onUpload,
 	onPrepareUpload,
 	onDownload,
 	onRename,
 	onDelete,
-	getUploadErrorCode,
 	canEdit = false,
 	canUpload = true,
-	uploadNotice,
 	handleDownloadedFile,
 }: ItemAttachmentsProps) {
 	const { m } = useI18n();
@@ -302,24 +290,11 @@ export function ItemAttachments({
 			const file = e.target.files?.[0];
 			if (!file) return;
 
-			if (
-				attachmentMaxFileSizeBytes !== null &&
-				file.size > Number(attachmentMaxFileSizeBytes)
-			) {
-				toast.error(
-					m.vaults_detail_items_attachments_toast_file_too_large({
-						maxFileSize: formatBytes(Number(attachmentMaxFileSizeBytes)),
-					}),
-				);
-				if (fileInputRef.current) fileInputRef.current.value = "";
-				return;
-			}
-
 			setPendingName(file.name);
 			setPendingFile(file);
 			if (fileInputRef.current) fileInputRef.current.value = "";
 		},
-		[attachmentMaxFileSizeBytes, m],
+		[],
 	);
 
 	const handleConfirmUpload = useCallback(async () => {
@@ -333,28 +308,14 @@ export function ItemAttachments({
 			);
 			toast.success(m.vaults_detail_items_attachments_toast_uploaded());
 		} catch (error) {
-			const uploadErrorCode = getUploadErrorCode(error);
-			if (uploadErrorCode === "storage-limit-reached") {
-				toast.error(m.vaults_detail_items_attachments_toast_storage_limit_reached());
-			} else if (
-				uploadErrorCode === "file-too-large" &&
-				attachmentMaxFileSizeBytes !== null
-			) {
-				toast.error(
-					m.vaults_detail_items_attachments_toast_file_too_large({
-						maxFileSize: formatBytes(Number(attachmentMaxFileSizeBytes)),
-					}),
-				);
-			} else {
-				toast.error(errorText(error));
-			}
+			toast.error(errorText(error));
 		} finally {
 			selectedUpload.current = null;
 			setIsUploading(false);
 			setPendingFile(null);
 			setPendingName("");
 		}
-	}, [attachmentMaxFileSizeBytes, getUploadErrorCode, m, onUpload, pendingFile, pendingName]);
+	}, [m, onUpload, pendingFile, pendingName]);
 
 	const handleDownload = useCallback(
 		async (attachment: AttachmentItem) => {
@@ -387,7 +348,7 @@ export function ItemAttachments({
 					{m.vaults_detail_items_attachments_label()}
 					{attachments.length > 0 && <span className="ml-1">({attachments.length})</span>}
 				</span>
-				{canEdit && !uploadNotice && (
+				{canEdit && (
 					<>
 						<input ref={fileInputRef} type="file" className="hidden" onChange={handleFileChange} />
 						<Button
@@ -405,8 +366,6 @@ export function ItemAttachments({
 					</>
 				)}
 			</div>
-
-			{canEdit && uploadNotice}
 
 			{pendingFile && (
 				<div className="space-y-2 rounded-md border p-3">
@@ -458,7 +417,7 @@ export function ItemAttachments({
 				</div>
 			)}
 
-			{!isLoading && attachments.length === 0 && !(canEdit && uploadNotice) && (
+			{!isLoading && attachments.length === 0 && (
 				<p className="text-muted-foreground text-sm">
 					{m.vaults_detail_items_attachments_empty()}
 				</p>

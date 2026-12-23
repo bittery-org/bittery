@@ -40,7 +40,6 @@ pub(super) async fn available_team_members(
     let pool = &state.db_pool;
     let values = vault::available_team_members(
         pool,
-        state.config.server.mode,
         &auth.session.user_id,
         vault::VaultIdInput {
             vault_id: vault_id.clone(),
@@ -71,7 +70,6 @@ pub(super) async fn add_member(
     let pool = &state.db_pool;
     let result = vault::add_vault_member(
         pool,
-        state.config.server.mode,
         &auth.session.user_id,
         auth.effective_client_id().as_deref(),
         vault::AddVaultMemberInput {
@@ -98,7 +96,6 @@ pub(super) async fn update_member_role(
     let pool = &state.db_pool;
     let result = vault::update_vault_member_role(
         pool,
-        state.config.server.mode,
         &auth.session.user_id,
         auth.effective_client_id().as_deref(),
         vault::UpdateVaultMemberRoleInput {

@@ -72,7 +72,7 @@ fn a_rejection_belongs_to_its_kind() {
         ),
         (
             OperationKind::CreateShare,
-            OperationRejectionCode::ShareLimitReached,
+            OperationRejectionCode::VaultReadOnly,
             true,
         ),
         (
@@ -82,7 +82,7 @@ fn a_rejection_belongs_to_its_kind() {
         ),
         (
             OperationKind::UpdateItem,
-            OperationRejectionCode::ShareLimitReached,
+            OperationRejectionCode::VaultIdConflict,
             false,
         ),
         (
@@ -159,8 +159,6 @@ async fn create_vault_outcome_accepts_only_its_closed_rejection_codes() {
         for (index, code) in [
             "vault_id_conflict",
             "team_membership_required",
-            "vault_sharing_entitlement_denied",
-            "shared_vault_limit_reached",
         ]
         .into_iter()
         .enumerate()
@@ -224,7 +222,7 @@ async fn operation_lookup_returns_the_exact_users_create_vault_outcome_identity(
         }
 
         query(
-            "INSERT INTO operation_outcome (user_id, operation_id, operation_kind, request_fingerprint, result_status, rejection_code) VALUES ('create_vault_lookup_user_a', 'rejected-operation-id', 'create_vault', $1, 'rejected', 'shared_vault_limit_reached')",
+            "INSERT INTO operation_outcome (user_id, operation_id, operation_kind, request_fingerprint, result_status, rejection_code) VALUES ('create_vault_lookup_user_a', 'rejected-operation-id', 'create_vault', $1, 'rejected', 'team_membership_required')",
         )
         .bind(vec![3_u8; 32])
         .execute(&app.pool)
@@ -247,7 +245,7 @@ async fn operation_lookup_returns_the_exact_users_create_vault_outcome_identity(
                 "operationId": "rejected-operation-id",
                 "result": {
                     "status": "rejected",
-                    "code": "shared_vault_limit_reached"
+                    "code": "team_membership_required"
                 }
             })
         );
@@ -300,7 +298,7 @@ async fn create_vault_schema_rejects_malformed_cross_kind_and_unknown_rows_atomi
         for (operation_id, kind, code) in [
             ("foreign-create-vault-code", "create_vault", "vault_read_only"),
             ("vault-code-on-item", "update_item", "vault_id_conflict"),
-            ("vault-code-on-share", "create_share", "shared_vault_limit_reached"),
+            ("vault-code-on-share", "create_share", "team_membership_required"),
         ] {
             let result = query(
                 "INSERT INTO operation_outcome (user_id, operation_id, operation_kind, request_fingerprint, result_status, rejection_code) VALUES ($1, $2, $3::operation_kind, $4, 'rejected', $5::operation_rejection_code)",

@@ -25,15 +25,12 @@ interface Invitation {
 
 interface PendingInvitationsListProps {
 	invitations: Invitation[];
-	/** Sending an Invitation again needs a plan. Withdrawing it does not. */
-	canResend: boolean;
 	accountId: string;
 	teamId: string;
 }
 
 export function PendingInvitationsList({
 	invitations,
-	canResend,
 	accountId,
 	teamId,
 }: PendingInvitationsListProps) {
@@ -224,23 +221,21 @@ export function PendingInvitationsList({
 							</span>
 
 							<div className="flex items-center gap-1">
-								{canResend && (
-									<Button
-										variant="ghost"
-										size="sm"
-										className="h-7 gap-1.5 px-2 text-muted-foreground text-xs hover:text-foreground"
-										onClick={() =>
-											resendMutation.mutate({ invitationId: invitation.id })
-										}
-										disabled={
-											resendMutation.isPending || cancelMutation.isPending
-										}
-										title={m.team_invitations_action_resend_title()}
-									>
-										<RefreshCw className="h-3.5 w-3.5" />
-										{m.team_invitations_action_resend()}
-									</Button>
-								)}
+								<Button
+									variant="ghost"
+									size="sm"
+									className="h-7 gap-1.5 px-2 text-muted-foreground text-xs hover:text-foreground"
+									onClick={() =>
+										resendMutation.mutate({ invitationId: invitation.id })
+									}
+									disabled={
+										resendMutation.isPending || cancelMutation.isPending
+									}
+									title={m.team_invitations_action_resend_title()}
+								>
+									<RefreshCw className="h-3.5 w-3.5" />
+									{m.team_invitations_action_resend()}
+								</Button>
 								<Button
 									variant="ghost"
 									size="sm"

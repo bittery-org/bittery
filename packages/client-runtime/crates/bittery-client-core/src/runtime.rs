@@ -33,9 +33,6 @@ mod account_deletion;
 mod audit_log;
 #[cfg(test)]
 mod audit_log_tests;
-mod billing;
-#[cfg(test)]
-mod billing_tests;
 mod confirmed_keys;
 #[cfg(test)]
 mod confirmed_keys_tests;
@@ -1248,8 +1245,7 @@ impl Runtime {
             | RuntimeRequest::DeclineMyTeamInvitation { .. }) => {
                 self.request_my_team_invitation(request, cancellation).await
             }
-            request @ (RuntimeRequest::ReadInvitationComposer { .. }
-            | RuntimeRequest::CreateTeamInvitation { .. }
+            request @ (RuntimeRequest::CreateTeamInvitation { .. }
             | RuntimeRequest::ReleaseInvitationContinuation { .. }
             | RuntimeRequest::CancelTeamInvitation { .. }
             | RuntimeRequest::ResendTeamInvitation { .. }) => {
@@ -1285,13 +1281,6 @@ impl Runtime {
             RuntimeRequest::ReadCurrentUser { account_id } => {
                 self.read_current_user(account_id, cancellation).await
             }
-            request @ (RuntimeRequest::ReadEntitlements { .. }
-            | RuntimeRequest::ReadBillingStatus { .. }
-            | RuntimeRequest::ReadAttachmentUsage { .. }
-            | RuntimeRequest::StartBillingCheckout { .. }
-            | RuntimeRequest::OpenBillingPortal { .. }) => {
-                self.request_billing(request, cancellation).await
-            }
             request @ (RuntimeRequest::ReadDeviceSessions { .. }
             | RuntimeRequest::RenameDeviceSession { .. }
             | RuntimeRequest::RevokeDeviceSession { .. }) => {
@@ -1301,7 +1290,6 @@ impl Runtime {
             | RuntimeRequest::ReadTeamMemberAccess { .. }
             | RuntimeRequest::ReadAuditLog { .. }
             | RuntimeRequest::UpdateTeam { .. }
-            | RuntimeRequest::DeleteTeam { .. }
             | RuntimeRequest::UpdateVaultMemberRole { .. }
             | RuntimeRequest::SetTeamImage { .. }
             | RuntimeRequest::RemoveTeamImage { .. }

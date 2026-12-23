@@ -22,7 +22,6 @@ pub(super) async fn list_items(
     let limit = query_limit(&page)?;
     let values = vault::list_vault_items_page(
         pool,
-        state.config.server.mode,
         &auth.session.user_id,
         vault::VaultIdInput {
             vault_id: vault_id.clone(),
@@ -54,14 +53,10 @@ pub(super) async fn get_item(
     Path(item_id): Path<String>,
 ) -> Result<Response, ApiError> {
     let pool = &state.db_pool;
-    let item: ItemResponseDto = vault::get_vault_item(
-        pool,
-        state.config.server.mode,
-        &auth.session.user_id,
-        vault::ItemIdInput { item_id },
-    )
-    .await?
-    .into();
+    let item: ItemResponseDto =
+        vault::get_vault_item(pool, &auth.session.user_id, vault::ItemIdInput { item_id })
+            .await?
+            .into();
     let version = item.version;
     versioned_json(item, version)
 }
@@ -112,7 +107,6 @@ async fn run_item_operation(
     let operation_id = crate::domains::operations::http::required_operation_id(headers)?;
     let resolution = crate::domains::operations::execute_item_operation(
         &state.db_pool,
-        state.config.server.mode,
         ItemOperationInput {
             operation_id,
             user_id,

@@ -3,7 +3,7 @@ import { returnPath, returnPathSearch } from "./return-path";
 
 describe("the page to open after unlocking", () => {
 	for (const path of [
-		"/billing?checkout=success",
+		"/settings?tab=account",
 		"/vaults/vault_1?itemId=item_1",
 		"/vaults/tag/a%2Fb",
 		"/vaults/tag/100%25",

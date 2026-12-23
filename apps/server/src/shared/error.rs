@@ -17,7 +17,6 @@ pub enum AppErrorCode {
     #[serde(rename = "CONFLICT")]
     RetryableConflict,
     VaultKeySuperseded,
-    AttachmentQuotaExceeded,
     RecentSignInRequired,
     #[serde(rename = "TOO_MANY_REQUESTS")]
     TooManyRequests,
@@ -86,13 +85,6 @@ impl AppError {
         Self {
             code: AppErrorCode::VaultKeySuperseded,
             message: "The key of this vault was replaced. Refresh and try again.".to_owned(),
-        }
-    }
-
-    pub(crate) fn attachment_quota_exceeded(message: impl Into<String>) -> Self {
-        Self {
-            code: AppErrorCode::AttachmentQuotaExceeded,
-            message: message.into(),
         }
     }
 

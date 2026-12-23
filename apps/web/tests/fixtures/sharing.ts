@@ -198,8 +198,7 @@ export function revokeButton(page: Page): Locator {
  * The dialog's shortest expiry is one hour and the server derives `expires_at`
  * from its own clock, so there is nothing to fast-forward from the client -
  * waiting it out, or faking the browser's clock, would prove nothing about the
- * server's own check. Writing the column is the same fixture pattern
- * `./billing` uses for the Stripe webhook's plan columns.
+ * server's own check.
  */
 export function expireShareLinksForItem(
 	itemId: string,

@@ -22,7 +22,6 @@ enum TeamScenario {
     RefreshRefused,
     RefreshThenRefused,
     HoldMembers,
-    NoPlan,
 }
 
 struct TeamPageServer {
@@ -156,9 +155,6 @@ impl SerializedHttpExecutor for TeamPageServer {
             "/api/v1/sessions/current/refresh" => {
                 json!({"token":SECOND_TOKEN,"sessionId":"session-1","expiresAt":"2099-01-01T00:00:00Z"})
             }
-            "/api/v1/billing/entitlements" => {
-                json!({"mode":"cloud", "billingEnabled":true, "plan":"team", "status":"active", "isActive":true, "entitlements":{"sentinel":true,"teamManagement":self.scenario != TeamScenario::NoPlan,"vaultSharing":true,"shareLinks":true,"billingPortal":true,"attachments":true}, "limits":{}})
-            }
             "/api/v1/teams/team-1/members" => {
                 if matches!(
                     self.scenario,
@@ -225,10 +221,11 @@ async fn team_page_read_uses_the_account_session_and_never_returns_private_ident
     assert_eq!(value["page"]["team"]["name"], "Runtime Team");
     assert_eq!(value["page"]["user"]["id"], USER);
     assert_eq!(value["page"]["members"].as_array().unwrap().len(), 1);
+    assert_eq!(value["page"]["invitations"].as_array().unwrap().len(), 1);
     assert!(value.to_string().find("PRIVATE-NOT-FOR-HOST").is_none());
     {
         let requests = server.requests.lock().unwrap();
-        assert_eq!(requests.len(), 6);
+        assert_eq!(requests.len(), 5);
         assert!(requests.iter().all(|request| request["method"] == "GET"
             && request["headers"]
                 .as_array()
@@ -236,22 +233,6 @@ async fn team_page_read_uses_the_account_session_and_never_returns_private_ident
                 .iter()
                 .any(|header| header["name"] == "Authorization")));
     }
-    runtime.close().await;
-}
-
-/// They can still be withdrawn.
-#[tokio::test]
-async fn an_owner_sees_open_invitations_without_a_plan() {
-    let (runtime, account, _) = setup(TeamScenario::NoPlan).await;
-    let RuntimeResponse::TeamPage { page } = runtime
-        .request(request(account), RequestCancellation::new())
-        .await
-        .unwrap()
-    else {
-        panic!("Team page result");
-    };
-    assert!(!page.team_management_enabled);
-    assert_eq!(page.invitations.len(), 1);
     runtime.close().await;
 }
 
@@ -266,7 +247,6 @@ async fn member_reads_a_valid_team_without_requesting_owner_only_invitations() {
         panic!("Team page result");
     };
     assert_eq!(page.team.unwrap().user_role, TeamPageRole::Member);
-    assert!(page.team_management_enabled);
     assert!(page.invitations.is_empty());
     assert!(!server
         .paths()

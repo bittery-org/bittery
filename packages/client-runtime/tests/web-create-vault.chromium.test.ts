@@ -29,11 +29,7 @@ afterAll(async () => {
 type Mode =
 	"success" | "lossBefore" | "lossAfter" | "laterAuthority" | "rejection";
 
-type RejectionCode =
-	| "vault_id_conflict"
-	| "team_membership_required"
-	| "vault_sharing_entitlement_denied"
-	| "shared_vault_limit_reached";
+type RejectionCode = "vault_id_conflict" | "team_membership_required";
 
 type ServerState = {
 	mode: Mode;
@@ -693,7 +689,7 @@ describe("create-Vault joined production path in actual Chromium", () => {
 			const rejected = await run(
 				"rejection",
 				{ name: "Rejected", vaultType: "shared" },
-				"shared_vault_limit_reached",
+				"team_membership_required",
 			);
 			expect(rejected.receipt?.resolution).toBe("rejected");
 			expect(rejected.authority).toBeUndefined();

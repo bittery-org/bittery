@@ -310,10 +310,6 @@ export type RuntimeTeamUpdated = Omit<
 	Extract<RuntimeResponse, { type: "teamUpdated" }>,
 	"type"
 >;
-export type RuntimeTeamDeleted = Omit<
-	Extract<RuntimeResponse, { type: "teamDeleted" }>,
-	"type"
->;
 export type RuntimeVaultMemberRoleUpdated = Omit<
 	Extract<RuntimeResponse, { type: "vaultMemberRoleUpdated" }>,
 	"type"
@@ -323,27 +319,6 @@ export type RuntimeCurrentUser = Extract<
 	RuntimeResponse,
 	{ type: "currentUser" }
 >["user"];
-export type RuntimeBillingEntitlements = Extract<
-	RuntimeResponse,
-	{ type: "billingEntitlements" }
->["entitlements"];
-export type RuntimeBillingStatus = Extract<
-	RuntimeResponse,
-	{ type: "billingStatus" }
->["status"];
-export type RuntimeAttachmentUsage = Extract<
-	RuntimeResponse,
-	{ type: "attachmentUsage" }
->["usage"];
-export type RuntimeBillingCheckoutPlan = Extract<
-	RuntimeRequest,
-	{ type: "startBillingCheckout" }
->["plan"];
-/** An absolute `https` payment-provider URL; Core refused every other scheme. */
-export type RuntimeBillingRedirect = Omit<
-	Extract<RuntimeResponse, { type: "billingRedirect" }>,
-	"type"
->;
 export type RuntimeAvailableVaultMembers = Extract<
 	RuntimeResponse,
 	{ type: "availableVaultMembers" }
@@ -373,10 +348,6 @@ export type RuntimeMyTeamInvitationDecline = Extract<
 	RuntimeResponse,
 	{ type: "myTeamInvitationDeclined" | "myTeamInvitationUncertain" }
 >;
-export type RuntimeInvitationComposer = Extract<
-	RuntimeResponse,
-	{ type: "invitationComposer" }
->["composer"];
 export type RuntimeInvitationCreation = Extract<
 	RuntimeResponse,
 	{ type: "teamInvitationCreated" | "teamInvitationUncertain" }
@@ -551,13 +522,6 @@ export interface RuntimeClient {
 		>,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeMyTeamInvitationDecline>;
-	readInvitationComposer(
-		input: Omit<
-			Extract<RuntimeRequest, { type: "readInvitationComposer" }>,
-			"type"
-		>,
-		options?: RuntimeCallOptions,
-	): Promise<RuntimeInvitationComposer>;
 	createTeamInvitation(
 		input: Omit<
 			Extract<RuntimeRequest, { type: "createTeamInvitation" }>,
@@ -601,32 +565,6 @@ export interface RuntimeClient {
 		input: Omit<Extract<RuntimeRequest, { type: "readCurrentUser" }>, "type">,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeCurrentUser>;
-	readEntitlements(
-		input: Omit<Extract<RuntimeRequest, { type: "readEntitlements" }>, "type">,
-		options?: RuntimeCallOptions,
-	): Promise<RuntimeBillingEntitlements>;
-	readBillingStatus(
-		input: Omit<Extract<RuntimeRequest, { type: "readBillingStatus" }>, "type">,
-		options?: RuntimeCallOptions,
-	): Promise<RuntimeBillingStatus>;
-	readAttachmentUsage(
-		input: Omit<
-			Extract<RuntimeRequest, { type: "readAttachmentUsage" }>,
-			"type"
-		>,
-		options?: RuntimeCallOptions,
-	): Promise<RuntimeAttachmentUsage>;
-	startBillingCheckout(
-		input: Omit<
-			Extract<RuntimeRequest, { type: "startBillingCheckout" }>,
-			"type"
-		>,
-		options?: RuntimeCallOptions,
-	): Promise<RuntimeBillingRedirect>;
-	openBillingPortal(
-		input: Omit<Extract<RuntimeRequest, { type: "openBillingPortal" }>, "type">,
-		options?: RuntimeCallOptions,
-	): Promise<RuntimeBillingRedirect>;
 	readDeviceSessions(
 		input: Omit<
 			Extract<RuntimeRequest, { type: "readDeviceSessions" }>,
@@ -668,11 +606,6 @@ export interface RuntimeClient {
 		input: Omit<Extract<RuntimeRequest, { type: "updateTeam" }>, "type">,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeTeamUpdated>;
-	/** Online-only; the Account's new Team and any lost access arrive through Sync. */
-	deleteTeam(
-		input: Omit<Extract<RuntimeRequest, { type: "deleteTeam" }>, "type">,
-		options?: RuntimeCallOptions,
-	): Promise<RuntimeTeamDeleted>;
 	/** Online-only and never queued. */
 	setTeamImage(
 		input: SetTeamImageInput,
@@ -1076,14 +1009,6 @@ export function createRuntimeClient(
 				["myTeamInvitationDeclined", "myTeamInvitationUncertain"] as const,
 				options,
 			),
-		readInvitationComposer: async (input, options) =>
-			(
-				await call(
-					{ type: "readInvitationComposer", ...input },
-					"invitationComposer",
-					options,
-				)
-			).composer,
 		createTeamInvitation: (input, options) =>
 			call(
 				{ type: "createTeamInvitation", ...input },
@@ -1130,46 +1055,6 @@ export function createRuntimeClient(
 					options,
 				)
 			).user,
-		readEntitlements: async (input, options) =>
-			(
-				await call(
-					{ type: "readEntitlements", ...input },
-					"billingEntitlements",
-					options,
-				)
-			).entitlements,
-		readBillingStatus: async (input, options) =>
-			(
-				await call(
-					{ type: "readBillingStatus", ...input },
-					"billingStatus",
-					options,
-				)
-			).status,
-		readAttachmentUsage: async (input, options) =>
-			(
-				await call(
-					{ type: "readAttachmentUsage", ...input },
-					"attachmentUsage",
-					options,
-				)
-			).usage,
-		async startBillingCheckout(input, callOptions) {
-			const { url } = await call(
-				{ type: "startBillingCheckout", ...input },
-				"billingRedirect",
-				callOptions,
-			);
-			return { url };
-		},
-		async openBillingPortal(input, callOptions) {
-			const { url } = await call(
-				{ type: "openBillingPortal", ...input },
-				"billingRedirect",
-				callOptions,
-			);
-			return { url };
-		},
 		readDeviceSessions: async (input, options) =>
 			(
 				await call(
@@ -1207,14 +1092,6 @@ export function createRuntimeClient(
 			const { teamId } = await call(
 				{ type: "updateTeam", ...input },
 				"teamUpdated",
-				callOptions,
-			);
-			return { teamId };
-		},
-		async deleteTeam(input, callOptions) {
-			const { teamId } = await call(
-				{ type: "deleteTeam", ...input },
-				"teamDeleted",
 				callOptions,
 			);
 			return { teamId };

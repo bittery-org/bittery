@@ -7,33 +7,20 @@ import {
 	type TestUser,
 	test,
 } from "../fixtures/auth";
-import { activateCloudPlan } from "../fixtures/billing";
 import { runE2eSql, sqlString } from "../fixtures/e2e-database";
 import { uiText } from "../fixtures/messages";
-import {
-	gotoRoute,
-	reloadRoute,
-	VAULT_READY_TIMEOUT_MS,
-} from "../fixtures/vault";
+import { gotoRoute, VAULT_READY_TIMEOUT_MS } from "../fixtures/vault";
 
 /**
- * `/home` and the navigation around it: which sidebar entries a plan and a role
- * are allowed to see (`src/components/layout/nav-config.ts`), and what the
- * routes behind the hidden ones do when they are asked for anyway.
+ * `/home` and the navigation around it: which sidebar entries a role is allowed to see
+ * (`src/components/layout/nav-config.ts`), and what the route behind the hidden one does when it is
+ * asked for anyway.
  *
- * ONE signup for the whole file, in `beforeAll` on a throwaway context. The plan
- * and the role are then moved underneath that one account rather than bought
- * with new signups: both are single server-side columns, and every check here
- * reads them back through the product's own queries.
- *
- * The plan walk lives in a single test on purpose. `gotoRoute` issues a real
- * document navigation, which rebuilds the router's query client, so a plan
- * written between two navigations is picked up in full - and one sign-in then
- * covers three plans instead of three sign-ins covering one each.
+ * ONE signup for the whole file, in `beforeAll` on a throwaway context. The role is then moved
+ * underneath that one account.
  */
 
-// The plan and the role are moved underneath one shared account, so a test that
-// fails to establish them must stop the ones that read them back.
+// The last test changes the role of the one shared account.
 test.describe.configure({ mode: "serial" });
 
 /** One SRP sign-in plus several full route loads. */
@@ -57,7 +44,7 @@ test.beforeAll(async ({ browser }) => {
  * WHY THIS IS SQL: a role other than `owner` can only be minted by signing up
  * through an invitation, which costs a second full signup (see
  * `admin.spec.ts`, which pays for one to prove the *route* guard). The nav
- * filter and the `/billing` guard both read nothing but `auth.me().role`, so
+ * filter and the `/admin` guard both read nothing but `auth.me().role`, so
  * writing that column reproduces the state exactly, and the assertions below
  * still run through the real query.
  */
@@ -97,15 +84,6 @@ function homeGreeting(page: Page): Locator {
 
 async function openHome(page: Page): Promise<void> {
 	await gotoRoute(page, "/home", homeGreeting(page));
-}
-
-/** Change the plan behind the app's back, then load it anew as the next visit would. */
-async function switchPlan(
-	page: Page,
-	plan: "personal" | "team",
-): Promise<void> {
-	activateCloudPlan(user.email, plan);
-	await reloadRoute(page, "/home", user.password, homeGreeting(page));
 }
 
 test("/home renders every card a fresh account has, and none it does not", async ({
@@ -192,43 +170,17 @@ test("/home renders every card a fresh account has, and none it does not", async
 	);
 });
 
-test("the sidebar and the guards both follow the plan, from Free up to Team", async ({
-	page,
-}) => {
+test("an owner sees and opens every page", async ({ page }) => {
 	test.setTimeout(TEST_BUDGET_MS);
 	await signIn(page, user);
 	await openHome(page);
 
-	// --- Free: no entitlements at all ---
-	await expect(navLinks(page)).toHaveText([
-		uiText("nav_item_dashboard"),
-		uiText("nav_item_vaults"),
-		uiText("nav_item_team"),
-		uiText("nav_item_billing"),
-		uiText("nav_item_settings"),
-	]);
-
-	const billingHeading = page.getByRole("heading", {
-		name: uiText("billing_page_heading"),
-	});
-	// Both gated routes fail their entitlement check, and on cloud that redirects
-	// to the page that can sell the entitlement.
-	await gotoRoute(page, "/security", billingHeading);
-	await expect(page).toHaveURL(/\/billing$/);
-	await gotoRoute(page, "/admin", billingHeading);
-	await expect(page).toHaveURL(/\/billing$/);
-	// `/billing` itself is reachable: this account is the owner of its own team.
-	await gotoRoute(page, "/billing", billingHeading);
-	await expect(page).toHaveURL(/\/billing$/);
-
-	// --- Personal: sentinel, but no team management ---
-	await switchPlan(page, "personal");
 	await expect(navLinks(page)).toHaveText([
 		uiText("nav_item_dashboard"),
 		uiText("nav_item_sentinel"),
 		uiText("nav_item_vaults"),
 		uiText("nav_item_team"),
-		uiText("nav_item_billing"),
+		uiText("nav_item_admin"),
 		uiText("nav_item_settings"),
 	]);
 	await gotoRoute(
@@ -236,22 +188,6 @@ test("the sidebar and the guards both follow the plan, from Free up to Team", as
 		"/security",
 		page.getByText(uiText("sentinel_score_gauge_label")),
 	);
-	await expect(page).toHaveURL(/\/security$/);
-	// Admin needs `teamManagement`, which Personal does not carry.
-	await gotoRoute(page, "/admin", billingHeading);
-	await expect(page).toHaveURL(/\/billing$/);
-
-	// --- Team: the only plan the Admin entry is listed for ---
-	await switchPlan(page, "team");
-	await expect(navLinks(page)).toHaveText([
-		uiText("nav_item_dashboard"),
-		uiText("nav_item_sentinel"),
-		uiText("nav_item_vaults"),
-		uiText("nav_item_team"),
-		uiText("nav_item_admin"),
-		uiText("nav_item_billing"),
-		uiText("nav_item_settings"),
-	]);
 	await gotoRoute(
 		page,
 		"/admin",
@@ -260,12 +196,8 @@ test("the sidebar and the guards both follow the plan, from Free up to Team", as
 	await expect(page).toHaveURL(/\/admin/);
 });
 
-test("a member of a Team-plan team loses both Billing and Admin", async ({
-	page,
-}) => {
+test("a member sees no Admin and is led away from it", async ({ page }) => {
 	test.setTimeout(TEST_BUDGET_MS);
-	// The plan is left where the previous test put it, so the only thing that
-	// changes here is the role.
 	setTeamRole(user.email, "member");
 	await signIn(page, user);
 	await openHome(page);
@@ -277,18 +209,12 @@ test("a member of a Team-plan team loses both Billing and Admin", async ({
 		uiText("nav_item_team"),
 		uiText("nav_item_settings"),
 	]);
-
-	// Both routes are role-gated rather than entitlement-gated, so they redirect
-	// to the team page instead of to billing.
-	const teamMembersTab = page.getByRole("tab", {
-		name: uiText("team_page_tab_members"),
-	});
-	await gotoRoute(page, "/billing", teamMembersTab);
+	await gotoRoute(
+		page,
+		"/admin",
+		page.getByRole("tab", { name: uiText("team_page_tab_members") }),
+	);
 	await expect(page).toHaveURL(/\/team$/);
-	await gotoRoute(page, "/admin", teamMembersTab);
-	await expect(page).toHaveURL(/\/team$/);
-
-	// A role change must not touch the entitlement-gated routes.
 	await gotoRoute(
 		page,
 		"/security",

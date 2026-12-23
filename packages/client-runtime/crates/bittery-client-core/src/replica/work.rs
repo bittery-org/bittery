@@ -140,8 +140,6 @@ pub(crate) enum RejectionCode {
     VaultKeySuperseded,
     VaultIdConflict,
     TeamMembershipRequired,
-    VaultSharingEntitlementDenied,
-    SharedVaultLimitReached,
 }
 
 impl ResourceRef {

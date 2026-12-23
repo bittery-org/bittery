@@ -61,3 +61,28 @@ Clients ship with the Server, so the old contract is not kept.
 - POST /api/v1/vaults/{vaultId}/type-conversions removed the required property `newType` from the response with the `200` status
 - POST /api/v1/vaults/{vaultId}/type-conversions removed the required property `previousType` from the response with the `200` status
 - POST /api/v1/vaults/{vaultId}/type-conversions removed the required property `vaultId` from the response with the `200` status
+
+## Only self-hosted
+
+A Server has no plans, no billing and no code at signup any more
+([ADR 0016](adr/0016-bittery-is-only-self-hosted.md)).
+
+- GET /api/meta removed the required property `registration/billingEnabled` from the response with the `200` status
+- GET /api/meta removed the required property `registration/mode` from the response with the `200` status
+- GET /api/meta removed the required property `registration/requiresEmailVerification` from the response with the `200` status
+- GET /api/v1/auth/registration-status removed the required property `billingEnabled` from the response with the `200` status
+- GET /api/v1/auth/registration-status removed the required property `mode` from the response with the `200` status
+- GET /api/v1/auth/registration-status removed the required property `requiresEmailVerification` from the response with the `200` status
+- POST /api/v1/auth/signup-verifications api path removed without deprecation
+- POST /api/v1/auth/signup-verifications/verify api path removed without deprecation
+- POST /api/v1/auth/signups removed the request property `organizationName`
+- POST /api/v1/auth/signups removed the request property `plan`
+- POST /api/v1/auth/signups removed the request property `signupVerificationToken`
+- GET /api/v1/billing/attachment-usage api path removed without deprecation
+- POST /api/v1/billing/checkout-sessions api path removed without deprecation
+- GET /api/v1/billing/entitlements api path removed without deprecation
+- POST /api/v1/billing/portal-sessions api path removed without deprecation
+- GET /api/v1/billing/status api path removed without deprecation
+- GET /api/v1/billing/team-seats/addition-preview api path removed without deprecation
+- POST /api/v1/teams api path removed without deprecation
+- DELETE /api/v1/teams/{teamId} api removed without deprecation

@@ -5,23 +5,18 @@ use sqlx::{query, query_as, query_scalar, PgConnection, PgPool};
 use time::OffsetDateTime;
 
 use crate::{
-    config::{format_timestamp, DeploymentMode},
-    db::enums::{InvitationStatus, TeamRole},
+    config::format_timestamp,
+    db::enums::{InvitationStatus, TeamRole, TeamType},
     db::events::{begin_sync_event_transaction, generate_resource_id, hash_token},
     db::models::*,
-    domains::billing::sync_team_seats_best_effort,
     domains::vaults::key::{
         is_current_vault_key, require_current_vault_key, validate_encrypted_vault_key,
     },
     error::AppError,
-    integrations::stripe::BillingGateway,
     shared::{generate_secure_token, transaction::database_error},
 };
 
-use super::service::{
-    assert_team_management_entitlement, ensure_team_admin, load_team_membership_actor,
-    SuccessResponse, TeamIdInput,
-};
+use super::service::{ensure_team_admin, load_team_membership_actor, SuccessResponse, TeamIdInput};
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -175,7 +170,6 @@ pub(crate) async fn get_pending_invitations(
 
 pub(crate) async fn send_invitation(
     pool: &PgPool,
-    deployment_mode: DeploymentMode,
     user_id: &str,
     input: SendInvitationInput,
 ) -> Result<SendInvitationResponse, AppError> {
@@ -198,33 +192,19 @@ pub(crate) async fn send_invitation(
         return Err(AppError::bad_request("Invalid invitation role"));
     }
 
-    let team = query_as::<_, DbTeamInvitationSendTeamRow>(
-		"SELECT id, member_limit, billing_plan::text AS billing_plan, billing_status::text AS billing_status FROM team WHERE id = $1 LIMIT 1",
-	)
-	.bind(&input.team_id)
-	.fetch_optional(&mut *transaction)
-	.await
-	.map_err(|error| database_error(error, "Failed to load team"))?
-	.ok_or_else(|| AppError::not_found("Team not found"))?;
-    assert_team_management_entitlement(deployment_mode, team.billing_plan, team.billing_status)?;
-
-    if let Some(member_limit) = team.member_limit {
-        let current_members =
-            query_scalar::<_, i64>("SELECT COUNT(*)::bigint FROM \"user\" WHERE team_id = $1")
-                .bind(&input.team_id)
-                .fetch_one(&mut *transaction)
-                .await
-                .map_err(|error| database_error(error, "Failed to count team members"))?;
-        let pending_invitations = query_scalar::<_, i64>(
-			"SELECT COUNT(*)::bigint FROM team_invitation WHERE team_id = $1 AND status = 'pending'",
-		)
-		.bind(&input.team_id)
-		.fetch_one(&mut *transaction)
-		.await
-		.map_err(|error| database_error(error, "Failed to count pending invitations"))?;
-        if current_members + pending_invitations >= i64::from(member_limit) {
-            return Err(AppError::bad_request("Team has reached member limit"));
-        }
+    let team_type =
+        query_scalar::<_, TeamType>("SELECT type::text FROM team WHERE id = $1 LIMIT 1")
+            .bind(&input.team_id)
+            .fetch_optional(&mut *transaction)
+            .await
+            .map_err(|error| database_error(error, "Failed to load team"))?
+            .ok_or_else(|| AppError::not_found("Team not found"))?;
+    // Whoever left a Team or was removed owns a personal one. They must not bring people onto the
+    // Server from there.
+    if team_type == TeamType::Personal {
+        return Err(AppError::bad_request(
+            "A personal team has no other members",
+        ));
     }
 
     let existing_user = query_as::<_, DbExistingInviteeRow>(
@@ -316,7 +296,7 @@ async fn load_pending_invitation_by_token(
     token: &str,
 ) -> Result<DbTeamInvitationAcceptRow, AppError> {
     query_as::<_, DbTeamInvitationAcceptRow>(
-		"SELECT ti.id, ti.team_id, t.name AS team_name, ti.email, ti.role::text AS role, ti.invited_by_id, ti.expires_at, t.billing_plan::text AS billing_plan, t.billing_status::text AS billing_status, ti.pending_vault_keys FROM team_invitation ti INNER JOIN team t ON ti.team_id = t.id WHERE ti.token_hash = $1 AND ti.status = 'pending' FOR UPDATE OF ti",
+		"SELECT ti.id, ti.team_id, t.name AS team_name, ti.email, ti.role::text AS role, ti.invited_by_id, ti.expires_at, ti.pending_vault_keys FROM team_invitation ti INNER JOIN team t ON ti.team_id = t.id WHERE ti.token_hash = $1 AND ti.status = 'pending' FOR UPDATE OF ti",
 	)
 	.bind(hash_token(token))
 	.fetch_optional(connection)
@@ -334,7 +314,7 @@ async fn load_pending_invitation_by_id(
     invitation_id: &str,
 ) -> Result<DbTeamInvitationAcceptRow, AppError> {
     query_as::<_, DbTeamInvitationAcceptRow>(
-		"SELECT ti.id, ti.team_id, t.name AS team_name, ti.email, ti.role::text AS role, ti.invited_by_id, ti.expires_at, t.billing_plan::text AS billing_plan, t.billing_status::text AS billing_status, ti.pending_vault_keys FROM team_invitation ti INNER JOIN team t ON ti.team_id = t.id WHERE ti.id = $1 AND ti.status = 'pending' FOR UPDATE OF ti",
+		"SELECT ti.id, ti.team_id, t.name AS team_name, ti.email, ti.role::text AS role, ti.invited_by_id, ti.expires_at, ti.pending_vault_keys FROM team_invitation ti INNER JOIN team t ON ti.team_id = t.id WHERE ti.id = $1 AND ti.status = 'pending' FOR UPDATE OF ti",
 	)
 	.bind(invitation_id)
 	.fetch_optional(connection)
@@ -345,45 +325,25 @@ async fn load_pending_invitation_by_id(
 
 pub(crate) async fn accept_invitation(
     pool: &PgPool,
-    deployment_mode: DeploymentMode,
-    billing_gateway: Option<&dyn BillingGateway>,
     user_id: &str,
     input: TokenInput,
 ) -> Result<AcceptInvitationResponse, AppError> {
     validate_token(&input.token)?;
     let mut transaction = begin_invitation_change(pool).await?;
     let invitation = load_pending_invitation_by_token(&mut transaction, &input.token).await?;
-    accept_loaded_invitation(
-        pool,
-        transaction,
-        deployment_mode,
-        billing_gateway,
-        user_id,
-        invitation,
-    )
-    .await
+    accept_loaded_invitation(transaction, user_id, invitation).await
 }
 
 /// Accepts an invitation the signed-in user already sees in their pending list.
 /// Exists because that list no longer exposes the raw token.
 pub(crate) async fn accept_invitation_by_id(
     pool: &PgPool,
-    deployment_mode: DeploymentMode,
-    billing_gateway: Option<&dyn BillingGateway>,
     user_id: &str,
     input: InvitationIdInput,
 ) -> Result<AcceptInvitationResponse, AppError> {
     let mut transaction = begin_invitation_change(pool).await?;
     let invitation = load_pending_invitation_by_id(&mut transaction, &input.invitation_id).await?;
-    accept_loaded_invitation(
-        pool,
-        transaction,
-        deployment_mode,
-        billing_gateway,
-        user_id,
-        invitation,
-    )
-    .await
+    accept_loaded_invitation(transaction, user_id, invitation).await
 }
 
 /// The Sync order comes first. Only then may the Invitation be read.
@@ -396,10 +356,7 @@ async fn begin_invitation_change(
 }
 
 async fn accept_loaded_invitation(
-    pool: &PgPool,
     mut transaction: sqlx::Transaction<'_, sqlx::Postgres>,
-    deployment_mode: DeploymentMode,
-    billing_gateway: Option<&dyn BillingGateway>,
     user_id: &str,
     invitation: DbTeamInvitationAcceptRow,
 ) -> Result<AcceptInvitationResponse, AppError> {
@@ -416,12 +373,6 @@ async fn accept_loaded_invitation(
 
         return Err(AppError::bad_request("Invitation has expired"));
     }
-
-    assert_team_management_entitlement(
-        deployment_mode,
-        invitation.billing_plan,
-        invitation.billing_status,
-    )?;
 
     let current_user = load_team_membership_actor(&mut *transaction, user_id)
         .await?
@@ -464,14 +415,6 @@ async fn accept_loaded_invitation(
         .commit()
         .await
         .map_err(|error| database_error(error, "Failed to commit invitation acceptance"))?;
-
-    sync_team_seats_best_effort(
-        pool,
-        billing_gateway,
-        &invitation.team_id,
-        invitation.billing_plan,
-    )
-    .await;
 
     Ok(AcceptInvitationResponse {
         team_id: invitation.team_id,
@@ -577,20 +520,19 @@ async fn decline_loaded_invitation(
     Ok(SuccessResponse { success: true })
 }
 
-/// Withdrawing an Invitation needs no plan, like every other way to take access away.
 pub(crate) async fn cancel_invitation(
     pool: &PgPool,
     user_id: &str,
     input: InvitationIdInput,
 ) -> Result<SuccessResponse, AppError> {
     let invitation = query_as::<_, DbManageTeamInvitationRow>(
-		"SELECT ti.id, ti.team_id, t.billing_plan::text AS billing_plan, t.billing_status::text AS billing_status, ti.pending_vault_keys FROM team_invitation ti INNER JOIN team t ON ti.team_id = t.id WHERE ti.id = $1 LIMIT 1",
-	)
-	.bind(&input.invitation_id)
-	.fetch_optional(pool)
-	.await
-	.map_err(|error| database_error(error, "Failed to load invitation"))?
-	.ok_or_else(|| AppError::not_found("Invitation not found"))?;
+        "SELECT id, team_id, pending_vault_keys FROM team_invitation WHERE id = $1 LIMIT 1",
+    )
+    .bind(&input.invitation_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|error| database_error(error, "Failed to load invitation"))?
+    .ok_or_else(|| AppError::not_found("Invitation not found"))?;
 
     let actor = load_team_membership_actor(pool, user_id).await?;
     let is_admin_or_owner = actor
@@ -624,13 +566,12 @@ pub(crate) async fn cancel_invitation(
 /// have to manage the vaults it gives access to. An invitation that was answered stays answered.
 pub(crate) async fn resend_invitation(
     pool: &PgPool,
-    deployment_mode: DeploymentMode,
     user_id: &str,
     input: InvitationIdInput,
 ) -> Result<ResendInvitationResponse, AppError> {
     let mut transaction = begin_invitation_change(pool).await?;
     let invitation = query_as::<_, DbManageTeamInvitationRow>(
-		"SELECT ti.id, ti.team_id, t.billing_plan::text AS billing_plan, t.billing_status::text AS billing_status, ti.pending_vault_keys FROM team_invitation ti INNER JOIN team t ON ti.team_id = t.id WHERE ti.id = $1 AND ti.status IN ('pending', 'expired') LIMIT 1",
+		"SELECT id, team_id, pending_vault_keys FROM team_invitation WHERE id = $1 AND status IN ('pending', 'expired') LIMIT 1",
 	)
 	.bind(&input.invitation_id)
 	.fetch_optional(&mut *transaction)
@@ -648,12 +589,6 @@ pub(crate) async fn resend_invitation(
     if !is_admin_or_owner {
         return Err(AppError::forbidden("Insufficient permissions"));
     }
-
-    assert_team_management_entitlement(
-        deployment_mode,
-        invitation.billing_plan,
-        invitation.billing_status,
-    )?;
 
     assert_invitation_pending_vault_keys_are_authorized(
         &mut transaction,

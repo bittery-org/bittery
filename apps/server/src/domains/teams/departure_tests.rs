@@ -14,7 +14,7 @@ async fn seed(pool: &PgPool) {
     for user in ["alice", "adam", "bob", "carol"] {
         seed_user(pool, user, user, &format!("{user}@example.com")).await;
     }
-    seed_team(pool, "team", "Team", "alice", "family", "family", "active").await;
+    seed_team(pool, "team", "Team", "alice", "organization").await;
     for (user, role) in [
         ("alice", "owner"),
         ("adam", "admin"),
@@ -160,12 +160,7 @@ async fn only_the_right_people_end_a_team_membership() {
             let answer = remove_from_team(&app, actor, user).await;
             assert_eq!(answer.status, expected, "{actor} removes {user}");
         }
-        query("UPDATE team SET billing_status = 'past_due'")
-            .execute(&app.pool)
-            .await
-            .unwrap();
         assert_eq!(vaults(&app.pool).await, before);
-        // Nobody has to stay because somebody else did not pay.
         let left = remove_from_team(&app, "bob", "bob").await;
         assert_eq!(left.status, StatusCode::OK);
         let personal: String = query_scalar("SELECT team_id FROM \"user\" WHERE id = 'bob'")
@@ -380,91 +375,82 @@ async fn invite(pool: &PgPool, id: &str, inviter: &str, status: &str, keys: Opti
         .unwrap();
 }
 
-/// Taking access away works without a paid plan. Giving more access does not.
+/// Only the Role decides who gives access and who takes it away.
 #[tokio::test]
-async fn an_unpaid_plan_stops_nobody_from_taking_access_away() {
-    with_api_test_app("departure_unpaid", |app| async move {
+async fn an_owner_gives_access_and_takes_it_away() {
+    with_api_test_app("departure_owner_access", |app| async move {
         seed(&app.pool).await;
         seed_user(&app.pool, "dave", "dave", "dave@example.com").await;
         assign_user_to_team(&app.pool, "dave", "team", "member").await;
         invite(&app.pool, "open", "alice", "pending", None).await;
-        query("UPDATE team SET billing_status = 'past_due'")
-            .execute(&app.pool)
-            .await
-            .unwrap();
         let members = "/api/v1/vaults/managed/members";
         let role = |role: &str| json!({ "role": role });
-        for (method, path, body, expected) in [
+        for (method, path, body) in [
             (
                 Method::PATCH,
                 format!("{members}/adam"),
                 Some(role("member")),
-                StatusCode::OK,
             ),
             (
                 Method::PATCH,
                 format!("{members}/adam"),
                 Some(role("admin")),
-                StatusCode::FORBIDDEN,
             ),
             (
                 Method::PATCH,
                 format!("{members}/carol"),
                 Some(role("member")),
-                StatusCode::FORBIDDEN,
             ),
             (
                 Method::PUT,
                 format!("{members}/dave"),
                 Some(json!({ "role": "member", "encryptedVaultKey": "wrapped", "vaultKeyVersion": 1 })),
-                StatusCode::FORBIDDEN,
             ),
             (
                 Method::GET,
                 "/api/v1/vaults/managed/available-team-members".into(),
                 None,
-                StatusCode::FORBIDDEN,
             ),
             (
                 Method::DELETE,
                 format!("{members}/carol"),
                 None,
-                StatusCode::OK,
             ),
             (
                 Method::GET,
                 "/api/v1/teams/team/invitations".into(),
                 None,
-                StatusCode::OK,
             ),
             (
                 Method::POST,
                 "/api/v1/teams/team/invitations/open/resend".into(),
                 None,
-                StatusCode::FORBIDDEN,
             ),
             (
                 Method::DELETE,
                 "/api/v1/teams/team/invitations/open".into(),
                 None,
-                StatusCode::OK,
             ),
             (
                 Method::DELETE,
                 "/api/v1/teams/team/members/bob".into(),
                 None,
-                StatusCode::OK,
             ),
         ] {
             let answer = match body {
                 Some(body) => send_json(&app, "alice", method.clone(), &path, body).await,
                 None => send(&app, "alice", method.clone(), &path).await,
             };
-            assert_eq!(answer.status, expected, "{method} {path}: {}", answer.body);
+            assert_eq!(
+                answer.status,
+                StatusCode::OK,
+                "{method} {path}: {}",
+                answer.body
+            );
         }
         assert_eq!(
             vaults(&app.pool).await[0],
-            vault("managed", Some("team"), true, "adam:member alice:owner")
+            vault("managed", Some("team"), true, "adam:admin alice:owner dave:member")
         );
     })
     .await;

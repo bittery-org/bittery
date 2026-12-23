@@ -16,23 +16,14 @@ use super::{
     VAULT_ICON_MAX_CHARS, VAULT_NAME_MAX_CHARS, VAULT_NAME_MIN_CHARS,
 };
 use crate::{
-    config::{format_timestamp, DeploymentMode},
+    config::format_timestamp,
+    db::enums::{
+        OperationKind, OperationRejectionCode, SyncEntityType, SyncEventType, VaultRole, VaultType,
+    },
     db::events::{
         begin_sync_event_transaction, generate_resource_id, insert_audit_event, insert_sync_event,
     },
-    db::{
-        enums::{
-            BillingPlan, BillingStatus, OperationKind, OperationRejectionCode, SyncEntityType,
-            SyncEventType, VaultRole, VaultType,
-        },
-        models::DbTeamBillingEntitlementRow,
-    },
     domains::{
-        billing::entitlements::{
-            load_team_billing_entitlement, load_team_billing_entitlement_locked,
-            resolve_vault_sharing_entitlement as shared_resolve_vault_sharing_entitlement,
-            VaultSharingEntitlement,
-        },
         operations::{
             begin_operation, finish_operation, operation_fingerprint, reject_operation, Decision,
             Operation, OperationResolution,
@@ -211,7 +202,6 @@ pub(crate) async fn get_vault(
 
 pub(crate) async fn execute_create_vault_operation(
     pool: &PgPool,
-    deployment_mode: DeploymentMode,
     session: &VerifiedSession,
     input: CreateVaultOperationInput,
 ) -> Result<OperationResolution, AppError> {
@@ -245,59 +235,53 @@ pub(crate) async fn execute_create_vault_operation(
         Ok(transaction) => transaction,
         Err(decided) => return Ok(decided),
     };
-    let decision = match authorize_create_vault(
-        &mut transaction,
-        deployment_mode,
-        user_id,
-        vault_id,
-        input.vault.vault_type,
-    )
-    .await?
-    {
-        Ok(team_id) => {
-            insert_vault(
-                &mut transaction,
-                vault_id,
-                user_id,
-                team_id.as_deref(),
-                &input.vault,
-            )
-            .await?;
-            insert_vault_key(
-                &mut transaction,
-                vault_id,
-                user_id,
-                &input.vault.encrypted_vault_key,
-            )
-            .await?;
-            insert_vault_created_sync_event(
-                &mut transaction,
-                vault_id,
-                user_id,
-                input.vault.client_id.as_deref(),
-            )
-            .await?;
-            insert_vault_created_audit_log(&mut *transaction, vault_id, user_id).await?;
-            Decision::Applied(json!({ "vaultId": vault_id }))
-        }
-        Err(code) => {
-            reject_operation(
-                &mut transaction,
-                user_id,
-                &input.operation_id,
-                "vault_create_rejected",
-                code,
-            )
+    let decision =
+        match authorize_create_vault(&mut transaction, user_id, vault_id, input.vault.vault_type)
             .await?
-        }
-    };
+        {
+            Ok(team_id) => {
+                insert_vault(
+                    &mut transaction,
+                    vault_id,
+                    user_id,
+                    team_id.as_deref(),
+                    &input.vault,
+                )
+                .await?;
+                insert_vault_key(
+                    &mut transaction,
+                    vault_id,
+                    user_id,
+                    &input.vault.encrypted_vault_key,
+                )
+                .await?;
+                insert_vault_created_sync_event(
+                    &mut transaction,
+                    vault_id,
+                    user_id,
+                    input.vault.client_id.as_deref(),
+                )
+                .await?;
+                insert_vault_created_audit_log(&mut *transaction, vault_id, user_id).await?;
+                Decision::Applied(json!({ "vaultId": vault_id }))
+            }
+            Err(code) => {
+                reject_operation(
+                    &mut transaction,
+                    user_id,
+                    &input.operation_id,
+                    "vault_create_rejected",
+                    code,
+                )
+                .await?
+            }
+        };
     finish_operation(transaction, &operation, decision).await
 }
 
 /// Decides whether the User may create this Vault, and for which Team.
 async fn authorize_create_vault(
     transaction: &mut Transaction<'_, Postgres>,
-    deployment_mode: DeploymentMode,
     user_id: &str,
     vault_id: &str,
     vault_type: VaultType,
@@ -313,39 +297,21 @@ async fn authorize_create_vault(
     if vault_type != VaultType::Team {
         return Ok(Ok(None));
     }
-    let team_id = query_scalar::<_, Option<String>>("SELECT team_id FROM \"user\" WHERE id = $1")
+    Ok(load_team_id(transaction, user_id)
+        .await?
+        .map(Some)
+        .ok_or(OperationRejectionCode::TeamMembershipRequired))
+}
+
+async fn load_team_id(
+    transaction: &mut Transaction<'_, Postgres>,
+    user_id: &str,
+) -> Result<Option<String>, AppError> {
+    query_scalar("SELECT team_id FROM \"user\" WHERE id = $1")
         .bind(user_id)
         .fetch_one(&mut **transaction)
         .await
-        .map_err(|error| database_error(error, "Failed to load Team Vault creator membership"))?;
-    let Some(team_id) = team_id else {
-        return Ok(Err(OperationRejectionCode::TeamMembershipRequired));
-    };
-    let Some(DbTeamBillingEntitlementRow {
-        billing_plan: Some(plan),
-        billing_status: Some(status),
-        ..
-    }) = load_team_billing_entitlement_locked(
-        transaction,
-        user_id,
-        "Failed to load Team Vault creator billing",
-    )
-    .await?
-    else {
-        return Err(AppError::internal(
-            "Team Vault creator billing authority is incomplete",
-        ));
-    };
-    let entitlement = resolve_vault_sharing_entitlement(deployment_mode, plan, status);
-    if !entitlement.allowed {
-        return Ok(Err(OperationRejectionCode::VaultSharingEntitlementDenied));
-    }
-    if let Some(limit) = entitlement.shared_vault_limit {
-        if count_shared_vaults(transaction, &team_id).await? >= limit {
-            return Ok(Err(OperationRejectionCode::SharedVaultLimitReached));
-        }
-    }
-    Ok(Ok(Some(team_id)))
+        .map_err(|error| database_error(error, "Failed to load team membership"))
 }
 
 fn validate_create_vault_intent(vault_id: &str, input: &CreateVaultInput) -> Result<(), AppError> {
@@ -370,7 +336,6 @@ fn validate_create_vault_intent(vault_id: &str, input: &CreateVaultInput) -> Res
 
 pub(crate) async fn convert_vault_type(
     pool: &PgPool,
-    deployment_mode: DeploymentMode,
     user_id: &str,
     request_client_id: Option<&str>,
     input: ConvertVaultTypeInput,
@@ -378,9 +343,6 @@ pub(crate) async fn convert_vault_type(
     let mut transaction = begin_sync_event_transaction(pool)
         .await
         .map_err(|error| database_error(error, "Failed to start vault conversion transaction"))?;
-    let actor =
-        load_team_billing_entitlement(&mut *transaction, user_id, "Failed to load team membership")
-            .await?;
     let previous_type = query_as::<_, DbVaultOwnerAccessRow>(
 		"SELECT v.type::text AS vault_type, v.team_id, vk.role::text AS role FROM vault_key vk INNER JOIN vault v ON vk.vault_id = v.id WHERE vk.vault_id = $1 AND vk.user_id = $2 LIMIT 1",
 	)
@@ -397,29 +359,11 @@ pub(crate) async fn convert_vault_type(
     }
 
     if input.target_type == VaultType::Team {
-        let Some(DbTeamBillingEntitlementRow {
-            team_id: Some(team_id),
-            billing_plan: Some(plan),
-            billing_status: Some(status),
-        }) = actor
-        else {
-            return Err(AppError::bad_request(
-                "You must belong to a team to convert to a shared vault",
-            ));
-        };
-        let entitlement = resolve_vault_sharing_entitlement(deployment_mode, plan, status);
-        if !entitlement.allowed {
-            return Err(AppError::forbidden(
-                "Shared vaults are only available on Family or Team plans with active billing.",
-            ));
-        }
-        if let Some(limit) = entitlement.shared_vault_limit {
-            if count_shared_vaults(&mut transaction, &team_id).await? >= limit {
-                return Err(AppError::forbidden(format!(
-                    "Your current plan allows up to {limit} shared vaults. Upgrade to add more.",
-                )));
-            }
-        }
+        let team_id = load_team_id(&mut transaction, user_id)
+            .await?
+            .ok_or_else(|| {
+                AppError::bad_request("You must belong to a team to convert to a shared vault")
+            })?;
         query("UPDATE vault SET type = 'team'::vault_type, team_id = $1, updated_at = $2 WHERE id = $3")
 			.bind(&team_id)
 			.bind(OffsetDateTime::now_utc())
@@ -669,24 +613,4 @@ async fn insert_vault_deleted_audit_log<'e>(
         None,
     )
     .await
-}
-
-/// Every writer of `vault` already holds the Sync order, so the count cannot change behind it.
-async fn count_shared_vaults(
-    transaction: &mut Transaction<'_, Postgres>,
-    team_id: &str,
-) -> Result<i64, AppError> {
-    query_scalar("SELECT COUNT(*)::bigint FROM vault WHERE team_id = $1 AND type = 'team'")
-        .bind(team_id)
-        .fetch_one(&mut **transaction)
-        .await
-        .map_err(|error| database_error(error, "Failed to count shared vaults"))
-}
-
-pub(super) fn resolve_vault_sharing_entitlement(
-    deployment_mode: DeploymentMode,
-    plan: BillingPlan,
-    status: BillingStatus,
-) -> VaultSharingEntitlement {
-    shared_resolve_vault_sharing_entitlement(deployment_mode.as_str(), Some(plan), Some(status))
 }

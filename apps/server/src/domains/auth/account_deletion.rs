@@ -6,13 +6,10 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::{
-    db::{
-        enums::BillingPlan,
-        events::{
-            begin_sync_event_transaction, generate_resource_id, hash_token, insert_audit_event,
-        },
+    db::events::{
+        begin_sync_event_transaction, generate_resource_id, hash_token, insert_audit_event,
     },
-    domains::{billing::sync_team_seats_best_effort, vaults::departure::end_vault_access},
+    domains::vaults::departure::end_vault_access,
     http::{error::ApiError, error_code::ErrorCode},
     shared::{
         rate_limit::{account_mutation_limit, SCOPE_DELETE_ACCOUNT_USER},
@@ -54,7 +51,6 @@ struct LiveDeletionAuthority {
     user_id: String,
     email: String,
     team_id: Option<String>,
-    billing_plan: Option<BillingPlan>,
 }
 
 pub(crate) async fn delete_server_account(
@@ -176,15 +172,6 @@ pub(crate) async fn delete_server_account(
     tracing::info!(request_id, ?outcome, "Account deletion decided");
     if outcome == AccountDeletionOutcome::Deleted {
         state.notify_sync();
-        if let (Some(team_id), Some(billing_plan)) = (&authority.team_id, authority.billing_plan) {
-            sync_team_seats_best_effort(
-                &state.db_pool,
-                state.billing_gateway.as_deref(),
-                team_id,
-                billing_plan,
-            )
-            .await;
-        }
     }
     Ok(AccountDeletionAnswer {
         request_id: request_uuid.to_string(),
@@ -293,10 +280,9 @@ async fn live_authority(
 ) -> Result<Option<LiveDeletionAuthority>, ApiError> {
     query_as::<_, LiveDeletionAuthority>(
         r#"
-        SELECT u.id AS user_id, u.email, u.team_id, t.billing_plan
+        SELECT u.id AS user_id, u.email, u.team_id
         FROM session s
         JOIN "user" u ON u.id = s.user_id
-        LEFT JOIN team t ON t.id = u.team_id
         WHERE s.id = $1 AND s.expires_at > NOW()
         FOR UPDATE OF u, s
         "#,

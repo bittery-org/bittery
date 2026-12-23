@@ -3,6 +3,7 @@
  * sign-out helpers that drive the real DOM, so a spec never has to know the
  * shape of the auth forms.
  */
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import {
@@ -13,9 +14,8 @@ import {
 	type Page,
 } from "@playwright/test";
 import { nanoid } from "nanoid";
-import { mailOutboxNow, waitForCode } from "./mail-outbox";
-import { uiText } from "./messages";
-import { appShell, gotoRoute } from "./vault";
+import { runE2eSql, sqlString } from "./e2e-database";
+import { appShell, gotoRoute, VAULT_READY_TIMEOUT_MS } from "./vault";
 
 /**
  * Test user credentials interface
@@ -33,11 +33,7 @@ export interface TestUser {
 /**
  * Generate a unique test user for isolation.
  *
- * The email must stay per-run unique - do not replace it with a fixed fixture
- * address. Signup-code verification keeps a *lifetime* wrong-code counter keyed
- * on the email hash which requesting a fresh code deliberately does not reset
- * (`RATE_LIMIT_SIGNUP_VERIFY_MAX`, see apps/server/src/services/rate_limit.rs),
- * so a reused address accumulates failures across runs until it is locked out.
+ * The email must stay unique - every test has an Account and a Team of its own.
  *
  * The address is lowercased because signup lowercases it before storing it, and
  * anything the server hands back - `data-member-email`, an invitation row - is
@@ -111,22 +107,6 @@ export function generateTestCreditCard(): TestCreditCard {
 	};
 }
 
-/** Cloud plan tile a signup starts from. */
-export type SignUpPlan = "free" | "personal" | "family" | "team";
-
-export interface SignUpOptions {
-	/**
-	 * Passed as `?plan=`, which skips the plan-selection step entirely - except
-	 * for `team`, which has to walk that step to name the team.
-	 */
-	plan?: SignUpPlan;
-	/** Budget for the whole flow; WASM key generation and SRP dominate it. */
-	timeoutMs?: number;
-}
-
-/** The Team tile's name in `packages/shared/src/pricing.ts`. */
-const TEAM_PLAN_NAME = "Team";
-
 /**
  * Vite's first paint of an auth route is slow enough to trip the default
  * expect timeout on a cold dev server.
@@ -175,167 +155,88 @@ async function readEmergencyKit(download: Download): Promise<EmergencyKit> {
 	return keys;
 }
 
-/** Unlocks the Account after a new document, for example on the way back from the checkout. */
-async function unlock(page: Page, user: TestUser): Promise<void> {
-	const password = page.locator("#password");
-	await expect(password).toBeVisible({ timeout: COLD_START_TIMEOUT_MS });
-	await password.fill(user.password);
-	await password.press("Enter");
+/**
+ * A Team without members and the link that makes `email` its owner.
+ *
+ * WHY THIS IS SQL: nobody gets an Account without an Invitation, and in the product
+ * only the member of a Team can send one, which would put every test into the
+ * same Team. Here each Account gets its own, so no test sees another's.
+ */
+export function createInvitation(email: string, teamName: string): string {
+	const token = nanoid(32);
+	const team = `team_e2e_${nanoid(12)}`;
+	const tokenHash = createHash("sha256").update(token).digest("hex");
+	runE2eSql(
+		`INSERT INTO "user" (id, name, email, srp_salt, srp_verifier, public_key, encrypted_private_key, kdf_algorithm, kdf_iterations, kdf_schema_version)
+			VALUES ('user_e2e_founder', 'Founder', 'founder@test.bittery.com', '', '', '', '', 'pbkdf2-sha256', 600000, 1)
+			ON CONFLICT DO NOTHING;
+		INSERT INTO team (id, name, owner_id, type)
+			VALUES ('${team}', '${sqlString(teamName)}', 'user_e2e_founder', 'organization');
+		INSERT INTO team_invitation (id, team_id, email, role, invited_by_id, token_hash, expires_at)
+			VALUES ('invitation_${team}', '${team}', '${sqlString(email)}', 'owner', 'user_e2e_founder', '${tokenHash}', now() + interval '1 day');`,
+	);
+	return `/invite/${token}`;
 }
 
-/**
- * Complete cloud signup and land on `/home`.
- *
- * Returns the same user object with `secretKey` filled in, so the caller can
- * sign back in later - after a sign out the local copy is gone for good.
- */
-export async function signUp(
+/** Sign an account up through the link of an invitation. It ends on the team page. */
+export async function signUpFromInvite(
 	page: Page,
-	user: TestUser = generateTestUser(),
-	options: SignUpOptions = {},
+	inviteUrl: string,
+	invitee: TestUser,
+	/** Runs before the Account exists, for tests that must be able to delete it whatever happens. */
+	onKitSaved?: (invitee: TestUser) => Promise<void>,
 ): Promise<TestUser> {
-	const plan = options.plan ?? "free";
-	const timeout = options.timeoutMs ?? COLD_START_TIMEOUT_MS;
+	const form = page.getByTestId("signup-form");
+	await gotoRoute(page, inviteUrl, form);
+	await expect(form.locator("#email")).toHaveValue(invitee.email);
+	const registered = await submitSignupForm(page, invitee, onKitSaved);
+	await page.waitForURL("**/team", { timeout: VAULT_READY_TIMEOUT_MS });
+	await waitForAppReady(page);
+	return registered;
+}
 
-	// `?plan=` skips the plan step, and the team-name field only exists *on* that
-	// step - a Team signup that skips it silently gets the default team name.
-	const choosesTeamName = plan === "team";
-	await page.goto(choosesTeamName ? "/signup" : `/signup?plan=${plan}`);
-	const appOrigin = new URL(page.url()).origin;
-
-	if (choosesTeamName) {
-		await expect(
-			page.getByRole("heading", { name: "Choose your plan" }),
-		).toBeVisible({ timeout });
-		// The plan tiles are unlabelled buttons and their names are hardcoded
-		// English in `packages/shared/src/pricing.ts`, not message keys, so the
-		// only tile whose text mentions Team is the one to click.
-		await page.locator("button").filter({ hasText: TEAM_PLAN_NAME }).click();
-		await page.locator("#organizationName").fill(user.organizationName);
-		await page.getByRole("button", { name: "Continue" }).click();
-	}
-
-	await expect(
-		page.getByRole("heading", { name: "Create your account" }),
-	).toBeVisible({ timeout });
-
-	await page.locator("#name").fill(user.name);
-	await page.locator("#email").fill(user.email);
-	await page.locator("#password").fill(user.password);
-
+/** Everything of the signup form but the address, which an invitation fixes. */
+export async function submitSignupForm(
+	page: Page,
+	user: TestUser,
+	onKitSaved?: (user: TestUser) => Promise<void>,
+): Promise<TestUser> {
+	const form = page.getByTestId("signup-form");
+	await form.locator("#name").fill(user.name);
+	await form.locator("#password").fill(user.password);
 	const kit = await saveEmergencyKit(
 		page,
 		page.getByTestId("emergency-kit-download-button"),
 	);
-	await expect(
-		page.getByText("Your Secret Key & Recovery Key have been saved"),
-	).toBeVisible({ timeout });
-
-	const since = mailOutboxNow();
-	await page.getByRole("button", { name: "Continue to verification" }).click();
-
-	await expect(
-		page.getByRole("heading", { name: "Verify your email" }),
-	).toBeVisible({ timeout });
-
-	const code = await waitForCode({
-		purpose: "signup",
-		email: user.email,
-		since,
-	});
-
-	// One real input backs the six decorative slots.
-	await page.locator("#signup-verification-step-code").fill(code);
-	await page.getByRole("button", { name: "Verify code" }).click();
-
-	// A paid plan hands straight off to Stripe checkout. Depending on the test
-	// Stripe configuration that may stay on local /billing or reach the hosted
-	// checkout page. The account and Team exist either way; only the subscription
-	// is missing until the database fixture activates it.
-	await page.waitForURL(
-		plan === "free"
-			? "**/home"
-			: (url) =>
-					url.pathname === "/billing" || url.hostname === "checkout.stripe.com",
-		{ timeout },
-	);
-	if (plan !== "free") {
-		await page.goto(new URL("/home", appOrigin).href);
-		await unlock(page, user);
-		await page.waitForURL("**/home", { timeout });
-	}
-	await waitForAppReady(page);
-	return { ...user, ...kit };
-}
-
-export interface SelfHostedSignUpOptions {
-	/**
-	 * The `/invite/$token` link this signup accepts. Without it the form is the
-	 * bootstrap one at `/signup`, which only a server with no users at all
-	 * still serves.
-	 */
-	inviteUrl?: string;
-	/** Budget for the whole flow; WASM key generation and SRP dominate it. */
-	timeoutMs?: number;
+	const registered = { ...user, ...kit };
+	await onKitSaved?.(registered);
+	await page.getByTestId("signup-submit-button").click();
+	return registered;
 }
 
 /**
- * Complete a signup against a self-hosted server, where `SelfHostedSignUpForm`
- * is what `/signup` and `/invite/$token` both render.
+ * Sign an account up that owns a team of its own, and land on `/home`.
  *
- * A different form from the one `signUp()` drives. The server reports
- * `requiresEmailVerification: false` in self-hosted mode, so there is no code
- * to wait for and the outbox never receives one.
+ * Returns the same user object with the keys of the Emergency Kit filled in, so the
+ * caller can sign back in later - after a sign out the local copy is gone for good.
  */
-export async function signUpSelfHosted(
+export async function signUp(
 	page: Page,
 	user: TestUser = generateTestUser(),
-	options: SelfHostedSignUpOptions = {},
 ): Promise<TestUser> {
-	const timeout = options.timeoutMs ?? COLD_START_TIMEOUT_MS;
-	const inviteUrl = options.inviteUrl;
-
-	// Which form renders is decided by `registrationStatus`, which is undefined
-	// on first paint - so the cloud plan step flashes before the swap. Anchoring
-	// on the self-hosted heading is what waits that swap out.
-	await gotoRoute(
+	const registered = await signUpFromInvite(
 		page,
-		inviteUrl ?? "/signup",
-		page.getByRole("heading", {
-			name: uiText(
-				inviteUrl
-					? "auth_self_hosted_title_accept_invitation"
-					: "auth_self_hosted_title_create_admin",
-			),
-		}),
+		createInvitation(user.email, user.organizationName),
+		user,
 	);
-
-	const form = page.getByTestId("signup-form");
-	await form.locator("#name").fill(user.name);
-	if (inviteUrl) {
-		// The invitation fixes the address, and the input is disabled.
-		await expect(form.locator("#email")).toHaveValue(user.email);
-	} else {
-		await form.locator("#email").fill(user.email);
-	}
-	await form.locator("#password").fill(user.password);
-
-	const emergencyKit = page.getByTestId("emergency-kit-download-button");
-	const kit = await saveEmergencyKit(page, emergencyKit);
-	await expect(emergencyKit).toContainText(
-		uiText("auth_signup_emergency_kit_saved_title"),
+	const owned = runE2eSql(
+		`UPDATE team SET owner_id = u.id FROM "user" u WHERE u.team_id = team.id AND u.email = '${sqlString(user.email)}'`,
 	);
-
-	// The submit button stays disabled until the kit has been taken.
-	const submit = page.getByTestId("signup-submit-button");
-	await expect(submit).toBeEnabled({ timeout });
-	await submit.click();
-
-	// An invitation is accepted server-side as part of the signup, which is what
-	// lands the new account on the team rather than on its own home.
-	await page.waitForURL(inviteUrl ? "**/team" : "**/home", { timeout });
-	await waitForAppReady(page);
-	return { ...user, ...kit };
+	if (owned !== "UPDATE 1")
+		throw new Error(`Expected one team for ${user.email}: ${owned}`);
+	await page.locator('a[href="/home"]').first().click();
+	await page.waitForURL("**/home");
+	return registered;
 }
 
 /**

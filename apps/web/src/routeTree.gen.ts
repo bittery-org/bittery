@@ -12,7 +12,6 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as AuthRouteImport } from './routes/_auth'
-import { Route as AppBillingRouteImport } from './routes/_app/billing'
 import { Route as AppHomeRouteImport } from './routes/_app/home'
 import { Route as AppSecurityRouteImport } from './routes/_app/security'
 import { Route as AppVaultsRouteRouteImport } from './routes/_app/vaults/route'
@@ -42,11 +41,6 @@ const AppRoute = AppRouteImport.update({
 const AuthRoute = AuthRouteImport.update({
   id: '/_auth',
   getParentRoute: () => rootRouteImport,
-} as any)
-const AppBillingRoute = AppBillingRouteImport.update({
-  id: '/billing',
-  path: '/billing',
-  getParentRoute: () => AppRoute,
 } as any)
 const AppHomeRoute = AppHomeRouteImport.update({
   id: '/home',
@@ -132,7 +126,6 @@ const AppVaultsTagTagNameRoute = AppVaultsTagTagNameRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/vaults': typeof AppVaultsRouteRouteWithChildren
-  '/billing': typeof AppBillingRoute
   '/home': typeof AppHomeRoute
   '/security': typeof AppSecurityRoute
   '/login': typeof AuthLoginRoute
@@ -151,7 +144,6 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/billing': typeof AppBillingRoute
   '/home': typeof AppHomeRoute
   '/security': typeof AppSecurityRoute
   '/login': typeof AuthLoginRoute
@@ -174,7 +166,6 @@ export interface FileRoutesById {
   '/_app': typeof AppRouteWithChildren
   '/_auth': typeof AuthRouteWithChildren
   '/_app/vaults': typeof AppVaultsRouteRouteWithChildren
-  '/_app/billing': typeof AppBillingRoute
   '/_app/home': typeof AppHomeRoute
   '/_app/security': typeof AppSecurityRoute
   '/_auth/login': typeof AuthLoginRoute
@@ -196,7 +187,6 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/vaults'
-    | '/billing'
     | '/home'
     | '/security'
     | '/login'
@@ -215,7 +205,6 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
-    | '/billing'
     | '/home'
     | '/security'
     | '/login'
@@ -237,7 +226,6 @@ export interface FileRouteTypes {
     | '/_app'
     | '/_auth'
     | '/_app/vaults'
-    | '/_app/billing'
     | '/_app/home'
     | '/_app/security'
     | '/_auth/login'
@@ -284,13 +272,6 @@ declare module '@tanstack/react-router' {
       fullPath: '/'
       preLoaderRoute: typeof AuthRouteImport
       parentRoute: typeof rootRouteImport
-    }
-    '/_app/billing': {
-      id: '/_app/billing'
-      path: '/billing'
-      fullPath: '/billing'
-      preLoaderRoute: typeof AppBillingRouteImport
-      parentRoute: typeof AppRoute
     }
     '/_app/home': {
       id: '/_app/home'
@@ -429,7 +410,6 @@ const AppVaultsRouteRouteWithChildren = AppVaultsRouteRoute._addFileChildren(
 
 interface AppRouteChildren {
   AppVaultsRouteRoute: typeof AppVaultsRouteRouteWithChildren
-  AppBillingRoute: typeof AppBillingRoute
   AppHomeRoute: typeof AppHomeRoute
   AppSecurityRoute: typeof AppSecurityRoute
   AppAdminIndexRoute: typeof AppAdminIndexRoute
@@ -439,7 +419,6 @@ interface AppRouteChildren {
 
 const AppRouteChildren: AppRouteChildren = {
   AppVaultsRouteRoute: AppVaultsRouteRouteWithChildren,
-  AppBillingRoute: AppBillingRoute,
   AppHomeRoute: AppHomeRoute,
   AppSecurityRoute: AppSecurityRoute,
   AppAdminIndexRoute: AppAdminIndexRoute,

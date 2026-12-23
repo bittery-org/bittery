@@ -351,15 +351,15 @@ test("a new document asks for the master password and leads back to its page wit
 	test.setTimeout(SIGN_IN_MS * 3 + COLD_START_MS);
 	await signIn(page, user);
 
-	// The address Stripe sends a person back to.
-	const heading = page.getByRole("heading", {
-		name: uiText("billing_page_heading"),
+	const activity = page.getByRole("tab", {
+		name: uiText("admin_console_tab_activity"),
+		selected: true,
 	});
-	await reloadRoute(page, "/billing?checkout=cancel", user.password, heading);
+	await reloadRoute(page, "/admin?tab=activity", user.password, activity);
 	await page.reload();
 	await unlock(page, user.password);
-	await expect(heading).toBeVisible({ timeout: SIGN_IN_MS });
-	expect(new URL(page.url()).search).toBe("?checkout=cancel");
+	await expect(activity).toBeVisible({ timeout: SIGN_IN_MS });
+	expect(new URL(page.url()).search).toBe("?tab=activity");
 
 	// Anybody can write a link to the login page. It never leads out of the app.
 	await page.goto("/login?redirect=%2F%2Fevil.example%2Fvaults");

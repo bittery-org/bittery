@@ -8,7 +8,6 @@ use std::sync::{
 };
 use tokio::sync::watch;
 use zeroize::{Zeroize, ZeroizeOnDrop};
-mod billing;
 mod current_user;
 mod device_sessions;
 mod invitations;
@@ -17,16 +16,10 @@ mod rotation;
 mod team_admin;
 mod team_page;
 mod vault_members;
-pub use billing::{
-    AttachmentUsageData, BillingCheckoutPlan, BillingDeploymentMode, BillingEntitlementFlags,
-    BillingEntitlementLimits, BillingEntitlementsData, BillingPlanId, BillingStatusData,
-    BillingSubscriptionStatus,
-};
 pub use current_user::CurrentUserData;
 pub use device_sessions::DeviceSession;
 pub use invitations::{
-    InvitationAdminAction, InvitationCandidate, InvitationComposerData, InvitationComposerVault,
-    InvitationSeatPreview, InvitationSeatPreviewLine, InvitationToken, InvitationUncertainPhase,
+    InvitationAdminAction, InvitationCandidate, InvitationToken, InvitationUncertainPhase,
 };
 pub use my_invitations::{MyInvitationAction, MyTeamInvitation};
 pub use rotation::UnverifiedVaultMember;
@@ -151,11 +144,6 @@ pub enum RuntimeRequest {
         account_id: AccountId,
         invitation_id: String,
     },
-    ReadInvitationComposer {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        account_id: AccountId,
-        team_id: String,
-    },
     CreateTeamInvitation {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
@@ -190,27 +178,6 @@ pub enum RuntimeRequest {
         account_id: AccountId,
     },
     ReadCurrentUser {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        account_id: AccountId,
-    },
-    ReadEntitlements {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        account_id: AccountId,
-    },
-    ReadBillingStatus {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        account_id: AccountId,
-    },
-    ReadAttachmentUsage {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        account_id: AccountId,
-    },
-    StartBillingCheckout {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        account_id: AccountId,
-        plan: BillingCheckoutPlan,
-    },
-    OpenBillingPortal {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
@@ -250,11 +217,6 @@ pub enum RuntimeRequest {
         account_id: AccountId,
         team_id: String,
         name: String,
-    },
-    DeleteTeam {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        account_id: AccountId,
-        team_id: String,
     },
     UpdateVaultMemberRole {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
@@ -374,13 +336,8 @@ pub enum RuntimeRequest {
         name: String,
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         master_password: crate::SecretString,
-        /// Empty on a Server that does not verify the email address.
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        signup_verification_token: crate::SecretString,
         #[cfg_attr(feature = "generators", schemars(with = "Option<String>"))]
         invitation_token: Option<InvitationToken>,
-        plan: Option<SignupPlan>,
-        organization_name: Option<String>,
         insecure_transport_confirmed: bool,
     },
     /// Proves the email address of a recovery with the emailed code.
@@ -748,11 +705,7 @@ impl fmt::Debug for RuntimeRequest {
                 .debug_struct("MyTeamInvitation")
                 .field("account_id", account_id)
                 .finish_non_exhaustive(),
-            Self::ReadInvitationComposer {
-                account_id,
-                team_id,
-            }
-            | Self::CreateTeamInvitation {
+            Self::CreateTeamInvitation {
                 account_id,
                 team_id,
                 ..
@@ -784,18 +737,6 @@ impl fmt::Debug for RuntimeRequest {
                 .debug_struct("ReadCurrentUser")
                 .field("account_id", account_id)
                 .finish(),
-            Self::ReadEntitlements { account_id }
-            | Self::ReadBillingStatus { account_id }
-            | Self::ReadAttachmentUsage { account_id }
-            | Self::OpenBillingPortal { account_id } => formatter
-                .debug_struct("Billing")
-                .field("account_id", account_id)
-                .finish_non_exhaustive(),
-            Self::StartBillingCheckout { account_id, plan } => formatter
-                .debug_struct("StartBillingCheckout")
-                .field("account_id", account_id)
-                .field("plan", plan)
-                .finish(),
             Self::ReadDeviceSessions { account_id }
             | Self::RenameDeviceSession { account_id, .. }
             | Self::RevokeDeviceSession { account_id, .. } => formatter
@@ -806,7 +747,6 @@ impl fmt::Debug for RuntimeRequest {
             | Self::ReadTeamMemberAccess { account_id, .. }
             | Self::ReadAuditLog { account_id, .. }
             | Self::UpdateTeam { account_id, .. }
-            | Self::DeleteTeam { account_id, .. }
             | Self::UpdateVaultMemberRole { account_id, .. }
             | Self::SetTeamImage { account_id, .. }
             | Self::RemoveTeamImage { account_id, .. }
@@ -1148,19 +1088,13 @@ impl RuntimeRequest {
             Self::ListMyTeamInvitations { account_id }
             | Self::AcceptMyTeamInvitation { account_id, .. }
             | Self::DeclineMyTeamInvitation { account_id, .. } => Some(account_id),
-            Self::ReadInvitationComposer { account_id, .. }
-            | Self::CreateTeamInvitation { account_id, .. }
+            Self::CreateTeamInvitation { account_id, .. }
             | Self::ProvisionTeamInvitation { account_id, .. }
             | Self::ReleaseInvitationContinuation { account_id, .. } => Some(account_id),
             Self::CancelTeamInvitation { account_id, .. }
             | Self::ResendTeamInvitation { account_id, .. } => Some(account_id),
             Self::ReadTeamPage { account_id } => Some(account_id),
             Self::ReadCurrentUser { account_id } => Some(account_id),
-            Self::ReadEntitlements { account_id }
-            | Self::ReadBillingStatus { account_id }
-            | Self::ReadAttachmentUsage { account_id }
-            | Self::StartBillingCheckout { account_id, .. }
-            | Self::OpenBillingPortal { account_id } => Some(account_id),
             Self::ReadDeviceSessions { account_id }
             | Self::RenameDeviceSession { account_id, .. }
             | Self::RevokeDeviceSession { account_id, .. } => Some(account_id),
@@ -1168,7 +1102,6 @@ impl RuntimeRequest {
             | Self::ReadTeamMemberAccess { account_id, .. }
             | Self::ReadAuditLog { account_id, .. }
             | Self::UpdateTeam { account_id, .. }
-            | Self::DeleteTeam { account_id, .. }
             | Self::UpdateVaultMemberRole { account_id, .. }
             | Self::SetTeamImage { account_id, .. }
             | Self::RemoveTeamImage { account_id, .. }
@@ -1244,28 +1177,6 @@ impl RuntimeRequest {
 pub enum CreateVaultType {
     Personal,
     Shared,
-}
-
-/// The plan a cloud signup starts with. The checkout of a paid one follows the signup.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub enum SignupPlan {
-    Free,
-    Personal,
-    Family,
-    Team,
-}
-
-impl SignupPlan {
-    pub(crate) fn as_str(self) -> &'static str {
-        match self {
-            Self::Free => "free",
-            Self::Personal => "personal",
-            Self::Family => "family",
-            Self::Team => "team",
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -2143,9 +2054,6 @@ pub enum RuntimeResponse {
         pending: Option<bool>,
         current_team_id: Option<String>,
     },
-    InvitationComposer {
-        composer: Box<InvitationComposerData>,
-    },
     TeamInvitationCreated {
         invitation_id: String,
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
@@ -2185,19 +2093,6 @@ pub enum RuntimeResponse {
     CurrentUser {
         user: CurrentUserData,
     },
-    BillingEntitlements {
-        entitlements: Box<BillingEntitlementsData>,
-    },
-    BillingStatus {
-        status: Box<BillingStatusData>,
-    },
-    AttachmentUsage {
-        usage: AttachmentUsageData,
-    },
-    /// An absolute `https` payment-provider URL the host navigates to at top level.
-    BillingRedirect {
-        url: String,
-    },
     DeviceSessions {
         sessions: Vec<DeviceSession>,
     },
@@ -2228,11 +2123,6 @@ pub enum RuntimeResponse {
     /// The Server confirmed a new picture or type. The Vault itself changes through Sync.
     VaultChanged {
         vault_id: String,
-    },
-    /// The Server deleted the Team. The Account's new Team and any lost access arrive through
-    /// Sync and fresh reads, never through a local write.
-    TeamDeleted {
-        team_id: String,
     },
     VaultMemberRoleUpdated {
         vault_id: String,
@@ -2764,8 +2654,6 @@ impl fmt::Debug for CreatedShareLink {
 pub enum ShareRefusal {
     ItemMissing,
     ReadOnly,
-    NotInPlan,
-    LimitReached,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

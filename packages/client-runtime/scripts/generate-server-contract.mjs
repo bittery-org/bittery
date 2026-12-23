@@ -48,9 +48,6 @@ export const ROOT_ALLOWLIST = Object.freeze([
 	"SendInvitationRequest",
 	"SendInvitationResponse",
 	"ResendInvitationResponse",
-	"BillingStatusResponse",
-	"TeamSeatInvoicePreviewResponse",
-	"BillingEntitlementsResponse",
 	"ProblemDetails",
 	"PreparationPage",
 	"RotationPlan",
@@ -71,10 +68,6 @@ export const ROOT_ALLOWLIST = Object.freeze([
 	"VaultAttachmentResponse",
 	"VaultAvailableMemberResponse",
 	"VaultMemberResponse",
-	"AttachmentUsageResponse",
-	"CheckoutSessionRequest",
-	"CheckoutSessionResponse",
-	"PortalSessionResponse",
 	"SessionResponse",
 	"RenameSessionRequest",
 	"AuditEventsResponse",
@@ -492,22 +485,6 @@ function renderSchema(name, schema) {
 
 export function generateServerContract(document, sourceBytes) {
 	const schemas = { ...(document.components?.schemas ?? {}) };
-	// Utoipa inlines the nullable seat preview on its one authenticated route. Select the
-	// present branch from OpenAPI instead of maintaining a second hand-written DTO.
-	const seatPreview =
-		document.paths?.["/api/v1/billing/team-seats/addition-preview"]?.get
-			?.responses?.["200"]?.content?.["application/json"]?.schema;
-	const presentSeatPreview = seatPreview?.oneOf?.find(
-		(branch) => branch.type === "object",
-	);
-	if (
-		seatPreview?.oneOf?.length !== 2 ||
-		!presentSeatPreview ||
-		!seatPreview.oneOf.some((branch) => branch.type === "null")
-	) {
-		throw new Error("Billing seat preview route schema changed");
-	}
-	schemas.TeamSeatInvoicePreviewResponse = presentSeatPreview;
 	const selected = new Set(ROOT_ALLOWLIST);
 	for (const root of ROOT_ALLOWLIST) {
 		if (!schemas[root])

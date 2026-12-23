@@ -225,18 +225,12 @@ fn effective_share_link_status_reports_expired_and_exhausted_states() {
 }
 
 #[test]
-fn base_share_url_uses_startup_config_and_production_fallback() {
+fn a_share_link_leads_to_the_address_of_this_server() {
     let mut configured = Config::for_test().server;
-    configured.web_app_url = Some("https://app.example.com/".to_string());
+    configured.web_app_url = "https://passwords.example.com/".to_string();
     assert_eq!(
         base_share_url(&configured),
-        "https://app.example.com/share/"
-    );
-
-    configured.web_app_url = None;
-    assert_eq!(
-        base_share_url(&configured),
-        "https://app.bittery.com/share/"
+        "https://passwords.example.com/share/"
     );
 }
 
@@ -1352,7 +1346,7 @@ async fn create_share_retains_a_hash_only_operation_outcome_for_exact_replay() {
 }
 
 #[tokio::test]
-async fn create_share_entitlement_lookup_reuses_the_operation_transaction_connection() {
+async fn create_share_needs_one_connection_only() {
     with_api_test_app("share_create_single_connection", |app| async move {
         let fixture = build_share_router_fixture(&app.pool).await;
         let one_connection_pool = PgPoolOptions::new()
@@ -1381,7 +1375,6 @@ async fn create_share_entitlement_lookup_reuses_the_operation_transaction_connec
                     encrypted_share_key: FIXTURE_ENCRYPTED_SHARE_KEY.to_string(),
                     share_key_iv: FIXTURE_SHARE_KEY_IV.to_string(),
                     client_id: Some("share-single-connection-client".to_string()),
-                    deployment_mode: crate::config::DeploymentMode::Cloud,
                     base_share_url: "https://share.example.test/share/".to_string(),
                 },
             ),
@@ -1580,8 +1573,6 @@ async fn create_share_via_api_persists_link_and_allowed_emails() {
 					.config
 					.server
 					.web_app_url
-					.as_deref()
-					.unwrap_or("https://app.bittery.com")
 					.trim_end_matches('/'),
 			);
 
@@ -1749,16 +1740,7 @@ async fn build_share_actor_fixture(pool: &PgPool) -> ShareActorFixture {
     let item_id = "item_share_owner".to_string();
 
     seed_user(pool, &user_id, "Share Owner", "owner@example.com").await;
-    seed_team(
-        pool,
-        &team_id,
-        "Personal Team",
-        &user_id,
-        "personal",
-        "personal",
-        "active",
-    )
-    .await;
+    seed_team(pool, &team_id, "Personal Team", &user_id, "personal").await;
     assign_user_to_team(pool, &user_id, &team_id, "owner").await;
     seed_vault(
         pool,
@@ -1838,16 +1820,7 @@ async fn build_share_router_fixture(pool: &PgPool) -> ShareRouterFixture {
     )
     .await;
 
-    seed_team(
-        pool,
-        &team_id,
-        "Share Team",
-        &owner_user_id,
-        "organization",
-        "team",
-        "active",
-    )
-    .await;
+    seed_team(pool, &team_id, "Share Team", &owner_user_id, "organization").await;
     assign_user_to_team(pool, &owner_user_id, &team_id, "owner").await;
     assign_user_to_team(pool, &admin_user_id, &team_id, "admin").await;
     assign_user_to_team(pool, &member_user_id, &team_id, "member").await;

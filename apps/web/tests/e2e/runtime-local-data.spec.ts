@@ -37,9 +37,9 @@ async function deviceWithOneItem(context: BrowserContext) {
 	const user = await signUp(page, generateTestUser());
 	// Loading a page again would lock the Account.
 	await page.locator('a[href="/vaults"]').first().click();
-	const card = page.locator('a[href^="/vaults/"]').first();
-	await expect(card).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
-	const vaultId = (await card.getAttribute("href"))?.split("/")[2] ?? "";
+	const personal = page.getByTestId("vault-nav-link").first();
+	await expect(personal).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+	const vaultId = (await personal.getAttribute("data-vault-id")) ?? "";
 	await openVault(page, vaultId);
 	const item = generateTestLoginItem();
 	await createItem(page, "login", async (sheet) => {

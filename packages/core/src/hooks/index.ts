@@ -116,10 +116,8 @@ export {
 } from "./use-item";
 export {
 	type AttachmentMeta,
-	type AttachmentUploadErrorCode,
 	type DecryptedAttachment,
 	type FileInput,
-	getAttachmentUploadErrorCode,
 	useItemAttachments,
 } from "./use-item-attachments";
 export { useItemCounts, type VaultItemCounts } from "./use-item-counts";

@@ -43,20 +43,7 @@ fn closed_sets_keep_their_wire_strings() {
     assert_wire_labels!(VaultRole, ["owner", "admin", "member", "read-only"]);
     assert_wire_labels!(TeamRole, ["owner", "admin", "member"]);
     assert_wire_labels!(VaultType, ["personal", "team"]);
-    assert_wire_labels!(TeamType, ["personal", "family", "organization"]);
-    assert_wire_labels!(BillingPlan, ["free", "personal", "family", "team"]);
-    assert_wire_labels!(
-        BillingStatus,
-        [
-            "none",
-            "incomplete",
-            "trialing",
-            "active",
-            "past_due",
-            "canceled",
-            "unpaid",
-        ]
-    );
+    assert_wire_labels!(TeamType, ["personal", "organization"]);
     assert_wire_labels!(
         InvitationStatus,
         ["pending", "accepted", "declined", "expired"]
@@ -138,18 +125,14 @@ fn closed_sets_keep_their_wire_strings() {
             "target_vault_access_denied",
             "target_vault_read_only",
             "attachment_state_conflict",
-            "share_entitlement_denied",
-            "share_limit_reached",
             "vault_id_conflict",
             "team_membership_required",
-            "vault_sharing_entitlement_denied",
-            "shared_vault_limit_reached",
             "vault_key_superseded",
         ]
     );
 }
 
-/// Reads every `CREATE TYPE ... AS ENUM (...)` and `ALTER TYPE ... ADD VALUE` label.
+/// Reads the labels of the last `CREATE TYPE ... AS ENUM (...)` and every `ADD VALUE` after it.
 fn postgres_enum_labels(type_name: &str) -> BTreeSet<String> {
     let migrations = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("migrations");
     let mut labels = BTreeSet::new();
@@ -163,15 +146,13 @@ fn postgres_enum_labels(type_name: &str) -> BTreeSet<String> {
         let sql = std::fs::read_to_string(&file).expect("migration should be readable");
         for statement in sql.split(';') {
             let normalized = statement.replace('"', "");
-            let Some(rest) = normalized
-                .split_once(&format!("CREATE TYPE public.{type_name} AS ENUM"))
-                .map(|(_, rest)| rest)
-                .or_else(|| {
-                    normalized
-                        .split_once(&format!("ALTER TYPE public.{type_name} ADD VALUE"))
-                        .map(|(_, rest)| rest)
-                })
-            else {
+            let created = normalized.split_once(&format!("CREATE TYPE public.{type_name} AS ENUM"));
+            if created.is_some() {
+                labels.clear();
+            }
+            let Some((_, rest)) = created.or_else(|| {
+                normalized.split_once(&format!("ALTER TYPE public.{type_name} ADD VALUE"))
+            }) else {
                 continue;
             };
             labels.extend(
@@ -214,8 +195,6 @@ fn closed_sets_match_the_postgres_enums() {
     assert_matches_postgres!(TeamRole);
     assert_matches_postgres!(VaultType);
     assert_matches_postgres!(TeamType);
-    assert_matches_postgres!(BillingPlan);
-    assert_matches_postgres!(BillingStatus);
     assert_matches_postgres!(InvitationStatus);
     assert_matches_postgres!(ShareLinkStatus);
     assert_matches_postgres!(ShareLinkAccessMode);
@@ -239,8 +218,4 @@ fn role_predicates_describe_the_authorization_ladder() {
     assert_eq!(TeamRole::Owner.vault_role(), VaultRole::Admin);
     assert_eq!(TeamRole::Admin.vault_role(), VaultRole::Admin);
     assert_eq!(TeamRole::Member.vault_role(), VaultRole::Member);
-
-    assert!(BillingStatus::Active.is_active() && BillingStatus::Trialing.is_active());
-    assert!(!BillingStatus::PastDue.is_active());
-    assert!(BillingPlan::Team.is_paid() && !BillingPlan::Free.is_paid());
 }

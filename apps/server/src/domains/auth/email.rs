@@ -41,12 +41,6 @@ pub(crate) fn deliver_code(
 
 fn log_delivery(purpose: &VerificationPurpose<'_>, email: &str, code: &str) {
     match purpose {
-        VerificationPurpose::Signup { invitation_token } => info!(
-            email = %email,
-            code = %code,
-            invitation_token = invitation_token.unwrap_or("<none>"),
-            "[auth-email] Signup verification code"
-        ),
         VerificationPurpose::Recovery => info!(
             email = %email,
             code = %code,
@@ -133,7 +127,6 @@ fn restrict_to_owner(_file: &File) -> std::io::Result<()> {
 
 fn purpose_slug(purpose: &VerificationPurpose<'_>) -> &'static str {
     match purpose {
-        VerificationPurpose::Signup { .. } => "signup",
         VerificationPurpose::Recovery => "recovery",
         VerificationPurpose::ShareEmail { .. } => "share_email",
     }
@@ -141,13 +134,7 @@ fn purpose_slug(purpose: &VerificationPurpose<'_>) -> &'static str {
 
 fn purpose_context(purpose: &VerificationPurpose<'_>) -> Value {
     match purpose {
-        VerificationPurpose::Signup {
-            invitation_token: Some(invitation_token),
-        } => json!({ "invitationToken": invitation_token }),
-        VerificationPurpose::Signup {
-            invitation_token: None,
-        }
-        | VerificationPurpose::Recovery => json!({}),
+        VerificationPurpose::Recovery => json!({}),
         VerificationPurpose::ShareEmail { share_link_id } => {
             json!({ "shareLinkId": share_link_id })
         }

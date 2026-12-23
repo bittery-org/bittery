@@ -74,26 +74,6 @@ fn deliver_code_appends_one_json_line_per_purpose() {
 
     deliver_code(
         &config,
-        &VerificationPurpose::Signup {
-            invitation_token: Some("invite_token_1"),
-        },
-        "signup@test.bittery.com",
-        "100001",
-        "delivery_signup_invited",
-    )
-    .expect("signup delivery should succeed");
-    deliver_code(
-        &config,
-        &VerificationPurpose::Signup {
-            invitation_token: None,
-        },
-        "public-signup@test.bittery.com",
-        "100002",
-        "delivery_signup_public",
-    )
-    .expect("public signup delivery should succeed");
-    deliver_code(
-        &config,
         &VerificationPurpose::Recovery,
         "recovery@test.bittery.com",
         "100003",
@@ -112,25 +92,17 @@ fn deliver_code_appends_one_json_line_per_purpose() {
     .expect("share email delivery should succeed");
 
     let lines = outbox.lines();
-    assert_eq!(lines.len(), 4);
+    assert_eq!(lines.len(), 2);
 
-    assert_eq!(lines[0]["purpose"], "signup");
-    assert_eq!(lines[0]["email"], "signup@test.bittery.com");
-    assert_eq!(lines[0]["code"], "100001");
-    assert_eq!(lines[0]["context"]["invitationToken"], "invite_token_1");
+    assert_eq!(lines[0]["purpose"], "recovery");
+    assert_eq!(lines[0]["email"], "recovery@test.bittery.com");
+    assert_eq!(lines[0]["code"], "100003");
+    assert_eq!(lines[0]["context"], serde_json::json!({}));
 
-    assert_eq!(lines[1]["purpose"], "signup");
-    assert_eq!(lines[1]["context"], serde_json::json!({}));
-
-    assert_eq!(lines[2]["purpose"], "recovery");
-    assert_eq!(lines[2]["email"], "recovery@test.bittery.com");
-    assert_eq!(lines[2]["code"], "100003");
-    assert_eq!(lines[2]["context"], serde_json::json!({}));
-
-    assert_eq!(lines[3]["purpose"], "share_email");
-    assert_eq!(lines[3]["email"], "share@test.bittery.com");
-    assert_eq!(lines[3]["code"], "100004");
-    assert_eq!(lines[3]["context"]["shareLinkId"], "share_link_abc");
+    assert_eq!(lines[1]["purpose"], "share_email");
+    assert_eq!(lines[1]["email"], "share@test.bittery.com");
+    assert_eq!(lines[1]["code"], "100004");
+    assert_eq!(lines[1]["context"]["shareLinkId"], "share_link_abc");
 
     for line in &lines {
         let issued_at = line["issuedAt"]

@@ -16,7 +16,7 @@ use crate::{
     server_contract::{
         KdfParamsRequest, RecoveryDataResponse, ResetPasswordRequest, SignupRequest,
     },
-    AccountKeyKind, SecretString, SignupPlan,
+    AccountKeyKind, SecretString,
 };
 use bittery_crypto_core::{
     generate_recovery_key, generate_secret_key, generate_uuid, get_secret_key_hint,
@@ -201,10 +201,7 @@ impl Runtime {
             email,
             name,
             master_password,
-            signup_verification_token,
             invitation_token,
-            plan,
-            organization_name,
             insecure_transport_confirmed,
         } = request
         else {
@@ -231,11 +228,8 @@ impl Runtime {
             user_id: Some(user_id.clone()),
             vault_id: Some(vault_id),
             email: email.clone(),
-            signup_verification_token: signup_verification_token.to_string(),
             invitation_token: invitation_token.map(|token| token.expose_for_delivery().to_owned()),
             name,
-            plan: plan.map(|plan| SignupPlan::as_str(plan).to_owned()),
-            organization_name,
             secret_key_hint: get_secret_key_hint(&secret_key),
             encrypted_master_key: credentials.seal_for_recovery(&recovery_key, &email)?,
             srp_salt: credentials.srp_salt,
@@ -250,7 +244,6 @@ impl Runtime {
         self.require_account_setup(generation)?;
         require_not_cancelled(&cancellation)?;
         let answer = http.sign_up(&request, cancellation.clone()).await;
-        request.signup_verification_token.zeroize();
         request.invitation_token.zeroize();
         let verified = settle_submission(
             &http,

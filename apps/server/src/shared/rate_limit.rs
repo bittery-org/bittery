@@ -35,9 +35,6 @@ pub const SCOPE_LOGIN_IP: &str = "auth_login_ip";
 pub const SCOPE_LOGIN_EMAIL: &str = "auth_login_email";
 pub const SCOPE_SIGNUP_IP: &str = "auth_signup_ip";
 pub const SCOPE_SIGNUP_EMAIL: &str = "auth_signup_email";
-pub const SCOPE_SIGNUP_VERIFY_REQUEST_EMAIL: &str = "auth_signup_verify_request_email";
-pub const SCOPE_SIGNUP_VERIFY_REQUEST_IP: &str = "auth_signup_verify_request_ip";
-pub const SCOPE_SIGNUP_VERIFY: &str = "auth_signup_verify";
 pub const SCOPE_RECOVERY_REQUEST_EMAIL: &str = "auth_recovery_request_email";
 pub const SCOPE_RECOVERY_REQUEST_IP: &str = "auth_recovery_request_ip";
 pub const SCOPE_RECOVERY_VERIFY: &str = "auth_recovery_verify";
@@ -106,17 +103,6 @@ pub fn signup_email_limit(config: &RateLimitConfig) -> WindowLimit {
     }
 }
 
-/// Caps how often a signup verification code may be *requested*. Each request
-/// sends an email and mints a fresh code, so this is both an email-abuse limit
-/// and the outer bound on how many independent codes an attacker can guess
-/// against (the per-email lockout below caps guesses within that budget).
-pub fn signup_verification_request_limit(config: &RateLimitConfig) -> WindowLimit {
-    WindowLimit {
-        max: config.signup_verify_request,
-        window: ONE_HOUR,
-    }
-}
-
 pub fn recovery_request_limit(config: &RateLimitConfig) -> WindowLimit {
     WindowLimit {
         max: config.recovery_request,
@@ -166,19 +152,6 @@ pub fn device_rename_limit(config: &RateLimitConfig) -> WindowLimit {
         max: config.device_rename,
         window: FIFTEEN_MINUTES,
     }
-}
-
-pub fn signup_verify_max_attempts(config: &RateLimitConfig) -> i64 {
-    // Lifetime lockout threshold for signup-code guessing, keyed on the email
-    // hash rather than the code row. The per-code database cap
-    // (`signup_verification.max_attempts`, default 5) resets whenever a new code
-    // is requested, so on its own it bounds guesses per code, not per identity.
-    // This limiter is what makes the ~19.8-bit code space unguessable.
-    config.signup_verify_max
-}
-
-pub fn signup_verify_lock_duration(config: &RateLimitConfig) -> Duration {
-    config.signup_verify_lock
 }
 
 pub fn recovery_verify_max_attempts(config: &RateLimitConfig) -> i64 {

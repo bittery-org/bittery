@@ -16,11 +16,10 @@ pub(crate) mod http;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use sqlx::{query, query_as, query_scalar, FromRow, PgPool, Postgres, Transaction};
+use sqlx::{query, query_as, FromRow, PgPool, Postgres, Transaction};
 use utoipa::ToSchema;
 
 use crate::{
-    config::DeploymentMode,
     db::{
         enums::{
             OperationKind, OperationOutcomeStatus, OperationRejectionCode, SyncEntityType,
@@ -31,13 +30,12 @@ use crate::{
             insert_sync_event, insert_user_sync_event,
         },
     },
-    domains::billing::entitlements::{load_team_billing_entitlement, resolve_share_links_policy},
     domains::vaults::{
         self, CreateItemEffectInput, FavoriteItemEffectInput, ItemEffect, ItemEffectInput,
         MoveItemEffectInput, UpdateItemEffectInput,
     },
     error::AppError,
-    shared::transaction::{acquire_advisory_lock, acquire_operation_lock, database_error},
+    shared::transaction::{acquire_operation_lock, database_error},
 };
 
 /// Pins every fingerprint to this protocol, so bytes hashed under a later one can never collide.
@@ -187,8 +185,6 @@ pub(crate) enum CreateShareOperationResult {
 pub(crate) enum CreateShareOperationRejectionCode {
     ItemNotFound,
     VaultReadOnly,
-    ShareEntitlementDenied,
-    ShareLimitReached,
 }
 
 /// The closed, non-secret answer retained for Vault creation.
@@ -209,8 +205,6 @@ pub(crate) enum CreateVaultOperationResult {
 pub(crate) enum CreateVaultOperationRejectionCode {
     VaultIdConflict,
     TeamMembershipRequired,
-    VaultSharingEntitlementDenied,
-    SharedVaultLimitReached,
 }
 
 /// Vault mutations retain identity, never a stale metadata snapshot.
@@ -398,7 +392,6 @@ pub(crate) struct CreateShareOperationInput {
     pub(crate) encrypted_share_key: String,
     pub(crate) share_key_iv: String,
     pub(crate) client_id: Option<String>,
-    pub(crate) deployment_mode: DeploymentMode,
     pub(crate) base_share_url: String,
 }
 
@@ -644,7 +637,6 @@ pub(crate) async fn reject_operation(
 
 pub(crate) async fn execute_item_operation(
     pool: &PgPool,
-    deployment_mode: DeploymentMode,
     input: ItemOperationInput,
 ) -> Result<OperationResolution, AppError> {
     let ItemOperationInput {
@@ -691,7 +683,7 @@ pub(crate) async fn execute_item_operation(
             vaults::apply_restore_item(&mut transaction, &user_id, input).await?
         }
         ItemOperationEffect::Move(input) => {
-            vaults::apply_move_item(&mut transaction, deployment_mode, &user_id, input).await?
+            vaults::apply_move_item(&mut transaction, &user_id, input).await?
         }
         ItemOperationEffect::PermanentlyDelete(input) => {
             vaults::apply_permanently_delete_item(&mut transaction, &user_id, input).await?
@@ -766,54 +758,6 @@ async fn apply_create_share(
     if !access.role.can_write() {
         return reject_share(transaction, input, OperationRejectionCode::VaultReadOnly).await;
     }
-    if !input.deployment_mode.is_self_hosted() {
-        let actor = load_team_billing_entitlement(
-            &mut **transaction,
-            &input.user_id,
-            "Failed to load Share entitlements",
-        )
-        .await?;
-        let Some((team_id, policy)) = actor.and_then(|actor| {
-            let policy = resolve_share_links_policy(
-                input.deployment_mode.as_str(),
-                actor.billing_plan,
-                actor.billing_status,
-            );
-            Some((actor.team_id?, policy)).filter(|(_, policy)| policy.enabled)
-        }) else {
-            return reject_share(
-                transaction,
-                input,
-                OperationRejectionCode::ShareEntitlementDenied,
-            )
-            .await;
-        };
-        if let Some(limit) = policy.max_active_links {
-            acquire_advisory_lock(
-                &mut **transaction,
-                &format!("share-links:{team_id}"),
-                "Failed to lock Share link scope",
-            )
-            .await?;
-            let active = query_scalar::<_, i64>(
-                "SELECT COUNT(*)::bigint FROM share_link sl INNER JOIN \"user\" u ON sl.created_by_id = u.id WHERE u.team_id = $1 AND sl.status = 'active' AND sl.expires_at > $2 AND (sl.max_access_count IS NULL OR sl.access_count < sl.max_access_count)",
-            )
-            .bind(&team_id)
-            .bind(time::OffsetDateTime::now_utc())
-            .fetch_one(&mut **transaction)
-            .await
-            .map_err(|error| database_error(error, "Failed to count active Share links"))?;
-            if active >= limit {
-                return reject_share(
-                    transaction,
-                    input,
-                    OperationRejectionCode::ShareLimitReached,
-                )
-                .await;
-            }
-        }
-    }
-
     let share_link_id = generate_resource_id("share_link");
     query(
         "INSERT INTO share_link (id, item_id, created_by_id, token_hash, access_mode, is_one_time_use, encrypted_item_data, encryption_iv, encrypted_share_key, share_key_iv, max_access_count, expires_at) VALUES ($1, $2, $3, $4, $5::share_link_access_mode, $6, $7, $8, $9, $10, $11, $12)",

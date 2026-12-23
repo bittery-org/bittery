@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::{query, query_as, query_scalar, PgPool};
 
 use crate::{
-    config::{format_timestamp, DeploymentMode, ServerConfig},
+    config::{format_timestamp, ServerConfig},
     db::events::{generate_resource_id, hash_token, insert_audit_event, load_scoped_item_access},
     db::{
         enums::{ShareLinkAccessMode, ShareLinkStatus, VaultRole},
@@ -12,7 +12,6 @@ use crate::{
     domains::auth::verification_code::{
         LockoutVerificationCodeOutcome, VerificationCodeService, VerificationPurpose,
     },
-    domains::billing::entitlements::{load_team_billing_entitlement, resolve_share_links_policy},
     domains::shares::records::{
         consume_share_link_access, load_allowed_emails_for_links, load_public_share_link_by_token,
         load_share_access_logs, load_share_links_for_item, log_share_access,
@@ -27,8 +26,6 @@ use crate::{
     AppState,
 };
 
-const SHARE_LINKS_UNAVAILABLE_MESSAGE: &str =
-    "Share links are not available on your current plan. Upgrade to continue.";
 const MAX_VERIFICATION_CODES_PER_EMAIL: i64 = 5;
 
 #[derive(Debug, Clone, Deserialize)]
@@ -134,18 +131,12 @@ struct PublicShareLinkDetails {
     allowed_emails: Vec<DbShareLinkAllowedEmailRow>,
 }
 
-struct ShareLinksAccess {
-    enabled: bool,
-}
-
 pub(crate) async fn list_share_links_by_item(
     pool: &PgPool,
     server_config: &ServerConfig,
     user_id: &str,
     input: ItemIdInput,
 ) -> Result<ShareLinkListResponse, AppError> {
-    assert_share_links_entitlement(pool, server_config.mode, user_id).await?;
-
     let scoped_item = load_scoped_item_access(pool, user_id, &input.item_id).await?;
     let Some(scoped_item) = scoped_item else {
         return Err(AppError::not_found("Item not found"));
@@ -226,14 +217,11 @@ pub(crate) async fn revoke_share_link(
 
 pub(crate) async fn get_share_access_logs(
     pool: &PgPool,
-    deployment_mode: DeploymentMode,
     user_id: &str,
     input: LinkIdInput,
     cursor: Option<(time::OffsetDateTime, String)>,
     limit: i64,
 ) -> Result<Vec<ShareAccessLogResponse>, AppError> {
-    assert_share_links_entitlement(pool, deployment_mode, user_id).await?;
-
     let visible_link = load_visible_share_link(pool, &input.link_id, user_id).await?;
     if visible_link.is_none() {
         return Err(AppError::not_found("Share link not found"));
@@ -257,7 +245,6 @@ pub(crate) async fn get_share_access_logs(
 
 pub(crate) async fn get_public_info(
     pool: &PgPool,
-    deployment_mode: DeploymentMode,
     input: PublicTokenInput,
 ) -> Result<PublicShareInfoResponse, AppError> {
     validate_public_token(&input.token)?;
@@ -266,7 +253,7 @@ pub(crate) async fn get_public_info(
         return Err(AppError::not_found("Share link not found or invalid"));
     };
 
-    let public_state = get_public_share_state(pool, deployment_mode, &link).await?;
+    let public_state = get_public_share_state(&link);
     if !public_state.valid {
         return Ok(PublicShareInfoResponse {
             valid: false,
@@ -288,7 +275,6 @@ pub(crate) async fn get_public_info(
 
 pub(crate) async fn access_public(
     pool: &PgPool,
-    deployment_mode: DeploymentMode,
     input: PublicTokenInput,
 ) -> Result<PublicShareAccessResponse, AppError> {
     validate_public_token(&input.token)?;
@@ -303,18 +289,7 @@ pub(crate) async fn access_public(
         return Err(AppError::not_found("Share link not found"));
     };
 
-    let public_state = get_public_share_state(pool, deployment_mode, &link).await?;
-    if !public_state.valid && public_state.reason.as_deref() == Some("disabled") {
-        log_share_access(
-            pool,
-            &link.id,
-            None,
-            false,
-            Some("Share links disabled for creator plan"),
-        )
-        .await?;
-        return Err(AppError::bad_request("This share link is no longer valid"));
-    }
+    let public_state = get_public_share_state(&link);
     if !public_state.valid && public_state.reason.as_deref() == Some("revoked") {
         log_share_access(
             pool,
@@ -372,8 +347,7 @@ pub(crate) async fn request_email_verification(
         return Err(AppError::not_found("Share link not found"));
     };
 
-    let public_state =
-        get_public_share_state(pool, app_state.config.server.mode, &details.link).await?;
+    let public_state = get_public_share_state(&details.link);
     if !public_state.valid {
         return Err(AppError::bad_request("This share link is no longer valid"));
     }
@@ -455,19 +429,7 @@ pub(crate) async fn verify_email_and_access(
         return Err(AppError::not_found("Share link not found"));
     };
 
-    let public_state =
-        get_public_share_state(pool, app_state.config.server.mode, &details.link).await?;
-    if !public_state.valid && public_state.reason.as_deref() == Some("disabled") {
-        log_share_access(
-            pool,
-            &details.link.id,
-            Some(&input.email),
-            false,
-            Some("Share links disabled for creator plan"),
-        )
-        .await?;
-        return Err(AppError::bad_request("This share link is no longer valid"));
-    }
+    let public_state = get_public_share_state(&details.link);
     if !public_state.valid {
         log_share_access(
             pool,
@@ -686,59 +648,6 @@ async fn load_public_share_link_details_by_token(
     }))
 }
 
-async fn assert_share_links_entitlement(
-    pool: &PgPool,
-    deployment_mode: DeploymentMode,
-    user_id: &str,
-) -> Result<ShareLinksAccess, AppError> {
-    let access = resolve_share_links_access(pool, deployment_mode, user_id).await?;
-    if access.enabled {
-        Ok(access)
-    } else {
-        Err(AppError::forbidden(SHARE_LINKS_UNAVAILABLE_MESSAGE))
-    }
-}
-
-async fn has_share_links_entitlement(
-    pool: &PgPool,
-    deployment_mode: DeploymentMode,
-    user_id: &str,
-) -> Result<bool, AppError> {
-    Ok(resolve_share_links_access(pool, deployment_mode, user_id)
-        .await?
-        .enabled)
-}
-
-async fn resolve_share_links_access(
-    pool: &PgPool,
-    deployment_mode: DeploymentMode,
-    user_id: &str,
-) -> Result<ShareLinksAccess, AppError> {
-    let mode = deployment_mode.as_str();
-    if deployment_mode.is_self_hosted() {
-        return Ok(ShareLinksAccess { enabled: true });
-    }
-
-    let actor =
-        load_team_billing_entitlement(pool, user_id, "Failed to load share link entitlements")
-            .await?;
-
-    let Some(actor) = actor else {
-        return Ok(ShareLinksAccess { enabled: false });
-    };
-
-    let policy = resolve_share_links_policy(mode, actor.billing_plan, actor.billing_status);
-    let team_id = actor.team_id;
-
-    if team_id.is_none() {
-        return Ok(ShareLinksAccess { enabled: false });
-    }
-
-    Ok(ShareLinksAccess {
-        enabled: policy.enabled,
-    })
-}
-
 async fn record_share_audit_event(
     pool: &PgPool,
     user_id: &str,
@@ -757,42 +666,32 @@ async fn record_share_audit_event(
     .await
 }
 
-async fn get_public_share_state(
-    pool: &PgPool,
-    deployment_mode: DeploymentMode,
-    link: &DbPublicShareLinkRow,
-) -> Result<PublicShareState, AppError> {
-    if !has_share_links_entitlement(pool, deployment_mode, &link.created_by_id).await? {
-        return Ok(PublicShareState {
-            valid: false,
-            reason: Some("disabled".to_string()),
-        });
-    }
+fn get_public_share_state(link: &DbPublicShareLinkRow) -> PublicShareState {
     if link.status == ShareLinkStatus::Revoked {
-        return Ok(PublicShareState {
+        return PublicShareState {
             valid: false,
             reason: Some("revoked".to_string()),
-        });
+        };
     }
     if link.expires_at < time::OffsetDateTime::now_utc() {
-        return Ok(PublicShareState {
+        return PublicShareState {
             valid: false,
             reason: Some("expired".to_string()),
-        });
+        };
     }
     if let Some(max_access_count) = link.max_access_count {
         if link.access_count >= max_access_count {
-            return Ok(PublicShareState {
+            return PublicShareState {
                 valid: false,
                 reason: Some("exhausted".to_string()),
-            });
+            };
         }
     }
 
-    Ok(PublicShareState {
+    PublicShareState {
         valid: true,
         reason: None,
-    })
+    }
 }
 
 pub(crate) fn validate_create_share_input(input: &CreateShareLinkInput) -> Result<(), AppError> {
@@ -865,11 +764,7 @@ struct PublicShareState {
 }
 
 fn base_share_url(server_config: &ServerConfig) -> String {
-    let web_app_url = server_config
-        .web_app_url
-        .as_deref()
-        .unwrap_or("https://app.bittery.com");
-    format!("{}/share/", web_app_url.trim_end_matches('/'))
+    format!("{}/share/", server_config.web_app_url.trim_end_matches('/'))
 }
 
 fn effective_share_link_status(
