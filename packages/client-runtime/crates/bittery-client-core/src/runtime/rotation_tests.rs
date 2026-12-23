@@ -762,3 +762,25 @@ async fn locking_ends_a_rotation_before_it_is_applied() {
     assert_eq!(setup.server_version(), 1);
     setup.runtime.close().await;
 }
+
+/// Olga's wrapped key is one version behind the Vault. It opens what she saved with it since then,
+/// and nothing of what everybody else can still open.
+#[tokio::test]
+async fn an_outdated_wrapped_key_replaces_nothing() {
+    let setup = setup(Behaviour::default()).await;
+    setup.verify("member-3", other_rsa_identity()).await;
+    {
+        let mut state = setup.server.state.lock().unwrap();
+        state.vault.key_version = 2;
+        let current = [77; 32];
+        let sealed = encrypt_with_aad("second", &current, &context("second", "item", 1)).unwrap();
+        state.items[1] = item_record("second", &sealed);
+    }
+
+    assert!(setup.replace().await.is_err());
+
+    assert_eq!(setup.server_version(), 2);
+    assert_eq!(setup.server.calls("PUT"), 0);
+    setup.runtime.close().await;
+}
+
