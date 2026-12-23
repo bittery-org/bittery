@@ -2,7 +2,7 @@
 //!
 //! A row is JSON that only Core reads. An adapter compares one mark and writes; it never looks into
 //! a row and never decides anything.
-use super::account::{invariant, AccountState, SyncCursor};
+use super::account::{invariant, AccountState, KnownKey, SyncCursor};
 use super::work::AppliedOperation;
 use crate::{
     platform_storage::VerifiedTravelModePolicy, protocol::Incarnation, wire::decimal_u64,
@@ -144,6 +144,7 @@ struct Head {
     travel_policy: Option<VerifiedTravelModePolicy>,
     lost_changes: u32,
     applied: Vec<AppliedOperation>,
+    known_keys: BTreeMap<String, KnownKey>,
 }
 
 pub(super) fn mark(state: &AccountState) -> String {
@@ -171,6 +172,7 @@ pub(super) fn difference(
                 travel_policy: after.travel_policy.clone(),
                 lost_changes: after.lost_changes,
                 applied: after.applied.clone(),
+                known_keys: after.known_keys.clone(),
             })?,
         },
         put: Vec::new(),
@@ -224,6 +226,7 @@ pub(super) fn read_head(account_id: &AccountId, stored: &StoredHead) -> Option<A
         travel_policy: head.travel_policy,
         lost_changes: head.lost_changes,
         applied: head.applied,
+        known_keys: head.known_keys,
         ..AccountState::new(account_id.clone(), head.user_id, head.incarnation)
     };
     (mark(&state) == stored.mark).then_some(state)

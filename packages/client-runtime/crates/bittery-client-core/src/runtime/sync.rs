@@ -3,6 +3,7 @@
 //! Only the worker does this. While it waits for an answer, other tabs and the person go on, so each
 //! change here first looks whether it still builds on what was there when the first request went out.
 use super::changes::AccountScope;
+use super::confirmed_keys::confirm_keys;
 use super::failure::{react, About, Reaction};
 use super::item_content::{open_sealed_item, SealedItem};
 use super::vault_key::{unwrap_vault_key, VaultKeyMaterial};
@@ -118,7 +119,7 @@ impl Runtime {
                 vaults.retain(|vault| !hidden.contains(&vault.id));
                 items.retain(|item| !hidden.contains(&item.vault_id));
                 let waits_for_unlock =
-                    super::reseal::confirm_keys(state, &mut vaults, &mut items, material.as_ref());
+                    confirm_keys(state, &mut vaults, &mut items, material.as_ref());
                 state.replace_cache(vaults, items, refresh.cursor.clone());
                 state.needs_refresh = waits_for_unlock || policy.is_err();
                 self.seal_waiting_work_again(state, material.as_ref());
@@ -359,7 +360,8 @@ fn concerns_vaults(changes: &SyncChangesResponse) -> bool {
 /// Follows what the Server says about one Item now.
 ///
 /// A Vault that is unknown here, or an Item that does not open, means that the Vaults here are
-/// outdated. A refresh brings both together. It says nothing about the health of the Account.
+/// outdated. A refresh brings both together. Until then nothing changes here, because the refresh
+/// compares the Items this Device had. It says nothing about the health of the Account.
 pub(super) fn take_item(
     state: &mut AccountState,
     material: Option<&VaultKeyMaterial>,
@@ -395,8 +397,11 @@ pub(super) fn take_item(
         .map(Zeroizing::new)
         .and_then(|key| open_sealed_item(&key, &SealedItem::from_authority(item)))
         .is_ok();
-    state.needs_refresh |= !opens;
-    state.put_item(item.as_ref().clone());
+    if opens {
+        state.put_item(item.as_ref().clone());
+    } else {
+        state.needs_refresh = true;
+    }
 }
 
 fn captured_watermark(cursor: Option<&SyncCursorResponse>) -> SyncCursor {
@@ -470,7 +475,6 @@ fn authority_vault(vault: &BootstrapVaultSummary) -> Result<AuthorityVaultRecord
         image_url: vault.image_url.clone(),
         encrypted_vault_key: vault.encrypted_vault_key.clone(),
         key_version: vault.key_version,
-        confirmed_from: vault.key_version,
         key_rotation_due: vault.key_rotation_due,
         role: match vault.role {
             VaultRole::Owner => AuthorityVaultRole::Owner,

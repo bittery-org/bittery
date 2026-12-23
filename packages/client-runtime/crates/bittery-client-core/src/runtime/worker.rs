@@ -551,8 +551,14 @@ impl Runtime {
     }
 
     fn can_be_sent(&self, state: &AccountState, operation: &OperationRecord, plan: &Plan) -> bool {
-        // Refused work waits for the keys of an unlocked Account and for the refresh with the new one.
-        let can_be_sealed = || !state.needs_refresh && self.is_unlocked(&state.account_id);
+        // Refused work waits for the keys of an unlocked Account, for the refresh with the new one, and
+        // until that one is confirmed.
+        let vault = state.vault(operation.vault_id());
+        let can_be_sealed = || {
+            !state.needs_refresh
+                && self.is_unlocked(&state.account_id)
+                && vault.is_none_or(|vault| state.is_key_confirmed(vault))
+        };
         !plan.applied.contains(&operation.operation_id)
             && !state.waits_for_another(operation)
             && (!operation.superseded || can_be_sealed())

@@ -27,6 +27,11 @@ export type RuntimeVaultOption = VaultOption & {
 	readonly writable: boolean;
 	/** Somebody lost access, and this Account is an owner or admin who can replace the key. */
 	readonly needsNewKey: boolean;
+	/**
+	 * The new key of the Vault, while Bittery could not check it and this Account wants to write
+	 * here. The person has to confirm it first.
+	 */
+	readonly unconfirmedKeyId: string | null;
 	/** The Account the Vault belongs to, as the Runtime names it. */
 	readonly accountId: string;
 };
@@ -227,9 +232,13 @@ export function mapRuntimeVaults(
 		// Every role but read-only may write an Item. The Runtime publishes the role and
 		// the host asks its own question of it, so "may I write here" is answered once.
 		writable: vault.role !== "read-only",
+		// A key that is not confirmed cannot be replaced yet, so there is one notice at a time.
 		needsNewKey:
 			vault.keyRotationDue &&
+			vault.unconfirmedKeyId === undefined &&
 			(vault.role === "owner" || vault.role === "admin"),
+		unconfirmedKeyId:
+			vault.role === "read-only" ? null : (vault.unconfirmedKeyId ?? null),
 		accountId: projection.accountId,
 	}));
 }

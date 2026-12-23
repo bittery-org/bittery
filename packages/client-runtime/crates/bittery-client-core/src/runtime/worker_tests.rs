@@ -599,7 +599,7 @@ async fn a_tab_that_locks_at_the_same_moment_as_another_one_opens_again() {
 // ------------------------------------------------------------------ Vaults
 
 #[tokio::test]
-async fn a_new_vault_is_there_when_its_creation_is_confirmed() {
+async fn a_new_vault_can_be_used_as_soon_as_its_creation_is_confirmed() {
     let device = device().await;
     let request = RuntimeRequest::CreateVault {
         account_id: account(),
@@ -617,17 +617,13 @@ async fn a_new_vault_is_there_when_its_creation_is_confirmed() {
     };
     stall(&device, "/sync/bootstrap");
     device.settle().await;
-    assert_eq!(
-        device.resolution(&operation_id),
-        OperationResolution::Pending
-    );
-
-    go_on(&device).await;
+    // The refresh with everything else still hangs.
     assert_eq!(
         device.resolution(&operation_id),
         OperationResolution::Applied
     );
     let import = device.accept(import(&vault_id, &["One", "Two"])).await;
+    go_on(&device).await;
     device.deliver().await;
     assert!(applied(&device, &import));
     assert_eq!(device.items().len(), 4);

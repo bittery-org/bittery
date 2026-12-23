@@ -317,18 +317,28 @@ impl Runtime {
             .filter(|version| *version > 1)
             .ok_or_else(|| invalid_answer("The Vault key version is invalid"))?;
 
-        // The plan names the wrapped key of its own version, so an outdated Replica does not matter.
+        // The plan names the wrapped key of its own version. If this Device does not know it yet, a
+        // refresh may confirm it.
         let current = AuthorityVaultRecord {
             encrypted_vault_key: plan.encrypted_vault_key,
             key_version: plan.expected_key_version,
             ..vault.clone()
         };
+        let account_id = flow.expected.account_id.clone();
+        if !self
+            .require_snapshot(&account_id)?
+            .is_key_confirmed(&current)
+        {
+            self.require_authority_refresh(&account_id).await?;
+            flow.refresh_authority().await;
+        }
+        let state = self.require_snapshot(&account_id)?;
         let user_id = flow.expected.user_id.clone();
         let keys = {
             let material = self
                 .copy_live_vault_key_material(&flow.expected.account_id, &flow.expected.incarnation)
                 .ok_or_else(authentication_required)?;
-            let old = Zeroizing::new(vault_key::unwrap_vault_key(&current, &user_id, &material)?);
+            let old = vault_key::sealing_key(&state, &current, &material)?;
             let new = Zeroizing::new(generate_new_vault_key());
             let own = encrypt_vault_key_with_muk(
                 &*new,
@@ -478,7 +488,7 @@ impl Runtime {
 }
 
 struct VaultKeys {
-    old: Zeroizing<Vec<u8>>,
+    old: vault_key::SealingKey,
     new: Zeroizing<[u8; 32]>,
     /// The new key for this User, bound to the master unlock key.
     own: String,

@@ -33,6 +33,9 @@ mod audit_log_tests;
 mod billing;
 #[cfg(test)]
 mod billing_tests;
+mod confirmed_keys;
+#[cfg(test)]
+mod confirmed_keys_tests;
 mod create;
 mod create_share;
 #[cfg(test)]
@@ -1114,6 +1117,18 @@ impl Runtime {
                     .dismiss_unsaved_change(account_id.clone(), operation_id.clone())
                     .await;
             }
+            RuntimeRequest::ConfirmVaultKey {
+                account_id,
+                vault_id,
+                key_id,
+            } => {
+                let _admission = self.teardown_admission.read().await;
+                self.reject_request_during_pending_teardown(&request)?;
+                let (vault_id, key_id) = (vault_id.clone(), key_id.clone());
+                return self
+                    .confirm_vault_key(account_id.clone(), vault_id, key_id)
+                    .await;
+            }
             RuntimeRequest::Lock { account_id } => {
                 return self
                     .retire_account_access(account_id, AccessRetirement::Lock)
@@ -1568,6 +1583,7 @@ impl Runtime {
             | RuntimeRequest::ListUnsavedChanges { .. }
             | RuntimeRequest::DismissUnsavedChange { .. }
             | RuntimeRequest::SaveUnsavedChange { .. }
+            | RuntimeRequest::ConfirmVaultKey { .. }
             | RuntimeRequest::AcknowledgeLostChanges { .. } => Err(RuntimeError::new(
                 RuntimeErrorCode::InvariantViolation,
                 "teardown and local data requests are handled before ordinary admission",
@@ -2808,6 +2824,7 @@ fn visible_vaults(state: &AccountState) -> Vec<VaultProjection> {
             icon: vault.icon.clone(),
             image_url: vault.image_url.clone(),
             key_rotation_due: vault.key_rotation_due,
+            unconfirmed_key_id: (!state.is_key_confirmed(vault)).then(|| vault.key_id()),
             role: match vault.role {
                 AuthorityVaultRole::Owner => VaultProjectionRole::Owner,
                 AuthorityVaultRole::Admin => VaultProjectionRole::Admin,

@@ -1,6 +1,6 @@
 # Rotation plans coordinate Vault key rotation
 
-Amended 2026-12-23: losing access and replacing the key are two steps.
+Amended 2026-12-23: losing access and replacing the key are two steps. Core seals and shares only under a key that is confirmed.
 
 **Losing access is immediate.** Leaving a Team, being removed from a Team or Vault, and deleting an Account are each one Server transaction. It deletes the wrapped Vault keys of that User, hands Vaults over to the remaining Member with the highest role, revokes Sessions where the Team membership ends, writes audit and Sync events, one audit entry for each handover, and marks every Vault that other Members still use as due for a new key. Nothing about encryption can delay or block it, and neither can a missing paid plan: only giving access needs one.
 
@@ -12,7 +12,19 @@ Rotation replaces keys, not content: it raises the Vault's key version but no It
 
 **Work accepted offline survives a new key.** Core keeps the Vault key that accepted work is sealed under with that work, wrapped for the Account's own public key in the format of a Member. After the refusal it refreshes, opens the content with that key and seals it again under the current one, as a new Operation. It never guesses whether the first request arrived, because only the refusal starts this. While the Account is locked, the work waits. Pending work therefore does not hold up a rotation. A new Vault that waits to be created keeps its key in the same way: every sign-in wraps it again when the master unlock key has changed, unless the Server already has that Vault.
 
-Core seals again only under a key that it can confirm. The same holds for a repeated upload or rename. An owner's wrapped key is authenticated and names its version. A Member's comes from the Server as it is, so the new key has to open Items that the Device already had, to the same content, and none may differ. Otherwise the content stays on the Device and is shown as not saved. The Items for this comparison are those the Device had before the refresh, so the refresh compares them in the same step that replaces them. While the Account is locked nothing can be compared, and a Vault with such work keeps its old key and Items until the next unlock.
+**Core seals or shares something under a Vault key only if it is the first key this Device got for that Vault, or a replacement that is confirmed.** This holds for new, edited, moved and imported Items, for files, for work that is sealed again, for Invitations, for adding a Member and for replacing the key once more. `vault_key::sealing_key` is the one place that decides it.
+
+A replacement is confirmed in one of three ways:
+
+- It is wrapped under the person's own master unlock key, and its version is not lower than that of the trusted key. Nobody else can make such a wrapped key.
+- A Member's wrapped key comes from the Server as it is. So the new key has to open Items that this Device had, to the same content. At least two have to agree, and at least half of the most Items the Vault had here since the last confirmed key. One that differs is a refusal. Items that were deleted or edited say nothing, and leaving them out first does not lower the number.
+- The person confirms it after asking whoever manages the Vault. The request names the key they were shown.
+
+A Vault that was created here starts with the key that was made here, not with what the Server lists. Which key is trusted stays on the Device when a Vault disappears, as its version, a SHA-256 of the wrapped key and the number of Items. So a Vault that comes back is compared with what it was. A Vault that was hidden by Travel mode comes back without a question unless its key changed. Somebody who was removed and added again gets a newly wrapped key and confirms it once.
+
+While a replacement is not confirmed, the Vault can be read. New work is refused with `VAULT_KEY_UNCONFIRMED`, and accepted work waits and goes on after the confirmation. An honest replacement has to be confirmed by hand where there is too little to compare: a Vault with fewer than two Items, or one of which more than half was edited or deleted while the Device was away.
+
+The Items for the comparison are those the Device had before the refresh, so the refresh compares them in the same step that replaces them. An Item under a newer key changes nothing here before that. While the Account is locked nothing can be compared, and a Vault with another key keeps its old key and Items until the next unlock.
 
 An Item that does not open with the keys on the Device means that these keys are outdated. Core refreshes, and it never treats the Account as broken for that.
 

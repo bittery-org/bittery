@@ -1,4 +1,4 @@
-use super::vault_key::{unwrap_vault_key, wrap_sealing_key, VaultKeyMaterial};
+use super::vault_key::{sealing_key, unwrap_vault_key, wrap_sealing_key, VaultKeyMaterial};
 use super::*;
 use crate::{
     http_transport::{HttpHeader, HttpMethod},
@@ -370,11 +370,7 @@ impl Runtime {
                         "an Item update cannot change its category",
                     ));
                 }
-                let vault_key = Zeroizing::new(unwrap_vault_key(
-                    source_vault,
-                    &state.user_id,
-                    master_unlock_key,
-                )?);
+                let vault_key = sealing_key(state, source_vault, master_unlock_key)?;
                 if let ItemDraft::Login(login) = draft.as_mut() {
                     if !private_update {
                         if !login.passkeys.is_empty() {
@@ -511,11 +507,7 @@ impl Runtime {
                 let plaintext =
                     open_current(state, master_unlock_key, source_vault, item, content_key)?;
                 super::item_content::decode_item_plaintext(&plaintext, &item.category)?;
-                let target_key = Zeroizing::new(unwrap_vault_key(
-                    target_vault,
-                    &state.user_id,
-                    master_unlock_key,
-                )?);
+                let target_key = sealing_key(state, target_vault, master_unlock_key)?;
                 let sealed = encrypt_with_aad(
                     &plaintext,
                     &target_key,
@@ -673,7 +665,7 @@ pub(super) fn prepare_create(
 ) -> Result<OperationRecord, RuntimeError> {
     let vault = writable_vault(state, vault_id)?;
     let item_id = bittery_crypto_core::generate_uuid();
-    let vault_key = Zeroizing::new(unwrap_vault_key(vault, &state.user_id, material)?);
+    let vault_key = sealing_key(state, vault, material)?;
     let plaintext = Zeroizing::new(
         item_plaintext(draft).map_err(|_| invalid("the Item draft could not be serialized"))?,
     );

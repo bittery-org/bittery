@@ -5,7 +5,7 @@
 
 use super::changes::AccountScope;
 use super::foreground_attachment_lifecycle::ForegroundAttachmentTarget;
-use super::vault_key::unwrap_vault_key;
+use super::vault_key::{sealing_key, unwrap_vault_key, SealingKey};
 use super::*;
 use crate::{
     auth_http::{
@@ -1146,7 +1146,7 @@ impl Runtime {
                     Ok(AuthenticatedOutcome::ReauthenticationRequired) => use_newer_session(self, &mut session, &cancellation).await?,
                     Err(error) if error.code == RuntimeErrorCode::VaultKeySuperseded && !refreshed => {
                         refreshed = true;
-                        (snapshot, vault, crypto_authority) = self.admit_upload_again(&target, &snapshot, &cancellation).await?;
+                        (snapshot, vault, crypto_authority) = self.admit_upload_again(&target, &cancellation).await?;
                     }
                     answer => break answer?,
                 }
@@ -1284,7 +1284,7 @@ impl Runtime {
                     Err(error) if error.code == RuntimeErrorCode::VaultKeySuperseded && !refreshed => {
                         refreshed = true;
                         let mut current;
-                        (snapshot, vault, current) = self.admit_upload_again(&target, &snapshot, &cancellation).await?;
+                        (snapshot, vault, current) = self.admit_upload_again(&target, &cancellation).await?;
                         current.attachment_key = prepared_crypto.attachment_key;
                         prepared_crypto = current.seal(&grant.attachment_id)?;
                     }
@@ -1356,21 +1356,15 @@ impl Runtime {
         Ok((snapshot, vault, crypto))
     }
 
-    /// After the Server refused the Vault key of an upload. Admits exactly the key that was confirmed.
+    /// After the Server refused the Vault key of an upload.
     async fn admit_upload_again(
         &self,
         target: &UploadTarget<'_>,
-        before: &AccountState,
         cancellation: &RequestCancellation,
     ) -> Result<AdmittedUpload, RuntimeError> {
-        let confirmed = self
-            .read_replaced_vault_key(before, &target.scope.vault_id, cancellation)
+        self.refresh_vault_keys(target.account_id, cancellation)
             .await?;
-        let admitted = self.admit_upload(target, cancellation).await?;
-        if item_and_vault(&confirmed, target.item_id)?.1 != admitted.1 {
-            return Err(retryable("Attachment authority changed during Upload"));
-        }
-        Ok(admitted)
+        self.admit_upload(target, cancellation).await
     }
 
     pub(super) async fn delete_attachment(
@@ -1610,11 +1604,11 @@ impl Runtime {
                 }
                 Err(error) if error.code == RuntimeErrorCode::VaultKeySuperseded && !refreshed => {
                     refreshed = true;
-                    snapshot = self
-                        .read_replaced_vault_key(&snapshot, &vault.id, &cancellation)
-                        .await?;
+                    self.refresh_vault_keys(&account_id, &cancellation).await?;
+                    let incarnation = snapshot.incarnation.clone();
+                    snapshot = self.require_snapshot(&account_id)?;
                     let current = attachment_and_vault(&snapshot, &attachment_id)?;
-                    if current.1.id != vault.id {
+                    if snapshot.incarnation != incarnation || current.1.id != vault.id {
                         return Err(retryable("Attachment authority changed before Rename"));
                     }
                     (source_attachment, vault) = current;
@@ -1834,7 +1828,7 @@ type AdmittedUpload = (
 );
 struct UploadCryptoAuthority {
     attachment_key: Zeroizing<[u8; 32]>,
-    vault_key: Zeroizing<Vec<u8>>,
+    vault_key: SealingKey,
     vault_id: String,
     vault_key_version: i32,
     user_id: String,
@@ -1922,10 +1916,7 @@ fn prepare_upload_crypto(
     let muk = runtime
         .copy_live_vault_key_material(&snapshot.account_id, &snapshot.incarnation)
         .ok_or_else(authentication_required)?;
-    let vault_key = Zeroizing::new(
-        unwrap_vault_key(vault, &snapshot.user_id, &muk)
-            .map_err(|error| invariant(&error.message))?,
-    );
+    let vault_key = sealing_key(snapshot, vault, &muk)?;
     let attachment_key = Zeroizing::new(generate_encryption_key());
     Ok(UploadCryptoAuthority {
         attachment_key,
@@ -2244,7 +2235,11 @@ fn encrypt_attachment_name(
     vault: &crate::replica::AuthorityVaultRecord,
     name: &str,
 ) -> Result<UpdateAttachmentBody, RuntimeError> {
-    let attachment_key = open_attachment_key(runtime, snapshot, attachment, vault)?;
+    let muk = runtime
+        .copy_live_vault_key_material(&snapshot.account_id, &snapshot.incarnation)
+        .ok_or_else(authentication_required)?;
+    let vault_key = sealing_key(snapshot, vault, &muk)?;
+    let attachment_key = open_attachment_key_with(&vault_key, attachment)?;
     let encrypted = encrypt_with_aad(
         name,
         &attachment_key[..],

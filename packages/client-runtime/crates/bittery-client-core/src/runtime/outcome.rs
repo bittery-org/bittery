@@ -84,8 +84,9 @@ impl Runtime {
     ) -> Result<(), Failure> {
         let account_id = &link.scope.account_id;
         let operation_id = &operation.operation_id;
-        if outcome == Outcome::Applied && operation.target.item_id().is_none() {
-            // Whoever waits for this uses the new Vault or the new Items next. So the work ends
+        let is_new_vault = operation.kind == OperationKind::CreateVault;
+        if outcome == Outcome::Applied && operation.target.item_id().is_none() && !is_new_vault {
+            // Whoever waits for this looks at the new Items or the new name next. So the work ends
             // together with the refresh that brings them.
             self.require_authority_refresh(account_id).await?;
             applied.push(operation_id.clone());
@@ -112,7 +113,16 @@ impl Runtime {
                 take_item(state, material.as_ref(), item_id, &fetched);
             }
             match outcome {
-                Outcome::Applied => state.end_applied(operation_id),
+                Outcome::Applied => {
+                    // Everything about a new Vault was made here, so it is ready at once.
+                    let created = operation.created_vault();
+                    if let Some(vault) = created.filter(|_| !state.is_hidden(operation)) {
+                        let row = state.vaults.entry(vault.id.clone());
+                        row.or_insert_with(|| Arc::new(vault));
+                    }
+                    state.end_applied(operation_id);
+                    state.needs_refresh |= is_new_vault;
+                }
                 Outcome::Rejected(_) if is_superseded => {
                     state.change_waiting(operation_id, |operation| operation.superseded = true);
                     self.seal_waiting_work_again(state, material.as_ref());
@@ -121,13 +131,13 @@ impl Runtime {
                         .is_some_and(|operation| operation.rejected.is_none());
                 }
                 Outcome::Rejected(code) => {
-                    let is_repeated =
-                        matches!(
-                            code,
-                            RejectionCode::ItemVersionConflict
-                                | RejectionCode::AttachmentStateConflict
-                        ) && self.repeat_changed_move(state, operation, material.as_ref());
-                    if !is_repeated {
+                    let is_a_conflict = matches!(
+                        code,
+                        RejectionCode::ItemVersionConflict | RejectionCode::AttachmentStateConflict
+                    );
+                    if !(is_a_conflict
+                        && self.repeat_changed_move(state, operation, material.as_ref()))
+                    {
                         state.refuse(operation_id, code);
                     }
                     state.needs_refresh |= matches!(

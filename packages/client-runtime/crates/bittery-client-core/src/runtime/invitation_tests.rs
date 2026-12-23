@@ -5,7 +5,7 @@ use crate::protocol::Incarnation;
 use crate::replica::AuthorityVaultRecord;
 use crate::test_fixtures::{TEST_MASTER_UNLOCK_KEY, TEST_VAULT_ID};
 use async_trait::async_trait;
-use bittery_crypto_core::rsa::rsa_public_key_fingerprint;
+use bittery_crypto_core::{encrypt_vault_key_for_member, rsa::rsa_public_key_fingerprint};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -541,6 +541,47 @@ async fn an_invitation_carries_the_key_that_the_vault_has_now() {
     assert_eq!(mutation_methods(&server), ["POST", "DELETE", "POST"]);
     let sent = &sent_bodies(&server, "POST")[1]["pendingVaultKeys"][0];
     assert_eq!(sent["vaultKeyVersion"], 2);
+    assert_eq!(
+        opens_for_the_recipient(&sent["encryptedVaultKey"]),
+        [41; 32]
+    );
+    runtime.close().await;
+}
+
+/// Somebody else replaced the key, and there is no Item to compare the new one with.
+#[tokio::test]
+async fn a_vault_is_shared_again_once_its_new_key_is_confirmed() {
+    let (runtime, server, account, key, fingerprint, _) =
+        prepared_invitation(InvitationScenario::ExistingRecipient).await;
+    let created = create_invitation(&runtime, &account).await;
+    verify_recipient(&runtime, &account, &key, &fingerprint).await;
+    let own_key = crate::test_fixtures::rsa_identity().public_key.clone();
+    let vault = AuthorityVaultRecord {
+        encrypted_vault_key: encrypt_vault_key_for_member(&[41; 32], &own_key).unwrap(),
+        ..with_a_new_key(&server)
+    };
+    *server.vault.lock().unwrap() = vault.clone();
+    let ask = |request| runtime.request(request, RequestCancellation::new());
+    let provision = RuntimeRequest::ProvisionTeamInvitation {
+        account_id: account.clone(),
+        continuation_id: created["continuationId"].as_str().unwrap().to_owned(),
+    };
+
+    for request in [add_member_request(&account), provision] {
+        let refused = ask(request).await.unwrap_err();
+        assert_eq!(refused.code, RuntimeErrorCode::VaultKeyUnconfirmed);
+    }
+    assert_eq!(mutation_methods(&server), ["POST"]);
+
+    let confirm = RuntimeRequest::ConfirmVaultKey {
+        account_id: account.clone(),
+        vault_id: TEST_VAULT_ID.into(),
+        key_id: vault.key_id(),
+    };
+    ask(confirm).await.unwrap();
+    ask(add_member_request(&account)).await.unwrap();
+
+    let sent = sent_bodies(&server, "PUT").remove(0);
     assert_eq!(
         opens_for_the_recipient(&sent["encryptedVaultKey"]),
         [41; 32]

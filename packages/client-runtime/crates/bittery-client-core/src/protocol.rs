@@ -129,6 +129,14 @@ pub enum RuntimeRequest {
         #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
         accepted_unreadable: u32,
     },
+    /// The person asked whoever manages the Vault and trusts its new key. `key_id` is the
+    /// `unconfirmed_key_id` they were shown, so no other key is confirmed by accident.
+    ConfirmVaultKey {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        vault_id: String,
+        key_id: String,
+    },
     ListMyTeamInvitations {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
@@ -738,7 +746,8 @@ impl fmt::Debug for RuntimeRequest {
             Self::LeaveTeam { account_id, .. }
             | Self::RemoveTeamMember { account_id, .. }
             | Self::RemoveVaultMember { account_id, .. }
-            | Self::ReplaceVaultKey { account_id, .. } => formatter
+            | Self::ReplaceVaultKey { account_id, .. }
+            | Self::ConfirmVaultKey { account_id, .. } => formatter
                 .debug_struct("Rotation")
                 .field("account_id", account_id)
                 .finish_non_exhaustive(),
@@ -1154,7 +1163,8 @@ impl RuntimeRequest {
             Self::LeaveTeam { account_id, .. }
             | Self::RemoveTeamMember { account_id, .. }
             | Self::RemoveVaultMember { account_id, .. }
-            | Self::ReplaceVaultKey { account_id, .. } => Some(account_id),
+            | Self::ReplaceVaultKey { account_id, .. }
+            | Self::ConfirmVaultKey { account_id, .. } => Some(account_id),
             Self::ListMyTeamInvitations { account_id }
             | Self::AcceptMyTeamInvitation { account_id, .. }
             | Self::DeclineMyTeamInvitation { account_id, .. } => Some(account_id),
@@ -2118,6 +2128,11 @@ pub enum RuntimeResponse {
     VaultKeyReplaced {
         vault_id: String,
     },
+    VaultKeyConfirmed {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        vault_id: String,
+    },
     /// Nothing was replaced. These Members have to be verified first.
     VaultKeyNeedsVerification {
         vault_id: String,
@@ -2874,6 +2889,10 @@ pub struct VaultProjection {
     pub role: VaultProjectionRole,
     /// Somebody lost access since the last new key. Owners and admins can replace it.
     pub key_rotation_due: bool,
+    /// Set while the Vault has a new key that Core could not check. The Vault can be read, and
+    /// nothing is saved or shared in it until `ConfirmVaultKey` names this key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unconfirmed_key_id: Option<String>,
 }
 
 /// One Account's membership in one Vault.
@@ -3306,6 +3325,9 @@ pub enum RuntimeErrorCode {
     ReadOnly,
     /// The Server holds a newer key of the Vault. It changed nothing.
     VaultKeySuperseded,
+    /// The Vault has a new key that this Device could not check. Nothing is sealed or shared under
+    /// it until the person confirms it.
+    VaultKeyUnconfirmed,
     QuotaExceeded,
     SizeRejected,
     SourceFailure,

@@ -607,15 +607,17 @@ impl Setup {
         self.state().rotate(self.holds, vault_id, old, new);
     }
 
-    /// Lets the worker go on until nothing is left to do.
+    /// Lets the worker go on until it has nothing to do for longer than any delay. Work may still wait
+    /// for the person.
     async fn deliver(&self) {
         for _ in 0..40 {
             let pause_ms = self.work().await;
-            let state = self.snapshot();
-            if state.waiting().next().is_none() && !state.needs_refresh {
-                return;
+            match pause_ms {
+                Some(milliseconds) if milliseconds <= 300_000 => {
+                    self.seed.clock.advance(milliseconds);
+                }
+                _ => return,
             }
-            self.seed.clock.advance(pause_ms.unwrap_or(1_000));
         }
         panic!("the work never settles: {:?}", self.snapshot().operations);
     }
@@ -835,7 +837,7 @@ async fn a_locked_account_seals_again_after_the_next_unlock() {
 }
 
 /// A Member gets the wrapped key from the Server as it is, so the Server could name any key. Work is
-/// sealed under it only if it opens what this Device already had.
+/// sealed under it only if it opens what this Device already had, and waits otherwise.
 #[tokio::test]
 async fn nothing_is_sealed_under_a_key_the_server_chose() {
     const CHOSEN: [u8; 32] = [99; 32];
@@ -875,15 +877,15 @@ async fn nothing_is_sealed_under_a_key_the_server_chose() {
 
             setup.deliver().await;
 
-            assert_eq!(setup.snapshot().waiting().count(), 0, "{work:?}");
-            assert_eq!(setup.resolution(&given), OperationResolution::Rejected);
+            assert_eq!(setup.snapshot().waiting().count(), 1, "{work:?}");
+            assert_eq!(setup.resolution(&given), OperationResolution::Pending);
             assert_eq!(
                 setup.state().writes.len(),
                 1,
                 "{work:?} is never sent again"
             );
-            if work == Work::Move {
-                // Nothing was written, so nothing is lost. The Item did not move.
+            if work == Work::Import {
+                // Its Items are shown once the Server has them.
                 continue;
             }
             // It stays, also through a restart.
@@ -894,7 +896,12 @@ async fn nothing_is_sealed_under_a_key_the_server_chose() {
                 .unlock_account(&setup.seed.account_id)
                 .await
                 .unwrap();
-            setup.assert_unsaved("Offline", items.len());
+            let title = if work == Work::Move {
+                "Bank"
+            } else {
+                "Offline"
+            };
+            setup.assert_shown(&items[0], title, ItemProjectionStatus::Pending);
         }
     }
 }
@@ -904,10 +911,17 @@ async fn nothing_is_sealed_under_a_key_the_server_chose() {
 async fn a_change_that_could_not_be_saved_blocks_no_other_and_stays() {
     let setup = setup(Holds::AsMember).await;
     setup.accept(Work::Update).await;
-    {
-        let mut state = setup.state();
-        state.hand_out(setup.holds, TEST_VAULT_ID, &[99; 32]);
-    }
+    setup.rotate(TEST_VAULT_ID, &TEST_VAULT_KEY, &NEW_KEY);
+    // It is refused. Then this person loses access before it is sealed again, and gets it back.
+    setup.work().await;
+    let vault = setup.state().vaults.remove(0);
+    setup.deliver().await;
+    setup.state().vaults.push(vault);
+    setup
+        .runtime
+        .require_authority_refresh(&setup.seed.account_id)
+        .await
+        .unwrap();
     setup.deliver().await;
 
     setup
@@ -1214,7 +1228,7 @@ async fn no_file_goes_on_under_a_key_the_server_chose() {
 
         assert_eq!(
             answer.unwrap_err().code,
-            RuntimeErrorCode::VaultKeySuperseded
+            RuntimeErrorCode::VaultKeyUnconfirmed
         );
         let named: Vec<_> = setup
             .file_requests()

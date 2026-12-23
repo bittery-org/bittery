@@ -51,6 +51,7 @@ import { ItemDetailPane } from "@/components/vault/item-detail-pane";
 import { ItemList } from "@/components/vault/item-list";
 import { ItemListState } from "@/components/vault/item-list-state";
 import { AddMemberDialog } from "@/components/vaults/add-member-dialog";
+import { UnconfirmedKeyNotice } from "@/components/vaults/unconfirmed-key-notice";
 import { VaultKeyNotice } from "@/components/vaults/vault-key-notice";
 import { VaultMemberList } from "@/components/vaults/vault-member-list";
 import { useAcceptItem } from "@/hooks/use-accept-item";
@@ -376,6 +377,13 @@ function VaultDetailPage() {
 					</div>
 				</div>
 
+				{vault.unconfirmedKeyId !== null && (
+					<UnconfirmedKeyNotice
+						accountId={vault.accountId}
+						vaultId={vaultId}
+						keyId={vault.unconfirmedKeyId}
+					/>
+				)}
 				{vault.needsNewKey && (
 					<VaultKeyNotice vaultId={vaultId} members={membersQuery.data ?? []} />
 				)}
