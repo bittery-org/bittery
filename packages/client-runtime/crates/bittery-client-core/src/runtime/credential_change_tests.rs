@@ -133,7 +133,7 @@ async fn open_account() -> (Arc<SetupServer>, Device, AccountId, Kit, Person) {
 
 impl Device {
     /// A tab of the browser that has this stored data, with a Session of its own.
-    async fn tab(
+    pub(super) async fn tab(
         server: &Arc<SetupServer>,
         replica: &Arc<InstallationReplica>,
         browser: &Arc<InstallationPlatform>,
@@ -153,7 +153,7 @@ impl Device {
         Self { runtime, platform }
     }
 
-    async fn recheck(&self) {
+    pub(super) async fn recheck(&self) {
         self.request(RuntimeRequest::RecheckDevice).await.unwrap();
     }
 
@@ -197,7 +197,7 @@ impl Device {
         .await
     }
 
-    async fn lock(&self, account_id: &AccountId) {
+    pub(super) async fn lock(&self, account_id: &AccountId) {
         self.request(RuntimeRequest::Lock {
             account_id: account_id.clone(),
         })
