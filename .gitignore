@@ -56,3 +56,5 @@ test-results
 # Desktop production env is generated at build time (see release.yml)
 apps/desktop/.env.production
 packages/i18n/project.inlang/cache/
+# Design prototypes in progress, with snapshots of every round
+docs/design-explorations/web-2027/
