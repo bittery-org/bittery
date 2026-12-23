@@ -53,4 +53,6 @@ Finished tickets and older specifications are in Git under the tag `planning-arc
 
 Before this branch reaches `main`: [135](issues/135-self-hosted-only.md).
 
+Can start at any time: [141](issues/141-server-sends-mail.md), a Server that sends mail. Account recovery needs it.
+
 Later and separate: [102](issues/102-authenticated-invitations.md), [140](issues/140-for-developers.md) for developers.
