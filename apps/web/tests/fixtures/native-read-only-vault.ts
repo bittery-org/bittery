@@ -1,5 +1,5 @@
 import { writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import type { BrowserContext, Page } from "@playwright/test";
 import {
 	generateTestUser,
@@ -7,8 +7,13 @@ import {
 	signUpFromInvite,
 	type TestUser,
 } from "./auth";
-import type { RecipientIdentity } from "./native-member-device";
 import { createVault } from "./vault";
+
+interface RecipientIdentity {
+	userId: string;
+	email: string;
+	fingerprint: string;
+}
 
 interface FixtureAccount {
 	accountId: string;
@@ -27,7 +32,6 @@ export function nativeReadOnlyVault(
 ) {
 	const browser = page.context().browser();
 	if (!browser) throw new Error("Read-only fixture requires a Browser context");
-	const browserModule = `/@fs${resolve(import.meta.dirname, "native-member-device.ts")}`;
 	const credentials = join(directory, "read-only-vault-owner.json");
 	const appOrigin = new URL(page.url()).origin;
 	let owner = generateTestUser();
@@ -53,10 +57,10 @@ export function nativeReadOnlyVault(
 	return {
 		async prepare() {
 			identity = await page.evaluate(async (email) => {
-				const path = "/src/lib/crypto.ts";
+				const path = "/src/lib/runtime.ts";
 				const { runtimeClient } = (await import(
 					path
-				)) as typeof import("../../src/lib/crypto");
+				)) as typeof import("../../src/lib/runtime");
 				const session = runtimeClient.session().getSnapshot();
 				const account = session.accounts.find(
 					(entry) => entry.accountId === session.accountId,
@@ -71,19 +75,25 @@ export function nativeReadOnlyVault(
 				};
 			}, recipient.email);
 			await save("before-invitation");
-			const invitation = await page.evaluate(
-				async ({ browserModule, recipient, email }) => {
-					const device = (await import(
-						browserModule
-					)) as typeof import("./native-member-device");
-					return device.inviteVaultOwner(recipient, email);
-				},
-				{ browserModule, recipient, email: owner.email },
-			);
-			if (!invitation.ok)
-				throw new Error(
-					`Read-only invitation failed at ${invitation.phase}; HTTP status=${invitation.status ?? "unavailable"}`,
-				);
+			const token = await page.evaluate(async (email) => {
+				const path = "/src/lib/runtime.ts";
+				const { runtimeClient } = (await import(
+					path
+				)) as typeof import("../../src/lib/runtime");
+				const accountId = runtimeClient.resolveAccount();
+				if (!accountId) throw new Error("The recipient is not signed in");
+				const { team } = await runtimeClient.readTeamPage({ accountId });
+				if (!team) throw new Error("The recipient has no Team");
+				const invitation = await runtimeClient.createTeamInvitation({
+					accountId,
+					teamId: team.id,
+					email,
+					role: "admin",
+				});
+				if (invitation.type !== "teamInvitationCreated")
+					throw new Error("The Invitation was not created");
+				return invitation.token;
+			}, owner.email);
 			context = await browser.newContext();
 			ownerPage = await context.newPage();
 			const member = ownerPage;
@@ -91,8 +101,7 @@ export function nativeReadOnlyVault(
 			// whenever scoped User cleanup is unproved.
 			owner = await signUpFromInvite(
 				member,
-				new URL(`/invite/${encodeURIComponent(invitation.token)}`, page.url())
-					.href,
+				new URL(`/invite/${encodeURIComponent(token)}`, page.url()).href,
 				owner,
 				async (registered) => {
 					owner = registered;
@@ -112,36 +121,41 @@ export function nativeReadOnlyVault(
 					type: "team",
 				},
 			);
-			const granted = await runtimeOwner.evaluate(
-				async ({
-					browserModule,
-					owner,
-					ownerAccountId,
-					vaultId,
-					recipient,
-				}) => {
-					const device = (await import(
-						browserModule
-					)) as typeof import("./native-member-device");
-					return device.grantReadOnlyVault(
-						owner,
-						ownerAccountId,
+			await runtimeOwner.evaluate(
+				async ({ accountId, vaultId, recipient }) => {
+					const path = "/src/lib/runtime.ts";
+					const { runtimeClient } = (await import(
+						path
+					)) as typeof import("../../src/lib/runtime");
+					const members = await runtimeClient.listAvailableVaultMembers({
+						accountId,
 						vaultId,
-						recipient,
+					});
+					const member = members.find(
+						({ userId }) => userId === recipient.userId,
 					);
+					if (!member) throw new Error("The recipient is not in the Team");
+					const { scope } = await runtimeClient.recipientKeyScope({
+						accountId,
+					});
+					await runtimeClient.verifyRecipientKey({
+						accountId,
+						scope,
+						recipientUserId: member.userId,
+						publicKey: member.publicKey,
+						expectedFingerprint: recipient.fingerprint,
+					});
+					const added = await runtimeClient.addVaultMember({
+						accountId,
+						vaultId,
+						userId: member.userId,
+						role: "read-only",
+					});
+					if (added.type !== "vaultMemberAdded")
+						throw new Error("The recipient did not get the Vault");
 				},
-				{
-					browserModule,
-					owner,
-					ownerAccountId: account.accountId,
-					vaultId,
-					recipient: identity,
-				},
+				{ accountId: account.accountId, vaultId, recipient: identity },
 			);
-			if (!granted.ok)
-				throw new Error(
-					`Read-only grant failed at ${granted.phase}; HTTP status=${granted.status ?? "unavailable"}`,
-				);
 			await save("read-only-grant-confirmed");
 			return vaultId;
 		},

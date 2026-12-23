@@ -347,7 +347,7 @@ async function nativeFoundationAcceptance(
 
 		const cleanup = await Promise.allSettled([
 			network.close(),
-			policy?.close(userDeletionProven),
+			policy?.close(),
 		]);
 		cleanupFailed =
 			!userDeletionProven ||

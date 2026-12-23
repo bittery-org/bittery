@@ -89,7 +89,7 @@ async function setHidden(tab: Page, hidden: boolean): Promise<void> {
 function runtime<T>(tab: Page, method: string, ...args: unknown[]): Promise<T> {
 	return tab.evaluate(
 		async ({ method, args }) => {
-			const path = "/src/lib/crypto.ts";
+			const path = "/src/lib/runtime.ts";
 			const { runtimeClient } = await import(/* @vite-ignore */ path);
 			return runtimeClient[method](...args);
 		},
