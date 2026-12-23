@@ -17,7 +17,6 @@ struct LockedVault {
     name: String,
     icon: Option<String>,
     image_key: Option<String>,
-    team_id: Option<String>,
     role: VaultRole,
 }
 
@@ -32,44 +31,21 @@ fn validate_update(input: &UpdateVaultInput, retained: bool) -> Result<(), AppEr
     Ok(())
 }
 
-/// Authority is re-read after User, Team and Vault locks; an earlier catalog read never authorizes
-/// a mutation or supplies omitted-field values. Concurrent legacy and retained edits share this.
+/// Reads the Vault and the actor's role behind the Sync order; an earlier catalog read never
+/// authorizes a mutation or supplies omitted-field values.
 async fn lock_vault(
     transaction: &mut Transaction<'_, Postgres>,
     user_id: &str,
     vault_id: &str,
 ) -> Result<Option<LockedVault>, AppError> {
-    acquire_user_authority_lock(transaction, user_id, "Failed to lock Vault mutation actor")
-        .await?;
-    let Some(team_id) = query_scalar::<_, Option<String>>("SELECT team_id FROM vault WHERE id=$1")
-        .bind(vault_id)
-        .fetch_optional(&mut **transaction)
-        .await
-        .map_err(|error| database_error(error, "Failed to locate Vault mutation authority"))?
-    else {
-        return Ok(None);
-    };
-    if let Some(team_id) = &team_id {
-        acquire_team_authority_lock(
-            &mut **transaction,
-            team_id,
-            "Failed to lock Vault mutation Team",
-        )
-        .await?;
-    }
-    let current = query_as::<_, LockedVault>(
-        "SELECT v.name,v.icon,v.image_key,v.team_id,vk.role FROM vault v JOIN vault_key vk ON vk.vault_id=v.id WHERE v.id=$1 AND vk.user_id=$2 FOR UPDATE OF v,vk",
-    ).bind(vault_id).bind(user_id).fetch_optional(&mut **transaction).await
-        .map_err(|error| database_error(error, "Failed to lock current Vault mutation authority"))?;
-    if current
-        .as_ref()
-        .is_some_and(|current| current.team_id != team_id)
-    {
-        return Err(AppError::retryable_conflict(
-            "Vault authority changed while acquiring its locks. Retry the request.",
-        ));
-    }
-    Ok(current)
+    query_as::<_, LockedVault>(
+        "SELECT v.name,v.icon,v.image_key,vk.role FROM vault v JOIN vault_key vk ON vk.vault_id=v.id WHERE v.id=$1 AND vk.user_id=$2 FOR UPDATE OF v,vk",
+    )
+    .bind(vault_id)
+    .bind(user_id)
+    .fetch_optional(&mut **transaction)
+    .await
+    .map_err(|error| database_error(error, "Failed to lock current Vault mutation authority"))
 }
 
 async fn apply_update(

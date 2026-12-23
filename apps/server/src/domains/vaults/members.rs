@@ -8,8 +8,8 @@ use super::{
         insert_vault_audit_log_with_metadata, insert_vault_member_sync_event,
         insert_vault_updated_sync_event, resolve_vault_sharing_entitlement, DbVaultOwnerAccessRow,
     },
-    AddVaultMemberInput, SuccessResponse, UpdateVaultMemberRoleInput, VaultAvailableMemberResponse,
-    VaultIdInput, VaultMemberResponse,
+    AddVaultMemberInput, RemoveVaultMemberInput, SuccessResponse, UpdateVaultMemberRoleInput,
+    VaultAvailableMemberResponse, VaultIdInput, VaultMemberResponse,
 };
 use crate::{
     config::DeploymentMode,
@@ -20,15 +20,10 @@ use crate::{
     },
     domains::{
         billing::entitlements::load_team_billing_entitlement,
-        vaults::{
-            key::validate_encrypted_vault_key,
-            rotation::membership::{assert_role_change_not_self, authorize_role_change},
-        },
+        vaults::{departure::end_vault_access, key::validate_encrypted_vault_key},
     },
-    error::{AppError, AppErrorCode},
-    shared::transaction::{
-        acquire_team_authority_lock, acquire_user_authority_lock, database_error,
-    },
+    error::AppError,
+    shared::transaction::database_error,
 };
 
 #[derive(Debug, sqlx::FromRow)]
@@ -120,25 +115,12 @@ pub(crate) async fn update_vault_member_role(
     input: UpdateVaultMemberRoleInput,
 ) -> Result<SuccessResponse, AppError> {
     let role = validate_vault_member_role(input.role)?;
-    assert_role_change_not_self(input.user_id == user_id)?;
-    let (mut transaction, actor) = begin_member_change(
-        pool,
-        deployment_mode,
-        &input.vault_id,
-        user_id,
-        &input.user_id,
-    )
-    .await?;
-    let target_access = load_vault_access(&mut *transaction, &input.vault_id, &input.user_id)
-        .await
-        .map_err(|error| {
-            if error.code == AppErrorCode::Forbidden {
-                AppError::not_found("Member not found")
-            } else {
-                error
-            }
-        })?;
-    authorize_role_change(actor.role, target_access.role)?;
+    if input.user_id == user_id {
+        return Err(AppError::bad_request("Cannot change your own role"));
+    }
+    let (mut transaction, actor) =
+        begin_member_change(pool, deployment_mode, &input.vault_id, user_id).await?;
+    authorize_member_change(&mut transaction, &actor, &input.vault_id, &input.user_id).await?;
     query("UPDATE vault_key SET role = $1::vault_role WHERE vault_id = $2 AND user_id = $3")
         .bind(role)
         .bind(&input.vault_id)
@@ -177,14 +159,8 @@ pub(crate) async fn add_vault_member(
 ) -> Result<SuccessResponse, AppError> {
     validate_encrypted_vault_key(&input.encrypted_vault_key)?;
     let role = validate_vault_member_role(input.role)?;
-    let (mut transaction, actor) = begin_member_change(
-        pool,
-        deployment_mode,
-        &input.vault_id,
-        user_id,
-        &input.user_id,
-    )
-    .await?;
+    let (mut transaction, actor) =
+        begin_member_change(pool, deployment_mode, &input.vault_id, user_id).await?;
     let target_team =
         query_scalar::<_, Option<String>>("SELECT team_id FROM \"user\" WHERE id = $1")
             .bind(&input.user_id)
@@ -240,37 +216,83 @@ pub(crate) async fn add_vault_member(
     Ok(SuccessResponse { success: true })
 }
 
+/// The removed Member loses the Vault at once. Replacing its key is a separate step.
+pub(crate) async fn remove_vault_member(
+    pool: &PgPool,
+    deployment_mode: DeploymentMode,
+    user_id: &str,
+    client_id: Option<&str>,
+    input: RemoveVaultMemberInput,
+) -> Result<SuccessResponse, AppError> {
+    if input.user_id == user_id {
+        return Err(AppError::bad_request("Cannot remove yourself"));
+    }
+    let (mut transaction, actor) =
+        begin_member_change(pool, deployment_mode, &input.vault_id, user_id).await?;
+    authorize_member_change(&mut transaction, &actor, &input.vault_id, &input.user_id).await?;
+    end_vault_access(
+        &mut transaction,
+        user_id,
+        &input.user_id,
+        std::slice::from_ref(&input.vault_id),
+        client_id,
+    )
+    .await?;
+    insert_vault_audit_log_with_metadata(
+        &mut *transaction,
+        "vault_member_removed",
+        &input.vault_id,
+        user_id,
+        json!({ "removedUserId": input.user_id }),
+    )
+    .await?;
+    transaction
+        .commit()
+        .await
+        .map_err(|error| database_error(error, "Failed to commit vault member removal"))?;
+    Ok(SuccessResponse { success: true })
+}
+
 struct ManagedVaultActor {
     role: VaultRole,
     team_id: Option<String>,
 }
 
-/// Takes the locks of a membership change in their fixed order (Sync, Users, Team) and only then
-/// decides whether the actor may make it.
+/// Takes the Sync order and only then decides whether the actor manages the members of this Vault.
 async fn begin_member_change<'a>(
     pool: &'a PgPool,
     deployment_mode: DeploymentMode,
     vault_id: &str,
     actor_id: &str,
-    target_id: &str,
 ) -> Result<(Transaction<'a, Postgres>, ManagedVaultActor), AppError> {
     let mut transaction = begin_sync_event_transaction(pool)
         .await
         .map_err(|error| database_error(error, "Failed to start vault member change"))?;
-    let mut user_ids = [actor_id, target_id];
-    user_ids.sort_unstable();
-    for user_id in user_ids {
-        acquire_user_authority_lock(&mut transaction, user_id, "Failed to lock vault member")
-            .await?;
-    }
     let actor =
         load_managed_team_vault_actor(&mut transaction, vault_id, actor_id, deployment_mode)
             .await?;
-    if let Some(team_id) = actor.team_id.as_deref() {
-        acquire_team_authority_lock(&mut *transaction, team_id, "Failed to lock vault team")
-            .await?;
-    }
     Ok((transaction, actor))
+}
+
+/// Nobody acts on the owner, and admins do not act on each other.
+async fn authorize_member_change(
+    transaction: &mut Transaction<'_, Postgres>,
+    actor: &ManagedVaultActor,
+    vault_id: &str,
+    target_id: &str,
+) -> Result<(), AppError> {
+    let target = find_vault_access(&mut **transaction, vault_id, target_id)
+        .await?
+        .ok_or_else(|| AppError::not_found("Member not found"))?;
+    match (actor.role, target.role) {
+        (_, VaultRole::Owner) => Err(AppError::forbidden(
+            "The vault owner cannot be changed or removed",
+        )),
+        (VaultRole::Admin, VaultRole::Admin) => Err(AppError::forbidden(
+            "Admins cannot change or remove other admins",
+        )),
+        _ => Ok(()),
+    }
 }
 
 async fn load_managed_team_vault_actor(

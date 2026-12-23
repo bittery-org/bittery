@@ -441,57 +441,6 @@ closed_enum!(ItemCategory, "item_category", {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
-pub enum KeyRotationReason {
-    MemberRemoved,
-    Scheduled,
-    SecurityBreach,
-    Manual,
-}
-closed_enum!(KeyRotationReason, "key_rotation_reason", {
-    MemberRemoved => "member_removed", Scheduled => "scheduled",
-    SecurityBreach => "security_breach", Manual => "manual",
-});
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum VaultKeyRotationPlanState {
-    Preparing,
-    Ready,
-    Completed,
-    Stale,
-    Failed,
-    Abandoned,
-    Expired,
-}
-
-closed_enum!(VaultKeyRotationPlanState, "vault_key_rotation_plan_state", {
-    Preparing => "preparing",
-    Ready => "ready",
-    Completed => "completed",
-    Stale => "stale",
-    Failed => "failed",
-    Abandoned => "abandoned",
-    Expired => "expired",
-});
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum VaultKeyRotationStaleReason {
-    VaultVersion,
-    MemberSet,
-    ItemState,
-    AttachmentState,
-}
-
-closed_enum!(VaultKeyRotationStaleReason, "vault_key_rotation_stale_reason", {
-    VaultVersion => "vault_version",
-    MemberSet => "member_set",
-    ItemState => "item_state",
-    AttachmentState => "attachment_state",
-});
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
 pub enum VaultKeyRotationManifestKind {
     Member,
     Item,
@@ -520,12 +469,6 @@ pub enum OperationKind {
     UpdateVault,
     DeleteVault,
     ImportItems,
-    CreateVaultMemberRemovalRotationPlans,
-    FinalizeVaultMemberRemovalRotationPlans,
-    CreateTeamLeaveRotationPlans,
-    FinalizeTeamLeaveRotationPlans,
-    CreateTeamMemberRemovalRotationPlans,
-    FinalizeTeamMemberRemovalRotationPlans,
 }
 
 closed_enum!(OperationKind, "operation_kind", {
@@ -541,13 +484,6 @@ closed_enum!(OperationKind, "operation_kind", {
     UpdateVault => "update_vault",
     DeleteVault => "delete_vault",
     ImportItems => "import_items",
-    CreateVaultMemberRemovalRotationPlans => "create_vault_member_removal_rotation_plans",
-    FinalizeVaultMemberRemovalRotationPlans => "finalize_vault_member_removal_rotation_plans",
-    CreateTeamLeaveRotationPlans => "create_team_leave_rotation_plans",
-    FinalizeTeamLeaveRotationPlans => "finalize_team_leave_rotation_plans",
-    CreateTeamMemberRemovalRotationPlans => "create_team_member_removal_rotation_plans",
-    FinalizeTeamMemberRemovalRotationPlans => "finalize_team_member_removal_rotation_plans",
-
 });
 
 /// Whether a retained Operation applied its effect or proved a terminal rejection.
@@ -586,25 +522,6 @@ pub enum OperationRejectionCode {
     TeamMembershipRequired,
     VaultSharingEntitlementDenied,
     SharedVaultLimitReached,
-    VaultMemberNotFound,
-    SelfRemovalForbidden,
-    VaultOwnerProtected,
-    VaultAdminPeerProtected,
-    SharedVaultRequired,
-    VaultMembershipChanged,
-    RotationPlanUnavailable,
-    RotationPlanMismatch,
-    RotationPlanIncomplete,
-    RotationPlanStale,
-    TeamMemberNotFound,
-    PersonalTeamDepartureForbidden,
-    TeamOwnerLeaveForbidden,
-    TeamMembershipChanged,
-    RotationPlanSetMismatch,
-    TeamManagementDenied,
-    TeamOwnerProtected,
-    TeamManagementEntitlementDenied,
-    VaultManagementIncomplete,
 }
 
 closed_enum!(OperationRejectionCode, "operation_rejection_code", {
@@ -626,26 +543,6 @@ closed_enum!(OperationRejectionCode, "operation_rejection_code", {
     TeamMembershipRequired => "team_membership_required",
     VaultSharingEntitlementDenied => "vault_sharing_entitlement_denied",
     SharedVaultLimitReached => "shared_vault_limit_reached",
-    VaultMemberNotFound => "vault_member_not_found",
-    SelfRemovalForbidden => "self_removal_forbidden",
-    VaultOwnerProtected => "vault_owner_protected",
-    VaultAdminPeerProtected => "vault_admin_peer_protected",
-    SharedVaultRequired => "shared_vault_required",
-    VaultMembershipChanged => "vault_membership_changed",
-    RotationPlanUnavailable => "rotation_plan_unavailable",
-    RotationPlanMismatch => "rotation_plan_mismatch",
-    RotationPlanIncomplete => "rotation_plan_incomplete",
-    RotationPlanStale => "rotation_plan_stale",
-    TeamMemberNotFound => "team_member_not_found",
-    PersonalTeamDepartureForbidden => "personal_team_departure_forbidden",
-    TeamOwnerLeaveForbidden => "team_owner_leave_forbidden",
-    TeamMembershipChanged => "team_membership_changed",
-    RotationPlanSetMismatch => "rotation_plan_set_mismatch",
-    TeamManagementDenied => "team_management_denied",
-    TeamOwnerProtected => "team_owner_protected",
-    TeamManagementEntitlementDenied => "team_management_entitlement_denied",
-    VaultManagementIncomplete => "vault_management_incomplete",
-
 });
 
 #[cfg(test)]

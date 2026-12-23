@@ -263,6 +263,7 @@ pub(crate) async fn bootstrap_items(
                     encrypted_vault_key: vault.encrypted_vault_key,
                     role: vault.role,
                     key_version: vault.key_version,
+                    key_rotation_due: vault.key_rotation_due,
                 })
                 .collect();
             return Ok(BootstrapItemsResponse::Vaults {

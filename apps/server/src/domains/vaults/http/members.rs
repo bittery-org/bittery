@@ -110,3 +110,21 @@ pub(super) async fn update_member_role(
     .notify_sync(&state)?;
     Ok(Json(result.into()))
 }
+
+#[utoipa::path(delete, path = "/vaults/{vaultId}/members/{userId}", operation_id = "removeVaultMember", tag = "vault-members", params(("vaultId" = String, Path), ("userId" = String, Path)), responses((status = 200, description = "The member lost access and the vault is due for a new key", body = SuccessResponse), VaultErrorResponses))]
+pub(super) async fn remove_member(
+    State(state): State<AppState>,
+    auth: AuthenticatedRequest,
+    Path((vault_id, user_id)): Path<(String, String)>,
+) -> Result<Json<SuccessResponse>, ApiError> {
+    let result = vault::remove_vault_member(
+        &state.db_pool,
+        state.config.server.mode,
+        &auth.session.user_id,
+        auth.effective_client_id().as_deref(),
+        vault::RemoveVaultMemberInput { vault_id, user_id },
+    )
+    .await
+    .notify_sync(&state)?;
+    Ok(Json(result.into()))
+}

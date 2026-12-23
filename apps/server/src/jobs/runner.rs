@@ -15,7 +15,7 @@ use super::sql::{
 };
 use crate::domains::vaults::{
     fetch_and_store_favicon, list_domains_to_refresh,
-    rotation::plans::{cleanup_rotation_plans, MAX_CLEANUP_BATCH},
+    rotation::{cleanup_rotation_plans, MAX_CLEANUP_BATCH},
     stored_object_cleanup::cleanup_pending,
 };
 use crate::integrations::{favicon::RemoteDocumentFetcher, storage::ObjectStorage};

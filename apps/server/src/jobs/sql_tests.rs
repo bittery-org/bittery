@@ -10,7 +10,7 @@ use super::{
     cleanup_attachment_move_staging, cleanup_expired_sessions, cleanup_pending_attachment_uploads,
     cleanup_tombstones, prune_rate_limit_state, prune_sync_events,
 };
-use crate::domains::vaults::rotation::plans::cleanup_rotation_plans;
+use crate::domains::vaults::rotation::cleanup_rotation_plans;
 use crate::integrations::storage::{
     ObjectStorage, PresignedUploadResult, StorageError, StorageObjectHead,
 };
@@ -735,46 +735,35 @@ async fn rotation_plan_cleanup_deletes_expired_plans_and_cascades_staged_data() 
         )
         .await;
         let now = OffsetDateTime::now_utc();
-        for (id, idle_expires_at, absolute_expires_at) in [
-            (
-                "rotation_plan_jobs_expired",
-                now - Duration::hours(2),
-                now - Duration::hours(1),
-            ),
-            (
-                "rotation_plan_jobs_live",
-                now + Duration::hours(1),
-                now + Duration::hours(2),
-            ),
+        let (past, future) = (now - Duration::hours(1), now + Duration::hours(1));
+        for (id, idle_expires_at, absolute_expires_at, completed_at) in [
+            ("rotation_plan_jobs_completed", past, future, Some(past)),
+            ("rotation_plan_jobs_expired", past, past, Some(past)),
+            ("rotation_plan_jobs_idle", past, future, None),
+            ("rotation_plan_jobs_live", future, future, None),
         ] {
             query(
-                "INSERT INTO vault_key_rotation_plan (id, vault_id, initiator_user_id, reason, authorization_context, expected_key_version, idle_expires_at, absolute_expires_at) VALUES ($1, $2, $3, 'manual', '{}', 1, $4, $5)",
+                "INSERT INTO vault_key_rotation_plan (id, vault_id, initiator_user_id, expected_key_version, idle_expires_at, absolute_expires_at, completed_at) VALUES ($1, $2, $3, 1, $4, $5, $6)",
             )
             .bind(id)
             .bind("vault_jobs_rotation")
             .bind("user_jobs_rotation")
             .bind(idle_expires_at)
             .bind(absolute_expires_at)
+            .bind(completed_at)
             .execute(&app.pool)
             .await
             .expect("rotation plan should seed");
         }
         query(
-            "INSERT INTO vault_key_rotation_plan_manifest (plan_id, kind, entity_id, expected_version, payload) VALUES ($1, 'item', 'item_jobs_rotation', 1, '{}')",
+            "INSERT INTO vault_key_rotation_plan_record (plan_id, kind, entity_id, expected_version, input, output) VALUES ($1, 'item', 'item_jobs_rotation', 1, '{}', '{}')",
         )
         .bind("rotation_plan_jobs_expired")
         .execute(&app.pool)
         .await
-        .expect("rotation manifest should seed");
-        query(
-            "INSERT INTO vault_key_rotation_plan_staged_output (plan_id, kind, entity_id, payload, payload_hash) VALUES ($1, 'item', 'item_jobs_rotation', '{}', 'hash')",
-        )
-        .bind("rotation_plan_jobs_expired")
-        .execute(&app.pool)
-        .await
-        .expect("rotation staged output should seed");
+        .expect("rotation record should seed");
 
-        assert_eq!(cleanup_rotation_plans(&app.pool, 10).await.unwrap(), 1);
+        assert_eq!(cleanup_rotation_plans(&app.pool, 10).await.unwrap(), 2);
 
         let plans = query_scalar::<_, String>(
             "SELECT id FROM vault_key_rotation_plan ORDER BY id",
@@ -782,9 +771,12 @@ async fn rotation_plan_cleanup_deletes_expired_plans_and_cascades_staged_data() 
         .fetch_all(&app.pool)
         .await
         .unwrap();
-        assert_eq!(plans, ["rotation_plan_jobs_live"]);
+        assert_eq!(
+            plans,
+            ["rotation_plan_jobs_completed", "rotation_plan_jobs_live"]
+        );
         let child_rows: i64 = query_scalar(
-            "SELECT (SELECT COUNT(*) FROM vault_key_rotation_plan_manifest) + (SELECT COUNT(*) FROM vault_key_rotation_plan_staged_output)",
+            "SELECT COUNT(*) FROM vault_key_rotation_plan_record",
         )
         .fetch_one(&app.pool)
         .await

@@ -224,8 +224,8 @@ mod tests {
             })
             .sum::<usize>();
 
-        assert_eq!(paths.len(), 95);
-        assert_eq!(operation_count, 109);
+        assert_eq!(paths.len(), 91);
+        assert_eq!(operation_count, 106);
     }
 
     #[test]
@@ -495,7 +495,7 @@ mod tests {
             .count();
 
         assert_eq!(public, 17);
-        assert_eq!(bearer, 92);
+        assert_eq!(bearer, 89);
         assert_eq!(public + bearer, operations.len());
 
         for operation_id in [

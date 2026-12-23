@@ -13,10 +13,7 @@ use crate::{
     domains::vaults::key::validate_encrypted_vault_key,
     error::AppError,
     integrations::stripe::BillingGateway,
-    shared::{
-        generate_secure_token,
-        transaction::{acquire_team_authority_lock, acquire_user_authority_lock, database_error},
-    },
+    shared::{generate_secure_token, transaction::database_error},
 };
 
 use super::service::{
@@ -179,7 +176,9 @@ pub(crate) async fn send_invitation(
     user_id: &str,
     input: SendInvitationInput,
 ) -> Result<SendInvitationResponse, AppError> {
-    let actor = load_team_membership_actor(pool, user_id).await?;
+    // Behind the Sync order a removal has either ended the inviter's role or withdraws this too.
+    let mut transaction = begin_invitation_change(pool).await?;
+    let actor = load_team_membership_actor(&mut *transaction, user_id).await?;
     if actor
         .as_ref()
         .and_then(|value| value.team_id.as_ref())
@@ -191,12 +190,16 @@ pub(crate) async fn send_invitation(
 
     let actor = actor.ok_or_else(|| AppError::forbidden("You are not a member of this team"))?;
     ensure_team_admin(actor.role)?;
+    // A Team has one owner. A second one could never be removed again.
+    if input.role == TeamRole::Owner {
+        return Err(AppError::bad_request("Invalid invitation role"));
+    }
 
     let team = query_as::<_, DbTeamInvitationSendTeamRow>(
 		"SELECT id, member_limit, billing_plan::text AS billing_plan, billing_status::text AS billing_status FROM team WHERE id = $1 LIMIT 1",
 	)
 	.bind(&input.team_id)
-	.fetch_optional(pool)
+	.fetch_optional(&mut *transaction)
 	.await
 	.map_err(|error| database_error(error, "Failed to load team"))?
 	.ok_or_else(|| AppError::not_found("Team not found"))?;
@@ -206,14 +209,14 @@ pub(crate) async fn send_invitation(
         let current_members =
             query_scalar::<_, i64>("SELECT COUNT(*)::bigint FROM \"user\" WHERE team_id = $1")
                 .bind(&input.team_id)
-                .fetch_one(pool)
+                .fetch_one(&mut *transaction)
                 .await
                 .map_err(|error| database_error(error, "Failed to count team members"))?;
         let pending_invitations = query_scalar::<_, i64>(
 			"SELECT COUNT(*)::bigint FROM team_invitation WHERE team_id = $1 AND status = 'pending'",
 		)
 		.bind(&input.team_id)
-		.fetch_one(pool)
+		.fetch_one(&mut *transaction)
 		.await
 		.map_err(|error| database_error(error, "Failed to count pending invitations"))?;
         if current_members + pending_invitations >= i64::from(member_limit) {
@@ -225,7 +228,7 @@ pub(crate) async fn send_invitation(
         "SELECT id, team_id, public_key FROM \"user\" WHERE email = $1 LIMIT 1",
     )
     .bind(&input.email)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *transaction)
     .await
     .map_err(|error| database_error(error, "Failed to load existing user"))?;
     if existing_user
@@ -241,7 +244,7 @@ pub(crate) async fn send_invitation(
 	)
 	.bind(&input.team_id)
 	.bind(&input.email)
-	.fetch_one(pool)
+	.fetch_one(&mut *transaction)
 	.await
 	.map_err(|error| database_error(error, "Failed to check pending invitations"))?;
     if has_pending_invitation {
@@ -251,18 +254,13 @@ pub(crate) async fn send_invitation(
     }
 
     let pending_vault_keys = normalize_pending_vault_keys(input.pending_vault_keys)?;
-    let mut connection = pool
-        .acquire()
-        .await
-        .map_err(|error| database_error(error, "Failed to validate pendingVaultKeys"))?;
     assert_invitation_pending_vault_keys_are_authorized(
-        &mut connection,
+        &mut transaction,
         &input.team_id,
         user_id,
         &pending_vault_keys,
     )
     .await?;
-    drop(connection);
 
     let invitation_id = generate_resource_id("team_invitation");
     let token = generate_secure_token();
@@ -287,9 +285,13 @@ pub(crate) async fn send_invitation(
 	.bind(hash_token(&token))
 	.bind(serialized_pending_vault_keys)
 	.bind(expires_at)
-	.execute(pool)
+	.execute(&mut *transaction)
 	.await
 	.map_err(|error| database_error(error, "Failed to create invitation"))?;
+    transaction
+        .commit()
+        .await
+        .map_err(|error| database_error(error, "Failed to create invitation"))?;
 
     Ok(SendInvitationResponse {
         invitation_id,
@@ -342,7 +344,7 @@ pub(crate) async fn accept_invitation(
     input: TokenInput,
 ) -> Result<AcceptInvitationResponse, AppError> {
     validate_token(&input.token)?;
-    let mut transaction = begin_invitation_change(pool, user_id).await?;
+    let mut transaction = begin_invitation_change(pool).await?;
     let invitation = load_pending_invitation_by_token(&mut transaction, &input.token).await?;
     accept_loaded_invitation(
         pool,
@@ -364,7 +366,7 @@ pub(crate) async fn accept_invitation_by_id(
     user_id: &str,
     input: InvitationIdInput,
 ) -> Result<AcceptInvitationResponse, AppError> {
-    let mut transaction = begin_invitation_change(pool, user_id).await?;
+    let mut transaction = begin_invitation_change(pool).await?;
     let invitation = load_pending_invitation_by_id(&mut transaction, &input.invitation_id).await?;
     accept_loaded_invitation(
         pool,
@@ -377,21 +379,13 @@ pub(crate) async fn accept_invitation_by_id(
     .await
 }
 
-/// The Sync order comes first, then the User. Only then may the Invitation be read.
-async fn begin_invitation_change<'a>(
-    pool: &'a PgPool,
-    user_id: &str,
-) -> Result<sqlx::Transaction<'a, sqlx::Postgres>, AppError> {
-    let mut transaction = begin_sync_event_transaction(pool)
+/// The Sync order comes first. Only then may the Invitation be read.
+async fn begin_invitation_change(
+    pool: &PgPool,
+) -> Result<sqlx::Transaction<'_, sqlx::Postgres>, AppError> {
+    begin_sync_event_transaction(pool)
         .await
-        .map_err(|error| database_error(error, "Failed to start invitation change"))?;
-    acquire_user_authority_lock(
-        &mut transaction,
-        user_id,
-        "Failed to lock invitation User authority",
-    )
-    .await?;
-    Ok(transaction)
+        .map_err(|error| database_error(error, "Failed to start invitation change"))
 }
 
 async fn accept_loaded_invitation(
@@ -402,12 +396,6 @@ async fn accept_loaded_invitation(
     user_id: &str,
     invitation: DbTeamInvitationAcceptRow,
 ) -> Result<AcceptInvitationResponse, AppError> {
-    acquire_team_authority_lock(
-        &mut *transaction,
-        &invitation.team_id,
-        "Failed to lock Team invitation acceptance",
-    )
-    .await?;
     if invitation.expires_at < OffsetDateTime::now_utc() {
         query("UPDATE team_invitation SET status = 'expired' WHERE id = $1")
             .bind(&invitation.id)
@@ -517,7 +505,7 @@ pub(crate) async fn decline_invitation(
     input: TokenInput,
 ) -> Result<SuccessResponse, AppError> {
     validate_token(&input.token)?;
-    let mut transaction = begin_invitation_change(pool, user_id).await?;
+    let mut transaction = begin_invitation_change(pool).await?;
     let invitation = load_pending_invitation_by_token(&mut transaction, &input.token).await?;
     decline_loaded_invitation(transaction, user_id, invitation).await
 }
@@ -529,7 +517,7 @@ pub(crate) async fn decline_invitation_by_id(
     user_id: &str,
     input: InvitationIdInput,
 ) -> Result<SuccessResponse, AppError> {
-    let mut transaction = begin_invitation_change(pool, user_id).await?;
+    let mut transaction = begin_invitation_change(pool).await?;
     let invitation = load_pending_invitation_by_id(&mut transaction, &input.invitation_id).await?;
     decline_loaded_invitation(transaction, user_id, invitation).await
 }
@@ -614,16 +602,17 @@ pub(crate) async fn resend_invitation(
     user_id: &str,
     input: InvitationIdInput,
 ) -> Result<ResendInvitationResponse, AppError> {
+    let mut transaction = begin_invitation_change(pool).await?;
     let invitation = query_as::<_, DbManageTeamInvitationRow>(
 		"SELECT ti.id, ti.team_id, t.billing_plan::text AS billing_plan, t.billing_status::text AS billing_status FROM team_invitation ti INNER JOIN team t ON ti.team_id = t.id WHERE ti.id = $1 LIMIT 1",
 	)
 	.bind(&input.invitation_id)
-	.fetch_optional(pool)
+	.fetch_optional(&mut *transaction)
 	.await
 	.map_err(|error| database_error(error, "Failed to load invitation"))?
 	.ok_or_else(|| AppError::not_found("Invitation not found"))?;
 
-    let actor = load_team_membership_actor(pool, user_id).await?;
+    let actor = load_team_membership_actor(&mut *transaction, user_id).await?;
     let is_admin_or_owner = actor
         .as_ref()
         .map(|value| {
@@ -647,9 +636,13 @@ pub(crate) async fn resend_invitation(
     .bind(hash_token(&token))
     .bind(OffsetDateTime::now_utc() + time::Duration::days(7))
     .bind(&input.invitation_id)
-    .execute(pool)
+    .execute(&mut *transaction)
     .await
     .map_err(|error| database_error(error, "Failed to resend invitation"))?;
+    transaction
+        .commit()
+        .await
+        .map_err(|error| database_error(error, "Failed to resend invitation"))?;
 
     Ok(ResendInvitationResponse {
         invitation_id: invitation.id,

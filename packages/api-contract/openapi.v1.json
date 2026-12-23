@@ -7663,282 +7663,6 @@
         ]
       }
     },
-    "/api/v1/teams/{teamId}/leave-rotation-plans": {
-      "post": {
-        "tags": [
-          "vault-key-rotation"
-        ],
-        "operationId": "createTeamLeaveRotationPlans",
-        "parameters": [
-          {
-            "name": "teamId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperationOutcome"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "A concurrent update requires a retry",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Payload too large",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "415": {
-            "description": "Unsupported media type",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Operation ID reused, or JSON body does not match the request schema",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
-      }
-    },
-    "/api/v1/teams/{teamId}/leave-rotation-plans/finalize": {
-      "post": {
-        "tags": [
-          "vault-key-rotation"
-        ],
-        "operationId": "finalizeTeamLeaveRotationPlans",
-        "parameters": [
-          {
-            "name": "teamId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/FinalizePlanSetRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperationOutcome"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "A concurrent update requires a retry",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Payload too large",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "415": {
-            "description": "Unsupported media type",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Operation ID reused, or JSON body does not match the request schema",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
-      }
-    },
     "/api/v1/teams/{teamId}/members": {
       "get": {
         "tags": [
@@ -7980,6 +7704,138 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CursorPage_TeamMemberResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported media type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Seconds before retrying"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teams/{teamId}/members/{userId}": {
+      "delete": {
+        "tags": [
+          "teams"
+        ],
+        "description": "Ends a Team membership and the member's Sessions. Removing yourself is leaving the Team.",
+        "operationId": "removeTeamMember",
+        "parameters": [
+          {
+            "name": "teamId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemoveTeamMemberResponse"
                 }
               }
             }
@@ -8185,298 +8041,6 @@
                 "description": "Seconds before retrying"
               }
             },
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
-      }
-    },
-    "/api/v1/teams/{teamId}/members/{userId}/removal-rotation-plans": {
-      "post": {
-        "tags": [
-          "vault-key-rotation"
-        ],
-        "operationId": "createTeamMemberRemovalRotationPlans",
-        "parameters": [
-          {
-            "name": "teamId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "userId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperationOutcome"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "A concurrent update requires a retry",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Payload too large",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "415": {
-            "description": "Unsupported media type",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Operation ID reused, or JSON body does not match the request schema",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
-      }
-    },
-    "/api/v1/teams/{teamId}/members/{userId}/removal-rotation-plans/finalize": {
-      "post": {
-        "tags": [
-          "vault-key-rotation"
-        ],
-        "operationId": "finalizeTeamMemberRemovalRotationPlans",
-        "parameters": [
-          {
-            "name": "teamId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "userId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/FinalizePlanSetRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperationOutcome"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "A concurrent update requires a retry",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Payload too large",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "415": {
-            "description": "Unsupported media type",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Operation ID reused, or JSON body does not match the request schema",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -9869,12 +9433,12 @@
         ]
       }
     },
-    "/api/v1/vault-key-rotation-plans/{planId}": {
-      "delete": {
+    "/api/v1/vault-key-rotation-plans/{planId}/finalize": {
+      "post": {
         "tags": [
           "vault-key-rotation"
         ],
-        "operationId": "abandonVaultKeyRotationPlan",
+        "operationId": "finalizeVaultKeyRotationPlan",
         "parameters": [
           {
             "name": "planId",
@@ -9886,8 +9450,15 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "description": "The key is replaced. Repeating the request returns the same result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RotationResult"
+                }
+              }
+            }
           },
           "400": {
             "description": "Bad request",
@@ -9930,7 +9501,7 @@
             }
           },
           "409": {
-            "description": "A concurrent update requires a retry",
+            "description": "The plan is stale or completed, or an output conflicts with an earlier upload",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -9960,7 +9531,7 @@
             }
           },
           "422": {
-            "description": "Operation ID reused, or JSON body does not match the request schema",
+            "description": "JSON body does not match the request schema",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10080,7 +9651,7 @@
             }
           },
           "409": {
-            "description": "A concurrent update requires a retry",
+            "description": "The plan is stale or completed, or an output conflicts with an earlier upload",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10110,7 +9681,7 @@
             }
           },
           "422": {
-            "description": "Operation ID reused, or JSON body does not match the request schema",
+            "description": "JSON body does not match the request schema",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10216,7 +9787,7 @@
             }
           },
           "409": {
-            "description": "A concurrent update requires a retry",
+            "description": "The plan is stale or completed, or an output conflicts with an earlier upload",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10246,7 +9817,7 @@
             }
           },
           "422": {
-            "description": "Operation ID reused, or JSON body does not match the request schema",
+            "description": "JSON body does not match the request schema",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -12084,6 +11655,131 @@
         ]
       }
     },
+    "/api/v1/vaults/{vaultId}/key-rotation-plans": {
+      "post": {
+        "tags": [
+          "vault-key-rotation"
+        ],
+        "operationId": "createVaultKeyRotationPlan",
+        "parameters": [
+          {
+            "name": "vaultId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RotationPlan"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The plan is stale or completed, or an output conflicts with an earlier upload",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported media type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "JSON body does not match the request schema",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/vaults/{vaultId}/members": {
       "get": {
         "tags": [
@@ -12445,6 +12141,175 @@
           }
         ]
       },
+      "delete": {
+        "tags": [
+          "vault-members"
+        ],
+        "operationId": "removeVaultMember",
+        "parameters": [
+          {
+            "name": "vaultId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The member lost access and the vault is due for a new key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Item version does not match",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported media type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Idempotency key was reused with a different request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "If-Match is required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "An identical idempotent request is still pending",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Seconds before retrying"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
       "patch": {
         "tags": [
           "vault-members"
@@ -12609,298 +12474,6 @@
                 "description": "Seconds before retrying"
               }
             },
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
-      }
-    },
-    "/api/v1/vaults/{vaultId}/members/{userId}/removal-rotation-plans": {
-      "post": {
-        "tags": [
-          "vault-key-rotation"
-        ],
-        "operationId": "createVaultMemberRemovalRotationPlans",
-        "parameters": [
-          {
-            "name": "vaultId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "userId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperationOutcome"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "A concurrent update requires a retry",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Payload too large",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "415": {
-            "description": "Unsupported media type",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Operation ID reused, or JSON body does not match the request schema",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
-      }
-    },
-    "/api/v1/vaults/{vaultId}/members/{userId}/removal-rotation-plans/finalize": {
-      "post": {
-        "tags": [
-          "vault-key-rotation"
-        ],
-        "operationId": "finalizeVaultMemberRemovalRotationPlans",
-        "parameters": [
-          {
-            "name": "vaultId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "userId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/FinalizePlanSetRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperationOutcome"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "A concurrent update requires a retry",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Payload too large",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "415": {
-            "description": "Unsupported media type",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Operation ID reused, or JSON body does not match the request schema",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal error",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -14128,7 +13701,8 @@
           "vaultType",
           "encryptedVaultKey",
           "role",
-          "keyVersion"
+          "keyVersion",
+          "keyRotationDue"
         ],
         "properties": {
           "encryptedVaultKey": {
@@ -14148,6 +13722,9 @@
               "string",
               "null"
             ]
+          },
+          "keyRotationDue": {
+            "type": "boolean"
           },
           "keyVersion": {
             "type": "integer",
@@ -14499,112 +14076,6 @@
         ],
         "description": "The non-secret answer retained for Share creation. The raw token and Share key exist only in\nthe Account-protected Client Replica and can never be reconstructed from this value."
       },
-      "CreateTeamLeaveRotationPlansRejectionCode": {
-        "type": "string",
-        "enum": [
-          "team_member_not_found",
-          "personal_team_departure_forbidden",
-          "team_owner_leave_forbidden"
-        ]
-      },
-      "CreateTeamLeaveRotationPlansResult": {
-        "oneOf": [
-          {
-            "type": "object",
-            "required": [
-              "plans",
-              "status"
-            ],
-            "properties": {
-              "plans": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/RotationPlanSnapshot"
-                }
-              },
-              "status": {
-                "type": "string",
-                "enum": [
-                  "applied"
-                ]
-              }
-            }
-          },
-          {
-            "type": "object",
-            "required": [
-              "code",
-              "status"
-            ],
-            "properties": {
-              "code": {
-                "$ref": "#/components/schemas/CreateTeamLeaveRotationPlansRejectionCode"
-              },
-              "status": {
-                "type": "string",
-                "enum": [
-                  "rejected"
-                ]
-              }
-            }
-          }
-        ]
-      },
-      "CreateTeamMemberRemovalRotationPlansRejectionCode": {
-        "type": "string",
-        "enum": [
-          "team_member_not_found",
-          "personal_team_departure_forbidden",
-          "self_removal_forbidden",
-          "team_management_denied",
-          "team_owner_protected",
-          "team_management_entitlement_denied",
-          "vault_management_incomplete"
-        ]
-      },
-      "CreateTeamMemberRemovalRotationPlansResult": {
-        "oneOf": [
-          {
-            "type": "object",
-            "required": [
-              "plans",
-              "status"
-            ],
-            "properties": {
-              "plans": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/RotationPlanSnapshot"
-                }
-              },
-              "status": {
-                "type": "string",
-                "enum": [
-                  "applied"
-                ]
-              }
-            }
-          },
-          {
-            "type": "object",
-            "required": [
-              "code",
-              "status"
-            ],
-            "properties": {
-              "code": {
-                "$ref": "#/components/schemas/CreateTeamMemberRemovalRotationPlansRejectionCode"
-              },
-              "status": {
-                "type": "string",
-                "enum": [
-                  "rejected"
-                ]
-              }
-            }
-          }
-        ]
-      },
       "CreateTeamRequest": {
         "type": "object",
         "required": [
@@ -14661,61 +14132,6 @@
           }
         },
         "additionalProperties": false
-      },
-      "CreateVaultMemberRemovalRotationPlansRejectionCode": {
-        "type": "string",
-        "enum": [
-          "vault_access_denied",
-          "vault_member_not_found",
-          "self_removal_forbidden",
-          "vault_owner_protected",
-          "vault_admin_peer_protected",
-          "shared_vault_required",
-          "vault_sharing_entitlement_denied"
-        ]
-      },
-      "CreateVaultMemberRemovalRotationPlansResult": {
-        "oneOf": [
-          {
-            "type": "object",
-            "required": [
-              "plans",
-              "status"
-            ],
-            "properties": {
-              "plans": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/RotationPlanSnapshot"
-                }
-              },
-              "status": {
-                "type": "string",
-                "enum": [
-                  "applied"
-                ]
-              }
-            }
-          },
-          {
-            "type": "object",
-            "required": [
-              "code",
-              "status"
-            ],
-            "properties": {
-              "code": {
-                "$ref": "#/components/schemas/CreateVaultMemberRemovalRotationPlansRejectionCode"
-              },
-              "status": {
-                "type": "string",
-                "enum": [
-                  "rejected"
-                ]
-              }
-            }
-          }
-        ]
       },
       "CreateVaultOperationRejectionCode": {
         "type": "string",
@@ -15883,234 +15299,6 @@
         },
         "additionalProperties": false
       },
-      "FinalizePlanSetRequest": {
-        "type": "object",
-        "required": [
-          "planIds"
-        ],
-        "properties": {
-          "planIds": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        },
-        "additionalProperties": false
-      },
-      "FinalizeTeamLeaveRotationPlansRejectionCode": {
-        "type": "string",
-        "enum": [
-          "team_membership_changed",
-          "personal_team_departure_forbidden",
-          "team_owner_leave_forbidden",
-          "rotation_plan_unavailable",
-          "rotation_plan_mismatch",
-          "rotation_plan_incomplete",
-          "rotation_plan_stale",
-          "rotation_plan_set_mismatch"
-        ]
-      },
-      "FinalizeTeamLeaveRotationPlansResult": {
-        "oneOf": [
-          {
-            "type": "object",
-            "required": [
-              "rotations",
-              "personalTeamId",
-              "status"
-            ],
-            "properties": {
-              "personalTeamId": {
-                "type": "string"
-              },
-              "rotations": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/RotationResult"
-                }
-              },
-              "status": {
-                "type": "string",
-                "enum": [
-                  "applied"
-                ]
-              }
-            }
-          },
-          {
-            "type": "object",
-            "required": [
-              "code",
-              "status"
-            ],
-            "properties": {
-              "code": {
-                "$ref": "#/components/schemas/FinalizeTeamLeaveRotationPlansRejectionCode"
-              },
-              "details": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/RotationStaleDetails"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "status": {
-                "type": "string",
-                "enum": [
-                  "rejected"
-                ]
-              }
-            }
-          }
-        ]
-      },
-      "FinalizeTeamMemberRemovalRotationPlansRejectionCode": {
-        "type": "string",
-        "enum": [
-          "team_membership_changed",
-          "personal_team_departure_forbidden",
-          "self_removal_forbidden",
-          "team_management_denied",
-          "team_owner_protected",
-          "team_management_entitlement_denied",
-          "vault_management_incomplete",
-          "rotation_plan_unavailable",
-          "rotation_plan_mismatch",
-          "rotation_plan_incomplete",
-          "rotation_plan_stale",
-          "rotation_plan_set_mismatch"
-        ]
-      },
-      "FinalizeTeamMemberRemovalRotationPlansResult": {
-        "oneOf": [
-          {
-            "type": "object",
-            "required": [
-              "rotations",
-              "personalTeamId",
-              "status"
-            ],
-            "properties": {
-              "personalTeamId": {
-                "type": "string"
-              },
-              "rotations": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/RotationResult"
-                }
-              },
-              "status": {
-                "type": "string",
-                "enum": [
-                  "applied"
-                ]
-              }
-            }
-          },
-          {
-            "type": "object",
-            "required": [
-              "code",
-              "status"
-            ],
-            "properties": {
-              "code": {
-                "$ref": "#/components/schemas/FinalizeTeamMemberRemovalRotationPlansRejectionCode"
-              },
-              "details": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/RotationStaleDetails"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "status": {
-                "type": "string",
-                "enum": [
-                  "rejected"
-                ]
-              }
-            }
-          }
-        ]
-      },
-      "FinalizeVaultMemberRemovalRotationPlansRejectionCode": {
-        "type": "string",
-        "enum": [
-          "vault_access_denied",
-          "vault_membership_changed",
-          "self_removal_forbidden",
-          "vault_owner_protected",
-          "vault_admin_peer_protected",
-          "shared_vault_required",
-          "vault_sharing_entitlement_denied",
-          "rotation_plan_unavailable",
-          "rotation_plan_mismatch",
-          "rotation_plan_incomplete",
-          "rotation_plan_stale"
-        ]
-      },
-      "FinalizeVaultMemberRemovalRotationPlansResult": {
-        "oneOf": [
-          {
-            "type": "object",
-            "required": [
-              "rotations",
-              "status"
-            ],
-            "properties": {
-              "rotations": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/RotationResult"
-                }
-              },
-              "status": {
-                "type": "string",
-                "enum": [
-                  "applied"
-                ]
-              }
-            }
-          },
-          {
-            "type": "object",
-            "required": [
-              "code",
-              "status"
-            ],
-            "properties": {
-              "code": {
-                "$ref": "#/components/schemas/FinalizeVaultMemberRemovalRotationPlansRejectionCode"
-              },
-              "details": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/RotationStaleDetails"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "status": {
-                "type": "string",
-                "enum": [
-                  "rejected"
-                ]
-              }
-            }
-          }
-        ]
-      },
       "FinishLoginRequest": {
         "type": "object",
         "required": [
@@ -16262,12 +15450,6 @@
           }
         ],
         "description": "The closed retained answer for one Import batch. Runtime dispatch remains gated until Ticket 57."
-      },
-      "InitialRotationPlanState": {
-        "type": "string",
-        "enum": [
-          "preparing"
-        ]
       },
       "InvitationDetailsResponse": {
         "type": "object",
@@ -17257,138 +16439,6 @@
                 "$ref": "#/components/schemas/ImportItemsOperationResult"
               }
             }
-          },
-          {
-            "type": "object",
-            "required": [
-              "operationId",
-              "result",
-              "kind"
-            ],
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "create_vault_member_removal_rotation_plans"
-                ]
-              },
-              "operationId": {
-                "type": "string"
-              },
-              "result": {
-                "$ref": "#/components/schemas/CreateVaultMemberRemovalRotationPlansResult"
-              }
-            }
-          },
-          {
-            "type": "object",
-            "required": [
-              "operationId",
-              "result",
-              "kind"
-            ],
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "finalize_vault_member_removal_rotation_plans"
-                ]
-              },
-              "operationId": {
-                "type": "string"
-              },
-              "result": {
-                "$ref": "#/components/schemas/FinalizeVaultMemberRemovalRotationPlansResult"
-              }
-            }
-          },
-          {
-            "type": "object",
-            "required": [
-              "operationId",
-              "result",
-              "kind"
-            ],
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "create_team_leave_rotation_plans"
-                ]
-              },
-              "operationId": {
-                "type": "string"
-              },
-              "result": {
-                "$ref": "#/components/schemas/CreateTeamLeaveRotationPlansResult"
-              }
-            }
-          },
-          {
-            "type": "object",
-            "required": [
-              "operationId",
-              "result",
-              "kind"
-            ],
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "finalize_team_leave_rotation_plans"
-                ]
-              },
-              "operationId": {
-                "type": "string"
-              },
-              "result": {
-                "$ref": "#/components/schemas/FinalizeTeamLeaveRotationPlansResult"
-              }
-            }
-          },
-          {
-            "type": "object",
-            "required": [
-              "operationId",
-              "result",
-              "kind"
-            ],
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "create_team_member_removal_rotation_plans"
-                ]
-              },
-              "operationId": {
-                "type": "string"
-              },
-              "result": {
-                "$ref": "#/components/schemas/CreateTeamMemberRemovalRotationPlansResult"
-              }
-            }
-          },
-          {
-            "type": "object",
-            "required": [
-              "operationId",
-              "result",
-              "kind"
-            ],
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "finalize_team_member_removal_rotation_plans"
-                ]
-              },
-              "operationId": {
-                "type": "string"
-              },
-              "result": {
-                "$ref": "#/components/schemas/FinalizeTeamMemberRemovalRotationPlansResult"
-              }
-            }
           }
         ],
         "description": "The one retained outcome shape, discriminated by Operation kind."
@@ -17887,6 +16937,21 @@
           }
         }
       },
+      "RemoveTeamMemberResponse": {
+        "type": "object",
+        "description": "The Vaults that others still use. Each of them is due for a new key.",
+        "required": [
+          "sharedVaultIds"
+        ],
+        "properties": {
+          "sharedVaultIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "RenameSessionRequest": {
         "type": "object",
         "required": [
@@ -17987,85 +17052,45 @@
           }
         }
       },
-      "RotationPlanSnapshot": {
+      "RotationPlan": {
         "type": "object",
         "required": [
           "id",
-          "vaultId",
-          "initiatorUserId",
           "expectedKeyVersion",
-          "state",
-          "idleExpiresAt",
-          "absoluteExpiresAt"
+          "encryptedVaultKey"
         ],
         "properties": {
-          "absoluteExpiresAt": {
+          "encryptedVaultKey": {
             "type": "string",
-            "format": "date-time"
+            "description": "The caller's own wrapped key of exactly that version.",
+            "maxLength": 65536
           },
           "expectedKeyVersion": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "minimum": 1
           },
           "id": {
             "type": "string"
-          },
-          "idleExpiresAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "initiatorUserId": {
-            "type": "string"
-          },
-          "state": {
-            "$ref": "#/components/schemas/InitialRotationPlanState"
-          },
-          "vaultId": {
-            "type": "string"
           }
-        },
-        "additionalProperties": false
+        }
       },
       "RotationResult": {
         "type": "object",
         "required": [
-          "planId",
           "vaultId",
-          "keyVersion",
-          "rotationId"
+          "keyVersion"
         ],
         "properties": {
           "keyVersion": {
             "type": "integer",
-            "format": "int32"
-          },
-          "planId": {
-            "type": "string"
-          },
-          "rotationId": {
-            "type": "string"
+            "format": "int32",
+            "minimum": 1
           },
           "vaultId": {
             "type": "string"
           }
-        },
-        "additionalProperties": false
-      },
-      "RotationStaleDetails": {
-        "type": "object",
-        "required": [
-          "planId",
-          "reason"
-        ],
-        "properties": {
-          "planId": {
-            "type": "string"
-          },
-          "reason": {
-            "$ref": "#/components/schemas/VaultKeyRotationStaleReason"
-          }
-        },
-        "additionalProperties": false
+        }
       },
       "SecretKeyRotationRequest": {
         "type": "object",
@@ -18518,13 +17543,14 @@
           "outputs": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/StagedOutputRequest"
-            }
+              "$ref": "#/components/schemas/StagedOutput"
+            },
+            "maxItems": 100
           }
         },
         "additionalProperties": false
       },
-      "StagedOutputRequest": {
+      "StagedOutput": {
         "type": "object",
         "required": [
           "id",
@@ -19606,15 +18632,6 @@
             "format": "int32"
           }
         }
-      },
-      "VaultKeyRotationStaleReason": {
-        "type": "string",
-        "enum": [
-          "vault_version",
-          "member_set",
-          "item_state",
-          "attachment_state"
-        ]
       },
       "VaultListEntryResponse": {
         "type": "object",

@@ -16,25 +16,8 @@ enum OperationSecurity {
 
 // Contract generation fails until every new operation makes a deliberate public-or-bearer choice.
 const OPERATION_SECURITY: &[(&str, OperationSecurity)] = &[
-    ("abandonVaultKeyRotationPlan", OperationSecurity::Bearer),
-    (
-        "createVaultMemberRemovalRotationPlans",
-        OperationSecurity::Bearer,
-    ),
-    (
-        "finalizeVaultMemberRemovalRotationPlans",
-        OperationSecurity::Bearer,
-    ),
-    ("createTeamLeaveRotationPlans", OperationSecurity::Bearer),
-    ("finalizeTeamLeaveRotationPlans", OperationSecurity::Bearer),
-    (
-        "createTeamMemberRemovalRotationPlans",
-        OperationSecurity::Bearer,
-    ),
-    (
-        "finalizeTeamMemberRemovalRotationPlans",
-        OperationSecurity::Bearer,
-    ),
+    ("createVaultKeyRotationPlan", OperationSecurity::Bearer),
+    ("finalizeVaultKeyRotationPlan", OperationSecurity::Bearer),
     (
         "getVaultKeyRotationPreparationPage",
         OperationSecurity::Bearer,
@@ -96,6 +79,7 @@ const OPERATION_SECURITY: &[(&str, OperationSecurity)] = &[
     ("getCurrentTeam", OperationSecurity::Bearer),
     ("getTeam", OperationSecurity::Bearer),
     ("deleteTeam", OperationSecurity::Bearer),
+    ("removeTeamMember", OperationSecurity::Bearer),
     ("updateTeam", OperationSecurity::Bearer),
     ("createTeamImageUpload", OperationSecurity::Bearer),
     ("listTeamInvitations", OperationSecurity::Bearer),
@@ -139,6 +123,7 @@ const OPERATION_SECURITY: &[(&str, OperationSecurity)] = &[
     ("listVaultMembers", OperationSecurity::Bearer),
     ("addVaultMember", OperationSecurity::Bearer),
     ("updateVaultMemberRole", OperationSecurity::Bearer),
+    ("removeVaultMember", OperationSecurity::Bearer),
     ("convertVaultType", OperationSecurity::Bearer),
 ];
 

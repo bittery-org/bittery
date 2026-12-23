@@ -1,0 +1,46 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n             (SELECT key_version FROM vault WHERE id = $2) <> $3 AS \"key!\",\n             EXISTS(\n                 SELECT 1\n                 FROM (SELECT entity_id, input::jsonb->>'publicKey' AS public_key, input::jsonb->>'role' AS role\n                       FROM vault_key_rotation_plan_record WHERE plan_id = $1 AND kind = 'member') planned\n                 FULL JOIN (SELECT vk.user_id, u.public_key, vk.role::text AS role\n                            FROM vault_key vk JOIN \"user\" u ON u.id = vk.user_id WHERE vk.vault_id = $2) current\n                   ON current.user_id = planned.entity_id\n                 WHERE (planned.public_key, planned.role) IS DISTINCT FROM (current.public_key, current.role)\n             ) AS \"members!\",\n             EXISTS(\n                 SELECT 1\n                 FROM (SELECT entity_id, expected_version FROM vault_key_rotation_plan_record WHERE plan_id = $1 AND kind = 'item') planned\n                 FULL JOIN (SELECT id, version FROM item WHERE vault_id = $2) current ON current.id = planned.entity_id\n                 WHERE planned.expected_version IS DISTINCT FROM current.version\n             ) AS \"items!\",\n             EXISTS(\n                 SELECT 1\n                 FROM (SELECT entity_id, expected_version FROM vault_key_rotation_plan_record WHERE plan_id = $1 AND kind = 'attachment') planned\n                 FULL JOIN (SELECT id, envelope_version FROM item_attachment WHERE vault_id = $2) current ON current.id = planned.entity_id\n                 WHERE planned.expected_version IS DISTINCT FROM current.envelope_version\n             ) AS \"attachments!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "key!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "members!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "items!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "attachments!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "93518496fcb1ff1f017cdac35d3d509494f53b6ccce6ba767cf2c321f6885b72"
+}

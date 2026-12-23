@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT entity_id AS id, expected_version, payload\n           FROM vault_key_rotation_plan_manifest\n           WHERE plan_id = $1\n             AND kind = $2::vault_key_rotation_manifest_kind\n             AND entity_id > $3\n           ORDER BY entity_id\n           LIMIT $4",
+  "query": "SELECT entity_id AS id, expected_version, input AS payload\n           FROM (SELECT entity_id, expected_version, input,\n                        octet_length(input) AS bytes,\n                        SUM(octet_length(input)) OVER (ORDER BY entity_id) AS total\n                 FROM (SELECT entity_id, expected_version, input\n                       FROM vault_key_rotation_plan_record\n                       WHERE plan_id = $1 AND kind = $2::vault_key_rotation_manifest_kind AND entity_id > $3\n                       ORDER BY entity_id LIMIT $4) candidate) page\n           WHERE total <= $5 OR total = bytes\n           ORDER BY entity_id",
   "describe": {
     "columns": [
       {
@@ -9,7 +9,7 @@
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "vault_key_rotation_plan_manifest",
+            "table": "vault_key_rotation_plan_record",
             "name": "entity_id"
           }
         }
@@ -20,7 +20,7 @@
         "type_info": "Int4",
         "origin": {
           "Table": {
-            "table": "vault_key_rotation_plan_manifest",
+            "table": "vault_key_rotation_plan_record",
             "name": "expected_version"
           }
         }
@@ -31,8 +31,8 @@
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "vault_key_rotation_plan_manifest",
-            "name": "payload"
+            "table": "vault_key_rotation_plan_record",
+            "name": "input"
           }
         }
       }
@@ -53,6 +53,7 @@
           }
         },
         "Text",
+        "Int8",
         "Int8"
       ]
     },
@@ -62,5 +63,5 @@
       false
     ]
   },
-  "hash": "d5cde8ad36a62ac6fea543671e7b91ec55434d664978234db92955414f0b1f7d"
+  "hash": "f84a32c8bf02d29253a9f9de28f55ef4b86262f241dbe0f4de4421ed5486ab2c"
 }

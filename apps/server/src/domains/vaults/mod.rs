@@ -18,6 +18,7 @@ pub(crate) const VAULT_ICON_MAX_CHARS: usize = 128;
 mod access;
 mod attachments;
 mod catalog;
+pub(crate) mod departure;
 mod favicon;
 pub(crate) mod http;
 mod items;
@@ -47,7 +48,8 @@ pub(crate) use items::{
     get_vault_item, list_vault_items_page,
 };
 pub(crate) use members::{
-    add_vault_member, available_team_members, list_vault_members, update_vault_member_role,
+    add_vault_member, available_team_members, list_vault_members, remove_vault_member,
+    update_vault_member_role,
 };
 pub(crate) use pagination::ByteBoundedPage;
 pub(crate) use vault_image_staging::{
@@ -297,6 +299,11 @@ pub struct UpdateVaultMemberRoleInput {
     pub vault_id: String,
     pub user_id: String,
     pub role: VaultRole,
+}
+
+pub(crate) struct RemoveVaultMemberInput {
+    pub vault_id: String,
+    pub user_id: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]

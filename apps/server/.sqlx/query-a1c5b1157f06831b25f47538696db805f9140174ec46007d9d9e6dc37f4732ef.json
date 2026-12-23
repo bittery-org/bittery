@@ -1,0 +1,48 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT vault_id, expected_key_version, completed_at IS NOT NULL AS \"completed!\"\n           FROM vault_key_rotation_plan\n           WHERE id = $1 AND initiator_user_id = $2 AND absolute_expires_at > now()\n             AND (completed_at IS NOT NULL OR idle_expires_at > now())\n           FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "vault_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "vault_key_rotation_plan",
+            "name": "vault_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "expected_key_version",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "vault_key_rotation_plan",
+            "name": "expected_key_version"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "completed!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "a1c5b1157f06831b25f47538696db805f9140174ec46007d9d9e6dc37f4732ef"
+}

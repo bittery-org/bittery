@@ -12,7 +12,6 @@
 //! `kind` it does not know fails to parse rather than being read as some other Operation's answer.
 
 pub(crate) mod http;
-pub(crate) mod rotation;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -321,36 +320,6 @@ pub(crate) enum OperationOutcome {
         #[serde(rename = "operationId")]
         operation_id: String,
         result: ImportItemsOperationResult,
-    },
-    CreateVaultMemberRemovalRotationPlans {
-        #[serde(rename = "operationId")]
-        operation_id: String,
-        result: rotation::CreateVaultMemberRemovalRotationPlansResult,
-    },
-    FinalizeVaultMemberRemovalRotationPlans {
-        #[serde(rename = "operationId")]
-        operation_id: String,
-        result: rotation::FinalizeVaultMemberRemovalRotationPlansResult,
-    },
-    CreateTeamLeaveRotationPlans {
-        #[serde(rename = "operationId")]
-        operation_id: String,
-        result: rotation::CreateTeamLeaveRotationPlansResult,
-    },
-    FinalizeTeamLeaveRotationPlans {
-        #[serde(rename = "operationId")]
-        operation_id: String,
-        result: rotation::FinalizeTeamLeaveRotationPlansResult,
-    },
-    CreateTeamMemberRemovalRotationPlans {
-        #[serde(rename = "operationId")]
-        operation_id: String,
-        result: rotation::CreateTeamMemberRemovalRotationPlansResult,
-    },
-    FinalizeTeamMemberRemovalRotationPlans {
-        #[serde(rename = "operationId")]
-        operation_id: String,
-        result: rotation::FinalizeTeamMemberRemovalRotationPlansResult,
     },
 }
 

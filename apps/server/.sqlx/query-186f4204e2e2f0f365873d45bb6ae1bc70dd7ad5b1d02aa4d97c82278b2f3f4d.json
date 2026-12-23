@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE vault SET key_version = $2, key_rotation_due = false WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "186f4204e2e2f0f365873d45bb6ae1bc70dd7ad5b1d02aa4d97c82278b2f3f4d"
+}

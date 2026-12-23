@@ -485,10 +485,7 @@ async fn retained_mutation_waits_for_current_authority_before_applying() {
         )
         .await;
         let session = app.issue_session(user).await;
-        let mut transaction = app.pool.begin().await.unwrap();
-        sqlx::query("SELECT id FROM \"user\" WHERE id=$1 FOR UPDATE")
-            .bind(user)
-            .execute(&mut *transaction)
+        let mut transaction = crate::db::events::begin_sync_event_transaction(&app.pool)
             .await
             .unwrap();
         let mut headers = authenticated_json_headers(&session.token);

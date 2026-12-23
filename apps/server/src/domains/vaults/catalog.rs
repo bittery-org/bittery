@@ -41,10 +41,7 @@ use crate::{
     },
     error::AppError,
     integrations::storage,
-    shared::{
-        transaction::{acquire_team_authority_lock, acquire_user_authority_lock, database_error},
-        validate_resource_id,
-    },
+    shared::{transaction::database_error, validate_resource_id},
 };
 
 pub(crate) struct CreateVaultOperationInput {
@@ -352,12 +349,6 @@ async fn authorize_create_vault(
     if vault_type != VaultType::Team {
         return Ok(Ok(None));
     }
-    acquire_user_authority_lock(
-        transaction,
-        user_id,
-        "Failed to lock Team Vault creator authority",
-    )
-    .await?;
     let team_id = query_scalar::<_, Option<String>>("SELECT team_id FROM \"user\" WHERE id = $1")
         .bind(user_id)
         .fetch_one(&mut **transaction)
@@ -366,12 +357,6 @@ async fn authorize_create_vault(
     let Some(team_id) = team_id else {
         return Ok(Err(OperationRejectionCode::TeamMembershipRequired));
     };
-    acquire_team_authority_lock(
-        &mut **transaction,
-        &team_id,
-        "Failed to lock Team Vault creation authority",
-    )
-    .await?;
     let Some(DbTeamBillingEntitlementRow {
         billing_plan: Some(plan),
         billing_status: Some(status),
@@ -432,23 +417,9 @@ pub(crate) async fn convert_vault_type(
     let mut transaction = begin_sync_event_transaction(pool)
         .await
         .map_err(|error| database_error(error, "Failed to start vault conversion transaction"))?;
-    acquire_user_authority_lock(
-        &mut transaction,
-        user_id,
-        "Failed to lock Team Vault converter authority",
-    )
-    .await?;
     let actor =
         load_team_billing_entitlement(&mut *transaction, user_id, "Failed to load team membership")
             .await?;
-    if let Some(team_id) = actor.as_ref().and_then(|actor| actor.team_id.as_deref()) {
-        acquire_team_authority_lock(
-            &mut *transaction,
-            team_id,
-            "Failed to lock Team Vault conversion authority",
-        )
-        .await?;
-    }
     let previous_type = query_as::<_, DbVaultOwnerAccessRow>(
 		"SELECT v.type::text AS vault_type, v.team_id, vk.role::text AS role FROM vault_key vk INNER JOIN vault v ON vk.vault_id = v.id WHERE vk.vault_id = $1 AND vk.user_id = $2 LIMIT 1",
 	)

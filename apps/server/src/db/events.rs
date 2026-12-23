@@ -30,17 +30,6 @@ pub async fn begin_sync_event_transaction(
     Ok(transaction)
 }
 
-pub async fn begin_serializable_sync_event_transaction(
-    pool: &PgPool,
-) -> Result<Transaction<'_, Postgres>, sqlx::Error> {
-    let mut transaction = pool.begin().await?;
-    query("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE")
-        .execute(&mut *transaction)
-        .await?;
-    lock_sync_event_order(&mut transaction).await?;
-    Ok(transaction)
-}
-
 /// Assert/reacquire the global sync-event commit-order lock before allocating a sequence.
 pub async fn lock_sync_event_order(
     transaction: &mut Transaction<'_, Postgres>,

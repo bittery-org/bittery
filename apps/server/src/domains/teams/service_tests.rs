@@ -445,24 +445,9 @@ async fn team_protected_handlers_require_authentication() {
                 None,
             ),
             (
-                Method::POST,
-                "/api/v1/teams/team_test/leave-rotation-plans",
+                Method::DELETE,
+                "/api/v1/teams/team_test/members/user_test",
                 None,
-            ),
-            (
-                Method::POST,
-                "/api/v1/teams/team_test/leave-rotation-plans/finalize",
-                Some(json!({ "planIds": [] })),
-            ),
-            (
-                Method::POST,
-                "/api/v1/teams/team_test/members/user_test/removal-rotation-plans",
-                None,
-            ),
-            (
-                Method::POST,
-                "/api/v1/teams/team_test/members/user_test/removal-rotation-plans/finalize",
-                Some(json!({ "planIds": [] })),
             ),
         ] {
             let response = app
@@ -1782,6 +1767,38 @@ async fn team_delete_paths() {
 			.expect("reassigned team type should load");
         assert!(!deleted_team_exists);
         assert_eq!(reassigned_team_type, "personal");
+    })
+    .await;
+}
+
+/// Somebody joins while the deletion waits for its turn.
+#[tokio::test]
+async fn deleting_a_team_decides_at_its_turn() {
+    with_api_test_app("team_delete_order", |app| async move {
+        for user in ["alice", "bob"] {
+            seed_user(&app.pool, user, user, &format!("{user}@example.com")).await;
+        }
+        seed_team(
+            &app.pool, "team", "Team", "alice", "family", "family", "active",
+        )
+        .await;
+        assign_user_to_team(&app.pool, "alice", "team", "owner").await;
+        let session = app.issue_session("alice").await;
+        let request = app.api_json(
+            Method::DELETE,
+            "/api/v1/teams/team",
+            None,
+            authenticated_json_headers(&session.token),
+        );
+
+        let answer = overtaken_by(
+            &app.pool,
+            "UPDATE \"user\" SET team_id = 'team' WHERE id = 'bob'",
+            request,
+        )
+        .await;
+
+        assert_eq!(answer.status, StatusCode::BAD_REQUEST, "{}", answer.body);
     })
     .await;
 }

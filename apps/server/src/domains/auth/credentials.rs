@@ -8,10 +8,10 @@ use serde_json::json;
 use sqlx::{query, query_as, query_scalar, PgPool, Postgres};
 
 use crate::{
-    db::events::{generate_resource_id, insert_audit_event},
+    db::events::{begin_sync_event_transaction, generate_resource_id, insert_audit_event},
     domains::{
         sessions::{control::record_session_revocations, service::VerifiedSession},
-        vaults::key::validate_encrypted_vault_key,
+        vaults::{key::validate_encrypted_vault_key, rotation::abandon_open_plans},
     },
     error::AppError,
     shared::{
@@ -242,8 +242,7 @@ async fn update_user_email_data(
     input: &UpdateEmailInput,
     kdf_profile: ValidatedKdfProfile,
 ) -> Result<(), AppError> {
-    let mut transaction = pool
-        .begin()
+    let mut transaction = begin_sync_event_transaction(pool)
         .await
         .map_err(|error| database_error(error, "Failed to start email update transaction"))?;
     query(
@@ -274,8 +273,7 @@ async fn update_user_password_data(
     input: &ChangePasswordInput,
     kdf_profile: ValidatedKdfProfile,
 ) -> Result<(), AppError> {
-    let mut transaction = pool
-        .begin()
+    let mut transaction = begin_sync_event_transaction(pool)
         .await
         .map_err(|error| database_error(error, "Failed to start password update transaction"))?;
     query(
@@ -305,8 +303,7 @@ async fn update_user_secret_key_data(
     input: &RegenerateSecretKeyInput,
     kdf_profile: ValidatedKdfProfile,
 ) -> Result<(), AppError> {
-    let mut transaction = pool
-        .begin()
+    let mut transaction = begin_sync_event_transaction(pool)
         .await
         .map_err(|error| database_error(error, "Failed to start secret key transaction"))?;
     query(
@@ -346,11 +343,14 @@ async fn store_recovery_key_data(
     Ok(())
 }
 
-async fn apply_encrypted_vault_key_updates(
+/// Stores the User's Vault keys as the new master unlock key wraps them. The caller holds the Sync
+/// order, as every writer of wrapped Vault keys does.
+pub(super) async fn apply_encrypted_vault_key_updates(
     transaction: &mut sqlx::Transaction<'_, Postgres>,
     user_id: &str,
     encrypted_vault_keys: &[EncryptedVaultKeyInput],
 ) -> Result<(), AppError> {
+    abandon_open_plans(transaction, user_id).await?;
     for vault_key in encrypted_vault_keys {
         validate_encrypted_vault_key(&vault_key.encrypted_vault_key)?;
         query("UPDATE vault_key SET encrypted_vault_key = $1 WHERE vault_id = $2 AND user_id = $3")

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE vault_key vk SET encrypted_vault_key = r.output::jsonb->>'encryptedVaultKey' FROM vault_key_rotation_plan_record r WHERE r.plan_id = $1 AND r.kind = 'member' AND vk.vault_id = $2 AND vk.user_id = r.entity_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "388d3657bf9b2ddb63c92d699c083a7efdc2af479601be30c4910679bd72f4c9"
+}
