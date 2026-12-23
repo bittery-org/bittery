@@ -1,5 +1,4 @@
 import { motion } from "motion/react";
-import { billingMarketingEnabled, signupUrl } from "@/lib/urls";
 import { ArrowLink, PrimaryCta } from "./cta-button";
 
 export function FinalCta() {
@@ -20,17 +19,12 @@ export function FinalCta() {
 					Your passwords, truly yours.
 				</h2>
 				<p className="mx-auto mt-4 max-w-[44ch] text-[16px] text-muted-foreground">
-					Set up in two minutes. Import from 1Password, Bitwarden or LastPass.
-					Leave anytime — your data exports with you.
+					Host it yourself. Import from 1Password, Bitwarden or KeePassXC. Leave
+					anytime — your data exports with you.
 				</p>
 				<div className="mt-8 flex items-center justify-center gap-5">
-					<PrimaryCta
-						href={billingMarketingEnabled() ? signupUrl() : "/#waitlist"}
-						size="lg"
-					>
-						{billingMarketingEnabled()
-							? "Get Bittery free"
-							: "Join the waitlist"}
+					<PrimaryCta href="/docs/self-hosting/overview" size="lg">
+						Set up your server
 					</PrimaryCta>
 					<ArrowLink href="/docs/getting-started/import-passwords">
 						Import from your current manager

@@ -1,11 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import {
-	BookOpen,
-	CreditCard,
-	Rocket,
-	ShieldCheck,
-	UserCog,
-} from "lucide-react";
+import { BookOpen, Rocket, Server, ShieldCheck, UserCog } from "lucide-react";
 import { motion } from "motion/react";
 import { DocsSidebar, MobileDocsDrawer } from "@/components/docs/docs-sidebar";
 
@@ -27,7 +21,7 @@ const iconMap: Record<string, React.ComponentType<{ className?: string }>> = {
 	Rocket,
 	ShieldCheck,
 	UserCog,
-	CreditCard,
+	Server,
 };
 
 function DocsIndex() {

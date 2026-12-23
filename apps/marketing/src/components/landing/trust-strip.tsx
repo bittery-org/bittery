@@ -3,12 +3,12 @@ import { motion } from "motion/react";
 
 const TRUST_MARKERS: { label: string; href?: string }[] = [
 	{
-		label: "Source-available on GitHub",
+		label: "Open source on GitHub",
 		href: `https://github.com/${GITHUB_REPO}`,
 	},
 	{ label: "One Rust crypto core" },
 	{ label: "Zero-knowledge: SRP-6a + AES-256-GCM" },
-	{ label: "Self-hostable" },
+	{ label: "Your own server" },
 	{ label: "Every platform" },
 ];
 

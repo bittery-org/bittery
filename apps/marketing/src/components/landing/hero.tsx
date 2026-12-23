@@ -1,12 +1,11 @@
 import { motion } from "motion/react";
-import { billingMarketingEnabled, signupUrl } from "@/lib/urls";
 import { ArrowLink, PrimaryCta } from "./cta-button";
 import { HeroAppVideo } from "./hero-video";
 
 const TRUST_ITEMS = [
 	"Zero-knowledge encryption",
-	"Source-available",
-	"Self-hostable",
+	"Open source",
+	"Your own server",
 ];
 
 const reveal = (delay: number) => ({
@@ -16,7 +15,6 @@ const reveal = (delay: number) => ({
 });
 
 export function Hero() {
-	const primaryHref = billingMarketingEnabled() ? signupUrl() : "/#waitlist";
 	return (
 		<section className="relative overflow-hidden pt-36 text-center sm:pt-44">
 			<div
@@ -48,10 +46,8 @@ export function Hero() {
 					{...reveal(0.29)}
 					className="mt-8 flex items-center justify-center gap-5"
 				>
-					<PrimaryCta href={primaryHref} size="lg">
-						{billingMarketingEnabled()
-							? "Get Bittery free"
-							: "Join the waitlist"}
+					<PrimaryCta href="/docs/self-hosting/overview" size="lg">
+						Set up your server
 					</PrimaryCta>
 					<ArrowLink href="/#security">See how it's built</ArrowLink>
 				</motion.div>

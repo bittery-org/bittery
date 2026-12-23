@@ -48,7 +48,7 @@ export const Route = createRootRoute({
 				...seo({
 					title: "Bittery — Zero-Knowledge Password Manager",
 					description:
-						"Open-source, zero-knowledge password manager with AES-256-GCM encryption. Self-host or use our cloud. Available on web, desktop, and browser extensions.",
+						"Open-source, zero-knowledge password manager with AES-256-GCM encryption. Runs on your own server. Available on web, desktop, and browser extensions.",
 				}),
 				{
 					property: "og:site_name",

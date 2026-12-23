@@ -122,7 +122,7 @@ Bittery uses the **Secure Remote Password (SRP-6a)** protocol ([RFC 5054](https:
    - Both sides independently compute a shared session key
    - Client sends a proof that it knows the password (without revealing it)
    - Server verifies the proof and responds with its own proof
-3. If successful, a **JWT session token** is created from the shared session key.
+3. If successful, the server creates a random **session token** for the client and keeps only its SHA-256 hash.
 
 At no point does the server see the password, the Auth Key, or any value that could be used to derive them.
 
@@ -139,13 +139,12 @@ The client enforces:
 
 This blocks KDF downgrade/tampering attempts if the login challenge path is manipulated.
 
-The client bounds come from `packages/crypto/kdf-policy.json`, which the crypto core reads directly. The server declares the profile it serves independently, as constants in `apps/server/src/services/auth.rs` — the two are separate sources and must be changed together. See `docs/kdf-policy.md` for the deployment policy behind the numbers.
+The client bounds come from `packages/crypto/kdf-policy.json`, which the crypto core reads directly. The server declares the profile it serves independently, as constants in `apps/server/src/domains/auth/mod.rs` — the two are separate sources and must be changed together. See `docs/kdf-policy.md` for the deployment policy behind the numbers.
 
 ### Session Management
 
-- **JWT algorithm**: HS256 (HMAC-SHA256) with a server-side secret (minimum 32 bytes)
-- **Session duration**: 30 days
-- **Token binding**: JWT payload includes `sessionId` and a SHA-256 hash of the SRP session key, both verified against the database on every request
+- **Session token**: 256 random bits without any content. The server stores the SHA-256 hash and looks it up on every request, so a copy of the database holds no usable token
+- **Session duration**: 30 days, and 7 days in the browser extension
 - **Device tracking**: Each session records platform, browser, OS, and device name for the user to review and revoke
 - **Revocation**: Users can revoke individual sessions or all sessions from any device
 
@@ -330,8 +329,8 @@ Audit logs use a non-foreign-key user reference so they survive account deletion
 | SRP group | 4,096-bit safe prime (RFC 5054) |
 | SRP hash | SHA-256 |
 | Secret Key entropy | ~130 bits |
-| JWT algorithm | HS256 |
-| Session duration | 30 days |
+| Session token | 256 random bits, stored as a SHA-256 hash |
+| Session duration | 30 days, browser extension 7 days |
 
 ## Third-Party Audits
 

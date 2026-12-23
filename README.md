@@ -4,7 +4,7 @@
 [![License](https://img.shields.io/badge/license-AGPL--3.0--only-f97316)](LICENSE)
 [![Docs](https://img.shields.io/badge/docs-bittery.com%2Fdocs-64748b)](https://bittery.com/docs)
 
-**Bittery is a source-available password manager with zero-knowledge, end-to-end encryption.** Your passwords, notes, cards, and TOTP secrets are encrypted on your device before they ever reach a server — so no one else can read them, not even us.
+**Bittery is an open source password manager with zero-knowledge, end-to-end encryption.** Your passwords, notes, cards, and TOTP secrets are encrypted on your device before they ever reach a server — so no one else can read them, not even whoever runs the server.
 
 > The password manager that can't spy on you — even if it wanted to.
 
@@ -12,22 +12,20 @@
 
 ## Why Bittery?
 
-- **True zero-knowledge** — Your master password and Secret Key never leave your device. We only store encrypted data.
+- **True zero-knowledge** — Your master password and Secret Key never leave your device. The server only stores encrypted data.
 - **Two-key protection** — Your master password plus a unique Secret Key. Guessing one isn't enough.
 - **Everywhere you are** — Web, desktop (macOS, Windows, Linux), and a browser extension, with native Android and iOS apps to follow. Syncs across every device in seconds.
 - **Share safely** — Encrypted vault sharing for families and teams, plus expiring secure links.
-- **Your choice of hosting** — Use [Bittery Cloud](https://app.bittery.com) or [self-host](https://bittery.com/docs/self-hosting/overview) on your own infrastructure with Docker.
+- **Your own server** — [Host it yourself](https://bittery.com/docs/self-hosting/overview) with Docker. Every feature is included, without a subscription.
 - **Transparent by design** — Source code is public. Anyone can verify how encryption works — or run their own instance.
 
 ## Get started
 
-| Option | Best for |
-|--------|----------|
-| [**Bittery Cloud**](https://app.bittery.com) | Hosted sync with no server setup (invite-only closed beta) |
-| [**Self-host**](https://bittery.com/docs/self-hosting/overview) | Full control on your own server — no subscription required |
-| [**Download apps**](https://bittery.com/download) | Desktop and browser extension |
+1. [**Set up your server**](https://bittery.com/docs/self-hosting/overview) and open its address in the browser. The first person who signs up becomes the administrator.
+2. Invite everybody else from the Team page.
+3. [**Download the apps**](https://bittery.com/download) for desktop and browser, and enter the address of your server.
 
-New to Bittery? Read the [getting started guide](https://bittery.com/docs/getting-started/create-account) or [import from another password manager](https://bittery.com/docs/getting-started/import-passwords) (1Password, Bitwarden, LastPass, and more).
+New to Bittery? Read the [getting started guide](https://bittery.com/docs/getting-started/create-account) or [import from another password manager](https://bittery.com/docs/getting-started/import-passwords) (1Password, Bitwarden, KeePassXC, Chrome, and Firefox).
 
 ## Security
 
@@ -94,7 +92,7 @@ bittery/
 │   ├── desktop/          # Desktop app
 │   └── extension/        # Browser extension
 ├── packages/             # Shared libraries (core, ui, sync, crypto, i18n, …)
-└── deploy/docker/        # Self-hosted Docker Compose
+└── deploy/docker/        # Docker Compose for a server
 ```
 
 </details>
@@ -108,10 +106,8 @@ Create `.env` in the repository root:
 DATABASE_URL=postgresql://postgres:postgres@localhost:5432/bittery
 JWT_SECRET=<random-secret>
 CORS_ORIGIN=http://localhost:3000,http://localhost:3001
+WEB_APP_URL=http://localhost:3001
 TRUST_PROXY_MODE=none
-BITTERY_MODE=cloud
-BITTERY_CLOUD_PUBLIC_SIGNUP=true
-BITTERY_CLOUD_BILLING_ENABLED=true
 BITTERY_ALLOW_INSECURE_HTTP=false
 ```
 

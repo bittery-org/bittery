@@ -7,7 +7,9 @@ order: 1
 
 # Self-Hosting Overview
 
-Bittery is free and open source software — AGPLv3 for the server, GPLv3 for the clients — and is designed to be self-hosted. You keep complete control over your data: nothing ever leaves your infrastructure, and there is no subscription or license key to run it.
+Every feature is there for everyone on your server, including team sharing, share links, and attachments. There is no license file and no subscription.
+
+Bittery is open source: AGPLv3 for the server, GPLv3 for the clients, and no proprietary part. You run it on your own server and keep complete control over your data.
 
 ## Architecture
 
@@ -27,7 +29,7 @@ Optional services can be enabled via Docker Compose profiles:
 | **Silo** | `storage` | S3-compatible object storage for attachments and images (or bring your own) |
 | **Valkey** | `cache` | Redis-compatible cache for rate limiting and pub/sub |
 
-Self-hosted deployments do not require Stripe or hosted-cloud billing. In `BITTERY_MODE=self-hosted`, team sharing, share links, and attachments are available without a subscription gate.
+The first person who signs up on a new server becomes its administrator. Everybody else needs an invite link from the Team page.
 
 ## Deployment Options
 
