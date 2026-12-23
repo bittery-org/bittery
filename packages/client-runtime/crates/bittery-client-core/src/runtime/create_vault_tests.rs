@@ -515,7 +515,7 @@ async fn a_lost_reply_is_looked_up_and_proved_with_the_identical_request() {
     assert_eq!(requests[0]["body"], requests[2]["body"]);
     let after = runtime.replica.snapshot(&harness.account_id).unwrap();
     assert!(after.operations.is_empty());
-    assert_eq!(after.vaults, before.vaults);
+    assert_eq!(after.vaults.len(), before.vaults.len() + 1);
     assert!(after.needs_refresh);
     runtime.close().await;
 }

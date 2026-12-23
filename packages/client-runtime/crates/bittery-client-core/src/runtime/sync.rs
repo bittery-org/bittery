@@ -579,8 +579,8 @@ impl Runtime {
 /// Follows what the Server says about one Item now.
 ///
 /// A Vault that is unknown here, or an Item that does not open, means that the Vaults here are
-/// outdated. A refresh brings both together, and until then the Item stays as it was, because the
-/// refresh compares it. It says nothing about the health of the Account.
+/// outdated. A refresh brings both together. Until then nothing changes here, because the refresh
+/// compares the Items this Device had. It says nothing about the health of the Account.
 pub(super) fn take_item(
     state: &mut AccountState,
     material: Option<&VaultKeyMaterial>,
@@ -609,9 +609,10 @@ pub(super) fn take_item(
         .map(Zeroizing::new)
         .and_then(|key| open_sealed_item(&key, &SealedItem::from_authority(item)))
         .is_ok();
-    state.needs_refresh |= !opens;
-    if opens || state.item(item_id).is_none() {
+    if opens {
         state.put_item(item.clone());
+    } else {
+        state.needs_refresh = true;
     }
 }
 

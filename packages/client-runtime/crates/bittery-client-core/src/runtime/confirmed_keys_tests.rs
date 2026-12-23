@@ -286,13 +286,31 @@ async fn items_that_went_away_earlier_still_count() {
 #[tokio::test]
 async fn an_item_under_a_newer_key_is_still_there_to_compare() {
     let device = member().await;
-    device.server.state().offline = true;
+    device.server.state().stalled = Some("/favorite".into());
     device.accept(favorite("bank")).await;
+    device.settle().await;
     device.server.replace_key(HOME, NEW_KEY);
-    device.server.change(|state| state.offline = false);
+    device.server.change(|state| state.stalled = None);
     device.deliver().await;
 
     assert!(device.item("bank").unwrap().favorite);
+    assert!(is_confirmed(&device, HOME).await);
+}
+
+/// The changes come in pages, and the new key is behind the first one.
+#[tokio::test]
+async fn a_device_that_was_away_for_long_compares_only_what_it_had() {
+    let device = member().await;
+    device.server.state().offline = true;
+    for index in 0..100 {
+        let id = format!("new-{index:02}");
+        device.server.add_item(HOME, &id, &login(&id));
+    }
+    device.server.replace_key(HOME, NEW_KEY);
+    device.server.change(|state| state.offline = false);
+    device.wait_a_while().await;
+
+    assert!(device.item("new-99").is_some());
     assert!(is_confirmed(&device, HOME).await);
 }
 
