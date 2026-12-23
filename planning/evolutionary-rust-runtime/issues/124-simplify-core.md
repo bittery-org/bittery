@@ -22,8 +22,8 @@ Each step leaves the tree green and goes through Core, bindings, TypeScript, hos
 1. Done: dead code and the unused native bindings are gone. They return with 128 in a much smaller form.
 2. First [107](107-remove-members-and-replace-keys.md). Then make Key rotation safe for work accepted before it
    (with 123): the Server compares the Vault and the key version, and Core seals refused work again.
-3. Replace recovery export and repair with "Reset local data".
-4. Remove the durable cross-Account Move.
+3. Done: "Reset local data" replaced recovery export and repair.
+4. Done: the durable cross-Account Move is gone. Desktop keeps its TypeScript one until step 12 and 66.
 5. Move Items without uploading their files again.
 6. Vault images as one request, together with 118 and 117.
 7. Share links online only.
