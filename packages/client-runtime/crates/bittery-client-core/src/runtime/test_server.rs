@@ -123,6 +123,8 @@ pub(super) struct ServerState {
     pub(super) travel_policy_unreadable: bool,
     /// Requests whose path contains this wait until it is cleared.
     pub(super) stalled: Option<String>,
+    /// Answers to requests whose path contains this are ready, and arrive one by one with `let_arrive`.
+    pub(super) on_the_way: Option<String>,
     pub(super) refuses_files: bool,
     /// Cursors that this Server does not know any more.
     pub(super) forgotten_cursors: Vec<String>,
@@ -137,6 +139,7 @@ pub(super) struct TestServer {
     /// The Server of another Account, under `NEIGHBOUR`.
     neighbour: Mutex<Option<Arc<TestServer>>>,
     changed: tokio::sync::Notify,
+    arrivals: tokio::sync::Semaphore,
     streams: Mutex<HashMap<String, usize>>,
     calls: AtomicU64,
 }
@@ -876,6 +879,7 @@ impl TestServer {
                 hidden_vaults: Vec::new(),
                 travel_policy_unreadable: false,
                 stalled: None,
+                on_the_way: None,
                 refuses_files: false,
                 forgotten_cursors: Vec::new(),
                 always_superseded: false,
@@ -883,6 +887,7 @@ impl TestServer {
             }),
             neighbour: Mutex::default(),
             changed: tokio::sync::Notify::new(),
+            arrivals: tokio::sync::Semaphore::new(0),
             streams: Mutex::default(),
             calls: AtomicU64::new(0),
         })
@@ -894,6 +899,11 @@ impl TestServer {
 
     fn neighbour(&self) -> Option<Arc<TestServer>> {
         self.neighbour.lock().unwrap().clone()
+    }
+
+    /// The next answer that is on its way arrives.
+    pub(super) fn let_arrive(&self) {
+        self.arrivals.add_permits(1);
     }
 
     pub(super) fn state(&self) -> std::sync::MutexGuard<'_, ServerState> {
@@ -1186,8 +1196,16 @@ impl SerializedHttpExecutor for TestServer {
             }
             changed.await;
         }
-        let answer = self.state().answer(&request);
+        let (answer, is_on_the_way) = {
+            let mut state = self.state();
+            let path = state.on_the_way.as_ref();
+            let is_on_the_way = path.is_some_and(|part| request.path.contains(part));
+            (state.answer(&request), is_on_the_way)
+        };
         self.changed.notify_waiters();
+        if is_on_the_way {
+            self.arrivals.acquire().await.unwrap().forget();
+        }
         Ok(answer.to_string())
     }
 

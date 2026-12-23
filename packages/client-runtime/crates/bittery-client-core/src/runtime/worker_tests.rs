@@ -526,9 +526,14 @@ async fn an_older_refresh_does_not_bring_hidden_vaults_back() {
     };
     second.request(refresh).await.unwrap();
     assert!(!second.disk.stored().await.contains("wiki"));
+    // It goes on, but does not hear about the new policy yet.
+    stall(&first, "/travel-mode");
+    first.server.change(|_| {});
+    first.settle().await;
+    assert!(!first.disk.stored().await.contains("wiki"));
+
     go_on(&first).await;
     first.recheck().await;
-
     assert!(!first.disk.stored().await.contains("wiki"));
     assert_eq!(first.vault_ids(), [HOME]);
 }
@@ -538,12 +543,22 @@ async fn an_older_refresh_does_not_bring_hidden_vaults_back() {
 async fn a_change_is_not_skipped_because_another_tab_stored_an_older_one() {
     let (first, second) = two_tabs().await;
     second.disk.has_no_turns.store(true, Ordering::SeqCst);
-    // Both tabs know version 1. The second one stores version 2 while the first one is about to
-    // store version 3.
-    stall(&second, "/items/mail/authority");
+    stall(&first, "/sync/changes");
+    first.server.state().on_the_way = Some("/items/mail/authority".into());
+    // Both tabs know version 1. Version 2 is on its way to the second one.
     second.accept(favorite("mail")).await;
     second.settle().await;
+    // Then version 3 is on its way to the first one, together with the news about both.
     first.server.edit_item("mail", &login("Version 3"));
+    go_on(&first).await;
+    first.server.state().on_the_way = None;
+
+    // Both arrive in this order, before either tab asks for news again.
+    stall(&first, "/sync/changes");
+    first.server.let_arrive();
+    first.settle().await;
+    first.server.let_arrive();
+    first.settle().await;
     go_on(&first).await;
     first.wait_a_while().await;
     second.recheck().await;
