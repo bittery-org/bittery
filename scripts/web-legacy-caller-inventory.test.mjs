@@ -217,9 +217,10 @@ test("every authenticated Web legacy caller has an accepted owner", () => {
 		inventory.callers.map((entry) => [entry.caller, entry.owner]),
 	);
 	assert.equal(owners.get("apps/web/src/router.tsx"), "wiring");
+	// The link itself is the permission to read its Invitation, so no Session is involved.
 	assert.equal(
 		owners.get("apps/web/src/routes/_auth/invite.$token.tsx"),
-		"119",
+		"public",
 	);
 	assert.equal(
 		owners.get("apps/web/src/providers/account-runtime-provider.tsx"),
