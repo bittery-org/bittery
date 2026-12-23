@@ -11,16 +11,22 @@ pub(super) const PROCESS_EXIT: i32 = 71;
 pub(super) const PROCESS_BOUNDARY: &str =
     "Native Travel process exits after acknowledged policy admission and actual Enable commit";
 
-fn require_unverified(native: &NativeRuntime, account: &AccountId) -> Result<(), String> {
-    if !matches!(tests::snapshot(&native.core, ObservationRequest::TravelMode {
-        account_id: account.clone(),
-    })?, RuntimeProjection::TravelMode(value)
-        if matches!(value.enforcement, TravelModeEnforcement::Unverified)
-        && value.last_verified_policy.as_ref().is_some_and(|policy| !policy.enabled))
+/// The answer is still on its way, so what this Device knew before stays in force.
+fn require_previous_policy(native: &NativeRuntime, account: &AccountId) -> Result<(), String> {
+    let RuntimeProjection::TravelMode(value) = tests::snapshot(
+        &native.core,
+        ObservationRequest::TravelMode {
+            account_id: account.clone(),
+        },
+    )?
+    else {
+        return Err("Cannot observe the Travel policy".into());
+    };
+    if value
+        .last_verified_policy
+        .is_none_or(|policy| policy.enabled)
     {
-        return Err(
-            "Held Enable must preserve prior disabled policy with unverified enforcement".into(),
-        );
+        return Err("A held Enable must leave the previous policy in force".into());
     }
     Ok(())
 }
@@ -62,7 +68,7 @@ async fn dispatch_held(
             if std::fs::read_to_string(&credentials.network_travel_committed)
                 .is_ok_and(|value| value == "enable-committed")
             {
-                return require_unverified(native, account);
+                return require_previous_policy(native, account);
             }
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
@@ -154,7 +160,7 @@ pub(super) async fn caller_drop(
     if !matches!(caller.await, Err(error) if error.is_cancelled()) {
         return Err("Native settings caller was not dropped at the held response".into());
     }
-    require_unverified(native, account)?;
+    require_previous_policy(native, account)?;
     tests::acceptance_network(credentials, "travel-loss-reconcile").await?;
     wait_for_selection(
         native,
@@ -200,7 +206,7 @@ pub(super) async fn restore_process_loss(
     password: &SecretString,
     unrelated_title: &str,
 ) -> Result<(), String> {
-    require_unverified(native, account)?;
+    require_previous_policy(native, account)?;
     // Password Quick Unlock is a distinct explicit authentication gesture in the existing
     // contract. Its one login exchange is counted separately from automatic reconciliation.
     tests::acceptance_network(credentials, "travel-loss-unlock").await?;

@@ -1,4 +1,5 @@
 use super::*;
+use crate::platform_storage::CurrentSessionDocument;
 use crate::{
     replica::{Replica, SerializedReplicaPersistence, SyncCursor},
     runtime::teardown::{
@@ -247,6 +248,69 @@ async fn a_reset_replaces_an_unreadable_database_and_keeps_quick_unlock() {
         );
     }
     assert_eq!(*device.platform.values.lock().unwrap(), secrets);
+}
+
+/// The version before this one kept more in these two documents.
+#[tokio::test]
+async fn after_an_update_with_another_layout_a_reset_is_enough() {
+    let device = Device::new(&["account"]);
+    std::fs::write(device.database(), b"another layout").unwrap();
+    let session = CurrentSessionDocument::new(
+        account("account"),
+        incarnation("generation"),
+        "token".into(),
+        None,
+        1,
+        None,
+        "private-key".into(),
+    )
+    .unwrap();
+    for (area, document, value, old_field) in [
+        (
+            "devicePlain",
+            "metadata",
+            serde_json::to_value(metadata("account", "generation", "user-1")).unwrap(),
+            "verifiedTravelMode",
+        ),
+        (
+            "sessionSecret",
+            "current-session",
+            serde_json::to_value(session).unwrap(),
+            "vaultKeys",
+        ),
+    ] {
+        let mut value = value;
+        value[old_field] = serde_json::json!([]);
+        let key = generation_key("account", "generation", document);
+        device.platform.put(area, key, &value);
+    }
+
+    let broken = device.start(Fault::None);
+    assert_eq!(
+        broken.open().await.unwrap_err().code,
+        RuntimeErrorCode::StorageUnavailable
+    );
+    assert_eq!(
+        unsent_changes(&broken).await,
+        [("account".to_owned(), None)]
+    );
+    request(&broken, RuntimeRequest::ResetLocalData)
+        .await
+        .unwrap();
+    broken.close().await;
+
+    let runtime = device.start(Fault::None);
+    runtime.open().await.unwrap();
+    assert_eq!(
+        status(&runtime, "account").access,
+        AccountAccessState::Locked
+    );
+    let stored = runtime
+        .platform_storage
+        .load_current_session(&account("account"), &incarnation("generation"))
+        .await
+        .unwrap();
+    assert!(stored.is_some());
 }
 
 #[tokio::test]

@@ -43,17 +43,6 @@ type: "retireAccount"
 accountId: string
 type: "completeAccountRetirement"
 } | {
-accountId: string
-type: "retireVaults"
-vaultIds: string[]
-} | {
-accountId: string
-type: "completeVaultRetirement"
-vaultIds: string[]
-} | {
-accountId: string
-type: "forgetAccountVaultRetirements"
-} | {
 type: "retireRuntime"
 })
 export type AttachmentUploadSourceAnswer = ({
@@ -97,17 +86,6 @@ type: "retireAccount"
 } | {
 accountId: string
 type: "completeAccountRetirement"
-} | {
-accountId: string
-type: "retireVaults"
-vaultIds: string[]
-} | {
-accountId: string
-type: "completeVaultRetirement"
-vaultIds: string[]
-} | {
-accountId: string
-type: "forgetAccountVaultRetirements"
 } | {
 type: "retireRuntime"
 })

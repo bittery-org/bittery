@@ -379,7 +379,7 @@ type: "retryRequired"
 lastVerifiedPolicy: (TravelModePolicy | null)
 type: "uncertain"
 })
-export type TravelModeEnforcement = ("unverified" | "retiring" | "ready" | "refreshing")
+export type TravelModeEnforcement = ("unverified" | "ready" | "refreshing")
 export type RuntimeErrorCode = (("RECIPIENT_KEY_UNVERIFIED" | "RECIPIENT_KEY_CHANGED" | "RECIPIENT_FINGERPRINT_MISMATCH" | "RUNTIME_CLOSED" | "CANCELLED" | "ACCOUNT_MISSING" | "ACCOUNT_ALREADY_INSTALLED" | "ACCOUNT_FAILED" | "AUTHENTICATION_REQUIRED" | "AUTHENTICATION_UNAVAILABLE" | "CREDENTIAL_UNAVAILABLE" | "STORAGE_UNAVAILABLE" | "RETRYABLE_TRANSPORT" | "VERSION_EVIDENCE_UNAVAILABLE" | "AUTHORITY_MISSING" | "ACCESS_DENIED" | "READ_ONLY" | "QUOTA_EXCEEDED" | "SIZE_REJECTED" | "SOURCE_FAILURE" | "SINK_FAILURE" | "INVARIANT_VIOLATION") | "CREDENTIALS_REJECTED" | "NOT_APPLIED" | "OUTCOME_UNKNOWN" | "CONNECTION_REQUIRED" | "VAULT_KEY_SUPERSEDED")
 export type BiometricFailure = ("unavailable" | "notEnrolled" | "notEnabled" | "passwordRequired" | "cancelled" | "failed" | "lockedOut" | "accountChanged" | "travelUnverified" | "storageUnavailable")
 export type BiometricKind = ("touchId" | "faceId" | "windowsHello" | "fingerprint" | "face" | "other")

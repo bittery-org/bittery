@@ -48,26 +48,27 @@ async function deviceWithOneItem(context: BrowserContext) {
 		await sheet.locator("#password").fill(item.password);
 	});
 	await expect
-		.poll(() => storedCount(page, "operations"), {
+		.poll(() => waitingCount(page), {
 			timeout: VAULT_READY_TIMEOUT_MS,
 		})
 		.toBe(0);
 	return { page, user, vaultId, title: item.title };
 }
 
-async function storedCount(page: Page, store: string): Promise<number> {
-	return page.evaluate(async (name) => {
+async function waitingCount(page: Page): Promise<number> {
+	return page.evaluate(async () => {
 		const open = indexedDB.open("bittery_replica");
 		const database = await new Promise<IDBDatabase>((resolve, reject) => {
 			open.onsuccess = () => resolve(open.result);
 			open.onerror = () => reject(open.error);
 		});
-		const count = database.transaction(name).objectStore(name).count();
+		const rows = database.transaction("rows").objectStore("rows").getAll();
 		return new Promise<number>((resolve, reject) => {
-			count.onsuccess = () => resolve(count.result);
-			count.onerror = () => reject(count.error);
+			rows.onsuccess = () =>
+				resolve(rows.result.filter((row) => row.kind === "operation").length);
+			rows.onerror = () => reject(rows.error);
 		}).finally(() => database.close());
-	}, store);
+	});
 }
 
 async function unlock(page: Page, password: string): Promise<void> {
@@ -155,16 +156,14 @@ test("an unreadable unsent change is reported once and does not stop the Account
 				open.onsuccess = () => resolve(open.result);
 				open.onerror = () => reject(open.error);
 			});
-			const transaction = database.transaction(
-				["heads", "operations"],
-				"readwrite",
-			);
+			const transaction = database.transaction(["heads", "rows"], "readwrite");
 			const heads = transaction.objectStore("heads").getAllKeys();
 			heads.onsuccess = () =>
-				transaction.objectStore("operations").put({
+				transaction.objectStore("rows").put({
 					accountId: heads.result[0],
-					recordId: "unreadable-operation",
-					payloadJson: "{",
+					kind: "operation",
+					id: "unreadable-operation",
+					payload: "{",
 				});
 			await new Promise<void>((resolve, reject) => {
 				transaction.oncomplete = () => resolve();

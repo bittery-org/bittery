@@ -104,23 +104,20 @@ impl PendingMove {
         let connection =
             Connection::open_with_flags(&self.database, OpenFlags::SQLITE_OPEN_READ_ONLY)
                 .map_err(|_| "Cannot inspect native consumer accepted work")?;
-        let row: String = connection.query_row(
-            "SELECT payload_json FROM replica_rows WHERE account_id=?1 AND store=1 AND record_id=?2",
-            params![self.account.as_str(), self.operation], |row| row.get(0),
-        ).map_err(|_| "Original consumer Move Operation is missing")?;
+        let row: String = connection
+            .query_row(
+                "SELECT payload FROM rows WHERE account_id=?1 AND kind='operation' AND id=?2",
+                params![self.account.as_str(), self.operation],
+                |row| row.get(0),
+            )
+            .map_err(|_| "Original consumer Move Operation is missing")?;
         let row = Zeroizing::new(row);
         let value: Value =
             serde_json::from_str(&row).map_err(|_| "Invalid accepted Move record")?;
         let mut immutable = serde_json::Map::new();
-        // Retry scheduling and the retained category witness may change. Every accepted
+        // Retry scheduling may change. Every accepted
         // identity, route, header and encrypted request-body byte must remain identical.
-        for field in [
-            "operationId",
-            "kind",
-            "target",
-            "requestFingerprint",
-            "request",
-        ] {
+        for field in ["operationId", "kind", "target", "request"] {
             immutable.insert(
                 field.into(),
                 value
@@ -211,7 +208,7 @@ impl PendingMove {
         .map_err(|_| {
             "Original native consumer Move did not converge after restoration".to_owned()
         })??;
-        eprintln!("Actual native binary Travel preserved the consumer's pending Move request bytes through hide and ACK; original accepted operation converged after fresh restoration");
+        eprintln!("Actual native binary Travel preserved the consumer's pending Move request bytes while its Vault was hidden; the original accepted operation converged afterwards");
         Ok(())
     }
 }

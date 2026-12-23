@@ -88,17 +88,15 @@ async function chromiumHarness() {
 }
 
 describe("Attachment Download production sink in actual Chromium", () => {
-	test("Worker retirement preserves other Vaults and cannot revive an old picker through unlock", async () => {
+	test("the end of an Account leaves other Accounts alone and cannot revive an old picker", async () => {
 		const { page, browser } = await chromiumHarness();
 		try {
 			expect(
-				await page.evaluate(() => globalThis.exerciseSelectiveVaultSinks()),
+				await page.evaluate(() => globalThis.exerciseSinksOfAnEndedAccount()),
 			).toEqual({
 				retirement: { type: "retired" },
-				cleanedAfterRetire: ["account-one/hidden"],
-				blocked: true,
-				visibleBegin: { type: "begun" },
-				stillHidden: true,
+				cleanedAfterRetire: ["account-one"],
+				otherBegin: { type: "begun" },
 				oldRejected: true,
 			});
 		} finally {

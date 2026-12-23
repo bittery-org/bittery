@@ -21,13 +21,14 @@ import {
 
 const TEST_BUDGET_MS = 480_000;
 
-type ReplicaContents = Record<string, unknown[]>;
-type StoredHead = { accountId: string; replicaRevision: string };
+type StoredHead = { accountId: string; mark: string; payload: string };
 type StoredRow = {
 	accountId: string;
-	recordId: string;
-	payloadJson: string;
+	kind: "vault" | "item" | "operation";
+	id: string;
+	payload: string;
 };
+type ReplicaContents = { heads: StoredHead[]; rows: StoredRow[] };
 type RuntimeObservationCommand = {
 	type: "observe" | "unobserve";
 	observationId: string;
@@ -162,32 +163,26 @@ async function replicaContents(page: Page): Promise<ReplicaContents> {
 	const contents = await databaseContents(page, "bittery_replica");
 	if (contents === null)
 		throw new Error("The Runtime Replica database is absent.");
-	return contents;
+	return contents as ReplicaContents;
 }
 
 function explicitReplicaAccount(contents: ReplicaContents): string {
-	const heads = contents.heads as StoredHead[];
-	expect(heads).toHaveLength(1);
-	const accountId = heads[0]?.accountId;
+	expect(contents.heads).toHaveLength(1);
+	const accountId = contents.heads[0]?.accountId;
 	expect(accountId).toBeTruthy();
-	for (const [store, values] of Object.entries(contents)) {
-		if (store === "heads") continue;
-		for (const value of values as StoredRow[]) {
-			expect(value.accountId, `${store}/${value.recordId}`).toBe(accountId);
-		}
-	}
+	for (const row of contents.rows)
+		expect(row.accountId, `${row.kind}/${row.id}`).toBe(accountId);
 	return accountId ?? "";
 }
 
-function authorityItem(
+function storedItem(
 	contents: ReplicaContents,
 	itemId: string,
 ): { row: StoredRow; payload: Record<string, unknown> } | null {
-	for (const row of contents.authority_items as StoredRow[]) {
-		const payload = JSON.parse(row.payloadJson) as Record<string, unknown>;
-		if (payload.id === itemId) return { row, payload };
-	}
-	return null;
+	const row = contents.rows.find(
+		(row) => row.kind === "item" && row.id === itemId,
+	);
+	return row ? { row, payload: JSON.parse(row.payload) } : null;
 }
 
 async function openRuntimeVault(page: Page, vaultId: string): Promise<void> {
@@ -293,7 +288,7 @@ test("a replaced Runtime renders bootstrapped encrypted authority after transpor
 		await expect
 			.poll(
 				async () =>
-					authorityItem(await replicaContents(seedPage), itemId) !== null,
+					storedItem(await replicaContents(seedPage), itemId) !== null,
 				{ timeout: 120_000 },
 			)
 			.toBe(true);
@@ -309,29 +304,18 @@ test("a replaced Runtime renders bootstrapped encrypted authority after transpor
 		});
 		await expect
 			.poll(
-				async () => authorityItem(await replicaContents(page), itemId) !== null,
+				async () => storedItem(await replicaContents(page), itemId) !== null,
 				{ timeout: VAULT_READY_TIMEOUT_MS },
 			)
 			.toBe(true);
 
 		const bootstrappedReplica = await replicaContents(page);
 		const accountId = explicitReplicaAccount(bootstrappedReplica);
-		const bootstrappedAuthority = authorityItem(bootstrappedReplica, itemId);
+		const bootstrappedAuthority = storedItem(bootstrappedReplica, itemId);
 		expect(bootstrappedAuthority).not.toBeNull();
-		const metadataRows = bootstrappedReplica.replica_metadata as StoredRow[];
-		expect(metadataRows).toHaveLength(1);
-		const bootstrapMetadata = JSON.parse(
-			metadataRows[0]?.payloadJson ?? "{}",
-		) as {
-			state?: string;
-			activeGeneration?: string | null;
-			stagingGeneration?: string | null;
-		};
-		expect(bootstrapMetadata).toMatchObject({
-			state: "ready",
-			stagingGeneration: null,
-		});
-		expect(bootstrapMetadata.activeGeneration).toBeTruthy();
+		expect(
+			JSON.parse(bootstrappedReplica.heads[0]?.payload ?? "{}"),
+		).toMatchObject({ needsRefresh: false });
 		expect(bootstrappedAuthority?.payload).toMatchObject({
 			id: itemId,
 			vaultId,
@@ -339,12 +323,8 @@ test("a replaced Runtime renders bootstrapped encrypted authority after transpor
 			version: 1,
 		});
 		expect(bootstrappedAuthority?.row.accountId).toBe(accountId);
-		expect(bootstrappedAuthority?.row.recordId).toBe(
-			`${bootstrapMetadata.activeGeneration}/${itemId}`,
-		);
-		expect(bootstrappedAuthority?.row.payloadJson).not.toContain(
-			plaintextMarker,
-		);
+		expect(bootstrappedAuthority?.row.id).toBe(itemId);
+		expect(bootstrappedAuthority?.row.payload).not.toContain(plaintextMarker);
 		expect(JSON.stringify(bootstrappedReplica)).not.toContain(plaintextMarker);
 		const legacyBeforeRestart = await databaseContents(page, "bittery_records");
 		expect(JSON.stringify(legacyBeforeRestart)).not.toContain(itemId);
@@ -378,8 +358,8 @@ test("a replaced Runtime renders bootstrapped encrypted authority after transpor
 		expect(replacementWorker).not.toBe(initialWorker);
 		const lockedReplica = await replicaContents(page);
 		expect(explicitReplicaAccount(lockedReplica)).toBe(accountId);
-		expect(authorityItem(lockedReplica, itemId)?.row.payloadJson).toBe(
-			bootstrappedAuthority?.row.payloadJson,
+		expect(storedItem(lockedReplica, itemId)?.row.payload).toBe(
+			bootstrappedAuthority?.row.payload,
 		);
 
 		await page.locator("#password").fill(user.password);
@@ -455,8 +435,8 @@ test("a replaced Runtime renders bootstrapped encrypted authority after transpor
 
 		const offlineReplica = await replicaContents(page);
 		expect(explicitReplicaAccount(offlineReplica)).toBe(accountId);
-		expect(authorityItem(offlineReplica, itemId)?.row.payloadJson).toBe(
-			bootstrappedAuthority?.row.payloadJson,
+		expect(storedItem(offlineReplica, itemId)?.row.payload).toBe(
+			bootstrappedAuthority?.row.payload,
 		);
 		expect(JSON.stringify(offlineReplica)).not.toContain(plaintextMarker);
 		const legacyOffline = await databaseContents(page, "bittery_records");

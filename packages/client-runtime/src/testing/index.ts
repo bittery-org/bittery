@@ -1,4 +1,4 @@
-/** Test doubles and package-internal storage fault seams for the host binding. */
+/** Test doubles for the host binding. */
 
 import type {
 	ObservationRequest,
@@ -9,20 +9,6 @@ import type {
 } from "../../generated/runtime-protocol/contract";
 import type { RuntimeTransport, Schedule } from "../client";
 import { RuntimeRequestError } from "../client";
-import {
-	ConfigurableIndexedDbReplicaExecutor,
-	type IndexedDbReplicaExecutorTestOptions,
-} from "../indexeddb-executor-internal.ts";
-
-export interface TestIndexedDbReplicaExecutor {
-	invoke(requestJson: string): Promise<string>;
-}
-
-export function createTestIndexedDbReplicaExecutor(
-	options: IndexedDbReplicaExecutorTestOptions,
-): TestIndexedDbReplicaExecutor {
-	return new ConfigurableIndexedDbReplicaExecutor(options);
-}
 
 export type FakeTransportCall =
 	| {

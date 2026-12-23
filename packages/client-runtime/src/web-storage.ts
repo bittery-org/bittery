@@ -1,8 +1,7 @@
-import { openReplicaDatabase } from "./indexeddb-executor-internal";
+import { openReplicaDatabase, REPLICA_DATABASE } from "./indexeddb-executor";
 import { IndexedDbStorageError } from "./indexeddb-lifecycle";
 
 const LOCK = "bittery:runtime-storage";
-const DATABASE = "bittery_replica";
 
 /**
  * The browser database of one Worker, as Core's `LocalDatabases`. Every tab shares the lock while
@@ -22,7 +21,7 @@ export class WebStorage {
 
 	/** The next open creates the empty database. */
 	async recreate(): Promise<void> {
-		await deleteDatabase(DATABASE);
+		await deleteDatabase(REPLICA_DATABASE);
 	}
 
 	async close(): Promise<void> {

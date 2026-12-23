@@ -88,9 +88,7 @@ function parseControl(value: unknown): SinkControl | undefined {
 
 export class WebAttachmentDownloadSinkRegistry {
 	readonly #entries = new Map<string, SinkEntry>();
-	readonly #scopes = new WebVaultCapabilityScopes({
-		reserve: (count) => this.#assertIdentityCapacity(count),
-	});
+	readonly #scopes = new WebVaultCapabilityScopes();
 	readonly #cleanedCapabilities = new Map<string, string>();
 	readonly #now: () => number;
 	readonly #identity: () => string;
@@ -202,11 +200,8 @@ export class WebAttachmentDownloadSinkRegistry {
 			this.#accountStates.get(accountId)?.pendingRetirement !== undefined
 		)
 			throw new Error("Attachment selection is fenced");
-		const scope = this.#scopes.capture(
-			accountId,
-			vaultId,
-			this.#accountStates.has(accountId) ? 0 : 1,
-		);
+		if (!this.#accountStates.has(accountId)) this.#assertIdentityCapacity(1);
+		const scope = this.#scopes.capture(accountId, vaultId);
 		if (!this.#accountStates.has(accountId))
 			this.#accountStates.set(accountId, { generation: 0 });
 		return scope;
@@ -299,9 +294,6 @@ export class WebAttachmentDownloadSinkRegistry {
 			return answer("invariantViolation");
 		}
 		if (
-			control.type === "retireVaults" ||
-			control.type === "completeVaultRetirement" ||
-			control.type === "forgetAccountVaultRetirements" ||
 			control.type === "retireAccount" ||
 			control.type === "completeAccountRetirement" ||
 			control.type === "retireRuntime"
@@ -309,10 +301,7 @@ export class WebAttachmentDownloadSinkRegistry {
 			const ownsActiveScope =
 				runtimeIncarnation === this.#runtimeState.activeIncarnation;
 			const ownsPendingScope =
-				(control.type === "retireRuntime" ||
-					((control.type === "retireVaults" ||
-						control.type === "completeVaultRetirement") &&
-						this.#activationTask === undefined)) &&
+				control.type === "retireRuntime" &&
 				runtimeIncarnation === this.#runtimeState.pendingIncarnation;
 			const ownsRetiredScope =
 				control.type === "retireRuntime" &&
@@ -323,23 +312,7 @@ export class WebAttachmentDownloadSinkRegistry {
 			)
 				return answer("invariantViolation");
 			try {
-				if (control.type === "retireVaults")
-					await this.#retireVaults(control.accountId, control.vaultIds);
-				else if (control.type === "completeVaultRetirement") {
-					this.#completeVaultRetirement(control.accountId, control.vaultIds);
-					return answer("retirementCompleted");
-				} else if (control.type === "forgetAccountVaultRetirements") {
-					if (
-						this.#accountStates.get(control.accountId)?.pendingRetirement ===
-							undefined ||
-						[...this.#entries.values()].some(
-							(entry) => entry.accountId === control.accountId,
-						)
-					)
-						throw new Error("Account cleanup is not drained");
-					this.#scopes.forgetAccount(control.accountId);
-					return answer("retirementCompleted");
-				} else if (control.type === "retireAccount")
+				if (control.type === "retireAccount")
 					await this.#retireAccount(control.accountId);
 				else if (control.type === "completeAccountRetirement") {
 					this.#completeAccountRetirement(control.accountId);
@@ -466,31 +439,6 @@ export class WebAttachmentDownloadSinkRegistry {
 		});
 	}
 
-	async #retireVaults(accountId: string, vaultIds: string[]): Promise<void> {
-		this.#scopes.retire(accountId, vaultIds);
-		await Promise.all(
-			[...this.#entries.values()]
-				.filter(
-					(entry) =>
-						entry.accountId === accountId && vaultIds.includes(entry.vaultId),
-				)
-				.map((entry) => this.#scheduleCleanup(entry)),
-		);
-	}
-	#completeVaultRetirement(accountId: string, vaultIds: string[]): void {
-		const retired = vaultIds.filter((id) =>
-			this.#scopes.isRetired(accountId, id),
-		);
-		if (
-			this.#accountStates.get(accountId)?.pendingRetirement !== undefined ||
-			[...this.#entries.values()].some(
-				(entry) =>
-					entry.accountId === accountId && retired.includes(entry.vaultId),
-			)
-		)
-			throw new Error("Vault cleanup is not drained");
-		this.#scopes.complete(accountId, vaultIds);
-	}
 	async #retireAccount(accountId: string): Promise<void> {
 		let state = this.#accountStates.get(accountId);
 		let target = state?.pendingRetirement;
@@ -681,7 +629,6 @@ export class WebAttachmentDownloadSinkRegistry {
 			this.#runtimeState.retiredIncarnation !== undefined ||
 			this.#runtimeState.pendingRetirement !== undefined;
 		return (
-			this.#scopes.size +
 			this.#entries.size +
 			this.#cleanedCapabilities.size +
 			this.#accountStates.size +
@@ -840,9 +787,6 @@ export function isAttachmentDownloadSinkCleanupHostRequest(
 		const type = parseControl(JSON.parse(value.controlRequestJson))?.type;
 		return [
 			"discard",
-			"retireVaults",
-			"completeVaultRetirement",
-			"forgetAccountVaultRetirements",
 			"retireAccount",
 			"completeAccountRetirement",
 			"retireRuntime",

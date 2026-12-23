@@ -2618,7 +2618,6 @@ pub struct TravelModePolicy {
 #[serde(rename_all = "camelCase")]
 pub enum TravelModeEnforcement {
     Unverified,
-    Retiring,
     Ready,
     Refreshing,
 }

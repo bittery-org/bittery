@@ -494,7 +494,8 @@ impl LocalSecurityDocument {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(remote = "Self", rename_all = "camelCase", deny_unknown_fields)]
+// A field of another version is ignored, so that a reset can still name and keep the Account.
+#[serde(remote = "Self", rename_all = "camelCase")]
 pub(crate) struct AccountMetadataDocument {
     version: u32,
     pub(crate) account_id: AccountId,
@@ -691,7 +692,8 @@ pub(crate) enum SessionProvenance {
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
-#[serde(remote = "Self", rename_all = "camelCase", deny_unknown_fields)]
+// A field of another version is ignored, so that a reset can still name and keep the Account.
+#[serde(remote = "Self", rename_all = "camelCase")]
 pub(crate) struct CurrentSessionDocument {
     /// Runtime-only authority. Deserialization never grants borrowed authority, and persistence
     /// rejects it before serialization can erase this marker.
@@ -2991,14 +2993,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn load_rejects_unknown_fields_versions_and_cross_account_documents() {
+    async fn load_rejects_other_versions_and_cross_account_documents() {
         for invalid in [
-            {
-                let mut value = serde_json::to_value(metadata("account", "generation"))
-                    .expect("metadata must serialize");
-                value["unexpected"] = serde_json::json!(true);
-                value
-            },
             {
                 let mut value = serde_json::to_value(metadata("account", "generation"))
                     .expect("metadata must serialize");

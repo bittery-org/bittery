@@ -2298,7 +2298,7 @@ impl Runtime {
             catalog_accounts.retain(|entry| entry.account_id != account);
             catalog_accounts.push(DeviceCatalogAccount {
                 account_id: account,
-                active_incarnation: Some(snapshot.incarnation),
+                active_incarnation: Some(snapshot.incarnation.clone()),
                 removal_pending: false,
                 pending_install: None,
             });

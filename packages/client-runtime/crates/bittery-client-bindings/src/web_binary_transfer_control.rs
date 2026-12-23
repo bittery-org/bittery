@@ -139,17 +139,6 @@ pub(crate) enum AttachmentUploadSourceControl {
     CompleteAccountRetirement {
         account_id: String,
     },
-    RetireVaults {
-        account_id: String,
-        vault_ids: Vec<String>,
-    },
-    CompleteVaultRetirement {
-        account_id: String,
-        vault_ids: Vec<String>,
-    },
-    ForgetAccountVaultRetirements {
-        account_id: String,
-    },
     RetireRuntime,
 }
 
@@ -197,17 +186,6 @@ pub(crate) enum AttachmentDownloadSinkControl {
         account_id: String,
     },
     CompleteAccountRetirement {
-        account_id: String,
-    },
-    RetireVaults {
-        account_id: String,
-        vault_ids: Vec<String>,
-    },
-    CompleteVaultRetirement {
-        account_id: String,
-        vault_ids: Vec<String>,
-    },
-    ForgetAccountVaultRetirements {
         account_id: String,
     },
     RetireRuntime,
@@ -293,9 +271,6 @@ pub fn transfer_control_contract_fixture() -> serde_json::Value {
             { "type": "close", "capabilityId": "source-1" },
             { "type": "retireAccount", "accountId": "account-1" },
             { "type": "completeAccountRetirement", "accountId": "account-1" },
-            { "type": "retireVaults", "accountId": "account-1", "vaultIds": ["vault-1"] },
-            { "type": "completeVaultRetirement", "accountId": "account-1", "vaultIds": ["vault-1"] },
-            { "type": "forgetAccountVaultRetirements", "accountId": "account-1" },
             { "type": "retireRuntime" }
         ],
         "attachmentDownloadSinkControls": [
@@ -305,9 +280,6 @@ pub fn transfer_control_contract_fixture() -> serde_json::Value {
             { "type": "discard", "capabilityId": "sink-1" },
             { "type": "retireAccount", "accountId": "account-1" },
             { "type": "completeAccountRetirement", "accountId": "account-1" },
-            { "type": "retireVaults", "accountId": "account-1", "vaultIds": ["vault-1"] },
-            { "type": "completeVaultRetirement", "accountId": "account-1", "vaultIds": ["vault-1"] },
-            { "type": "forgetAccountVaultRetirements", "accountId": "account-1" },
             { "type": "retireRuntime" }
         ],
         "attachmentDownloadSinkAnswers": [

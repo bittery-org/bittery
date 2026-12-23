@@ -37,7 +37,7 @@ function hostilePlaintext(values: number[]) {
 }
 
 describe("WebAttachmentUploadSourceRegistry", () => {
-	test("full capacity still fences and drains an already selected Vault", async () => {
+	test("full capacity still fences and drains an Account", async () => {
 		let next = 0;
 		let closed = 0;
 		const registry = new WebAttachmentUploadSourceRegistry({
@@ -71,9 +71,8 @@ describe("WebAttachmentUploadSourceRegistry", () => {
 		expect(accepted).toBeGreaterThan(1000);
 		const result = await registry.invoke(
 			JSON.stringify({
-				type: "retireVaults",
+				type: "retireAccount",
 				accountId: "account-a",
-				vaultIds: ["vault-a"],
 			}),
 			"runtime-a",
 		);
@@ -182,9 +181,8 @@ describe("WebAttachmentUploadSourceRegistry", () => {
 		await began;
 		const retire = registry.invoke(
 			JSON.stringify({
-				type: "retireVaults",
+				type: "retireAccount",
 				accountId: "account-a",
-				vaultIds: ["vault-a"],
 			}),
 			"runtime-a",
 		);
@@ -196,9 +194,8 @@ describe("WebAttachmentUploadSourceRegistry", () => {
 		expect([...bytes]).toEqual([0]);
 		await registry.invoke(
 			JSON.stringify({
-				type: "completeVaultRetirement",
+				type: "completeAccountRetirement",
 				accountId: "account-a",
-				vaultIds: ["vault-a"],
 			}),
 			"runtime-a",
 		);
@@ -210,63 +207,6 @@ describe("WebAttachmentUploadSourceRegistry", () => {
 		});
 		await registry.release(replacement);
 		await registry.release(replacement);
-	});
-	test("Vault retirement closes only its sources, including an unused moved Item selection", async () => {
-		const registry = new WebAttachmentUploadSourceRegistry();
-		await activate(registry);
-		const closed: string[] = [];
-		const grant = (accountId: string, vaultId: string) =>
-			registry.grant({
-				scope: registry.captureScope(accountId, vaultId),
-				accountId,
-				vaultId,
-				itemId: "same-item",
-				name: "a.txt",
-				contentType: "text/plain",
-				expectedBytes: 1n,
-				source: {
-					read: async () => new Uint8Array([9]),
-					close: async () => {
-						closed.push(`${accountId}/${vaultId}`);
-					},
-				},
-			});
-		grant("account-a", "hidden");
-		const visible = grant("account-a", "visible");
-		grant("account-b", "hidden");
-		const retired = await registry.invoke(
-			JSON.stringify({
-				type: "retireVaults",
-				accountId: "account-a",
-				vaultIds: ["hidden"],
-			}),
-			"runtime-a",
-		);
-		expect(JSON.parse(retired.controlResponseJson)).toEqual({
-			type: "retired",
-		});
-		expect(closed).toEqual(["account-a/hidden"]);
-		expect(() => grant("account-a", "hidden")).toThrow();
-		expect(
-			JSON.parse(
-				(
-					await registry.invoke(
-						JSON.stringify({
-							type: "claim",
-							capabilityId: visible,
-							accountId: "account-a",
-							vaultId: "visible",
-							itemId: "same-item",
-							name: "a.txt",
-							contentType: "text/plain",
-							expectedBytes: "1",
-						}),
-						"runtime-a",
-					)
-				).controlResponseJson,
-			),
-		).toEqual({ type: "claimed" });
-		await registry.drainClose();
 	});
 	test("rejects every non-exact upload source control shape without leaking parser exceptions", async () => {
 		const registry = new WebAttachmentUploadSourceRegistry();
@@ -704,7 +644,7 @@ describe("WebAttachmentUploadSourceRegistry", () => {
 		}
 		for (
 			let index = 0;
-			index < MAX_ATTACHMENT_UPLOAD_SOURCE_IDENTITIES - 3;
+			index < MAX_ATTACHMENT_UPLOAD_SOURCE_IDENTITIES - 2;
 			index++
 		) {
 			registry.grant({
@@ -832,7 +772,7 @@ describe("WebAttachmentUploadSourceRegistry", () => {
 		).toEqual({ type: "sourceFailure" });
 		for (
 			let index = 0;
-			index < MAX_ATTACHMENT_UPLOAD_SOURCE_IDENTITIES - 6;
+			index < MAX_ATTACHMENT_UPLOAD_SOURCE_IDENTITIES - 4;
 			index++
 		) {
 			registry.grant({
@@ -1022,95 +962,4 @@ describe("WebAttachmentUploadSourceRegistry", () => {
 			),
 		).toEqual({ type: "closed" });
 	});
-});
-
-test("startup Vault cleanup owns only the prepared Runtime and survives commit", async () => {
-	const registry = new WebAttachmentUploadSourceRegistry();
-	await prepareWebAttachmentUploadRuntimeIncarnation(registry, "startup");
-	const retiring = JSON.stringify({
-		type: "retireVaults",
-		accountId: "account-a",
-		vaultIds: ["hidden"],
-	});
-	expect(
-		JSON.parse(
-			(await registry.invoke(retiring, "foreign")).controlResponseJson,
-		),
-	).toEqual({ type: "invariantViolation" });
-	expect(
-		JSON.parse(
-			(await registry.invoke(retiring, "startup")).controlResponseJson,
-		),
-	).toEqual({ type: "retired" });
-	expect(() => registry.captureScope("account-a", "visible")).toThrow();
-	await commitWebAttachmentUploadRuntimeIncarnation(registry, "startup");
-	expect(() => registry.captureScope("account-a", "hidden")).toThrow();
-	expect(() => registry.captureScope("account-a", "visible")).not.toThrow();
-	expect(() => registry.captureScope("account-b", "hidden")).not.toThrow();
-	expect(
-		JSON.parse(
-			(
-				await registry.invoke(
-					JSON.stringify({
-						type: "completeVaultRetirement",
-						accountId: "account-a",
-						vaultIds: ["hidden"],
-					}),
-					"startup",
-				)
-			).controlResponseJson,
-		),
-	).toEqual({ type: "retirementCompleted" });
-	expect(() => registry.captureScope("account-a", "hidden")).not.toThrow();
-	await registry.drainClose();
-});
-
-test("prepared cleanup waits for prepare and cannot broaden Account admission", async () => {
-	const registry = new WebAttachmentUploadSourceRegistry();
-	const preparation = prepareWebAttachmentUploadRuntimeIncarnation(
-		registry,
-		"startup",
-	);
-	const control = JSON.stringify({
-		type: "retireVaults",
-		accountId: "account-a",
-		vaultIds: ["visible-again"],
-	});
-	expect(
-		JSON.parse((await registry.invoke(control, "startup")).controlResponseJson),
-	).toEqual({ type: "invariantViolation" });
-	await preparation;
-	expect(
-		JSON.parse((await registry.invoke(control, "startup")).controlResponseJson),
-	).toEqual({ type: "retired" });
-	expect(
-		JSON.parse(
-			(
-				await registry.invoke(
-					JSON.stringify({ type: "retireAccount", accountId: "account-a" }),
-					"startup",
-				)
-			).controlResponseJson,
-		),
-	).toEqual({ type: "invariantViolation" });
-	expect(
-		JSON.parse(
-			(
-				await registry.invoke(
-					JSON.stringify({
-						type: "completeVaultRetirement",
-						accountId: "account-a",
-						vaultIds: ["visible-again"],
-					}),
-					"startup",
-				)
-			).controlResponseJson,
-		),
-	).toEqual({ type: "retirementCompleted" });
-	expect(() => registry.captureScope("account-a", "visible-again")).toThrow();
-	await commitWebAttachmentUploadRuntimeIncarnation(registry, "startup");
-	expect(() =>
-		registry.captureScope("account-a", "visible-again"),
-	).not.toThrow();
-	await registry.drainClose();
 });

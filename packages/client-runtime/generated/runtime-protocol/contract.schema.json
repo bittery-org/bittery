@@ -8170,7 +8170,6 @@
       "type": "string",
       "enum": [
         "unverified",
-        "retiring",
         "ready",
         "refreshing"
       ]

@@ -44,13 +44,14 @@ fn database(directory: &Path) -> Result<Connection, String> {
     )
     .map_err(|_| "Cannot open actual Vault acceptance Replica".into())
 }
-fn row(
-    connection: &Connection,
-    account: &AccountId,
-    store: i64,
-    id: &str,
-) -> Result<String, String> {
-    connection.query_row("SELECT payload_json FROM replica_rows WHERE account_id=?1 AND store=?2 AND record_id=?3",params![account.as_str(),store,id],|row|row.get(0)).map_err(|_|"Expected durable Vault acceptance record is missing".into())
+fn accepted_row(connection: &Connection, account: &AccountId, id: &str) -> Result<String, String> {
+    connection
+        .query_row(
+            "SELECT payload FROM rows WHERE account_id=?1 AND kind='operation' AND id=?2",
+            params![account.as_str(), id],
+            |row| row.get(0),
+        )
+        .map_err(|_| "Expected durable Vault acceptance record is missing".into())
 }
 fn load(directory: &Path) -> Result<Witness, String> {
     let bytes = Zeroizing::new(
@@ -168,7 +169,7 @@ pub(super) async fn accept(
         };
         accepted.push(Accepted {
             id: operation_id.clone(),
-            payload: row(&database(directory)?, account, 1, &operation_id)?,
+            payload: accepted_row(&database(directory)?, account, &operation_id)?,
         });
     }
     let RuntimeResponse::VaultDeletionAccepted {
@@ -187,7 +188,7 @@ pub(super) async fn accept(
     };
     accepted.push(Accepted {
         id: delete_id.clone(),
-        payload: row(&database(directory)?, account, 1, &delete_id)?,
+        payload: accepted_row(&database(directory)?, account, &delete_id)?,
     });
     let witness = Witness {
         vault_id,
@@ -250,21 +251,13 @@ pub(super) fn verify_pending(account: &AccountId, directory: &Path) -> Result<()
     }
     for accepted in &witness.accepted {
         let original = decode(&accepted.payload)?;
-        let current = decode(&row(&connection, account, 1, &accepted.id)?)?;
-        for field in [
-            "operationId",
-            "kind",
-            "target",
-            "requestFingerprint",
-            "request",
-            "acceptedItemCategory",
-        ] {
+        let current = decode(&accepted_row(&connection, account, &accepted.id)?)?;
+        for field in ["operationId", "kind", "target", "request"] {
             if original.get(field) != current.get(field) {
                 return Err("Accepted Vault race request changed before replay".into());
             }
         }
-        let receipts:i64=connection.query_row("SELECT COUNT(*) FROM replica_rows WHERE account_id=?1 AND store=2 AND record_id=?2",params![account.as_str(),accepted.id],|row|row.get(0)).map_err(|_|"Cannot inspect pre-restart receipts")?;
-        if receipts != 0 {
+        if current["rejected"] != Value::Null {
             return Err("Deletion outcome became known before actual process loss".into());
         }
     }
@@ -300,8 +293,7 @@ pub(super) async fn converge(
                         }
                 })
             });
-            // A retained receipt and the following authoritative Bootstrap are separate duties.
-            // Wait for actual physical purge/journal acknowledgement as well as original outcomes.
+            // The answers and the refresh that removes the Vault are two commits.
             if complete && verify_final(native, account, directory).is_ok() {
                 return Ok::<_, String>(());
             }
@@ -322,7 +314,7 @@ pub(super) async fn converge(
             }
         }
         let physical = verify_final(native, account, directory).err()
-            .unwrap_or_else(|| "Physical Vault retirement completed".into());
+            .unwrap_or_else(|| "The Vault is gone from the store".into());
         format!("Real Server Vault deletion race did not reconcile all five categories: {physical}")
     })??;
     verify_final(native, account, directory)?;
@@ -337,55 +329,29 @@ pub(super) fn verify_final(
 ) -> Result<(), String> {
     let witness = load(directory)?;
     let connection = database(directory)?;
+    // The refused changes stay until the person lets them go. The deletion itself is done.
     for accepted in &witness.accepted {
-        let original = decode(&accepted.payload)?;
-        let receipt = decode(&row(&connection, account, 2, &accepted.id)?)?;
-        for field in ["operationId", "kind", "target", "requestFingerprint"] {
-            if original.get(field) != receipt.get(field) {
-                return Err("Terminal Vault race receipt changed accepted identity".into());
+        let current = accepted_row(&connection, account, &accepted.id);
+        if accepted.id == witness.delete_id {
+            if current.is_ok() {
+                return Err("The applied deletion is still stored".into());
             }
-        }
-        let expected = if accepted.id == witness.delete_id {
-            json!({"type":"vaultApplied","vaultId":witness.vault_id})
-        } else {
-            json!({"type":"rejected","code":"vault_access_denied"})
-        };
-        if receipt.get("result") != Some(&expected) {
-            return Err(
-                "Actual retained Vault race result differs from required Server outcome".into(),
-            );
+        } else if decode(&current?)?["rejected"] != "vault_access_denied" {
+            return Err("A change of the deleted Vault has another outcome".into());
         }
     }
-    let mut statement=connection.prepare("SELECT store,payload_json FROM replica_rows WHERE account_id=?1 AND store IN (0,1,3,6,7,8,9)").map_err(|_|"Cannot inspect retired Vault authority")?;
+    let mut statement = connection
+        .prepare("SELECT id, payload FROM rows WHERE account_id=?1 AND kind<>'operation'")
+        .map_err(|_| "Cannot inspect stored Vaults and Items")?;
     let records = statement
         .query_map([account.as_str()], |row| {
-            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
         })
-        .map_err(|_| "Cannot query retired Vault authority")?;
+        .map_err(|_| "Cannot read stored Vaults and Items")?;
     for entry in records {
-        let (store, payload) = entry.map_err(|_| "Cannot read retired Vault evidence")?;
-        let value = decode(&payload)?;
-        if matches!(store, 0 | 6 | 7 | 9)
-            && (value.get("vaultId").and_then(Value::as_str) == Some(&witness.vault_id)
-                || (store == 6
-                    && value.get("id").and_then(Value::as_str) == Some(&witness.vault_id)))
-        {
-            return Err("Deleted Vault authority or optimistic/capability state survived".into());
-        }
-        if store == 1
-            && witness.accepted.iter().any(|accepted| {
-                value.get("operationId").and_then(Value::as_str) == Some(&accepted.id)
-            })
-        {
-            return Err("Completed Vault race retained an Operation".into());
-        }
-        if store == 3
-            && value
-                .get("vaultIds")
-                .and_then(Value::as_array)
-                .is_some_and(|ids| ids.iter().any(|id| id.as_str() == Some(&witness.vault_id)))
-        {
-            return Err("Deleted Vault cleanup journal remains pending".into());
+        let (id, payload) = entry.map_err(|_| "Cannot read a stored row")?;
+        if id == witness.vault_id || decode(&payload)?["vaultId"] == witness.vault_id {
+            return Err("The deleted Vault is still stored".into());
         }
     }
     let RuntimeProjection::Items(items) = tests::snapshot(

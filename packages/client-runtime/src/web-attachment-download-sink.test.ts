@@ -53,7 +53,7 @@ function begin(capabilityId: string, accountId = "account-one"): string {
 }
 
 describe("Web Attachment Download sink capabilities", () => {
-	test("selective retirement drains its plaintext write and preserves another Vault with the same Attachment", async () => {
+	test("the end of an Account drains its plaintext write and leaves another Account alone", async () => {
 		const registry = await activeRegistry();
 		let release!: () => void;
 		let started!: () => void;
@@ -64,11 +64,11 @@ describe("Web Attachment Download sink capabilities", () => {
 			started = resolve;
 		});
 		const discarded: string[] = [];
-		const add = (vaultId: string, accountId = "account-one") =>
+		const add = (accountId: string) =>
 			registry.grant({
-				scope: registry.captureScope(accountId, vaultId),
+				scope: registry.captureScope(accountId, "vault-one"),
 				accountId,
-				vaultId,
+				vaultId: "vault-one",
 				attachmentId: "same-attachment",
 				sink: {
 					write: async () => {
@@ -77,32 +77,31 @@ describe("Web Attachment Download sink capabilities", () => {
 					},
 					commit: async () => {},
 					discard: async () => {
-						discarded.push(`${accountId}/${vaultId}`);
+						discarded.push(accountId);
 					},
 				},
 			});
-		const hidden = add("hidden");
-		const visible = add("visible");
-		add("hidden", "account-two");
-		const beginScoped = (capabilityId: string, vaultId: string) =>
+		const ending = add("account-one");
+		const other = add("account-two");
+		const beginScoped = (capabilityId: string, accountId: string) =>
 			control({
 				type: "begin",
 				capabilityId,
-				accountId: "account-one",
-				vaultId,
+				accountId,
+				vaultId: "vault-one",
 				attachmentId: "same-attachment",
 				requestScope: capabilityId,
 			});
 		expect(
 			await registry.invoke(
-				beginScoped(hidden, "hidden"),
+				beginScoped(ending, "account-one"),
 				undefined,
 				runtimeScope,
 			),
 		).toBe('{"type":"begun"}');
 		const bytes = new Uint8Array([8]);
 		const write = registry.invoke(
-			control({ type: "write", capabilityId: hidden }),
+			control({ type: "write", capabilityId: ending }),
 			bytes,
 			runtimeScope,
 		);
@@ -111,9 +110,8 @@ describe("Web Attachment Download sink capabilities", () => {
 		const retire = registry
 			.invoke(
 				control({
-					type: "retireVaults",
+					type: "retireAccount",
 					accountId: "account-one",
-					vaultIds: ["hidden"],
 				}),
 				undefined,
 				runtimeScope,
@@ -122,17 +120,17 @@ describe("Web Attachment Download sink capabilities", () => {
 				finished = true;
 				return value;
 			});
-		expect(() => add("hidden")).toThrow();
+		expect(() => add("account-one")).toThrow();
 		await Promise.resolve();
 		expect(finished).toBe(false);
 		release();
 		await write;
 		expect(await retire).toBe('{"type":"retired"}');
 		expect([...bytes]).toEqual([0]);
-		expect(discarded).toEqual(["account-one/hidden"]);
+		expect(discarded).toEqual(["account-one"]);
 		expect(
 			await registry.invoke(
-				beginScoped(visible, "visible"),
+				beginScoped(other, "account-two"),
 				undefined,
 				runtimeScope,
 			),
@@ -145,7 +143,7 @@ describe("Web Attachment Download sink capabilities", () => {
 			identity: () => `bounded-${next++}`,
 		});
 		const capabilities = Array.from(
-			{ length: MAX_ATTACHMENT_DOWNLOAD_SINK_IDENTITIES - 3 },
+			{ length: MAX_ATTACHMENT_DOWNLOAD_SINK_IDENTITIES - 2 },
 			() => grant(registry),
 		);
 		expect(() => grant(registry)).toThrow("capacity");
@@ -177,7 +175,7 @@ describe("Web Attachment Download sink capabilities", () => {
 			identity: () => `expiring-${next++}`,
 		});
 		const capabilities = Array.from(
-			{ length: MAX_ATTACHMENT_DOWNLOAD_SINK_IDENTITIES - 3 },
+			{ length: MAX_ATTACHMENT_DOWNLOAD_SINK_IDENTITIES - 2 },
 			() =>
 				registry.grant({
 					scope: registry.captureScope("account-one", "vault-one"),
@@ -201,7 +199,7 @@ describe("Web Attachment Download sink capabilities", () => {
 				runtimeScope,
 			),
 		).toBe('{"type":"invariantViolation"}');
-		expect(discards).toBe(MAX_ATTACHMENT_DOWNLOAD_SINK_IDENTITIES - 3);
+		expect(discards).toBe(MAX_ATTACHMENT_DOWNLOAD_SINK_IDENTITIES - 2);
 		expect(() => grant(registry)).not.toThrow();
 	});
 	test("requires the trusted Runtime handshake before a grant", () => {
@@ -1050,7 +1048,7 @@ describe("Web Attachment Download sink capabilities", () => {
 				runtimeScope,
 			),
 		).toBe('{"type":"retired"}');
-		for (let index = 0; index < 1017; index += 1) {
+		for (let index = 0; index < 1019; index += 1) {
 			registry.grant({
 				scope: registry.captureScope("live-account", "vault-one"),
 				accountId: "live-account",
@@ -1140,7 +1138,7 @@ describe("Web Attachment Download sink capabilities", () => {
 		const registry = await activeRegistry({
 			identity: () => `runtime-slot-${next++}`,
 		});
-		const capabilities = Array.from({ length: 1020 }, () => grant(registry));
+		const capabilities = Array.from({ length: 1021 }, () => grant(registry));
 		for (const capabilityId of capabilities) {
 			expect(
 				await registry.invoke(
@@ -1209,7 +1207,7 @@ describe("Web Attachment Download sink capabilities", () => {
 			identity: () => `burst-${next++}`,
 		});
 		const capabilities = Array.from(
-			{ length: MAX_ATTACHMENT_DOWNLOAD_SINK_IDENTITIES - 3 },
+			{ length: MAX_ATTACHMENT_DOWNLOAD_SINK_IDENTITIES - 2 },
 			() =>
 				registry.grant({
 					scope: registry.captureScope("account-one", "vault-one"),
@@ -1242,7 +1240,7 @@ describe("Web Attachment Download sink capabilities", () => {
 			);
 		}
 		await Promise.resolve();
-		expect(discards).toBe(MAX_ATTACHMENT_DOWNLOAD_SINK_IDENTITIES - 3);
+		expect(discards).toBe(MAX_ATTACHMENT_DOWNLOAD_SINK_IDENTITIES - 2);
 		release();
 		await Promise.all(repeatedInvocations);
 		await registry.invoke(
@@ -1300,82 +1298,4 @@ describe("Web Attachment Download sink capabilities", () => {
 			await registry.drainClose();
 		}
 	});
-});
-
-test("startup Vault cleanup owns only the prepared Runtime and survives commit", async () => {
-	const registry = new WebAttachmentDownloadSinkRegistry();
-	await prepareWebAttachmentDownloadRuntimeIncarnation(registry, "startup");
-	const retiring = control({
-		type: "retireVaults",
-		accountId: "account-a",
-		vaultIds: ["hidden"],
-	});
-	expect(await registry.invoke(retiring, undefined, "foreign")).toBe(
-		'{"type":"invariantViolation"}',
-	);
-	expect(await registry.invoke(retiring, undefined, "startup")).toBe(
-		'{"type":"retired"}',
-	);
-	expect(() => registry.captureScope("account-a", "visible")).toThrow();
-	await commitWebAttachmentDownloadRuntimeIncarnation(registry, "startup");
-	expect(() => registry.captureScope("account-a", "hidden")).toThrow();
-	expect(() => registry.captureScope("account-a", "visible")).not.toThrow();
-	expect(() => registry.captureScope("account-b", "hidden")).not.toThrow();
-	expect(
-		await registry.invoke(
-			control({
-				type: "completeVaultRetirement",
-				accountId: "account-a",
-				vaultIds: ["hidden"],
-			}),
-			undefined,
-			"startup",
-		),
-	).toBe('{"type":"retirementCompleted"}');
-	expect(() => registry.captureScope("account-a", "hidden")).not.toThrow();
-	await registry.drainClose();
-});
-
-test("prepared cleanup waits for prepare and cannot broaden Account admission", async () => {
-	const registry = new WebAttachmentDownloadSinkRegistry();
-	const preparation = prepareWebAttachmentDownloadRuntimeIncarnation(
-		registry,
-		"startup",
-	);
-	const retiring = control({
-		type: "retireVaults",
-		accountId: "account-a",
-		vaultIds: ["visible-again"],
-	});
-	expect(await registry.invoke(retiring, undefined, "startup")).toBe(
-		'{"type":"invariantViolation"}',
-	);
-	await preparation;
-	expect(await registry.invoke(retiring, undefined, "startup")).toBe(
-		'{"type":"retired"}',
-	);
-	expect(
-		await registry.invoke(
-			control({ type: "retireAccount", accountId: "account-a" }),
-			undefined,
-			"startup",
-		),
-	).toBe('{"type":"invariantViolation"}');
-	expect(
-		await registry.invoke(
-			control({
-				type: "completeVaultRetirement",
-				accountId: "account-a",
-				vaultIds: ["visible-again"],
-			}),
-			undefined,
-			"startup",
-		),
-	).toBe('{"type":"retirementCompleted"}');
-	expect(() => registry.captureScope("account-a", "visible-again")).toThrow();
-	await commitWebAttachmentDownloadRuntimeIncarnation(registry, "startup");
-	expect(() =>
-		registry.captureScope("account-a", "visible-again"),
-	).not.toThrow();
-	await registry.drainClose();
 });
