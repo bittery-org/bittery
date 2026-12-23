@@ -82,7 +82,6 @@ async fn apply_update(
     user_id: &str,
     request_client_id: Option<&str>,
     input: &UpdateVaultInput,
-    object_storage: &dyn storage::ObjectStorage,
 ) -> Result<Option<UpdatedVault>, AppError> {
     let Some(current) = lock_vault(transaction, user_id, &input.vault_id).await? else {
         return Ok(None);
@@ -109,22 +108,12 @@ async fn apply_update(
         .image_key
         .clone()
         .unwrap_or_else(|| current.image_key.clone());
-    super::super::vault_image_cleanup::prepare_change(
+    super::super::stored_object_cleanup::prepare_change(
         transaction,
         current.image_key.as_deref(),
         image_key.as_deref(),
     )
     .await?;
-    if image_key != current.image_key {
-        if let Some(key) = image_key.as_deref() {
-            let exists = object_storage.head(key).await.map_err(|_| {
-                AppError::internal("Failed to verify Vault image object before adoption")
-            })?;
-            if exists.is_none() {
-                return Err(AppError::bad_request("Vault image object is absent"));
-            }
-        }
-    }
     query("UPDATE vault SET name=$1,icon=$2,image_key=$3,updated_at=$4 WHERE id=$5")
         .bind(&name)
         .bind(&icon)
@@ -153,6 +142,25 @@ async fn apply_update(
     }))
 }
 
+async fn assert_own_image_upload(
+    object_storage: &dyn storage::ObjectStorage,
+    user_id: &str,
+    vault_id: &str,
+    key: &str,
+) -> Result<(), AppError> {
+    if !key.starts_with(&storage::vault_image_prefix(user_id, vault_id)) {
+        return Err(AppError::bad_request(
+            "The Vault image must be uploaded for this Vault first",
+        ));
+    }
+    object_storage
+        .head(key)
+        .await
+        .map_err(|_| AppError::internal("Failed to verify Vault image object before adoption"))?
+        .map(|_| ())
+        .ok_or_else(|| AppError::bad_request("Vault image object is absent"))
+}
+
 pub(crate) async fn update_vault(
     pool: &PgPool,
     object_storage: &dyn storage::ObjectStorage,
@@ -161,25 +169,22 @@ pub(crate) async fn update_vault(
     input: UpdateVaultInput,
 ) -> Result<UpdateVaultResponse, AppError> {
     validate_update(&input, false)?;
+    if let Some(Some(key)) = &input.image_key {
+        assert_own_image_upload(object_storage, user_id, &input.vault_id, key).await?;
+    }
     let mut transaction = begin_sync_event_transaction(pool)
         .await
         .map_err(|error| database_error(error, "Failed to start Vault update"))?;
-    let updated = apply_update(
-        &mut transaction,
-        user_id,
-        request_client_id,
-        &input,
-        object_storage,
-    )
-    .await?
-    .ok_or_else(|| AppError::forbidden("Access denied"))?;
+    let updated = apply_update(&mut transaction, user_id, request_client_id, &input)
+        .await?
+        .ok_or_else(|| AppError::forbidden("Access denied"))?;
     transaction
         .commit()
         .await
         .map_err(|error| database_error(error, "Failed to commit Vault update"))?;
     if let Some(obsolete) = updated.obsolete_image {
         let _ =
-            super::super::vault_image_cleanup::cleanup_key(pool, object_storage, &obsolete).await;
+            super::super::stored_object_cleanup::cleanup_key(pool, object_storage, &obsolete).await;
     }
     Ok(UpdateVaultResponse {
         id: input.vault_id,
@@ -208,12 +213,6 @@ async fn apply_delete(
     if vault.role != VaultRole::Owner {
         return Ok(None);
     }
-    super::super::vault_image_cleanup::prepare_change(
-        transaction,
-        vault.image_key.as_deref(),
-        None,
-    )
-    .await?;
     let member_rows = query_as::<_, DbVaultMemberAccessRow>(
         "SELECT user_id FROM vault_key WHERE vault_id=$1 ORDER BY created_at ASC FOR UPDATE",
     )
@@ -280,7 +279,7 @@ pub(crate) async fn delete_vault(
         .map_err(|error| database_error(error, "Failed to commit Vault deletion"))?;
     if let Some(obsolete) = deleted.obsolete_image {
         let _ =
-            super::super::vault_image_cleanup::cleanup_key(pool, object_storage, &obsolete).await;
+            super::super::stored_object_cleanup::cleanup_key(pool, object_storage, &obsolete).await;
     }
     Ok(SuccessResponse { success: true })
 }
@@ -421,11 +420,9 @@ async fn execute_vault_mutation(
         .await?;
     }
     let obsolete_image = match &mutation {
-        VaultMutation::Update(input) => {
-            apply_update(&mut transaction, user_id, None, input, object_storage)
-                .await?
-                .map(|updated| updated.obsolete_image)
-        }
+        VaultMutation::Update(input) => apply_update(&mut transaction, user_id, None, input)
+            .await?
+            .map(|updated| updated.obsolete_image),
         VaultMutation::Delete { vault, client_id } => {
             apply_delete(&mut transaction, user_id, client_id.as_deref(), vault)
                 .await?
@@ -488,7 +485,7 @@ async fn execute_vault_mutation(
         .map_err(|error| database_error(error, "Failed to commit retained Vault mutation"))?;
     if let Some(Some(obsolete)) = obsolete_image {
         let _ =
-            super::super::vault_image_cleanup::cleanup_key(pool, object_storage, &obsolete).await;
+            super::super::stored_object_cleanup::cleanup_key(pool, object_storage, &obsolete).await;
     }
     Ok(OperationResolution::Outcome {
         outcome: OperationOutcome::new_vault_mutation(kind, operation_id, result),

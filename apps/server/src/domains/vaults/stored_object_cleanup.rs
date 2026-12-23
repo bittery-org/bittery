@@ -1,5 +1,7 @@
-//! Published-image deletion duties share the existing Vault-image cleanup runner.
-//! The exact object lock serializes catalog adoption, staging and physical deletion.
+//! Deletes stored files that nothing refers to any more: Attachments and Vault images.
+//!
+//! Database triggers queue the key of every deleted Attachment and Vault, replacing an image queues
+//! the old one. The lock on a key serializes its adoption, staging and physical deletion.
 use crate::{
     error::AppError,
     integrations::storage::ObjectStorage,
@@ -17,8 +19,8 @@ pub(crate) async fn lock_objects(
     for key in keys {
         acquire_advisory_lock(
             &mut **transaction,
-            &format!("vault-image-object:{}:{key}", key.len()),
-            "Failed to lock Vault image object",
+            &format!("stored-object:{}:{key}", key.len()),
+            "Failed to lock stored object",
         )
         .await?;
     }
@@ -35,12 +37,12 @@ pub(super) async fn prepare_change(
     lock_objects(transaction, &keys).await?;
     if old != new {
         if let Some(old) = old {
-            query("INSERT INTO vault_image_cleanup(object_key) VALUES($1) ON CONFLICT(object_key) DO NOTHING")
+            query("INSERT INTO stored_object_cleanup(object_key) VALUES($1) ON CONFLICT(object_key) DO NOTHING")
                 .bind(old).execute(&mut **transaction).await.map_err(|error|database_error(error,"Failed to retain obsolete Vault image cleanup"))?;
         }
     }
     if let Some(new) = new {
-        query("DELETE FROM vault_image_cleanup WHERE object_key=$1")
+        query("DELETE FROM stored_object_cleanup WHERE object_key=$1")
             .bind(new)
             .execute(&mut **transaction)
             .await
@@ -55,11 +57,11 @@ pub(crate) async fn is_referenced(
     transaction: &mut Transaction<'_, Postgres>,
     key: &str,
 ) -> Result<bool, AppError> {
-    query_scalar("SELECT EXISTS(SELECT 1 FROM vault WHERE image_key=$1)")
+    query_scalar("SELECT EXISTS(SELECT 1 FROM vault WHERE image_key=$1) OR EXISTS(SELECT 1 FROM item_attachment WHERE storage_key=$1)")
         .bind(key)
         .fetch_one(&mut **transaction)
         .await
-        .map_err(|error| database_error(error, "Failed to inspect current Vault image references"))
+        .map_err(|error| database_error(error, "Failed to inspect stored object references"))
 }
 
 /// An immediate post-commit attempt and the scheduled runner use this same durable duty.
@@ -72,15 +74,15 @@ pub(crate) async fn cleanup_key(
     let mut transaction = pool
         .begin()
         .await
-        .map_err(|error| database_error(error, "Failed to begin Vault image cleanup"))?;
+        .map_err(|error| database_error(error, "Failed to begin stored object cleanup"))?;
     lock_objects(&mut transaction, &[key]).await?;
     let pending = query_scalar::<_, String>(
-        "SELECT object_key FROM vault_image_cleanup WHERE object_key=$1 FOR UPDATE",
+        "SELECT object_key FROM stored_object_cleanup WHERE object_key=$1 FOR UPDATE",
     )
     .bind(key)
     .fetch_optional(&mut *transaction)
     .await
-    .map_err(|error| database_error(error, "Failed to inspect Vault image cleanup"))?;
+    .map_err(|error| database_error(error, "Failed to inspect stored object cleanup"))?;
     if pending.is_none() {
         return Ok(0);
     }
@@ -97,18 +99,18 @@ pub(crate) async fn cleanup_key(
             return Ok(0);
         }
         storage.delete(key).await.map_err(|_| {
-            AppError::internal("Vault image deletion failed; cleanup remains pending")
+            AppError::internal("Stored object deletion failed; cleanup remains pending")
         })?;
     }
-    let result = query("DELETE FROM vault_image_cleanup WHERE object_key=$1")
+    let result = query("DELETE FROM stored_object_cleanup WHERE object_key=$1")
         .bind(key)
         .execute(&mut *transaction)
         .await
-        .map_err(|error| database_error(error, "Failed to finish Vault image cleanup"))?;
+        .map_err(|error| database_error(error, "Failed to finish stored object cleanup"))?;
     transaction
         .commit()
         .await
-        .map_err(|error| database_error(error, "Failed to commit Vault image cleanup"))?;
+        .map_err(|error| database_error(error, "Failed to commit stored object cleanup"))?;
     Ok(if referenced {
         0
     } else {
@@ -120,29 +122,35 @@ pub(crate) async fn cleanup_pending(
     pool: &PgPool,
     storage: &dyn ObjectStorage,
 ) -> Result<u64, AppError> {
-    let candidates = query_scalar::<_, String>(
-        "SELECT object_key FROM vault_image_cleanup ORDER BY last_attempted_at,created_at,object_key LIMIT 100",
-    )
-    .fetch_all(pool)
-    .await
-    .map_err(|error| database_error(error, "Failed to select Vault image cleanup"))?;
-    let mut deleted = 0;
-    for key in candidates {
-        match cleanup_key(pool, storage, &key).await {
-            Ok(count) => deleted += count,
-            Err(_) => {
-                tracing::warn!("Vault image deletion remains pending for the next cleanup pass")
+    let mut total = 0;
+    loop {
+        let candidates = query_scalar::<_, String>(
+            "SELECT object_key FROM stored_object_cleanup ORDER BY last_attempted_at,created_at,object_key LIMIT 100",
+        )
+        .fetch_all(pool)
+        .await
+        .map_err(|error| database_error(error, "Failed to select stored object cleanup"))?;
+        let mut deleted = 0;
+        for key in &candidates {
+            match cleanup_key(pool, storage, key).await {
+                Ok(count) => deleted += count,
+                Err(_) => {
+                    tracing::warn!("Stored object deletion remains pending for the next pass")
+                }
             }
+            // Outside the failed deletion's transaction, so a batch of failing objects yields to
+            // the ones behind it.
+            query("UPDATE stored_object_cleanup SET last_attempted_at=NOW() WHERE object_key=$1")
+                .bind(key)
+                .execute(pool)
+                .await
+                .map_err(|error| {
+                    database_error(error, "Failed to rotate stored object cleanup attempts")
+                })?;
         }
-        // This is intentionally outside the failed/deferred deletion transaction. A full batch of
-        // failed objects must yield to later duties without losing any physical cleanup evidence.
-        query("UPDATE vault_image_cleanup SET last_attempted_at=NOW() WHERE object_key=$1")
-            .bind(&key)
-            .execute(pool)
-            .await
-            .map_err(|error| {
-                database_error(error, "Failed to rotate Vault image cleanup attempts")
-            })?;
+        total += deleted;
+        if deleted == 0 {
+            return Ok(total);
+        }
     }
-    Ok(deleted)
 }

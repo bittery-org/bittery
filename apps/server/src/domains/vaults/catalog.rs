@@ -7,6 +7,7 @@ use serde_json::json;
 use sqlx::{query, query_as, query_scalar, PgPool, Postgres, Transaction};
 use time::OffsetDateTime;
 
+use super::access::load_vault_access;
 use super::pagination::{bounded_page_ids, ItemPageWeight, VAULT_PAGE_QUERY_BYTES};
 use super::{
     ByteBoundedPage, ConvertVaultTypeInput, ConvertVaultTypeResponse, CreateVaultImageUploadInput,
@@ -25,7 +26,7 @@ use crate::{
             BillingPlan, BillingStatus, OperationRejectionCode, SyncEntityType, SyncEventType,
             VaultRole, VaultType,
         },
-        models::{DbTeamBillingEntitlementRow, DbVaultRoleRow},
+        models::DbTeamBillingEntitlementRow,
     },
     domains::{
         billing::entitlements::{
@@ -222,24 +223,12 @@ pub(crate) async fn create_vault_image_upload(
     if !input.content_type.starts_with("image/") {
         return Err(AppError::bad_request("Only image uploads are allowed"));
     }
-    if let Some(vault_id) = input.vault_id.as_deref() {
-        let role = query_as::<_, DbVaultRoleRow>(
-			"SELECT vault_id, role::text AS role FROM vault_key WHERE vault_id = $1 AND user_id = $2 LIMIT 1",
-		)
-		.bind(vault_id)
-		.bind(user_id)
-		.fetch_optional(pool)
-		.await
-		.map_err(|error| database_error(error, "Failed to load vault role"))?;
-        let Some(role) = role else {
-            return Err(AppError::forbidden("Access denied"));
-        };
-        if !role.role.can_manage() {
-            return Err(AppError::forbidden("Access denied"));
-        }
+    let access = load_vault_access(pool, &input.vault_id, user_id).await?;
+    if !access.role.can_manage() {
+        return Err(AppError::forbidden("Access denied"));
     }
 
-    let key = storage::create_vault_image_key(user_id, input.vault_id.as_deref(), &input.file_name);
+    let key = storage::create_vault_image_key(user_id, &input.vault_id, &input.file_name);
     object_storage
         .presign_upload(&key, &input.content_type, None, None, None)
         .await
@@ -662,7 +651,7 @@ async fn insert_vault(
     team_id: Option<&str>,
     input: &CreateVaultInput,
 ) -> Result<(), AppError> {
-    super::vault_image_cleanup::prepare_change(transaction, None, input.image_key.as_deref())
+    super::stored_object_cleanup::prepare_change(transaction, None, input.image_key.as_deref())
         .await?;
     query(
 		"INSERT INTO vault (id, name, type, icon, image_key, created_by_id, team_id, created_at, updated_at) VALUES ($1, $2, $3::vault_type, $4, $5, $6, $7, $8, $8)",

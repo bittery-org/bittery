@@ -842,13 +842,6 @@ pub(crate) async fn delete_vault_attachment(
         }
         VaultRole::ReadOnly => return Err(AppError::forbidden("Access denied")),
     }
-    object_storage
-        .delete(&attachment.storage_key)
-        .await
-        .map_err(|error| {
-            tracing::error!(error = %error, "Internal error");
-            AppError::internal("An internal error occurred")
-        })?;
     let item_version = load_item_row(&mut *transaction, &attachment.item_id)
         .await?
         .version;
@@ -877,6 +870,10 @@ pub(crate) async fn delete_vault_attachment(
         .commit()
         .await
         .map_err(|error| database_error(error, "Failed to commit attachment delete"))?;
+    // The deletion has queued the file. If this first attempt fails, the cleanup job repeats it.
+    let _ =
+        super::stored_object_cleanup::cleanup_key(pool, object_storage, &attachment.storage_key)
+            .await;
     Ok(SuccessResponse { success: true })
 }
 

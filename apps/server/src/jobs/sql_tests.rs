@@ -15,7 +15,8 @@ use crate::integrations::storage::{
     ObjectStorage, PresignedUploadResult, StorageError, StorageObjectHead,
 };
 use crate::test_support::{
-    seed_item, seed_team, seed_user, seed_vault, with_api_test_app, RecordingObjectStorage,
+    overtaken_by, seed_item, seed_team, seed_user, seed_vault, with_api_test_app,
+    RecordingObjectStorage,
 };
 
 struct ClaimObservingStorage {
@@ -682,6 +683,34 @@ async fn tombstone_cleanup_deletes_only_old_items_and_emits_sync_events() {
         .await
         .expect("permanent deletion sync event should exist");
         assert_eq!(event, r#"{"reason":"tombstone_cleanup"}"#);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn an_item_restored_while_the_tombstone_cleanup_waits_survives() {
+    with_api_test_app("jobs_tombstone_restore", |app| async move {
+        seed_user(&app.pool, "user", "User", "restore@example.com").await;
+        seed_vault(&app.pool, "vault", "Vault", "personal", "user", None).await;
+        seed_item(&app.pool, "item", "vault", "login", "data", "iv", "user").await;
+        query("UPDATE item SET deleted_at = now() - INTERVAL '91 days'")
+            .execute(&app.pool)
+            .await
+            .unwrap();
+
+        let deleted = overtaken_by(
+            &app.pool,
+            "UPDATE item SET deleted_at = NULL, version = version + 1",
+            cleanup_tombstones(&app.pool),
+        )
+        .await;
+
+        assert_eq!(deleted.unwrap(), 0);
+        let events: i64 = query_scalar("SELECT COUNT(*) FROM sync_event")
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
+        assert_eq!(events, 0);
     })
     .await;
 }

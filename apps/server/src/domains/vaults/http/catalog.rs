@@ -282,7 +282,7 @@ pub(super) async fn create_image_upload(
             state.object_storage.as_ref(),
             &auth.session.user_id,
             vault::CreateVaultImageUploadInput {
-                vault_id: Some(vault_id),
+                vault_id,
                 file_name: body.file_name,
                 content_type: body.content_type,
             },

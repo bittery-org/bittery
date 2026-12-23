@@ -377,6 +377,41 @@ pub(super) async fn grant(
     })
 }
 
+struct SeenUpload {
+    reservation_id: String,
+    expires_at: OffsetDateTime,
+    object: Option<storage::StorageObjectHead>,
+}
+
+/// Asks the storage service about an upload before anything is locked, because that may take long.
+async fn look_at_upload(
+    pool: &PgPool,
+    object_storage: &dyn storage::ObjectStorage,
+    user_id: &str,
+    attachment_id: &str,
+) -> Result<Option<SeenUpload>, AppError> {
+    let Some((reservation_id, expires_at, storage_key)) = query_as::<_, (String, OffsetDateTime, String)>(
+        "SELECT id,expires_at,storage_key FROM pending_attachment_upload WHERE attachment_id=$1 AND created_by=$2 AND consumed_at IS NULL",
+    )
+    .bind(attachment_id)
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|e| database_error(e, "Failed to load Attachment reservation"))?
+    else {
+        return Ok(None);
+    };
+    let object = object_storage
+        .head(&storage_key)
+        .await
+        .map_err(|_| AppError::internal("Attachment object verification failed"))?;
+    Ok(Some(SeenUpload {
+        reservation_id,
+        expires_at,
+        object,
+    }))
+}
+
 pub(super) async fn register(
     pool: &PgPool,
     object_storage: &dyn storage::ObjectStorage,
@@ -386,6 +421,7 @@ pub(super) async fn register(
     request_client_id: Option<&str>,
     input: CreateAttachmentInput,
 ) -> Result<CreateAttachmentResponse, AppError> {
+    let seen = look_at_upload(pool, object_storage, user_id, &input.attachment_id).await?;
     let mut scope = authority(pool, mode, user_id, &input.item_id).await?;
     if input.envelope_version != ATTACHMENT_ENVELOPE_VERSION {
         return Err(AppError::bad_request(
@@ -456,16 +492,18 @@ pub(super) async fn register(
         Some(&reservation.id),
     )
     .await?;
-    let uploaded_object = tokio::time::timeout(
-        std::time::Duration::from_secs(30),
-        object_storage.head(&input.storage_key),
-    )
-    .await
-    .map_err(|_| AppError::retryable_conflict("Attachment object verification timed out"))?
-    .map_err(|_| AppError::internal("Attachment object verification failed"))?
-    .ok_or_else(|| {
-        AppError::bad_request("Uploaded attachment does not match the reserved encrypted size.")
-    })?;
+    // Under a renewed lease the file that was seen may have been cleaned up and uploaded again.
+    let uploaded_object = seen
+        .filter(|seen| {
+            seen.reservation_id == reservation.id && seen.expires_at == reservation.expires_at
+        })
+        .ok_or_else(|| {
+            AppError::retryable_conflict("The upload reservation changed. Retry the request.")
+        })?
+        .object
+        .ok_or_else(|| {
+            AppError::bad_request("Uploaded attachment does not match the reserved encrypted size.")
+        })?;
     if uploaded_object.size != i64::from(reservation.storage_size) {
         return Err(AppError::bad_request(
             "Uploaded attachment does not match the reserved encrypted size.",
@@ -477,11 +515,6 @@ pub(super) async fn register(
     {
         return Err(AppError::bad_request(
             "Uploaded attachment does not match the reserved ciphertext.",
-        ));
-    }
-    if reservation.expires_at <= OffsetDateTime::now_utc() {
-        return Err(AppError::bad_request(
-            "Invalid or expired attachment upload reservation",
         ));
     }
     insert_registered_attachment(

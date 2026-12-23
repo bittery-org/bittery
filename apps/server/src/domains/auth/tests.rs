@@ -1443,6 +1443,15 @@ async fn account_deletion_removes_populated_personal_ownership_and_replays() {
                 "unexpected Account ownership count in {table}"
             );
         }
+        let files: Vec<String> = query_scalar("SELECT object_key FROM stored_object_cleanup")
+            .fetch_all(&app.pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            files.len(),
+            1,
+            "the Attachment's file is still to be deleted"
+        );
         let unrelated = app
             .api_json(
                 Method::GET,

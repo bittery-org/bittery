@@ -159,7 +159,7 @@ pub(crate) async fn grant_vault_image_staging(
             "Vault image Operation already has a retained outcome",
         ));
     }
-    super::vault_image_cleanup::lock_objects(&mut transaction, &[&key]).await?;
+    super::stored_object_cleanup::lock_objects(&mut transaction, &[&key]).await?;
     let existing = query_as::<_, (String, i64, String)>(
         "SELECT binding_fingerprint, generation, COALESCE((SELECT state FROM vault_image_staging WHERE user_id = $1 AND operation_id = $2), 'absent') FROM vault_image_staging_generation WHERE user_id = $1 AND operation_id = $2",
     )
@@ -417,7 +417,7 @@ pub(crate) async fn confirm_vault_image_staging(
             "Operation ID was reused with a different Vault image binding",
         ));
     }
-    super::vault_image_cleanup::lock_objects(&mut transaction, &[&object_key(user_id, binding)])
+    super::stored_object_cleanup::lock_objects(&mut transaction, &[&object_key(user_id, binding)])
         .await?;
     let status = query_as::<_, (String, String, i64, OffsetDateTime)>(
         "SELECT object_key, state, generation, lease_expires_at FROM vault_image_staging WHERE user_id = $1 AND operation_id = $2 FOR UPDATE",

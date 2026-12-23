@@ -1,4 +1,4 @@
-pub(crate) mod vault_image_cleanup;
+pub(crate) mod stored_object_cleanup;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -84,7 +84,7 @@ pub struct VaultIdInput {
 #[serde(rename_all = "camelCase")]
 #[serde(deny_unknown_fields)]
 pub struct CreateVaultImageUploadInput {
-    pub vault_id: Option<String>,
+    pub vault_id: String,
     pub file_name: String,
     pub content_type: String,
 }
@@ -429,4 +429,4 @@ attachment_download_shape!(service_struct {
 });
 
 #[cfg(test)]
-mod vault_image_cleanup_tests;
+mod stored_object_cleanup_tests;

@@ -166,17 +166,11 @@ async fn durable_registration_cannot_consume_a_lease_that_expires_during_object_
                 let remaining = (expires-OffsetDateTime::now_utc()).whole_milliseconds().max(0) as u64;
                 tokio::time::sleep(std::time::Duration::from_millis(remaining+100)).await;
             }
-            // Cleanup selected the now-expired lease must wait for the same lock throughout
-            // HEAD. Once registration refuses, it can safely delete and reschedule the object.
-            let cleanup_pool=app.pool.clone();
-            let cleanup_storage=app.state.object_storage.clone();
-            let cleanup=tokio::spawn(async move { cleanup_pending_attachment_uploads(&cleanup_pool,cleanup_storage.as_ref()).await });
-            let cleanup_waiting=wait_for_advisory_waiters(&app.pool,1).await;
+            // Nothing is locked during HEAD, so the cleanup takes the expired object meanwhile.
+            let cleaned = cleanup_pending_attachment_uploads(&app.pool,app.state.object_storage.as_ref()).await.unwrap();
             release.notify_one();
             let result = tokio::time::timeout(std::time::Duration::from_secs(5),request).await.unwrap().unwrap();
-            let cleaned=tokio::time::timeout(std::time::Duration::from_secs(5),cleanup).await.unwrap().unwrap().unwrap();
             entered.expect("registration should reach held object verification before expiry");
-            assert!(cleanup_waiting,"cleanup must conserve the reservation lock across HEAD");
             assert_eq!(cleaned,1);
             assert_eq!(result.status, StatusCode::BAD_REQUEST, "expired lease cannot publish metadata: {}", result.body);
             assert_eq!(query_scalar::<_, i64>("SELECT COUNT(*) FROM item_attachment WHERE id=$1").bind(id).fetch_one(&app.pool).await.unwrap(),0);

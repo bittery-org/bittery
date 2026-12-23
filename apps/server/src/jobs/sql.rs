@@ -1,13 +1,10 @@
-use rand::Rng;
 use sqlx::{query, query_as, query_scalar, PgPool};
 use time::{Duration, OffsetDateTime};
 use tracing::{error, info};
 
 use crate::{
-    db::events::{begin_sync_event_transaction, lock_sync_event_order},
-    db::models::{DbPendingAttachmentUploadRow, DbTombstoneCandidate},
-    integrations::storage,
-    shared::transaction::acquire_operation_lock,
+    db::events::begin_sync_event_transaction, db::models::DbPendingAttachmentUploadRow,
+    integrations::storage, shared::transaction::acquire_operation_lock,
 };
 
 const EXPIRED_SESSION_BATCH_SIZE: i64 = 1000;
@@ -369,14 +366,17 @@ pub async fn cleanup_vault_image_staging(
             transaction.rollback().await?;
             continue;
         };
-        crate::domains::vaults::vault_image_cleanup::lock_objects(&mut transaction, &[&object_key])
-            .await?;
+        crate::domains::vaults::stored_object_cleanup::lock_objects(
+            &mut transaction,
+            &[&object_key],
+        )
+        .await?;
         #[cfg(test)]
         crate::test_support::fail_vault_image_database_boundary(
             &operation_id,
             crate::test_support::VaultImageDatabaseBoundary::RowSelection,
         )?;
-        if !crate::domains::vaults::vault_image_cleanup::is_referenced(
+        if !crate::domains::vaults::stored_object_cleanup::is_referenced(
             &mut transaction,
             &object_key,
         )
@@ -407,110 +407,51 @@ pub async fn cleanup_vault_image_staging(
         transaction.commit().await?;
         deleted += result.rows_affected();
     }
-    deleted +=
-        crate::domains::vaults::vault_image_cleanup::cleanup_pending(pool, object_storage).await?;
     Ok(deleted)
 }
 
 pub async fn cleanup_tombstones(pool: &PgPool) -> Result<u64, sqlx::Error> {
     let cutoff = OffsetDateTime::now_utc() - Duration::days(TOMBSTONE_RETENTION_DAYS);
     let mut total_deleted = 0;
-    let mut total_events = 0;
 
     loop {
-        let candidates = query_as::<_, DbTombstoneCandidate>(
-			"SELECT id, vault_id, last_modified_by, version FROM item WHERE deleted_at IS NOT NULL AND deleted_at < $1 LIMIT $2",
-		)
-		.bind(cutoff)
-		.bind(TOMBSTONE_BATCH_SIZE)
-		.fetch_all(pool)
-		.await?;
-
-        if candidates.is_empty() {
+        // Only the rows that are still in the Trash at this turn in the write order go, so an Item
+        // that somebody restored while the job waited survives.
+        let mut transaction = begin_sync_event_transaction(pool).await?;
+        let deleted = query(
+            r#"
+            WITH deleted AS (
+                DELETE FROM item
+                WHERE id IN (SELECT id FROM item WHERE deleted_at < $1 LIMIT $2)
+                RETURNING id, vault_id, last_modified_by, version
+            )
+            INSERT INTO sync_event (id, event_type, entity_id, entity_type, vault_id, user_id, version, metadata)
+            SELECT 'syncevt_' || replace(gen_random_uuid()::text, '-', ''), 'item_permanently_deleted',
+                   id, 'item', vault_id, last_modified_by, version, '{"reason":"tombstone_cleanup"}'
+            FROM deleted
+            "#,
+        )
+        .bind(cutoff)
+        .bind(TOMBSTONE_BATCH_SIZE)
+        .execute(transaction.as_mut())
+        .await?
+        .rows_affected();
+        transaction.commit().await?;
+        if deleted == 0 {
             break;
         }
-
-        let candidate_ids: Vec<String> = candidates
-            .iter()
-            .map(|candidate| candidate.id.clone())
-            .collect();
-
-        let event_rows: Vec<(String, String, String, String, i32, String)> = candidates
-            .iter()
-            .map(|candidate| {
-                (
-                    generate_sync_event_id(),
-                    candidate.id.clone(),
-                    candidate.vault_id.clone(),
-                    candidate.last_modified_by.clone(),
-                    candidate.version,
-                    "{\"reason\":\"tombstone_cleanup\"}".to_string(),
-                )
-            })
-            .collect();
-
-        let mut transaction = begin_sync_event_transaction(pool).await?;
-
-        if !event_rows.is_empty() {
-            lock_sync_event_order(&mut transaction).await?;
-
-            let mut ids = Vec::with_capacity(event_rows.len());
-            let mut entity_ids = Vec::with_capacity(event_rows.len());
-            let mut vault_ids = Vec::with_capacity(event_rows.len());
-            let mut user_ids = Vec::with_capacity(event_rows.len());
-            let mut versions = Vec::with_capacity(event_rows.len());
-            let mut metadatas = Vec::with_capacity(event_rows.len());
-            for (id, entity_id, vault_id, user_id, version, metadata) in &event_rows {
-                ids.push(id.as_str());
-                entity_ids.push(entity_id.as_str());
-                vault_ids.push(vault_id.as_str());
-                user_ids.push(user_id.as_str());
-                versions.push(*version);
-                metadatas.push(metadata.as_str());
-            }
-
-            query(
-				"INSERT INTO sync_event (id, event_type, entity_id, entity_type, vault_id, user_id, version, metadata) SELECT UNNEST($1::text[]), $2::sync_event_type, UNNEST($3::text[]), $4::sync_entity_type, UNNEST($5::text[]), UNNEST($6::text[]), UNNEST($7::int[]), UNNEST($8::text[])",
-			)
-			.bind(&ids)
-			.bind("item_permanently_deleted")
-			.bind(&entity_ids)
-			.bind("item")
-			.bind(&vault_ids)
-			.bind(&user_ids)
-			.bind(&versions)
-			.bind(&metadatas)
-			.execute(transaction.as_mut())
-			.await?;
-        }
-
-        query("DELETE FROM item WHERE id = ANY($1)")
-            .bind(&candidate_ids)
-            .execute(transaction.as_mut())
-            .await?;
-
-        transaction.commit().await?;
-
-        total_deleted += candidate_ids.len() as u64;
-        total_events += event_rows.len() as u64;
+        total_deleted += deleted;
     }
 
     if total_deleted > 0 {
         info!(
             deleted = total_deleted,
-            events = total_events,
             retention_days = TOMBSTONE_RETENTION_DAYS,
             "tombstone-cleanup completed"
         );
     }
 
     Ok(total_deleted)
-}
-
-fn generate_sync_event_id() -> String {
-    let mut bytes = [0_u8; 16];
-    rand::rng().fill_bytes(&mut bytes);
-    format!("syncevt_{}", hex::encode(bytes))
 }
 
 #[cfg(test)]

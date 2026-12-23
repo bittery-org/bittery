@@ -669,7 +669,7 @@ async fn superseded_image_cleanup_survives_the_original_storage_failure() {
                 .calls()
                 .contains(&"delete:cleanup-retry-image".to_owned()));
             let retry = RecordingObjectStorage::succeeding(None);
-            crate::jobs::sql::cleanup_vault_image_staging(&app.pool, &retry)
+            super::stored_object_cleanup::cleanup_pending(&app.pool, &retry)
                 .await
                 .unwrap();
             assert!(
@@ -679,7 +679,7 @@ async fn superseded_image_cleanup_survives_the_original_storage_failure() {
                 "committed cleanup duty must survive the failed first deletion"
             );
             let calls = retry.calls();
-            crate::jobs::sql::cleanup_vault_image_staging(&app.pool, &retry)
+            super::stored_object_cleanup::cleanup_pending(&app.pool, &retry)
                 .await
                 .unwrap();
             assert_eq!(retry.calls(), calls);

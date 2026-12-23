@@ -85,7 +85,11 @@ impl S3CompatibleStorage {
         Ok(Self {
             config,
             cdn_url: normalize_cdn_url(cdn_url),
-            client: reqwest::Client::new(),
+            client: reqwest::Client::builder()
+                .connect_timeout(Duration::from_secs(5))
+                .timeout(Duration::from_secs(30))
+                .build()
+                .map_err(|error| StorageError::InvalidConfig(error.to_string()))?,
         })
     }
 }
@@ -167,11 +171,16 @@ pub fn create_team_image_key(team_id: &str, file_name: &str) -> String {
     format!("teams/{team_id}/{:016x}-{safe_name}", random::<u64>())
 }
 
-pub fn create_vault_image_key(user_id: &str, vault_id: Option<&str>, file_name: &str) -> String {
+/// Where one User uploads images for one Vault. No other key becomes that Vault's image.
+pub fn vault_image_prefix(user_id: &str, vault_id: &str) -> String {
+    format!("vaults/{user_id}/{vault_id}/")
+}
+
+pub fn create_vault_image_key(user_id: &str, vault_id: &str, file_name: &str) -> String {
     let safe_name = sanitize_file_name(file_name);
-    let vault_segment = vault_id.unwrap_or("draft");
     format!(
-        "vaults/{user_id}/{vault_segment}/{:016x}-{safe_name}",
+        "{}{:016x}-{safe_name}",
+        vault_image_prefix(user_id, vault_id),
         random::<u64>()
     )
 }
@@ -809,7 +818,7 @@ mod tests {
 
     #[test]
     fn create_vault_image_key_keeps_vault_prefix() {
-        let key = create_vault_image_key("user_123", Some("vault_456"), "avatar.png");
+        let key = create_vault_image_key("user_123", "vault_456", "avatar.png");
         assert!(key.starts_with("vaults/user_123/vault_456/"));
         assert!(key.ends_with("avatar.png"));
     }
