@@ -37,7 +37,7 @@ afterEach(() => {
 		Object.defineProperty(globalThis, "navigator", originalNavigator);
 });
 
-const tab = () => new WebStorage(async () => {});
+const tab = () => new WebStorage();
 
 async function foreignDatabase(name: string): Promise<void> {
 	const request = indexedDB.open(name, 99);
@@ -49,11 +49,7 @@ async function foreignDatabase(name: string): Promise<void> {
 	request.result.close();
 }
 
-for (const name of [
-	"bittery_replica",
-	"bittery_attachment_artifacts",
-	"bittery-vault-image-artifacts",
-])
+for (const name of ["bittery_replica", "bittery_attachment_artifacts"])
 	test(`an unreadable ${name} stops the start and a reset replaces it`, async () => {
 		await foreignDatabase(name);
 		const storage = tab();

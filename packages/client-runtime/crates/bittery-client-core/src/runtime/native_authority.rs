@@ -2302,7 +2302,7 @@ impl NativeAuthorityFacade {
             }
             require_usable_session(&session, self.runtime.clock.now_ms()?)?;
             self.runtime
-                .ensure_image_device_key_under_catalog(&SystemInstallationEntropy)
+                .ensure_device_key(&SystemInstallationEntropy)
                 .await?;
             metadata.verified_travel_mode = Some(policy.clone());
             let installed = self

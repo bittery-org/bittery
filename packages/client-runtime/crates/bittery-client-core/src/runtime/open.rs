@@ -78,8 +78,7 @@ impl Runtime {
         }
 
         if !restored.is_empty() {
-            self.ensure_image_device_key_under_catalog(&SystemInstallationEntropy)
-                .await?;
+            self.ensure_device_key(&SystemInstallationEntropy).await?;
         }
 
         if corrected {
@@ -131,8 +130,6 @@ impl Runtime {
             if self.has_vault_retirement_work(snapshot) {
                 self.resume_vault_retirements(snapshot).await?;
             }
-            let current = self.require_snapshot(&snapshot.account_id)?;
-            self.sweep_vault_images_for_snapshot(&current).await?;
             self.ensure_not_closed()?;
             // Publishing the original restored vector would resurrect the pre-cleanup cache.
             *snapshot = self.require_snapshot(&snapshot.account_id)?;
@@ -338,9 +335,6 @@ impl Runtime {
         }
         self.ensure_open()?;
         let restored = self.replica.restore_known_accounts(&account_ids).await?;
-        for snapshot in &restored {
-            self.sweep_vault_images_for_snapshot(snapshot).await?;
-        }
         let _publication = self.publication.lock().expect("publication lock poisoned");
         let invalidated_deliveries: Vec<_> = lock_ids
             .iter()
@@ -397,7 +391,3 @@ impl Runtime {
         Ok(())
     }
 }
-
-#[cfg(all(test, not(target_arch = "wasm32")))]
-#[path = "restore_fixture_tests.rs"]
-mod restore_fixture_tests;

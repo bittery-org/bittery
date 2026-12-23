@@ -171,6 +171,9 @@ type: "auditLog"
 teamId: string
 type: "teamUpdated"
 } | {
+type: "vaultChanged"
+vaultId: string
+} | {
 teamId: string
 type: "teamDeleted"
 } | {
@@ -573,6 +576,29 @@ userId: string
 vaultId: string
 } | {
 accountId: string
+image: string
+teamId: string
+type: "setTeamImage"
+} | {
+accountId: string
+teamId: string
+type: "removeTeamImage"
+} | {
+accountId: string
+image: string
+type: "setVaultImage"
+vaultId: string
+} | {
+accountId: string
+type: "removeVaultImage"
+vaultId: string
+} | {
+accountId: string
+type: "convertVaultType"
+vaultId: string
+vaultType: CreateVaultType
+} | {
+accountId: string
 type: "recipientKeyScope"
 } | {
 accountId: string
@@ -682,14 +708,12 @@ vaultId: string
 } | {
 accountId: string
 icon: VaultIconPatch
-image: VaultImageChange
 name: (string | null)
 type: "updateVault"
 vaultId: string
 } | {
 accountId: string
 icon: string
-imageSource?: (VaultImageSourceInput | null)
 name: string
 type: "createVault"
 vaultType: CreateVaultType
@@ -800,6 +824,7 @@ type: "uploadAttachment"
 export type BillingCheckoutPlan = ("personal" | "family" | "team")
 export type AuditActionGroupFilter = ("all" | "auth" | "team" | "vault" | "item" | "share" | "other")
 export type AuditResultFilter = ("all" | "success" | "failure")
+export type CreateVaultType = ("personal" | "shared")
 export type ActivityKind = ("interaction" | "focus" | "blur")
 export type VaultIconPatch = ({
 type: "unchanged"
@@ -809,15 +834,6 @@ type: "clear"
 type: "set"
 value: string
 })
-export type VaultImageChange = ({
-type: "unchanged"
-} | {
-type: "remove"
-} | {
-source: VaultImageSourceInput
-type: "source"
-})
-export type CreateVaultType = ("personal" | "shared")
 /**
  * A normal Create or Update cannot submit a credential, even if the caller forges JSON.
  */
@@ -1585,11 +1601,6 @@ result: AuditResultFilter
  */
 search: (string | null)
 to: (string | null)
-}
-export interface VaultImageSourceInput {
-byteLength: string
-capabilityId: string
-contentType: string
 }
 /**
  * Ordinary callers can edit the Login fields shown in the UI, never its credential array.

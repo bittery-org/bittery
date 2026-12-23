@@ -209,8 +209,7 @@ async fn an_upload_that_expires_while_its_object_is_checked_is_not_registered() 
                     .execute(&app.pool)
                     .await
                     .unwrap();
-                let storage = app.state.object_storage.as_ref();
-                let cleaned = cleanup_pending_attachment_uploads(&app.pool, storage).await;
+                let cleaned = cleanup_pending_attachment_uploads(&app.pool).await;
                 release.notify_one();
                 cleaned.unwrap()
             };

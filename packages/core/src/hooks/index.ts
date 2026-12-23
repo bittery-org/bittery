@@ -94,12 +94,6 @@ export {
 	useToggleFavorite,
 	useUpdateItem,
 } from "./items";
-// Team Mutation Hooks (write operations)
-export {
-	TeamAvatarError,
-	type TeamAvatarErrorCode,
-	useTeamAvatar,
-} from "./team/use-team-avatar";
 // Data Hooks (read operations)
 export {
 	type UseAllVaultKeysOptions,
@@ -171,11 +165,8 @@ export {
 } from "./use-vault-search";
 // Vault Mutation Hooks (write operations)
 export {
-	type ConvertVaultTypeInput,
-	type ConvertVaultTypeResult,
 	type DeleteVaultInput,
 	type UpdateVaultInput,
-	useConvertVaultType,
 	useDeleteVault,
 	useUpdateVault,
 } from "./vault";

@@ -5,10 +5,5 @@
  * Each hook returns a React Query mutation - apps handle UI side effects.
  */
 
-export {
-	type ConvertVaultTypeInput,
-	type ConvertVaultTypeResult,
-	useConvertVaultType,
-} from "./use-convert-vault-type";
 export { type DeleteVaultInput, useDeleteVault } from "./use-delete-vault";
 export { type UpdateVaultInput, useUpdateVault } from "./use-update-vault";

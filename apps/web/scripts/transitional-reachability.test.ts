@@ -164,20 +164,14 @@ describe("the final Web Item cutover", () => {
 		expect(writes).toEqual([]);
 	});
 
-	test("Vault creation is Runtime-owned while later Vault writes remain transitional", () => {
+	test("no Web entry reaches a transitional Vault writer", () => {
 		expect(FORBIDDEN_KINDS.has("vault-create")).toBe(true);
+		expect(FORBIDDEN_KINDS.has("vault-write")).toBe(true);
 		expect(
-			audit.reached.filter((item) => item.kind === "vault-create"),
+			audit.reached.filter(
+				(item) => item.kind === "vault-create" || item.kind === "vault-write",
+			),
 		).toEqual([]);
-		expect(FORBIDDEN_KINDS.has("vault-write")).toBe(false);
-		const writes = audit.reached
-			.filter((item) => item.kind === "vault-write")
-			.map((item) => item.symbol);
-		expect([...new Set(writes)].sort()).toEqual([
-			"useConvertVaultType",
-			"useDeleteVault",
-			"useUpdateVault",
-		]);
 	});
 
 	test("a classification stays after its last consumer goes", () => {

@@ -7,16 +7,18 @@ import {
 	signUp,
 	type TestUser,
 	test,
-	waitForAppReady,
 } from "../fixtures/auth";
 import { activateTeamPlan } from "../fixtures/billing";
 import { uiText } from "../fixtures/messages";
+import { PAGE_NAMED_PICTURE, PNG_PICTURE } from "../fixtures/pictures";
 import {
+	confirmRecipientFingerprint,
 	inviteMember,
 	memberRow,
 	openInviteLink,
 	openTeamPage,
 	openTeamTab,
+	readOwnFingerprint,
 	signUpFromInvite,
 } from "../fixtures/team";
 import {
@@ -71,27 +73,6 @@ function inviteeAddress(): string {
 let owner: TestUser;
 const fingerprints = new Map<string, string>();
 
-async function readOwnFingerprint(page: Page): Promise<string> {
-	// Full navigation intentionally restarts the Runtime locked; use the live app links.
-	const settings = page.locator('a[href="/settings"]').first();
-	if (!(await settings.isVisible()))
-		await page.getByTestId("user-menu").click();
-	await settings.click();
-	await page
-		.getByRole("tab", { name: uiText("settings_tab_security"), exact: true })
-		.click();
-	await page
-		.getByRole("button", { name: uiText("recipient_key_show") })
-		.click();
-	const code = page.getByTestId("own-key-fingerprint");
-	await expect(code).toHaveText(/^BVK1-[A-F0-9]{64}$/);
-	const fingerprint = await code.textContent();
-	if (!fingerprint) throw new Error("Own fingerprint was not displayed");
-	await page.locator('a[href="/vaults"]').first().click();
-	await waitForAppReady(page);
-	return fingerprint;
-}
-
 async function verifyRecipientPrompt(page: Page, email: string) {
 	const dialog = page.getByRole("dialog", {
 		name: uiText("recipient_key_verify_title"),
@@ -110,13 +91,7 @@ async function verifyRecipientPrompt(page: Page, email: string) {
 	await expect(dialog.getByRole("alert")).toHaveText(
 		uiText("recipient_key_mismatch"),
 	);
-	await dialog
-		.getByLabel(uiText("recipient_key_fingerprint_label"))
-		.fill(fingerprint);
-	await dialog
-		.getByRole("button", { name: uiText("recipient_key_verify_action") })
-		.click();
-	await expect(dialog).toBeHidden();
+	await confirmRecipientFingerprint(page, fingerprint);
 }
 
 test.beforeAll(async ({ browser }) => {
@@ -408,6 +383,44 @@ test("the Team plan signup names the team the new account owns", async ({
 	await expect(
 		page.getByText(uiText("team_invitations_empty_title")),
 	).toBeVisible();
+});
+
+test("the owner sets and removes the picture of the team", async ({ page }) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	await signIn(page, owner);
+	await openTeamPage(page);
+	await openTeamTab(page, "team_page_tab_settings");
+	const input = page.getByTestId("team-avatar-input");
+	const picture = page.getByRole("img", {
+		name: owner.organizationName,
+		exact: true,
+	});
+	await expect(input).toBeAttached({ timeout: VAULT_READY_TIMEOUT_MS });
+	await expect(picture).toHaveCount(0);
+
+	await input.setInputFiles(PAGE_NAMED_PICTURE);
+	await expect(
+		toastWithText(page, uiText("team_settings_toast_avatar_upload_failed")),
+	).toBeVisible();
+	await expect(picture).toHaveCount(0);
+
+	// The page shows the picture in its header and in the settings card.
+	await input.setInputFiles(PNG_PICTURE);
+	await expect(
+		toastWithText(page, uiText("team_settings_toast_avatar_updated")),
+	).toBeVisible();
+	await expect(picture).toHaveCount(2);
+
+	await page
+		.getByRole("button", {
+			name: uiText("team_settings_avatar_button_remove"),
+			exact: true,
+		})
+		.click();
+	await expect(
+		toastWithText(page, uiText("team_settings_toast_avatar_removed")),
+	).toBeVisible();
+	await expect(picture).toHaveCount(0);
 });
 
 test("a new recipient invitation publishes one link and a pending Team entry", async ({

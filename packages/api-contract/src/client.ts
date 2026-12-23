@@ -21,8 +21,6 @@ import type {
 	AvailableTeamMember,
 	BulkImportInput,
 	BulkImportResponse,
-	ConvertVaultInput,
-	ConvertVaultResponse,
 	CreateAttachmentInput,
 	CreateAttachmentResponse,
 	CreateItemInput,
@@ -39,7 +37,6 @@ import type {
 	FavoriteInput,
 	FinishLoginInput,
 	FinishLoginResponse,
-	ImageUploadInput,
 	ItemOperationOutcome,
 	ItemOperationWriteOptions,
 	ItemPayload,
@@ -48,7 +45,6 @@ import type {
 	OperationOutcome,
 	PasswordChangeInput,
 	PendingTeamInvitation,
-	PresignedUpload,
 	PublicTeamInvitation,
 	RecoveryData,
 	RecoveryKeyInput,
@@ -73,7 +69,6 @@ import type {
 	SyncChanges,
 	SyncEvent,
 	TeamDetails,
-	TeamImageUploadInput,
 	TeamInvitation,
 	TeamMember,
 	TeamMemberAccess,
@@ -223,15 +218,8 @@ export interface ApiClient {
 			vaultId: string,
 			options?: ApiWriteOptions,
 		): Promise<ApiResult<unknown>>;
-		createImageUpload(
-			vaultId: string,
-			input: ImageUploadInput,
-		): Promise<ApiResult<PresignedUpload>>;
-		convertType(
-			vaultId: string,
-			input: ConvertVaultInput,
-			options?: ApiWriteOptions,
-		): Promise<ApiResult<ConvertVaultResponse>>;
+		setImage(vaultId: string, image: Blob): Promise<ApiResult<unknown>>;
+		removeImage(vaultId: string): Promise<ApiResult<unknown>>;
 		/** Import is one Operation, so the stable Operation ID is required, not optional. */
 		importItems(
 			vaultId: string,
@@ -341,10 +329,6 @@ export interface ApiClient {
 			teamId: string,
 			options?: ApiWriteOptions,
 		): Promise<ApiResult<unknown>>;
-		createImageUpload(
-			teamId: string,
-			input: TeamImageUploadInput,
-		): Promise<ApiResult<PresignedUpload>>;
 		availableMembersForVault(
 			vaultId: string,
 		): Promise<ApiResult<readonly AvailableTeamMember[]>>;
@@ -992,16 +976,16 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
 					params: { path: { vaultId } },
 					headers: writeHeaders(write),
 				}),
-			createImageUpload: (vaultId, input) =>
-				call("POST", "/api/v1/vaults/{vaultId}/image-uploads", {
+			setImage: (vaultId, image) =>
+				call("PUT", "/api/v1/vaults/{vaultId}/image", {
 					params: { path: { vaultId } },
-					body: input,
+					body: image,
+					bodySerializer: () => image,
+					headers: { "Content-Type": "application/octet-stream" },
 				}),
-			convertType: (vaultId, input, write) =>
-				call("POST", "/api/v1/vaults/{vaultId}/type-conversions", {
+			removeImage: (vaultId) =>
+				call("DELETE", "/api/v1/vaults/{vaultId}/image", {
 					params: { path: { vaultId } },
-					body: input,
-					headers: writeHeaders(write),
 				}),
 			importItems: (vaultId, input, write) =>
 				call("POST", "/api/v1/vaults/{vaultId}/item-imports", {
@@ -1154,11 +1138,6 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
 				call("DELETE", "/api/v1/teams/{teamId}", {
 					params: { path: { teamId } },
 					headers: writeHeaders(write),
-				}),
-			createImageUpload: (teamId, input) =>
-				call("POST", "/api/v1/teams/{teamId}/image-uploads", {
-					params: { path: { teamId } },
-					body: input,
 				}),
 			availableMembersForVault: (vaultId) =>
 				drainPages("/api/v1/vaults/{vaultId}/available-team-members", {

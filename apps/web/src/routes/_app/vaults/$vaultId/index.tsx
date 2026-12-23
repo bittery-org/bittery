@@ -1,12 +1,18 @@
 import {
+	type ConvertVaultTypeInput,
+	RuntimeRequestError,
+} from "@bittery/client-runtime/client";
+import {
 	creatableVaults,
 	findRuntimeVault,
+	isConnectionRequired,
 } from "@bittery/client-runtime/presentation";
 import {
 	useRuntimeClient,
 	useRuntimeItemsView,
+	useRuntimeMutation,
 } from "@bittery/client-runtime/react";
-import { useAvailableTags, useConvertVaultType } from "@bittery/core/hooks";
+import { useAvailableTags } from "@bittery/core/hooks";
 import { m as messages } from "@bittery/i18n/paraglide/messages";
 import type {
 	DecryptedItemData,
@@ -106,7 +112,11 @@ function VaultDetailPage() {
 	const acceptItem = useAcceptItem();
 	const updateItem = useUpdateItem();
 	const deleteItem = useDeleteItem();
-	const convertVaultType = useConvertVaultType();
+	const convertVaultType = useRuntimeMutation({
+		accountId: () => accountId,
+		mutationFn: (input: ConvertVaultTypeInput, signal) =>
+			runtime.convertVaultType(input, { signal }),
+	});
 
 	const membersQuery = useQuery({
 		queryKey: ["runtime", "vaultMembers", accountId, vaultId],
@@ -218,9 +228,9 @@ function VaultDetailPage() {
 		try {
 			if (!vault) throw new Error();
 			await convertVaultType.mutateAsync({
-				vaultId,
-				targetType,
 				accountId: vault.accountId,
+				vaultId,
+				vaultType: targetType === "team" ? "shared" : "personal",
 			});
 			if (targetType === "team") {
 				setIsMakeSharedDialogOpen(false);
@@ -230,11 +240,14 @@ function VaultDetailPage() {
 				toast.success(m.vaults_detail_toast_convert_to_private_success());
 			}
 		} catch (error) {
-			const apiMessage =
-				error instanceof Error && error.message.trim().length > 0
-					? error.message
-					: null;
-			toast.error(apiMessage ?? m.vaults_detail_toast_convert_failed());
+			if (isConnectionRequired(error)) {
+				toast.error(m.server_command_offline());
+				return;
+			}
+			// The Server names what stands in the way, such as the plan's number of shared Vaults.
+			const problem =
+				error instanceof RuntimeRequestError ? error.teamPageProblem : null;
+			toast.error(problem?.message ?? m.vaults_detail_toast_convert_failed());
 		}
 	};
 

@@ -1,5 +1,5 @@
 //! One authenticated command on a fixed route whose success the Server confirms with
-//! `{"success": true}`. Shared by the Device Session and Team administration commands.
+//! `{"success": true}`. Shared by the Device Session, Team and online Vault commands.
 //!
 //! Every such command sets one value or removes one resource, so the Server applies it at
 //! most once in effect: a 401 applied nothing and may be sent again after one renewal, and an
@@ -22,11 +22,13 @@ pub(crate) struct SuccessCommandWording {
     pub too_large: &'static str,
 }
 
+pub(crate) const MERGE_PATCH: &str = "application/merge-patch+json";
+
 pub(crate) struct SuccessCommand<'w> {
     pub method: HttpMethod,
     pub url: Url,
-    /// A JSON merge patch, or `None` for a command without a body.
-    pub merge_patch: Option<Vec<u8>>,
+    /// The content type and the bytes, or `None` for a command without a body.
+    pub body: Option<(&'static str, Vec<u8>)>,
     pub response_bytes: u32,
     pub wording: &'w SuccessCommandWording,
 }
@@ -41,17 +43,20 @@ impl AuthHttpClient<'_> {
         cancellation: RequestCancellation,
     ) -> Result<TeamPageHttpAnswer<()>, RuntimeError> {
         let wording = command.wording;
-        let body = command.merge_patch.clone().unwrap_or_default();
         let mut headers = self.headers(Some(token))?;
-        if !body.is_empty() {
-            headers.insert(
-                0,
-                HttpHeader {
-                    name: "Content-Type".to_owned(),
-                    value: "application/merge-patch+json".to_owned(),
-                },
-            );
-        }
+        let body = match &command.body {
+            Some((content_type, bytes)) => {
+                headers.insert(
+                    0,
+                    HttpHeader {
+                        name: "Content-Type".to_owned(),
+                        value: (*content_type).to_owned(),
+                    },
+                );
+                bytes.clone()
+            }
+            None => Vec::new(),
+        };
         let answer = self
             .transport
             .execute(

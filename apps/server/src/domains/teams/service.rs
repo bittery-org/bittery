@@ -9,6 +9,7 @@ use crate::{
     db::enums::{BillingPlan, BillingStatus, TeamRole, TeamType},
     db::events::{begin_sync_event_transaction, generate_resource_id},
     db::models::*,
+    domains::stored_objects::{self, Picture},
     error::AppError,
     integrations::storage,
     shared::transaction::database_error,
@@ -60,16 +61,6 @@ pub struct CreateTeamInput {
 pub struct UpdateTeamInput {
     pub team_id: String,
     pub name: Option<String>,
-    pub image_key: Option<Option<String>>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-#[serde(deny_unknown_fields)]
-pub struct CreateImageUploadInput {
-    pub team_id: String,
-    pub file_name: String,
-    pub content_type: String,
 }
 
 team_summary_shape!(service_struct {
@@ -257,93 +248,76 @@ pub(crate) async fn update_team(
     user_id: &str,
     input: UpdateTeamInput,
 ) -> Result<SuccessResponse, AppError> {
-    let current_user = load_team_membership_actor(pool, user_id).await?;
-    if current_user
-        .as_ref()
-        .and_then(|user| user.team_id.as_deref())
-        != Some(input.team_id.as_str())
-    {
-        return Err(AppError::forbidden("You are not a member of this team"));
-    }
-
-    let current_user =
-        current_user.ok_or_else(|| AppError::forbidden("You are not a member of this team"))?;
-    ensure_team_admin(current_user.role)?;
-
-    let updated_at = OffsetDateTime::now_utc();
-    match (input.name.as_ref(), input.image_key.as_ref()) {
-        (Some(name), Some(image_key)) => {
-            query("UPDATE team SET name = $1, image_key = $2, updated_at = $3 WHERE id = $4")
-                .bind(name)
-                .bind(image_key.as_ref())
-                .bind(updated_at)
-                .bind(&input.team_id)
-                .execute(pool)
-                .await
-                .map_err(|error| database_error(error, "Failed to update team"))?;
-        }
-        (Some(name), None) => {
-            query("UPDATE team SET name = $1, updated_at = $2 WHERE id = $3")
-                .bind(name)
-                .bind(updated_at)
-                .bind(&input.team_id)
-                .execute(pool)
-                .await
-                .map_err(|error| database_error(error, "Failed to update team"))?;
-        }
-        (None, Some(image_key)) => {
-            query("UPDATE team SET image_key = $1, updated_at = $2 WHERE id = $3")
-                .bind(image_key.as_ref())
-                .bind(updated_at)
-                .bind(&input.team_id)
-                .execute(pool)
-                .await
-                .map_err(|error| database_error(error, "Failed to update team"))?;
-        }
-        (None, None) => {
-            query("UPDATE team SET updated_at = $1 WHERE id = $2")
-                .bind(updated_at)
-                .bind(&input.team_id)
-                .execute(pool)
-                .await
-                .map_err(|error| database_error(error, "Failed to update team"))?;
-        }
-    }
-
+    assert_manages_team(pool, user_id, &input.team_id).await?;
+    query("UPDATE team SET name = COALESCE($1, name), updated_at = $2 WHERE id = $3")
+        .bind(input.name)
+        .bind(OffsetDateTime::now_utc())
+        .bind(&input.team_id)
+        .execute(pool)
+        .await
+        .map_err(|error| database_error(error, "Failed to update team"))?;
     Ok(SuccessResponse { success: true })
 }
 
-pub(crate) async fn create_team_image_upload(
+/// The storage service gets the picture before anything is locked, because it may be slow.
+pub(crate) async fn set_team_image(
     pool: &PgPool,
     object_storage: &dyn storage::ObjectStorage,
     user_id: &str,
-    input: CreateImageUploadInput,
-) -> Result<storage::PresignedUploadResult, AppError> {
-    if !input.content_type.starts_with("image/") {
-        return Err(AppError::bad_request("Only image files are allowed"));
-    }
+    team_id: &str,
+    picture: Picture,
+) -> Result<SuccessResponse, AppError> {
+    assert_manages_team(pool, user_id, team_id).await?;
+    let folder = format!("teams/{team_id}");
+    let key = stored_objects::upload(pool, object_storage, &folder, picture).await?;
+    change_team_image(pool, user_id, team_id, Some(&key)).await
+}
 
-    let current_user = load_team_membership_actor(pool, user_id).await?;
-    if current_user
-        .as_ref()
-        .and_then(|user| user.team_id.as_deref())
-        != Some(input.team_id.as_str())
-    {
-        return Err(AppError::forbidden("You are not a member of this team"));
-    }
+pub(crate) async fn remove_team_image(
+    pool: &PgPool,
+    user_id: &str,
+    team_id: &str,
+) -> Result<SuccessResponse, AppError> {
+    change_team_image(pool, user_id, team_id, None).await
+}
 
-    let current_user =
-        current_user.ok_or_else(|| AppError::forbidden("You are not a member of this team"))?;
-    ensure_team_admin(current_user.role)?;
-
-    let key = storage::create_team_image_key(&input.team_id, &input.file_name);
-    object_storage
-        .presign_upload(&key, &input.content_type, None, None, None)
+async fn change_team_image(
+    pool: &PgPool,
+    user_id: &str,
+    team_id: &str,
+    image_key: Option<&str>,
+) -> Result<SuccessResponse, AppError> {
+    let mut transaction = begin_sync_event_transaction(pool)
         .await
-        .map_err(|error| {
-            tracing::error!(error = %error, "Internal error");
-            AppError::internal("An internal error occurred")
-        })
+        .map_err(|error| database_error(error, "Failed to start team image change"))?;
+    assert_manages_team(&mut *transaction, user_id, team_id).await?;
+    if let Some(key) = image_key {
+        stored_objects::keep(&mut transaction, key).await?;
+    }
+    query("UPDATE team SET image_key = $1, updated_at = $2 WHERE id = $3")
+        .bind(image_key)
+        .bind(OffsetDateTime::now_utc())
+        .bind(team_id)
+        .execute(&mut *transaction)
+        .await
+        .map_err(|error| database_error(error, "Failed to change team image"))?;
+    transaction
+        .commit()
+        .await
+        .map_err(|error| database_error(error, "Failed to commit team image change"))?;
+    Ok(SuccessResponse { success: true })
+}
+
+async fn assert_manages_team<'e>(
+    executor: impl sqlx::Executor<'e, Database = sqlx::Postgres>,
+    user_id: &str,
+    team_id: &str,
+) -> Result<(), AppError> {
+    let actor = load_team_membership_actor(executor, user_id)
+        .await?
+        .filter(|actor| actor.team_id.as_deref() == Some(team_id))
+        .ok_or_else(|| AppError::forbidden("You are not a member of this team"))?;
+    ensure_team_admin(actor.role)
 }
 
 pub(crate) async fn delete_team(

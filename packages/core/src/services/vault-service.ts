@@ -1,5 +1,4 @@
 import {
-	decodeVaultType,
 	type ServerVaultListEntry,
 	toVaultKeyEntry,
 } from "@bittery/shared/vault-mapping";
@@ -7,7 +6,6 @@ import type { AccountStore } from "@bittery/storage";
 import type { VaultKeyData } from "@bittery/storage/types";
 import type { AccountResolver } from "./account-resolver";
 
-/** Vault image updates accept a File because the upload needs its name, MIME type, and body. */
 export interface UpdateVaultInput {
 	vaultId: string;
 	name?: string;
@@ -15,20 +13,6 @@ export interface UpdateVaultInput {
 	imageFile?: File;
 	removeImage?: boolean;
 	accountId: string;
-}
-
-export interface ConvertVaultTypeInput {
-	vaultId: string;
-	targetType: "personal" | "team";
-	personalEncryptedVaultKey?: string;
-	accountId: string;
-}
-
-export interface ConvertVaultTypeResult {
-	success: true;
-	vaultId: string;
-	previousType: "personal" | "team";
-	newType: "personal" | "team";
 }
 
 export type VaultListItem = Omit<ServerVaultListEntry, "icon" | "imageUrl"> & {
@@ -97,64 +81,17 @@ export class VaultService {
 			}
 		}
 
-		let imageKey: string | null | undefined;
-		if (input.imageFile) {
-			const { data: upload } = await client.vaults.createImageUpload(
-				input.vaultId,
-				{
-					fileName: input.imageFile.name,
-					contentType: input.imageFile.type,
-				},
-			);
-
-			const uploadResponse = await fetch(upload.uploadUrl, {
-				method: "PUT",
-				body: input.imageFile,
-				headers: {
-					"Content-Type": input.imageFile.type,
-				},
-			});
-
-			if (!uploadResponse.ok) {
-				throw new Error("Failed to upload vault image");
-			}
-
-			imageKey = upload.key;
-		} else if (input.removeImage) {
-			imageKey = null;
-		}
-
-		await client.vaults.update(
-			input.vaultId,
-			{
+		if (input.name !== undefined || input.icon !== undefined) {
+			await client.vaults.update(input.vaultId, {
 				...(input.name !== undefined ? { name: input.name.trim() } : {}),
 				...(input.icon !== undefined ? { icon: input.icon } : {}),
-				...(imageKey !== undefined ? { imageKey } : {}),
-			},
-			{},
-		);
-	}
-
-	async convertVaultType(
-		input: ConvertVaultTypeInput,
-	): Promise<ConvertVaultTypeResult> {
-		const accountId = input.accountId;
-		const client = await this.accounts.getClientForAccount(accountId);
-		const { data: result } = await client.vaults.convertType(input.vaultId, {
-			targetType: input.targetType,
-			personalEncryptedVaultKey: input.personalEncryptedVaultKey ?? null,
-		});
-
-		if (!result.success) {
-			throw new Error("Vault type conversion failed");
+			});
 		}
-
-		return {
-			success: true,
-			vaultId: result.vaultId,
-			previousType: decodeVaultType(result.previousType),
-			newType: decodeVaultType(result.newType),
-		};
+		if (input.imageFile) {
+			await client.vaults.setImage(input.vaultId, input.imageFile);
+		} else if (input.removeImage) {
+			await client.vaults.removeImage(input.vaultId);
+		}
 	}
 
 	async deleteVault(vaultId: string, accountId: string): Promise<void> {

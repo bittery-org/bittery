@@ -18,12 +18,8 @@ use super::outcome::{CompletionResult, OutcomeResolutionAuthBudget, SemanticAnsw
 use super::*;
 use crate::{
     auth_http::AuthenticatedOutcome,
-    http_transport::HttpHeader,
     platform_storage::CurrentSessionDocument,
     replica::{OperationKind, OperationSchedulingState, ReplicaSnapshot},
-    server_contract::{
-        VaultImageContentType, VaultImageStagingBody, VaultImageStagingStatusResponse,
-    },
     AccountId,
 };
 use async_trait::async_trait;
@@ -198,57 +194,6 @@ enum AttemptOutcome {
     RetryAfter { milliseconds: u64 },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum CreateVaultRecoveryPolicy {
-    ParkedFenced,
-    FailAccount,
-    ReauthenticationRequired,
-    Parked,
-    Retry,
-}
-
-pub(super) fn create_vault_recovery_policy(
-    error: &super::create_vault_staging::CreateVaultRecoveryError,
-) -> CreateVaultRecoveryPolicy {
-    use super::create_vault_staging::CreateVaultRecoveryError;
-
-    match error {
-        CreateVaultRecoveryError::ParkedFenced => CreateVaultRecoveryPolicy::ParkedFenced,
-        CreateVaultRecoveryError::Fatal(error)
-            if error.code == RuntimeErrorCode::InvariantViolation =>
-        {
-            CreateVaultRecoveryPolicy::FailAccount
-        }
-        CreateVaultRecoveryError::Fatal(error)
-            if matches!(
-                error.code,
-                RuntimeErrorCode::AuthenticationRequired
-                    | RuntimeErrorCode::AuthenticationUnavailable
-            ) =>
-        {
-            CreateVaultRecoveryPolicy::ReauthenticationRequired
-        }
-        CreateVaultRecoveryError::Fatal(error)
-            if matches!(
-                error.code,
-                RuntimeErrorCode::RuntimeClosed
-                    | RuntimeErrorCode::Cancelled
-                    | RuntimeErrorCode::AccountMissing
-                    | RuntimeErrorCode::AccountFailed
-            ) =>
-        {
-            CreateVaultRecoveryPolicy::Parked
-        }
-        CreateVaultRecoveryError::Fatal(_) => CreateVaultRecoveryPolicy::Retry,
-    }
-}
-
-pub(super) enum CleanupAttemptOutcome {
-    Completed,
-    RetryScheduled,
-    Parked,
-}
-
 /// The fence-safe authenticated send shared by Sync catch-up and the background dispatcher.
 /// Semantic completion belongs to the caller; Bootstrap owns terminal Sync page progress.
 enum ExactSendOutcome {
@@ -256,6 +201,8 @@ enum ExactSendOutcome {
     IdentityReused,
     Deferred,
     RetryScheduled,
+    /// The retry time could not be stored, so only memory can hold the next attempt back.
+    RetryUnscheduled,
     Reauthenticate,
 }
 
@@ -264,389 +211,6 @@ pub(super) struct ProductionOperationPort<'a> {
     account_id: AccountId,
     http: AuthHttpClient<'a>,
     session: tokio::sync::Mutex<CurrentSessionDocument>,
-    upload: Mutex<Option<(String, String, Vec<HttpHeader>)>>,
-}
-
-impl ProductionOperationPort<'_> {
-    pub(super) fn staging_body(
-        binding: &super::create_vault_staging::CreateVaultStagingBinding,
-    ) -> Result<VaultImageStagingBody, super::create_vault_staging::CreateVaultStagingError> {
-        Ok(VaultImageStagingBody {
-            vault_id: binding.vault_id.clone(),
-            byte_length: i64::try_from(binding.byte_length)
-                .map_err(|_| super::create_vault_staging::CreateVaultStagingError::Retryable)?,
-            content_type: match binding.content_type.as_str() {
-                "image/jpeg" => VaultImageContentType::ImageJpeg,
-                "image/png" => VaultImageContentType::ImagePng,
-                "image/webp" => VaultImageContentType::ImageWebp,
-                "image/gif" => VaultImageContentType::ImageGif,
-                "image/avif" => VaultImageContentType::ImageAvif,
-                _ => return Err(super::create_vault_staging::CreateVaultStagingError::Retryable),
-            },
-            sha256: binding.sha256.clone(),
-        })
-    }
-
-    pub(super) fn status(
-        response: VaultImageStagingStatusResponse,
-        binding: &super::create_vault_staging::CreateVaultStagingBinding,
-    ) -> Result<
-        super::create_vault_staging::CreateVaultStagingStatus,
-        super::create_vault_staging::CreateVaultStagingError,
-    > {
-        match response {
-            VaultImageStagingStatusResponse::Absent {} => {
-                Ok(super::create_vault_staging::CreateVaultStagingStatus::Missing)
-            }
-            VaultImageStagingStatusResponse::Unconfirmed {
-                object_key,
-                generation,
-                lease_expires_at,
-            } => Self::bound_status(
-                binding,
-                object_key,
-                generation,
-                lease_expires_at,
-                super::create_vault_staging::CreateVaultStagingStatus::AwaitingUpload,
-            ),
-            VaultImageStagingStatusResponse::Confirmed {
-                object_key,
-                generation,
-                lease_expires_at,
-            } => Self::bound_status(
-                binding,
-                object_key,
-                generation,
-                lease_expires_at,
-                super::create_vault_staging::CreateVaultStagingStatus::Confirmed,
-            ),
-            VaultImageStagingStatusResponse::CleanupPending { .. } => {
-                Err(super::create_vault_staging::CreateVaultStagingError::Retryable)
-            }
-        }
-    }
-
-    fn bound_status(
-        binding: &super::create_vault_staging::CreateVaultStagingBinding,
-        object_key: String,
-        generation: i64,
-        lease_expires_at: String,
-        status: super::create_vault_staging::CreateVaultStagingStatus,
-    ) -> Result<
-        super::create_vault_staging::CreateVaultStagingStatus,
-        super::create_vault_staging::CreateVaultStagingError,
-    > {
-        if object_key == binding.object_key && generation > 0 && !lease_expires_at.is_empty() {
-            Ok(status)
-        } else {
-            Err(super::create_vault_staging::CreateVaultStagingError::Retryable)
-        }
-    }
-
-    async fn renewed_session(
-        &self,
-    ) -> Result<(), super::create_vault_staging::CreateVaultStagingError> {
-        let mut session = self.session.lock().await;
-        match self
-            .runtime
-            .renew_session(
-                &self.account_id,
-                &session,
-                &self.http,
-                RequestCancellation::new(),
-            )
-            .await
-        {
-            Ok(renewed) => {
-                *session = renewed;
-                Ok(())
-            }
-            Err(error) if error.code == RuntimeErrorCode::AuthenticationRequired => {
-                Err(super::create_vault_staging::CreateVaultStagingError::Unauthorized)
-            }
-            Err(_) => Err(super::create_vault_staging::CreateVaultStagingError::Retryable),
-        }
-    }
-}
-
-fn production_exchange<T>(
-    result: Result<AuthenticatedOutcome<T>, RuntimeError>,
-) -> Result<T, super::create_vault_staging::CreateVaultStagingError> {
-    match result {
-        Ok(AuthenticatedOutcome::Ok(value)) => Ok(value),
-        Ok(AuthenticatedOutcome::ReauthenticationRequired) => {
-            Err(super::create_vault_staging::CreateVaultStagingError::Unauthorized)
-        }
-        Ok(AuthenticatedOutcome::Transient) | Err(_) => {
-            Err(super::create_vault_staging::CreateVaultStagingError::Retryable)
-        }
-    }
-}
-
-#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
-#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
-impl super::create_vault_staging::CreateVaultStagingPort for ProductionOperationPort<'_> {
-    async fn status(
-        &self,
-        binding: &super::create_vault_staging::CreateVaultStagingBinding,
-    ) -> Result<
-        super::create_vault_staging::CreateVaultStagingStatus,
-        super::create_vault_staging::CreateVaultStagingError,
-    > {
-        let body = Self::staging_body(binding)?;
-        let session = self.session.lock().await;
-        let response = production_exchange(
-            self.http
-                .vault_image_staging_status(
-                    session.token.as_ref(),
-                    &binding.operation_id,
-                    &body,
-                    RequestCancellation::new(),
-                )
-                .await,
-        )?;
-        Self::status(response, binding)
-    }
-
-    async fn grant(
-        &self,
-        binding: &super::create_vault_staging::CreateVaultStagingBinding,
-    ) -> Result<
-        super::create_vault_staging::CreateVaultUploadGrant,
-        super::create_vault_staging::CreateVaultStagingError,
-    > {
-        let body = Self::staging_body(binding)?;
-        let session = self.session.lock().await;
-        let response = production_exchange(
-            self.http
-                .grant_vault_image_staging(
-                    session.token.as_ref(),
-                    &binding.operation_id,
-                    &body,
-                    RequestCancellation::new(),
-                )
-                .await,
-        )?;
-        let upload_headers = response
-            .upload_headers
-            .into_iter()
-            .map(|header| HttpHeader {
-                name: header.name,
-                value: header.value,
-            })
-            .collect();
-        *self
-            .upload
-            .lock()
-            .expect("Vault image upload lock poisoned") = Some((
-            response.object_key.clone(),
-            response.upload_url,
-            upload_headers,
-        ));
-        Ok(super::create_vault_staging::CreateVaultUploadGrant {
-            object_key: response.object_key,
-            byte_length: binding.byte_length,
-            content_type: binding.content_type.clone(),
-            sha256: binding.sha256.clone(),
-        })
-    }
-
-    async fn upload(
-        &self,
-        grant: &super::create_vault_staging::CreateVaultUploadGrant,
-        bytes: &[u8],
-        cancellation: RequestCancellation,
-    ) -> Result<(), super::create_vault_staging::CreateVaultStagingError> {
-        let upload_url = self
-            .upload
-            .lock()
-            .expect("Vault image upload lock poisoned")
-            .clone()
-            .filter(|(object_key, _, _)| object_key == &grant.object_key)
-            .map(|(_, upload_url, headers)| (upload_url, headers))
-            .ok_or(super::create_vault_staging::CreateVaultStagingError::Retryable)?;
-        let (upload_url, headers) = upload_url;
-        match self
-            .http
-            .upload_vault_image_staging(
-                &upload_url,
-                &grant.content_type,
-                &grant.sha256,
-                &headers,
-                bytes,
-                cancellation,
-            )
-            .await
-        {
-            Ok(true) => Ok(()),
-            Ok(false) | Err(_) => {
-                Err(super::create_vault_staging::CreateVaultStagingError::Retryable)
-            }
-        }
-    }
-
-    async fn confirm(
-        &self,
-        binding: &super::create_vault_staging::CreateVaultStagingBinding,
-    ) -> Result<
-        super::create_vault_staging::CreateVaultStagingStatus,
-        super::create_vault_staging::CreateVaultStagingError,
-    > {
-        let body = Self::staging_body(binding)?;
-        let session = self.session.lock().await;
-        let response = production_exchange(
-            self.http
-                .confirm_vault_image_staging(
-                    session.token.as_ref(),
-                    &binding.operation_id,
-                    &body,
-                    RequestCancellation::new(),
-                )
-                .await,
-        )?;
-        Self::status(response, binding)
-    }
-
-    async fn renew_session(
-        &self,
-    ) -> Result<(), super::create_vault_staging::CreateVaultRecoveryError> {
-        use super::create_vault_staging::CreateVaultRecoveryError;
-        let mut session = self.session.lock().await;
-        let captured = self.runtime.require_snapshot(&self.account_id)?;
-        if captured.incarnation != session.incarnation
-            || !self.runtime.completion_scope_is_current(&captured)
-        {
-            return Err(CreateVaultRecoveryError::ParkedFenced);
-        }
-        let refreshed = self
-            .runtime
-            .request_session_refresh(&session, &self.http, RequestCancellation::new())
-            .await;
-        let execution = self.runtime.account_execution_lock(&self.account_id)?;
-        let _guard = execution.lock().await;
-        if !self.runtime.completion_scope_is_current(&captured)
-            || self.runtime.require_snapshot(&self.account_id)?.user_id != captured.user_id
-        {
-            return Err(CreateVaultRecoveryError::ParkedFenced);
-        }
-        // An unsuccessful late refresh belongs to its original Session too. Check it before
-        // classifying authentication failure, so replacement credentials never inherit refusal.
-        if self
-            .runtime
-            .effective_session(&self.account_id, &captured.incarnation)
-            .await?
-            .as_ref()
-            != Some(&*session)
-        {
-            return Err(CreateVaultRecoveryError::ParkedFenced);
-        }
-        let refreshed = refreshed?;
-        *session = self
-            .runtime
-            .publish_session_refresh(&self.account_id, &session, refreshed)
-            .await
-            .map_err(|error| {
-                if error.code == RuntimeErrorCode::Cancelled {
-                    CreateVaultRecoveryError::ParkedFenced
-                } else {
-                    error.into()
-                }
-            })?;
-        Ok(())
-    }
-}
-
-#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
-#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
-impl super::create_vault_executor::CreateVaultExecutorPort for ProductionOperationPort<'_> {
-    async fn lookup(
-        &self,
-        operation: &OperationRecord,
-    ) -> Result<
-        Option<super::create_vault_executor::CreateVaultOperationResponse>,
-        super::create_vault_staging::CreateVaultStagingError,
-    > {
-        let session = self.session.lock().await;
-        let outcome = production_exchange(
-            self.http
-                .fetch_operation_outcome(
-                    session.token.as_ref(),
-                    &operation.operation_id,
-                    RequestCancellation::new(),
-                )
-                .await,
-        )?;
-        outcome
-            .map(|outcome| {
-                serde_json::to_vec(&outcome)
-                    .map(
-                        |body| super::create_vault_executor::CreateVaultOperationResponse {
-                            status: 200,
-                            body,
-                        },
-                    )
-                    .map_err(|_| super::create_vault_staging::CreateVaultStagingError::Retryable)
-            })
-            .transpose()
-    }
-
-    async fn put_exact(
-        &self,
-        operation: &OperationRecord,
-    ) -> Result<
-        super::create_vault_executor::CreateVaultOperationResponse,
-        super::create_vault_staging::CreateVaultStagingError,
-    > {
-        let session = self.session.lock().await;
-        let response = production_exchange(
-            self.http
-                .dispatch_operation(
-                    session.token.as_ref(),
-                    &operation.operation_id,
-                    &operation.request,
-                    RequestCancellation::new(),
-                )
-                .await,
-        )?;
-        Ok(super::create_vault_executor::CreateVaultOperationResponse {
-            status: response.status,
-            body: response.body,
-        })
-    }
-
-    async fn renew_session(
-        &self,
-    ) -> Result<(), super::create_vault_staging::CreateVaultStagingError> {
-        self.renewed_session().await
-    }
-}
-
-#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
-#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
-impl super::create_vault_cleanup::CreateVaultCleanupPort for ProductionOperationPort<'_> {
-    async fn cleanup_remote(
-        &self,
-        binding: &super::create_vault_staging::CreateVaultStagingBinding,
-    ) -> Result<(), super::create_vault_staging::CreateVaultStagingError> {
-        let body = Self::staging_body(binding)?;
-        let session = self.session.lock().await;
-        production_exchange(
-            self.http
-                .cleanup_vault_image_staging(
-                    session.token.as_ref(),
-                    &binding.operation_id,
-                    &body,
-                    RequestCancellation::new(),
-                )
-                .await,
-        )
-    }
-
-    async fn renew_session(
-        &self,
-    ) -> Result<(), super::create_vault_staging::CreateVaultStagingError> {
-        self.renewed_session().await
-    }
 }
 
 fn import_exchange<T>(
@@ -714,12 +278,23 @@ impl super::import_executor::ImportExecutorPort for ProductionOperationPort<'_> 
         })
     }
     async fn renew_session(&self) -> Result<(), super::import_executor::ImportExecutorError> {
-        self.renewed_session().await.map_err(|error| match error {
-            super::create_vault_staging::CreateVaultStagingError::Unauthorized => {
-                super::import_executor::ImportExecutorError::Unauthorized
-            }
-            _ => super::import_executor::ImportExecutorError::Retryable,
-        })
+        let mut session = self.session.lock().await;
+        *session = self
+            .runtime
+            .renew_session(
+                &self.account_id,
+                &session,
+                &self.http,
+                RequestCancellation::new(),
+            )
+            .await
+            .map_err(|error| match error.code {
+                RuntimeErrorCode::AuthenticationRequired => {
+                    super::import_executor::ImportExecutorError::Unauthorized
+                }
+                _ => super::import_executor::ImportExecutorError::Retryable,
+            })?;
+        Ok(())
     }
 }
 
@@ -735,15 +310,6 @@ impl Runtime {
         session: &mut CurrentSessionDocument,
         auth_budget: &mut OutcomeResolutionAuthBudget,
     ) -> CompletionResult {
-        if operation.kind == OperationKind::CreateVault
-            && (operation.vault_image_checkpoint()
-                != Some(crate::replica::CreateVaultCheckpoint::FinalRequestFrozen)
-                || !self
-                    .release_vault_image_acceptance_for_dispatch(&snapshot.account_id, operation)
-                    .await)
-        {
-            return CompletionResult::Retry;
-        }
         match self
             .send_exact_operation_fenced(snapshot, operation, http, session, auth_budget)
             .await
@@ -762,9 +328,9 @@ impl Runtime {
             ExactSendOutcome::IdentityReused => {
                 self.fail_account_module_fenced(&snapshot.account_id).await
             }
-            ExactSendOutcome::Deferred | ExactSendOutcome::RetryScheduled => {
-                CompletionResult::Retry
-            }
+            ExactSendOutcome::Deferred
+            | ExactSendOutcome::RetryScheduled
+            | ExactSendOutcome::RetryUnscheduled => CompletionResult::Retry,
             ExactSendOutcome::Reauthenticate => CompletionResult::Reauthenticate,
         }
     }
@@ -858,8 +424,27 @@ impl Runtime {
         snapshot: &ReplicaSnapshot,
         operation: &OperationRecord,
     ) -> ExactSendOutcome {
-        self.persist_backoff(snapshot, operation).await;
-        ExactSendOutcome::RetryScheduled
+        if self.persist_backoff(snapshot, operation).await {
+            ExactSendOutcome::RetryScheduled
+        } else {
+            ExactSendOutcome::RetryUnscheduled
+        }
+    }
+
+    /// Another attempt later. Without a stored retry time this dispatcher itself waits, so failing
+    /// storage never turns one Operation into a busy loop.
+    async fn retry_later(
+        &self,
+        snapshot: &ReplicaSnapshot,
+        operation: &OperationRecord,
+    ) -> AttemptOutcome {
+        if self.persist_backoff(snapshot, operation).await {
+            AttemptOutcome::Progressed
+        } else {
+            AttemptOutcome::RetryAfter {
+                milliseconds: BASE_BACKOFF_MS,
+            }
+        }
     }
 
     /// The Runtime's only background loop: it owns every accepted Operation until an authoritative
@@ -1094,66 +679,11 @@ impl Runtime {
                 }
                 continue;
             }
-            if (snapshot.operations.is_empty()
-                && !snapshot.receipts.iter().any(|receipt| {
-                    receipt
-                        .create_vault_cleanup
-                        .as_ref()
-                        .is_some_and(|cleanup| {
-                            cleanup.local_artifact_pending || cleanup.remote_staging_pending
-                        })
-                }))
-                || !self.dispatch_account_is_eligible(&snapshot)
-            {
+            if snapshot.operations.is_empty() || !self.dispatch_account_is_eligible(&snapshot) {
                 continue;
             }
             let mut account_earliest: Option<u64> = None;
             let mut account_leased_elsewhere = false;
-            for receipt in snapshot.receipts.iter().filter(|receipt| {
-                receipt
-                    .create_vault_cleanup
-                    .as_ref()
-                    .is_some_and(|cleanup| {
-                        cleanup.local_artifact_pending || cleanup.remote_staging_pending
-                    })
-            }) {
-                if !self.dispatch_account_is_eligible(&snapshot) {
-                    continue 'accounts;
-                }
-                let key = (snapshot.account_id.clone(), receipt.operation_id.clone());
-                if let Some(deadline) = self
-                    .create_vault_cleanup_retry_deadlines
-                    .lock()
-                    .expect("create-Vault cleanup deadline lock poisoned")
-                    .get(&key)
-                    .copied()
-                    .filter(|deadline| *deadline > now_ms)
-                {
-                    account_earliest =
-                        Some(account_earliest.map_or(deadline, |current| current.min(deadline)));
-                    continue;
-                }
-                let Some(lease) = self.dispatch_leases.acquire(&receipt.operation_id, now_ms)
-                else {
-                    account_leased_elsewhere = true;
-                    if let Some(deadline) = self.dispatch_leases.deadline(&receipt.operation_id) {
-                        account_earliest = Some(
-                            account_earliest.map_or(deadline, |current| current.min(deadline)),
-                        );
-                    }
-                    continue;
-                };
-                let outcome = self
-                    .attempt_create_vault_receipt_cleanup(&snapshot, &receipt.operation_id)
-                    .await;
-                drop(lease);
-                match outcome {
-                    CleanupAttemptOutcome::Completed | CleanupAttemptOutcome::RetryScheduled => {
-                        return DispatchPass::Progressed;
-                    }
-                    CleanupAttemptOutcome::Parked => {}
-                }
-            }
             for operation in &snapshot.operations {
                 if !self.dispatch_account_is_eligible(&snapshot) {
                     continue 'accounts;
@@ -1185,7 +715,7 @@ impl Runtime {
                     }
                     AttemptOutcome::Parked => {
                         drop(lease);
-                        // A selective image/Import fence must not starve another Vault or Account.
+                        // A selective Import fence must not starve another Vault or Account.
                         // Continue this finite scan; never report progress merely to retry it.
                     }
                     AttemptOutcome::RetryAfter { milliseconds } => {
@@ -1221,137 +751,6 @@ impl Runtime {
         }
     }
 
-    pub(super) async fn attempt_create_vault_receipt_cleanup(
-        &self,
-        snapshot: &ReplicaSnapshot,
-        operation_id: &str,
-    ) -> CleanupAttemptOutcome {
-        let account_id = snapshot.account_id.clone();
-        let key = (account_id.clone(), operation_id.to_owned());
-        let Some(auth_config) = self.auth_client_config.clone() else {
-            return CleanupAttemptOutcome::Parked;
-        };
-        let metadata = match self
-            .platform_storage
-            .load_account_metadata(&account_id, &snapshot.incarnation)
-            .await
-        {
-            Ok(Some(metadata)) => metadata,
-            Ok(None) => return CleanupAttemptOutcome::Parked,
-            Err(_) => return self.schedule_production_cleanup_retry(key),
-        };
-        let session = match self
-            .effective_session(&account_id, &snapshot.incarnation)
-            .await
-        {
-            Ok(Some(session)) => session,
-            Ok(None) => return CleanupAttemptOutcome::Parked,
-            Err(_) => return self.schedule_production_cleanup_retry(key),
-        };
-        let http = match AuthHttpClient::new(
-            &self.http_transport,
-            &metadata.normalized_server_url,
-            metadata.insecure_transport_confirmed,
-            auth_config,
-        ) {
-            Ok(http) => http,
-            Err(_) => return self.schedule_production_cleanup_retry(key),
-        };
-        let port = ProductionOperationPort {
-            runtime: self,
-            account_id: account_id.clone(),
-            http,
-            session: tokio::sync::Mutex::new(session),
-            upload: Mutex::new(None),
-        };
-        loop {
-            match self
-                .drive_create_vault_cleanup_cycle(&account_id, operation_id, &port)
-                .await
-            {
-                Ok(super::create_vault_cleanup::CreateVaultCleanupPass::Progressed) => continue,
-                Ok(super::create_vault_cleanup::CreateVaultCleanupPass::Completed) => {
-                    self.create_vault_cleanup_retry_deadlines
-                        .lock()
-                        .expect("create-Vault cleanup deadline lock poisoned")
-                        .remove(&key);
-                    return CleanupAttemptOutcome::Completed;
-                }
-                Ok(super::create_vault_cleanup::CreateVaultCleanupPass::RetryScheduled)
-                | Err(_) => return self.schedule_production_cleanup_retry(key),
-                Ok(
-                    super::create_vault_cleanup::CreateVaultCleanupPass::ReauthenticationRequired,
-                ) => {
-                    return CleanupAttemptOutcome::Parked;
-                }
-            }
-        }
-    }
-
-    fn schedule_production_cleanup_retry(&self, key: (AccountId, String)) -> CleanupAttemptOutcome {
-        if let Ok(now_ms) = self.clock.now_ms() {
-            self.create_vault_cleanup_retry_deadlines
-                .lock()
-                .expect("create-Vault cleanup deadline lock poisoned")
-                .insert(key, now_ms.saturating_add(BASE_BACKOFF_MS));
-        }
-        CleanupAttemptOutcome::RetryScheduled
-    }
-
-    pub(super) async fn best_effort_production_create_vault_remote_cleanup(
-        &self,
-        binding: &super::create_vault_staging::CreateVaultStagingBinding,
-    ) {
-        let Some(snapshot) = self.replica.snapshot(&binding.account_id) else {
-            return;
-        };
-        let Some(auth_config) = self.auth_client_config.clone() else {
-            return;
-        };
-        let Ok(Some(metadata)) = self
-            .platform_storage
-            .load_account_metadata(&binding.account_id, &snapshot.incarnation)
-            .await
-        else {
-            return;
-        };
-        let Ok(Some(session)) = self
-            .effective_session(&binding.account_id, &snapshot.incarnation)
-            .await
-        else {
-            return;
-        };
-        let Ok(http) = AuthHttpClient::new(
-            &self.http_transport,
-            &metadata.normalized_server_url,
-            metadata.insecure_transport_confirmed,
-            auth_config,
-        ) else {
-            return;
-        };
-        let port = ProductionOperationPort {
-            runtime: self,
-            account_id: binding.account_id.clone(),
-            http,
-            session: tokio::sync::Mutex::new(session),
-            upload: Mutex::new(None),
-        };
-        let first =
-            super::create_vault_cleanup::CreateVaultCleanupPort::cleanup_remote(&port, binding)
-                .await;
-        if matches!(
-            first,
-            Err(super::create_vault_staging::CreateVaultStagingError::Unauthorized)
-        ) && super::create_vault_cleanup::CreateVaultCleanupPort::renew_session(&port)
-            .await
-            .is_ok()
-        {
-            let _ =
-                super::create_vault_cleanup::CreateVaultCleanupPort::cleanup_remote(&port, binding)
-                    .await;
-        }
-    }
-
     /// Replays one Operation's immutable bytes against the Session that is current right now.
     ///
     /// Every exit either moves durable backoff, parks the Account on a Session, or records that
@@ -1363,28 +762,6 @@ impl Runtime {
     ) -> AttemptOutcome {
         if operation.kind == OperationKind::ImportItems {
             return self.attempt_import_dispatch(snapshot, operation).await;
-        }
-        if operation.kind == OperationKind::CreateVault
-            || (operation.kind == OperationKind::UpdateVault
-                && operation
-                    .vault_image_checkpoint()
-                    .is_some_and(|checkpoint| {
-                        checkpoint != crate::replica::CreateVaultCheckpoint::FinalRequestFrozen
-                    }))
-        {
-            #[cfg(feature = "binding-test-harness")]
-            if operation.create_vault.as_ref().is_some_and(|intent| {
-                self.create_vault_binding_pause_checkpoint
-                    .lock()
-                    .expect("binding create-Vault pause lock poisoned")
-                    .as_ref()
-                    == Some(&intent.checkpoint)
-            }) {
-                return AttemptOutcome::Parked;
-            }
-            return self
-                .attempt_create_vault_dispatch(snapshot, operation)
-                .await;
         }
         let account_id = snapshot.account_id.clone();
         let expected_incarnation = snapshot.incarnation.clone();
@@ -1416,13 +793,6 @@ impl Runtime {
         if operation.scheduling.not_before_ms > now_ms {
             return AttemptOutcome::Progressed;
         }
-        if !self
-            .release_vault_image_acceptance_for_dispatch(&snapshot.account_id, &operation)
-            .await
-        {
-            self.persist_backoff(&snapshot, &operation).await;
-            return AttemptOutcome::Progressed;
-        }
         let account_id = &snapshot.account_id;
         let Some(auth_config) = self.auth_client_config.clone() else {
             return AttemptOutcome::Parked;
@@ -1438,8 +808,7 @@ impl Runtime {
                 return AttemptOutcome::Parked;
             }
             Err(_) => {
-                self.persist_backoff(&snapshot, &operation).await;
-                return AttemptOutcome::Progressed;
+                return self.retry_later(&snapshot, &operation).await;
             }
         };
         let session = match self
@@ -1454,8 +823,7 @@ impl Runtime {
                 return AttemptOutcome::Parked;
             }
             Err(_) => {
-                self.persist_backoff(&snapshot, &operation).await;
-                return AttemptOutcome::Progressed;
+                return self.retry_later(&snapshot, &operation).await;
             }
         };
         let http = match AuthHttpClient::new(
@@ -1466,8 +834,7 @@ impl Runtime {
         ) {
             Ok(http) => http,
             Err(_) => {
-                self.persist_backoff(&snapshot, &operation).await;
-                return AttemptOutcome::Progressed;
+                return self.retry_later(&snapshot, &operation).await;
             }
         };
         self.send_with_session(&snapshot, &operation, &http, session)
@@ -1538,7 +905,6 @@ impl Runtime {
             account_id: account_id.clone(),
             http,
             session: tokio::sync::Mutex::new(session),
-            upload: Mutex::new(None),
         };
         match self
             .drive_import_executor_cycle(&account_id, &operation.operation_id, &port)
@@ -1552,24 +918,26 @@ impl Runtime {
                 super::import_executor::ImportExecutorPass::ParkedFenced
                 | super::import_executor::ImportExecutorPass::ReauthenticationRequired,
             ) => AttemptOutcome::Parked,
-            Err(error) => match create_vault_recovery_policy(
-                &super::create_vault_staging::CreateVaultRecoveryError::Fatal(error),
-            ) {
-                CreateVaultRecoveryPolicy::FailAccount => {
+            Err(error) => match error.code {
+                RuntimeErrorCode::InvariantViolation => {
                     self.fail_import_dispatch(snapshot, operation).await
                 }
-                CreateVaultRecoveryPolicy::ReauthenticationRequired => {
+                RuntimeErrorCode::AuthenticationRequired
+                | RuntimeErrorCode::AuthenticationUnavailable => {
                     self.mark_reauthentication_required(&account_id);
                     AttemptOutcome::Parked
                 }
-                CreateVaultRecoveryPolicy::Retry => {
+                RuntimeErrorCode::RuntimeClosed
+                | RuntimeErrorCode::Cancelled
+                | RuntimeErrorCode::AccountMissing
+                | RuntimeErrorCode::AccountFailed => AttemptOutcome::Parked,
+                _ => {
                     if self.persist_backoff(snapshot, operation).await {
                         AttemptOutcome::Progressed
                     } else {
                         AttemptOutcome::Parked
                     }
                 }
-                _ => AttemptOutcome::Parked,
             },
         }
     }
@@ -1586,163 +954,6 @@ impl Runtime {
         // The executor released execution before returning its local error. Never apply that
         // error to authority accepted in the meantime, and retry a failed failure write normally.
         self.fail_dispatch_at_snapshot(snapshot, operation).await
-    }
-
-    async fn attempt_create_vault_dispatch(
-        &self,
-        snapshot: &ReplicaSnapshot,
-        operation: &OperationRecord,
-    ) -> AttemptOutcome {
-        // Resolve transport credentials under the same Account fence used by each later phase.
-        // The phase methods keep this captured lifetime after this initial guard is released.
-        let Ok(execution) = self.account_execution_lock(&snapshot.account_id) else {
-            return AttemptOutcome::Parked;
-        };
-        let execution_guard = execution.lock().await;
-        let captured =
-            match self.require_create_vault_attempt_snapshot(snapshot, &operation.operation_id) {
-                Ok(captured) => captured,
-                Err(_) => return AttemptOutcome::Parked,
-            };
-        let snapshot = &captured;
-        let operation = snapshot
-            .operations
-            .iter()
-            .find(|current| current.operation_id == operation.operation_id)
-            .expect("captured Vault attempt contains its accepted Operation");
-        let account_id = snapshot.account_id.clone();
-        let Some(auth_config) = self.auth_client_config.clone() else {
-            return AttemptOutcome::Parked;
-        };
-        let metadata = match self
-            .platform_storage
-            .load_account_metadata(&account_id, &snapshot.incarnation)
-            .await
-        {
-            Ok(Some(metadata)) => metadata,
-            Ok(None) => {
-                self.mark_reauthentication_required(&account_id);
-                return AttemptOutcome::Parked;
-            }
-            Err(_) => {
-                self.persist_backoff(snapshot, operation).await;
-                return AttemptOutcome::Progressed;
-            }
-        };
-        let session = match self
-            .effective_session(&account_id, &snapshot.incarnation)
-            .await
-        {
-            Ok(Some(session)) => session,
-            Ok(None) => {
-                self.mark_reauthentication_required(&account_id);
-                return AttemptOutcome::Parked;
-            }
-            Err(_) => {
-                self.persist_backoff(snapshot, operation).await;
-                return AttemptOutcome::Progressed;
-            }
-        };
-        let http = match AuthHttpClient::new(
-            &self.http_transport,
-            &metadata.normalized_server_url,
-            metadata.insecure_transport_confirmed,
-            auth_config,
-        ) {
-            Ok(http) => http,
-            Err(_) => {
-                self.persist_backoff(snapshot, operation).await;
-                return AttemptOutcome::Progressed;
-            }
-        };
-        let port = ProductionOperationPort {
-            runtime: self,
-            account_id: account_id.clone(),
-            http,
-            session: tokio::sync::Mutex::new(session),
-            upload: Mutex::new(None),
-        };
-        drop(execution_guard);
-        let result = if operation.kind == OperationKind::UpdateVault {
-            let mut renewal = super::create_vault_staging::SessionRenewalBudget::default();
-            loop {
-                use super::create_vault_staging::CreateVaultStagingPass;
-                match self
-                    .drive_create_vault_staging_cycle_with_budget(
-                        snapshot,
-                        &operation.operation_id,
-                        &port,
-                        &mut renewal,
-                    )
-                    .await
-                {
-                    Ok(CreateVaultStagingPass::Progressed) => continue,
-                    Ok(CreateVaultStagingPass::DispatchReady) => return AttemptOutcome::Progressed,
-                    Ok(CreateVaultStagingPass::RetryScheduled) => {
-                        return AttemptOutcome::Progressed;
-                    }
-                    Ok(CreateVaultStagingPass::ReauthenticationRequired) => {
-                        return AttemptOutcome::Parked;
-                    }
-                    Err(error) => break Err(error),
-                }
-            }
-        } else {
-            self.drive_create_vault_recovery_at_snapshot(
-                snapshot,
-                &operation.operation_id,
-                &port,
-                &port,
-            )
-            .await
-        };
-        match result {
-            Ok(super::create_vault_executor::CreateVaultExecutorPass::Completed) => {
-                while matches!(
-                    self.drive_create_vault_cleanup_cycle(
-                        &account_id,
-                        &operation.operation_id,
-                        &port,
-                    )
-                    .await,
-                    Ok(super::create_vault_cleanup::CreateVaultCleanupPass::Progressed)
-                ) {}
-                AttemptOutcome::Progressed
-            }
-            Ok(super::create_vault_executor::CreateVaultExecutorPass::RetryScheduled) => {
-                AttemptOutcome::Progressed
-            }
-            Ok(super::create_vault_executor::CreateVaultExecutorPass::ReauthenticationRequired) => {
-                AttemptOutcome::Parked
-            }
-            Err(error) => match create_vault_recovery_policy(&error) {
-                CreateVaultRecoveryPolicy::ParkedFenced => {
-                    // A stale source or selectively unavailable image waits for its existing
-                    // authority/lifecycle wake. Reporting progress would immediately select the
-                    // still-eligible Operation and turn that wait into a hot loop.
-                    AttemptOutcome::Parked
-                }
-                CreateVaultRecoveryPolicy::FailAccount => {
-                    // Scoped staging/executor failures resolve at their origin. Any remaining
-                    // invariant may affect only the original transport's captured snapshot.
-                    self.fail_dispatch_at_snapshot(snapshot, operation).await
-                }
-                CreateVaultRecoveryPolicy::ReauthenticationRequired => {
-                    self.mark_reauthentication_required(&account_id);
-                    AttemptOutcome::Parked
-                }
-                CreateVaultRecoveryPolicy::Parked => AttemptOutcome::Parked,
-                CreateVaultRecoveryPolicy::Retry => {
-                    if self.persist_backoff(snapshot, operation).await {
-                        AttemptOutcome::Progressed
-                    } else {
-                        AttemptOutcome::RetryAfter {
-                            milliseconds: BASE_BACKOFF_MS,
-                        }
-                    }
-                }
-            },
-        }
     }
 
     async fn send_with_session(
@@ -1777,10 +988,7 @@ impl Runtime {
                 }
                 // Nothing was decided yet, so the identical bytes still have to go.
                 SemanticAnswer::Undecided => {}
-                SemanticAnswer::Transient => {
-                    self.persist_backoff(snapshot, operation).await;
-                    return AttemptOutcome::Progressed;
-                }
+                SemanticAnswer::Transient => return self.retry_later(snapshot, operation).await,
                 SemanticAnswer::ReauthenticationRequired => return AttemptOutcome::Parked,
             }
         }
@@ -1806,6 +1014,9 @@ impl Runtime {
             ExactSendOutcome::Deferred | ExactSendOutcome::RetryScheduled => {
                 AttemptOutcome::Progressed
             }
+            ExactSendOutcome::RetryUnscheduled => AttemptOutcome::RetryAfter {
+                milliseconds: BASE_BACKOFF_MS,
+            },
             ExactSendOutcome::Reauthenticate => AttemptOutcome::Parked,
         }
     }
@@ -1853,10 +1064,7 @@ impl Runtime {
             .await
         {
             CompletionResult::Completed => AttemptOutcome::Progressed,
-            CompletionResult::Retry => {
-                self.persist_backoff(snapshot, operation).await;
-                AttemptOutcome::Progressed
-            }
+            CompletionResult::Retry => self.retry_later(snapshot, operation).await,
             CompletionResult::Reauthenticate | CompletionResult::Failed => AttemptOutcome::Parked,
         }
     }

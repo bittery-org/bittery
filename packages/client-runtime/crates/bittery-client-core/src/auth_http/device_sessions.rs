@@ -1,5 +1,5 @@
 //! Fixed Session-management mutations. They are online-only foreground commands, never queued.
-use super::success_command::{SuccessCommand, SuccessCommandWording};
+use super::success_command::{SuccessCommand, SuccessCommandWording, MERGE_PATCH};
 use super::*;
 use crate::server_contract;
 
@@ -57,7 +57,7 @@ impl AuthHttpClient<'_> {
         let command = SuccessCommand {
             method,
             url: self.endpoint(&["api", "v1", "sessions", session_id])?,
-            merge_patch: (!body.is_empty()).then_some(body),
+            body: (!body.is_empty()).then_some((MERGE_PATCH, body)),
             response_bytes: DEVICE_SESSION_RESPONSE_BYTES,
             wording: &DEVICE_SESSION_WORDING,
         };

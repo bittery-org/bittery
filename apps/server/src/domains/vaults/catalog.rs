@@ -1,7 +1,8 @@
 mod mutations;
 pub(crate) use mutations::{
-    delete_vault, execute_delete_vault_operation, execute_update_vault_operation, update_vault,
-    DeleteVaultOperationInput, UpdateVaultOperationInput,
+    delete_vault, execute_delete_vault_operation, execute_update_vault_operation,
+    remove_vault_image, set_vault_image, update_vault, DeleteVaultOperationInput,
+    UpdateVaultOperationInput,
 };
 use serde_json::json;
 use sqlx::{query, query_as, query_scalar, PgPool, Postgres, Transaction};
@@ -10,10 +11,9 @@ use time::OffsetDateTime;
 use super::access::load_vault_access;
 use super::pagination::{bounded_page_ids, ItemPageWeight, VAULT_PAGE_QUERY_BYTES};
 use super::{
-    ByteBoundedPage, ConvertVaultTypeInput, ConvertVaultTypeResponse, CreateVaultImageUploadInput,
-    CreateVaultInput, SuccessResponse, UpdateVaultInput, UpdateVaultResponse, VaultDetailsResponse,
-    VaultIdInput, VaultListEntryResponse, VAULT_ICON_MAX_CHARS, VAULT_NAME_MAX_CHARS,
-    VAULT_NAME_MIN_CHARS,
+    ByteBoundedPage, ConvertVaultTypeInput, CreateVaultInput, SuccessResponse, UpdateVaultInput,
+    UpdateVaultResponse, VaultDetailsResponse, VaultIdInput, VaultListEntryResponse,
+    VAULT_ICON_MAX_CHARS, VAULT_NAME_MAX_CHARS, VAULT_NAME_MIN_CHARS,
 };
 use crate::{
     config::{format_timestamp, DeploymentMode},
@@ -206,30 +206,6 @@ pub(crate) async fn get_vault(
     })
 }
 
-pub(crate) async fn create_vault_image_upload(
-    pool: &PgPool,
-    object_storage: &dyn storage::ObjectStorage,
-    user_id: &str,
-    input: CreateVaultImageUploadInput,
-) -> Result<storage::PresignedUploadResult, AppError> {
-    if !input.content_type.starts_with("image/") {
-        return Err(AppError::bad_request("Only image uploads are allowed"));
-    }
-    let access = load_vault_access(pool, &input.vault_id, user_id).await?;
-    if !access.role.can_manage() {
-        return Err(AppError::forbidden("Access denied"));
-    }
-
-    let key = storage::create_vault_image_key(user_id, &input.vault_id, &input.file_name);
-    object_storage
-        .presign_upload(&key, &input.content_type, None, None, None)
-        .await
-        .map_err(|error| {
-            tracing::error!(error = %error, "Internal error");
-            AppError::internal("An internal error occurred")
-        })
-}
-
 pub(crate) async fn execute_create_vault_operation(
     pool: &PgPool,
     deployment_mode: DeploymentMode,
@@ -262,16 +238,6 @@ pub(crate) async fn execute_create_vault_operation(
         Ok(transaction) => transaction,
         Err(decided) => return Ok(decided),
     };
-    if let Some(image_key) = input.vault.image_key.as_deref() {
-        super::vault_image_staging::require_confirmed_publication(
-            &mut transaction,
-            user_id,
-            &input.operation_id,
-            vault_id,
-            image_key,
-        )
-        .await?;
-    }
     let decision = match authorize_create_vault(
         &mut transaction,
         deployment_mode,
@@ -318,15 +284,6 @@ pub(crate) async fn execute_create_vault_operation(
             .await?
         }
     };
-    if input.vault.image_key.is_some() {
-        super::vault_image_staging::resolve_publication(
-            &mut transaction,
-            user_id,
-            &input.operation_id,
-            decision.is_applied(),
-        )
-        .await?;
-    }
     finish_operation(transaction, &operation, decision).await
 }
 
@@ -410,10 +367,7 @@ pub(crate) async fn convert_vault_type(
     user_id: &str,
     request_client_id: Option<&str>,
     input: ConvertVaultTypeInput,
-) -> Result<ConvertVaultTypeResponse, AppError> {
-    if let Some(personal_key) = input.personal_encrypted_vault_key.as_deref() {
-        validate_encrypted_vault_key(personal_key)?;
-    }
+) -> Result<SuccessResponse, AppError> {
     let mut transaction = begin_sync_event_transaction(pool)
         .await
         .map_err(|error| database_error(error, "Failed to start vault conversion transaction"))?;
@@ -484,15 +438,6 @@ pub(crate) async fn convert_vault_type(
 			.execute(&mut *transaction)
 			.await
 			.map_err(|error| database_error(error, "Failed to convert vault to personal"))?;
-        if let Some(personal_key) = input.personal_encrypted_vault_key.as_deref() {
-            query("UPDATE vault_key SET encrypted_vault_key = $1 WHERE vault_id = $2 AND user_id = $3")
-				.bind(personal_key)
-				.bind(&input.vault_id)
-				.bind(user_id)
-				.execute(&mut *transaction)
-				.await
-				.map_err(|error| database_error(error, "Failed to update personal vault key"))?;
-        }
     }
     insert_vault_updated_sync_event(
         &mut transaction,
@@ -507,12 +452,7 @@ pub(crate) async fn convert_vault_type(
         .await
         .map_err(|error| database_error(error, "Failed to commit vault conversion"))?;
 
-    Ok(ConvertVaultTypeResponse {
-        success: true,
-        vault_id: input.vault_id,
-        previous_type,
-        new_type: input.target_type,
-    })
+    Ok(SuccessResponse { success: true })
 }
 
 async fn insert_vault(
@@ -522,16 +462,13 @@ async fn insert_vault(
     team_id: Option<&str>,
     input: &CreateVaultInput,
 ) -> Result<(), AppError> {
-    super::stored_object_cleanup::prepare_change(transaction, None, input.image_key.as_deref())
-        .await?;
     query(
-		"INSERT INTO vault (id, name, type, icon, image_key, created_by_id, team_id, created_at, updated_at) VALUES ($1, $2, $3::vault_type, $4, $5, $6, $7, $8, $8)",
+		"INSERT INTO vault (id, name, type, icon, created_by_id, team_id, created_at, updated_at) VALUES ($1, $2, $3::vault_type, $4, $5, $6, $7, $7)",
 	)
 	.bind(vault_id)
 	.bind(input.name.trim())
 	.bind(input.vault_type)
 	.bind(input.icon.as_deref())
-	.bind(input.image_key.as_deref())
 	.bind(user_id)
 	.bind(team_id)
 	.bind(OffsetDateTime::now_utc())

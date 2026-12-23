@@ -4,7 +4,6 @@ import { createServer } from "node:http";
 const HOST = "127.0.0.1";
 const PORT = Number(process.env.E2E_OBJECT_STORAGE_PORT ?? 3030);
 const objects = new Map();
-const operationUploadAttempts = new Map();
 const objectUploadEvidence = new Map();
 
 // This loopback-only fake accepts the signed S3-shaped requests without
@@ -61,39 +60,8 @@ const server = createServer(async (request, response) => {
 		return;
 	}
 
-	// Loopback fixture diagnostics count arrivals, including failed checksum requests. Never
-	// retain signed query strings, headers, image contents, or credentials in the counter.
-	if (
-		request.method === "GET" &&
-		url.pathname === "/__acceptance/image-upload-attempts"
-	) {
-		const operationId = url.searchParams.get("operationId");
-		if (
-			!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(
-				operationId ?? "",
-			)
-		) {
-			response.writeHead(400).end();
-			return;
-		}
-		response.writeHead(200, { "content-type": "application/json" }).end(
-			JSON.stringify({
-				attempts: operationUploadAttempts.get(operationId) ?? 0,
-			}),
-		);
-		return;
-	}
 	const key = decodeURIComponent(url.pathname);
 	if (request.method === "PUT") {
-		const operation =
-			/\/vaults\/[^/]+\/[^/]+\/create\/([0-9a-f-]{36})-[0-9a-f]{64}$/.exec(
-				key,
-			)?.[1];
-		if (operation)
-			operationUploadAttempts.set(
-				operation,
-				(operationUploadAttempts.get(operation) ?? 0) + 1,
-			);
 		const body = await readBody(request);
 		const checksum = createHash("sha256").update(body).digest("base64");
 		// Exact received facts only: no signed URL, authorization or other request headers.
@@ -109,10 +77,12 @@ const server = createServer(async (request, response) => {
 				sha256: createHash("sha256").update(body).digest("hex"),
 			},
 		});
-		// S3 services refuse x-amz headers that the presigned URL does not sign.
-		const signed = (url.searchParams.get("X-Amz-SignedHeaders") ?? "").split(
-			";",
-		);
+		// S3 services refuse x-amz headers that neither the presigned URL nor the authorization signs.
+		const signed = (
+			url.searchParams.get("X-Amz-SignedHeaders") ??
+			/SignedHeaders=([^,]+)/.exec(request.headers.authorization ?? "")?.[1] ??
+			""
+		).split(";");
 		if (
 			Object.keys(request.headers).some(
 				(name) => name.startsWith("x-amz-") && !signed.includes(name),

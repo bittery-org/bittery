@@ -38,7 +38,6 @@
 		"@tauri-apps/plugin-store": "~2.5.1",
 		"lucide-react": "catalog:",
 		"next-themes": "catalog:",
-		"qrcode.react": "catalog:",
 		"react": "catalog:",
 		"react-dom": "catalog:",
 		"tailwindcss": "catalog:",

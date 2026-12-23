@@ -1408,7 +1408,7 @@
           ]
         },
         {
-          "label": "accept image Vault-target Operation at artifact-ready checkpoint",
+          "label": "accept Vault-target Operation",
           "request": {
             "type": "commit",
             "prepared": {
@@ -1436,7 +1436,7 @@
                       "accountId": "account-vault-operation",
                       "recordId": "operation-create-vault"
                     },
-                    "payloadJson": "{\"operationId\":\"operation-create-vault\",\"kind\":\"create_vault\",\"target\":{\"type\":\"vault\",\"vaultId\":\"vault-created\"},\"request\":{\"method\":\"PUT\",\"path\":\"/api/v1/vaults/vault-created\",\"headers\":[{\"name\":\"Content-Type\",\"value\":\"application/json\"}],\"body\":[]},\"requestFingerprint\":\"ac65edad7c098e9dae66a88fe919cf79af7acd4cc43a0914552b613118b49dff\",\"createVault\":{\"accountId\":\"account-vault-operation\",\"name\":\"Created\",\"vaultType\":\"personal\",\"icon\":\"lock\",\"encryptedVaultKey\":\"opaque-created-key\",\"image\":{\"byteLength\":11,\"contentType\":\"image/png\",\"sha256\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"objectKey\":\"vaults/user-account-vault-operation/vault-created/create/operation-create-vault-0000000000000000000000000000000000000000000000000000000000000000\"},\"checkpoint\":\"artifact_ready\"},\"scheduling\":{\"attemptCount\":\"0\",\"notBeforeMs\":\"0\"}}"
+                    "payloadJson": "{\"operationId\":\"operation-create-vault\",\"kind\":\"create_vault\",\"target\":{\"type\":\"vault\",\"vaultId\":\"vault-created\"},\"request\":{\"method\":\"PUT\",\"path\":\"/api/v1/vaults/vault-created\",\"headers\":[{\"name\":\"Content-Type\",\"value\":\"application/json\"}],\"body\":[123,34,110,97,109,101,34,58,34,67,114,101,97,116,101,100,34,44,34,118,97,117,108,116,84,121,112,101,34,58,34,112,101,114,115,111,110,97,108,34,44,34,101,110,99,114,121,112,116,101,100,86,97,117,108,116,75,101,121,34,58,34,111,112,97,113,117,101,45,99,114,101,97,116,101,100,45,107,101,121,34,44,34,105,99,111,110,34,58,34,108,111,99,107,34,125]},\"requestFingerprint\":\"8453efd982a8727a0060a4864393c8dd1ab6343393a9f4884e5c3d21747af3f5\",\"scheduling\":{\"attemptCount\":\"0\",\"notBeforeMs\":\"0\"}}"
                   }
                 }
               ]
@@ -1469,7 +1469,7 @@
                       "accountId": "account-vault-operation",
                       "recordId": "operation-create-vault"
                     },
-                    "payloadJson": "{\"operationId\":\"operation-create-vault\",\"kind\":\"create_vault\",\"target\":{\"type\":\"vault\",\"vaultId\":\"vault-created\"},\"request\":{\"method\":\"PUT\",\"path\":\"/api/v1/vaults/vault-created\",\"headers\":[{\"name\":\"Content-Type\",\"value\":\"application/json\"}],\"body\":[]},\"requestFingerprint\":\"ac65edad7c098e9dae66a88fe919cf79af7acd4cc43a0914552b613118b49dff\",\"createVault\":{\"accountId\":\"account-vault-operation\",\"name\":\"Created\",\"vaultType\":\"personal\",\"icon\":\"lock\",\"encryptedVaultKey\":\"opaque-created-key\",\"image\":{\"byteLength\":11,\"contentType\":\"image/png\",\"sha256\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"objectKey\":\"vaults/user-account-vault-operation/vault-created/create/operation-create-vault-0000000000000000000000000000000000000000000000000000000000000000\"},\"checkpoint\":\"artifact_ready\"},\"scheduling\":{\"attemptCount\":\"0\",\"notBeforeMs\":\"0\"}}"
+                    "payloadJson": "{\"operationId\":\"operation-create-vault\",\"kind\":\"create_vault\",\"target\":{\"type\":\"vault\",\"vaultId\":\"vault-created\"},\"request\":{\"method\":\"PUT\",\"path\":\"/api/v1/vaults/vault-created\",\"headers\":[{\"name\":\"Content-Type\",\"value\":\"application/json\"}],\"body\":[123,34,110,97,109,101,34,58,34,67,114,101,97,116,101,100,34,44,34,118,97,117,108,116,84,121,112,101,34,58,34,112,101,114,115,111,110,97,108,34,44,34,101,110,99,114,121,112,116,101,100,86,97,117,108,116,75,101,121,34,58,34,111,112,97,113,117,101,45,99,114,101,97,116,101,100,45,107,101,121,34,44,34,105,99,111,110,34,58,34,108,111,99,107,34,125]},\"requestFingerprint\":\"8453efd982a8727a0060a4864393c8dd1ab6343393a9f4884e5c3d21747af3f5\",\"scheduling\":{\"attemptCount\":\"0\",\"notBeforeMs\":\"0\"}}"
                   },
                   {
                     "store": "replicaMetadata",
@@ -1525,7 +1525,7 @@
           ]
         },
         {
-          "label": "checkpoint exact remote image confirmation",
+          "label": "retain the applied Vault result",
           "request": {
             "type": "commit",
             "prepared": {
@@ -1546,14 +1546,33 @@
               },
               "writes": [
                 {
+                  "type": "delete",
+                  "store": "operations",
+                  "key": {
+                    "accountId": "account-vault-operation",
+                    "recordId": "operation-create-vault"
+                  }
+                },
+                {
                   "type": "put",
                   "row": {
-                    "store": "operations",
+                    "store": "operationReceipts",
                     "key": {
                       "accountId": "account-vault-operation",
                       "recordId": "operation-create-vault"
                     },
-                    "payloadJson": "{\"operationId\":\"operation-create-vault\",\"kind\":\"create_vault\",\"target\":{\"type\":\"vault\",\"vaultId\":\"vault-created\"},\"request\":{\"method\":\"PUT\",\"path\":\"/api/v1/vaults/vault-created\",\"headers\":[{\"name\":\"Content-Type\",\"value\":\"application/json\"}],\"body\":[]},\"requestFingerprint\":\"ac65edad7c098e9dae66a88fe919cf79af7acd4cc43a0914552b613118b49dff\",\"createVault\":{\"accountId\":\"account-vault-operation\",\"name\":\"Created\",\"vaultType\":\"personal\",\"icon\":\"lock\",\"encryptedVaultKey\":\"opaque-created-key\",\"image\":{\"byteLength\":11,\"contentType\":\"image/png\",\"sha256\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"objectKey\":\"vaults/user-account-vault-operation/vault-created/create/operation-create-vault-0000000000000000000000000000000000000000000000000000000000000000\"},\"checkpoint\":\"remote_upload_confirmed\"},\"scheduling\":{\"attemptCount\":\"0\",\"notBeforeMs\":\"0\"}}"
+                    "payloadJson": "{\"operationId\":\"operation-create-vault\",\"kind\":\"create_vault\",\"target\":{\"type\":\"vault\",\"vaultId\":\"vault-created\"},\"requestFingerprint\":\"8453efd982a8727a0060a4864393c8dd1ab6343393a9f4884e5c3d21747af3f5\",\"result\":{\"type\":\"vaultApplied\",\"vaultId\":\"vault-created\"},\"completedAtRevision\":\"4\"}"
+                  }
+                },
+                {
+                  "type": "put",
+                  "row": {
+                    "store": "replicaMetadata",
+                    "key": {
+                      "accountId": "account-vault-operation",
+                      "recordId": "bootstrap"
+                    },
+                    "payloadJson": "{\"policyVerificationPending\":false,\"state\":\"refreshRequired\",\"activeGeneration\":\"generation-1\",\"activeCursor\":{\"type\":\"capturedEmpty\"},\"stagingGeneration\":null}"
                   }
                 }
               ]
@@ -1581,382 +1600,12 @@
                 },
                 "rows": [
                   {
-                    "store": "operations",
-                    "key": {
-                      "accountId": "account-vault-operation",
-                      "recordId": "operation-create-vault"
-                    },
-                    "payloadJson": "{\"operationId\":\"operation-create-vault\",\"kind\":\"create_vault\",\"target\":{\"type\":\"vault\",\"vaultId\":\"vault-created\"},\"request\":{\"method\":\"PUT\",\"path\":\"/api/v1/vaults/vault-created\",\"headers\":[{\"name\":\"Content-Type\",\"value\":\"application/json\"}],\"body\":[]},\"requestFingerprint\":\"ac65edad7c098e9dae66a88fe919cf79af7acd4cc43a0914552b613118b49dff\",\"createVault\":{\"accountId\":\"account-vault-operation\",\"name\":\"Created\",\"vaultType\":\"personal\",\"icon\":\"lock\",\"encryptedVaultKey\":\"opaque-created-key\",\"image\":{\"byteLength\":11,\"contentType\":\"image/png\",\"sha256\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"objectKey\":\"vaults/user-account-vault-operation/vault-created/create/operation-create-vault-0000000000000000000000000000000000000000000000000000000000000000\"},\"checkpoint\":\"remote_upload_confirmed\"},\"scheduling\":{\"attemptCount\":\"0\",\"notBeforeMs\":\"0\"}}"
-                  },
-                  {
-                    "store": "replicaMetadata",
-                    "key": {
-                      "accountId": "account-vault-operation",
-                      "recordId": "bootstrap"
-                    },
-                    "payloadJson": "{\"policyVerificationPending\":false,\"state\":\"ready\",\"activeGeneration\":\"generation-1\",\"activeCursor\":{\"type\":\"capturedEmpty\"},\"stagingGeneration\":null}"
-                  },
-                  {
-                    "store": "bootstrapGenerations",
-                    "key": {
-                      "accountId": "account-vault-operation",
-                      "recordId": "generation-1"
-                    },
-                    "payloadJson": "{\"generationId\":\"generation-1\",\"fallbackState\":\"cold\",\"pinnedWatermark\":{\"type\":\"capturedEmpty\"},\"nextPageIdentity\":{\"phase\":\"items\",\"ordinal\":\"1\"},\"nextPageCursor\":{\"type\":\"itemsInitial\"},\"finalPageStaged\":true}"
-                  },
-                  {
-                    "store": "bootstrapPages",
-                    "key": {
-                      "accountId": "account-vault-operation",
-                      "recordId": "generation-1/items:0"
-                    },
-                    "payloadJson": "{\"generationId\":\"generation-1\",\"pageIdentity\":{\"phase\":\"items\",\"ordinal\":\"0\"},\"requestCursor\":{\"type\":\"itemsInitial\"},\"rawResponseFingerprint\":\"517f4cd68a037ffe8451ddba31835812a75ab24d0494a21416ef9a00b584cb6f\",\"pinnedWatermark\":{\"type\":\"capturedEmpty\"},\"continuation\":{\"type\":\"final\"}}"
-                  },
-                  {
-                    "store": "bootstrapPages",
-                    "key": {
-                      "accountId": "account-vault-operation",
-                      "recordId": "generation-1/vaults:0"
-                    },
-                    "payloadJson": "{\"generationId\":\"generation-1\",\"pageIdentity\":{\"phase\":\"vaults\",\"ordinal\":\"0\"},\"requestCursor\":{\"type\":\"vaultsInitial\"},\"rawResponseFingerprint\":\"517f4cd68a037ffe8451ddba31835812a75ab24d0494a21416ef9a00b584cb6f\",\"pinnedWatermark\":{\"type\":\"capturedEmpty\"},\"continuation\":{\"type\":\"final\"}}"
-                  },
-                  {
-                    "store": "authorityVaults",
-                    "key": {
-                      "accountId": "account-vault-operation",
-                      "recordId": "generation-1/vault-1"
-                    },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-vault-operation\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
-                  },
-                  {
-                    "store": "authorityItems",
-                    "key": {
-                      "accountId": "account-vault-operation",
-                      "recordId": "generation-1/vault-operation-authority"
-                    },
-                    "payloadJson": "{\"id\":\"vault-operation-authority\",\"vaultId\":\"vault-1\",\"category\":\"login\",\"favorite\":false,\"encryptedData\":\"authoritative-opaque-ciphertext-vault-operation-authority\",\"encryptionIv\":\"BBBBBBBBBBBBBBBB\",\"encryptionAlgorithm\":\"AES-GCM-AAD-V1\",\"version\":1,\"encryptionVersion\":1,\"encryptedByUserId\":\"user-account-vault-operation\",\"lastModifiedBy\":\"user-account-vault-operation\",\"createdAt\":\"2026-08-24T00:00:00Z\",\"updatedAt\":\"2026-08-24T00:01:00Z\",\"deletedAt\":null,\"attachments\":[]}"
-                  }
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "label": "freeze final immutable create-Vault request",
-          "request": {
-            "type": "commit",
-            "prepared": {
-              "expected": {
-                "accountId": "account-vault-operation",
-                "incarnation": "incarnation-account-vault-operation-first",
-                "userId": "user-account-vault-operation",
-                "replicaRevision": "4",
-                "lockEpoch": "0"
-              },
-              "nextHead": {
-                "accountId": "account-vault-operation",
-                "userId": "user-account-vault-operation",
-                "incarnation": "incarnation-account-vault-operation-first",
-                "replicaRevision": "5",
-                "lockEpoch": "0",
-                "failure": null
-              },
-              "writes": [
-                {
-                  "type": "put",
-                  "row": {
-                    "store": "operations",
-                    "key": {
-                      "accountId": "account-vault-operation",
-                      "recordId": "operation-create-vault"
-                    },
-                    "payloadJson": "{\"operationId\":\"operation-create-vault\",\"kind\":\"create_vault\",\"target\":{\"type\":\"vault\",\"vaultId\":\"vault-created\"},\"request\":{\"method\":\"PUT\",\"path\":\"/api/v1/vaults/vault-created\",\"headers\":[{\"name\":\"Content-Type\",\"value\":\"application/json\"}],\"body\":[123,34,110,97,109,101,34,58,34,67,114,101,97,116,101,100,34,44,34,118,97,117,108,116,84,121,112,101,34,58,34,112,101,114,115,111,110,97,108,34,44,34,101,110,99,114,121,112,116,101,100,86,97,117,108,116,75,101,121,34,58,34,111,112,97,113,117,101,45,99,114,101,97,116,101,100,45,107,101,121,34,44,34,105,99,111,110,34,58,34,108,111,99,107,34,44,34,105,109,97,103,101,75,101,121,34,58,34,118,97,117,108,116,115,47,117,115,101,114,45,97,99,99,111,117,110,116,45,118,97,117,108,116,45,111,112,101,114,97,116,105,111,110,47,118,97,117,108,116,45,99,114,101,97,116,101,100,47,99,114,101,97,116,101,47,111,112,101,114,97,116,105,111,110,45,99,114,101,97,116,101,45,118,97,117,108,116,45,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,34,125]},\"requestFingerprint\":\"ac65edad7c098e9dae66a88fe919cf79af7acd4cc43a0914552b613118b49dff\",\"createVault\":{\"accountId\":\"account-vault-operation\",\"name\":\"Created\",\"vaultType\":\"personal\",\"icon\":\"lock\",\"encryptedVaultKey\":\"opaque-created-key\",\"image\":{\"byteLength\":11,\"contentType\":\"image/png\",\"sha256\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"objectKey\":\"vaults/user-account-vault-operation/vault-created/create/operation-create-vault-0000000000000000000000000000000000000000000000000000000000000000\"},\"checkpoint\":\"final_request_frozen\"},\"scheduling\":{\"attemptCount\":\"0\",\"notBeforeMs\":\"0\"}}"
-                  }
-                }
-              ]
-            }
-          },
-          "expectedResponse": {
-            "type": "committed",
-            "result": {
-              "type": "applied",
-              "replicaRevision": "5"
-            }
-          },
-          "expectedLoadedState": [
-            {
-              "accountId": "account-vault-operation",
-              "response": {
-                "type": "loaded",
-                "head": {
-                  "accountId": "account-vault-operation",
-                  "userId": "user-account-vault-operation",
-                  "incarnation": "incarnation-account-vault-operation-first",
-                  "replicaRevision": "5",
-                  "lockEpoch": "0",
-                  "failure": null
-                },
-                "rows": [
-                  {
-                    "store": "operations",
-                    "key": {
-                      "accountId": "account-vault-operation",
-                      "recordId": "operation-create-vault"
-                    },
-                    "payloadJson": "{\"operationId\":\"operation-create-vault\",\"kind\":\"create_vault\",\"target\":{\"type\":\"vault\",\"vaultId\":\"vault-created\"},\"request\":{\"method\":\"PUT\",\"path\":\"/api/v1/vaults/vault-created\",\"headers\":[{\"name\":\"Content-Type\",\"value\":\"application/json\"}],\"body\":[123,34,110,97,109,101,34,58,34,67,114,101,97,116,101,100,34,44,34,118,97,117,108,116,84,121,112,101,34,58,34,112,101,114,115,111,110,97,108,34,44,34,101,110,99,114,121,112,116,101,100,86,97,117,108,116,75,101,121,34,58,34,111,112,97,113,117,101,45,99,114,101,97,116,101,100,45,107,101,121,34,44,34,105,99,111,110,34,58,34,108,111,99,107,34,44,34,105,109,97,103,101,75,101,121,34,58,34,118,97,117,108,116,115,47,117,115,101,114,45,97,99,99,111,117,110,116,45,118,97,117,108,116,45,111,112,101,114,97,116,105,111,110,47,118,97,117,108,116,45,99,114,101,97,116,101,100,47,99,114,101,97,116,101,47,111,112,101,114,97,116,105,111,110,45,99,114,101,97,116,101,45,118,97,117,108,116,45,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,34,125]},\"requestFingerprint\":\"ac65edad7c098e9dae66a88fe919cf79af7acd4cc43a0914552b613118b49dff\",\"createVault\":{\"accountId\":\"account-vault-operation\",\"name\":\"Created\",\"vaultType\":\"personal\",\"icon\":\"lock\",\"encryptedVaultKey\":\"opaque-created-key\",\"image\":{\"byteLength\":11,\"contentType\":\"image/png\",\"sha256\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"objectKey\":\"vaults/user-account-vault-operation/vault-created/create/operation-create-vault-0000000000000000000000000000000000000000000000000000000000000000\"},\"checkpoint\":\"final_request_frozen\"},\"scheduling\":{\"attemptCount\":\"0\",\"notBeforeMs\":\"0\"}}"
-                  },
-                  {
-                    "store": "replicaMetadata",
-                    "key": {
-                      "accountId": "account-vault-operation",
-                      "recordId": "bootstrap"
-                    },
-                    "payloadJson": "{\"policyVerificationPending\":false,\"state\":\"ready\",\"activeGeneration\":\"generation-1\",\"activeCursor\":{\"type\":\"capturedEmpty\"},\"stagingGeneration\":null}"
-                  },
-                  {
-                    "store": "bootstrapGenerations",
-                    "key": {
-                      "accountId": "account-vault-operation",
-                      "recordId": "generation-1"
-                    },
-                    "payloadJson": "{\"generationId\":\"generation-1\",\"fallbackState\":\"cold\",\"pinnedWatermark\":{\"type\":\"capturedEmpty\"},\"nextPageIdentity\":{\"phase\":\"items\",\"ordinal\":\"1\"},\"nextPageCursor\":{\"type\":\"itemsInitial\"},\"finalPageStaged\":true}"
-                  },
-                  {
-                    "store": "bootstrapPages",
-                    "key": {
-                      "accountId": "account-vault-operation",
-                      "recordId": "generation-1/items:0"
-                    },
-                    "payloadJson": "{\"generationId\":\"generation-1\",\"pageIdentity\":{\"phase\":\"items\",\"ordinal\":\"0\"},\"requestCursor\":{\"type\":\"itemsInitial\"},\"rawResponseFingerprint\":\"517f4cd68a037ffe8451ddba31835812a75ab24d0494a21416ef9a00b584cb6f\",\"pinnedWatermark\":{\"type\":\"capturedEmpty\"},\"continuation\":{\"type\":\"final\"}}"
-                  },
-                  {
-                    "store": "bootstrapPages",
-                    "key": {
-                      "accountId": "account-vault-operation",
-                      "recordId": "generation-1/vaults:0"
-                    },
-                    "payloadJson": "{\"generationId\":\"generation-1\",\"pageIdentity\":{\"phase\":\"vaults\",\"ordinal\":\"0\"},\"requestCursor\":{\"type\":\"vaultsInitial\"},\"rawResponseFingerprint\":\"517f4cd68a037ffe8451ddba31835812a75ab24d0494a21416ef9a00b584cb6f\",\"pinnedWatermark\":{\"type\":\"capturedEmpty\"},\"continuation\":{\"type\":\"final\"}}"
-                  },
-                  {
-                    "store": "authorityVaults",
-                    "key": {
-                      "accountId": "account-vault-operation",
-                      "recordId": "generation-1/vault-1"
-                    },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-vault-operation\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
-                  },
-                  {
-                    "store": "authorityItems",
-                    "key": {
-                      "accountId": "account-vault-operation",
-                      "recordId": "generation-1/vault-operation-authority"
-                    },
-                    "payloadJson": "{\"id\":\"vault-operation-authority\",\"vaultId\":\"vault-1\",\"category\":\"login\",\"favorite\":false,\"encryptedData\":\"authoritative-opaque-ciphertext-vault-operation-authority\",\"encryptionIv\":\"BBBBBBBBBBBBBBBB\",\"encryptionAlgorithm\":\"AES-GCM-AAD-V1\",\"version\":1,\"encryptionVersion\":1,\"encryptedByUserId\":\"user-account-vault-operation\",\"lastModifiedBy\":\"user-account-vault-operation\",\"createdAt\":\"2026-08-24T00:00:00Z\",\"updatedAt\":\"2026-08-24T00:01:00Z\",\"deletedAt\":null,\"attachments\":[]}"
-                  }
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "label": "retain the applied Vault result and its local cleanup obligation",
-          "request": {
-            "type": "commit",
-            "prepared": {
-              "expected": {
-                "accountId": "account-vault-operation",
-                "incarnation": "incarnation-account-vault-operation-first",
-                "userId": "user-account-vault-operation",
-                "replicaRevision": "5",
-                "lockEpoch": "0"
-              },
-              "nextHead": {
-                "accountId": "account-vault-operation",
-                "userId": "user-account-vault-operation",
-                "incarnation": "incarnation-account-vault-operation-first",
-                "replicaRevision": "6",
-                "lockEpoch": "0",
-                "failure": null
-              },
-              "writes": [
-                {
-                  "type": "delete",
-                  "store": "operations",
-                  "key": {
-                    "accountId": "account-vault-operation",
-                    "recordId": "operation-create-vault"
-                  }
-                },
-                {
-                  "type": "put",
-                  "row": {
                     "store": "operationReceipts",
                     "key": {
                       "accountId": "account-vault-operation",
                       "recordId": "operation-create-vault"
                     },
-                    "payloadJson": "{\"operationId\":\"operation-create-vault\",\"kind\":\"create_vault\",\"target\":{\"type\":\"vault\",\"vaultId\":\"vault-created\"},\"requestFingerprint\":\"ac65edad7c098e9dae66a88fe919cf79af7acd4cc43a0914552b613118b49dff\",\"result\":{\"type\":\"vaultApplied\",\"vaultId\":\"vault-created\"},\"completedAtRevision\":\"6\",\"createVaultCleanup\":{\"image\":{\"byteLength\":11,\"contentType\":\"image/png\",\"sha256\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"objectKey\":\"vaults/user-account-vault-operation/vault-created/create/operation-create-vault-0000000000000000000000000000000000000000000000000000000000000000\"},\"localArtifactPending\":true,\"remoteStagingPending\":false}}"
-                  }
-                },
-                {
-                  "type": "put",
-                  "row": {
-                    "store": "replicaMetadata",
-                    "key": {
-                      "accountId": "account-vault-operation",
-                      "recordId": "bootstrap"
-                    },
-                    "payloadJson": "{\"policyVerificationPending\":false,\"state\":\"refreshRequired\",\"activeGeneration\":\"generation-1\",\"activeCursor\":{\"type\":\"capturedEmpty\"},\"stagingGeneration\":null}"
-                  }
-                }
-              ]
-            }
-          },
-          "expectedResponse": {
-            "type": "committed",
-            "result": {
-              "type": "applied",
-              "replicaRevision": "6"
-            }
-          },
-          "expectedLoadedState": [
-            {
-              "accountId": "account-vault-operation",
-              "response": {
-                "type": "loaded",
-                "head": {
-                  "accountId": "account-vault-operation",
-                  "userId": "user-account-vault-operation",
-                  "incarnation": "incarnation-account-vault-operation-first",
-                  "replicaRevision": "6",
-                  "lockEpoch": "0",
-                  "failure": null
-                },
-                "rows": [
-                  {
-                    "store": "operationReceipts",
-                    "key": {
-                      "accountId": "account-vault-operation",
-                      "recordId": "operation-create-vault"
-                    },
-                    "payloadJson": "{\"operationId\":\"operation-create-vault\",\"kind\":\"create_vault\",\"target\":{\"type\":\"vault\",\"vaultId\":\"vault-created\"},\"requestFingerprint\":\"ac65edad7c098e9dae66a88fe919cf79af7acd4cc43a0914552b613118b49dff\",\"result\":{\"type\":\"vaultApplied\",\"vaultId\":\"vault-created\"},\"completedAtRevision\":\"6\",\"createVaultCleanup\":{\"image\":{\"byteLength\":11,\"contentType\":\"image/png\",\"sha256\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"objectKey\":\"vaults/user-account-vault-operation/vault-created/create/operation-create-vault-0000000000000000000000000000000000000000000000000000000000000000\"},\"localArtifactPending\":true,\"remoteStagingPending\":false}}"
-                  },
-                  {
-                    "store": "replicaMetadata",
-                    "key": {
-                      "accountId": "account-vault-operation",
-                      "recordId": "bootstrap"
-                    },
-                    "payloadJson": "{\"policyVerificationPending\":false,\"state\":\"refreshRequired\",\"activeGeneration\":\"generation-1\",\"activeCursor\":{\"type\":\"capturedEmpty\"},\"stagingGeneration\":null}"
-                  },
-                  {
-                    "store": "bootstrapGenerations",
-                    "key": {
-                      "accountId": "account-vault-operation",
-                      "recordId": "generation-1"
-                    },
-                    "payloadJson": "{\"generationId\":\"generation-1\",\"fallbackState\":\"cold\",\"pinnedWatermark\":{\"type\":\"capturedEmpty\"},\"nextPageIdentity\":{\"phase\":\"items\",\"ordinal\":\"1\"},\"nextPageCursor\":{\"type\":\"itemsInitial\"},\"finalPageStaged\":true}"
-                  },
-                  {
-                    "store": "bootstrapPages",
-                    "key": {
-                      "accountId": "account-vault-operation",
-                      "recordId": "generation-1/items:0"
-                    },
-                    "payloadJson": "{\"generationId\":\"generation-1\",\"pageIdentity\":{\"phase\":\"items\",\"ordinal\":\"0\"},\"requestCursor\":{\"type\":\"itemsInitial\"},\"rawResponseFingerprint\":\"517f4cd68a037ffe8451ddba31835812a75ab24d0494a21416ef9a00b584cb6f\",\"pinnedWatermark\":{\"type\":\"capturedEmpty\"},\"continuation\":{\"type\":\"final\"}}"
-                  },
-                  {
-                    "store": "bootstrapPages",
-                    "key": {
-                      "accountId": "account-vault-operation",
-                      "recordId": "generation-1/vaults:0"
-                    },
-                    "payloadJson": "{\"generationId\":\"generation-1\",\"pageIdentity\":{\"phase\":\"vaults\",\"ordinal\":\"0\"},\"requestCursor\":{\"type\":\"vaultsInitial\"},\"rawResponseFingerprint\":\"517f4cd68a037ffe8451ddba31835812a75ab24d0494a21416ef9a00b584cb6f\",\"pinnedWatermark\":{\"type\":\"capturedEmpty\"},\"continuation\":{\"type\":\"final\"}}"
-                  },
-                  {
-                    "store": "authorityVaults",
-                    "key": {
-                      "accountId": "account-vault-operation",
-                      "recordId": "generation-1/vault-1"
-                    },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-vault-operation\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
-                  },
-                  {
-                    "store": "authorityItems",
-                    "key": {
-                      "accountId": "account-vault-operation",
-                      "recordId": "generation-1/vault-operation-authority"
-                    },
-                    "payloadJson": "{\"id\":\"vault-operation-authority\",\"vaultId\":\"vault-1\",\"category\":\"login\",\"favorite\":false,\"encryptedData\":\"authoritative-opaque-ciphertext-vault-operation-authority\",\"encryptionIv\":\"BBBBBBBBBBBBBBBB\",\"encryptionAlgorithm\":\"AES-GCM-AAD-V1\",\"version\":1,\"encryptionVersion\":1,\"encryptedByUserId\":\"user-account-vault-operation\",\"lastModifiedBy\":\"user-account-vault-operation\",\"createdAt\":\"2026-08-24T00:00:00Z\",\"updatedAt\":\"2026-08-24T00:01:00Z\",\"deletedAt\":null,\"attachments\":[]}"
-                  }
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "label": "complete idempotent local image cleanup checkpoint",
-          "request": {
-            "type": "commit",
-            "prepared": {
-              "expected": {
-                "accountId": "account-vault-operation",
-                "incarnation": "incarnation-account-vault-operation-first",
-                "userId": "user-account-vault-operation",
-                "replicaRevision": "6",
-                "lockEpoch": "0"
-              },
-              "nextHead": {
-                "accountId": "account-vault-operation",
-                "userId": "user-account-vault-operation",
-                "incarnation": "incarnation-account-vault-operation-first",
-                "replicaRevision": "7",
-                "lockEpoch": "0",
-                "failure": null
-              },
-              "writes": [
-                {
-                  "type": "put",
-                  "row": {
-                    "store": "operationReceipts",
-                    "key": {
-                      "accountId": "account-vault-operation",
-                      "recordId": "operation-create-vault"
-                    },
-                    "payloadJson": "{\"operationId\":\"operation-create-vault\",\"kind\":\"create_vault\",\"target\":{\"type\":\"vault\",\"vaultId\":\"vault-created\"},\"requestFingerprint\":\"ac65edad7c098e9dae66a88fe919cf79af7acd4cc43a0914552b613118b49dff\",\"result\":{\"type\":\"vaultApplied\",\"vaultId\":\"vault-created\"},\"completedAtRevision\":\"6\"}"
-                  }
-                }
-              ]
-            }
-          },
-          "expectedResponse": {
-            "type": "committed",
-            "result": {
-              "type": "applied",
-              "replicaRevision": "7"
-            }
-          },
-          "expectedLoadedState": [
-            {
-              "accountId": "account-vault-operation",
-              "response": {
-                "type": "loaded",
-                "head": {
-                  "accountId": "account-vault-operation",
-                  "userId": "user-account-vault-operation",
-                  "incarnation": "incarnation-account-vault-operation-first",
-                  "replicaRevision": "7",
-                  "lockEpoch": "0",
-                  "failure": null
-                },
-                "rows": [
-                  {
-                    "store": "operationReceipts",
-                    "key": {
-                      "accountId": "account-vault-operation",
-                      "recordId": "operation-create-vault"
-                    },
-                    "payloadJson": "{\"operationId\":\"operation-create-vault\",\"kind\":\"create_vault\",\"target\":{\"type\":\"vault\",\"vaultId\":\"vault-created\"},\"requestFingerprint\":\"ac65edad7c098e9dae66a88fe919cf79af7acd4cc43a0914552b613118b49dff\",\"result\":{\"type\":\"vaultApplied\",\"vaultId\":\"vault-created\"},\"completedAtRevision\":\"6\"}"
+                    "payloadJson": "{\"operationId\":\"operation-create-vault\",\"kind\":\"create_vault\",\"target\":{\"type\":\"vault\",\"vaultId\":\"vault-created\"},\"requestFingerprint\":\"8453efd982a8727a0060a4864393c8dd1ab6343393a9f4884e5c3d21747af3f5\",\"result\":{\"type\":\"vaultApplied\",\"vaultId\":\"vault-created\"},\"completedAtRevision\":\"4\"}"
                   },
                   {
                     "store": "replicaMetadata",
@@ -10660,7 +10309,7 @@
                       "accountId": "account-operations",
                       "recordId": "operation-create-vault"
                     },
-                    "payloadJson": "{\"operationId\":\"operation-create-vault\",\"kind\":\"create_vault\",\"target\":{\"type\":\"vault\",\"vaultId\":\"vault-created\"},\"request\":{\"method\":\"PUT\",\"path\":\"/api/v1/vaults/vault-created\",\"headers\":[{\"name\":\"Content-Type\",\"value\":\"application/json\"}],\"body\":[123,34,110,97,109,101,34,58,34,67,114,101,97,116,101,100,34,44,34,118,97,117,108,116,84,121,112,101,34,58,34,112,101,114,115,111,110,97,108,34,44,34,101,110,99,114,121,112,116,101,100,86,97,117,108,116,75,101,121,34,58,34,111,112,97,113,117,101,45,99,114,101,97,116,101,100,45,107,101,121,34,44,34,105,99,111,110,34,58,34,108,111,99,107,34,44,34,105,109,97,103,101,75,101,121,34,58,110,117,108,108,125]},\"requestFingerprint\":\"849a13e69e012b67026bf2467d96b272b2c63500ece5926f347fb86728634973\",\"createVault\":{\"accountId\":\"account-operations\",\"name\":\"Created\",\"vaultType\":\"personal\",\"icon\":\"lock\",\"encryptedVaultKey\":\"opaque-created-key\",\"checkpoint\":\"final_request_frozen\"},\"scheduling\":{\"attemptCount\":\"0\",\"notBeforeMs\":\"0\"}}"
+                    "payloadJson": "{\"operationId\":\"operation-create-vault\",\"kind\":\"create_vault\",\"target\":{\"type\":\"vault\",\"vaultId\":\"vault-created\"},\"request\":{\"method\":\"PUT\",\"path\":\"/api/v1/vaults/vault-created\",\"headers\":[{\"name\":\"Content-Type\",\"value\":\"application/json\"}],\"body\":[123,34,110,97,109,101,34,58,34,67,114,101,97,116,101,100,34,44,34,118,97,117,108,116,84,121,112,101,34,58,34,112,101,114,115,111,110,97,108,34,44,34,101,110,99,114,121,112,116,101,100,86,97,117,108,116,75,101,121,34,58,34,111,112,97,113,117,101,45,99,114,101,97,116,101,100,45,107,101,121,34,44,34,105,99,111,110,34,58,34,108,111,99,107,34,125]},\"requestFingerprint\":\"8453efd982a8727a0060a4864393c8dd1ab6343393a9f4884e5c3d21747af3f5\",\"scheduling\":{\"attemptCount\":\"0\",\"notBeforeMs\":\"0\"}}"
                   }
                 },
                 {
@@ -10704,7 +10353,7 @@
                       "accountId": "account-operations",
                       "recordId": "operation-create-vault"
                     },
-                    "payloadJson": "{\"operationId\":\"operation-create-vault\",\"kind\":\"create_vault\",\"target\":{\"type\":\"vault\",\"vaultId\":\"vault-created\"},\"request\":{\"method\":\"PUT\",\"path\":\"/api/v1/vaults/vault-created\",\"headers\":[{\"name\":\"Content-Type\",\"value\":\"application/json\"}],\"body\":[123,34,110,97,109,101,34,58,34,67,114,101,97,116,101,100,34,44,34,118,97,117,108,116,84,121,112,101,34,58,34,112,101,114,115,111,110,97,108,34,44,34,101,110,99,114,121,112,116,101,100,86,97,117,108,116,75,101,121,34,58,34,111,112,97,113,117,101,45,99,114,101,97,116,101,100,45,107,101,121,34,44,34,105,99,111,110,34,58,34,108,111,99,107,34,44,34,105,109,97,103,101,75,101,121,34,58,110,117,108,108,125]},\"requestFingerprint\":\"849a13e69e012b67026bf2467d96b272b2c63500ece5926f347fb86728634973\",\"createVault\":{\"accountId\":\"account-operations\",\"name\":\"Created\",\"vaultType\":\"personal\",\"icon\":\"lock\",\"encryptedVaultKey\":\"opaque-created-key\",\"checkpoint\":\"final_request_frozen\"},\"scheduling\":{\"attemptCount\":\"0\",\"notBeforeMs\":\"0\"}}"
+                    "payloadJson": "{\"operationId\":\"operation-create-vault\",\"kind\":\"create_vault\",\"target\":{\"type\":\"vault\",\"vaultId\":\"vault-created\"},\"request\":{\"method\":\"PUT\",\"path\":\"/api/v1/vaults/vault-created\",\"headers\":[{\"name\":\"Content-Type\",\"value\":\"application/json\"}],\"body\":[123,34,110,97,109,101,34,58,34,67,114,101,97,116,101,100,34,44,34,118,97,117,108,116,84,121,112,101,34,58,34,112,101,114,115,111,110,97,108,34,44,34,101,110,99,114,121,112,116,101,100,86,97,117,108,116,75,101,121,34,58,34,111,112,97,113,117,101,45,99,114,101,97,116,101,100,45,107,101,121,34,44,34,105,99,111,110,34,58,34,108,111,99,107,34,125]},\"requestFingerprint\":\"8453efd982a8727a0060a4864393c8dd1ab6343393a9f4884e5c3d21747af3f5\",\"scheduling\":{\"attemptCount\":\"0\",\"notBeforeMs\":\"0\"}}"
                   },
                   {
                     "store": "operations",
@@ -10840,7 +10489,7 @@
                       "accountId": "account-operations",
                       "recordId": "operation-create-vault"
                     },
-                    "payloadJson": "{\"operationId\":\"operation-create-vault\",\"kind\":\"create_vault\",\"target\":{\"type\":\"vault\",\"vaultId\":\"vault-created\"},\"request\":{\"method\":\"PUT\",\"path\":\"/api/v1/vaults/vault-created\",\"headers\":[{\"name\":\"Content-Type\",\"value\":\"application/json\"}],\"body\":[123,34,110,97,109,101,34,58,34,67,114,101,97,116,101,100,34,44,34,118,97,117,108,116,84,121,112,101,34,58,34,112,101,114,115,111,110,97,108,34,44,34,101,110,99,114,121,112,116,101,100,86,97,117,108,116,75,101,121,34,58,34,111,112,97,113,117,101,45,99,114,101,97,116,101,100,45,107,101,121,34,44,34,105,99,111,110,34,58,34,108,111,99,107,34,44,34,105,109,97,103,101,75,101,121,34,58,110,117,108,108,125]},\"requestFingerprint\":\"849a13e69e012b67026bf2467d96b272b2c63500ece5926f347fb86728634973\",\"createVault\":{\"accountId\":\"account-operations\",\"name\":\"Created\",\"vaultType\":\"personal\",\"icon\":\"lock\",\"encryptedVaultKey\":\"opaque-created-key\",\"checkpoint\":\"final_request_frozen\"},\"scheduling\":{\"attemptCount\":\"0\",\"notBeforeMs\":\"0\"}}"
+                    "payloadJson": "{\"operationId\":\"operation-create-vault\",\"kind\":\"create_vault\",\"target\":{\"type\":\"vault\",\"vaultId\":\"vault-created\"},\"request\":{\"method\":\"PUT\",\"path\":\"/api/v1/vaults/vault-created\",\"headers\":[{\"name\":\"Content-Type\",\"value\":\"application/json\"}],\"body\":[123,34,110,97,109,101,34,58,34,67,114,101,97,116,101,100,34,44,34,118,97,117,108,116,84,121,112,101,34,58,34,112,101,114,115,111,110,97,108,34,44,34,101,110,99,114,121,112,116,101,100,86,97,117,108,116,75,101,121,34,58,34,111,112,97,113,117,101,45,99,114,101,97,116,101,100,45,107,101,121,34,44,34,105,99,111,110,34,58,34,108,111,99,107,34,125]},\"requestFingerprint\":\"8453efd982a8727a0060a4864393c8dd1ab6343393a9f4884e5c3d21747af3f5\",\"scheduling\":{\"attemptCount\":\"0\",\"notBeforeMs\":\"0\"}}"
                   },
                   {
                     "store": "operations",
@@ -11000,7 +10649,7 @@
                       "accountId": "account-operations",
                       "recordId": "operation-create-vault"
                     },
-                    "payloadJson": "{\"operationId\":\"operation-create-vault\",\"kind\":\"create_vault\",\"target\":{\"type\":\"vault\",\"vaultId\":\"vault-created\"},\"request\":{\"method\":\"PUT\",\"path\":\"/api/v1/vaults/vault-created\",\"headers\":[{\"name\":\"Content-Type\",\"value\":\"application/json\"}],\"body\":[123,34,110,97,109,101,34,58,34,67,114,101,97,116,101,100,34,44,34,118,97,117,108,116,84,121,112,101,34,58,34,112,101,114,115,111,110,97,108,34,44,34,101,110,99,114,121,112,116,101,100,86,97,117,108,116,75,101,121,34,58,34,111,112,97,113,117,101,45,99,114,101,97,116,101,100,45,107,101,121,34,44,34,105,99,111,110,34,58,34,108,111,99,107,34,44,34,105,109,97,103,101,75,101,121,34,58,110,117,108,108,125]},\"requestFingerprint\":\"849a13e69e012b67026bf2467d96b272b2c63500ece5926f347fb86728634973\",\"createVault\":{\"accountId\":\"account-operations\",\"name\":\"Created\",\"vaultType\":\"personal\",\"icon\":\"lock\",\"encryptedVaultKey\":\"opaque-created-key\",\"checkpoint\":\"final_request_frozen\"},\"scheduling\":{\"attemptCount\":\"0\",\"notBeforeMs\":\"0\"}}"
+                    "payloadJson": "{\"operationId\":\"operation-create-vault\",\"kind\":\"create_vault\",\"target\":{\"type\":\"vault\",\"vaultId\":\"vault-created\"},\"request\":{\"method\":\"PUT\",\"path\":\"/api/v1/vaults/vault-created\",\"headers\":[{\"name\":\"Content-Type\",\"value\":\"application/json\"}],\"body\":[123,34,110,97,109,101,34,58,34,67,114,101,97,116,101,100,34,44,34,118,97,117,108,116,84,121,112,101,34,58,34,112,101,114,115,111,110,97,108,34,44,34,101,110,99,114,121,112,116,101,100,86,97,117,108,116,75,101,121,34,58,34,111,112,97,113,117,101,45,99,114,101,97,116,101,100,45,107,101,121,34,44,34,105,99,111,110,34,58,34,108,111,99,107,34,125]},\"requestFingerprint\":\"8453efd982a8727a0060a4864393c8dd1ab6343393a9f4884e5c3d21747af3f5\",\"scheduling\":{\"attemptCount\":\"0\",\"notBeforeMs\":\"0\"}}"
                   },
                   {
                     "store": "operationReceipts",
@@ -11152,7 +10801,7 @@
                       "accountId": "account-operations",
                       "recordId": "operation-create-vault"
                     },
-                    "payloadJson": "{\"operationId\":\"operation-create-vault\",\"kind\":\"create_vault\",\"target\":{\"type\":\"vault\",\"vaultId\":\"vault-created\"},\"request\":{\"method\":\"PUT\",\"path\":\"/api/v1/vaults/vault-created\",\"headers\":[{\"name\":\"Content-Type\",\"value\":\"application/json\"}],\"body\":[123,34,110,97,109,101,34,58,34,67,114,101,97,116,101,100,34,44,34,118,97,117,108,116,84,121,112,101,34,58,34,112,101,114,115,111,110,97,108,34,44,34,101,110,99,114,121,112,116,101,100,86,97,117,108,116,75,101,121,34,58,34,111,112,97,113,117,101,45,99,114,101,97,116,101,100,45,107,101,121,34,44,34,105,99,111,110,34,58,34,108,111,99,107,34,44,34,105,109,97,103,101,75,101,121,34,58,110,117,108,108,125]},\"requestFingerprint\":\"849a13e69e012b67026bf2467d96b272b2c63500ece5926f347fb86728634973\",\"createVault\":{\"accountId\":\"account-operations\",\"name\":\"Created\",\"vaultType\":\"personal\",\"icon\":\"lock\",\"encryptedVaultKey\":\"opaque-created-key\",\"checkpoint\":\"final_request_frozen\"},\"scheduling\":{\"attemptCount\":\"0\",\"notBeforeMs\":\"0\"}}"
+                    "payloadJson": "{\"operationId\":\"operation-create-vault\",\"kind\":\"create_vault\",\"target\":{\"type\":\"vault\",\"vaultId\":\"vault-created\"},\"request\":{\"method\":\"PUT\",\"path\":\"/api/v1/vaults/vault-created\",\"headers\":[{\"name\":\"Content-Type\",\"value\":\"application/json\"}],\"body\":[123,34,110,97,109,101,34,58,34,67,114,101,97,116,101,100,34,44,34,118,97,117,108,116,84,121,112,101,34,58,34,112,101,114,115,111,110,97,108,34,44,34,101,110,99,114,121,112,116,101,100,86,97,117,108,116,75,101,121,34,58,34,111,112,97,113,117,101,45,99,114,101,97,116,101,100,45,107,101,121,34,44,34,105,99,111,110,34,58,34,108,111,99,107,34,125]},\"requestFingerprint\":\"8453efd982a8727a0060a4864393c8dd1ab6343393a9f4884e5c3d21747af3f5\",\"scheduling\":{\"attemptCount\":\"0\",\"notBeforeMs\":\"0\"}}"
                   },
                   {
                     "store": "operationReceipts",
@@ -11238,7 +10887,7 @@
                   "accountId": "account-operations",
                   "recordId": "operation-create-vault"
                 },
-                "payloadJson": "{\"operationId\":\"operation-create-vault\",\"kind\":\"create_vault\",\"target\":{\"type\":\"vault\",\"vaultId\":\"vault-created\"},\"request\":{\"method\":\"PUT\",\"path\":\"/api/v1/vaults/vault-created\",\"headers\":[{\"name\":\"Content-Type\",\"value\":\"application/json\"}],\"body\":[123,34,110,97,109,101,34,58,34,67,114,101,97,116,101,100,34,44,34,118,97,117,108,116,84,121,112,101,34,58,34,112,101,114,115,111,110,97,108,34,44,34,101,110,99,114,121,112,116,101,100,86,97,117,108,116,75,101,121,34,58,34,111,112,97,113,117,101,45,99,114,101,97,116,101,100,45,107,101,121,34,44,34,105,99,111,110,34,58,34,108,111,99,107,34,44,34,105,109,97,103,101,75,101,121,34,58,110,117,108,108,125]},\"requestFingerprint\":\"849a13e69e012b67026bf2467d96b272b2c63500ece5926f347fb86728634973\",\"createVault\":{\"accountId\":\"account-operations\",\"name\":\"Created\",\"vaultType\":\"personal\",\"icon\":\"lock\",\"encryptedVaultKey\":\"opaque-created-key\",\"checkpoint\":\"final_request_frozen\"},\"scheduling\":{\"attemptCount\":\"0\",\"notBeforeMs\":\"0\"}}"
+                "payloadJson": "{\"operationId\":\"operation-create-vault\",\"kind\":\"create_vault\",\"target\":{\"type\":\"vault\",\"vaultId\":\"vault-created\"},\"request\":{\"method\":\"PUT\",\"path\":\"/api/v1/vaults/vault-created\",\"headers\":[{\"name\":\"Content-Type\",\"value\":\"application/json\"}],\"body\":[123,34,110,97,109,101,34,58,34,67,114,101,97,116,101,100,34,44,34,118,97,117,108,116,84,121,112,101,34,58,34,112,101,114,115,111,110,97,108,34,44,34,101,110,99,114,121,112,116,101,100,86,97,117,108,116,75,101,121,34,58,34,111,112,97,113,117,101,45,99,114,101,97,116,101,100,45,107,101,121,34,44,34,105,99,111,110,34,58,34,108,111,99,107,34,125]},\"requestFingerprint\":\"8453efd982a8727a0060a4864393c8dd1ab6343393a9f4884e5c3d21747af3f5\",\"scheduling\":{\"attemptCount\":\"0\",\"notBeforeMs\":\"0\"}}"
               },
               {
                 "store": "operationReceipts",
@@ -11318,7 +10967,7 @@
                       "accountId": "account-operations",
                       "recordId": "operation-create-vault"
                     },
-                    "payloadJson": "{\"operationId\":\"operation-create-vault\",\"kind\":\"create_vault\",\"target\":{\"type\":\"vault\",\"vaultId\":\"vault-created\"},\"request\":{\"method\":\"PUT\",\"path\":\"/api/v1/vaults/vault-created\",\"headers\":[{\"name\":\"Content-Type\",\"value\":\"application/json\"}],\"body\":[123,34,110,97,109,101,34,58,34,67,114,101,97,116,101,100,34,44,34,118,97,117,108,116,84,121,112,101,34,58,34,112,101,114,115,111,110,97,108,34,44,34,101,110,99,114,121,112,116,101,100,86,97,117,108,116,75,101,121,34,58,34,111,112,97,113,117,101,45,99,114,101,97,116,101,100,45,107,101,121,34,44,34,105,99,111,110,34,58,34,108,111,99,107,34,44,34,105,109,97,103,101,75,101,121,34,58,110,117,108,108,125]},\"requestFingerprint\":\"849a13e69e012b67026bf2467d96b272b2c63500ece5926f347fb86728634973\",\"createVault\":{\"accountId\":\"account-operations\",\"name\":\"Created\",\"vaultType\":\"personal\",\"icon\":\"lock\",\"encryptedVaultKey\":\"opaque-created-key\",\"checkpoint\":\"final_request_frozen\"},\"scheduling\":{\"attemptCount\":\"0\",\"notBeforeMs\":\"0\"}}"
+                    "payloadJson": "{\"operationId\":\"operation-create-vault\",\"kind\":\"create_vault\",\"target\":{\"type\":\"vault\",\"vaultId\":\"vault-created\"},\"request\":{\"method\":\"PUT\",\"path\":\"/api/v1/vaults/vault-created\",\"headers\":[{\"name\":\"Content-Type\",\"value\":\"application/json\"}],\"body\":[123,34,110,97,109,101,34,58,34,67,114,101,97,116,101,100,34,44,34,118,97,117,108,116,84,121,112,101,34,58,34,112,101,114,115,111,110,97,108,34,44,34,101,110,99,114,121,112,116,101,100,86,97,117,108,116,75,101,121,34,58,34,111,112,97,113,117,101,45,99,114,101,97,116,101,100,45,107,101,121,34,44,34,105,99,111,110,34,58,34,108,111,99,107,34,125]},\"requestFingerprint\":\"8453efd982a8727a0060a4864393c8dd1ab6343393a9f4884e5c3d21747af3f5\",\"scheduling\":{\"attemptCount\":\"0\",\"notBeforeMs\":\"0\"}}"
                   },
                   {
                     "store": "operationReceipts",
@@ -11418,7 +11067,7 @@
                       "accountId": "account-operations",
                       "recordId": "operation-create-vault"
                     },
-                    "payloadJson": "{\"operationId\":\"operation-create-vault\",\"kind\":\"create_vault\",\"target\":{\"type\":\"vault\",\"vaultId\":\"vault-created\"},\"requestFingerprint\":\"849a13e69e012b67026bf2467d96b272b2c63500ece5926f347fb86728634973\",\"result\":{\"type\":\"vaultApplied\",\"vaultId\":\"vault-created\"},\"completedAtRevision\":\"6\"}"
+                    "payloadJson": "{\"operationId\":\"operation-create-vault\",\"kind\":\"create_vault\",\"target\":{\"type\":\"vault\",\"vaultId\":\"vault-created\"},\"requestFingerprint\":\"8453efd982a8727a0060a4864393c8dd1ab6343393a9f4884e5c3d21747af3f5\",\"result\":{\"type\":\"vaultApplied\",\"vaultId\":\"vault-created\"},\"completedAtRevision\":\"6\"}"
                   }
                 }
               ]
@@ -11451,7 +11100,7 @@
                       "accountId": "account-operations",
                       "recordId": "operation-create-vault"
                     },
-                    "payloadJson": "{\"operationId\":\"operation-create-vault\",\"kind\":\"create_vault\",\"target\":{\"type\":\"vault\",\"vaultId\":\"vault-created\"},\"requestFingerprint\":\"849a13e69e012b67026bf2467d96b272b2c63500ece5926f347fb86728634973\",\"result\":{\"type\":\"vaultApplied\",\"vaultId\":\"vault-created\"},\"completedAtRevision\":\"6\"}"
+                    "payloadJson": "{\"operationId\":\"operation-create-vault\",\"kind\":\"create_vault\",\"target\":{\"type\":\"vault\",\"vaultId\":\"vault-created\"},\"requestFingerprint\":\"8453efd982a8727a0060a4864393c8dd1ab6343393a9f4884e5c3d21747af3f5\",\"result\":{\"type\":\"vaultApplied\",\"vaultId\":\"vault-created\"},\"completedAtRevision\":\"6\"}"
                   },
                   {
                     "store": "operationReceipts",
@@ -11551,7 +11200,7 @@
                       "accountId": "account-operations",
                       "recordId": "operation-create-vault"
                     },
-                    "payloadJson": "{\"operationId\":\"operation-create-vault\",\"kind\":\"create_vault\",\"target\":{\"type\":\"vault\",\"vaultId\":\"vault-created\"},\"requestFingerprint\":\"849a13e69e012b67026bf2467d96b272b2c63500ece5926f347fb86728634973\",\"result\":{\"type\":\"vaultApplied\",\"vaultId\":\"vault-created\"},\"completedAtRevision\":\"6\"}"
+                    "payloadJson": "{\"operationId\":\"operation-create-vault\",\"kind\":\"create_vault\",\"target\":{\"type\":\"vault\",\"vaultId\":\"vault-created\"},\"requestFingerprint\":\"8453efd982a8727a0060a4864393c8dd1ab6343393a9f4884e5c3d21747af3f5\",\"result\":{\"type\":\"vaultApplied\",\"vaultId\":\"vault-created\"},\"completedAtRevision\":\"6\"}"
                   }
                 }
               ]
@@ -11584,7 +11233,7 @@
                       "accountId": "account-operations",
                       "recordId": "operation-create-vault"
                     },
-                    "payloadJson": "{\"operationId\":\"operation-create-vault\",\"kind\":\"create_vault\",\"target\":{\"type\":\"vault\",\"vaultId\":\"vault-created\"},\"requestFingerprint\":\"849a13e69e012b67026bf2467d96b272b2c63500ece5926f347fb86728634973\",\"result\":{\"type\":\"vaultApplied\",\"vaultId\":\"vault-created\"},\"completedAtRevision\":\"6\"}"
+                    "payloadJson": "{\"operationId\":\"operation-create-vault\",\"kind\":\"create_vault\",\"target\":{\"type\":\"vault\",\"vaultId\":\"vault-created\"},\"requestFingerprint\":\"8453efd982a8727a0060a4864393c8dd1ab6343393a9f4884e5c3d21747af3f5\",\"result\":{\"type\":\"vaultApplied\",\"vaultId\":\"vault-created\"},\"completedAtRevision\":\"6\"}"
                   },
                   {
                     "store": "operationReceipts",
@@ -11670,7 +11319,7 @@
                   "accountId": "account-operations",
                   "recordId": "operation-create-vault"
                 },
-                "payloadJson": "{\"operationId\":\"operation-create-vault\",\"kind\":\"create_vault\",\"target\":{\"type\":\"vault\",\"vaultId\":\"vault-created\"},\"requestFingerprint\":\"849a13e69e012b67026bf2467d96b272b2c63500ece5926f347fb86728634973\",\"result\":{\"type\":\"vaultApplied\",\"vaultId\":\"vault-created\"},\"completedAtRevision\":\"6\"}"
+                "payloadJson": "{\"operationId\":\"operation-create-vault\",\"kind\":\"create_vault\",\"target\":{\"type\":\"vault\",\"vaultId\":\"vault-created\"},\"requestFingerprint\":\"8453efd982a8727a0060a4864393c8dd1ab6343393a9f4884e5c3d21747af3f5\",\"result\":{\"type\":\"vaultApplied\",\"vaultId\":\"vault-created\"},\"completedAtRevision\":\"6\"}"
               },
               {
                 "store": "operationReceipts",
@@ -11750,7 +11399,7 @@
                       "accountId": "account-operations",
                       "recordId": "operation-create-vault"
                     },
-                    "payloadJson": "{\"operationId\":\"operation-create-vault\",\"kind\":\"create_vault\",\"target\":{\"type\":\"vault\",\"vaultId\":\"vault-created\"},\"requestFingerprint\":\"849a13e69e012b67026bf2467d96b272b2c63500ece5926f347fb86728634973\",\"result\":{\"type\":\"vaultApplied\",\"vaultId\":\"vault-created\"},\"completedAtRevision\":\"6\"}"
+                    "payloadJson": "{\"operationId\":\"operation-create-vault\",\"kind\":\"create_vault\",\"target\":{\"type\":\"vault\",\"vaultId\":\"vault-created\"},\"requestFingerprint\":\"8453efd982a8727a0060a4864393c8dd1ab6343393a9f4884e5c3d21747af3f5\",\"result\":{\"type\":\"vaultApplied\",\"vaultId\":\"vault-created\"},\"completedAtRevision\":\"6\"}"
                   },
                   {
                     "store": "operationReceipts",

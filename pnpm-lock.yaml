@@ -249,9 +249,6 @@ catalogs:
     next-themes:
       specifier: ^0.4.6
       version: 0.4.6
-    qrcode.react:
-      specifier: ^4.2.0
-      version: 4.2.0
     radix-ui:
       specifier: ^1.8.4
       version: 1.8.4
@@ -358,9 +355,6 @@ importers:
       next-themes:
         specifier: 'catalog:'
         version: 0.4.6(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      qrcode.react:
-        specifier: 'catalog:'
-        version: 4.2.0(react@19.3.1)
       react:
         specifier: 19.3.1
         version: 19.3.1
@@ -669,9 +663,6 @@ importers:
       pdf-lib:
         specifier: ^1.17.1
         version: 1.17.1
-      qrcode.react:
-        specifier: 'catalog:'
-        version: 4.2.0(react@19.3.1)
       react:
         specifier: 19.3.1
         version: 19.3.1
@@ -5224,11 +5215,6 @@ packages:
   punycode@2.3.1:
     resolution: {integrity: sha512-vYt7UD1U9Wg6138shLtLOvdAu+8DsC/ilFtEVHcH+wydcSpNE20AfSOduf6MkRFahL5FY7X1oU7nKVZFtfq8Fg==}
     engines: {node: '>=6'}
-
-  qrcode.react@4.2.0:
-    resolution: {integrity: sha512-QpgqWi8rD9DsS9EP3z7BT+5lY5SFhsqGjpgW5DY/i3mK4M9DTBNz3ErMi8BWYEfI3L0d8GIbGmcdFAS1uIRGjA==}
-    peerDependencies:
-      react: 19.3.1
 
   radix-ui@1.8.4:
     resolution: {integrity: sha512-LFi5dR/tMxtdjqqWSQjb+3CajFjpGw59n4xtJSrGlB6PbQWXSexSMWKUdxduvN9xbXP5l3iMUnZMERsJ48B7Dw==}
@@ -10452,10 +10438,6 @@ snapshots:
   property-information@7.2.0: {}
 
   punycode@2.3.1: {}
-
-  qrcode.react@4.2.0(react@19.3.1):
-    dependencies:
-      react: 19.3.1
 
   radix-ui@1.8.4(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
     dependencies:

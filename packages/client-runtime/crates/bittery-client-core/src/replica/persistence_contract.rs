@@ -564,8 +564,7 @@ pub(super) fn prepare_commit(
                     )?,
                 }
             }
-            PlanMutation::RescheduleOperation(OperationRecord { operation_id, .. })
-            | PlanMutation::CheckpointCreateVault(OperationRecord { operation_id, .. }) => {
+            PlanMutation::RescheduleOperation(OperationRecord { operation_id, .. }) => {
                 let synchronized = next
                     .operations
                     .iter()
@@ -603,21 +602,6 @@ pub(super) fn prepare_commit(
             | PlanMutation::PromoteAttachmentMovePreparation { .. }
             | PlanMutation::ReactivateAttachmentMovePreparation { .. } => {
                 unreachable!("completion and failure writes are collected above")
-            }
-            PlanMutation::CompleteCreateVaultCleanup { operation_id, .. } => {
-                let receipt = next
-                    .receipts
-                    .iter()
-                    .find(|receipt| receipt.operation_id == *operation_id)
-                    .ok_or_else(|| replica_invariant("cleanup receipt disappeared"))?;
-                PreparedReplicaWrite::Put {
-                    row: stored_row(
-                        ReplicaStore::OperationReceipts,
-                        &plan.account_id,
-                        operation_id,
-                        receipt,
-                    )?,
-                }
             }
         });
     }

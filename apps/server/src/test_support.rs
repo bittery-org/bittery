@@ -13,7 +13,7 @@ fn load_dotenv_once() {
 }
 
 use axum::{
-    body::{to_bytes, Body},
+    body::{to_bytes, Body, Bytes},
     http::{
         header::{AUTHORIZATION, CONTENT_TYPE},
         HeaderMap, HeaderValue, Method, Request, StatusCode,
@@ -31,57 +31,6 @@ use crate::integrations::storage::{
     ObjectStorage, PresignedUploadResult, StorageError, StorageObjectHead,
 };
 use crate::{create_app, db, AppState, EdgeHttpConfig};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) enum VaultImageDatabaseBoundary {
-    ReplayRenewal,
-    GenerationAdvance,
-    GenerationInsert,
-    QuotaRead,
-    QuotaAdmission,
-    GrantCommit,
-    StatusRenewal,
-    StatusCommit,
-    Confirmation,
-    ConfirmationCommit,
-    CleanupRequest,
-    CleanupRequestCommit,
-    ExpiryMark,
-    CandidateSelection,
-    RowSelection,
-    FinalDelete,
-    CleanupCommit,
-}
-
-static VAULT_IMAGE_DATABASE_FAILPOINTS: std::sync::LazyLock<
-    std::sync::Mutex<std::collections::HashSet<(String, VaultImageDatabaseBoundary)>>,
-> = std::sync::LazyLock::new(Default::default);
-
-pub(crate) fn install_vault_image_database_failpoint(
-    operation_id: &str,
-    boundary: VaultImageDatabaseBoundary,
-) {
-    VAULT_IMAGE_DATABASE_FAILPOINTS
-        .lock()
-        .expect("Vault image database failpoints lock")
-        .insert((operation_id.to_owned(), boundary));
-}
-
-pub(crate) fn fail_vault_image_database_boundary(
-    operation_id: &str,
-    boundary: VaultImageDatabaseBoundary,
-) -> Result<(), sqlx::Error> {
-    if VAULT_IMAGE_DATABASE_FAILPOINTS
-        .lock()
-        .expect("Vault image database failpoints lock")
-        .remove(&(operation_id.to_owned(), boundary))
-    {
-        return Err(sqlx::Error::Protocol(format!(
-            "injected Vault image database failure at {boundary:?}"
-        )));
-    }
-    Ok(())
-}
 
 #[derive(Default)]
 pub(crate) struct AttachmentMovePreflightControl {
@@ -270,13 +219,12 @@ pub(crate) struct RecordingObjectStorage {
     object_size: i64,
     object_content_type: Option<String>,
     object_sha256: Option<String>,
-    upload_key_override: Option<String>,
-    object_present: bool,
     fail_delete: bool,
     delete_started: Option<std::sync::Arc<tokio::sync::Notify>>,
     delete_release: Option<std::sync::Arc<tokio::sync::Notify>>,
     head_started: Option<std::sync::Arc<tokio::sync::Notify>>,
     head_release: Option<std::sync::Arc<tokio::sync::Notify>>,
+    silent: bool,
 }
 
 pub(crate) type RecordedUploadRequest = (String, String, Option<i64>, Option<String>);
@@ -291,13 +239,24 @@ impl RecordingObjectStorage {
             object_size: 1,
             object_content_type: None,
             object_sha256: None,
-            upload_key_override: None,
-            object_present: true,
             fail_delete: false,
             delete_started: None,
             delete_release: None,
             head_started: None,
             head_release: None,
+            silent: false,
+        }
+    }
+    /// Accepts every request and never answers it.
+    pub(crate) fn silent() -> Self {
+        Self {
+            silent: true,
+            ..Self::succeeding(None)
+        }
+    }
+    async fn answer(&self) {
+        if self.silent {
+            std::future::pending::<()>().await;
         }
     }
     pub(crate) fn succeeding_with_object_size(object_size: i64) -> Self {
@@ -318,12 +277,6 @@ impl RecordingObjectStorage {
             ..Self::succeeding(None)
         }
     }
-    pub(crate) fn succeeding_with_wrong_upload_key(key: &str) -> Self {
-        Self {
-            upload_key_override: Some(key.to_owned()),
-            ..Self::succeeding(None)
-        }
-    }
     pub(crate) fn succeeding_with_delayed_exact_head(
         object_size: i64,
         content_type: &str,
@@ -335,12 +288,6 @@ impl RecordingObjectStorage {
             head_started: Some(head_started),
             head_release: Some(head_release),
             ..Self::succeeding_exact_object(object_size, content_type, sha256)
-        }
-    }
-    pub(crate) fn succeeding_with_absent_object() -> Self {
-        Self {
-            object_present: false,
-            ..Self::succeeding(None)
         }
     }
     pub(crate) fn failing_delete() -> Self {
@@ -426,10 +373,7 @@ impl ObjectStorage for RecordingObjectStorage {
             ];
         }
         Ok(PresignedUploadResult {
-            key: self
-                .upload_key_override
-                .clone()
-                .unwrap_or_else(|| key.to_owned()),
+            key: key.to_owned(),
             upload_url: format!("https://upload.invalid/{key}"),
             public_url: self.public_url(key),
             required_headers,
@@ -443,14 +387,17 @@ impl ObjectStorage for RecordingObjectStorage {
         self.record(format!("presign_download:{key}"))?;
         Ok(format!("https://download.invalid/{key}"))
     }
+    async fn put(&self, key: &str, content_type: &str, bytes: Bytes) -> Result<(), StorageError> {
+        self.record(format!("put:{key}:{content_type}:{}", bytes.len()))?;
+        self.answer().await;
+        Ok(())
+    }
     async fn head(&self, key: &str) -> Result<Option<StorageObjectHead>, StorageError> {
         self.record(format!("head:{key}"))?;
+        self.answer().await;
         if let (Some(started), Some(release)) = (&self.head_started, &self.head_release) {
             started.notify_one();
             release.notified().await;
-        }
-        if !self.object_present {
-            return Ok(None);
         }
         Ok(Some(StorageObjectHead {
             size: self.object_size,
@@ -460,6 +407,7 @@ impl ObjectStorage for RecordingObjectStorage {
     }
     async fn delete(&self, key: &str) -> Result<(), StorageError> {
         self.record(format!("delete:{key}"))?;
+        self.answer().await;
         if self.fail_delete {
             return Err(StorageError::DeleteObject(
                 "injected delete failure".to_owned(),

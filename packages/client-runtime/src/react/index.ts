@@ -50,6 +50,7 @@ export {
 	useRuntimeDeleteTeam,
 	useRuntimeRemoveTeamMember,
 	useRuntimeRemoveVaultMember,
+	useRuntimeSetTeamImage,
 	useRuntimeTeamAdmin,
 	useRuntimeTeamMemberAccess,
 	useRuntimeUpdateTeam,

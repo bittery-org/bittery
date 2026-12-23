@@ -92,29 +92,6 @@ impl TeardownHostCleanup for UnavailableTeardownHostCleanup {
 }
 
 impl Runtime {
-    async fn delete_vault_images_for_teardown(&self, scope: &TeardownScope) {
-        let facade = self
-            .vault_image_ingress
-            .lock()
-            .expect("Vault image ingress lock poisoned")
-            .clone();
-        let Some(facade) = facade else { return };
-        let mut failures = 0_u32;
-        loop {
-            let result = match scope {
-                TeardownScope::Account { account_id } => {
-                    facade.delete_account_artifacts(account_id).await
-                }
-                TeardownScope::Device => facade.wipe_artifacts().await,
-            };
-            if result.is_ok() {
-                return;
-            }
-            self.device_timer.sleep_ms(10_u64 << failures.min(7)).await;
-            failures = failures.saturating_add(1);
-        }
-    }
-
     pub(super) async fn remove_account(
         &self,
         account_id: AccountId,
@@ -266,21 +243,16 @@ impl Runtime {
                 removed_incarnation = Some(active);
             }
         }
-        self.best_effort_create_vault_remote_cleanup(&account_ids)
-            .await;
         match &scope {
             TeardownScope::Account { account_id } => {
                 self.retire_attachment_download_account(account_id).await;
                 self.retire_attachment_upload_account(account_id).await;
-                self.retire_vault_image_account(account_id).await;
             }
             TeardownScope::Device => {
                 self.retire_all_attachment_downloads().await;
                 self.retire_all_attachment_uploads().await;
-                self.retire_all_vault_images().await;
             }
         }
-        self.delete_vault_images_for_teardown(&scope).await;
         let invalidated = {
             let _publication = self.publication.lock().expect("publication lock poisoned");
             let invalidated: Vec<_> = account_ids
@@ -357,8 +329,6 @@ impl Runtime {
                 self.complete_attachment_download_account_retirement(account_id)
                     .await;
                 self.complete_attachment_upload_account_retirement(account_id)
-                    .await;
-                self.complete_vault_image_account_retirement(account_id)
                     .await;
                 self.complete_native_account_teardown(account_id)?;
             }
@@ -501,71 +471,6 @@ impl Runtime {
                 .expect("observer lock poisoned")
                 .remove(&id);
             subscription.close_for_lifecycle();
-        }
-    }
-
-    pub(super) async fn best_effort_create_vault_remote_cleanup(&self, account_ids: &[AccountId]) {
-        let port = self
-            .create_vault_cleanup_port
-            .lock()
-            .expect("create-Vault cleanup port lock poisoned")
-            .clone();
-        let mut bindings = Vec::new();
-        let mut seen = BTreeSet::new();
-        for account_id in account_ids {
-            let Some(snapshot) = self.replica.snapshot(account_id) else {
-                continue;
-            };
-            for operation in &snapshot.operations {
-                let Some(intent) = &operation.create_vault else {
-                    continue;
-                };
-                let Some(image) = &intent.image else { continue };
-                if seen.insert((account_id.clone(), operation.operation_id.clone())) {
-                    bindings.push(super::create_vault_staging::CreateVaultStagingBinding {
-                        account_id: account_id.clone(),
-                        operation_id: operation.operation_id.clone(),
-                        vault_id: operation.vault_id().to_owned(),
-                        object_key: image.object_key.clone(),
-                        byte_length: image.byte_length,
-                        content_type: image.content_type.clone(),
-                        sha256: image.sha256.clone(),
-                    });
-                }
-            }
-            for receipt in &snapshot.receipts {
-                let Some(cleanup) = &receipt.create_vault_cleanup else {
-                    continue;
-                };
-                if !cleanup.remote_staging_pending
-                    || !seen.insert((account_id.clone(), receipt.operation_id.clone()))
-                {
-                    continue;
-                }
-                bindings.push(super::create_vault_staging::CreateVaultStagingBinding {
-                    account_id: account_id.clone(),
-                    operation_id: receipt.operation_id.clone(),
-                    vault_id: receipt.vault_id().to_owned(),
-                    object_key: cleanup.image.object_key.clone(),
-                    byte_length: cleanup.image.byte_length,
-                    content_type: cleanup.image.content_type.clone(),
-                    sha256: cleanup.image.sha256.clone(),
-                });
-            }
-        }
-        for binding in bindings {
-            if let Some(port) = &port {
-                if matches!(
-                    port.cleanup_remote(&binding).await,
-                    Err(super::create_vault_staging::CreateVaultStagingError::Unauthorized)
-                ) && port.renew_session().await.is_ok()
-                {
-                    let _ = port.cleanup_remote(&binding).await;
-                }
-            } else {
-                self.best_effort_production_create_vault_remote_cleanup(&binding)
-                    .await;
-            }
         }
     }
 

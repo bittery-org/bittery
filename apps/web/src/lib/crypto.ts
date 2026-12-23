@@ -54,8 +54,6 @@ export const runtime = composition.runtime;
 export const attachmentUploadSources = composition.attachmentUploadSources;
 /** Atomic plaintext Download grants; Runtime lifecycle remains package-private. */
 export const attachmentDownloadSinks = composition.attachmentDownloadSinks;
-/** Browser-only Vault-image source registration; Rust binds generated identities on claim. */
-export const vaultImageSources = composition.vaultImageSources;
 /** Rust-owned Account identity normalization used before durable deletion markers. */
 export const normalizeAccountEmail = composition.normalizeAccountEmail;
 /**

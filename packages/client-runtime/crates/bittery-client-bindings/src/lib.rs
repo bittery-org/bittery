@@ -9,8 +9,6 @@ mod account_retirement;
 mod observation_buffer;
 #[cfg(any(target_arch = "wasm32", test))]
 mod observation_slots;
-#[cfg(any(target_arch = "wasm32", feature = "generators"))]
-mod vault_image_control;
 #[cfg(target_arch = "wasm32")]
 mod web;
 #[cfg(any(target_arch = "wasm32", feature = "generators"))]
@@ -34,19 +32,12 @@ mod web_binary_transfer_abandonment;
 mod web_binary_transfer_control;
 #[cfg(any(target_arch = "wasm32", test))]
 mod web_binary_transfer_policy;
-#[cfg(target_arch = "wasm32")]
-#[cfg(target_arch = "wasm32")]
-mod web_vault_image_bridge;
 
 #[cfg(target_arch = "wasm32")]
 pub use web::WebClientRuntime;
 #[cfg(all(target_arch = "wasm32", feature = "binding-test-harness"))]
 pub use web_attachment_move_bridge::WebAttachmentMoveBridgeTestHarness;
 
-#[cfg(feature = "generators")]
-pub use vault_image_control::{
-    vault_image_control_contract_fixture, vault_image_control_contract_schema,
-};
 #[cfg(feature = "generators")]
 #[doc(hidden)]
 pub use web_attachment_artifact_control::{

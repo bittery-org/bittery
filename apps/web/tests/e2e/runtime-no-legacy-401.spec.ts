@@ -19,8 +19,7 @@ import { gotoRoute, VAULT_READY_TIMEOUT_MS } from "../fixtures/vault";
  * would show up here.
  *
  * Only rendering is exercised. The key-material ceremony dialogs on the Security tab read
- * only while open (ticket 110) and stay with 115; the Team avatar controls stay with 117.
- * Neither is opened or clicked here.
+ * only while open (ticket 110) and stay with 115. They are not opened here.
  *
  * One Team-plan owner: `/admin` needs the `teamManagement` entitlement, the Team plan and a
  * manager role, and `/billing` needs a manager role on a cloud plan.
@@ -144,7 +143,7 @@ test("a Runtime-signed-in session across every signed-in screen answers no reque
 	await activity.click();
 	await expect(activity).toHaveAttribute("data-state", "active");
 
-	// Team: members and settings, rendered only (no avatar upload or removal).
+	// Team: members and settings.
 	await openRoute(
 		page,
 		"/team",

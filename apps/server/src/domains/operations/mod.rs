@@ -345,10 +345,6 @@ impl Decision {
         }
     }
 
-    pub(crate) fn is_applied(&self) -> bool {
-        !matches!(self, Self::Rejected { .. })
-    }
-
     /// The closed result type of the kind refuses a payload or a rejection of another kind.
     fn into_outcome(
         self,

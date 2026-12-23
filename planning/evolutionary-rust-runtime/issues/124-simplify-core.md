@@ -25,7 +25,7 @@ Each step leaves the tree green and goes through Core, bindings, TypeScript, hos
 3. Done: "Reset local data" replaced recovery export and repair.
 4. Done: the durable cross-Account Move is gone. Desktop keeps its TypeScript one until step 12 and 66.
 5. Move Items without uploading their files again.
-6. Vault images as one request, together with 118 and 117.
+6. Done: a Vault or Team picture is one request.
 7. Share links online only.
 8. Done with 107: rotation as one online command.
 9. The new store.

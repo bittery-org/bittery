@@ -10,11 +10,10 @@ use super::{
     lease::NativeAccountLeases,
     local_databases::NativeLocalDatabases,
     storage::{NativePlatformStorage, OpenedStorage},
-    vault_image_source::NativeVaultImageSources,
 };
 use bittery_client_core::{
     AttachmentDownloadFacade, AttachmentMovePreparationFacade, AttachmentUploadFacade,
-    AuthClientConfig, Runtime, RuntimeError, RuntimeErrorCode, VaultImageIngressFacade,
+    AuthClientConfig, Runtime, RuntimeError, RuntimeErrorCode,
 };
 use std::{path::Path, sync::Arc};
 use tokio::{sync::watch, task::JoinHandle};
@@ -29,7 +28,6 @@ pub(super) struct NativeRuntime {
     shutdown_result: watch::Sender<Option<Result<(), RuntimeError>>>,
     leases: Option<Arc<NativeAccountLeases>>,
     file_capabilities: Arc<NativeFileCapabilities>,
-    image_sources: Option<Arc<NativeVaultImageSources>>,
     startup_error: Option<RuntimeError>,
     databases: Arc<NativeLocalDatabases>,
 }
@@ -74,34 +72,20 @@ impl NativeRuntime {
             .transpose()?;
         let http = Arc::new(NativeHttpExecutor::new()?);
         let file_capabilities = Arc::new(NativeFileCapabilities::default());
-        let mut image_sources = None;
         let core = if let (Some(transfer), Some(leases)) = (&transfer, &leases) {
             let preparation = AttachmentMovePreparationFacade::new(
                 databases.artifacts.clone(),
                 databases.artifacts.clone(),
                 transfer.clone(),
             );
-            let core =
-                Runtime::with_configured_serialized_executors_and_attachment_move_preparation(
-                    databases.replica.clone(),
-                    platform,
-                    http,
-                    config,
-                    preparation,
-                    leases.clone(),
-                );
-            let incarnation = bittery_crypto_core::generate_uuid();
-            let sources = Arc::new(
-                NativeVaultImageSources::new(incarnation.clone())
-                    .map_err(|_| storage_unavailable())?,
-            );
-            core.install_vault_image_ingress(VaultImageIngressFacade::new(
-                incarnation,
-                sources.clone(),
-                databases.images.clone(),
-            )?);
-            image_sources = Some(sources);
-            core
+            Runtime::with_configured_serialized_executors_and_attachment_move_preparation(
+                databases.replica.clone(),
+                platform,
+                http,
+                config,
+                preparation,
+                leases.clone(),
+            )
         } else {
             Runtime::with_configured_serialized_executors(
                 databases.replica.clone(),
@@ -147,7 +131,6 @@ impl NativeRuntime {
             shutdown_result: watch::channel(None).0,
             leases,
             file_capabilities,
-            image_sources,
             startup_error,
             databases,
         })
@@ -258,8 +241,8 @@ fn storage_unavailable() -> RuntimeError {
 mod vault_acceptance;
 
 #[cfg(test)]
-#[path = "native_protected_image_acceptance.rs"]
-mod protected_image_acceptance;
+#[path = "native_hidden_vault_acceptance.rs"]
+mod hidden_vault_acceptance;
 
 #[cfg(test)]
 #[path = "native_travel_settings_acceptance.rs"]
@@ -1047,7 +1030,6 @@ mod tests {
                 vault_id: vault_id.clone(),
                 name: Some("Native Runtime renamed Vault".into()),
                 icon: bittery_client_core::VaultIconPatch::Unchanged,
-                image: bittery_client_core::VaultImageChange::Unchanged,
             },
         )
         .await?;
@@ -1102,144 +1084,7 @@ mod tests {
             "Native Vault rename did not converge through current authority".to_owned()
         })??;
         eprintln!("Actual native offline Vault rename reconciled its retained Server outcome and current Runtime authority");
-        acceptance_vault_image_updates(native, account_id, &vault_id).await?;
         Ok(())
-    }
-
-    pub(super) fn acceptance_image_source(
-        native: &NativeRuntime,
-        account_id: &AccountId,
-        vault_id: Option<&str>,
-        image: &[u8],
-    ) -> Result<
-        (
-            bittery_client_core::VaultImageSourceInput,
-            super::super::vault_image_source::VaultImageCaller,
-        ),
-        String,
-    > {
-        let sources = native
-            .image_sources
-            .as_ref()
-            .ok_or("Native image source unavailable")?;
-        let caller = sources
-            .caller()
-            .map_err(|_| "Native image caller unavailable")?;
-        let scope = match vault_id {
-            Some(vault_id) => sources.scope_for_vault(&caller, account_id.clone(), vault_id),
-            None => sources.scope(&caller, account_id.clone()),
-        }
-        .map_err(|_| "Native image scope unavailable")?;
-        let mut file = tempfile::tempfile().map_err(|_| "Native image file unavailable")?;
-        std::io::Write::write_all(&mut file, image)
-            .map_err(|_| "Native image file write failed")?;
-        let source = sources
-            .grant(scope, "image/png".into(), file)
-            .map_err(|_| "Native image grant failed")?;
-        Ok((source, caller))
-    }
-
-    async fn acceptance_vault_image_updates(
-        native: &NativeRuntime,
-        account_id: &AccountId,
-        vault_id: &str,
-    ) -> Result<(), String> {
-        const IMAGE: &[u8] = include_bytes!("../../icons/32x32.png");
-        let (source, caller) = acceptance_image_source(native, account_id, Some(vault_id), IMAGE)?;
-        let response = acceptance_request(
-            &native.core,
-            RuntimeRequest::UpdateVault {
-                account_id: account_id.clone(),
-                vault_id: vault_id.into(),
-                name: None,
-                icon: bittery_client_core::VaultIconPatch::Set {
-                    value: "star".into(),
-                },
-                image: bittery_client_core::VaultImageChange::Source { source },
-            },
-        )
-        .await?;
-        drop(caller);
-        let updated = wait_for_vault_update(native, account_id, vault_id, response, true).await?;
-        if updated.icon.as_deref() != Some("star") {
-            return Err("Native image update lost its icon patch".into());
-        }
-        let image_url = updated
-            .image_url
-            .ok_or("Native image update has no public image")?;
-        let response = reqwest::Client::new()
-            .get(image_url)
-            .send()
-            .await
-            .map_err(|_| "Native published image request failed")?;
-        if !response.status().is_success()
-            || response
-                .bytes()
-                .await
-                .map_err(|_| "Native published image read failed")?
-                .as_ref()
-                != IMAGE
-        {
-            return Err("Native published image differs from the selected file".into());
-        }
-        let response = acceptance_request(
-            &native.core,
-            RuntimeRequest::UpdateVault {
-                account_id: account_id.clone(),
-                vault_id: vault_id.into(),
-                name: None,
-                icon: bittery_client_core::VaultIconPatch::Clear,
-                image: bittery_client_core::VaultImageChange::Remove,
-            },
-        )
-        .await?;
-        let removed = wait_for_vault_update(native, account_id, vault_id, response, false).await?;
-        if removed.icon.is_some() {
-            return Err("Native image removal lost its clear-icon patch".into());
-        }
-        eprintln!("Actual native file image replacement survived caller release, published exact bytes, then image/icon removal converged");
-        Ok(())
-    }
-
-    async fn wait_for_vault_update(
-        native: &NativeRuntime,
-        account_id: &AccountId,
-        vault_id: &str,
-        response: RuntimeResponse,
-        has_image: bool,
-    ) -> Result<bittery_client_core::VaultProjection, String> {
-        let RuntimeResponse::VaultUpdateAccepted { operation_id, .. } = response else {
-            return Err("Native Vault update was not durably accepted".into());
-        };
-        tokio::time::timeout(std::time::Duration::from_secs(40), async {
-            loop {
-                check_access(native, account_id, AccountAccessState::Unlocked)?;
-                if let (RuntimeProjection::Operations(operations), Some(items)) = (
-                    snapshot(
-                        &native.core,
-                        ObservationRequest::Operations {
-                            account_id: account_id.clone(),
-                        },
-                    )?,
-                    sample_acceptance_items(native, account_id, "Vault image update wait")?,
-                ) {
-                    if operations.operations.iter().any(|operation| {
-                        operation.operation_id == operation_id
-                            && operation.resolution
-                                == bittery_client_core::OperationResolution::Applied
-                    }) {
-                        if let Some(vault) = items.vaults.into_iter().find(|vault| {
-                            vault.vault_id == vault_id && vault.image_url.is_some() == has_image
-                        }) {
-                            return Ok::<_, String>(vault);
-                        }
-                    }
-                }
-                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-            }
-        })
-        .await
-        .map_err(|_| "Native Vault image update did not converge".to_owned())?
     }
 
     pub(super) async fn sign_in_acceptance_account(
@@ -1326,15 +1171,15 @@ mod tests {
         super::vault_acceptance::create(native, &account_id, directory)
             .await
             .map_err(|error| format!("Sign-in Vault creation: {error}"))?;
-        super::protected_image_acceptance::create_update_target(native, &account_id, directory)
+        super::hidden_vault_acceptance::create_target(native, &account_id, directory)
             .await
-            .map_err(|error| format!("Sign-in protected image target: {error}"))?;
+            .map_err(|error| format!("Sign-in Vault edit target: {error}"))?;
         acceptance_pending_move(native, &account_id, credentials, directory)
             .await
             .map_err(|error| format!("Sign-in pending Move: {error}"))?;
-        super::protected_image_acceptance::accept(native, &account_id, directory)
+        super::hidden_vault_acceptance::accept(native, &account_id, directory)
             .await
-            .map_err(|error| format!("Sign-in protected image acceptance: {error}"))?;
+            .map_err(|error| format!("Sign-in Vault edit acceptance: {error}"))?;
         super::vault_acceptance::accept(
             native,
             &account_id,
@@ -1406,7 +1251,7 @@ mod tests {
         .map_err(|error| format!("Quick Unlock: {error}"))?;
         check_access(native, &account_id, AccountAccessState::Unlocked)?;
         if credentials.incoming_travel {
-            super::protected_image_acceptance::exercise_hidden(
+            super::hidden_vault_acceptance::exercise_hidden(
                 native,
                 &account_id,
                 directory,
@@ -1416,7 +1261,7 @@ mod tests {
         }
         wait_for_acceptance_item(native, &account_id, &credentials.expected_item_title).await?;
         super::vault_acceptance::converge(native, &account_id, directory).await?;
-        super::protected_image_acceptance::converge(native, &account_id, directory).await?;
+        super::hidden_vault_acceptance::converge(native, &account_id, directory).await?;
         if !credentials.incoming_travel {
             acceptance_converged_move(native, &account_id, credentials, directory).await?;
         }
@@ -1561,10 +1406,9 @@ mod tests {
                             .map_err(|_| "Cannot read accepted Account identity")?,
                     );
                     super::vault_acceptance::verify_pending(&account, &directory)?;
-                    super::protected_image_acceptance::verify_pending(&account, &directory)?;
+                    super::hidden_vault_acceptance::verify_pending(&account, &directory)?;
                     acceptance_restore(&native, &credentials, &directory).await?;
-                    super::vault_acceptance::verify_final(&native, &account, &directory)?;
-                    super::protected_image_acceptance::verify_final(&account, &directory)
+                    super::vault_acceptance::verify_final(&native, &account, &directory)
                 }
                 .await
             }
@@ -1572,7 +1416,6 @@ mod tests {
             _ => Err("Unknown native acceptance child phase".into()),
         };
         if flow.is_err() {
-            let _ = super::protected_image_acceptance::diagnose_pending(&directory);
             if let Ok(RuntimeProjection::RuntimeStatus(status)) = snapshot(
                 &native.core,
                 ObservationRequest::RuntimeStatus { account_id: None },
@@ -1684,11 +1527,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_unreadable_database_is_reported_and_only_a_reset_replaces_it() {
-        for name in [
-            "replica.sqlite",
-            "attachments.sqlite",
-            "vault-images.sqlite",
-        ] {
+        for name in ["replica.sqlite", "attachments.sqlite"] {
             let directory = tempfile::tempdir().unwrap();
             let path = directory.path().join(name);
             std::fs::write(&path, b"not a database").unwrap();

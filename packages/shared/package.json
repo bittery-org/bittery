@@ -9,7 +9,6 @@
 	"exports": {
 		"./billing": "./src/billing.ts",
 		"./credit-card": "./src/credit-card.ts",
-		"./device-setup": "./src/device-setup.ts",
 		"./password": "./src/password.ts",
 		"./password-analysis": "./src/password-analysis.ts",
 		"./favicon": "./src/favicon.ts",

@@ -126,8 +126,6 @@ pub(crate) enum PlanMutation {
     /// The whole record travels so the Replica can prove the immutable half did not move. No
     /// mutation exists that can change an accepted Operation's identity, bytes, or fingerprint.
     RescheduleOperation(OperationRecord),
-    /// Advances only the closed create-Vault checkpoint while preserving its immutable intent.
-    CheckpointCreateVault(OperationRecord),
     /// Completes one applied create in the single transaction the outcome slice owes.
     ///
     /// Authority, receipt, Operation removal, and overlay removal are one mutation because they
@@ -169,11 +167,6 @@ pub(crate) enum PlanMutation {
     /// Records an exact historical result without installing or deleting current authority.
     ReconcileRetainedResult {
         outcome: ObservedOutcome,
-    },
-    CompleteCreateVaultCleanup {
-        operation_id: String,
-        local_artifact_done: bool,
-        remote_staging_done: bool,
     },
     /// Advances one complete Sync page after all of its event effects succeeded locally.
     ///
@@ -323,8 +316,6 @@ pub(crate) struct OperationReceiptRecord {
     pub result: OperationOutcomeResult,
     #[serde(with = "decimal_u64")]
     pub completed_at_revision: u64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub create_vault_cleanup: Option<CreateVaultCleanupObligation>,
 }
 
 /// The closed durable address of the resource an Operation owns.
@@ -359,14 +350,6 @@ impl ResourceRef {
             | Self::ImportBatch { vault_id } => vault_id,
         }
     }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct CreateVaultCleanupObligation {
-    pub image: CreateVaultImageRecord,
-    pub local_artifact_pending: bool,
-    pub remote_staging_pending: bool,
 }
 
 /// The closed set of durable mutations this Runtime accepts.
@@ -430,40 +413,10 @@ pub(crate) struct OperationRecord {
     /// Opaque restart material retained by a prepared or stale-authority Attachment Move request.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attachment_move_recovery: Option<AttachmentMoveRecovery>,
-    /// Durable intent and checkpoints. Presence is the `PendingVaultCreation` optimistic effect;
-    /// it never publishes Vault or key authority by itself.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub create_vault: Option<CreateVaultOperationRecord>,
-    /// Image replacement shares the existing immutable image artifact and staging checkpoints.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub update_vault: Option<Box<UpdateVaultImageOperationRecord>>,
     pub scheduling: OperationSchedulingState,
 }
 
 impl OperationRecord {
-    pub(crate) fn vault_image(&self) -> Option<&CreateVaultImageRecord> {
-        self.create_vault
-            .as_ref()
-            .and_then(|intent| intent.image.as_ref())
-            .or_else(|| self.update_vault.as_ref().map(|intent| &intent.image))
-    }
-
-    pub(crate) fn vault_image_checkpoint(&self) -> Option<CreateVaultCheckpoint> {
-        self.create_vault
-            .as_ref()
-            .map(|intent| intent.checkpoint)
-            .or_else(|| self.update_vault.as_ref().map(|intent| intent.checkpoint))
-    }
-
-    pub(crate) fn set_vault_image_checkpoint(&mut self, checkpoint: CreateVaultCheckpoint) {
-        if let Some(intent) = &mut self.create_vault {
-            intent.checkpoint = checkpoint;
-        }
-        if let Some(intent) = &mut self.update_vault {
-            intent.checkpoint = checkpoint;
-        }
-    }
-
     pub(crate) fn item_id(&self) -> &str {
         self.target
             .item_id()
@@ -488,59 +441,16 @@ impl OperationReceiptRecord {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct CreateVaultOperationRecord {
-    pub account_id: AccountId,
-    pub name: String,
-    pub vault_type: crate::CreateVaultType,
-    pub icon: String,
-    pub encrypted_vault_key: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub image: Option<CreateVaultImageRecord>,
-    pub checkpoint: CreateVaultCheckpoint,
+struct CreateVaultBody {
+    name: String,
+    vault_type: String,
+    encrypted_vault_key: String,
+    icon: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct UpdateVaultImageOperationRecord {
-    pub account_id: AccountId,
-    pub name: Option<String>,
-    pub icon: crate::VaultIconPatch,
-    pub image: CreateVaultImageRecord,
-    pub checkpoint: CreateVaultCheckpoint,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct CreateVaultImageRecord {
-    pub byte_length: u64,
-    pub content_type: String,
-    pub sha256: String,
-    pub object_key: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub protected_witness: Option<crate::vault_image::protected::ProtectedImageWitness>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct CanonicalCreateVaultBody<'a> {
-    name: &'a str,
-    vault_type: &'a str,
-    encrypted_vault_key: &'a str,
-    icon: &'a str,
-    image_key: Option<&'a str>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum CreateVaultCheckpoint {
-    ArtifactReady,
-    RemoteUploadConfirmed,
-    FinalRequestFrozen,
-}
-
-fn create_vault_fingerprint(path: &str, body: &[u8]) -> Sha256Fingerprint {
+pub(crate) fn create_vault_fingerprint(path: &str, body: &[u8]) -> Sha256Fingerprint {
     use sha2::{Digest, Sha256};
 
     let mut digest = Sha256::new();
@@ -591,34 +501,33 @@ pub(crate) fn import_items_fingerprint(vault_id: &str, body: &[u8]) -> Sha256Fin
     Sha256Fingerprint(digest.finalize().into())
 }
 
-pub(crate) struct CanonicalCreateVaultRequest {
-    pub path: String,
-    pub body: Vec<u8>,
-    pub fingerprint: Sha256Fingerprint,
-}
-
-pub(crate) fn canonical_create_vault_request(
+/// The request that creates a Vault. Its bytes are all that the Device keeps of the new Vault.
+pub(crate) fn create_vault_request(
     vault_id: &str,
-    intent: &CreateVaultOperationRecord,
-) -> Result<CanonicalCreateVaultRequest, RuntimeError> {
-    let path = format!("/api/v1/vaults/{vault_id}");
-    let vault_type = match intent.vault_type {
+    name: &str,
+    vault_type: crate::CreateVaultType,
+    icon: &str,
+    encrypted_vault_key: &str,
+) -> Result<ImmutableHttpRequest, RuntimeError> {
+    let vault_type = match vault_type {
         crate::CreateVaultType::Personal => "personal",
         crate::CreateVaultType::Shared => "team",
     };
-    let body = serde_json::to_vec(&CanonicalCreateVaultBody {
-        name: &intent.name,
-        vault_type,
-        encrypted_vault_key: &intent.encrypted_vault_key,
-        icon: &intent.icon,
-        image_key: intent.image.as_ref().map(|image| image.object_key.as_str()),
+    let body = serde_json::to_vec(&CreateVaultBody {
+        name: name.to_owned(),
+        vault_type: vault_type.to_owned(),
+        encrypted_vault_key: encrypted_vault_key.to_owned(),
+        icon: icon.to_owned(),
     })
-    .map_err(|_| replica_invariant("canonical create-Vault body could not be serialized"))?;
-    let fingerprint = create_vault_fingerprint(&path, &body);
-    Ok(CanonicalCreateVaultRequest {
-        path,
+    .map_err(|_| replica_invariant("create-Vault request could not be encoded"))?;
+    Ok(ImmutableHttpRequest {
+        method: HttpMethod::Put,
+        path: format!("/api/v1/vaults/{vault_id}"),
+        headers: vec![HttpHeader {
+            name: "Content-Type".into(),
+            value: "application/json".into(),
+        }],
         body,
-        fingerprint,
     })
 }
 
@@ -1507,7 +1416,6 @@ impl AccountReplica {
 
     pub(super) fn check_operation(&self, operation: &OperationRecord) -> Result<(), RuntimeError> {
         check_immutable_request(operation)?;
-        validate_create_vault_operation_context(operation, &self.account_id, &self.user_id)?;
         if let Some(recovery) = &operation.attachment_move_recovery {
             let preparation = recovery.preparation();
             self.check_attachment_move_preparation(preparation, false)?;
@@ -1530,7 +1438,7 @@ impl AccountReplica {
         &self,
         receipt: &OperationReceiptRecord,
     ) -> Result<(), RuntimeError> {
-        validate_operation_receipt(receipt, &self.user_id)?;
+        validate_operation_receipt(receipt)?;
         if receipt.completed_at_revision == 0 || receipt.completed_at_revision > self.revision {
             return Err(replica_invariant(
                 "Operation receipt completion revision is inconsistent",
@@ -2039,11 +1947,6 @@ impl AccountReplica {
                     return Err(replica_invariant("completed Operation identity was reused"));
                 }
                 check_immutable_request(&operation)?;
-                validate_create_vault_operation_context(
-                    &operation,
-                    &self.account_id,
-                    &self.user_id,
-                )?;
                 if let Some(item_id) = operation.target.item_id() {
                     if self
                         .operations
@@ -2252,8 +2155,6 @@ impl AccountReplica {
                     || existing.request_fingerprint != operation.request_fingerprint
                     || existing.accepted_item_category != operation.accepted_item_category
                     || existing.attachment_move_recovery != operation.attachment_move_recovery
-                    || existing.create_vault != operation.create_vault
-                    || existing.update_vault != operation.update_vault
                 {
                     return Err(replica_invariant(
                         "rescheduling cannot change accepted Operation bytes",
@@ -2262,22 +2163,6 @@ impl AccountReplica {
                 if let Some(recovery) = &mut operation.attachment_move_recovery {
                     recovery.preparation_mut().scheduling = operation.scheduling;
                 }
-                self.operations
-                    .insert(operation.operation_id.clone(), operation);
-            }
-            PlanMutation::CheckpointCreateVault(operation) => {
-                let existing = self
-                    .operations
-                    .get(&operation.operation_id)
-                    .ok_or_else(|| {
-                        replica_invariant("cannot checkpoint an unknown create-Vault Operation")
-                    })?;
-                validate_create_vault_transition(existing, &operation)?;
-                validate_create_vault_operation_context(
-                    &operation,
-                    &self.account_id,
-                    &self.user_id,
-                )?;
                 self.operations
                     .insert(operation.operation_id.clone(), operation);
             }
@@ -2496,30 +2381,7 @@ impl AccountReplica {
                         ));
                     }
                 };
-                if operation.kind == OperationKind::CreateVault
-                    && operation.vault_image_checkpoint()
-                        != Some(CreateVaultCheckpoint::FinalRequestFrozen)
-                {
-                    return Err(replica_invariant(
-                        "create-Vault cannot reconcile before final request freeze",
-                    ));
-                }
                 self.retain_receipt(&operation, &outcome)?;
-                if let Some(image) = operation.vault_image().cloned() {
-                    let receipt = self
-                        .receipts
-                        .get_mut(&operation.operation_id)
-                        .ok_or_else(|| replica_invariant("retained Vault receipt missing"))?;
-                    receipt.create_vault_cleanup = Some(CreateVaultCleanupObligation {
-                        image,
-                        local_artifact_pending: true,
-                        remote_staging_pending: matches!(
-                            outcome.result,
-                            OperationOutcomeResult::VaultRejected { .. }
-                        ),
-                    });
-                    validate_operation_receipt(receipt, &self.user_id)?;
-                }
                 self.operations.remove(&operation.operation_id);
                 self.items
                     .retain(|_, overlay| overlay.operation_id != operation.operation_id);
@@ -2556,71 +2418,9 @@ impl AccountReplica {
                     ));
                 }
                 self.retain_receipt(&operation, &outcome)?;
-                if let Some(image) = operation.vault_image().cloned() {
-                    if operation.vault_image_checkpoint()
-                        != Some(CreateVaultCheckpoint::FinalRequestFrozen)
-                    {
-                        return Err(replica_invariant(
-                            "Vault image update completed before final request freeze",
-                        ));
-                    }
-                    let receipt = self
-                        .receipts
-                        .get_mut(&operation.operation_id)
-                        .ok_or_else(|| replica_invariant("Vault update receipt missing"))?;
-                    receipt.create_vault_cleanup = Some(CreateVaultCleanupObligation {
-                        image,
-                        local_artifact_pending: true,
-                        remote_staging_pending: matches!(
-                            outcome.result,
-                            OperationOutcomeResult::VaultMutationRejected { .. }
-                        ),
-                    });
-                    validate_operation_receipt(receipt, &self.user_id)?;
-                }
                 self.operations.remove(&operation.operation_id);
                 self.bootstrap.state = ReplicaState::RefreshRequired;
                 self.bootstrap.validate()?;
-            }
-            PlanMutation::CompleteCreateVaultCleanup {
-                operation_id,
-                local_artifact_done,
-                remote_staging_done,
-            } => {
-                let receipt = self
-                    .receipts
-                    .get_mut(&operation_id)
-                    .ok_or_else(|| replica_invariant("create-Vault cleanup receipt is missing"))?;
-                let cleanup = receipt.create_vault_cleanup.as_mut().ok_or_else(|| {
-                    replica_invariant("create-Vault cleanup obligation is missing")
-                })?;
-                let valid_transition = matches!(
-                    (
-                        cleanup.local_artifact_pending,
-                        cleanup.remote_staging_pending,
-                        local_artifact_done,
-                        remote_staging_done,
-                    ),
-                    (true, false, true, false)
-                        | (true, true, true, false)
-                        | (false, true, false, true)
-                );
-                if !valid_transition {
-                    return Err(replica_invariant(
-                        "create-Vault cleanup transition is invalid",
-                    ));
-                }
-                if local_artifact_done {
-                    cleanup.local_artifact_pending = false;
-                }
-                if remote_staging_done {
-                    cleanup.remote_staging_pending = false;
-                }
-                if !cleanup.local_artifact_pending && !cleanup.remote_staging_pending {
-                    receipt.create_vault_cleanup = None;
-                } else {
-                    validate_operation_receipt(receipt, &self.user_id)?;
-                }
             }
             PlanMutation::AdvanceSyncPageCursor {
                 operation_ids,
@@ -2830,9 +2630,8 @@ impl AccountReplica {
             request_fingerprint: operation.request_fingerprint,
             result: outcome.result.clone(),
             completed_at_revision: increment_revision(self.revision)?,
-            create_vault_cleanup: None,
         };
-        validate_operation_receipt(&receipt, &self.user_id)?;
+        validate_operation_receipt(&receipt)?;
         if let Some(existing) = self.receipts.get(&operation.operation_id) {
             if existing.request_fingerprint != receipt.request_fingerprint
                 || existing.result != receipt.result
@@ -3254,8 +3053,6 @@ fn move_operation(
         request_fingerprint,
         accepted_item_category: preparation.accepted_item_category.clone(),
         attachment_move_recovery: None,
-        update_vault: None,
-        create_vault: None,
         scheduling: preparation.scheduling,
     };
     check_immutable_request(&operation)?;
@@ -3356,11 +3153,7 @@ fn check_immutable_request(operation: &OperationRecord) -> Result<(), RuntimeErr
     if !operation.request.path.starts_with('/') {
         return Err(replica_invariant("Operation route path is not absolute"));
     }
-    let unfinished_vault = operation
-        .vault_image_checkpoint()
-        .is_some_and(|checkpoint| checkpoint != CreateVaultCheckpoint::FinalRequestFrozen);
     if operation.request.body.is_empty()
-        && !unfinished_vault
         && !matches!(
             operation.kind,
             OperationKind::TrashItem
@@ -3370,15 +3163,14 @@ fn check_immutable_request(operation: &OperationRecord) -> Result<(), RuntimeErr
     {
         return Err(replica_invariant("Operation request body is empty"));
     }
-    if operation.update_vault.is_some() && operation.kind != OperationKind::UpdateVault {
-        return Err(replica_invariant(
-            "non-update Operation carries a Vault replacement intent",
-        ));
-    }
-    match (&operation.kind, &operation.create_vault) {
-        (OperationKind::DeleteVault, None)
-            if matches!(operation.target, ResourceRef::Vault { .. }) =>
-        {
+    match (operation.kind, &operation.target) {
+        (OperationKind::CreateVault, ResourceRef::Vault { .. }) => {
+            validate_create_vault_operation(operation)?;
+        }
+        (OperationKind::UpdateVault, ResourceRef::Vault { .. }) => {
+            validate_vault_update_operation(operation)?;
+        }
+        (OperationKind::DeleteVault, ResourceRef::Vault { .. }) => {
             if operation.request.method != HttpMethod::Post
                 || operation.request.path
                     != format!("/api/v1/vaults/{}/deletions", operation.vault_id())
@@ -3395,46 +3187,24 @@ fn check_immutable_request(operation: &OperationRecord) -> Result<(), RuntimeErr
                 ));
             }
         }
-        (OperationKind::DeleteVault, _) => {
-            return Err(replica_invariant(
-                "Vault deletion target or intent is invalid",
-            ));
-        }
-        (OperationKind::UpdateVault, None)
-            if matches!(operation.target, ResourceRef::Vault { .. }) =>
-        {
-            validate_vault_update_operation(operation)?;
-        }
-        (OperationKind::UpdateVault, _) => {
-            return Err(replica_invariant(
-                "Vault update target or intent is invalid",
-            ));
-        }
-        (OperationKind::CreateVault, Some(record))
-            if matches!(operation.target, ResourceRef::Vault { .. })
-                && !record.name.is_empty()
-                && !record.icon.is_empty()
-                && !record.encrypted_vault_key.is_empty() => {}
-        (OperationKind::CreateVault, _) => {
-            return Err(replica_invariant("create-Vault durable intent is invalid"));
-        }
-        (OperationKind::ImportItems, None)
-            if matches!(operation.target, ResourceRef::ImportBatch { .. }) =>
-        {
+        (OperationKind::ImportItems, ResourceRef::ImportBatch { .. }) => {
             validate_import_operation(operation)?;
         }
-        // Closes the kind. Without this arm an Import record naming an Item target would reach
-        // the permissive Item arm below and skip every Import validation.
-        (OperationKind::ImportItems, _) => {
-            return Err(replica_invariant("Import durable intent is invalid"));
-        }
-        (_, Some(_)) => {
+        // Closes the kinds with their own validation. Without this arm such a record with an Item
+        // target would reach the permissive arm below.
+        (
+            OperationKind::CreateVault
+            | OperationKind::UpdateVault
+            | OperationKind::DeleteVault
+            | OperationKind::ImportItems,
+            _,
+        ) => {
             return Err(replica_invariant(
-                "non-Vault Operation carries Vault intent",
+                "Operation target does not belong to its kind",
             ));
         }
-        (_, None) if matches!(operation.target, ResourceRef::Item { .. }) => {}
-        (_, None) => {
+        (_, ResourceRef::Item { .. }) => {}
+        _ => {
             return Err(replica_invariant(
                 "Item Operation carries a non-Item resource target",
             ));
@@ -3512,30 +3282,6 @@ pub(crate) fn vault_update_fields(
     fields
 }
 
-pub(crate) fn canonical_vault_image_update_request(
-    vault_id: &str,
-    intent: &UpdateVaultImageOperationRecord,
-) -> Result<(ImmutableHttpRequest, Sha256Fingerprint), RuntimeError> {
-    let mut fields = vault_update_fields(intent.name.as_deref(), &intent.icon);
-    validate_vault_update_fields(&fields).map_err(replica_invariant)?;
-    fields.insert("imageKey".into(), intent.image.object_key.clone().into());
-    let body = serde_json::to_vec(&fields)
-        .map_err(|_| replica_invariant("Vault update cannot be encoded"))?;
-    let fingerprint = vault_update_fingerprint(vault_id, &body);
-    Ok((
-        ImmutableHttpRequest {
-            method: HttpMethod::Post,
-            path: format!("/api/v1/vaults/{vault_id}/metadata-updates"),
-            headers: vec![HttpHeader {
-                name: "Content-Type".into(),
-                value: "application/json".into(),
-            }],
-            body,
-        },
-        fingerprint,
-    ))
-}
-
 pub(crate) fn validate_vault_update_fields(
     fields: &serde_json::Map<String, serde_json::Value>,
 ) -> Result<(), &'static str> {
@@ -3551,7 +3297,6 @@ pub(crate) fn validate_vault_update_fields(
                         .as_str()
                         .is_some_and(|icon| icon.chars().count() <= CREATE_VAULT_ICON_MAX_CHARS)
             }
-            "imageKey" => value.is_null(),
             _ => false,
         };
         if !valid {
@@ -3562,27 +3307,6 @@ pub(crate) fn validate_vault_update_fields(
 }
 
 fn validate_vault_update_operation(operation: &OperationRecord) -> Result<(), RuntimeError> {
-    if let Some(intent) = &operation.update_vault {
-        let (request, fingerprint) =
-            canonical_vault_image_update_request(operation.vault_id(), intent)?;
-        let expected_body: &[u8] = if intent.checkpoint == CreateVaultCheckpoint::FinalRequestFrozen
-        {
-            &request.body
-        } else {
-            &[]
-        };
-        if operation.request.method != request.method
-            || operation.request.path != request.path
-            || operation.request.headers != request.headers
-            || operation.request.body != expected_body
-            || operation.request_fingerprint != fingerprint
-        {
-            return Err(replica_invariant(
-                "Vault image update changed its accepted request",
-            ));
-        }
-        return Ok(());
-    }
     // The generated Server body closes unknown and duplicate fields. The value pass below
     // additionally preserves omission/null distinctions and enforces Core admission bounds.
     let _: crate::server_contract::VaultMetadataUpdateBody =
@@ -3651,7 +3375,6 @@ fn validate_import_operation(operation: &OperationRecord) -> Result<(), RuntimeE
 
 pub(super) fn validate_operation_receipt(
     receipt: &OperationReceiptRecord,
-    user_id: &str,
 ) -> Result<(), RuntimeError> {
     let item_target = match &receipt.target {
         ResourceRef::Item { item_id, vault_id } if !item_id.is_empty() && !vault_id.is_empty() => {
@@ -3736,127 +3459,9 @@ pub(super) fn validate_operation_receipt(
         ));
     }
 
-    if let Some(cleanup) = &receipt.create_vault_cleanup {
-        let valid_state = match &receipt.result {
-            OperationOutcomeResult::VaultApplied { .. } => {
-                cleanup.local_artifact_pending && !cleanup.remote_staging_pending
-            }
-            OperationOutcomeResult::VaultRejected { .. }
-            | OperationOutcomeResult::VaultMutationRejected { .. } => {
-                cleanup.remote_staging_pending
-            }
-            _ => false,
-        };
-        if !matches!(
-            receipt.kind,
-            OperationKind::CreateVault | OperationKind::UpdateVault
-        ) || !valid_state
-            || validate_create_vault_image(
-                &cleanup.image,
-                user_id,
-                receipt.vault_id(),
-                &receipt.operation_id,
-            )
-            .is_err()
-        {
-            return Err(replica_invariant(
-                "create-Vault cleanup is not bound to its receipt",
-            ));
-        }
-    }
     Ok(())
 }
 
-fn validate_create_vault_operation_context(
-    operation: &OperationRecord,
-    account_id: &AccountId,
-    user_id: &str,
-) -> Result<(), RuntimeError> {
-    if let Some(intent) = &operation.update_vault {
-        if intent.account_id != *account_id {
-            return Err(replica_invariant(
-                "Vault replacement belongs to another Account",
-            ));
-        }
-        validate_create_vault_image(
-            &intent.image,
-            user_id,
-            operation.vault_id(),
-            &operation.operation_id,
-        )?;
-    }
-    let Some(intent) = &operation.create_vault else {
-        return Ok(());
-    };
-    if intent.account_id != *account_id {
-        return Err(replica_invariant(
-            "create-Vault durable intent belongs to another Account",
-        ));
-    }
-    validate_create_vault_intent(
-        intent,
-        account_id,
-        &operation.operation_id,
-        operation.vault_id(),
-    )?;
-    if let Some(image) = &intent.image {
-        validate_create_vault_image(
-            image,
-            user_id,
-            operation.vault_id(),
-            &operation.operation_id,
-        )?;
-    }
-    let canonical = canonical_create_vault_request(operation.vault_id(), intent)?;
-    if operation.request.method != HttpMethod::Put
-        || operation.request.path != canonical.path
-        || operation.request.headers
-            != vec![HttpHeader {
-                name: "Content-Type".into(),
-                value: "application/json".into(),
-            }]
-        || operation.request_fingerprint != canonical.fingerprint
-    {
-        return Err(replica_invariant(
-            "create-Vault request identity is not canonical",
-        ));
-    }
-    match (intent.image.is_some(), intent.checkpoint) {
-        (false, CreateVaultCheckpoint::FinalRequestFrozen) => {
-            if operation.request.body != canonical.body {
-                return Err(replica_invariant(
-                    "final create-Vault request body is not canonical",
-                ));
-            }
-        }
-        (
-            true,
-            CreateVaultCheckpoint::ArtifactReady | CreateVaultCheckpoint::RemoteUploadConfirmed,
-        ) => {
-            if !operation.request.body.is_empty() {
-                return Err(replica_invariant(
-                    "unfinished create-Vault request already carries final bytes",
-                ));
-            }
-        }
-        (true, CreateVaultCheckpoint::FinalRequestFrozen) => {
-            if operation.request.body != canonical.body {
-                return Err(replica_invariant(
-                    "final create-Vault request body is not canonical",
-                ));
-            }
-        }
-        (false, _) => {
-            return Err(replica_invariant(
-                "image-free create-Vault intent has an image-staging checkpoint",
-            ));
-        }
-    }
-    Ok(())
-}
-
-/// Reapplies the complete immutable acceptance policy anywhere durable create-Vault work enters
-/// Domain: initial acceptance, guarded checkpoints, serialized reconstruction, and SQLite load.
 const CREATE_VAULT_NAME_MAX_CHARS: usize = 200;
 const CREATE_VAULT_ICON_MAX_CHARS: usize = 128;
 const CREATE_VAULT_ENCRYPTED_KEY_MAX_BYTES: usize = 64 * 1024;
@@ -3876,64 +3481,45 @@ pub(crate) fn validate_create_vault_text_fields(
     Ok(())
 }
 
-fn validate_create_vault_intent(
-    intent: &CreateVaultOperationRecord,
-    account_id: &AccountId,
-    operation_id: &str,
-    vault_id: &str,
-) -> Result<(), RuntimeError> {
-    for (value, label) in [
-        (account_id.as_str(), "Account"),
-        (operation_id, "Operation"),
-        (vault_id, "Vault"),
-    ] {
-        crate::vault_image::validate_identity(value, label)
-            .map_err(|_| replica_invariant(format!("create-Vault {label} identity is invalid")))?;
+/// Reapplies the complete acceptance policy wherever create-Vault work enters the Replica.
+fn validate_create_vault_operation(operation: &OperationRecord) -> Result<(), RuntimeError> {
+    let vault_id = operation.vault_id();
+    if vault_id.len() > 128
+        || !vault_id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'~' | b'-'))
+    {
+        return Err(replica_invariant("create-Vault Vault identity is invalid"));
     }
-    validate_create_vault_text_fields(&intent.name, &intent.icon).map_err(|message| {
-        replica_invariant(format!("create-Vault intent is invalid: {message}"))
-    })?;
-    if intent.encrypted_vault_key.trim().is_empty()
-        || intent.encrypted_vault_key.len() > CREATE_VAULT_ENCRYPTED_KEY_MAX_BYTES
+    let body: CreateVaultBody = serde_json::from_slice(&operation.request.body)
+        .map_err(|_| replica_invariant("create-Vault request body is malformed"))?;
+    validate_create_vault_text_fields(&body.name, &body.icon)
+        .map_err(|message| replica_invariant(format!("create-Vault work is invalid: {message}")))?;
+    if body.encrypted_vault_key.trim().is_empty()
+        || body.encrypted_vault_key.len() > CREATE_VAULT_ENCRYPTED_KEY_MAX_BYTES
     {
         return Err(replica_invariant(
             "create-Vault wrapped key is outside the Server bound",
         ));
     }
-    Ok(())
-}
-
-fn validate_create_vault_image(
-    image: &CreateVaultImageRecord,
-    user_id: &str,
-    vault_id: &str,
-    operation_id: &str,
-) -> Result<(), RuntimeError> {
-    let valid_sha = image.sha256.len() == 64
-        && image
-            .sha256
-            .bytes()
-            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase());
-    let expected_key = format!(
-        "vaults/{user_id}/{vault_id}/create/{operation_id}-{}",
-        image.sha256
-    );
-    if !(1..=crate::vault_image::VAULT_IMAGE_MAX_BYTES).contains(&image.byte_length)
-        || !matches!(
-            image.content_type.as_str(),
-            "image/jpeg" | "image/png" | "image/webp" | "image/gif" | "image/avif"
-        )
-        || !valid_sha
-        || image.object_key != expected_key
+    let vault_type = match body.vault_type.as_str() {
+        "personal" => crate::CreateVaultType::Personal,
+        "team" => crate::CreateVaultType::Shared,
+        _ => return Err(replica_invariant("create-Vault type is unknown")),
+    };
+    let canonical = create_vault_request(
+        vault_id,
+        &body.name,
+        vault_type,
+        &body.icon,
+        &body.encrypted_vault_key,
+    )?;
+    if operation.request != canonical
+        || operation.request_fingerprint
+            != create_vault_fingerprint(&canonical.path, &canonical.body)
     {
-        return Err(replica_invariant(
-            "create-Vault image is not canonical for its owner",
-        ));
+        return Err(replica_invariant("create-Vault request is not canonical"));
     }
-    if let Some(witness) = &image.protected_witness {
-        crate::vault_image::protected::validate_witness(witness, image.byte_length)?;
-    }
-
     Ok(())
 }
 
@@ -3995,60 +3581,6 @@ fn receipt_rejection_allowed(kind: OperationKind, code: OperationRejectionCode) 
         ),
         _ => false,
     }
-}
-
-fn validate_create_vault_transition(
-    existing: &OperationRecord,
-    next: &OperationRecord,
-) -> Result<(), RuntimeError> {
-    let (Some(prior), Some(next_checkpoint)) = (
-        existing.vault_image_checkpoint(),
-        next.vault_image_checkpoint(),
-    ) else {
-        return Err(replica_invariant("Vault checkpoint has no durable intent"));
-    };
-    let mut expected = existing.clone();
-    expected.set_vault_image_checkpoint(next_checkpoint);
-    expected.request = next.request.clone();
-    if !matches!(
-        existing.kind,
-        OperationKind::CreateVault | OperationKind::UpdateVault
-    ) || expected != *next
-        || existing.attachment_move_recovery.is_some()
-    {
-        return Err(replica_invariant(
-            "Vault checkpoint changed immutable intent",
-        ));
-    }
-    let allowed = matches!(
-        (prior, next_checkpoint),
-        (
-            CreateVaultCheckpoint::ArtifactReady,
-            CreateVaultCheckpoint::RemoteUploadConfirmed
-        ) | (
-            CreateVaultCheckpoint::RemoteUploadConfirmed,
-            CreateVaultCheckpoint::FinalRequestFrozen
-        )
-    );
-    if !allowed {
-        return Err(replica_invariant(
-            "create-Vault checkpoint transition is invalid",
-        ));
-    }
-    if next_checkpoint == CreateVaultCheckpoint::FinalRequestFrozen {
-        if next.request.body.is_empty() {
-            return Err(replica_invariant(
-                "frozen create-Vault request body is empty",
-            ));
-        }
-    } else if existing.request != next.request
-        || existing.request_fingerprint != next.request_fingerprint
-    {
-        return Err(replica_invariant(
-            "pre-freeze create-Vault checkpoint changed request identity",
-        ));
-    }
-    check_immutable_request(next)
 }
 
 impl BootstrapAuthority {
@@ -4518,8 +4050,6 @@ mod share_capability_invariant_tests {
             request_fingerprint: Sha256Fingerprint([1; 32]),
             accepted_item_category: None,
             attachment_move_recovery: None,
-            update_vault: None,
-            create_vault: None,
             scheduling: OperationSchedulingState::default(),
         }
     }
@@ -4803,80 +4333,30 @@ mod attachment_move_reconciliation_tests {
         (state, account_id, preparation)
     }
 
-    fn unrelated_vault_operation(account_id: &AccountId) -> OperationRecord {
-        let body = br#"{"name":"New vault","vaultType":"personal","encryptedVaultKey":"wrapped-key","icon":"lock","imageKey":null}"#.to_vec();
+    fn unrelated_vault_operation() -> OperationRecord {
+        let personal = crate::CreateVaultType::Personal;
+        let request =
+            create_vault_request("vault-new", "New vault", personal, "lock", "wrapped-key")
+                .unwrap();
         OperationRecord {
             operation_id: "vault-operation".into(),
             kind: OperationKind::CreateVault,
             target: ResourceRef::Vault {
                 vault_id: "vault-new".into(),
             },
-            request: ImmutableHttpRequest {
-                method: HttpMethod::Put,
-                path: "/api/v1/vaults/vault-new".into(),
-                headers: vec![HttpHeader {
-                    name: "Content-Type".into(),
-                    value: "application/json".into(),
-                }],
-                body: body.clone(),
-            },
-            request_fingerprint: Sha256Fingerprint([
-                0x02, 0x4f, 0xc4, 0x33, 0x2e, 0x9a, 0xce, 0x87, 0x24, 0xbe, 0x1e, 0x09, 0x4b, 0x35,
-                0xd3, 0xfb, 0xe3, 0x66, 0x7c, 0xa8, 0x60, 0x6a, 0x0a, 0x58, 0xa0, 0x8e, 0xc6, 0x0e,
-                0xcb, 0x1b, 0xb1, 0xbb,
-            ]),
+            request_fingerprint: create_vault_fingerprint(&request.path, &request.body),
+            request,
             accepted_item_category: None,
             attachment_move_recovery: None,
-            update_vault: None,
-            create_vault: Some(CreateVaultOperationRecord {
-                account_id: account_id.clone(),
-                name: "New vault".into(),
-                vault_type: crate::CreateVaultType::Personal,
-                icon: "lock".into(),
-                encrypted_vault_key: "wrapped-key".into(),
-                image: None,
-                checkpoint: CreateVaultCheckpoint::FinalRequestFrozen,
-            }),
             scheduling: OperationSchedulingState::default(),
         }
-    }
-
-    fn image_vault_operation(
-        account_id: &AccountId,
-        checkpoint: CreateVaultCheckpoint,
-    ) -> OperationRecord {
-        let digest = "1234567890abcdef".repeat(4);
-        let mut operation = unrelated_vault_operation(account_id);
-        operation.operation_id = "operation-image-final".into();
-        operation.create_vault.as_mut().unwrap().image = Some(CreateVaultImageRecord {
-            protected_witness: None,
-            byte_length: 11,
-            content_type: "image/png".into(),
-            sha256: digest.clone(),
-            object_key: format!(
-                "vaults/user-final-request/vault-new/create/operation-image-final-{digest}"
-            ),
-        });
-        operation.create_vault.as_mut().unwrap().checkpoint = checkpoint;
-        let canonical = canonical_create_vault_request(
-            operation.vault_id(),
-            operation.create_vault.as_ref().unwrap(),
-        )
-        .unwrap();
-        operation.request.path = canonical.path;
-        operation.request.body = canonical.body;
-        if checkpoint != CreateVaultCheckpoint::FinalRequestFrozen {
-            operation.request.body.clear();
-        }
-        operation.request_fingerprint = canonical.fingerprint;
-        operation
     }
 
     #[test]
     fn active_attachment_move_preparation_and_create_vault_own_distinct_resources() {
         let (state, account_id, preparation) = active_preparation();
         let before = state.snapshot(&account_id).unwrap();
-        let vault_operation = unrelated_vault_operation(&account_id);
+        let vault_operation = unrelated_vault_operation();
 
         state
             .execute(GuardedCommitPlan::new(
@@ -4903,129 +4383,78 @@ mod attachment_move_reconciliation_tests {
     }
 
     #[test]
-    fn final_create_vault_acceptance_rejects_byte_noncanonical_request_without_mutation() {
-        let account_id = AccountId::from("account-final-request");
+    fn create_vault_work_is_accepted_only_as_the_exact_bounded_request() {
+        let account_id = AccountId::from("account-create-vault");
         let state = InMemoryReplica::default();
         state
             .install(
                 account_id.clone(),
-                "user-final-request".into(),
-                Incarnation::from("incarnation-final-request"),
+                "user-create-vault".into(),
+                Incarnation::from("incarnation-create-vault"),
             )
             .unwrap();
         let initial = state.snapshot(&account_id).unwrap();
-        let mut operation = unrelated_vault_operation(&account_id);
-        operation.request.body = br#"{ "name":"New vault","vaultType":"personal","encryptedVaultKey":"wrapped-key","icon":"lock","imageKey":null }"#.to_vec();
-        operation.request_fingerprint = Sha256Fingerprint([
-            0x46, 0x5b, 0x86, 0x7e, 0xc8, 0xc1, 0xd9, 0x36, 0xdb, 0xbe, 0xa7, 0x47, 0x89, 0xd5,
-            0x58, 0xf8, 0xc3, 0xea, 0x1a, 0x77, 0x1f, 0x20, 0xa4, 0x4d, 0x89, 0x16, 0x05, 0x05,
-            0x13, 0x50, 0x76, 0xe4,
-        ]);
-
-        let error = state
-            .execute(GuardedCommitPlan::new(
+        let accept = |operation| {
+            state.execute(GuardedCommitPlan::new(
                 account_id.clone(),
                 initial.incarnation.clone(),
                 initial.revision,
                 initial.lock_epoch,
                 vec![PlanMutation::AcceptOperation(operation)],
             ))
-            .unwrap_err();
-
-        assert_eq!(error.code, RuntimeErrorCode::InvariantViolation);
-        assert_eq!(state.snapshot(&account_id).unwrap(), initial);
-    }
-
-    #[test]
-    fn final_create_vault_checkpoint_rejects_every_noncanonical_identity_without_mutation() {
-        let account_id = AccountId::from("account-final-request");
-        let state = InMemoryReplica::default();
-        state
-            .install(
-                account_id.clone(),
-                "user-final-request".into(),
-                Incarnation::from("incarnation-final-request"),
+        };
+        let with_body = |body: String| {
+            let mut operation = unrelated_vault_operation();
+            operation.request.body = body.into_bytes();
+            operation.request_fingerprint =
+                create_vault_fingerprint(&operation.request.path, &operation.request.body);
+            operation
+        };
+        let body = |name: &str, vault_type: &str, key: &str, icon: &str| {
+            format!(
+                r#"{{"name":"{name}","vaultType":"{vault_type}","encryptedVaultKey":"{key}","icon":"{icon}"}}"#
             )
-            .unwrap();
-        let initial = state.snapshot(&account_id).unwrap();
-        let artifact = image_vault_operation(&account_id, CreateVaultCheckpoint::ArtifactReady);
-        state
-            .execute(GuardedCommitPlan::new(
-                account_id.clone(),
-                initial.incarnation,
-                initial.revision,
-                initial.lock_epoch,
-                vec![PlanMutation::AcceptOperation(artifact.clone())],
-            ))
-            .unwrap();
-        let accepted = state.snapshot(&account_id).unwrap();
-        let mut remote = artifact;
-        remote.create_vault.as_mut().unwrap().checkpoint =
-            CreateVaultCheckpoint::RemoteUploadConfirmed;
-        state
-            .execute(GuardedCommitPlan::new(
-                account_id.clone(),
-                accepted.incarnation.clone(),
-                accepted.revision,
-                accepted.lock_epoch,
-                vec![PlanMutation::CheckpointCreateVault(remote.clone())],
-            ))
-            .unwrap();
-        let confirmed = state.snapshot(&account_id).unwrap();
-        let exact = image_vault_operation(&account_id, CreateVaultCheckpoint::FinalRequestFrozen);
+        };
+        let mut refused: Vec<_> = [
+            body("New vault", "personal", "key", "lock").replace(",", ", "),
+            body("New vault", "personal", "key", "lock").replace("}", r#","imageKey":null}"#),
+            body("New vault", "public", "key", "lock"),
+            body("n", "personal", "key", "lock"),
+            body(" padded ", "personal", "key", "lock"),
+            body(&"n".repeat(201), "personal", "key", "lock"),
+            body("New vault", "personal", " ", "lock"),
+            body("New vault", "personal", &"k".repeat(65_537), "lock"),
+            body("New vault", "personal", "key", ""),
+            body("New vault", "personal", "key", &"i".repeat(129)),
+        ]
+        .into_iter()
+        .map(with_body)
+        .collect();
+        let mut path = unrelated_vault_operation();
+        path.request.path = "/api/v1/vaults/vault-other".into();
+        let mut fingerprint = unrelated_vault_operation();
+        fingerprint.request_fingerprint.0[0] ^= 1;
+        let mut target = unrelated_vault_operation();
+        target.target = ResourceRef::Item {
+            item_id: "item-1".into(),
+            vault_id: "vault-new".into(),
+        };
+        refused.extend([path, fingerprint, target]);
 
-        let mut cases = Vec::new();
-        let mut wrong_method = exact.clone();
-        wrong_method.request.method = HttpMethod::Post;
-        cases.push(wrong_method);
-        for path in [
-            "api/v1/vaults/vault-new",
-            "/api/v1/vaults/vault-other",
-            "https://example.invalid/api/v1/vaults/vault-new",
-        ] {
-            let mut operation = exact.clone();
-            operation.request.path = path.into();
-            cases.push(operation);
+        for operation in refused {
+            let label = String::from_utf8_lossy(&operation.request.body).into_owned();
+            let error = accept(operation).unwrap_err();
+            assert_eq!(error.code, RuntimeErrorCode::InvariantViolation, "{label}");
         }
-        for body in [
-            br#"{ \"name\":\"New vault\",\"vaultType\":\"personal\",\"encryptedVaultKey\":\"wrapped-key\",\"icon\":\"lock\",\"imageKey\":\"vaults/user-final-request/vault-new/create/operation-image-final-1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef\" }"#.as_slice(),
-            br#"{\"vaultType\":\"personal\",\"name\":\"New vault\",\"encryptedVaultKey\":\"wrapped-key\",\"icon\":\"lock\",\"imageKey\":\"vaults/user-final-request/vault-new/create/operation-image-final-1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef\"}"#,
-            br#"{\"name\":\"New\\u0020vault\",\"vaultType\":\"personal\",\"encryptedVaultKey\":\"wrapped-key\",\"icon\":\"lock\",\"imageKey\":\"vaults/user-final-request/vault-new/create/operation-image-final-1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef\"}"#,
-            br#"{\"name\":\"Changed\",\"vaultType\":\"personal\",\"encryptedVaultKey\":\"wrapped-key\",\"icon\":\"lock\",\"imageKey\":null}"#,
-        ] {
-            let mut operation = exact.clone();
-            operation.request.body = body.to_vec();
-            cases.push(operation);
-        }
-        let mut raw_sha = exact.clone();
-        raw_sha.request_fingerprint = Sha256Fingerprint::of_bytes(&raw_sha.request.body);
-        cases.push(raw_sha);
-        let mut wrong_fingerprint = exact.clone();
-        wrong_fingerprint.request_fingerprint = Sha256Fingerprint([0x5a; 32]);
-        cases.push(wrong_fingerprint);
-        for operation in cases {
-            let error = state
-                .execute(GuardedCommitPlan::new(
-                    account_id.clone(),
-                    confirmed.incarnation.clone(),
-                    confirmed.revision,
-                    confirmed.lock_epoch,
-                    vec![PlanMutation::CheckpointCreateVault(operation)],
-                ))
-                .unwrap_err();
-            assert_eq!(error.code, RuntimeErrorCode::InvariantViolation);
-            assert_eq!(state.snapshot(&account_id).unwrap(), confirmed);
-        }
+        assert_eq!(state.snapshot(&account_id).unwrap(), initial);
 
-        state
-            .execute(GuardedCommitPlan::new(
-                account_id,
-                confirmed.incarnation,
-                confirmed.revision,
-                confirmed.lock_epoch,
-                vec![PlanMutation::CheckpointCreateVault(exact)],
-            ))
-            .unwrap();
+        let largest = body(
+            &"n".repeat(200),
+            "team",
+            &"k".repeat(65_536),
+            &"i".repeat(128),
+        );
+        accept(with_body(largest)).unwrap();
     }
 
     #[test]
@@ -5039,7 +4468,7 @@ mod attachment_move_reconciliation_tests {
                 Incarnation::from("incarnation-vault-plan"),
             )
             .unwrap();
-        let operation = unrelated_vault_operation(&account_id);
+        let operation = unrelated_vault_operation();
         let initial = state.snapshot(&account_id).unwrap();
         state
             .execute(GuardedCommitPlan::new(
@@ -5086,212 +4515,6 @@ mod attachment_move_reconciliation_tests {
             assert_eq!(error.code, RuntimeErrorCode::InvariantViolation);
             assert_eq!(state.snapshot(&account_id).unwrap(), accepted);
         }
-    }
-
-    #[test]
-    fn create_vault_acceptance_binds_image_to_account_user_vault_operation_and_policy() {
-        let account_id = AccountId::from("account-image-context");
-        let state = InMemoryReplica::default();
-        state
-            .install(
-                account_id.clone(),
-                "user-image-context".into(),
-                Incarnation::from("incarnation-image-context"),
-            )
-            .unwrap();
-        let initial = state.snapshot(&account_id).unwrap();
-        let digest = "1234567890abcdef".repeat(4);
-        let mut valid = unrelated_vault_operation(&account_id);
-        valid.operation_id = "operation-image-context".into();
-        valid.create_vault.as_mut().unwrap().image = Some(CreateVaultImageRecord {
-            protected_witness: None,
-            byte_length: 2_097_152,
-            content_type: "image/webp".into(),
-            sha256: digest.clone(),
-            object_key: format!(
-                "vaults/user-image-context/vault-new/create/operation-image-context-{digest}"
-            ),
-        });
-
-        let mut cases = Vec::new();
-        let mut foreign_account = valid.clone();
-        foreign_account.create_vault.as_mut().unwrap().account_id =
-            AccountId::from("account-other");
-        cases.push(foreign_account);
-        for key in [
-            format!("vaults/user-other/vault-new/create/operation-image-context-{digest}"),
-            format!(
-                "vaults/user-image-context/vault-other/create/operation-image-context-{digest}"
-            ),
-            format!("vaults/user-image-context/vault-new/create/operation-other-{digest}"),
-        ] {
-            let mut operation = valid.clone();
-            operation
-                .create_vault
-                .as_mut()
-                .unwrap()
-                .image
-                .as_mut()
-                .unwrap()
-                .object_key = key;
-            cases.push(operation);
-        }
-        let mut zero = valid.clone();
-        zero.create_vault
-            .as_mut()
-            .unwrap()
-            .image
-            .as_mut()
-            .unwrap()
-            .byte_length = 0;
-        cases.push(zero);
-        let mut mime = valid.clone();
-        mime.create_vault
-            .as_mut()
-            .unwrap()
-            .image
-            .as_mut()
-            .unwrap()
-            .content_type = "image/bmp".into();
-        cases.push(mime);
-        let mut sha = valid.clone();
-        sha.create_vault
-            .as_mut()
-            .unwrap()
-            .image
-            .as_mut()
-            .unwrap()
-            .sha256 = "g".repeat(64);
-        cases.push(sha);
-
-        for operation in cases {
-            let error = state
-                .execute(GuardedCommitPlan::new(
-                    account_id.clone(),
-                    initial.incarnation.clone(),
-                    initial.revision,
-                    initial.lock_epoch,
-                    vec![PlanMutation::AcceptOperation(operation)],
-                ))
-                .unwrap_err();
-            assert_eq!(error.code, RuntimeErrorCode::InvariantViolation);
-            assert_eq!(state.snapshot(&account_id).unwrap(), initial);
-        }
-
-        let canonical =
-            canonical_create_vault_request(valid.vault_id(), valid.create_vault.as_ref().unwrap())
-                .unwrap();
-        valid.request.path = canonical.path;
-        valid.request.body = canonical.body;
-        valid.request_fingerprint = canonical.fingerprint;
-        state
-            .execute(GuardedCommitPlan::new(
-                account_id.clone(),
-                initial.incarnation,
-                initial.revision,
-                initial.lock_epoch,
-                vec![PlanMutation::AcceptOperation(valid)],
-            ))
-            .unwrap();
-        AccountReplica::from_snapshot(state.snapshot(&account_id).unwrap())
-            .validate_durable_work()
-            .unwrap();
-    }
-
-    #[test]
-    fn accepted_image_protection_witness_rejects_invalid_format_and_bounds() {
-        use crate::ProtectedImageWitness;
-        let account_id = AccountId::from("protected-image-context");
-        let state = InMemoryReplica::default();
-        state
-            .install(
-                account_id.clone(),
-                "user-image-context".into(),
-                Incarnation::from("protected-image-incarnation"),
-            )
-            .unwrap();
-        let initial = state.snapshot(&account_id).unwrap();
-        let mut valid = unrelated_vault_operation(&account_id);
-        let digest = "f".repeat(64);
-        let witness = ProtectedImageWitness {
-            format_version: 1,
-            publication_id: "publication-a".into(),
-            ciphertext_sha256: "e".repeat(64),
-            ciphertext_byte_length: 300_000,
-            chunk_count: 2,
-        };
-        valid.create_vault.as_mut().unwrap().image = Some(CreateVaultImageRecord {
-            byte_length: 200_000,
-            content_type: "image/png".into(),
-            sha256: digest.clone(),
-            object_key: format!(
-                "vaults/user-image-context/{}/create/{}-{digest}",
-                valid.vault_id(),
-                valid.operation_id
-            ),
-            protected_witness: Some(witness.clone()),
-        });
-        let canonical =
-            canonical_create_vault_request(valid.vault_id(), valid.create_vault.as_ref().unwrap())
-                .unwrap();
-        valid.request.path = canonical.path;
-        valid.request.body = canonical.body;
-        valid.request_fingerprint = canonical.fingerprint;
-        let mut cases = Vec::new();
-        let mut changed = witness.clone();
-        changed.format_version = 2;
-        cases.push(changed);
-        let mut changed = witness.clone();
-        changed.publication_id.clear();
-        cases.push(changed);
-        let mut changed = witness.clone();
-        changed.publication_id = "p".repeat(129);
-        cases.push(changed);
-        let mut changed = witness.clone();
-        changed.ciphertext_sha256 = "E".repeat(64);
-        cases.push(changed);
-        let mut changed = witness.clone();
-        changed.chunk_count = 1;
-        cases.push(changed);
-        let mut changed = witness.clone();
-        changed.ciphertext_byte_length = 0;
-        cases.push(changed);
-        let mut changed = witness.clone();
-        changed.ciphertext_byte_length = 524_289;
-        cases.push(changed);
-        for witness in cases {
-            let mut operation = valid.clone();
-            operation
-                .create_vault
-                .as_mut()
-                .unwrap()
-                .image
-                .as_mut()
-                .unwrap()
-                .protected_witness = Some(witness);
-            assert!(state
-                .execute(GuardedCommitPlan::new(
-                    account_id.clone(),
-                    initial.incarnation.clone(),
-                    initial.revision,
-                    initial.lock_epoch,
-                    vec![PlanMutation::AcceptOperation(operation)]
-                ))
-                .is_err());
-            assert_eq!(state.snapshot(&account_id).unwrap(), initial);
-        }
-        state
-            .execute(GuardedCommitPlan::new(
-                account_id.clone(),
-                initial.incarnation,
-                initial.revision,
-                initial.lock_epoch,
-                vec![PlanMutation::AcceptOperation(valid)],
-            ))
-            .unwrap();
-        AccountReplica::from_snapshot(state.snapshot(&account_id).unwrap())
-            .validate_durable_work()
-            .unwrap();
     }
 
     #[test]
