@@ -169,7 +169,7 @@ test("/home renders every card a fresh account has, and none it does not", async
 		}),
 	).toBeVisible();
 	await expect(
-		page.getByText(uiText("dashboard_home_device_current")),
+		page.getByText(uiText("dashboard_home_device_current"), { exact: true }),
 	).toBeVisible();
 
 	// Nobody has invited this account, so the invitations card renders nothing at
