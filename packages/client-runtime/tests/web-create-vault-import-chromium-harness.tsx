@@ -1,6 +1,8 @@
 import type {
 	ItemProjection,
+	ItemsProjection,
 	OperationsProjection,
+	UnsavedChange,
 } from "@bittery/client-runtime/protocol";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
@@ -30,6 +32,7 @@ export interface JoinedImportResult {
 	sourceAfter: { items: ItemProjection[]; operations: OperationsProjection };
 	operations: { state: "ready"; value: OperationsProjection };
 	items: ItemProjection[];
+	unsaved: UnsavedChange[];
 	beforeRemount: ImportHookView;
 	afterRemount: ImportHookView;
 	legacyCalls: number;
@@ -262,16 +265,16 @@ Object.assign(globalThis, {
 				throw new Error(
 					`Import presentation did not complete the expected batch: ${JSON.stringify(beforeRemount)}`,
 				);
+			const savedItems = (value: ItemsProjection) =>
+				value.items.filter(
+					(item) =>
+						item.vaultId === beforeRemount.targetVaultId && !item.unsaved,
+				);
 			const itemProjection = await readProjection(
 				webRuntimeClient.items(targetAccountId),
-				(value) =>
-					value.items.filter(
-						(item) => item.vaultId === beforeRemount.targetVaultId,
-					).length === expectedCount,
+				(value) => savedItems(value).length === expectedCount,
 			);
-			const items = itemProjection.items.filter(
-				(item) => item.vaultId === beforeRemount.targetVaultId,
-			);
+			const items = savedItems(itemProjection);
 			const operations = await readProjection(
 				webRuntimeClient.operations(targetAccountId),
 			);
@@ -282,6 +285,7 @@ Object.assign(globalThis, {
 			return {
 				scenario,
 				existingVaultId,
+				unsaved: itemProjection.unsaved ?? [],
 				targetAccountId,
 				activeAccountId,
 				activeAccountUnchanged:
