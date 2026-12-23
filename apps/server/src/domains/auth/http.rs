@@ -86,9 +86,7 @@ request_dto!(ResetPasswordRequest {
     encrypted_vault_keys: Vec<EncryptedVaultKeyRequest>,
     kdf_params: KdfParamsRequest,
 });
-request_dto!(EmailChangeCodeRequest {
-    new_email: String,
-});
+request_dto!(EmailChangeCodeRequest { new_email: String });
 request_dto!(EmailChangeRequest {
     new_email: String,
     /// From the mail to the new address. A Server that sends no mail asks for none.
