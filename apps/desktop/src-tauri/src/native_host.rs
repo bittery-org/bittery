@@ -22,8 +22,6 @@ use ipc_security::desktop_ipc_socket_candidates;
 #[cfg(windows)]
 use ipc_security::desktop_ipc_socket_path;
 use std::io::{self, Read, Write};
-#[cfg(unix)]
-use std::os::fd::{AsRawFd, RawFd};
 use std::process::Command;
 use std::sync::Arc;
 use tokio::sync::{mpsc, watch, Mutex};
@@ -555,23 +553,17 @@ fn spawn_legacy_input(
 }
 
 #[cfg(unix)]
-struct NativeStdoutReadiness;
-
-#[cfg(unix)]
-impl AsRawFd for NativeStdoutReadiness {
-    fn as_raw_fd(&self) -> RawFd {
-        libc::STDOUT_FILENO
-    }
-}
-
-#[cfg(unix)]
 fn watch_stdout_retirement(retired_tx: watch::Sender<bool>) {
     // Native messaging stdout is a browser-owned pipe. Its write end has no
     // ordinary readable data; readable readiness means the peer hung up or the
     // descriptor failed. Tokio's existing reactor observes that OS event while
     // a Core socket is held, without a separate polling loop or policy owner.
     tokio::spawn(async move {
-        let Ok(stdout) = AsyncFd::with_interest(NativeStdoutReadiness, Interest::READABLE) else {
+        // SAFETY: this process never closes or replaces its standard output, so the descriptor stays
+        // the same open file for as long as the registration lives.
+        let Ok(stdout) =
+            (unsafe { AsyncFd::register_with_interest(std::io::stdout(), Interest::READABLE) })
+        else {
             // A non-pipe stdout cannot be registered (for example, a test console).
             // A later write failure still retires the port in the writer task.
             return;

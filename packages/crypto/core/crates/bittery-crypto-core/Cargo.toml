@@ -21,13 +21,11 @@ sha1.workspace = true
 sha2.workspace = true
 rsa.workspace = true
 p256.workspace = true
-ecdsa.workspace = true
 rand.workspace = true
 
 # BigInteger for SRP
 num-bigint.workspace = true
 num-traits.workspace = true
-num-integer.workspace = true
 
 # Encoding
 base64.workspace = true
@@ -37,7 +35,7 @@ ciborium.workspace = true
 # Serialization
 serde.workspace = true
 serde_json.workspace = true
-schemars = { version = "=1.2.2", optional = true }
+schemars = { version = "1", optional = true }
 
 # Error handling
 thiserror.workspace = true
@@ -49,6 +47,3 @@ unicode-normalization.workspace = true
 # reads the clock through `Date.now()` there. See `now_unix_seconds`.
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
 js-sys.workspace = true
-
-[dev-dependencies]
-tokio = { version = "1.0", features = ["rt", "macros"] }

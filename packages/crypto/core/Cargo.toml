@@ -9,8 +9,6 @@ members = [
 version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-only"
-repository = "https://github.com/bittery-org/bittery"
-authors = ["Bittery <team@bittery.com>"]
 
 [workspace.dependencies]
 # Crypto (RustCrypto - audited)
@@ -29,7 +27,6 @@ sha2 = "0.11"
 # (`rsa::sha2`, `rsa::rand_core`) so the two generations never get mixed up.
 rsa = { version = "0.9", features = ["sha2", "getrandom"] }
 p256 = { version = "0.14", features = ["ecdsa"] }
-ecdsa = "0.17"
 # `unbiased` restores rand 0.8's rejection-sampling guarantee for ranged
 # sampling (rand 0.9 made the default single-value sampler Canon's method, which
 # is documented as biased). This crate only draws raw bytes today, but the flag
@@ -39,7 +36,6 @@ rand = { version = "0.10", features = ["unbiased"] }
 # BigInteger for SRP
 num-bigint = "0.5"
 num-traits = "0.2"
-num-integer = "0.1"
 
 # Encoding
 base64 = "0.23"
@@ -47,8 +43,6 @@ hex = "0.4"
 ciborium = "0.2"
 
 # Bindings
-wasm-bindgen = "0.2"
-wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
 # Two getrandom generations are in the graph on purpose: 0.4 backs `rand` 0.10
 # (and everything on the new RustCrypto stack), 0.2 backs `rand_core` 0.6 which

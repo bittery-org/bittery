@@ -3064,12 +3064,12 @@ export interface InitOutput {
     c: bigint,
     d: number,
   ) => void;
-  readonly wasm_bindgen_37e978252abb4d06___convert__closures_____invoke___wasm_bindgen_37e978252abb4d06___JsValue__core_6a51abefd5362b2___result__Result_____wasm_bindgen_37e978252abb4d06___JsError___true_: (
+  readonly wasm_bindgen_a147777d0233c4f2___convert__closures_____invoke___wasm_bindgen_a147777d0233c4f2___JsValue__core_6a51abefd5362b2___result__Result_____wasm_bindgen_a147777d0233c4f2___JsError___true_: (
     a: number,
     b: number,
     c: any,
   ) => [number, number];
-  readonly wasm_bindgen_37e978252abb4d06___convert__closures_____invoke___js_sys_c8027628e89e8120___Function_fn_wasm_bindgen_37e978252abb4d06___JsValue_____wasm_bindgen_37e978252abb4d06___sys__Undefined___js_sys_c8027628e89e8120___Function_fn_wasm_bindgen_37e978252abb4d06___JsValue_____wasm_bindgen_37e978252abb4d06___sys__Undefined_______true_: (
+  readonly wasm_bindgen_a147777d0233c4f2___convert__closures_____invoke___js_sys_88b279024ded34e6___Function_fn_wasm_bindgen_a147777d0233c4f2___JsValue_____wasm_bindgen_a147777d0233c4f2___sys__Undefined___js_sys_88b279024ded34e6___Function_fn_wasm_bindgen_a147777d0233c4f2___JsValue_____wasm_bindgen_a147777d0233c4f2___sys__Undefined_______true_: (
     a: number,
     b: number,
     c: any,

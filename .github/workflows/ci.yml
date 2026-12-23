@@ -1040,8 +1040,8 @@ jobs:
   # Deliberately has no `if: github.event_name != 'schedule'` guard: a new
   # advisory can be published against code that has not changed.
   #
-  # Exceptions (currently the `rsa` Marvin advisory and the two `quick-xml`
-  # advisories pinned by Tauri) live in deny.toml with a dated, written reason.
+  # Exceptions (currently the `rsa` Marvin advisory) live in deny.toml with a dated,
+  # written reason.
   # Never silence a finding here.
   cargo-deny:
     runs-on: ubuntu-latest
