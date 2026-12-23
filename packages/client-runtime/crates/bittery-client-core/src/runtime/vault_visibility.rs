@@ -126,13 +126,6 @@ impl Runtime {
                 affected.insert(operation.operation_id.as_str());
             }
         }
-        for preparation in &snapshot.attachment_move_preparations {
-            if ids.contains(&preparation.source_vault_id)
-                || ids.contains(&preparation.target_vault_id)
-            {
-                affected.insert(preparation.operation_id.as_str());
-            }
-        }
         projections.retain(|item| {
             !ids.contains(&item.vault_id)
                 && (item.status == crate::ItemProjectionStatus::Authoritative

@@ -165,7 +165,7 @@ pub(crate) enum ItemOperationRejectionCode {
 }
 
 /// The non-secret answer retained for Share creation. The raw token and Share key exist only in
-/// the Account-protected Client Replica and can never be reconstructed from this value.
+/// the Client that asked, and can never be reconstructed from this value.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub(crate) enum CreateShareOperationResult {
@@ -644,6 +644,7 @@ pub(crate) async fn reject_operation(
 
 pub(crate) async fn execute_item_operation(
     pool: &PgPool,
+    deployment_mode: DeploymentMode,
     input: ItemOperationInput,
 ) -> Result<OperationResolution, AppError> {
     let ItemOperationInput {
@@ -690,7 +691,7 @@ pub(crate) async fn execute_item_operation(
             vaults::apply_restore_item(&mut transaction, &user_id, input).await?
         }
         ItemOperationEffect::Move(input) => {
-            vaults::apply_move_item(&mut transaction, &user_id, input).await?
+            vaults::apply_move_item(&mut transaction, deployment_mode, &user_id, input).await?
         }
         ItemOperationEffect::PermanentlyDelete(input) => {
             vaults::apply_permanently_delete_item(&mut transaction, &user_id, input).await?

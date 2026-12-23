@@ -97,6 +97,7 @@ macro_rules! attachment_download_shape {
             attachment_id: String,
             item_id: String,
             vault_id: String,
+            blob_vault_id: String,
             storage_key: String,
             envelope_version: i32,
             uploaded_by: String,

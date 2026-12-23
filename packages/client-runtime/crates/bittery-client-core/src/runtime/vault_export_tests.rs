@@ -470,14 +470,6 @@ async fn export_of_pending_move_retires_with_its_exact_source_vault() {
     let setup = setup().await;
     // Even a zero-Attachment Move retains its exact Operation artifact-cleanup scope.
     // Supply the actual SQLite primitive so retirement can prove that scope has no artifacts.
-    *setup.runtime.attachment_move_lifecycle.lock().unwrap() =
-        Some(Arc::new(AttachmentMoveLifecycle::new(
-            Arc::new(attachment_move_lifecycle::TestAccountLeasePort),
-            Arc::new(
-                crate::attachment_artifact_store::SqliteAttachmentArtifactStore::open(":memory:")
-                    .unwrap(),
-            ),
-        )));
     setup
         .runtime
         .request(

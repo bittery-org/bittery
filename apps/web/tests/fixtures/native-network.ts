@@ -84,7 +84,7 @@ export async function nativeNetwork(directory: string) {
 	};
 	const server = createServer((incoming, outgoing) => {
 		const blockMove =
-			mode === "prepare-only" &&
+			mode === "moves-blocked" &&
 			incoming.method === "POST" &&
 			/^\/api\/v1\/items\/[0-9a-f-]{36}\/moves$/.test(incoming.url ?? "");
 		const path = incoming.url ?? "";
@@ -507,7 +507,7 @@ export async function nativeNetwork(directory: string) {
 		if (
 			next !== "online" &&
 			next !== "offline" &&
-			next !== "prepare-only" &&
+			next !== "moves-blocked" &&
 			next !== "bootstrap-only" &&
 			next !== "travel-selection-before" &&
 			next !== "travel-selection-after" &&

@@ -4,7 +4,7 @@
 use bittery_crypto_api;
 pub use bittery_client_bindings::WebClientRuntime;
 #[cfg(feature = "binding-test-harness")]
-pub use bittery_client_bindings::WebAttachmentMoveBridgeTestHarness;
+pub use bittery_client_bindings::WebAttachmentBridgeTestHarness;
 mod bittery_crypto_api_module;
 
 

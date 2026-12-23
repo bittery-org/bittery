@@ -229,8 +229,6 @@ function observationKey(request: SharedObservationRequest): string {
 			return `travelMode:${request.accountId}`;
 		case "operations":
 			return `operations:${request.accountId}`;
-		case "pendingShareResults":
-			return `pendingShareResults:${request.accountId}`;
 		case "runtimeStatus":
 			return `runtimeStatus:${request.accountId ?? ""}`;
 	}

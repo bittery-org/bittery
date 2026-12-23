@@ -12,6 +12,7 @@ import { createVaultCrypto } from "./vault-crypto";
 
 const scope = (attachmentId: string) => ({
 	vaultId: "vault_1",
+	blobVaultId: "vault_1",
 	attachmentId,
 	userId: "user_1",
 	envelopeVersion: ATTACHMENT_ENVELOPE_VERSION,
@@ -171,7 +172,7 @@ describe("attachment-key envelopes", () => {
 		}
 	});
 
-	test("a cross-Vault move re-encrypts under a new Attachment key and envelope", async () => {
+	test("a cross-Account move re-encrypts under a new Attachment key and envelope", async () => {
 		const crypto = createInMemoryCryptoPort();
 		const vaultCrypto = vaultCryptoFor(crypto);
 		const sourceVaultKey = await crypto.generateEncryptionKey();
@@ -185,6 +186,7 @@ describe("attachment-key envelopes", () => {
 		const targetScope = {
 			...scope("attachment_target"),
 			vaultId: "vault_2",
+			blobVaultId: "vault_2",
 		};
 
 		try {

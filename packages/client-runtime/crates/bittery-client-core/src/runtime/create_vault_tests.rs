@@ -16,7 +16,6 @@ async fn unlocked_runtime() -> (Arc<Runtime>, AccountId, Incarnation) {
         )),
         Arc::new(HttpTransport::unavailable()),
         None,
-        None,
         true,
         Arc::new(SystemClock),
         Arc::new(SystemDeviceTimer),

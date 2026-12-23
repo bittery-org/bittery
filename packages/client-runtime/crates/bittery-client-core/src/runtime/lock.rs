@@ -412,7 +412,7 @@ impl Runtime {
         self.retire_attachment_download_account(account_id).await;
         self.retire_attachment_upload_account(account_id).await;
         self.ensure_open()?;
-        let Some(mut snapshot) = self.replica.snapshot(account_id) else {
+        let Some(snapshot) = self.replica.snapshot(account_id) else {
             self.forget_uninstalled_account_access(account_id);
             self.complete_attachment_download_account_retirement(account_id)
                 .await;
@@ -436,39 +436,6 @@ impl Runtime {
         }
 
         if retirement == AccessRetirement::SignOut {
-            if !snapshot.share_capabilities.is_empty() {
-                snapshot = match self
-                    .replica
-                    .execute_recomputing(GuardedCommitPlan::new(
-                        account_id.clone(),
-                        snapshot.incarnation.clone(),
-                        snapshot.revision,
-                        snapshot.lock_epoch,
-                        vec![PlanMutation::RemoveAllProtectedShareCapabilities],
-                    ))
-                    .await?
-                {
-                    RecomputedPlanResult::Applied { snapshot } => {
-                        self.replica.cache(snapshot.clone());
-                        snapshot
-                    }
-                    RecomputedPlanResult::Fenced { snapshot } => {
-                        self.replica.cache(snapshot);
-                        return Err(RuntimeError::new(
-                            RuntimeErrorCode::AuthenticationRequired,
-                            "Account was fenced while destroying Share capabilities",
-                        ));
-                    }
-                    RecomputedPlanResult::Missing => {
-                        self.forget_uninstalled_account_access(account_id);
-                        self.complete_attachment_download_account_retirement(account_id)
-                            .await;
-                        self.complete_attachment_upload_account_retirement(account_id)
-                            .await;
-                        return Ok(AccountAccessState::SignedOut);
-                    }
-                };
-            }
             self.forget_sign_in_material(account_id, &snapshot.incarnation)
                 .await?;
         }

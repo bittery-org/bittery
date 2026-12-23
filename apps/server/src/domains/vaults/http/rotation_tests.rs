@@ -37,7 +37,8 @@ async fn seed(pool: &PgPool) {
         pool, "item", "vault", "login", "old-data", "old-iv", "member",
     )
     .await;
-    query("INSERT INTO item_attachment (id, item_id, vault_id, storage_key, encrypted_attachment_key, attachment_key_iv, attachment_key_algorithm, envelope_version, encrypted_name, encrypted_content_type, encryption_iv, encrypted_content_type_iv, encryption_algorithm, file_size, storage_size, uploaded_by) VALUES ('file', 'item', 'vault', 'attachments/file', 'old-file-key', 'old-iv', 'AES-GCM-AAD-V1', 3, 'name', 'type', 'iv', 'iv', 'AES-GCM-AAD-V1', 1, 1, 'member')")
+    // A Move brought the file here from another Vault.
+    query("INSERT INTO item_attachment (id, item_id, vault_id, blob_vault_id, storage_key, encrypted_attachment_key, attachment_key_iv, attachment_key_algorithm, envelope_version, encrypted_name, encrypted_content_type, encryption_iv, encrypted_content_type_iv, encryption_algorithm, file_size, storage_size, uploaded_by) VALUES ('file', 'item', 'vault', 'first-vault', 'attachments/file', 'old-file-key', 'old-iv', 'AES-GCM-AAD-V1', 3, 'name', 'type', 'iv', 'iv', 'AES-GCM-AAD-V1', 1, 1, 'member')")
         .execute(pool)
         .await
         .unwrap();
@@ -140,7 +141,7 @@ async fn key_state(pool: &PgPool) -> (i32, bool) {
 
 /// Everything a rotation may touch.
 async fn vault_content(pool: &PgPool) -> Vec<String> {
-    query_scalar("SELECT user_id || ':' || encrypted_vault_key FROM vault_key WHERE vault_id = 'vault' UNION ALL SELECT id || ':' || encrypted_data || ':' || version FROM item UNION ALL SELECT id || ':' || encrypted_attachment_key || ':' || envelope_version FROM item_attachment ORDER BY 1")
+    query_scalar("SELECT user_id || ':' || encrypted_vault_key FROM vault_key WHERE vault_id = 'vault' UNION ALL SELECT id || ':' || encrypted_data || ':' || version FROM item UNION ALL SELECT id || ':' || encrypted_attachment_key || ':' || envelope_version || ':' || blob_vault_id FROM item_attachment ORDER BY 1")
         .fetch_all(pool)
         .await
         .unwrap()
@@ -170,7 +171,7 @@ async fn an_owner_or_admin_replaces_the_key_and_leaves_every_content_version_alo
                 [
                     "admin:new-key-admin",
                     "alice:new-key-alice",
-                    "file:new-file-key:3",
+                    "file:new-file-key:3:first-vault",
                     "item:new-data:1",
                     "member:new-key-member",
                     "reader:new-key-reader",
@@ -429,9 +430,9 @@ async fn content_that_would_block_a_rotation_is_not_stored() {
             updated["vaultId"] = json!("vault");
             updated["vaultKeyVersion"] = json!(1);
             let mut moved = sealed;
-            moved["mode"] = json!("prepared");
             moved["sourceVaultId"] = json!("vault");
             moved["targetVaultId"] = json!("vault");
+            moved["attachments"] = json!([]);
             for (method, path, body) in [
                 (Method::PUT, "/api/v1/vaults/vault/items/item_created", created),
                 (Method::PATCH, "/api/v1/items/item", updated),

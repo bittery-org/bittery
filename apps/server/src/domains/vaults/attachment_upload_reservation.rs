@@ -175,13 +175,7 @@ pub(super) async fn grant(
     let key = create_attachment_key(signing_secret, user_id, &input.item_id, &input.file_name)
         .map_err(|_| AppError::internal("Attachment upload signing failed"))?;
     let upload = object_storage
-        .presign_upload(
-            &key,
-            &input.content_type,
-            Some(i64::from(size)),
-            None,
-            Some(300),
-        )
+        .presign_upload(&key, &input.content_type, Some(i64::from(size)), Some(300))
         .await
         .map_err(|_| AppError::internal("Attachment upload signing failed"))?;
     let attachment_id = generate_resource_id("attachment");

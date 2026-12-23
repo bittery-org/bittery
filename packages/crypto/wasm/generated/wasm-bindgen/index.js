@@ -305,30 +305,24 @@ export class WebClientRuntime {
    * @param {Function} platform_storage_invoke
    * @param {Function} http_invoke
    * @param {Function} http_cancel
-   * @param {any} artifact_executor
    * @param {any} binary_executor
-   * @param {any} lease_executor
    * @param {string} client_id
    * @param {string} platform
    * @param {string} version
-   * @param {Function} lifecycle_error
    * @param {any} download_sink_executor
    * @param {any} upload_source_executor
    * @param {Function} take_upload_source_binary
    * @returns {WebClientRuntime}
    */
-  static withConfiguredAttachmentMovePreparation(
+  static withConfiguredHost(
     replica_invoke,
     platform_storage_invoke,
     http_invoke,
     http_cancel,
-    artifact_executor,
     binary_executor,
-    lease_executor,
     client_id,
     platform,
     version,
-    lifecycle_error,
     download_sink_executor,
     upload_source_executor,
     take_upload_source_binary,
@@ -365,21 +359,18 @@ export class WebClientRuntime {
       }
       throw e;
     }
-    const ret = wasm.webclientruntime_withConfiguredAttachmentMovePreparation(
+    const ret = wasm.webclientruntime_withConfiguredHost(
       replica_invoke,
       platform_storage_invoke,
       http_invoke,
       http_cancel,
-      artifact_executor,
       binary_executor,
-      lease_executor,
       ptr0,
       len0,
       ptr1,
       len1,
       ptr2,
       len2,
-      lifecycle_error,
       download_sink_executor,
       upload_source_executor,
       take_upload_source_binary,
@@ -2651,11 +2642,6 @@ function __wbg_get_imports() {
       const ret = Error(getStringFromWasm0(arg0, arg1));
       return ret;
     },
-    __wbg___wbindgen_boolean_get_4f1baf9a00be3c74: function (arg0) {
-      const v = arg0;
-      const ret = typeof v === "boolean" ? v : undefined;
-      return isLikeNone(ret) ? 0xffffff : ret ? 1 : 0;
-    },
     __wbg___wbindgen_is_function_741ff2bb612836f5: function (arg0) {
       const ret = typeof arg0 === "function";
       return ret;
@@ -2706,12 +2692,6 @@ function __wbg_get_imports() {
     },
     __wbg__wbg_cb_unref_09736879a3f67559: function (arg0) {
       arg0._wbg_cb_unref();
-    },
-    __wbg_apply_bfe2b07b146427e2: function () {
-      return handleError(function (arg0, arg1, arg2) {
-        const ret = arg0.apply(arg1, arg2);
-        return ret;
-      }, arguments);
     },
     __wbg_call_23089ef18de8d8c3: function () {
       return handleError(function (arg0, arg1, arg2, arg3, arg4, arg5) {
@@ -2797,10 +2777,6 @@ function __wbg_get_imports() {
       const ret = new Uint8Array(arg0);
       return ret;
     },
-    __wbg_new_37eb45aaf5eeb820: function () {
-      const ret = new Array();
-      return ret;
-    },
     __wbg_new_787b9fb330d55d78: function (arg0, arg1) {
       const ret = new Error(getStringFromWasm0(arg0, arg1));
       return ret;
@@ -2874,10 +2850,6 @@ function __wbg_get_imports() {
     __wbg_prototypesetcall_13162965d1fe7aa3: function (arg0, arg1, arg2) {
       Uint8Array.prototype.set.call(getArrayU8FromWasm0(arg0, arg1), arg2);
     },
-    __wbg_push_c9f4893fc209f768: function (arg0, arg1) {
-      const ret = arg0.push(arg1);
-      return ret;
-    },
     __wbg_queueMicrotask_1e8503a8a690f0a3: function (arg0) {
       const ret = arg0.queueMicrotask;
       return ret;
@@ -2926,7 +2898,7 @@ function __wbg_get_imports() {
       return ret;
     },
     __wbindgen_generic_0000000000000001: function (arg0, arg1) {
-      // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 260, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
+      // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 1069, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
       const ret = makeMutClosure(
         arg0,
         arg1,

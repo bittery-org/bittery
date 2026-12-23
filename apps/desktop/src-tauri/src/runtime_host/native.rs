@@ -7,13 +7,12 @@ use super::{
     file_capabilities::NativeFileCapabilities,
     files::NativeFiles,
     http::NativeHttpExecutor,
-    lease::NativeAccountLeases,
     local_databases::NativeLocalDatabases,
     storage::{NativePlatformStorage, OpenedStorage},
 };
 use bittery_client_core::{
-    AttachmentDownloadFacade, AttachmentMovePreparationFacade, AttachmentUploadFacade,
-    AuthClientConfig, Runtime, RuntimeError, RuntimeErrorCode,
+    AttachmentDownloadFacade, AttachmentUploadFacade, AuthClientConfig, Runtime, RuntimeError,
+    RuntimeErrorCode,
 };
 use std::{path::Path, sync::Arc};
 use tokio::{sync::watch, task::JoinHandle};
@@ -26,7 +25,6 @@ pub(super) struct NativeRuntime {
     core: Arc<Runtime>,
     runners: std::sync::Mutex<Option<Vec<RuntimeRunner>>>,
     shutdown_result: watch::Sender<Option<Result<(), RuntimeError>>>,
-    leases: Option<Arc<NativeAccountLeases>>,
     file_capabilities: Arc<NativeFileCapabilities>,
     startup_error: Option<RuntimeError>,
     databases: Arc<NativeLocalDatabases>,
@@ -39,7 +37,7 @@ impl NativeRuntime {
     ) -> Result<Self, RuntimeError> {
         let directory = directory.as_ref().to_path_buf();
         let storage_directory = directory.clone();
-        let (platform, files, leases, device_lease) = tokio::task::spawn_blocking(move || {
+        let (platform, files, device_lease) = tokio::task::spawn_blocking(move || {
             let directory = storage_directory;
             std::fs::create_dir_all(&directory).map_err(|_| storage_unavailable())?;
             let device_lease = NativeDeviceLease::try_acquire(&directory, DeviceLeaseMode::Shared)?
@@ -47,53 +45,31 @@ impl NativeRuntime {
             Ok::<_, RuntimeError>((
                 NativePlatformStorage::open(directory.join("platform.sqlite")),
                 NativeFiles::open(directory.join("host-files")),
-                NativeAccountLeases::open(directory.join("account-leases")),
                 device_lease,
             ))
         })
         .await
         .map_err(|_| storage_unavailable())??;
-        let mut startup_error = [
-            platform.as_ref().err(),
-            files.as_ref().err(),
-            leases.as_ref().err(),
-        ]
-        .into_iter()
-        .flatten()
-        .next()
-        .cloned();
+        let mut startup_error = [platform.as_ref().err(), files.as_ref().err()]
+            .into_iter()
+            .flatten()
+            .next()
+            .cloned();
         let databases = Arc::new(NativeLocalDatabases::new(&directory, device_lease));
         let platform = Arc::new(OpenedStorage(platform));
         let files = files.ok().map(Arc::new);
-        let leases = leases.ok().map(Arc::new);
         let transfer = files
             .as_ref()
             .map(|files| NativeBinaryTransfer::new(files.clone()).map(Arc::new))
             .transpose()?;
         let http = Arc::new(NativeHttpExecutor::new()?);
         let file_capabilities = Arc::new(NativeFileCapabilities::default());
-        let core = if let (Some(transfer), Some(leases)) = (&transfer, &leases) {
-            let preparation = AttachmentMovePreparationFacade::new(
-                databases.artifacts.clone(),
-                databases.artifacts.clone(),
-                transfer.clone(),
-            );
-            Runtime::with_configured_serialized_executors_and_attachment_move_preparation(
-                databases.replica.clone(),
-                platform,
-                http,
-                config,
-                preparation,
-                leases.clone(),
-            )
-        } else {
-            Runtime::with_configured_serialized_executors(
-                databases.replica.clone(),
-                platform,
-                http,
-                config,
-            )
-        };
+        let core = Runtime::with_configured_serialized_executors(
+            databases.replica.clone(),
+            platform,
+            http,
+            config,
+        );
         core.install_local_databases(databases.clone());
         if let Some(transfer) = transfer {
             core.install_attachment_upload(AttachmentUploadFacade::new(
@@ -123,13 +99,11 @@ impl NativeRuntime {
                 sync_core.run_live_sync().await;
                 Ok(())
             }));
-            runners.push(tokio::spawn(core.clone().run_attachment_move_preparation()));
         }
         Ok(Self {
             core,
             runners: std::sync::Mutex::new(Some(runners)),
             shutdown_result: watch::channel(None).0,
-            leases,
             file_capabilities,
             startup_error,
             databases,
@@ -174,7 +148,6 @@ impl NativeRuntime {
             return;
         };
         let core = self.core.clone();
-        let leases = self.leases.clone();
         let databases = self.databases.clone();
         let completion = self.shutdown_result.clone();
         // A single owned job outlives a dropped shutdown waiter and the original Tokio executor.
@@ -202,9 +175,6 @@ impl NativeRuntime {
                                 });
                             }
                         }
-                    }
-                    if let Some(leases) = leases {
-                        leases.close();
                     }
                     databases.release()?;
                     failure.map_or(Ok(()), Err)
@@ -595,7 +565,7 @@ mod tests {
             .find(|item| item.data.title() == title)
             .ok_or("Provisioned Item missing before Attachment upload")?;
         let source_path = directory.join("selected-attachment");
-        let expected = vec![0x59; bittery_client_core::ARTIFACT_CHUNK_BYTES * 2 + 17];
+        let expected = vec![0x59; bittery_client_core::BINARY_TRANSFER_CHUNK_BYTES * 2 + 17];
         std::fs::write(&source_path, &expected)
             .map_err(|_| "Cannot create selected attachment fixture")?;
         let caller = native
@@ -738,7 +708,7 @@ mod tests {
             .iter()
             .find(|item| item.data.title() == credentials.expected_item_title)
             .ok_or("Move source Item missing")?;
-        let bytes = vec![0x31; bittery_client_core::ARTIFACT_CHUNK_BYTES * 2 + 29];
+        let bytes = vec![0x31; bittery_client_core::BINARY_TRANSFER_CHUNK_BYTES * 2 + 29];
         let path = directory.join("move-attachment");
         std::fs::write(&path, bytes).map_err(|_| "Cannot prepare selected Move attachment")?;
         let caller = native
@@ -754,7 +724,7 @@ mod tests {
             item_id: item.item_id.clone(),
             name: "move-attachment.bin".into(),
             content_type: "application/octet-stream".into(),
-            expected_bytes: (bittery_client_core::ARTIFACT_CHUNK_BYTES * 2 + 29) as u64,
+            expected_bytes: (bittery_client_core::BINARY_TRANSFER_CHUNK_BYTES * 2 + 29) as u64,
         };
         let source_capability_id = native
             .file_capabilities
@@ -816,51 +786,9 @@ mod tests {
             std::fs::write(directory.join(name), value)
                 .map_err(|_| "Cannot write Move identity handoff")?;
         }
-        // Read the actual persisted scheduling evidence. Move preparation has its own durable
-        // schedule before the final Operation is eligible for dispatch.
-        let evidence = rusqlite::Connection::open_with_flags(
-            directory.join("replica.sqlite"),
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-        )
-        .map_err(|_| "Cannot read native retry evidence")?;
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
-        loop {
-            let mut statement = evidence.prepare("SELECT payload_json FROM replica_rows WHERE account_id = ?1 AND record_id = ?2").map_err(|_| "Cannot select retry evidence")?;
-            let rows = statement
-                .query_map(
-                    rusqlite::params![account_id.as_str(), operation_id],
-                    |row| row.get::<_, String>(0),
-                )
-                .map_err(|_| "Cannot query retry evidence")?;
-            let mut attempted = false;
-            for row in rows {
-                let value: serde_json::Value =
-                    serde_json::from_str(&row.map_err(|_| "Cannot read retry record")?)
-                        .map_err(|_| "Cannot decode retry evidence")?;
-                attempted |= value
-                    .get("scheduling")
-                    .and_then(|value| value.get("attemptCount"))
-                    .and_then(|value| value.as_str())
-                    .and_then(|count| count.parse::<u64>().ok())
-                    .is_some_and(|count| count > 0);
-            }
-            if attempted {
-                break;
-            }
-            if tokio::time::Instant::now() >= deadline {
-                return Err("Offline Move did not record its failed preparation attempt".into());
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        }
-        acceptance_network(credentials, "prepare-only").await?;
-        let artifacts = rusqlite::Connection::open_with_flags(
-            directory.join("attachments.sqlite"),
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-        )
-        .map_err(|_| "Cannot read prepared artifact evidence")?;
+        acceptance_network(credentials, "moves-blocked").await?;
         let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(120);
         loop {
-            let published: i64 = artifacts.query_row("SELECT COUNT(*) FROM attachment_move_artifacts WHERE account_id=?1 AND operation_id=?2 AND publication_state=2 AND byte_length>0 AND chunk_count>1", rusqlite::params![account_id.as_str(), operation_id], |row| row.get(0)).map_err(|_| "Cannot inspect published Move artifact")?;
             let RuntimeProjection::Operations(operations) = snapshot(
                 &native.core,
                 ObservationRequest::Operations {
@@ -868,7 +796,7 @@ mod tests {
                 },
             )?
             else {
-                return Err("Expected prepared Move Operation".into());
+                return Err("Expected the accepted Move Operation".into());
             };
             let attempted = operations.operations.iter().any(|op| {
                 op.operation_id == operation_id
@@ -881,18 +809,18 @@ mod tests {
             });
             let blocked_exact_request = std::fs::read_to_string(&credentials.network_blocked_move)
                 .is_ok_and(|observed| observed == operation_id);
-            if published > 0 && attempted && blocked_exact_request {
+            if attempted && blocked_exact_request {
                 break;
             }
             if tokio::time::Instant::now() >= deadline {
-                return Err(
-                    "Move did not durably prepare ciphertext before blocked final dispatch".into(),
-                );
+                return Err("The accepted Move was not sent before process loss".into());
             }
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         }
         acceptance_network(credentials, "offline").await?;
-        eprintln!("Actual native offline acceptance, resumed ciphertext preparation and failed final Move dispatch passed before process loss");
+        eprintln!(
+            "Actual native offline acceptance and failed Move dispatch passed before process loss"
+        );
         Ok(())
     }
 
@@ -978,7 +906,7 @@ mod tests {
         .map_err(|error| format!("Reopened Move Attachment download: {error}"))?;
         if !matches!(response, RuntimeResponse::AttachmentDownloaded { .. })
             || std::fs::read(destination).map_err(|_| "Cannot read verified moved Attachment")?
-                != vec![0x31; bittery_client_core::ARTIFACT_CHUNK_BYTES * 2 + 29]
+                != vec![0x31; bittery_client_core::BINARY_TRANSFER_CHUNK_BYTES * 2 + 29]
         {
             return Err("Moved Attachment did not decrypt to original selected bytes".into());
         }
@@ -1527,56 +1455,52 @@ mod tests {
 
     #[tokio::test]
     async fn an_unreadable_database_is_reported_and_only_a_reset_replaces_it() {
-        for name in ["replica.sqlite", "attachments.sqlite"] {
-            let directory = tempfile::tempdir().unwrap();
-            let path = directory.path().join(name);
-            std::fs::write(&path, b"not a database").unwrap();
-            let native = NativeRuntime::open(directory.path(), config())
-                .await
-                .expect("a failed open still answers the renderer");
-            let connection = native.connection();
-            assert_eq!(
-                connection
-                    .observe(
-                        "normal".into(),
-                        r#"{"type":"runtimeStatus","accountId":null}"#,
-                        Arc::new(Projections::default())
-                    )
-                    .unwrap_err()
-                    .code,
-                RuntimeErrorCode::StorageUnavailable
-            );
-            let request = |request: &'static str| {
-                let answer = connection.request(request.into(), request);
-                async move {
-                    serde_json::from_str::<bittery_client_core::RuntimeOutcome>(
-                        &answer.await.unwrap(),
-                    )
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("replica.sqlite");
+        std::fs::write(&path, b"not a database").unwrap();
+        let native = NativeRuntime::open(directory.path(), config())
+            .await
+            .expect("a failed open still answers the renderer");
+        let connection = native.connection();
+        assert_eq!(
+            connection
+                .observe(
+                    "normal".into(),
+                    r#"{"type":"runtimeStatus","accountId":null}"#,
+                    Arc::new(Projections::default())
+                )
+                .unwrap_err()
+                .code,
+            RuntimeErrorCode::StorageUnavailable
+        );
+        let request = |request: &'static str| {
+            let answer = connection.request(request.into(), request);
+            async move {
+                serde_json::from_str::<bittery_client_core::RuntimeOutcome>(&answer.await.unwrap())
                     .unwrap()
-                }
-            };
-            // Another process may still accept work, so nothing is touched.
-            let other = NativeDeviceLease::try_acquire(directory.path(), DeviceLeaseMode::Shared)
-                .unwrap()
-                .unwrap();
-            assert!(matches!(
-                request(r#"{"type":"resetLocalData"}"#).await,
-                bittery_client_core::RuntimeOutcome::Failed(_)
-            ));
-            assert_eq!(std::fs::read(&path).unwrap(), b"not a database");
-            drop(other);
-            assert!(matches!(
-                request(r#"{"type":"resetLocalData"}"#).await,
-                bittery_client_core::RuntimeOutcome::Succeeded(RuntimeResponse::LocalDataReset)
-            ));
-            native.shutdown().await.unwrap();
+            }
+        };
+        // Another process may still accept work, so nothing is touched.
+        let other = NativeDeviceLease::try_acquire(directory.path(), DeviceLeaseMode::Shared)
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            request(r#"{"type":"resetLocalData"}"#).await,
+            bittery_client_core::RuntimeOutcome::Failed(_)
+        ));
+        assert_eq!(std::fs::read(&path).unwrap(), b"not a database");
+        drop(other);
+        assert!(matches!(
+            request(r#"{"type":"resetLocalData"}"#).await,
+            bittery_client_core::RuntimeOutcome::Succeeded(RuntimeResponse::LocalDataReset)
+        ));
+        native.shutdown().await.unwrap();
 
-            let reopened = NativeRuntime::open(directory.path(), config())
-                .await
-                .unwrap();
-            assert!(reopened.startup_error.is_none(), "{name}");
-            reopened.shutdown().await.unwrap();
-        }
+        let reopened = NativeRuntime::open(directory.path(), config())
+            .await
+            .unwrap();
+        assert!(reopened.startup_error.is_none());
+        reopened.shutdown().await.unwrap();
     }
 
     #[tokio::test]

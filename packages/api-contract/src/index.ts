@@ -82,6 +82,7 @@ export type {
 	ItemOperationWriteOptions,
 	ItemPayload,
 	LoginAttempt,
+	MoveAttachment,
 	MoveItemInput,
 	OperationOutcome,
 	OperationRejectionCode,

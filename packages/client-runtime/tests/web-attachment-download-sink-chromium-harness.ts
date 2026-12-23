@@ -1,8 +1,6 @@
 import { takeFullOwnedUint8ArrayIntrinsic } from "../src/binary-intrinsics";
-import { IndexedDbAttachmentArtifactExecutor } from "../src/indexeddb-attachment-artifact-executor";
 import { IndexedDbReplicaExecutor } from "../src/indexeddb-executor";
 import { createWebClientRuntime } from "../src/web/composition";
-import { WebAccountLeaseExecutor } from "../src/web-account-lease-executor";
 import {
 	commitWebAttachmentDownloadRuntimeIncarnation,
 	prepareWebAttachmentDownloadRuntimeIncarnation,
@@ -162,18 +160,15 @@ Object.assign(globalThis, {
 		const construct = async (scope: string) => {
 			await prepareWebAttachmentDownloadRuntimeIncarnation(registry, scope);
 			await prepareWebAttachmentUploadRuntimeIncarnation(uploadRegistry, scope);
-			return bindings.WebClientRuntime.withConfiguredAttachmentMovePreparation(
+			return bindings.WebClientRuntime.withConfiguredHost(
 				replica.invoke.bind(replica),
 				platform.invoke.bind(platform),
 				async () => '{"type":"networkFailure"}',
 				() => undefined,
-				new IndexedDbAttachmentArtifactExecutor(),
 				new WebBinaryTransferExecutor(),
-				new WebAccountLeaseExecutor(),
 				"chromium-real-core",
 				"web",
 				"1",
-				() => undefined,
 				{
 					invoke: (controlRequestJson: string, binaryChunk?: Uint8Array) =>
 						registry.invoke(controlRequestJson, binaryChunk, scope),
@@ -183,24 +178,6 @@ Object.assign(globalThis, {
 						uploadRegistry.invoke(controlRequestJson, scope),
 				},
 				takeFullOwnedUint8ArrayIntrinsic,
-				{
-					invoke: async (controlRequestJson: string) => {
-						const request = JSON.parse(controlRequestJson) as { type: string };
-						const type =
-							request.type === "startupSweep"
-								? "swept"
-								: request.type === "deleteAccount"
-									? "accountDeleted"
-									: "wiped";
-						return { controlResponseJson: JSON.stringify({ type }) };
-					},
-				},
-				{
-					invoke: async () => ({
-						controlResponseJson: '{"type":"retired"}',
-					}),
-				},
-				scope,
 			);
 		};
 		const wedged = await construct("real-core-one");

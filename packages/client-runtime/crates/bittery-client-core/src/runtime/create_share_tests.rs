@@ -1,0 +1,221 @@
+//! A share link through the public request, against a Server that decides one time per Operation ID.
+use super::operation_fixtures::{
+    seeded_with_share_item, Fault, Harness, RefreshBehavior, SECOND_TOKEN,
+};
+use super::*;
+use crate::{CreateShareDraft, ShareAccessMode, ShareExpiration};
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
+use bittery_crypto_core::{decrypt, EncryptedData};
+use serde_json::Value;
+use sha2::Digest;
+
+async fn create(harness: &Harness) -> Result<RuntimeResponse, RuntimeError> {
+    let draft = CreateShareDraft {
+        access_mode: ShareAccessMode::EmailRestricted,
+        expires_in: ShareExpiration::SevenDays,
+        is_one_time_use: true,
+        allowed_emails: vec!["reader@example.test".into()],
+    };
+    create_with(harness, draft).await
+}
+
+async fn create_with(
+    harness: &Harness,
+    draft: CreateShareDraft,
+) -> Result<RuntimeResponse, RuntimeError> {
+    harness
+        .runtime
+        .request(
+            RuntimeRequest::CreateShare {
+                account_id: harness.account_id.clone(),
+                item_id: "item-existing".into(),
+                draft,
+            },
+            RequestCancellation::new(),
+        )
+        .await
+}
+
+/// Every request that asked for a link, as the Server saw it.
+fn sent(harness: &Harness) -> Vec<(String, Value)> {
+    let requests = harness.server.requests.lock().unwrap();
+    requests
+        .iter()
+        .filter(|request| request.url.ends_with("/share-links"))
+        .map(|request| {
+            (
+                request.header("idempotency-key").unwrap().to_owned(),
+                serde_json::from_slice(&request.body).unwrap(),
+            )
+        })
+        .collect()
+}
+
+fn link(response: RuntimeResponse) -> crate::CreatedShareLink {
+    match response {
+        RuntimeResponse::ShareLinkCreated { item_id, link, .. } => {
+            assert_eq!(item_id, "item-existing");
+            link
+        }
+        other => panic!("expected a share link, got {other:?}"),
+    }
+}
+
+/// What the person who gets the link does: the token finds the row, and the key opens it.
+fn open(url: &str, body: &Value) -> Value {
+    let (page, key) = url.split_once('#').unwrap();
+    let token = page.rsplit('/').next().unwrap();
+    assert_eq!(token.len(), 32);
+    assert!(token.bytes().all(|byte| byte.is_ascii_alphanumeric()));
+    assert_eq!(
+        body["tokenHash"],
+        hex::encode(sha2::Sha256::digest(token.as_bytes()))
+    );
+    let key_bytes = BASE64.decode(key).unwrap();
+    let text = |name: &str| body[name].as_str().unwrap().to_owned();
+    let opened = |ciphertext: &str, iv: &str| {
+        decrypt(
+            &EncryptedData {
+                ciphertext: text(ciphertext),
+                iv: text(iv),
+                algorithm: "AES-GCM-AAD-V1".into(),
+            },
+            &key_bytes,
+        )
+        .unwrap()
+    };
+    assert_eq!(opened("encryptedShareKey", "shareKeyIv"), key);
+    serde_json::from_str(&opened("encryptedItemData", "encryptionIv")).unwrap()
+}
+
+#[tokio::test]
+async fn a_share_link_is_returned_at_once_and_only_its_holder_can_open_the_item() {
+    let harness = seeded_with_share_item(false).await;
+    let before = harness.runtime.replica.snapshot(&harness.account_id);
+
+    let link = link(create(&harness).await.unwrap());
+
+    let sent = sent(&harness);
+    let [(_, body)] = sent.as_slice() else {
+        panic!("one request creates one link");
+    };
+    let item = open(&link.share_url, body);
+    assert_eq!(item["category"], "login");
+    for local in ["passwordHistory", "passkeys", "tags", "linkedItemId"] {
+        assert!(item.get(local).is_none(), "{local} left the Device");
+    }
+    assert_eq!(body["accessMode"], "email-restricted");
+    assert_eq!(body["allowedEmails"][0], "reader@example.test");
+    assert_eq!(body["isOneTimeUse"], true);
+
+    // The Server and this Device keep neither the token nor the key.
+    let secret = link.share_url.rsplit('/').next().unwrap();
+    for part in secret.split('#') {
+        assert!(!body.to_string().contains(part));
+    }
+    assert!(!format!("{link:?}").contains(secret));
+    assert_eq!(
+        harness.runtime.replica.snapshot(&harness.account_id),
+        before,
+        "a share link leaves no trace in the Replica"
+    );
+}
+
+#[tokio::test]
+async fn after_a_lost_answer_the_next_link_is_a_new_one() {
+    let harness = seeded_with_share_item(false).await;
+    harness.server.lose_next_response();
+
+    let lost = create(&harness).await.unwrap_err();
+    assert_eq!(lost.code, RuntimeErrorCode::ConnectionRequired);
+    // Nothing is sent again behind the person's back.
+    assert_eq!(harness.server.shares(), 1);
+    assert_eq!(harness.server.created_share_links.lock().unwrap().len(), 1);
+
+    let link = link(create(&harness).await.unwrap());
+    let sent = sent(&harness);
+    assert_ne!(sent[0].0, sent[1].0);
+    open(&link.share_url, &sent[1].1);
+    let on_server = harness.server.created_share_links.lock().unwrap().clone();
+    assert_eq!(on_server.len(), 2);
+    assert_eq!(link.share_link_id, on_server[1]);
+}
+
+#[tokio::test]
+async fn a_renewed_session_sends_the_same_request_again() {
+    let harness = seeded_with_share_item(false).await;
+    *harness.server.accepted_tokens.lock().unwrap() = vec![SECOND_TOKEN.into()];
+    *harness.server.refresh.lock().unwrap() = RefreshBehavior::Renews(SECOND_TOKEN);
+
+    let link = link(create(&harness).await.unwrap());
+
+    let sent = sent(&harness);
+    assert_eq!(sent.len(), 2);
+    assert_eq!(sent[0], sent[1]);
+    open(&link.share_url, &sent[1].1);
+    assert_eq!(harness.server.created_share_links.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn offline_a_share_link_needs_a_connection_and_nothing_waits() {
+    let harness = seeded_with_share_item(false).await;
+    harness.server.script([Fault::NetworkFailure]);
+
+    let error = create(&harness).await.unwrap_err();
+
+    assert_eq!(error.code, RuntimeErrorCode::ConnectionRequired);
+    assert!(harness
+        .server
+        .created_share_links
+        .lock()
+        .unwrap()
+        .is_empty());
+    assert!(harness.operation().is_none());
+}
+
+#[tokio::test]
+async fn a_refusal_says_why() {
+    for (code, reason) in [
+        ("share_limit_reached", crate::ShareRefusal::LimitReached),
+        ("share_entitlement_denied", crate::ShareRefusal::NotInPlan),
+        ("vault_read_only", crate::ShareRefusal::ReadOnly),
+        ("item_not_found", crate::ShareRefusal::ItemMissing),
+    ] {
+        let harness = seeded_with_share_item(false).await;
+        harness.server.rejections.lock().unwrap().push_back(code);
+        assert_eq!(
+            create(&harness).await.unwrap(),
+            RuntimeResponse::ShareLinkRefused { reason }
+        );
+    }
+}
+
+#[tokio::test]
+async fn invalid_access_controls_and_a_locked_account_never_reach_the_server() {
+    let harness = seeded_with_share_item(false).await;
+    for (access_mode, allowed_emails) in [
+        (ShareAccessMode::Anyone, vec!["reader@example.test".into()]),
+        (ShareAccessMode::EmailRestricted, Vec::new()),
+        (
+            ShareAccessMode::EmailRestricted,
+            vec!["reader@extra@example.test".into()],
+        ),
+    ] {
+        let draft = CreateShareDraft {
+            access_mode,
+            expires_in: ShareExpiration::OneDay,
+            is_one_time_use: false,
+            allowed_emails,
+        };
+        let error = create_with(&harness, draft).await.unwrap_err();
+        assert_eq!(error.code, RuntimeErrorCode::InvariantViolation);
+    }
+    harness
+        .runtime
+        .mark_account_locked(&harness.account_id)
+        .await
+        .unwrap();
+    let error = create(&harness).await.unwrap_err();
+    assert_eq!(error.code, RuntimeErrorCode::AuthenticationRequired);
+    assert_eq!(harness.server.shares(), 0);
+}

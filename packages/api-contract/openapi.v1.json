@@ -2149,16 +2149,6 @@
               }
             }
           },
-          "409": {
-            "description": "Attachment Move staging is incomplete",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
           "413": {
             "description": "Payload too large",
             "content": {
@@ -2282,16 +2272,6 @@
           },
           "401": {
             "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Attachment Move staging is incomplete",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3043,16 +3023,6 @@
               }
             }
           },
-          "409": {
-            "description": "Attachment Move staging is incomplete",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
           "413": {
             "description": "Payload too large",
             "content": {
@@ -3186,16 +3156,6 @@
               }
             }
           },
-          "409": {
-            "description": "Attachment Move staging is incomplete",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
           "413": {
             "description": "Payload too large",
             "content": {
@@ -3319,16 +3279,6 @@
               }
             }
           },
-          "409": {
-            "description": "Attachment Move staging is incomplete",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
           "413": {
             "description": "Payload too large",
             "content": {
@@ -3444,16 +3394,6 @@
           },
           "401": {
             "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Attachment Move staging is incomplete",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3832,179 +3772,6 @@
           },
           "500": {
             "description": "Internal error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
-      }
-    },
-    "/api/v1/operations/{operationId}/attachment-move-manifest": {
-      "put": {
-        "tags": [
-          "attachments"
-        ],
-        "operationId": "createAttachmentMoveManifest",
-        "parameters": [
-          {
-            "name": "operationId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AttachmentMoveManifestBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Stable staging identities and renewed upload credentials",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AttachmentMoveManifestResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflict",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "412": {
-            "description": "Item version does not match",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Payload too large",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "415": {
-            "description": "Unsupported media type",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Idempotency key was reused with a different request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "428": {
-            "description": "If-Match is required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "An identical idempotent request is still pending",
-            "headers": {
-              "Retry-After": {
-                "schema": {
-                  "type": "string"
-                },
-                "description": "Seconds before retrying"
-              }
-            },
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -12613,6 +12380,7 @@
           "attachmentId",
           "itemId",
           "vaultId",
+          "blobVaultId",
           "storageKey",
           "envelopeVersion",
           "uploadedBy",
@@ -12626,6 +12394,9 @@
         ],
         "properties": {
           "attachmentId": {
+            "type": "string"
+          },
+          "blobVaultId": {
             "type": "string"
           },
           "downloadUrl": {
@@ -12664,98 +12435,6 @@
             "type": "string"
           },
           "vaultId": {
-            "type": "string"
-          }
-        }
-      },
-      "AttachmentMoveManifestBody": {
-        "type": "object",
-        "required": [
-          "itemId",
-          "sourceVaultId",
-          "targetVaultId",
-          "attachments"
-        ],
-        "properties": {
-          "attachments": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AttachmentMoveManifestEntryBody"
-            }
-          },
-          "itemId": {
-            "type": "string"
-          },
-          "sourceVaultId": {
-            "type": "string"
-          },
-          "targetVaultId": {
-            "type": "string"
-          }
-        },
-        "additionalProperties": false
-      },
-      "AttachmentMoveManifestEntryBody": {
-        "type": "object",
-        "required": [
-          "attachmentId",
-          "envelopeVersion",
-          "ciphertextSha256"
-        ],
-        "properties": {
-          "attachmentId": {
-            "type": "string"
-          },
-          "ciphertextSha256": {
-            "type": "string",
-            "maxLength": 64,
-            "minLength": 64,
-            "pattern": "^[0-9a-f]{64}$"
-          },
-          "envelopeVersion": {
-            "type": "integer",
-            "format": "int32"
-          }
-        },
-        "additionalProperties": false
-      },
-      "AttachmentMoveManifestResponse": {
-        "type": "object",
-        "required": [
-          "operationId",
-          "expiresAt",
-          "attachments"
-        ],
-        "properties": {
-          "attachments": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AttachmentMoveUploadResponse"
-            }
-          },
-          "expiresAt": {
-            "type": "string"
-          },
-          "operationId": {
-            "type": "string"
-          }
-        }
-      },
-      "AttachmentMoveUploadResponse": {
-        "type": "object",
-        "required": [
-          "attachmentId",
-          "storageKey",
-          "uploadUrl"
-        ],
-        "properties": {
-          "attachmentId": {
-            "type": "string"
-          },
-          "storageKey": {
-            "type": "string"
-          },
-          "uploadUrl": {
             "type": "string"
           }
         }
@@ -13141,6 +12820,7 @@
           "id",
           "itemId",
           "vaultId",
+          "blobVaultId",
           "storageKey",
           "encryptedAttachmentKey",
           "attachmentKeyIv",
@@ -13161,6 +12841,10 @@
           },
           "attachmentKeyIv": {
             "type": "string"
+          },
+          "blobVaultId": {
+            "type": "string",
+            "description": "The Vault the file was uploaded in. Its content stays encrypted for that Vault."
           },
           "createdAt": {
             "type": "string"
@@ -13743,7 +13427,7 @@
             }
           }
         ],
-        "description": "The non-secret answer retained for Share creation. The raw token and Share key exist only in\nthe Account-protected Client Replica and can never be reconstructed from this value."
+        "description": "The non-secret answer retained for Share creation. The raw token and Share key exist only in\nthe Client that asked, and can never be reconstructed from this value."
       },
       "CreateTeamRequest": {
         "type": "object",
@@ -14321,6 +14005,7 @@
                 "id",
                 "itemId",
                 "vaultId",
+                "blobVaultId",
                 "storageKey",
                 "encryptedAttachmentKey",
                 "attachmentKeyIv",
@@ -14341,6 +14026,10 @@
                 },
                 "attachmentKeyIv": {
                   "type": "string"
+                },
+                "blobVaultId": {
+                  "type": "string",
+                  "description": "The Vault the file was uploaded in. Its content stays encrypted for that Vault."
                 },
                 "createdAt": {
                   "type": "string"
@@ -14946,10 +14635,6 @@
           "INVALID_OPERATION_ID",
           "OPERATION_ID_REUSED",
           "OPERATION_OUTCOME_NOT_FOUND",
-          "ATTACHMENT_STAGING_INCOMPLETE",
-          "ATTACHMENT_STAGING_MISMATCH",
-          "ATTACHMENT_STAGING_BUSY",
-          "ATTACHMENT_AUTHORITY_STALE",
           "ATTACHMENT_QUOTA_EXCEEDED",
           "VAULT_KEY_SUPERSEDED"
         ]
@@ -15726,96 +15411,42 @@
         },
         "additionalProperties": false
       },
-      "MoveAttachmentIntentBody": {
+      "MoveItemBody": {
         "type": "object",
         "required": [
-          "attachmentId",
-          "expectedEnvelopeVersion"
+          "sourceVaultId",
+          "targetVaultId",
+          "encryptedData",
+          "encryptionIv",
+          "encryptionAlgorithm",
+          "attachments"
         ],
         "properties": {
-          "attachmentId": {
+          "attachments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MoveAttachmentBody"
+            },
+            "description": "Every file of the Item, encrypted for the target Vault."
+          },
+          "encryptedData": {
+            "type": "string",
+            "maxLength": 1048576
+          },
+          "encryptionAlgorithm": {
             "type": "string"
           },
-          "expectedEnvelopeVersion": {
-            "type": "integer",
-            "format": "int32"
+          "encryptionIv": {
+            "type": "string"
+          },
+          "sourceVaultId": {
+            "type": "string"
+          },
+          "targetVaultId": {
+            "type": "string"
           }
         },
         "additionalProperties": false
-      },
-      "MoveItemBody": {
-        "oneOf": [
-          {
-            "type": "object",
-            "required": [
-              "sourceVaultId",
-              "targetVaultId",
-              "encryptedData",
-              "encryptionIv",
-              "encryptionAlgorithm",
-              "mode"
-            ],
-            "properties": {
-              "attachments": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/MoveAttachmentBody"
-                }
-              },
-              "encryptedData": {
-                "type": "string",
-                "maxLength": 1048576
-              },
-              "encryptionAlgorithm": {
-                "type": "string"
-              },
-              "encryptionIv": {
-                "type": "string"
-              },
-              "mode": {
-                "type": "string",
-                "enum": [
-                  "prepared"
-                ]
-              },
-              "sourceVaultId": {
-                "type": "string"
-              },
-              "targetVaultId": {
-                "type": "string"
-              }
-            }
-          },
-          {
-            "type": "object",
-            "required": [
-              "sourceVaultId",
-              "targetVaultId",
-              "attachments",
-              "mode"
-            ],
-            "properties": {
-              "attachments": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/MoveAttachmentIntentBody"
-                }
-              },
-              "mode": {
-                "type": "string",
-                "enum": [
-                  "reject_stale_authority"
-                ]
-              },
-              "sourceVaultId": {
-                "type": "string"
-              },
-              "targetVaultId": {
-                "type": "string"
-              }
-            }
-          }
-        ]
       },
       "OperationOutcome": {
         "oneOf": [
@@ -17877,6 +17508,7 @@
           "id",
           "itemId",
           "vaultId",
+          "blobVaultId",
           "storageKey",
           "encryptedAttachmentKey",
           "attachmentKeyIv",
@@ -17897,6 +17529,10 @@
           },
           "attachmentKeyIv": {
             "type": "string"
+          },
+          "blobVaultId": {
+            "type": "string",
+            "description": "The Vault the file was uploaded in. Its content stays encrypted for that Vault."
           },
           "createdAt": {
             "type": "string"

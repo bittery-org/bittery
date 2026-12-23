@@ -180,6 +180,7 @@ export type CreateItemOperationOutcome = Extract<
 export type UpdateItemInput = Schema<"UpdateItemBody">;
 export type FavoriteInput = Schema<"FavoriteBody">;
 export type MoveItemInput = Schema<"MoveItemBody">;
+export type MoveAttachment = Schema<"MoveAttachmentBody">;
 
 export type Attachment = Schema<"VaultAttachmentResponse">;
 export type CreateAttachmentInput = Schema<"CreateAttachmentBody">;

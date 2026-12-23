@@ -258,7 +258,6 @@ impl Runtime {
             },
             request_fingerprint,
             accepted_item_category: None,
-            attachment_move_recovery: None,
             scheduling: OperationSchedulingState::default(),
         };
         // This one mutation is the whole local progress effect Ticket 56 owes.

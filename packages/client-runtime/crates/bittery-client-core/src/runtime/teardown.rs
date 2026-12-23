@@ -1,7 +1,4 @@
 use super::*;
-use crate::attachment_artifact_store::{
-    AttachmentArtifactStoreRequest, AttachmentArtifactStoreResponse,
-};
 use async_trait::async_trait;
 use std::collections::BTreeSet;
 
@@ -307,9 +304,6 @@ impl Runtime {
         {
             failures.push(TeardownPhase::PlatformStorage);
         }
-        if self.delete_artifacts(&scope).await.is_err() {
-            failures.push(TeardownPhase::AttachmentArtifacts);
-        }
         if self.delete_host_data(&scope).await.is_err() {
             failures.push(TeardownPhase::HostCleanup);
         }
@@ -471,48 +465,6 @@ impl Runtime {
                 .expect("observer lock poisoned")
                 .remove(&id);
             subscription.close_for_lifecycle();
-        }
-    }
-
-    async fn delete_artifacts(&self, scope: &TeardownScope) -> Result<(), RuntimeError> {
-        let artifacts = self
-            .attachment_move_lifecycle
-            .lock()
-            .expect("Attachment Move lifecycle lock poisoned")
-            .as_ref()
-            .map(|lifecycle| lifecycle.artifacts())
-            .ok_or_else(|| {
-                RuntimeError::new(
-                    RuntimeErrorCode::InvariantViolation,
-                    "Attachment artifact cleanup is unavailable",
-                )
-            })?;
-        let request = match scope {
-            TeardownScope::Account { account_id } => {
-                AttachmentArtifactStoreRequest::DeleteAccount {
-                    account_id: account_id.clone(),
-                }
-            }
-            TeardownScope::Device => AttachmentArtifactStoreRequest::WipeDevice,
-        };
-        let response = artifacts.invoke(request).await?;
-        let valid = matches!(
-            (scope, response),
-            (
-                TeardownScope::Account { .. },
-                AttachmentArtifactStoreResponse::AccountDeleted
-            ) | (
-                TeardownScope::Device,
-                AttachmentArtifactStoreResponse::DeviceWiped
-            )
-        );
-        if valid {
-            Ok(())
-        } else {
-            Err(RuntimeError::new(
-                RuntimeErrorCode::InvariantViolation,
-                "Attachment artifact cleanup returned the wrong response",
-            ))
         }
     }
 

@@ -12,7 +12,8 @@ use crate::error::AppErrorCode;
 use crate::shared::generate_secure_token;
 use crate::test_support::{
     assign_user_to_team, authenticated_json_headers, seed_item, seed_team, seed_user, seed_vault,
-    seed_vault_key, with_api_test_app, with_api_test_app_state, with_test_config,
+    seed_vault_key, with_api_test_app, with_api_test_app_state, with_test_config, ApiTestApp,
+    ApiTestResponse,
 };
 
 struct ShareActorFixture {
@@ -516,61 +517,123 @@ async fn list_by_item_returns_not_found_for_inaccessible_items() {
     .await;
 }
 
+async fn delete(app: &ApiTestApp, user_id: &str, path: &str) -> ApiTestResponse {
+    let session = app.issue_session(user_id).await;
+    let headers = authenticated_json_headers(&session.token);
+    let answer = app.api_json(Method::DELETE, path, None, headers).await;
+    answer.assert_contract_status();
+    answer
+}
+
+async fn active_links(pool: &PgPool) -> Vec<String> {
+    query_scalar("SELECT id FROM share_link WHERE status = 'active' ORDER BY id")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
 #[tokio::test]
-async fn revoke_share_link_enforces_role_rules_and_updates_status() {
+async fn an_owner_or_admin_revokes_every_link_and_everybody_else_their_own() {
     with_api_test_app("share_revoke_paths", |app| async move {
         let fixture = build_share_router_fixture(&app.pool).await;
-        let admin_session = app.issue_session(&fixture.admin_user_id).await;
-        let member_session = app.issue_session(&fixture.member_user_id).await;
-        let outsider_session = app.issue_session(&fixture.outsider_user_id).await;
-
-        let forbidden_response = app
-            .api_json(
-                Method::DELETE,
-                &format!("/api/v1/share-links/{}", fixture.owner_link_id.clone()),
-                None,
-                authenticated_json_headers(&admin_session.token),
-            )
-            .await;
-        forbidden_response.assert_contract_status();
-        assert_handler_error(
-            &forbidden_response.body,
-            "FORBIDDEN",
-            "You do not have permission to revoke this link",
+        let path = |link_id: &str| format!("/api/v1/share-links/{link_id}");
+        for (user, link) in [
+            (&fixture.member_user_id, &fixture.owner_link_id),
+            (&fixture.outsider_user_id, &fixture.owner_link_id),
+            (&fixture.read_only_user_id, &fixture.member_link_id),
+        ] {
+            let answer = delete(&app, user, &path(link)).await;
+            assert_handler_error(&answer.body, "NOT_FOUND", "Share link not found");
+        }
+        // The creator of this link is not in the Vault any more.
+        query("DELETE FROM vault_key WHERE user_id = $1")
+            .bind(&fixture.member_user_id)
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        for (user, link) in [
+            (&fixture.owner_user_id, &fixture.member_link_id),
+            (&fixture.admin_user_id, &fixture.owner_link_id),
+            (&fixture.read_only_user_id, &fixture.read_only_link_id),
+        ] {
+            let answer = delete(&app, user, &path(link)).await;
+            assert_eq!(answer.body, json!({ "success": true }));
+        }
+        assert_eq!(
+            active_links(&app.pool).await,
+            ["share_link_email", "share_link_one_time"]
         );
-
-        let success_response = app
-            .api_json(
-                Method::DELETE,
-                &format!("/api/v1/share-links/{}", fixture.member_link_id.clone()),
-                None,
-                authenticated_json_headers(&member_session.token),
-            )
-            .await;
-        success_response.assert_contract_status();
-        assert_eq!(success_response.body["success"], json!(true));
-
-        let status = query_scalar::<_, String>(
-            "SELECT status::text AS status FROM share_link WHERE id = $1",
-        )
-        .bind(&fixture.member_link_id)
-        .fetch_one(&app.pool)
-        .await
-        .expect("revoked share link status should load");
-        assert_eq!(status, "revoked");
-
-        let hidden_response = app
-            .api_json(
-                Method::DELETE,
-                &format!("/api/v1/share-links/{}", fixture.owner_link_id),
-                None,
-                authenticated_json_headers(&outsider_session.token),
-            )
-            .await;
-        hidden_response.assert_contract_status();
-        assert_handler_error(&hidden_response.body, "NOT_FOUND", "Share link not found");
     })
     .await;
+}
+
+#[tokio::test]
+async fn links_end_with_the_vault_access_of_the_person_who_made_them() {
+    for path in ["vaults/share_vault_main", "teams/share_team_main"] {
+        with_api_test_app("share_access_ends", |app| async move {
+            let fixture = build_share_router_fixture(&app.pool).await;
+            // The same person shared an Item of a Vault that stays theirs.
+            seed_vault(
+                &app.pool,
+                "own_vault",
+                "Own",
+                "personal",
+                &fixture.member_user_id,
+                None,
+            )
+            .await;
+            seed_vault_key(
+                &app.pool,
+                "own_key",
+                "own_vault",
+                &fixture.member_user_id,
+                "key",
+                "owner",
+            )
+            .await;
+            seed_item(
+                &app.pool,
+                "own_item",
+                "own_vault",
+                "login",
+                "data",
+                "iv",
+                &fixture.member_user_id,
+            )
+            .await;
+            let expires_at = time::OffsetDateTime::now_utc() + time::Duration::days(2);
+            seed_share_link(
+                &app.pool,
+                "share_link_own",
+                "own_item",
+                &fixture.member_user_id,
+                &share_token('9'),
+                "anyone",
+                "active",
+                false,
+                0,
+                None,
+                expires_at,
+            )
+            .await;
+
+            let path = format!("/api/v1/{path}/members/{}", fixture.member_user_id);
+            let answer = delete(&app, &fixture.owner_user_id, &path).await;
+
+            assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
+            assert_eq!(
+                active_links(&app.pool).await,
+                [
+                    "share_link_email",
+                    "share_link_one_time",
+                    "share_link_own",
+                    "share_link_owner",
+                    "share_link_read_only",
+                ]
+            );
+        })
+        .await;
+    }
 }
 
 #[tokio::test]

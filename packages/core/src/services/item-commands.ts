@@ -1,3 +1,4 @@
+import type { MoveAttachment } from "@bittery/api-contract";
 import {
 	type EncryptedItemPayload,
 	stripToDecryptedData,
@@ -89,6 +90,11 @@ export interface ItemCommandRepositoryPort {
 		version: number;
 		userId?: string;
 	}): Promise<EncryptedItemPayload>;
+	resealAttachments(input: {
+		accountId: string;
+		itemId: string;
+		targetVaultId: string;
+	}): Promise<MoveAttachment[]>;
 }
 
 interface ItemCommandsDeps {
@@ -326,12 +332,18 @@ export class ItemCommands {
 			version: item.version + 1,
 			userId,
 		});
+		const attachments = await this.deps.repository.resealAttachments({
+			accountId: source.accountId,
+			itemId: item.id,
+			targetVaultId: intent.targetVaultId,
+		});
 		await this.enqueue(source, item.version, {
 			type: "move",
 			entityId: item.id,
 			vaultId: intent.sourceVaultId,
 			targetVaultId: intent.targetVaultId,
 			encryptedPayload: toEncryptedPayload(encrypted),
+			attachments,
 		});
 		return { crossAccount: false };
 	}

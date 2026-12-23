@@ -52,15 +52,11 @@ function workerDeps(
 		executor: { invoke: async () => "{}" },
 		platformStorageExecutor: { invoke: async () => "{}" },
 		httpExecutor: { invoke: async () => "{}", cancel: () => undefined },
-		attachmentArtifactExecutor: {
-			invoke: async () => ({ controlResponseJson: "{}" }),
-		},
 		binaryTransferExecutorFactory: () => ({
 			...unavailableForegroundUploadBinary,
 			invoke: async () => ({ controlResponseJson: "{}" }),
 			close: () => undefined,
 		}),
-		accountLeaseExecutor: { acquire: async () => null },
 		...authenticatedDownloadSinkPorts,
 		authClient: { clientId: "client", platform: "web", version: "1" },
 		...overrides,
@@ -132,7 +128,7 @@ function runtimeService(runtime: RuntimeDouble) {
 			loadWasm: async () =>
 				({
 					WebClientRuntime: {
-						withConfiguredAttachmentMovePreparation: () => runtime,
+						withConfiguredHost: () => runtime,
 					},
 				}) as unknown as RuntimeWasm,
 		}),
@@ -155,7 +151,7 @@ describe("Runtime worker service", () => {
 							expect(value).toBe("  ＭＵ̈ＬＬＥＲ＠ＥＸＡＭＰＬＥ．ＣＯＭ  ");
 							return "müller@example.com";
 						},
-						withConfiguredAttachmentMovePreparation: () => runtime,
+						withConfiguredHost: () => runtime,
 					},
 				}),
 			}),
@@ -204,12 +200,7 @@ describe("Runtime worker service", () => {
 				},
 				loadWasm: async () => ({
 					WebClientRuntime: {
-						withConfiguredAttachmentMovePreparation(
-							replica,
-							platform,
-							invokeHttp,
-							cancelHttp,
-						) {
+						withConfiguredHost(replica, platform, invokeHttp, cancelHttp) {
 							replicaInvoke = replica;
 							platformInvoke = platform;
 							httpInvoke = invokeHttp;
@@ -251,7 +242,7 @@ describe("Runtime worker service", () => {
 		]);
 	});
 
-	test("authenticated production uses the Attachment preparation constructor and fixed ports", async () => {
+	test("authenticated production passes the fixed ports of its host", async () => {
 		const runtime = new RuntimeDouble();
 		const readiness: string[] = [];
 		runtime.open = async () => {
@@ -264,23 +255,17 @@ describe("Runtime worker service", () => {
 		};
 		const configured: unknown[] = [];
 		let constructorThis: unknown;
-		const artifactExecutor = {
-			invoke: async () => ({ controlResponseJson: "{}" }),
-		};
 		const binaryExecutor = {
 			...unavailableForegroundUploadBinary,
 			invoke: async () => ({ controlResponseJson: "{}" }),
 			close: () => undefined,
 		};
-		const accountLeaseExecutor = { acquire: async () => null };
 		let configuredDownloadSink: unknown;
 		let configuredUploadSource: unknown;
 		let configuredTakeUploadSourceBinary: unknown;
 		const configuredService = createRuntimeWorkerService(
 			workerDeps({
-				attachmentArtifactExecutor: artifactExecutor,
 				binaryTransferExecutorFactory: () => binaryExecutor,
-				accountLeaseExecutor,
 				runtimeIncarnationIdentity: () => "runtime-fixed",
 				prepareAttachmentDownloadSinkRuntimeIncarnation: async (identity) => {
 					expect(identity).toBe("runtime-fixed");
@@ -298,34 +283,23 @@ describe("Runtime worker service", () => {
 				loadWasm: async () =>
 					({
 						WebClientRuntime: {
-							withConfiguredAttachmentMovePreparation(
+							withConfiguredHost(
 								this: unknown,
 								_replica: unknown,
 								_platform: unknown,
 								_http: unknown,
 								_cancel: unknown,
-								artifact: unknown,
 								binary: unknown,
-								lease: unknown,
 								clientId: string,
 								platform: string,
 								version: string,
-								lifecycleError: unknown,
 								downloadSink: unknown,
 								uploadSource: unknown,
 								takeUploadSourceBinary: unknown,
 							) {
 								readiness.push("construct");
 								constructorThis = this;
-								configured.push(
-									artifact,
-									binary,
-									lease,
-									clientId,
-									platform,
-									version,
-									lifecycleError,
-								);
+								configured.push(binary, clientId, platform, version);
 								configuredDownloadSink = downloadSink;
 								configuredUploadSource = uploadSource;
 								configuredTakeUploadSourceBinary = takeUploadSourceBinary;
@@ -340,13 +314,7 @@ describe("Runtime worker service", () => {
 			new AbortController().signal,
 			() => undefined,
 		);
-		expect(Reflect.ownKeys(configured[0] as object)).toEqual(["invoke"]);
-		expect(configured[0]).not.toBe(artifactExecutor);
-		expect(configured[1]).toBe(binaryExecutor);
-		expect(Reflect.ownKeys(configured[2] as object)).toEqual(["acquire"]);
-		expect(configured[2]).not.toBe(accountLeaseExecutor);
-		expect(configured.slice(3, 6)).toEqual(["bittery-web", "web", "0.5.2"]);
-		expect(configured[6]).toBeFunction();
+		expect(configured).toEqual([binaryExecutor, "bittery-web", "web", "0.5.2"]);
 		expect(Reflect.ownKeys(configuredDownloadSink as object)).toEqual([
 			"invoke",
 		]);
@@ -408,7 +376,7 @@ describe("Runtime worker service", () => {
 				}),
 				loadWasm: async () => ({
 					WebClientRuntime: {
-						withConfiguredAttachmentMovePreparation: () => {
+						withConfiguredHost: () => {
 							throw new Error("timer unavailable");
 						},
 					},
@@ -431,7 +399,7 @@ describe("Runtime worker service", () => {
 		expect(rejected).toBe(false);
 		releaseBinaryClose();
 		await expect(failedStartup).rejects.toMatchObject({
-			code: "ATTACHMENT_MOVE_PREPARATION_FAILED",
+			code: "RUNTIME_START_FAILED",
 		});
 		expect(binaryCloses).toBe(1);
 		expect(uploadRetirements).toBe(1);
@@ -477,18 +445,15 @@ describe("Runtime worker service", () => {
 						throw new Error("unexpected reconstruction");
 					return {
 						WebClientRuntime: {
-							withConfiguredAttachmentMovePreparation(
+							withConfiguredHost(
 								_replica: unknown,
 								_platform: unknown,
 								_http: unknown,
 								_cancel: unknown,
-								_artifact: unknown,
 								_binary: unknown,
-								_lease: unknown,
 								_client: unknown,
 								_platformName: unknown,
 								_version: unknown,
-								_lifecycle: unknown,
 								sink: { invoke(request: string): Promise<string> },
 							) {
 								runtime.close = async () => {
@@ -509,7 +474,7 @@ describe("Runtime worker service", () => {
 		};
 		await expect(
 			service.request(command, new AbortController().signal, () => undefined),
-		).rejects.toMatchObject({ code: "ATTACHMENT_MOVE_PREPARATION_FAILED" });
+		).rejects.toMatchObject({ code: "RUNTIME_START_FAILED" });
 		expect(runtimes[0]?.requests).toHaveLength(0);
 		expect(runtimes[0]?.closeCalls).toBe(1);
 		await service.request(
@@ -528,463 +493,6 @@ describe("Runtime worker service", () => {
 		expect(pending.size).toBe(0);
 		expect(identities).toBe(2);
 		expect(runtimes[1]?.requests).toHaveLength(1);
-	});
-
-	test("closes a failed preparation runner, surfaces one stable error, and reconstructs", async () => {
-		const runtimes = Array.from({ length: 8 }, () => new RuntimeDouble());
-		const lifecycleErrors: Array<(errorJson: string) => void> = [];
-		let loads = 0;
-		const service = createRuntimeWorkerService(
-			workerDeps({
-				loadWasm: async () => {
-					const runtime = runtimes[loads++];
-					if (runtime === undefined)
-						throw new Error("unexpected extra restart");
-					return {
-						WebClientRuntime: {
-							withConfiguredAttachmentMovePreparation(
-								_replica,
-								_platform,
-								_http,
-								_cancel,
-								_artifact,
-								_binary,
-								_lease,
-								_clientId,
-								_platformName,
-								_version,
-								lifecycleError,
-							) {
-								lifecycleErrors.push(lifecycleError);
-								return runtime;
-							},
-						},
-					};
-				},
-			}),
-		);
-
-		await service.request(
-			{ type: "request", requestId: "initial", requestJson: "{}" },
-			new AbortController().signal,
-			() => undefined,
-		);
-		for (let attempt = 0; attempt < 7; attempt += 1) {
-			lifecycleErrors[attempt]?.(
-				'{"code":"SECRET_BACKTRACE","message":"https://signed.example/credential"}',
-			);
-			await expect(
-				service.request(
-					{
-						type: "request",
-						requestId: `observes-failure-${attempt}`,
-						requestJson: "{}",
-					},
-					new AbortController().signal,
-					() => undefined,
-				),
-			).rejects.toMatchObject({
-				code: "ATTACHMENT_MOVE_PREPARATION_FAILED",
-				message: "Attachment Move preparation lifecycle failed.",
-			});
-			await service.request(
-				{
-					type: "request",
-					requestId: `restart-${attempt}`,
-					requestJson: "{}",
-				},
-				new AbortController().signal,
-				() => undefined,
-			);
-		}
-		expect(runtimes.slice(0, 7).map(({ closeCalls }) => closeCalls)).toEqual(
-			Array.from({ length: 7 }, () => 1),
-		);
-		expect(loads).toBe(8);
-		expect(runtimes[7]?.openCalls).toBe(1);
-	});
-
-	test("reconstruction receives a fresh live binary executor incarnation", async () => {
-		const runtimes = [new RuntimeDouble(), new RuntimeDouble()];
-		const lifecycleErrors: Array<(errorJson: string) => void> = [];
-		const binaries: Array<{
-			closed: boolean;
-			close(): void;
-			invoke(): Promise<{ controlResponseJson: string }>;
-		}> = [];
-		let loads = 0;
-		let factoryCalls = 0;
-		const service = createRuntimeWorkerService(
-			workerDeps({
-				binaryTransferExecutorFactory: () => {
-					factoryCalls += 1;
-					const binary = {
-						...unavailableForegroundUploadBinary,
-						closed: false,
-						close() {
-							binary.closed = true;
-						},
-						invoke: async () => ({ controlResponseJson: "{}" }),
-					};
-					return binary;
-				},
-				loadWasm: async () => ({
-					WebClientRuntime: {
-						withConfiguredAttachmentMovePreparation(
-							_replica,
-							_platform,
-							_http,
-							_cancel,
-							_artifact,
-							binary,
-							_lease,
-							_clientId,
-							_platformName,
-							_version,
-							onLifecycleError,
-						) {
-							const runtime = runtimes[loads];
-							if (runtime === undefined) throw new Error("unexpected restart");
-							loads += 1;
-							const received = binary as unknown as (typeof binaries)[number];
-							binaries.push(received);
-							lifecycleErrors.push(onLifecycleError);
-							runtime.close = async () => {
-								runtime.closeCalls += 1;
-								received.close();
-							};
-							return runtime;
-						},
-					},
-				}),
-			}),
-		);
-
-		await service.request(
-			{ type: "request", requestId: "first", requestJson: "{}" },
-			new AbortController().signal,
-			() => undefined,
-		);
-		lifecycleErrors[0]?.("{}");
-		await service
-			.request(
-				{ type: "request", requestId: "failure", requestJson: "{}" },
-				new AbortController().signal,
-				() => undefined,
-			)
-			.catch(() => undefined);
-		await service.request(
-			{ type: "request", requestId: "replacement", requestJson: "{}" },
-			new AbortController().signal,
-			() => undefined,
-		);
-
-		expect(factoryCalls).toBe(2);
-		expect(binaries).toHaveLength(2);
-		expect(binaries[0]?.closed).toBe(true);
-		expect(binaries[1]?.closed).toBe(false);
-		expect(binaries[1]).not.toBe(binaries[0]);
-	});
-
-	test("does not serve through a runner that fails synchronously during construction", async () => {
-		const failed = new RuntimeDouble();
-		const replacement = new RuntimeDouble();
-		let loads = 0;
-		const service = createRuntimeWorkerService(
-			workerDeps({
-				loadWasm: async () => {
-					const runtime = loads++ === 0 ? failed : replacement;
-					return {
-						WebClientRuntime: {
-							withConfiguredAttachmentMovePreparation(
-								_replica,
-								_platform,
-								_http,
-								_cancel,
-								_artifact,
-								_binary,
-								_lease,
-								_clientId,
-								_platformName,
-								_version,
-								lifecycleError,
-							) {
-								if (runtime === failed) lifecycleError('{"code":"secret"}');
-								return runtime;
-							},
-						},
-					};
-				},
-			}),
-		);
-
-		await expect(
-			service.request(
-				{ type: "request", requestId: "failed", requestJson: "{}" },
-				new AbortController().signal,
-				() => undefined,
-			),
-		).rejects.toMatchObject({
-			code: "ATTACHMENT_MOVE_PREPARATION_FAILED",
-			message: "Attachment Move preparation lifecycle failed.",
-		});
-		expect(failed.requests).toHaveLength(0);
-		expect(failed.openCalls).toBe(0);
-		expect(failed.closeCalls).toBe(1);
-
-		await service.request(
-			{ type: "request", requestId: "replacement", requestJson: "{}" },
-			new AbortController().signal,
-			() => undefined,
-		);
-		expect(loads).toBe(2);
-		expect(replacement.requests).toHaveLength(1);
-	});
-
-	test("does not serve a cached incarnation that fails before the request continuation", async () => {
-		const failed = new RuntimeDouble();
-		const replacement = new RuntimeDouble();
-		let lifecycleError!: (errorJson: string) => void;
-		let loads = 0;
-		const moduleFor = (runtime: RuntimeDouble): RuntimeWasm => ({
-			WebClientRuntime: {
-				withConfiguredAttachmentMovePreparation(
-					_replica,
-					_platform,
-					_http,
-					_cancel,
-					_artifact,
-					_binary,
-					_lease,
-					_clientId,
-					_platformName,
-					_version,
-					onLifecycleError,
-				) {
-					lifecycleError = onLifecycleError;
-					return runtime;
-				},
-			},
-		});
-		const service = createRuntimeWorkerService(
-			workerDeps({
-				loadWasm: () => {
-					const runtime = loads++ === 0 ? failed : replacement;
-					const module = moduleFor(runtime);
-					return {
-						// biome-ignore lint/suspicious/noThenProperty: the pre-registered reaction creates the exact promise-continuation race under test
-						then<TResult1 = RuntimeWasm, TResult2 = never>(
-							onFulfilled?:
-								| ((value: RuntimeWasm) => TResult1 | PromiseLike<TResult1>)
-								| null,
-							onRejected?:
-								| ((reason: unknown) => TResult2 | PromiseLike<TResult2>)
-								| null,
-						) {
-							const started = Promise.resolve(module).then(
-								onFulfilled,
-								onRejected,
-							);
-							if (runtime === failed) {
-								void started.then(() => lifecycleError("{}"));
-							}
-							return started;
-						},
-					} as Promise<RuntimeWasm>;
-				},
-			}),
-		);
-
-		const failure = await service
-			.request(
-				{ type: "request", requestId: "failed-cached", requestJson: "{}" },
-				new AbortController().signal,
-				() => undefined,
-			)
-			.catch((error: unknown) => error);
-
-		expect(failed.requests).toHaveLength(0);
-		expect(failure).toMatchObject({
-			code: "ATTACHMENT_MOVE_PREPARATION_FAILED",
-			message: "Attachment Move preparation lifecycle failed.",
-		});
-		await service.request(
-			{ type: "request", requestId: "replacement", requestJson: "{}" },
-			new AbortController().signal,
-			() => undefined,
-		);
-		expect(loads).toBe(2);
-		expect(replacement.requests).toHaveLength(1);
-	});
-
-	test("close during a lifecycle restart barrier closes the failed runner once", async () => {
-		const runtime = new RuntimeDouble();
-		let lifecycleError!: (errorJson: string) => void;
-		const service = createRuntimeWorkerService(
-			workerDeps({
-				loadWasm: async () => ({
-					WebClientRuntime: {
-						withConfiguredAttachmentMovePreparation(
-							_replica,
-							_platform,
-							_http,
-							_cancel,
-							_artifact,
-							_binary,
-							_lease,
-							_clientId,
-							_platformName,
-							_version,
-							onLifecycleError,
-						) {
-							lifecycleError = onLifecycleError;
-							return runtime;
-						},
-					},
-				}),
-			}),
-		);
-
-		await service.request(
-			{ type: "request", requestId: "start", requestJson: "{}" },
-			new AbortController().signal,
-			() => undefined,
-		);
-		lifecycleError("{}");
-		await service.close();
-
-		expect(runtime.closeCalls).toBe(1);
-	});
-
-	test("a lifecycle failure racing a rejected open closes the created runner once", async () => {
-		const runtime = new RuntimeDouble();
-		let lifecycleError!: (errorJson: string) => void;
-		runtime.open = async () => {
-			runtime.openCalls += 1;
-			lifecycleError('{"message":"https://signed.example/secret"}');
-			throw new Error("open exposed an internal failure");
-		};
-		const service = createRuntimeWorkerService(
-			workerDeps({
-				loadWasm: async () => ({
-					WebClientRuntime: {
-						withConfiguredAttachmentMovePreparation(
-							_replica,
-							_platform,
-							_http,
-							_cancel,
-							_artifact,
-							_binary,
-							_lease,
-							_clientId,
-							_platformName,
-							_version,
-							onLifecycleError,
-						) {
-							lifecycleError = onLifecycleError;
-							return runtime;
-						},
-					},
-				}),
-			}),
-		);
-
-		const failure = await service
-			.request(
-				{ type: "request", requestId: "raced-open", requestJson: "{}" },
-				new AbortController().signal,
-				() => undefined,
-			)
-			.catch((error: unknown) => error);
-
-		expect(runtime.closeCalls).toBe(1);
-		expect(failure).toMatchObject({
-			code: "ATTACHMENT_MOVE_PREPARATION_FAILED",
-			message: "Attachment Move preparation lifecycle failed.",
-		});
-	});
-
-	test("a lifecycle close failure stays terminal and redacted without reconstructing", async () => {
-		const runtime = new RuntimeDouble();
-		const secretCloseFailure = new Error(
-			"https://signed.example/secret?credential=plaintext",
-		);
-		runtime.close = async () => {
-			runtime.closeCalls += 1;
-			throw secretCloseFailure;
-		};
-		let lifecycleError!: (errorJson: string) => void;
-		let loads = 0;
-		const service = createRuntimeWorkerService(
-			workerDeps({
-				loadWasm: async () => {
-					loads += 1;
-					return {
-						WebClientRuntime: {
-							withConfiguredAttachmentMovePreparation(
-								_replica,
-								_platform,
-								_http,
-								_cancel,
-								_artifact,
-								_binary,
-								_lease,
-								_clientId,
-								_platformName,
-								_version,
-								onLifecycleError,
-							) {
-								lifecycleError = onLifecycleError;
-								return runtime;
-							},
-						},
-					};
-				},
-			}),
-		);
-
-		await service.request(
-			{ type: "request", requestId: "start", requestJson: "{}" },
-			new AbortController().signal,
-			() => undefined,
-		);
-		lifecycleError('{"message":"another signed secret"}');
-		const closeFailure = service.close().catch((error: unknown) => error);
-		const firstFailure = await service
-			.request(
-				{ type: "request", requestId: "terminal-1", requestJson: "{}" },
-				new AbortController().signal,
-				() => undefined,
-			)
-			.catch((error: unknown) => error);
-		const secondFailure = await service
-			.request(
-				{ type: "request", requestId: "terminal-2", requestJson: "{}" },
-				new AbortController().signal,
-				() => undefined,
-			)
-			.catch((error: unknown) => error);
-		const observedCloseFailure = await closeFailure;
-		const repeatedCloseFailure = await service
-			.close()
-			.catch((error: unknown) => error);
-
-		for (const failure of [
-			firstFailure,
-			secondFailure,
-			observedCloseFailure,
-			repeatedCloseFailure,
-		]) {
-			expect(failure).toMatchObject({
-				code: "ATTACHMENT_MOVE_PREPARATION_FAILED",
-				message: "Attachment Move preparation lifecycle failed.",
-			});
-			expect(String(failure)).not.toContain("signed.example");
-			expect(String(failure)).not.toContain("credential");
-		}
-		expect(runtime.closeCalls).toBe(1);
-		expect(runtime.openCalls).toBe(1);
-		expect(loads).toBe(1);
 	});
 
 	test("authenticated open and cleanup rejection stays terminal and redacted", async () => {
@@ -1008,7 +516,7 @@ describe("Runtime worker service", () => {
 					loads += 1;
 					return {
 						WebClientRuntime: {
-							withConfiguredAttachmentMovePreparation: () => runtime,
+							withConfiguredHost: () => runtime,
 						},
 					};
 				},
@@ -1033,8 +541,8 @@ describe("Runtime worker service", () => {
 
 		for (const failure of [firstFailure, secondFailure, closeFailure]) {
 			expect(failure).toMatchObject({
-				code: "ATTACHMENT_MOVE_PREPARATION_FAILED",
-				message: "Attachment Move preparation lifecycle failed.",
+				code: "RUNTIME_START_FAILED",
+				message: "The Runtime worker could not start.",
 			});
 			expect(String(failure)).not.toContain("signed.example");
 			expect(String(failure)).not.toContain("credential");
@@ -1070,7 +578,7 @@ describe("Runtime worker service", () => {
 					loads += 1;
 					return {
 						WebClientRuntime: {
-							withConfiguredAttachmentMovePreparation: () => runtime,
+							withConfiguredHost: () => runtime,
 						},
 					};
 				},
@@ -1102,8 +610,8 @@ describe("Runtime worker service", () => {
 		];
 		for (const failure of failures) {
 			expect(failure).toMatchObject({
-				code: "ATTACHMENT_MOVE_PREPARATION_FAILED",
-				message: "Attachment Move preparation lifecycle failed.",
+				code: "RUNTIME_START_FAILED",
+				message: "The Runtime worker could not start.",
 			});
 			expect(String(failure)).not.toContain("signed.example");
 			expect(String(failure)).not.toContain("credential");
@@ -1157,7 +665,7 @@ describe("Runtime worker service", () => {
 					const runtime = loads++ === 0 ? failed : recovered;
 					return {
 						WebClientRuntime: {
-							withConfiguredAttachmentMovePreparation: () => runtime,
+							withConfiguredHost: () => runtime,
 						},
 					};
 				},
@@ -1260,7 +768,7 @@ describe("Runtime worker service", () => {
 					const runtime = loads++ === 0 ? wedged : recovered;
 					return {
 						WebClientRuntime: {
-							withConfiguredAttachmentMovePreparation: () => runtime,
+							withConfiguredHost: () => runtime,
 						},
 					} as unknown as RuntimeWasm;
 				},
@@ -1320,7 +828,7 @@ describe("Runtime worker service", () => {
 					events.push(`load#${loads}`);
 					return {
 						WebClientRuntime: {
-							withConfiguredAttachmentMovePreparation: () => wedged,
+							withConfiguredHost: () => wedged,
 						},
 					} as unknown as RuntimeWasm;
 				},
@@ -1445,63 +953,6 @@ describe("Runtime worker service", () => {
 		expect(wedged.closeCalls).toBe(1);
 	});
 
-	test("a terminal lifecycle failure refuses a Device wipe", async () => {
-		const runtime = new RuntimeDouble();
-		runtime.close = async () => {
-			runtime.closeCalls += 1;
-			throw new Error("close leaked credential=close-secret");
-		};
-		let lifecycleError!: (errorJson: string) => void;
-		const service = createRuntimeWorkerService(
-			workerDeps({
-				loadWasm: async () =>
-					({
-						WebClientRuntime: {
-							withConfiguredAttachmentMovePreparation(
-								_replica: unknown,
-								_platform: unknown,
-								_http: unknown,
-								_cancel: unknown,
-								_artifact: unknown,
-								_binary: unknown,
-								_lease: unknown,
-								_clientId: unknown,
-								_platformName: unknown,
-								_version: unknown,
-								onLifecycleError: (errorJson: string) => void,
-							) {
-								lifecycleError = onLifecycleError;
-								return runtime;
-							},
-						},
-					}) as unknown as RuntimeWasm,
-			}),
-		);
-
-		await service.request(
-			{ type: "request", requestId: "start", requestJson: "{}" },
-			new AbortController().signal,
-			() => undefined,
-		);
-		lifecycleError('{"message":"another signed secret"}');
-
-		const refused = await service
-			.request(
-				{ type: "request", requestId: "wipe", requestJson: '{"type":"wipe"}' },
-				new AbortController().signal,
-				() => undefined,
-			)
-			.catch((error: unknown) => error);
-
-		expect(refused).toMatchObject({
-			code: "ATTACHMENT_MOVE_PREPARATION_FAILED",
-			message: "Attachment Move preparation lifecycle failed.",
-		});
-		expect(runtime.requests.map((request) => request.requestJson)).toEqual([
-			"{}",
-		]);
-	});
-
 	/**
 	 * A wedged Runtime whose `close()` stays in flight until the test releases it.
 	 *
@@ -1531,7 +982,7 @@ describe("Runtime worker service", () => {
 					const runtime = loads++ === 0 ? wedged : second;
 					return {
 						WebClientRuntime: {
-							withConfiguredAttachmentMovePreparation: () => runtime,
+							withConfiguredHost: () => runtime,
 						},
 					} as unknown as RuntimeWasm;
 				},
@@ -1618,7 +1069,7 @@ describe("Runtime worker service", () => {
 				loadWasm: async () =>
 					({
 						WebClientRuntime: {
-							withConfiguredAttachmentMovePreparation: () => wedged,
+							withConfiguredHost: () => wedged,
 						},
 					}) as unknown as RuntimeWasm,
 			}),
@@ -1638,14 +1089,14 @@ describe("Runtime worker service", () => {
 		releaseClose();
 
 		await expect(closeTask).rejects.toMatchObject({
-			code: "ATTACHMENT_MOVE_PREPARATION_FAILED",
+			code: "RUNTIME_START_FAILED",
 		});
 		// `close()` is memoized, so a later caller must see the same failed shutdown.
 		await expect(service.close()).rejects.toMatchObject({
-			code: "ATTACHMENT_MOVE_PREPARATION_FAILED",
+			code: "RUNTIME_START_FAILED",
 		});
 		await expect(retiring).rejects.toMatchObject({
-			code: "ATTACHMENT_MOVE_PREPARATION_FAILED",
+			code: "RUNTIME_START_FAILED",
 		});
 	});
 
@@ -1665,7 +1116,7 @@ describe("Runtime worker service", () => {
 				loadWasm: async () =>
 					({
 						WebClientRuntime: {
-							withConfiguredAttachmentMovePreparation: () => wedged,
+							withConfiguredHost: () => wedged,
 						},
 					}) as unknown as RuntimeWasm,
 			}),
@@ -1691,8 +1142,8 @@ describe("Runtime worker service", () => {
 			)
 			.catch((error: unknown) => error);
 		expect(later).toMatchObject({
-			code: "ATTACHMENT_MOVE_PREPARATION_FAILED",
-			message: "Attachment Move preparation lifecycle failed.",
+			code: "RUNTIME_START_FAILED",
+			message: "The Runtime worker could not start.",
 		});
 	});
 
@@ -2038,7 +1489,7 @@ for (const type of ["inspectLocalData", "resetLocalData"]) {
 					const runtime = loads++ === 0 ? broken : fresh;
 					return {
 						WebClientRuntime: {
-							withConfiguredAttachmentMovePreparation: () => runtime,
+							withConfiguredHost: () => runtime,
 						},
 					};
 				},
@@ -2082,7 +1533,7 @@ test("the databases close only after the Runtime has drained", async () => {
 			},
 			loadWasm: async () => ({
 				WebClientRuntime: {
-					withConfiguredAttachmentMovePreparation: () => core,
+					withConfiguredHost: () => core,
 				},
 			}),
 		}),

@@ -867,7 +867,6 @@ async fn retained_retry_history_waits_for_its_deadline_then_replays_the_exact_re
             body,
         },
         accepted_item_category: Some(base.category),
-        attachment_move_recovery: None,
         scheduling: OperationSchedulingState {
             attempt_count: 5,
             not_before_ms: deadline,

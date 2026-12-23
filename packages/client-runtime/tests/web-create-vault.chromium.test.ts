@@ -1,5 +1,4 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { resolve } from "node:path";
 import type { BrowserContext, Page } from "playwright";
 import {
 	type HeadlessBrowser,
@@ -918,8 +917,8 @@ function joinedImportModule(path: string): string {
 					"updateItem", "setItemFavorite", "trashItem", "restoreItem",
 					"moveItem", "permanentlyDeleteItem", "renameAttachment",
 					"deleteAttachment", "downloadAttachment", "uploadAttachment",
-					"createShare", "acknowledgeShareResult", "items",
-					"pendingShareResults", "writableVaults", "status", "session",
+					"createShare", "items",
+					"writableVaults", "status", "session",
 					"selectAccount",
 				].map((property) => [property, forward(property)]));
 			`;
@@ -977,224 +976,6 @@ async function waitForServerState(
 		`joined Import create-Vault timed out: ${JSON.stringify(value)}`,
 	);
 }
-
-// Auth/authority is seeded once; every artifact write, crash, ordinary Runtime.open, selective
-// cleanup and subsequent read uses the actual combined Worker and Chromium IndexedDB.
-test("retirement survives Worker loss and selectively sweeps real IndexedDB Move artifacts", async () => {
-	const builds = await Promise.all(
-		[
-			"web-vault-retirement-chromium-harness.ts",
-			"web-create-vault-worker.ts",
-		].map((file) =>
-			Bun.build({
-				entrypoints: [new URL(file, import.meta.url).pathname],
-				target: "browser",
-				format: "esm",
-			}),
-		),
-	);
-	for (const build of builds) expect(build.success).toBe(true);
-	const [harness, worker] = await Promise.all(
-		builds.map((build) => build.outputs[0].text()),
-	);
-	const bindingsRoot = process.env.BITTERY_JOINED_UPLOAD_BINDINGS_ROOT;
-	if (!bindingsRoot) throw new Error("Joined Runtime bindings are required");
-	let history:
-		| {
-				accountId: string;
-				operationId: string;
-				retained: string[];
-				garbage: string[];
-				unrelated: string[];
-				sourceVaultId: string;
-		  }
-		| undefined;
-	const unexpected: string[] = [];
-	const sync = freshState("success");
-	let seededWorkerRetired = false;
-	let seedError: string | undefined;
-	let openError: string | undefined;
-	const server = Bun.serve({
-		port: 0,
-		hostname: "127.0.0.1",
-		async fetch(request) {
-			const path = new URL(request.url).pathname;
-			if (!seededWorkerRetired) {
-				const stream = joinedSyncResponse(request, sync);
-				if (stream !== undefined) return stream;
-			}
-			if (path === "/favicon.ico") return new Response(null, { status: 204 });
-			if (path === "/")
-				return new Response(
-					'<script type="module" src="/harness.js"></script>',
-					{ headers: { "content-type": "text/html" } },
-				);
-			if (path === "/harness.js")
-				return new Response(harness, {
-					headers: { "content-type": "text/javascript" },
-				});
-			if (path === "/create-vault-worker.js")
-				return new Response(worker, {
-					headers: { "content-type": "text/javascript" },
-				});
-			if (path === "/real-core-bindings.js")
-				return new Response(Bun.file(`${bindingsRoot}/index.js`), {
-					headers: { "content-type": "text/javascript" },
-				});
-			if (path === "/real-core.wasm")
-				return new Response(Bun.file(`${bindingsRoot}/index_bg.wasm`), {
-					headers: { "content-type": "application/wasm" },
-				});
-			if (path === "/retirement-history" && request.method === "POST") {
-				history = await request.json();
-				return new Response(null, { status: 204 });
-			}
-			if (path === "/retirement-open-error" && request.method === "POST") {
-				openError = await request.text();
-				return new Response(null, { status: 204 });
-			}
-			if (path === "/retirement-seed-error" && request.method === "POST") {
-				seedError = await request.text();
-				return new Response(null, { status: 204 });
-			}
-			unexpected.push(`${request.method} ${path}`);
-			return new Response("unexpected fixture route", { status: 500 });
-		},
-	});
-	servers.push(server);
-	const browser = await acceptanceBrowser();
-	const context = await browser.newContext();
-	let page = await context.newPage();
-	const errors: string[] = [];
-	page.on("pageerror", (error) => errors.push(error.message));
-	try {
-		await page.goto(server.url.toString());
-		await page.waitForFunction(
-			() => typeof (globalThis as any).retirementSeed === "function",
-		);
-		await page.evaluate(() => (globalThis as any).retirementSeed());
-		const deadline = Date.now() + 30_000;
-		while (!history && !seedError && Date.now() < deadline)
-			await new Promise((resolve) => setTimeout(resolve, 20));
-		if (!history)
-			throw new Error(
-				`Seed failed: ${JSON.stringify({ errors, unexpected, seedError })}`,
-			);
-		const seeded = history;
-		const before = await page.evaluate(() =>
-			(globalThis as any).retirementSnapshot(),
-		);
-		// The seeded, authorized Worker performs ordinary catch-up alongside its live stream.
-		// Observe that path before retiring it; restored signed-out Workers may use neither route.
-		while (sync.sync.changes === 0 && Date.now() < deadline)
-			await new Promise((resolve) => setTimeout(resolve, 20));
-		expect(sync.sync.opened).toBeGreaterThan(0);
-		expect(sync.sync.changes).toBeGreaterThan(0);
-		seededWorkerRetired = true;
-		await page.evaluate(() => (globalThis as any).retirementKill());
-		await page.close();
-		page = await context.newPage();
-		page.on("pageerror", (error) => errors.push(error.message));
-		await page.goto(server.url.toString());
-		await page.waitForFunction(
-			() => typeof (globalThis as any).retirementRestart === "function",
-		);
-		// Closing the original tab also discards its SessionSecret storage. Device storage and
-		// IndexedDB persist in this same browser context; startup must finish without retained access material.
-		expect(await page.evaluate(() => sessionStorage.length)).toBe(0);
-		const after = await page
-			.evaluate(() => (globalThis as any).retirementRestart())
-			.catch((error) => {
-				throw new Error(`${String(error)}; Core open: ${openError}`);
-			});
-		expect(after.status.type).toBe("runtimeStatus");
-		expect(after.status.value.accounts).toHaveLength(1);
-		expect(after.status.value.accounts[0].accountId).toBe("account-1");
-		expect(after.status.value.accounts[0].access).toBe("signedOut");
-		const rows = (value: any, store: string) =>
-			value.artifacts.find((entry: any) => entry.store === store).rows;
-		const ownerRows = (value: any) => rows(value, "artifacts");
-		expect(
-			ownerRows(before)
-				.map((row: any) => row.artifactId)
-				.sort(),
-		).toEqual(
-			[...seeded.retained, ...seeded.garbage, ...seeded.unrelated].sort(),
-		);
-		expect(
-			ownerRows(after)
-				.map((row: any) => row.artifactId)
-				.sort(),
-		).toEqual([...seeded.retained, ...seeded.unrelated].sort());
-		for (const store of before.artifacts.map((entry: any) => entry.store)) {
-			const expected = rows(before, store).filter(
-				(row: any) => !seeded.garbage.includes(row.artifactId),
-			);
-			expect(rows(after, store)).toEqual(expected);
-		}
-		const preparation = (value: any) =>
-			value.replica.rows.filter(
-				(row: any) => row.store === "attachmentMovePreparations",
-			);
-		expect(preparation(before)).toHaveLength(1);
-		expect(
-			JSON.parse(preparation(before)[0].payloadJson).progress.map(
-				(entry: any) => entry.type,
-			),
-		).toEqual(["encrypted", "pending"]);
-		expect(
-			rows(before, "provisional_chunks").some(
-				(row: any) => row.bytes.byteLength === 256 * 1024,
-			),
-		).toBe(true);
-		expect(
-			before.replica.rows.some(
-				(row: any) =>
-					row.store === "authorityVaults" &&
-					JSON.parse(row.payloadJson).id === seeded.sourceVaultId,
-			),
-		).toBe(true);
-		expect(
-			after.replica.rows.some(
-				(row: any) =>
-					row.store === "authorityVaults" &&
-					JSON.parse(row.payloadJson).id === "vault-target",
-			),
-		).toBe(true);
-		expect(preparation(after)).toEqual(preparation(before));
-		expect(
-			after.replica.rows.some(
-				(row: any) =>
-					row.store === "replicaMetadata" &&
-					row.key.recordId === "vault-retirements",
-			),
-		).toBe(false);
-		expect(
-			after.replica.rows
-				.filter((row: any) =>
-					["authorityItems", "authorityVaults"].includes(row.store),
-				)
-				.every((row: any) => {
-					const payload = JSON.parse(row.payloadJson);
-					return (
-						payload.vaultId !== seeded.sourceVaultId &&
-						payload.id !== seeded.sourceVaultId
-					);
-				}),
-		).toBe(true);
-		const reopened = await page.evaluate(() =>
-			(globalThis as any).retirementRestart(),
-		);
-		expect(reopened.replica).toEqual(after.replica);
-		expect(reopened.artifacts).toEqual(after.artifacts);
-		expect(errors).toEqual([]);
-		expect(unexpected).toEqual([]);
-		expect(sync.sync.cancelled).toBe(sync.sync.opened);
-		await page.evaluate(() => (globalThis as any).retirementClose());
-	} finally {
-		await context.close();
-	}
-}, 120_000);
 
 // The real Core owns the fixed snapshot; the existing Worker channel carries its terminal
 // control while public Lock is held on host cleanup, including a zero-Attachment Export.
@@ -1566,7 +1347,8 @@ async function withVaultArchive(
 					attachmentAuthority = {
 						id: metadata.attachmentId,
 						itemId: "item-existing",
-						vaultId: "vault-1",
+						vaultId: metadata.vaultId,
+						blobVaultId: metadata.vaultId,
 						storageKey: metadata.storageKey,
 						encryptedName: metadata.encryptedName,
 						encryptionIv: metadata.encryptionIv,
@@ -1597,6 +1379,7 @@ async function withVaultArchive(
 						attachmentId: "archive-attachment",
 						itemId: attachmentAuthority?.itemId,
 						vaultId: attachmentAuthority?.vaultId,
+						blobVaultId: attachmentAuthority?.blobVaultId,
 						storageKey: attachmentAuthority?.storageKey,
 						envelopeVersion: attachmentAuthority?.envelopeVersion,
 						uploadedBy: attachmentAuthority?.uploadedBy,

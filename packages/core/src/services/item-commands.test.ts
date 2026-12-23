@@ -9,6 +9,19 @@ const login: DecryptedItemData = {
 	password: "old",
 };
 
+const movedAttachment = (attachmentId: string) => ({
+	attachmentId,
+	expectedEnvelopeVersion: 1,
+	encryptedAttachmentKey: "wrapped-key",
+	attachmentKeyIv: "key-iv",
+	attachmentKeyAlgorithm: "AES",
+	encryptedName: "name",
+	encryptionIv: "name-iv",
+	encryptedContentType: "content-type",
+	encryptedContentTypeIv: "content-type-iv",
+	encryptionAlgorithm: "AES",
+});
+
 function fixture() {
 	const queued: ItemSyncCommand[] = [];
 	const encrypted: Array<{
@@ -64,6 +77,9 @@ function fixture() {
 				vaultKeyVersion: 1,
 			};
 		},
+		resealAttachments: async ({ itemId, targetVaultId }) => [
+			movedAttachment(`${itemId}-in-${targetVaultId}`),
+		],
 	};
 	const commands = new ItemCommands({
 		queue: {
@@ -123,7 +139,7 @@ describe("ItemCommands", () => {
 		});
 	});
 
-	test("uses authenticated user context for a same-account move", async () => {
+	test("a move inside one Account queues the Item together with its files", async () => {
 		const { commands, encrypted, queued } = fixture();
 		const result = await commands.execute({
 			type: "move",
@@ -141,7 +157,11 @@ describe("ItemCommands", () => {
 			version: 8,
 			userId: "authenticated-user",
 		});
-		expect(queued[0]).toMatchObject({ type: "move", targetVaultId: "vault-2" });
+		expect(queued[0]).toMatchObject({
+			type: "move",
+			targetVaultId: "vault-2",
+			attachments: [movedAttachment("item-1-in-vault-2")],
+		});
 	});
 
 	test("rejects an account email where a stable account ID is required", async () => {

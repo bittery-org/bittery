@@ -6,11 +6,10 @@ use super::{
 };
 use async_trait::async_trait;
 use bittery_client_core::{
-    AccountId, AttachmentArtifactOwner, AttachmentMoveDownload, AttachmentMoveDownloadRequest,
-    AttachmentMoveTransferError as TransferError, AttachmentMoveTransferPort, AttachmentMoveUpload,
-    AttachmentMoveUploadGrant, AttachmentUploadBinary, AttachmentUploadBinaryOutcome,
-    AttachmentUploadIntegrity, AttachmentUploadTransferPort, RequestCancellation, RuntimeError,
-    ARTIFACT_CHUNK_BYTES,
+    AccountId, AttachmentDownloadBinary, AttachmentDownloadBinaryRequest,
+    AttachmentDownloadTransferPort, AttachmentTransferError as TransferError,
+    AttachmentUploadBinary, AttachmentUploadBinaryOutcome, AttachmentUploadIntegrity,
+    AttachmentUploadTransferPort, RequestCancellation, RuntimeError, BINARY_TRANSFER_CHUNK_BYTES,
 };
 use std::sync::Arc;
 use tokio::io::{AsyncSeekExt, AsyncWriteExt};
@@ -33,22 +32,11 @@ impl NativeBinaryTransfer {
         account_id: &AccountId,
         url: &str,
         expected_bytes: u64,
-        signed_headers: Vec<(String, String)>,
     ) -> Result<Upload, TransferError> {
         if expected_bytes == 0 {
             return Err(TransferError::Invariant);
         }
         let url = exact_http_url(url).map_err(|_| TransferError::Invariant)?;
-        let mut headers = reqwest::header::HeaderMap::new();
-        for (name, value) in signed_headers {
-            let name = reqwest::header::HeaderName::from_bytes(name.as_bytes())
-                .map_err(|_| TransferError::Invariant)?;
-            let value = reqwest::header::HeaderValue::from_str(&value)
-                .map_err(|_| TransferError::Invariant)?;
-            if headers.insert(name, value).is_some() {
-                return Err(TransferError::Invariant);
-            }
-        }
         let file = self
             .files
             .allocate_ciphertext_spool(account_id)
@@ -63,7 +51,6 @@ impl NativeBinaryTransfer {
                 file: Some(file),
                 integrity: AttachmentUploadIntegrity::for_length(expected_bytes),
                 expected_bytes,
-                headers,
             }),
         })
     }
@@ -79,30 +66,6 @@ struct UploadState {
     file: Option<tokio::fs::File>,
     integrity: AttachmentUploadIntegrity,
     expected_bytes: u64,
-    headers: reqwest::header::HeaderMap,
-}
-
-struct MoveUpload {
-    upload: Upload,
-    ciphertext_sha256: String,
-}
-
-#[async_trait]
-impl AttachmentMoveUpload for MoveUpload {
-    async fn write_chunk(&mut self, bytes: &[u8]) -> Result<(), TransferError> {
-        self.upload.write(bytes, RequestCancellation::new()).await
-    }
-
-    async fn finish(mut self: Box<Self>) -> Result<(), TransferError> {
-        match self
-            .upload
-            .finish(&self.ciphertext_sha256, RequestCancellation::new())
-            .await?
-        {
-            AttachmentUploadBinaryOutcome::Uploaded { .. } => Ok(()),
-            _ => Err(TransferError::Transient),
-        }
-    }
 }
 
 impl UploadState {
@@ -119,14 +82,13 @@ impl UploadState {
         }
         let body = reqwest::Body::wrap_stream(tokio_util::io::ReaderStream::with_capacity(
             file,
-            ARTIFACT_CHUNK_BYTES,
+            BINARY_TRANSFER_CHUNK_BYTES,
         ));
         let request = self
             .client
             .put(self.url.clone())
             .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
             .header(reqwest::header::CONTENT_LENGTH, self.expected_bytes)
-            .headers(self.headers.clone())
             .body(body)
             .build();
         let Ok(request) = request else {
@@ -159,7 +121,7 @@ impl AttachmentUploadBinary for Upload {
                 if bytes.is_empty() { return Err(TransferError::Invariant); }
                 // One Core encryptor input can expand beyond a transport chunk in the persisted
                 // base64 envelope. Split the byte stream without changing its digest or format.
-                for chunk in bytes.chunks(ARTIFACT_CHUNK_BYTES) {
+                for chunk in bytes.chunks(BINARY_TRANSFER_CHUNK_BYTES) {
                     state.integrity.push(chunk).map_err(|_| TransferError::Invariant)?;
                     state.file.as_mut().ok_or(TransferError::Invariant)?.write_all(chunk).await.map_err(|_| TransferError::Transient)?;
                 }
@@ -211,7 +173,6 @@ impl AttachmentUploadTransferPort for NativeBinaryTransfer {
             account_id,
             upload_url,
             expected_bytes,
-            Vec::new(),
         )?))
     }
 }
@@ -229,7 +190,7 @@ struct DownloadState {
 }
 
 #[async_trait]
-impl AttachmentMoveDownload for Download {
+impl AttachmentDownloadBinary for Download {
     async fn next_chunk(&mut self) -> Result<Option<Vec<u8>>, TransferError> {
         // The future owns the socket while pulling. Dropping a pending caller cannot leave a
         // detached read or an uncertain response position available to another pull.
@@ -263,12 +224,14 @@ impl AttachmentMoveDownload for Download {
 }
 
 #[async_trait]
-impl AttachmentMoveTransferPort for NativeBinaryTransfer {
-    async fn open_source(
+impl AttachmentDownloadTransferPort for NativeBinaryTransfer {
+    async fn open(
         &self,
-        request: AttachmentMoveDownloadRequest,
-    ) -> Result<Box<dyn AttachmentMoveDownload>, TransferError> {
-        if request.max_chunk_bytes == 0 || request.max_chunk_bytes as usize > ARTIFACT_CHUNK_BYTES {
+        request: AttachmentDownloadBinaryRequest,
+    ) -> Result<Box<dyn AttachmentDownloadBinary>, TransferError> {
+        if request.max_chunk_bytes == 0
+            || request.max_chunk_bytes as usize > BINARY_TRANSFER_CHUNK_BYTES
+        {
             return Err(TransferError::Invariant);
         }
         let url = exact_http_url(&request.download_url).map_err(|_| TransferError::Invariant)?;
@@ -309,36 +272,11 @@ impl AttachmentMoveTransferPort for NativeBinaryTransfer {
             }),
         }))
     }
-
-    async fn open_upload(
-        &self,
-        account_id: &AccountId,
-        operation_id: &str,
-        grant: &AttachmentMoveUploadGrant,
-        owner: &AttachmentArtifactOwner,
-    ) -> Result<Box<dyn AttachmentMoveUpload>, TransferError> {
-        if owner.account_id() != account_id
-            || owner.operation_id() != operation_id
-            || owner.attachment_id() != grant.attachment_id
-        {
-            return Err(TransferError::Invariant);
-        }
-        Ok(Box::new(MoveUpload {
-            upload: self.upload(
-                account_id,
-                &grant.upload_url,
-                owner.byte_length(),
-                grant.validated_headers(owner)?,
-            )?,
-            ciphertext_sha256: owner.ciphertext_sha256().into(),
-        }))
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bittery_client_core::{AttachmentMoveDownloadRequest, AttachmentMoveTransferPort};
     use tokio::{
         io::{AsyncReadExt, AsyncWriteExt},
         net::TcpListener,
@@ -371,15 +309,17 @@ mod tests {
         let transfer =
             NativeBinaryTransfer::new(Arc::new(NativeFiles::open(directory.path()).unwrap()))
                 .unwrap();
-        let mut download = transfer
-            .open_source(AttachmentMoveDownloadRequest {
+        let mut download = AttachmentDownloadTransferPort::open(
+            &transfer,
+            AttachmentDownloadBinaryRequest {
                 download_url: url,
                 headers: vec![("x-signed".into(), "exact-value".into())],
                 max_response_bytes: 7,
                 max_chunk_bytes: 3,
-            })
-            .await
-            .unwrap();
+            },
+        )
+        .await
+        .unwrap();
         let mut bytes = Vec::new();
         while let Some(chunk) = download.next_chunk().await.unwrap() {
             assert!(!chunk.is_empty() && chunk.len() <= 3);
@@ -412,7 +352,7 @@ mod tests {
                 }
                 assert!(tokio::time::timeout(std::time::Duration::from_millis(20), listener.accept()).await.is_err());
             });
-            let result = transfer.open_source(AttachmentMoveDownloadRequest {
+            let result = AttachmentDownloadTransferPort::open(&transfer, AttachmentDownloadBinaryRequest {
                 download_url: url, headers: vec![], max_response_bytes: 3, max_chunk_bytes: 3,
             }).await;
             match result {
@@ -447,15 +387,17 @@ mod tests {
                 0
             );
         });
-        let mut download = transfer
-            .open_source(AttachmentMoveDownloadRequest {
+        let mut download = AttachmentDownloadTransferPort::open(
+            &transfer,
+            AttachmentDownloadBinaryRequest {
                 download_url: url,
                 headers: vec![],
                 max_response_bytes: 7,
                 max_chunk_bytes: 3,
-            })
-            .await
-            .unwrap();
+            },
+        )
+        .await
+        .unwrap();
         assert!(
             tokio::time::timeout(std::time::Duration::from_millis(20), download.next_chunk())
                 .await
@@ -467,9 +409,6 @@ mod tests {
 
     #[tokio::test]
     async fn foreground_upload_streams_exact_ciphertext_and_verified_digest_then_removes_spool() {
-        use bittery_client_core::{
-            AttachmentUploadBinaryOutcome, AttachmentUploadTransferPort, RequestCancellation,
-        };
         let directory = tempfile::tempdir().unwrap();
         let transfer =
             NativeBinaryTransfer::new(Arc::new(NativeFiles::open(directory.path()).unwrap()))
@@ -497,16 +436,16 @@ mod tests {
                 .await
                 .unwrap();
         });
-        let mut upload = transfer
-            .open(
-                &AccountId::from("account"),
-                "attachment",
-                &url,
-                3,
-                RequestCancellation::new(),
-            )
-            .await
-            .unwrap();
+        let mut upload = AttachmentUploadTransferPort::open(
+            &transfer,
+            &AccountId::from("account"),
+            "attachment",
+            &url,
+            3,
+            RequestCancellation::new(),
+        )
+        .await
+        .unwrap();
         upload
             .write(&[1, 2], RequestCancellation::new())
             .await
@@ -537,7 +476,7 @@ mod tests {
 
     #[tokio::test]
     async fn foreground_upload_accepts_actual_encryptor_output_larger_than_transport_chunks() {
-        use bittery_crypto_core::attachment_move::{
+        use bittery_crypto_core::attachment_blob::{
             AttachmentBlobEncryptor, AttachmentBlobScope, MAX_ATTACHMENT_ENVELOPE_INPUT_CHUNK,
         };
         let mut encryptor = AttachmentBlobEncryptor::new(
@@ -548,7 +487,7 @@ mod tests {
         let encrypted = encryptor
             .push(&vec![0x59; MAX_ATTACHMENT_ENVELOPE_INPUT_CHUNK])
             .unwrap();
-        assert!(encrypted.len() > ARTIFACT_CHUNK_BYTES);
+        assert!(encrypted.len() > BINARY_TRANSFER_CHUNK_BYTES);
         let finish = encryptor.finish().unwrap();
         let mut expected = encrypted.clone();
         expected.extend_from_slice(&finish.final_chunk);
@@ -570,16 +509,16 @@ mod tests {
                 .await
                 .unwrap();
         });
-        let mut upload = transfer
-            .open(
-                &AccountId::from("account"),
-                "attachment",
-                &url,
-                finish.byte_length,
-                RequestCancellation::new(),
-            )
-            .await
-            .unwrap();
+        let mut upload = AttachmentUploadTransferPort::open(
+            &transfer,
+            &AccountId::from("account"),
+            "attachment",
+            &url,
+            finish.byte_length,
+            RequestCancellation::new(),
+        )
+        .await
+        .unwrap();
         upload
             .write(&encrypted, RequestCancellation::new())
             .await
@@ -597,73 +536,6 @@ mod tests {
                 ciphertext_sha256: finish.ciphertext_sha256
             }
         );
-        server.await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn move_upload_enforces_owner_scope_and_uses_same_verified_stream() {
-        let directory = tempfile::tempdir().unwrap();
-        let transfer =
-            NativeBinaryTransfer::new(Arc::new(NativeFiles::open(directory.path()).unwrap()))
-                .unwrap();
-        let account = AccountId::from("account");
-        let digest = "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81";
-        let owner = AttachmentArtifactOwner::from_reference_parts(
-            account.clone(),
-            "operation",
-            "attachment",
-            "d8945c7a54a128ce16e3fd3f3a516627e6438920f9d035e24233cae505c357cb",
-            digest,
-            3,
-        )
-        .unwrap();
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let grant = AttachmentMoveUploadGrant {
-            attachment_id: "attachment".into(),
-            storage_key: "opaque-storage-key".into(),
-            upload_url: format!("http://{}/move", listener.local_addr().unwrap()),
-            headers: vec![
-                ("Content-Length".into(), "3".into()),
-                ("Content-Type".into(), "application/octet-stream".into()),
-                (
-                    "x-amz-checksum-sha256".into(),
-                    "A5BYxvLAy0ksUzsKTRTvd8wPeKvMztUofYShogEc+4E=".into(),
-                ),
-            ],
-        };
-        for (account_id, operation) in [
-            (&account, "wrong-operation"),
-            (&AccountId::from("other"), "operation"),
-        ] {
-            assert!(matches!(
-                transfer
-                    .open_upload(account_id, operation, &grant, &owner)
-                    .await,
-                Err(TransferError::Invariant)
-            ));
-        }
-        let server = tokio::spawn(async move {
-            let (mut socket, _) = listener.accept().await.unwrap();
-            let headers = request_headers(&mut socket).await;
-            assert!(headers.contains("content-length: 3\r\n"));
-            assert!(headers.contains("content-type: application/octet-stream\r\n"));
-            assert!(headers.contains(
-                "x-amz-checksum-sha256: A5BYxvLAy0ksUzsKTRTvd8wPeKvMztUofYShogEc+4E=\r\n"
-            ));
-            let mut bytes = [0; 3];
-            socket.read_exact(&mut bytes).await.unwrap();
-            assert_eq!(bytes, [1, 2, 3]);
-            socket
-                .write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n")
-                .await
-                .unwrap();
-        });
-        let mut upload = transfer
-            .open_upload(&account, "operation", &grant, &owner)
-            .await
-            .unwrap();
-        upload.write_chunk(&[1, 2, 3]).await.unwrap();
-        upload.finish().await.unwrap();
         server.await.unwrap();
     }
 
@@ -703,17 +575,21 @@ mod tests {
                 .unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}/unused", listener.local_addr().unwrap());
-        for bytes in [vec![], vec![1, 2, 3, 4], vec![0; ARTIFACT_CHUNK_BYTES + 1]] {
-            let mut upload = transfer
-                .open(
-                    &AccountId::from("account"),
-                    "attachment",
-                    &url,
-                    3,
-                    RequestCancellation::new(),
-                )
-                .await
-                .unwrap();
+        for bytes in [
+            vec![],
+            vec![1, 2, 3, 4],
+            vec![0; BINARY_TRANSFER_CHUNK_BYTES + 1],
+        ] {
+            let mut upload = AttachmentUploadTransferPort::open(
+                &transfer,
+                &AccountId::from("account"),
+                "attachment",
+                &url,
+                3,
+                RequestCancellation::new(),
+            )
+            .await
+            .unwrap();
             assert_eq!(
                 upload.write(&bytes, RequestCancellation::new()).await,
                 Err(TransferError::Invariant)
@@ -728,16 +604,16 @@ mod tests {
                 "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81".into(),
             ),
         ] {
-            let mut upload = transfer
-                .open(
-                    &AccountId::from("account"),
-                    "attachment",
-                    &url,
-                    3,
-                    RequestCancellation::new(),
-                )
-                .await
-                .unwrap();
+            let mut upload = AttachmentUploadTransferPort::open(
+                &transfer,
+                &AccountId::from("account"),
+                "attachment",
+                &url,
+                3,
+                RequestCancellation::new(),
+            )
+            .await
+            .unwrap();
             upload
                 .write(bytes, RequestCancellation::new())
                 .await
@@ -787,16 +663,16 @@ mod tests {
                     0
                 );
             });
-            let mut upload = transfer
-                .open(
-                    &AccountId::from("account"),
-                    "attachment",
-                    &url,
-                    3,
-                    RequestCancellation::new(),
-                )
-                .await
-                .unwrap();
+            let mut upload = AttachmentUploadTransferPort::open(
+                &transfer,
+                &AccountId::from("account"),
+                "attachment",
+                &url,
+                3,
+                RequestCancellation::new(),
+            )
+            .await
+            .unwrap();
             upload
                 .write(&[1, 2, 3], RequestCancellation::new())
                 .await
@@ -839,7 +715,7 @@ mod tests {
                 drop(socket);
                 assert!(tokio::time::timeout(std::time::Duration::from_millis(20), listener.accept()).await.is_err());
             });
-            let mut upload = transfer.open(&AccountId::from("account"), "attachment", &url, 3, RequestCancellation::new()).await.unwrap();
+            let mut upload = AttachmentUploadTransferPort::open(&transfer, &AccountId::from("account"), "attachment", &url, 3, RequestCancellation::new()).await.unwrap();
             upload.write(&[1, 2, 3], RequestCancellation::new()).await.unwrap();
             let outcome = upload.finish("039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81", RequestCancellation::new()).await.unwrap();
             assert_eq!(outcome, match response {
@@ -860,16 +736,16 @@ mod tests {
         let transfer =
             NativeBinaryTransfer::new(Arc::new(NativeFiles::open(directory.path()).unwrap()))
                 .unwrap();
-        let mut upload = transfer
-            .open(
-                &AccountId::from("account"),
-                "attachment",
-                "http://127.0.0.1:1/unused",
-                3,
-                RequestCancellation::new(),
-            )
-            .await
-            .unwrap();
+        let mut upload = AttachmentUploadTransferPort::open(
+            &transfer,
+            &AccountId::from("account"),
+            "attachment",
+            "http://127.0.0.1:1/unused",
+            3,
+            RequestCancellation::new(),
+        )
+        .await
+        .unwrap();
         upload
             .write(&[1, 2, 3], RequestCancellation::new())
             .await
@@ -889,7 +765,7 @@ mod tests {
                 .unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}/large", listener.local_addr().unwrap());
-        let length = ARTIFACT_CHUNK_BYTES * 2 + 7;
+        let length = BINARY_TRANSFER_CHUNK_BYTES * 2 + 7;
         let server = tokio::spawn(async move {
             let (mut socket, _) = listener.accept().await.unwrap();
             let headers = request_headers(&mut socket).await;
@@ -909,17 +785,17 @@ mod tests {
                 .await
                 .unwrap();
         });
-        let mut upload = transfer
-            .open(
-                &AccountId::from("account"),
-                "attachment",
-                &url,
-                length as u64,
-                RequestCancellation::new(),
-            )
-            .await
-            .unwrap();
-        let maximum = vec![0x5a; ARTIFACT_CHUNK_BYTES];
+        let mut upload = AttachmentUploadTransferPort::open(
+            &transfer,
+            &AccountId::from("account"),
+            "attachment",
+            &url,
+            length as u64,
+            RequestCancellation::new(),
+        )
+        .await
+        .unwrap();
+        let maximum = vec![0x5a; BINARY_TRANSFER_CHUNK_BYTES];
         upload
             .write(&maximum, RequestCancellation::new())
             .await
@@ -945,64 +821,5 @@ mod tests {
         server.await.unwrap();
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         assert_spool_handles_closed(directory.path()).await;
-    }
-
-    #[tokio::test]
-    async fn dropping_consumed_move_finish_releases_socket_and_ephemeral_ciphertext() {
-        let directory = tempfile::tempdir().unwrap();
-        let transfer =
-            NativeBinaryTransfer::new(Arc::new(NativeFiles::open(directory.path()).unwrap()))
-                .unwrap();
-        let account = AccountId::from("account");
-        let owner = AttachmentArtifactOwner::from_reference_parts(
-            account.clone(),
-            "operation",
-            "attachment",
-            "d8945c7a54a128ce16e3fd3f3a516627e6438920f9d035e24233cae505c357cb",
-            "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81",
-            3,
-        )
-        .unwrap();
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let grant = AttachmentMoveUploadGrant {
-            attachment_id: "attachment".into(),
-            storage_key: "opaque".into(),
-            upload_url: format!("http://{}/pending-move", listener.local_addr().unwrap()),
-            headers: Vec::new(),
-        };
-        let (received, body_received) = tokio::sync::oneshot::channel();
-        let server = tokio::spawn(async move {
-            let (mut socket, _) = listener.accept().await.unwrap();
-            request_headers(&mut socket).await;
-            let mut bytes = [0; 3];
-            socket.read_exact(&mut bytes).await.unwrap();
-            received.send(()).unwrap();
-            let mut byte = [0];
-            assert_eq!(
-                tokio::time::timeout(std::time::Duration::from_secs(2), socket.read(&mut byte))
-                    .await
-                    .unwrap()
-                    .unwrap(),
-                0
-            );
-        });
-        let mut upload = transfer
-            .open_upload(&account, "operation", &grant, &owner)
-            .await
-            .unwrap();
-        upload.write_chunk(&[1, 2, 3]).await.unwrap();
-        {
-            let finish = upload.finish();
-            tokio::pin!(finish);
-            tokio::select! {
-                biased;
-                _ = body_received => {},
-                _ = &mut finish => panic!("Server has not replied"),
-            }
-        }
-        server.await.unwrap();
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        assert_spool_handles_closed(directory.path()).await;
-        assert_eq!(spool_file_count(directory.path()), 0);
     }
 }

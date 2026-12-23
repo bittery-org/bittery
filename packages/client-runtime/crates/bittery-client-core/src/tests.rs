@@ -790,9 +790,10 @@ async fn guarded_plan_is_atomic_and_distinguishes_missing_from_stale() {
         0,
         vec![
             PlanMutation::PutOptimisticItem(optimistic_item(account_id.clone(), "item-1")),
-            PlanMutation::AcknowledgeShareResult {
-                operation_id: "never-accepted".into(),
-            },
+            PlanMutation::RescheduleOperation(crate::test_fixtures::test_operation(
+                "never-accepted",
+                "item-1",
+            )),
         ],
     );
     assert!(replica.execute(invalid).await.is_err());

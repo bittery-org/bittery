@@ -17,10 +17,6 @@ pub enum AppErrorCode {
     #[serde(rename = "CONFLICT")]
     RetryableConflict,
     VaultKeySuperseded,
-    AttachmentStagingBusy,
-    AttachmentStagingIncomplete,
-    AttachmentStagingMismatch,
-    AttachmentAuthorityStale,
     AttachmentQuotaExceeded,
     #[serde(rename = "TOO_MANY_REQUESTS")]
     TooManyRequests,
@@ -89,34 +85,6 @@ impl AppError {
         Self {
             code: AppErrorCode::VaultKeySuperseded,
             message: "The key of this vault was replaced. Refresh and try again.".to_owned(),
-        }
-    }
-
-    pub(crate) fn attachment_staging_busy(message: impl Into<String>) -> Self {
-        Self {
-            code: AppErrorCode::AttachmentStagingBusy,
-            message: message.into(),
-        }
-    }
-
-    pub(crate) fn attachment_staging_incomplete(message: impl Into<String>) -> Self {
-        Self {
-            code: AppErrorCode::AttachmentStagingIncomplete,
-            message: message.into(),
-        }
-    }
-
-    pub(crate) fn attachment_staging_mismatch(message: impl Into<String>) -> Self {
-        Self {
-            code: AppErrorCode::AttachmentStagingMismatch,
-            message: message.into(),
-        }
-    }
-
-    pub(crate) fn attachment_authority_stale(message: impl Into<String>) -> Self {
-        Self {
-            code: AppErrorCode::AttachmentAuthorityStale,
-            message: message.into(),
         }
     }
 

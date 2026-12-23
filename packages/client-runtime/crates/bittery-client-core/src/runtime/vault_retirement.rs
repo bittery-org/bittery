@@ -761,8 +761,6 @@ impl Runtime {
             }
         }
         let current = self.require_retirement_incarnation(&expected)?;
-        self.sweep_retired_move_artifacts(&current, ids).await?;
-        let current = self.require_retirement_incarnation(&expected)?;
         if journal_present {
             let result = self
                 .replica

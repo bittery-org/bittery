@@ -38,45 +38,6 @@ pub(crate) enum TransferControlRequest {
         #[cfg_attr(feature = "generators", schemars(length(min = 1, max = 128)))]
         transfer_id: String,
     },
-    BeginUpload {
-        #[cfg_attr(feature = "generators", schemars(length(min = 1, max = 128)))]
-        transfer_id: String,
-        #[cfg_attr(feature = "generators", schemars(length(min = 1, max = 256)))]
-        account_id: String,
-        #[cfg_attr(feature = "generators", schemars(length(min = 1, max = 256)))]
-        operation_id: String,
-        #[cfg_attr(feature = "generators", schemars(length(min = 1, max = 256)))]
-        attachment_id: String,
-        #[cfg_attr(feature = "generators", schemars(length(min = 1, max = 256)))]
-        artifact_id: String,
-        #[cfg_attr(feature = "generators", schemars(length(min = 1, max = 256)))]
-        generation: String,
-        #[cfg_attr(feature = "generators", schemars(length(min = 1, max = 8192)))]
-        url: String,
-        #[cfg_attr(feature = "generators", schemars(length(max = 64)))]
-        headers: Vec<TransferHeaderControl>,
-        #[cfg_attr(feature = "generators", schemars(regex(pattern = "^[0-9a-f]{64}$")))]
-        ciphertext_sha256: String,
-        #[cfg_attr(
-            feature = "generators",
-            schemars(regex(pattern = "^(0|[1-9][0-9]{0,19})$"))
-        )]
-        byte_length: String,
-        #[cfg_attr(feature = "generators", schemars(range(min = 1, max = 262_144_u32)))]
-        max_chunk_bytes: u32,
-    },
-    WriteUploadChunk {
-        #[cfg_attr(feature = "generators", schemars(length(min = 1, max = 128)))]
-        transfer_id: String,
-        #[cfg_attr(feature = "generators", schemars(range(min = 1, max = 262_144_u32)))]
-        byte_length: u32,
-        #[cfg_attr(feature = "generators", schemars(regex(pattern = "^[0-9a-f]{64}$")))]
-        chunk_sha256: String,
-    },
-    FinishUpload {
-        #[cfg_attr(feature = "generators", schemars(length(min = 1, max = 128)))]
-        transfer_id: String,
-    },
     CancelTransfer {
         #[cfg_attr(feature = "generators", schemars(length(min = 1, max = 128)))]
         transfer_id: String,
@@ -108,9 +69,6 @@ pub(crate) enum TransferControlResponse {
         chunk_sha256: String,
     },
     DownloadFinished,
-    UploadBegun,
-    UploadChunkAccepted,
-    UploadFinished,
     AccountDeleted,
     DeviceWiped,
     Cancelled,
@@ -310,39 +268,6 @@ pub fn transfer_control_contract_fixture() -> serde_json::Value {
                     "byteLength": 3,
                     "chunkSha256": "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81"
                 }
-            },
-            {
-                "request": {
-                    "type": "beginUpload",
-                    "transferId": "upload-1",
-                    "accountId": "account-1",
-                    "operationId": "operation-1",
-                    "attachmentId": "attachment-1",
-                    "artifactId": "artifact-1",
-                    "generation": "generation-1",
-                    "url": "https://objects.example/target?opaque=credential",
-                    "headers": [
-                        { "name": "content-type", "value": "application/octet-stream" },
-                        { "name": "x-amz-checksum-sha256", "value": "A5BYxvLAy0ksUzsKTRTvd8wPeKvMztUofYShogEc+4E=" }
-                    ],
-                    "ciphertextSha256": "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81",
-                    "byteLength": "3",
-                    "maxChunkBytes": 262144
-                },
-                "response": { "type": "uploadBegun" }
-            },
-            {
-                "request": {
-                    "type": "writeUploadChunk",
-                    "transferId": "upload-1",
-                    "byteLength": 3,
-                    "chunkSha256": "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81"
-                },
-                "response": { "type": "uploadChunkAccepted" }
-            },
-            {
-                "request": { "type": "finishUpload", "transferId": "upload-1" },
-                "response": { "type": "uploadFinished" }
             },
             {
                 "request": { "type": "deleteAccount", "accountId": "account-1" },

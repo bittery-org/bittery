@@ -151,7 +151,6 @@ const AREA_ORDER: readonly AccountRemovalArea[] = [
 	"serverAccount",
 	"replica",
 	"platformStorage",
-	"attachmentArtifacts",
 	"hostCleanup",
 	"runtimeSession",
 	"transitionalStore",

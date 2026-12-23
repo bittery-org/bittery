@@ -3,7 +3,8 @@
  *
  * Each Attachment has a random key wrapped under its Vault key. Its blob, name
  * and content type are encrypted under that Attachment key, each bound to an
- * AAD context built from its Vault and Attachment identities. The blob ciphertext is stored in object storage as a
+ * AAD context built from its Vault and Attachment identities. The blob keeps the Vault it was
+ * uploaded to, so a Move does not touch it. The blob ciphertext is stored in object storage as a
  * JSON envelope: `JSON.stringify({ ciphertext, iv, algorithm })`.
  *
  * This module extracts the "subtle" pieces (envelope encode/parse, base64
@@ -12,17 +13,30 @@
  * instead of duplicating crypto.
  */
 
+import type { MoveAttachment } from "@bittery/api-contract";
 import type { EncryptedData, KeyRef } from "@bittery/crypto-port";
-import type { VaultCrypto } from "./vault-crypto";
+import type { CachedAttachment } from "@bittery/types";
+import type { AttachmentScope, VaultCrypto } from "./vault-crypto";
 
 export const ATTACHMENT_ENVELOPE_VERSION = 1;
 
 /** Identifies the vault/account/attachment an encryption context is bound to. */
-export interface AttachmentCryptoScope {
-	vaultId: string;
-	attachmentId: string;
-	userId: string;
-	envelopeVersion: number;
+export type AttachmentCryptoScope = AttachmentScope;
+
+/** The scope a stored Attachment is encrypted under. */
+export function storedAttachmentScope(
+	attachment: Pick<
+		CachedAttachment,
+		"id" | "vaultId" | "blobVaultId" | "uploadedBy" | "envelopeVersion"
+	>,
+): AttachmentCryptoScope {
+	return {
+		vaultId: attachment.vaultId,
+		blobVaultId: attachment.blobVaultId,
+		attachmentId: attachment.id,
+		userId: attachment.uploadedBy,
+		envelopeVersion: attachment.envelopeVersion,
+	};
 }
 
 /** The authenticated Attachment-key envelope persisted with an Attachment. */
@@ -288,4 +302,68 @@ export async function encryptAttachmentParts(
 		encryptedContentTypeIv: encryptedContentType.iv,
 		encryptionAlgorithm: encryptedName.algorithm,
 	};
+}
+
+/**
+ * Encrypts an Attachment's key, name and content type for another Vault. The uploaded file and
+ * the Attachment key stay as they are.
+ */
+export async function resealAttachment(
+	vaultCrypto: VaultCrypto,
+	sourceVaultKey: KeyRef,
+	targetVaultKey: KeyRef,
+	targetVaultId: string,
+	attachment: CachedAttachment,
+): Promise<MoveAttachment> {
+	const source = storedAttachmentScope(attachment);
+	const target = {
+		...source,
+		vaultId: targetVaultId,
+		envelopeVersion: source.envelopeVersion + 1,
+	};
+	const attachmentKey = await unwrapAttachmentKey(
+		vaultCrypto,
+		sourceVaultKey,
+		source,
+		attachment,
+	);
+	try {
+		const { name, contentType } = await decryptAttachmentMeta(
+			vaultCrypto,
+			attachmentKey,
+			source,
+			attachment,
+		);
+		const encryptedName = await encryptAttachmentName(
+			vaultCrypto,
+			attachmentKey,
+			target,
+			name,
+		);
+		const encryptedContentType = await vaultCrypto.encryptAttachment(
+			contentType,
+			attachmentKey,
+			target,
+			"contentType",
+		);
+		const envelope = await vaultCrypto.wrapAttachmentKey(
+			attachmentKey,
+			targetVaultKey,
+			target,
+		);
+		return {
+			attachmentId: attachment.id,
+			expectedEnvelopeVersion: attachment.envelopeVersion,
+			encryptedAttachmentKey: envelope.ciphertext,
+			attachmentKeyIv: envelope.iv,
+			attachmentKeyAlgorithm: envelope.algorithm,
+			encryptedName: encryptedName.ciphertext,
+			encryptionIv: encryptedName.iv,
+			encryptedContentType: encryptedContentType.ciphertext,
+			encryptedContentTypeIv: encryptedContentType.iv,
+			encryptionAlgorithm: encryptedName.algorithm,
+		};
+	} finally {
+		await vaultCrypto.destroyAttachmentKey(attachmentKey);
+	}
 }

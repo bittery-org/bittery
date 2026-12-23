@@ -14,15 +14,15 @@ use crate::{
     platform_storage::{AccountMetadataDocument, CurrentSessionDocument},
     protocol::Incarnation,
     replica::{
-        AuthorityItemCategory, AuthorityItemRecord, InMemoryReplica, OperationRecord,
-        ReplicaPersistenceRequest, SerializedReplicaExecutor,
+        AuthorityItemCategory, AuthorityItemRecord, AuthorityVaultRecord, InMemoryReplica,
+        OperationRecord, ReplicaPersistenceRequest, SerializedReplicaExecutor,
     },
-    test_fixtures::{personal_vault, seed_ready_personal_vault, TEST_VAULT_ID, TEST_VAULT_KEY},
+    test_fixtures::{personal_vault, TEST_VAULT_ID, TEST_VAULT_KEY},
     ItemDraft, LoginItemData,
 };
 use async_trait::async_trait;
 use bittery_crypto_core::{encrypt_with_aad, AadContext};
-use create::{create_item_fingerprint, item_operation_fingerprint, share_operation_fingerprint};
+use create::{create_item_fingerprint, item_operation_fingerprint};
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, VecDeque},
@@ -302,10 +302,6 @@ pub(super) struct FakeServer {
     pub(super) created_items: Mutex<Vec<StoredItem>>,
     /// Authoritative Attachment rows returned by the Item-scoped paginated route.
     pub(super) attachments: Mutex<Vec<Value>>,
-    /// Explicit Attachment authority pages, consumed only after a request succeeds.
-    pub(super) attachment_pages: Mutex<VecDeque<Value>>,
-    /// Per-request faults for Attachment authority; `None` lets that request reach its page.
-    pub(super) attachment_faults: Mutex<VecDeque<Option<Fault>>>,
     pub(super) faults: Mutex<VecDeque<Fault>>,
     /// Faults for the authoritative Item read, so reconciliation can fail after a real outcome.
     pub(super) item_faults: Mutex<VecDeque<Fault>>,
@@ -340,8 +336,6 @@ impl FakeServer {
             outcomes: Mutex::new(BTreeMap::new()),
             created_items: Mutex::new(Vec::new()),
             attachments: Mutex::new(Vec::new()),
-            attachment_pages: Mutex::new(VecDeque::new()),
-            attachment_faults: Mutex::new(VecDeque::new()),
             faults: Mutex::new(VecDeque::new()),
             item_faults: Mutex::new(VecDeque::new()),
             outcome_faults: Mutex::new(VecDeque::new()),
@@ -377,22 +371,6 @@ impl FakeServer {
 
     pub(super) fn set_attachment_authority(&self, attachments: Vec<Value>) {
         *self.attachments.lock().unwrap() = attachments;
-    }
-
-    pub(super) fn script_attachment_page(
-        &self,
-        attachments: Vec<Value>,
-        next_cursor: Option<&str>,
-    ) {
-        self.attachment_pages.lock().unwrap().push_back(json!({
-            "items": attachments,
-            "hasMore": next_cursor.is_some(),
-            "nextCursor": next_cursor,
-        }));
-    }
-
-    pub(super) fn script_attachment_faults(&self, faults: impl IntoIterator<Item = Option<Fault>>) {
-        self.attachment_faults.lock().unwrap().extend(faults);
     }
 
     pub(super) fn answer_next_mutation_with(&self, body: Vec<u8>) {
@@ -565,13 +543,7 @@ impl FakeServer {
         let Some(operation_id) = request.header("idempotency-key") else {
             return completed(400, b"{}".to_vec());
         };
-        let item_id = request
-            .url
-            .trim_end_matches("/share-links")
-            .rsplit('/')
-            .next()
-            .unwrap();
-        let fingerprint = share_operation_fingerprint(item_id, &request.body).0;
+        let fingerprint = crate::replica::Sha256Fingerprint::of_bytes(&request.body).0;
         let mut outcomes = self.outcomes.lock().unwrap();
         if let Some(stored) = outcomes.get(operation_id) {
             if stored.fingerprint != fingerprint {
@@ -721,7 +693,12 @@ impl FakeServer {
             }
             return completed(200, outcome_body(operation_id, &stored.result));
         }
-        let result = if let Some(code) = self.rejections.lock().unwrap().pop_front() {
+        let rejection = self.rejections.lock().unwrap().pop_front().or_else(|| {
+            (operation_kind == crate::replica::OperationKind::MoveItem)
+                .then(|| self.move_conflict(item_id, expected_version, &request.body))
+                .flatten()
+        });
+        let result = if let Some(code) = rejection {
             StoredResult::ExistingItemRejected { kind, code }
         } else {
             let mut items = self.created_items.lock().unwrap();
@@ -752,6 +729,24 @@ impl FakeServer {
                     crate::replica::OperationKind::RestoreItem => item.deleted_at = None,
                     crate::replica::OperationKind::MoveItem => {
                         item.vault_id = body["targetVaultId"].as_str().unwrap().to_owned();
+                        for file in self.attachments.lock().unwrap().iter_mut() {
+                            let moved = body["attachments"]
+                                .as_array()
+                                .unwrap()
+                                .iter()
+                                .find(|moved| moved["attachmentId"] == file["id"]);
+                            let Some(Value::Object(moved)) = moved else {
+                                continue;
+                            };
+                            for (field, value) in moved {
+                                if file.get(field).is_some() {
+                                    file[field] = value.clone();
+                                }
+                            }
+                            file["vaultId"] = body["targetVaultId"].clone();
+                            file["envelopeVersion"] =
+                                json!(moved["expectedEnvelopeVersion"].as_i64().unwrap() + 1);
+                        }
                         item.encrypted_data = body["encryptedData"].as_str().unwrap().to_owned();
                         item.encryption_iv = body["encryptionIv"].as_str().unwrap().to_owned();
                         item.encryption_algorithm =
@@ -786,6 +781,62 @@ impl FakeServer {
             return json!({ "type": "networkFailure" });
         }
         completed(200, outcome_body(operation_id, &result))
+    }
+
+    /// A Move needs the current Item version and names exactly the files the Item has.
+    fn move_conflict(&self, item_id: &str, version: i32, body: &[u8]) -> Option<&'static str> {
+        let body: Value = serde_json::from_slice(body).unwrap();
+        let files = |rows: &[Value], id: &str, version: &str| {
+            let mut files: Vec<_> = rows
+                .iter()
+                .map(|row| (row[id].to_string(), row[version].to_string()))
+                .collect();
+            files.sort();
+            files
+        };
+        let current = self.attachments.lock().unwrap().clone();
+        let current: Vec<_> = current
+            .into_iter()
+            .filter(|file| file["itemId"] == item_id)
+            .collect();
+        let named = body["attachments"].as_array().unwrap();
+        if files(&current, "id", "envelopeVersion")
+            != files(named, "attachmentId", "expectedEnvelopeVersion")
+        {
+            return Some("attachment_state_conflict");
+        }
+        let items = self.created_items.lock().unwrap();
+        let item = items.iter().find(|item| item.id == item_id);
+        item.is_some_and(|item| item.version != version)
+            .then_some("item_version_conflict")
+    }
+
+    /// `POST /api/v1/attachments/{attachmentId}/download-urls`.
+    fn handle_download_grant(&self, request: &RecordedRequest) -> Value {
+        let id = request.url.rsplit('/').nth(1).unwrap();
+        let files = self.attachments.lock().unwrap();
+        let file = files.iter().find(|file| file["id"] == id).unwrap();
+        let mut grant = json!({
+            "attachmentId": id,
+            "downloadUrl": "https://objects.example.test/attachment",
+        });
+        for field in [
+            "itemId",
+            "vaultId",
+            "blobVaultId",
+            "storageKey",
+            "envelopeVersion",
+            "uploadedBy",
+            "encryptedName",
+            "encryptedContentType",
+            "encryptionIv",
+            "encryptedContentTypeIv",
+            "encryptionAlgorithm",
+            "fileSize",
+        ] {
+            grant[field] = file[field].clone();
+        }
+        completed(200, serde_json::to_vec(&grant).unwrap())
     }
 
     /// `GET /api/v1/operations/{operationId}`: the retained outcome, after a lost response.
@@ -859,15 +910,6 @@ impl FakeServer {
     pub(super) fn handle_attachments(&self, request: &RecordedRequest) -> Value {
         if !self.authorized(request) {
             return completed(401, b"{}".to_vec());
-        }
-        if let Some(fault) = self.attachment_faults.lock().unwrap().pop_front().flatten() {
-            return match fault {
-                Fault::NetworkFailure => json!({ "type": "networkFailure" }),
-                Fault::Status(status) => completed(status, b"{}".to_vec()),
-            };
-        }
-        if let Some(page) = self.attachment_pages.lock().unwrap().pop_front() {
-            return completed(200, serde_json::to_vec(&page).unwrap());
         }
         completed(
             200,
@@ -1067,6 +1109,8 @@ impl crate::http_transport::SerializedHttpExecutor for FakeServer {
             self.handle_create(&request)
         } else if request.method == "POST" && request.url.ends_with("/share-links") {
             self.handle_share(&request)
+        } else if request.method == "POST" && request.url.ends_with("/download-urls") {
+            self.handle_download_grant(&request)
         } else if request.method != "GET" && request.url.contains("/api/v1/items/item-existing") {
             self.handle_existing_item_mutation(&request)
         } else if request.method == "GET" && request.url.contains("/api/v1/sync/changes") {
@@ -1152,6 +1196,71 @@ enum SeedAuthority {
 }
 
 async fn seeded_inner(hold_time: bool, authority: SeedAuthority) -> Harness {
+    let vaults = |team| {
+        let mut vault = personal_vault(TEST_VAULT_ID, USER);
+        if team {
+            vault.vault_type = AuthorityVaultType::Team;
+            vault.name = "Shared".into();
+        }
+        vec![vault]
+    };
+    match authority {
+        SeedAuthority::Empty => seeded_with(hold_time, vaults(false), vec![]).await,
+        SeedAuthority::TeamVault => seeded_with(hold_time, vaults(true), vec![]).await,
+        SeedAuthority::ExistingItem {
+            deleted,
+            include_target_vault,
+        } => {
+            let mut vaults = vaults(false);
+            if include_target_vault {
+                vaults.push(personal_vault("vault-2", USER));
+            }
+            let mut item = existing_item();
+            item.deleted_at = deleted.then(|| "2026-08-24T00:00:00Z".into());
+            seeded_with(hold_time, vaults, vec![item]).await
+        }
+    }
+}
+
+/// The Login `item-existing` as the first Vault holds it.
+pub(super) fn existing_item() -> AuthorityItemRecord {
+    let sealed = encrypt_with_aad(
+        &super::create::item_plaintext(&draft()).unwrap(),
+        &TEST_VAULT_KEY,
+        &AadContext {
+            vault_id: TEST_VAULT_ID.into(),
+            entity_id: "item-existing".into(),
+            entity_type: "item".into(),
+            version: 1,
+            user_id: USER.into(),
+        },
+    )
+    .unwrap();
+    AuthorityItemRecord {
+        id: "item-existing".into(),
+        vault_id: TEST_VAULT_ID.into(),
+        category: AuthorityItemCategory::Login,
+        favorite: false,
+        encrypted_data: sealed.ciphertext,
+        encryption_iv: sealed.iv,
+        encryption_algorithm: sealed.algorithm,
+        version: 1,
+        encryption_version: 1,
+        encrypted_by_user_id: USER.into(),
+        last_modified_by: USER.into(),
+        created_at: "2026-08-23T00:00:00Z".into(),
+        updated_at: "2026-08-23T00:00:00Z".into(),
+        deleted_at: None,
+        attachments: Vec::new(),
+    }
+}
+
+/// An unlocked Account whose Device and Server both hold exactly these Vaults and Items.
+pub(super) async fn seeded_with(
+    hold_time: bool,
+    vaults: Vec<AuthorityVaultRecord>,
+    items: Vec<AuthorityItemRecord>,
+) -> Harness {
     let state = InMemoryReplica::default();
     let account_id = AccountId::from(ACCOUNT);
     state
@@ -1161,61 +1270,14 @@ async fn seeded_inner(hold_time: bool, authority: SeedAuthority) -> Harness {
             Incarnation::from(INCARNATION),
         )
         .unwrap();
-    match authority {
-        SeedAuthority::Empty => seed_ready_personal_vault(&state, &account_id).unwrap(),
-        SeedAuthority::TeamVault => {
-            let mut vault = personal_vault(TEST_VAULT_ID, USER);
-            vault.vault_type = AuthorityVaultType::Team;
-            vault.name = "Shared".into();
-            state
-                .seed_ready_authority(&account_id, vec![vault], vec![])
-                .unwrap();
-        }
-        SeedAuthority::ExistingItem {
-            deleted,
-            include_target_vault,
-        } => {
-            let sealed = encrypt_with_aad(
-                &super::create::item_plaintext(&draft()).unwrap(),
-                &TEST_VAULT_KEY,
-                &AadContext {
-                    vault_id: TEST_VAULT_ID.into(),
-                    entity_id: "item-existing".into(),
-                    entity_type: "item".into(),
-                    version: 1,
-                    user_id: USER.into(),
-                },
-            )
-            .unwrap();
-            let mut vaults = vec![personal_vault(TEST_VAULT_ID, USER)];
-            if include_target_vault {
-                vaults.push(personal_vault("vault-2", USER));
-            }
-            state
-                .seed_ready_authority(
-                    &account_id,
-                    vaults,
-                    vec![AuthorityItemRecord {
-                        id: "item-existing".into(),
-                        vault_id: TEST_VAULT_ID.into(),
-                        category: AuthorityItemCategory::Login,
-                        favorite: false,
-                        encrypted_data: sealed.ciphertext,
-                        encryption_iv: sealed.iv,
-                        encryption_algorithm: sealed.algorithm,
-                        version: 1,
-                        encryption_version: 1,
-                        encrypted_by_user_id: USER.into(),
-                        last_modified_by: USER.into(),
-                        created_at: "2026-08-23T00:00:00Z".into(),
-                        updated_at: "2026-08-23T00:00:00Z".into(),
-                        deleted_at: deleted.then(|| "2026-08-24T00:00:00Z".into()),
-                        attachments: Vec::new(),
-                    }],
-                )
-                .unwrap();
-        }
-    }
+    let attachments = items
+        .iter()
+        .flat_map(|item| &item.attachments)
+        .map(|attachment| serde_json::to_value(attachment).unwrap())
+        .collect();
+    state
+        .seed_ready_authority(&account_id, vaults, items)
+        .unwrap();
     let seeded_server_items = state
         .snapshot(&account_id)
         .unwrap()
@@ -1247,6 +1309,7 @@ async fn seeded_inner(hold_time: bool, authority: SeedAuthority) -> Harness {
     let platform = MemoryPlatform::new();
     let server = FakeServer::new();
     *server.created_items.lock().unwrap() = seeded_server_items;
+    server.set_attachment_authority(attachments);
     let clock = TestClock::new();
     let timer = if hold_time {
         TestTimer::holding(clock.clone())

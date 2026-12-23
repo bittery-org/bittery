@@ -18,11 +18,6 @@ type SeedableRuntime = WebClientRuntimeLike & {
 		serverUrl: string,
 		mode: string,
 	): Promise<string>;
-	seedVaultRetirementTestHistory(
-		serverUrl: string,
-		artifacts: unknown,
-		ready: (history: string) => void,
-	): Promise<void>;
 	seedCreateVaultTestAuthority(
 		serverUrl: string,
 		secondAccount?: boolean,
@@ -30,55 +25,26 @@ type SeedableRuntime = WebClientRuntimeLike & {
 };
 
 class JoinedCreateVaultRuntime implements WebClientRuntimeLike {
-	private constructor(
-		private readonly inner: SeedableRuntime,
-		private readonly artifacts: unknown,
-	) {}
+	private constructor(private readonly inner: SeedableRuntime) {}
 
-	static withConfiguredAttachmentMovePreparation(
+	static withConfiguredHost(
 		...args: Parameters<
-			NonNullable<
-				RuntimeWasm["WebClientRuntime"]["withConfiguredAttachmentMovePreparation"]
-			>
+			NonNullable<RuntimeWasm["WebClientRuntime"]["withConfiguredHost"]>
 		>
 	) {
 		const bindings = (globalThis as { joinedBindings: RuntimeWasm })
 			.joinedBindings;
 		const construct = bindings.WebClientRuntime
-			.withConfiguredAttachmentMovePreparation as unknown as (
+			.withConfiguredHost as unknown as (
 			...values: unknown[]
 		) => SeedableRuntime;
 		return new JoinedCreateVaultRuntime(
 			construct.call(bindings.WebClientRuntime, ...args),
-			args[4],
 		);
 	}
 
 	async open(): Promise<void> {
-		const retirement = new URL(self.location.href).searchParams.get(
-			"vaultRetirement",
-		);
-		try {
-			await this.inner.open();
-		} catch (error) {
-			if (retirement !== null)
-				await fetch("/retirement-open-error", {
-					method: "POST",
-					body: String(error),
-				});
-			throw error;
-		}
-		if (retirement === "restore") return;
-		if (retirement === "seed") {
-			await this.inner.seedVaultRetirementTestHistory(
-				self.location.origin,
-				this.artifacts,
-				(history) => {
-					void fetch("/retirement-history", { method: "POST", body: history });
-				},
-			);
-			return;
-		}
+		await this.inner.open();
 		if (
 			new URL(self.location.href).searchParams.get("archiveAttachment") === "1"
 		) {

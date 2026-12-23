@@ -1,4 +1,8 @@
-import type { ApiClient, SyncBootstrapPage } from "@bittery/api-contract";
+import type {
+	ApiClient,
+	MoveAttachment,
+	SyncBootstrapPage,
+} from "@bittery/api-contract";
 import type { CryptoPort, KeyRef } from "@bittery/crypto-port";
 import { getDefaultServerUrl } from "@bittery/shared/api-client-factory";
 import type { EncryptedItemPayload } from "@bittery/shared/item-mapping";
@@ -30,6 +34,7 @@ import type {
 	ItemSyncCommand,
 	VaultSummary,
 } from "@bittery/types";
+import { resealAttachment } from "./attachment-crypto";
 import { getTravelModeEnforcer } from "./travel-mode-enforcer";
 import { isVaultHidden } from "./travel-mode-service";
 import type { ItemWriteScope, VaultCrypto } from "./vault-crypto";
@@ -69,6 +74,26 @@ export interface BootstrapItemsClient {
 	sync: {
 		bootstrap(input: BootstrapRequest): Promise<{ data: SyncBootstrapPage }>;
 	};
+}
+
+function movedAttachments(
+	attachments: CachedAttachment[] | undefined,
+	moved: readonly MoveAttachment[] | undefined,
+	targetVaultId: string,
+): CachedAttachment[] | undefined {
+	return attachments?.map((attachment) => {
+		const resealed = moved?.find(
+			(entry) => entry.attachmentId === attachment.id,
+		);
+		if (!resealed) return attachment;
+		const { attachmentId, expectedEnvelopeVersion, ...sealed } = resealed;
+		return {
+			...attachment,
+			...sealed,
+			vaultId: targetVaultId,
+			envelopeVersion: expectedEnvelopeVersion + 1,
+		};
+	});
 }
 
 /** Internal account-bound storage and crypto engine. Public callers use VaultRepository. */
@@ -461,11 +486,16 @@ export class AccountVaultReplica {
 				if (!payload) {
 					throw new Error(`Missing ${command.type} projection data`);
 				}
-				return withEncryptedPayload(base, payload, {
-					vaultId:
-						command.type === "move"
-							? (command.targetVaultId ?? base.vaultId)
-							: base.vaultId,
+				const vaultId =
+					command.type === "move"
+						? (command.targetVaultId ?? base.vaultId)
+						: base.vaultId;
+				const attachments =
+					command.type === "move"
+						? movedAttachments(base.attachments, command.attachments, vaultId)
+						: base.attachments;
+				return withEncryptedPayload({ ...base, attachments }, payload, {
+					vaultId,
 					// Distinct fields that coincide here: an update/move binds its ciphertext to the
 					// base version + 1, which is exactly the version the CAS-guarded server write lands
 					// on. They are not interchangeable in general — the server advances `version` alone
@@ -961,46 +991,6 @@ export class AccountVaultReplica {
 		await this.rebuildItemProjection(acknowledgement.entityId);
 	}
 
-	/**
-	 * `decryptedData` is the plaintext the caller sealed into
-	 * `newEncryptedPayload`. Re-deriving the encryption context here to decrypt
-	 * it back would race the inbound sync stream: an item event landing between
-	 * sealing and this write bumps `existing.version`, and the re-derived AAD no
-	 * longer matches the sealed one.
-	 */
-	async moveItem(
-		itemId: string,
-		targetVaultId: string,
-		newEncryptedPayload: EncryptedPayload,
-		decryptedData: DecryptedItemData,
-	): Promise<void> {
-		const existing = this.items.get(itemId);
-		if (!existing) {
-			return;
-		}
-
-		const next: VaultRepositoryItem = {
-			...existing,
-			...decryptedData,
-			vaultId: targetVaultId,
-			updatedAt: new Date().toISOString(),
-			version: existing.version + 1,
-			encryptionVersion: newEncryptedPayload.encryptionVersion,
-			encryptedByUserId: newEncryptedPayload.encryptedByUserId,
-			_encrypted: {
-				data: newEncryptedPayload.ciphertext,
-				iv: newEncryptedPayload.iv,
-				algorithm: newEncryptedPayload.algorithm,
-			},
-			vault: this.getVaultView(targetVaultId),
-		};
-
-		this.items.set(itemId, next);
-		this.authoritativeItems.set(itemId, this.toCachedItem(next));
-		await this.persistItem(this.toCachedItem(next));
-		this.emit();
-	}
-
 	async hydrate(): Promise<void> {
 		if (this.hydrating || (await this.isLocked())) {
 			return;
@@ -1377,6 +1367,38 @@ export class AccountVaultReplica {
 		}
 		await this.itemCache.clearItemCache(this.accountId);
 		this.clear();
+	}
+
+	/** Encrypts every file of an Item for another Vault, as this replica knows them now. */
+	async resealAttachments(
+		itemId: string,
+		targetVaultId: string,
+	): Promise<MoveAttachment[]> {
+		const item = this.items.get(itemId);
+		if (!item?.attachments?.length) return [];
+		const sourceKey = await this.decryptVaultKey(item.vaultId);
+		try {
+			const targetKey = await this.decryptVaultKey(targetVaultId);
+			try {
+				const resealed: MoveAttachment[] = [];
+				for (const attachment of item.attachments) {
+					resealed.push(
+						await resealAttachment(
+							this.vaultCrypto,
+							sourceKey,
+							targetKey,
+							targetVaultId,
+							attachment,
+						),
+					);
+				}
+				return resealed;
+			} finally {
+				await this.crypto.destroyKey(targetKey);
+			}
+		} finally {
+			await this.crypto.destroyKey(sourceKey);
+		}
 	}
 
 	async encryptWithVaultKey(

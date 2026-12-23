@@ -6,6 +6,7 @@ const metadata: AttachmentMeta = {
 	id: "attachment-1",
 	itemId: "item-1",
 	vaultId: "vault-1",
+	blobVaultId: "vault-1",
 	storageKey: "blob-1",
 	encryptedAttachmentKey: "wrapped-key",
 	attachmentKeyIv: "key-iv",

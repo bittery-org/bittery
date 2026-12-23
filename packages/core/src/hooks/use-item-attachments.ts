@@ -26,6 +26,7 @@ import {
 	encryptAttachmentName,
 	encryptAttachmentParts,
 	parseAttachmentBlobEnvelope,
+	storedAttachmentScope,
 	unwrapAttachmentKey,
 } from "../services/attachment-crypto";
 import { useItem } from "./use-item";
@@ -34,6 +35,8 @@ export interface AttachmentMeta {
 	id: string;
 	itemId: string;
 	vaultId: string;
+	/** The Vault the file was uploaded to. A Move keeps it. */
+	blobVaultId: string;
 	storageKey: string;
 	encryptedAttachmentKey: string;
 	attachmentKeyIv: string;
@@ -177,13 +180,7 @@ export function useItemAttachments(
 		attachment: AttachmentMeta,
 	): Promise<DecryptedAttachment> {
 		return withVaultKey(async (vaultKey) => {
-			const contextUserId = attachment.uploadedBy;
-			const scope = {
-				vaultId: attachment.vaultId,
-				attachmentId: attachment.id,
-				userId: contextUserId,
-				envelopeVersion: attachment.envelopeVersion,
-			};
+			const scope = storedAttachmentScope(attachment);
 			const attachmentKey = await unwrapAttachmentKey(
 				vaultCrypto,
 				vaultKey,
@@ -242,6 +239,7 @@ export function useItemAttachments(
 				// Encrypt blob, name and content-type (each with its own IV) in one shot.
 				const scope = {
 					vaultId,
+					blobVaultId: vaultId,
 					attachmentId: upload.attachmentId,
 					userId,
 					envelopeVersion: ATTACHMENT_ENVELOPE_VERSION,
@@ -305,13 +303,7 @@ export function useItemAttachments(
 	const downloadMutation = useMutation({
 		mutationFn: async (attachment: AttachmentMeta) => {
 			return withVaultKey(async (vaultKey) => {
-				const contextUserId = attachment.uploadedBy;
-				const scope = {
-					vaultId: attachment.vaultId,
-					attachmentId: attachment.id,
-					userId: contextUserId,
-					envelopeVersion: attachment.envelopeVersion,
-				};
+				const scope = storedAttachmentScope(attachment);
 				const attachmentKey = await unwrapAttachmentKey(
 					vaultCrypto,
 					vaultKey,
@@ -383,13 +375,7 @@ export function useItemAttachments(
 				throw new Error("Attachment metadata not found");
 			}
 			return withVaultKey(async (vaultKey, vaultKeyVersion) => {
-				const contextUserId = attachment.uploadedBy;
-				const scope = {
-					vaultId: attachment.vaultId,
-					attachmentId: attachment.id,
-					userId: contextUserId,
-					envelopeVersion: attachment.envelopeVersion,
-				};
+				const scope = storedAttachmentScope(attachment);
 				const attachmentKey = await unwrapAttachmentKey(
 					vaultCrypto,
 					vaultKey,

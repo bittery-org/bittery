@@ -419,7 +419,7 @@ async fn duplicate_reads_a_failed_overlay_without_inventing_confirmed_authority(
         .find(|operation| operation.operation_id == operation_id)
         .unwrap()
         .request_fingerprint;
-    commit_move_mutation(
+    commit_mutation(
         &runtime,
         &account_id,
         PlanMutation::RetainRejection {

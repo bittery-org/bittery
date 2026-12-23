@@ -18,6 +18,7 @@ import type {
 	CreateItemOperationOutcome,
 	ItemCategory,
 	ItemPayload,
+	MoveAttachment,
 	VaultType,
 } from "@bittery/api-contract";
 
@@ -183,6 +184,8 @@ export interface ItemSyncCommand {
 	 */
 	category?: ItemCategory;
 	encryptedPayload?: ItemSyncEncryptedPayload;
+	/** Only a `move` carries it: every file of the Item, encrypted for the target Vault. */
+	attachments?: readonly MoveAttachment[];
 	favorite?: boolean;
 	baseVersion: number;
 	timestamp: number;

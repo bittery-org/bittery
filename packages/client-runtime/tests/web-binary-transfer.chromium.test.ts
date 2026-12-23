@@ -27,7 +27,7 @@ describe("binary transfer adapter in an actual MV3 service worker", () => {
 		const arrivalPromises = new Map<string, Promise<void>>();
 		const releases = new Map<string, () => void>();
 		const releasePromises = new Map<string, Promise<void>>();
-		for (const id of ["first", "second", "foreground", "durable"]) {
+		for (const id of ["first", "second"]) {
 			arrivalPromises.set(
 				id,
 				new Promise((resolve) => arrivals.set(id, resolve)),
@@ -103,25 +103,29 @@ describe("binary transfer adapter in an actual MV3 service worker", () => {
 				context.serviceWorkers()[0] ??
 				(await context.waitForEvent("serviceworker"));
 			const uploadUrl = `http://127.0.0.1:${server.port}/upload`;
-			await worker.evaluate(
-				({ uploadUrl }) =>
-					globalThis.startBinaryTransferUpload(
-						"first",
-						uploadUrl,
-						"generation-first",
-					),
-				{ uploadUrl },
+			const start = (name: string, body: number[], ciphertextSha256: string) =>
+				worker.evaluate(
+					({ name, uploadUrl, body, ciphertextSha256 }) =>
+						globalThis.startBinaryTransferUpload(
+							name,
+							uploadUrl,
+							body,
+							ciphertextSha256,
+						),
+					{ name, uploadUrl, body, ciphertextSha256 },
+				);
+			await start(
+				"first",
+				[1, 2, 3],
+				"039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81",
 			);
 			await arrivalPromises.get("first");
 
-			const secondStart = worker.evaluate(
-				({ uploadUrl }) =>
-					globalThis.startBinaryTransferUpload(
-						"second",
-						uploadUrl,
-						"generation-second",
-					),
-				{ uploadUrl },
+			// The spool holds one file at a time, also while its response is pending.
+			const secondStart = start(
+				"second",
+				[4, 5, 6],
+				"787c798e39a5bc1910355bae6d0cd87a36b2e10fd0202a83e3bb6b005da83472",
 			);
 			const secondState = await Promise.race([
 				arrivalPromises.get("second")?.then(() => "arrived" as const),
@@ -131,87 +135,38 @@ describe("binary transfer adapter in an actual MV3 service worker", () => {
 			]);
 			expect(secondState).toBe("blocked");
 
-			const cancelled = await worker.evaluate(() =>
-				globalThis.cancelBinaryTransferUpload("first"),
+			// Aborting also removes the spooled file, which waits for its turn after the second.
+			const aborted = worker.evaluate(() =>
+				globalThis.abortBinaryTransferUpload("first"),
 			);
-			expect(cancelled).toEqual({
-				cancel: { type: "cancelled" },
-				finish: { type: "cancelled" },
-			});
 			await arrivalPromises.get("second");
 			releases.get("second")?.();
+			expect(await aborted).toEqual({ type: "cancelled" });
 			await secondStart;
-			const completed = await worker.evaluate(() =>
-				globalThis.awaitBinaryTransferUpload("second"),
-			);
-			expect(completed).toEqual({
-				finish: { type: "uploadFinished" },
-				scriptHeaderNames: ["content-type", "x-amz-checksum-sha256"],
-			});
-			const foreground = worker.evaluate(
-				({ uploadUrl }) =>
-					globalThis.runForegroundAttachmentUpload(
-						"account-browser",
-						"attachment-browser",
-						uploadUrl,
-					),
-				{ uploadUrl },
-			);
-			await arrivalPromises.get("foreground");
-			releases.get("foreground")?.();
-			expect(await foreground).toEqual({
+			expect(
+				await worker.evaluate(() =>
+					globalThis.awaitBinaryTransferUpload("second"),
+				),
+			).toEqual({
 				type: "uploaded",
 				ciphertextSha256:
 					"787c798e39a5bc1910355bae6d0cd87a36b2e10fd0202a83e3bb6b005da83472",
 			});
-			for (const id of ["first", "second"]) {
-				expect(observed.get(id)).toEqual({
-					body: [1, 2, 3],
-					contentLength: "3",
-					contentType: "application/octet-stream",
-					checksumSha256: "A5BYxvLAy0ksUzsKTRTvd8wPeKvMztUofYShogEc+4E=",
-				});
-			}
-			expect(observed.get("foreground")).toEqual({
+			expect(observed.get("first")).toEqual({
+				body: [1, 2, 3],
+				contentLength: "3",
+				contentType: "application/octet-stream",
+				checksumSha256: null,
+			});
+			expect(observed.get("second")).toEqual({
 				body: [4, 5, 6],
 				contentLength: "3",
 				contentType: "application/octet-stream",
 				checksumSha256: null,
 			});
-			const durableHeaders = [
-				{ name: "Content-Length", value: "3" },
-				{ name: "Content-Type", value: "application/octet-stream" },
-				{
-					name: "x-amz-checksum-sha256",
-					value: "A5BYxvLAy0ksUzsKTRTvd8wPeKvMztUofYShogEc+4E=",
-				},
-			];
-			releases.get("durable")?.();
-			await worker.evaluate(
-				({ uploadUrl, durableHeaders }) =>
-					globalThis.startBinaryTransferUpload(
-						"durable",
-						uploadUrl,
-						"generation-durable",
-						durableHeaders,
-					),
-				{ uploadUrl, durableHeaders },
-			);
-			const durable = await worker.evaluate(() =>
-				globalThis.awaitBinaryTransferUpload("durable"),
-			);
-			expect(durable.finish).toEqual({ type: "uploadFinished" });
-			expect(observed.get("durable")).toEqual({
-				body: [1, 2, 3],
-				contentLength: "3",
-				contentType: "application/octet-stream",
-				checksumSha256: durableHeaders[2].value,
-			});
 		} finally {
 			releases.get("first")?.();
 			releases.get("second")?.();
-			releases.get("foreground")?.();
-			releases.get("durable")?.();
 			await context.close();
 			server.stop(true);
 		}

@@ -1093,7 +1093,7 @@ describe("Runtime client requests", () => {
 		});
 	});
 
-	test("keeps Share creation and delivery acknowledgement explicitly Account-scoped", async () => {
+	test("returns a new share link, or why there is none", async () => {
 		const transport = createFakeRuntimeTransport();
 		const client = createRuntimeClient({ transport });
 
@@ -1117,43 +1117,35 @@ describe("Runtime client requests", () => {
 				isOneTimeUse: false,
 			},
 		});
-		transport.answer({
-			type: "succeeded",
-			value: {
-				type: "accepted",
-				operationId: "operation-share",
-				itemId: "item-share",
-				replicaRevision: "8",
-			},
-		});
-		expect(await creating).toEqual({
-			operationId: "operation-share",
-			itemId: "item-share",
-			replicaRevision: "8",
-		});
-
-		const acknowledging = client.acknowledgeShareResult({
+		const created = {
+			type: "shareLinkCreated",
 			accountId: "account-share",
-			operationId: "operation-share",
+			itemId: "item-share",
+			link: {
+				shareLinkId: "share-1",
+				shareUrl: "https://app.example.test/share/token#key",
+				expiresAt: "2099-01-02T03:04:05Z",
+			},
+		} as const;
+		transport.answer({ type: "succeeded", value: created });
+		expect(await creating).toEqual(created);
+
+		const refused = client.createShare({
+			accountId: "account-share",
+			itemId: "item-share",
+			draft: {
+				accessMode: "anyone",
+				expiresIn: "7days",
+				isOneTimeUse: false,
+			},
 		});
 		await transport.settled();
-		expect(transport.pendingRequests()[0]?.request).toEqual({
-			type: "acknowledgeShareResult",
-			accountId: "account-share",
-			operationId: "operation-share",
-		});
-		transport.answer({
-			type: "succeeded",
-			value: {
-				type: "shareResultAcknowledged",
-				accountId: "account-share",
-				operationId: "operation-share",
-			},
-		});
-		expect(await acknowledging).toEqual({
-			accountId: "account-share",
-			operationId: "operation-share",
-		});
+		const refusal = {
+			type: "shareLinkRefused",
+			reason: "limitReached",
+		} as const;
+		transport.answer({ type: "succeeded", value: refusal });
+		expect(await refused).toEqual(refusal);
 	});
 
 	test("forwards the closed create-Vault request and exposes one shared writable catalog", async () => {

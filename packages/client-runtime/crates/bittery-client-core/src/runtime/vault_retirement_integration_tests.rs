@@ -704,20 +704,11 @@ impl AttachmentDownloadSinkPort for ReadmissionSource {
     }
 }
 #[async_trait]
-impl AttachmentMoveTransferPort for ReadmissionSource {
-    async fn open_source(
+impl AttachmentDownloadTransferPort for ReadmissionSource {
+    async fn open(
         &self,
-        _: AttachmentMoveDownloadRequest,
-    ) -> Result<Box<dyn AttachmentMoveDownload>, AttachmentMoveTransferError> {
-        panic!("no transfer in readmission test")
-    }
-    async fn open_upload(
-        &self,
-        _: &AccountId,
-        _: &str,
-        _: &AttachmentMoveUploadGrant,
-        _: &crate::AttachmentArtifactOwner,
-    ) -> Result<Box<dyn AttachmentMoveUpload>, AttachmentMoveTransferError> {
+        _: AttachmentDownloadBinaryRequest,
+    ) -> Result<Box<dyn AttachmentDownloadBinary>, AttachmentTransferError> {
         panic!("no transfer in readmission test")
     }
 }

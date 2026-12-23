@@ -160,18 +160,15 @@ class FocusedDownloadRuntime {
 
 const wasm: RuntimeWasm = {
 	WebClientRuntime: {
-		withConfiguredAttachmentMovePreparation(
+		withConfiguredHost(
 			_replica,
 			_platform,
 			_http,
 			_cancel,
-			_artifact,
 			binary,
-			_lease,
 			_client,
 			_platformName,
 			_version,
-			_lifecycle,
 			sink,
 		) {
 			return new FocusedDownloadRuntime(sink, binary);

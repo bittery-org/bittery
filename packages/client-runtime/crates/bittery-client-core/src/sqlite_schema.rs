@@ -13,24 +13,6 @@ impl From<rusqlite::Error> for SqliteSchemaProblem {
     }
 }
 
-/// Admits an unstamped database only when it is empty or already has exactly `schema`.
-/// The artifact owners create their tables after this check and never alter an existing layout.
-pub(crate) fn admit_unversioned(
-    connection: &Connection,
-    schema: &str,
-) -> Result<(), SqliteSchemaProblem> {
-    for stamp in ["application_id", "user_version"] {
-        let value: i32 = connection.pragma_query_value(None, stamp, |row| row.get(0))?;
-        if value != 0 {
-            return Err(SqliteSchemaProblem::Unsupported);
-        }
-    }
-    match validate(connection, "") {
-        Err(SqliteSchemaProblem::Unsupported) => validate(connection, schema),
-        empty => empty,
-    }
-}
-
 /// Compares every declared object, column, index and foreign key with `schema`, which is trusted
 /// adapter-owned SQL.
 pub fn validate(database: &Connection, schema: &str) -> Result<(), SqliteSchemaProblem> {

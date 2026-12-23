@@ -8,12 +8,11 @@ mod platform_storage;
 // Ticket 19 keeps Server authentication policy behind one typed Rust-owned HTTP seam.
 mod account_email;
 mod binary_transfer_integrity;
-pub use binary_transfer_integrity::AttachmentUploadIntegrity;
+pub use binary_transfer_integrity::{AttachmentUploadIntegrity, BINARY_TRANSFER_CHUNK_BYTES};
 mod auth_http;
 // Ticket 19 keeps the complete unchanged SRP/KDF ceremony behind one private deep module.
 mod authentication;
 // Ticket 19 keeps compatibility wrapping and time conversion private until Account installation.
-mod attachment_artifact_store;
 mod authentication_installation;
 // Ticket 21 slice B needs a wall clock the Runtime can wait on, not only read.
 mod device_timer;
@@ -54,23 +53,6 @@ pub use http_transport::{
 };
 
 pub use account_email::{normalize_account_email, NormalizedAccountEmail};
-#[cfg(not(target_arch = "wasm32"))]
-#[doc(hidden)]
-pub use attachment_artifact_store::SqliteAttachmentArtifactStore;
-#[cfg(feature = "binding-test-harness")]
-#[doc(hidden)]
-pub use attachment_artifact_store::{
-    seed_attachment_artifact_recovery_test_history, sweep_attachment_artifact_recovery_test_history,
-};
-#[doc(hidden)]
-pub use attachment_artifact_store::{
-    ArtifactChunkWrite, ArtifactPublication, AttachmentArtifactOwner, AttachmentArtifactStore,
-    AttachmentArtifactStoreRequest, AttachmentArtifactStoreResponse, ExclusiveStartupBoundary,
-    ProvisionalAttachmentArtifactRecovery, ProvisionalAttachmentArtifactScope,
-    ProvisionalAttachmentArtifactStore, ProvisionalAttachmentArtifactStoreRequest,
-    ProvisionalAttachmentArtifactStoreResponse, ProvisionalAttachmentArtifactWriter,
-    PublishedArtifactChunk, ARTIFACT_CHUNK_BYTES,
-};
 #[cfg(feature = "generators")]
 #[doc(hidden)]
 pub use platform_storage::platform_storage_contract_schema;
@@ -88,20 +70,20 @@ pub use protocol::{
     AccountUnlockCapabilities, AccountUnlockResult, AccountWaitingReason, ActivityKind, Address,
     AttachmentProjection, AuthenticatorItemData, AvailableVaultMember,
     BiometricAccountAvailability, BiometricAccountUnlock, BiometricFailure, BiometricHardware,
-    BiometricKind, CreateShareDraft, CreateVaultType, CreditCardItemData, CurrentVaultMember,
-    CustomField, CustomFieldKind, DeviceSetupDisclosure, DuplicateSourceGuard, EditableItemDraft,
-    EditableLoginItemData, IdentityItemData, ImportItemDraft, Incarnation, InvitationAdminAction,
-    InvitationCandidate, InvitationComposerData, InvitationComposerVault, InvitationSeatPreview,
-    InvitationSeatPreviewLine, InvitationToken, InvitationUncertainPhase, ItemCategory, ItemDraft,
-    ItemDuplicateGuard, ItemEditGuard, ItemProjection, ItemProjectionStatus, ItemsProjection,
-    LocalDataAccount, LoginItemData, MyInvitationAction, MyTeamInvitation, ObservationControl,
-    ObservationRequest, ObservationSink, OperationProjection, OperationProjectionKind,
-    OperationResolution, OperationsProjection, Passkey, PasskeyStatus, PasskeyStatusReason,
-    PasswordHistoryEntry, PendingShareResult, PendingShareResultsProjection, PhoneNumber,
-    PublicItemDraft, PublicLoginItemData, PublicPasskey, RequestCancellation, RuntimeError,
-    RuntimeErrorCode, RuntimeOutcome, RuntimeProjection, RuntimeRequest, RuntimeResponse,
-    RuntimeStatusProjection, SecureNoteItemData, ServerAccountDeletionOutcome, ShareAccessLog,
-    ShareAccessMode, ShareAllowedEmail, ShareExpiration, ShareLinkStatus, ShareLinkSummary,
+    BiometricKind, CreateShareDraft, CreateVaultType, CreatedShareLink, CreditCardItemData,
+    CurrentVaultMember, CustomField, CustomFieldKind, DeviceSetupDisclosure, DuplicateSourceGuard,
+    EditableItemDraft, EditableLoginItemData, IdentityItemData, ImportItemDraft, Incarnation,
+    InvitationAdminAction, InvitationCandidate, InvitationComposerData, InvitationComposerVault,
+    InvitationSeatPreview, InvitationSeatPreviewLine, InvitationToken, InvitationUncertainPhase,
+    ItemCategory, ItemDraft, ItemDuplicateGuard, ItemEditGuard, ItemProjection,
+    ItemProjectionStatus, ItemsProjection, LocalDataAccount, LoginItemData, MyInvitationAction,
+    MyTeamInvitation, ObservationControl, ObservationRequest, ObservationSink, OperationProjection,
+    OperationProjectionKind, OperationResolution, OperationsProjection, Passkey, PasskeyStatus,
+    PasskeyStatusReason, PasswordHistoryEntry, PhoneNumber, PublicItemDraft, PublicLoginItemData,
+    PublicPasskey, RequestCancellation, RuntimeError, RuntimeErrorCode, RuntimeOutcome,
+    RuntimeProjection, RuntimeRequest, RuntimeResponse, RuntimeStatusProjection,
+    SecureNoteItemData, ServerAccountDeletionOutcome, ShareAccessLog, ShareAccessMode,
+    ShareAllowedEmail, ShareExpiration, ShareLinkStatus, ShareLinkSummary, ShareRefusal,
     TeardownPhase, TeardownScope, TeardownStatus, TotpAlgorithm, TotpDigits,
     TravelModeCommandResult, TravelModeEnforcement, TravelModePolicy, TravelModeProjection,
     UnverifiedVaultMember, VaultExportItem, VaultExportProjection, VaultExportRetirementReason,
@@ -122,14 +104,12 @@ pub use replica::SerializedReplicaExecutor;
 pub use replica::SqliteReplica;
 #[doc(hidden)]
 pub use runtime::{
-    AttachmentDownloadFacade, AttachmentDownloadSink, AttachmentDownloadSinkError,
-    AttachmentDownloadSinkPort, AttachmentMoveAccountLease, AttachmentMoveAccountLeasePort,
-    AttachmentMoveDownload, AttachmentMoveDownloadRequest, AttachmentMovePreparationFacade,
-    AttachmentMoveTransferError, AttachmentMoveTransferPort, AttachmentMoveUpload,
-    AttachmentMoveUploadGrant, AttachmentUploadBinary, AttachmentUploadBinaryOutcome,
-    AttachmentUploadFacade, AttachmentUploadSource, AttachmentUploadSourceError,
-    AttachmentUploadSourcePort, AttachmentUploadTransferPort, LocalDatabases, TeardownHostCleanup,
-    TeardownHostCleanupRequest, TeardownHostCleanupResponse,
+    AttachmentDownloadBinary, AttachmentDownloadBinaryRequest, AttachmentDownloadFacade,
+    AttachmentDownloadSink, AttachmentDownloadSinkError, AttachmentDownloadSinkPort,
+    AttachmentDownloadTransferPort, AttachmentTransferError, AttachmentUploadBinary,
+    AttachmentUploadBinaryOutcome, AttachmentUploadFacade, AttachmentUploadSource,
+    AttachmentUploadSourceError, AttachmentUploadSourcePort, AttachmentUploadTransferPort,
+    LocalDatabases, TeardownHostCleanup, TeardownHostCleanupRequest, TeardownHostCleanupResponse,
 };
 pub use runtime::{ObservationHandle, Runtime};
 

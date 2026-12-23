@@ -11,7 +11,6 @@ import type {
 	LocalDataAccount,
 	ObservationRequest,
 	OperationsProjection,
-	PendingShareResultsProjection,
 	RuntimeOutcome,
 	RuntimeRequest,
 	RuntimeResponse,
@@ -424,14 +423,10 @@ export interface CreateShareInput {
 	draft: CreateShareDraft;
 }
 
-export interface AcknowledgeShareResultInput {
-	accountId: string;
-	operationId: string;
-}
-
-export type RuntimeShareResultAcknowledged = Omit<
-	Extract<RuntimeResponse, { type: "shareResultAcknowledged" }>,
-	"type"
+/** The new link, or why the Server created none. */
+export type RuntimeCreatedShare = Extract<
+	RuntimeResponse,
+	{ type: "shareLinkCreated" | "shareLinkRefused" }
 >;
 
 type RuntimeTeardownResponse = Extract<RuntimeResponse, { type: "teardown" }>;
@@ -805,14 +800,11 @@ export interface RuntimeClient {
 		input: UploadAttachmentInput,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeAttachmentUploaded>;
+	/** Online-only and never queued; offline rejects with `CONNECTION_REQUIRED`. */
 	createShare(
 		input: CreateShareInput,
 		options?: RuntimeCallOptions,
-	): Promise<RuntimeAccepted>;
-	acknowledgeShareResult(
-		input: AcknowledgeShareResultInput,
-		options?: RuntimeCallOptions,
-	): Promise<RuntimeShareResultAcknowledged>;
+	): Promise<RuntimeCreatedShare>;
 	observeVaultExport(
 		input: { accountId: string; vaultIds: string[] },
 		listener: (snapshot: VaultExportProjection) => void,
@@ -821,10 +813,6 @@ export interface RuntimeClient {
 	/** The Items observation for one Account. The same Account returns the same store. */
 	items(accountId: string): RuntimeStore<ItemsProjection>;
 	operations(accountId: string): RuntimeStore<OperationsProjection>;
-	/** Durable, Account-scoped Share results waiting for host delivery acknowledgement. */
-	pendingShareResults(
-		accountId: string,
-	): RuntimeStore<PendingShareResultsProjection>;
 	/** Authority-only writable Vault metadata across all unlocked Accounts on this Device. */
 	writableVaults(): RuntimeStore<WritableVaultCatalogProjection>;
 	/** One Account's status, or the Device aggregate when no Account is named. */
@@ -1402,22 +1390,12 @@ export function createRuntimeClient(
 			);
 			return { attachmentId, replicaRevision };
 		},
-		async createShare(input, callOptions) {
-			const { operationId, itemId, replicaRevision } = await call(
+		createShare: (input, callOptions) =>
+			call(
 				{ type: "createShare", ...input },
-				"accepted",
+				["shareLinkCreated", "shareLinkRefused"] as const,
 				callOptions,
-			);
-			return { operationId, itemId, replicaRevision };
-		},
-		async acknowledgeShareResult(input, callOptions) {
-			const { accountId, operationId } = await call(
-				{ type: "acknowledgeShareResult", ...input },
-				"shareResultAcknowledged",
-				callOptions,
-			);
-			return { accountId, operationId };
-		},
+			),
 		items(accountId) {
 			return registry.store<ItemsProjection>({
 				type: "items",
@@ -1429,12 +1407,6 @@ export function createRuntimeClient(
 				type: "operations",
 				accountId,
 			});
-		},
-		pendingShareResults(accountId) {
-			return registry.store<PendingShareResultsProjection>({
-				type: "pendingShareResults",
-				accountId,
-			} satisfies ObservationRequest);
 		},
 		writableVaults() {
 			return registry.store<WritableVaultCatalogProjection>({

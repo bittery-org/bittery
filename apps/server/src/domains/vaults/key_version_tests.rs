@@ -179,10 +179,8 @@ where
     F: FnOnce(ApiTestApp) -> Fut,
     Fut: std::future::Future<Output = ()>,
 {
-    let storage = RecordingObjectStorage::succeeding_exact_object(
+    let storage = RecordingObjectStorage::succeeding_with_object_size(
         super::encrypted_attachment_storage_size(FILE_SIZE),
-        "application/octet-stream",
-        &"a".repeat(64),
     );
     with_api_test_app_state(
         name,
