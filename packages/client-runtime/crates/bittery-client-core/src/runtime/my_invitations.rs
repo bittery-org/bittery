@@ -153,8 +153,8 @@ impl<'a> MyInvitationFlow<'a> {
             .find(|candidate| candidate.id == invitation_id)
             .ok_or_else(my_invitation_authority_missing)?;
         if action == MyInvitationAction::Accept {
-            // The Server's accept handler emits no Sync event. Commit a full-refresh duty before
-            // sending, including across caller loss after the Server applies the mutation.
+            // The Vaults of the Team have to be here when the person sees that they joined, also if
+            // the answer is lost. So the duty to refresh is stored before the request.
             self.force_fresh_authority_duty().await?;
         }
         self.require_current().await?;

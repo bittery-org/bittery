@@ -12,8 +12,7 @@ test("current User sees and declines a pending Team invitation through Runtime",
 	const owner = await signUp(page, generateTestUser());
 	await openTeamPage(page);
 
-	// Every Account in these tests has a Team, so accepting this invitation is
-	// refused by the Server; declining is the available authenticated gesture.
+	// This Account owns an organization, so the Server refuses to let it join another one.
 	const invitee = {
 		...generateTestUser(),
 		email: `runtime-invitee-${nanoid(8).toLowerCase()}@test.bittery.com`,

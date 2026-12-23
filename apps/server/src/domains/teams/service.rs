@@ -305,7 +305,7 @@ pub(crate) mod member_handlers {
         }
 
         let members = query_as::<_, DbTeamMemberRow>(
-			"SELECT u.id AS user_id, u.name, u.email, u.role::text AS role, u.created_at AS joined_at, ARRAY(SELECT v.name FROM vault_access_skipped skipped JOIN vault v ON v.id = skipped.vault_id JOIN vault_key own ON own.vault_id = v.id AND own.user_id = $2 AND own.role IN ('owner', 'admin') WHERE skipped.user_id = u.id AND v.team_id = $1 ORDER BY v.name) AS skipped_vaults FROM \"user\" u WHERE u.team_id = $1 ORDER BY u.created_at ASC",
+			"SELECT u.id AS user_id, u.name, u.email, u.role::text AS role, u.team_joined_at AS joined_at, ARRAY(SELECT v.name FROM vault_access_skipped skipped JOIN vault v ON v.id = skipped.vault_id JOIN vault_key own ON own.vault_id = v.id AND own.user_id = $2 AND own.role IN ('owner', 'admin') WHERE skipped.user_id = u.id AND v.team_id = $1 ORDER BY v.name) AS skipped_vaults FROM \"user\" u WHERE u.team_id = $1 ORDER BY u.team_joined_at ASC",
 		)
 		.bind(&input.team_id)
 		.bind(user_id)

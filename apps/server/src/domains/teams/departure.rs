@@ -128,6 +128,26 @@ pub(crate) async fn remove_team_member(
     Ok(shared)
 }
 
+/// A personal Team ends when its owner joins another one. Their Vaults stay theirs.
+pub(super) async fn end_personal_team(
+    transaction: &mut Transaction<'_, Postgres>,
+    team_id: &str,
+    user_id: &str,
+) -> Result<(), AppError> {
+    take_own_vaults_along(transaction, team_id, user_id, None).await?;
+    query("UPDATE \"user\" SET team_id = NULL WHERE id = $1")
+        .bind(user_id)
+        .execute(&mut **transaction)
+        .await
+        .map_err(|error| database_error(error, "Failed to leave the personal Team"))?;
+    query("DELETE FROM team WHERE id = $1 AND type = 'personal'")
+        .bind(team_id)
+        .execute(&mut **transaction)
+        .await
+        .map_err(|error| database_error(error, "Failed to end the personal Team"))?;
+    Ok(())
+}
+
 /// A Vault that nobody else can open leaves the Team together with its owner.
 async fn take_own_vaults_along(
     transaction: &mut Transaction<'_, Postgres>,

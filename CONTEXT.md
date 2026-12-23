@@ -212,7 +212,7 @@ A share link that stops working after its first successful access.
 _Avoid_: single use, burn after reading
 
 **Team**:
-The group that owns shared vaults and members. Every user has one — a solo user's team is just a team of one — so "has a team" never means "shares with somebody".
+The group that owns shared vaults and members. Every user has one — a solo user's team is just a team of one — so "has a team" never means "shares with somebody". Accepting an Invitation replaces a team of one; its vaults stay with the user as personal vaults.
 _Avoid_: organization, workspace, company, family
 
 **Member**:

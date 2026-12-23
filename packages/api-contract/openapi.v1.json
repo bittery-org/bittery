@@ -15251,7 +15251,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Only for somebody who can join now, because the sender wraps Vault keys for them."
           },
           "existingUserPublicKey": {
             "type": [

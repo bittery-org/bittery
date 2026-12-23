@@ -8,7 +8,7 @@ use crate::{
     protocol::{
         InvitationAdminAction, InvitationCandidate, InvitationToken, InvitationUncertainPhase,
     },
-    replica::{AuthorityVaultRecord, AuthorityVaultType},
+    replica::{AuthorityVaultRecord, AuthorityVaultRole, AuthorityVaultType},
     server_contract,
 };
 use bittery_crypto_core::{encrypt_vault_key_for_member, rsa::rsa_public_key_fingerprint};
@@ -661,6 +661,13 @@ impl<'a> InvitationFlow<'a> {
                 .ok_or_else(invitation_authority_missing)?;
             if wrapped != &local.encrypted_vault_key {
                 return Err(super::vault_key::outdated_here());
+            }
+            // Only its owner or an admin gives access to a Vault. The Server refuses anybody else.
+            if !matches!(
+                local.role,
+                AuthorityVaultRole::Owner | AuthorityVaultRole::Admin
+            ) {
+                continue;
             }
             let key = super::vault_key::sealing_key(&state, &local, &material)?;
             let encrypted_vault_key = encrypt_vault_key_for_member(&key, public_key)

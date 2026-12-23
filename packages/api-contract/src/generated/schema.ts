@@ -2174,6 +2174,7 @@ export interface components {
             readonly role?: components["schemas"]["TeamRole"];
         };
         readonly SendInvitationResponse: {
+            /** @description Only for somebody who can join now, because the sender wraps Vault keys for them. */
             readonly existingUserId?: string | null;
             readonly existingUserPublicKey?: string | null;
             readonly invitationId: string;
