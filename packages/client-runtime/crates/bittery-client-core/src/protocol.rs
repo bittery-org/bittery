@@ -295,26 +295,13 @@ pub enum RuntimeRequest {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
-    RebootstrapAccountRecovery {
+    /// The Accounts of this Device and what each would lose in a reset.
+    InspectLocalData,
+    /// Deletes every local database. Offered only while they cannot be read.
+    ResetLocalData,
+    AcknowledgeLostChanges {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
-    },
-    InspectRecovery {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(feature = "generators", schemars(with = "Option<String>"))]
-        account_id: Option<AccountId>,
-    },
-    ExportAccountRecovery {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        account_id: AccountId,
-        password: String,
-        sink_capability_id: String,
-    },
-    RepairAccountRecovery {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        account_id: AccountId,
-        password: String,
-        source_capability_id: String,
     },
     SignIn {
         server_url: String,
@@ -504,25 +491,6 @@ pub enum RuntimeRequest {
         account_id: AccountId,
         item_id: String,
         target_vault_id: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(feature = "generators", schemars(with = "Option<String>"))]
-        target_account_id: Option<AccountId>,
-    },
-    PrepareCrossAccountMoveResume {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        account_id: AccountId,
-        operation_id: String,
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        target_account_id: AccountId,
-        #[serde(with = "decimal_u64")]
-        #[cfg_attr(
-            feature = "generators",
-            schemars(schema_with = "decimal_u64::json_schema")
-        )]
-        expected_binding_revision: u64,
-    },
-    ResumeCrossAccountMove {
-        guard: CrossAccountMoveResumeGuard,
     },
     PermanentlyDeleteItem {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
@@ -746,22 +714,11 @@ impl fmt::Debug for RuntimeRequest {
                 .debug_struct("RefreshTravelMode")
                 .field("account_id", account_id)
                 .finish(),
-            Self::RebootstrapAccountRecovery { .. } => {
-                formatter.write_str("RebootstrapAccountRecovery([redacted scope])")
-            }
-            Self::InspectRecovery { account_id } => formatter
-                .debug_struct("InspectRecovery")
+            Self::InspectLocalData => formatter.write_str("InspectLocalData"),
+            Self::ResetLocalData => formatter.write_str("ResetLocalData"),
+            Self::AcknowledgeLostChanges { account_id } => formatter
+                .debug_struct("AcknowledgeLostChanges")
                 .field("account_id", account_id)
-                .finish(),
-            Self::ExportAccountRecovery { account_id, .. } => formatter
-                .debug_struct("ExportAccountRecovery")
-                .field("account_id", account_id)
-                .field("password_and_capability", &"[redacted]")
-                .finish(),
-            Self::RepairAccountRecovery { account_id, .. } => formatter
-                .debug_struct("RepairAccountRecovery")
-                .field("account_id", account_id)
-                .field("password_and_capability", &"[redacted]")
                 .finish(),
             Self::SignIn {
                 server_url, email, ..
@@ -925,29 +882,11 @@ impl fmt::Debug for RuntimeRequest {
                 account_id,
                 item_id,
                 target_vault_id,
-                target_account_id,
             } => formatter
                 .debug_struct("MoveItem")
                 .field("account_id", account_id)
                 .field("item_id", item_id)
                 .field("target_vault_id", target_vault_id)
-                .field("target_account_id", target_account_id)
-                .finish(),
-            Self::PrepareCrossAccountMoveResume {
-                account_id,
-                operation_id,
-                target_account_id,
-                expected_binding_revision,
-            } => formatter
-                .debug_struct("PrepareCrossAccountMoveResume")
-                .field("account_id", account_id)
-                .field("operation_id", operation_id)
-                .field("target_account_id", target_account_id)
-                .field("expected_binding_revision", expected_binding_revision)
-                .finish(),
-            Self::ResumeCrossAccountMove { guard } => formatter
-                .debug_struct("ResumeCrossAccountMove")
-                .field("guard", guard)
                 .finish(),
             Self::PermanentlyDeleteItem {
                 account_id,
@@ -1093,11 +1032,10 @@ impl RuntimeRequest {
             | Self::LocalSecuritySettings { account_id }
             | Self::SetInactivityTimeout { account_id, .. }
             | Self::RecordActivity { account_id, .. } => Some(account_id),
-            Self::RebootstrapAccountRecovery { account_id } => Some(account_id),
-            Self::InspectRecovery { account_id } => account_id.as_ref(),
-            Self::ExportAccountRecovery { account_id, .. }
-            | Self::RepairAccountRecovery { account_id, .. } => Some(account_id),
+            Self::AcknowledgeLostChanges { account_id } => Some(account_id),
             Self::SignIn { .. }
+            | Self::InspectLocalData
+            | Self::ResetLocalData
             | Self::QuickUnlockAccounts { .. }
             | Self::BiometricAvailability { .. }
             | Self::BiometricUnlockAccounts { .. }
@@ -1123,7 +1061,6 @@ impl RuntimeRequest {
             | Self::TrashItem { account_id, .. }
             | Self::RestoreItem { account_id, .. }
             | Self::MoveItem { account_id, .. }
-            | Self::PrepareCrossAccountMoveResume { account_id, .. }
             | Self::PermanentlyDeleteItem { account_id, .. }
             | Self::CreateShare { account_id, .. }
             | Self::AcknowledgeShareResult { account_id, .. }
@@ -1134,7 +1071,6 @@ impl RuntimeRequest {
             | Self::DeleteAttachment { account_id, .. }
             | Self::DownloadAttachment { account_id, .. }
             | Self::UploadAttachment { account_id, .. } => Some(account_id),
-            Self::ResumeCrossAccountMove { guard } => Some(&guard.account_id),
         }
     }
 }
@@ -2129,9 +2065,6 @@ pub enum RuntimeResponse {
         user_id: String,
         role: crate::server_contract::VaultRole,
     },
-    CrossAccountMoveResumePrepared {
-        guard: CrossAccountMoveResumeGuard,
-    },
     RecipientKeyScope {
         scope: String,
     },
@@ -2197,29 +2130,14 @@ pub enum RuntimeResponse {
         )]
         period_ms: i64,
     },
-    RecoveryDiagnosed {
-        diagnostics: StorageRecoveryDiagnostics,
+    LocalData {
+        accounts: Vec<LocalDataAccount>,
     },
-    RecoveryExported {
+    /// Everything local is gone. A reset that did not finish is an error instead.
+    LocalDataReset,
+    LostChangesAcknowledged {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
-        classification: RecoveryClassification,
-        #[serde(with = "decimal_u64")]
-        #[cfg_attr(
-            feature = "generators",
-            schemars(schema_with = "decimal_u64::json_schema")
-        )]
-        byte_length: u64,
-    },
-    RecoveryRepaired {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        account_id: AccountId,
-        #[serde(with = "decimal_u64")]
-        #[cfg_attr(
-            feature = "generators",
-            schemars(schema_with = "decimal_u64::json_schema")
-        )]
-        replica_revision: u64,
     },
     SignedIn {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
@@ -3000,6 +2918,10 @@ pub struct AccountStatus {
     pub display_identity: Option<AccountDisplayIdentity>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiting_reason: Option<AccountWaitingReason>,
+    /// Unsent changes that could not be read any more, until the person has seen the notice.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
+    pub lost_changes: u32,
     pub failure: Option<RuntimeErrorCode>,
 }
 
@@ -3021,6 +2943,26 @@ pub struct AccountUnlockResult {
     #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
     pub failure: Option<RuntimeErrorCode>,
+}
+
+pub(crate) fn is_zero(count: &u32) -> bool {
+    *count == 0
+}
+
+/// One Account as "Reset local data" names it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LocalDataAccount {
+    #[cfg_attr(feature = "generators", schemars(with = "String"))]
+    pub account_id: AccountId,
+    pub display_identity: Option<AccountDisplayIdentity>,
+    /// Absent when the stored changes cannot be counted.
+    #[cfg_attr(
+        feature = "generators",
+        schemars(schema_with = "optional_plain_u32_schema")
+    )]
+    pub unsent_changes: Option<u32>,
 }
 
 /// The non-secret identity a host may render for one installed Account.
@@ -3140,34 +3082,12 @@ pub enum RuntimeErrorCode {
     InvariantViolation,
 }
 
-/// Closed recovery implementation guards; these are not Account capacity limits.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub enum RecoveryBound {
-    RecordBytes,
-    ArchiveBytes,
-    RecordCount,
-    ArtifactCount,
-    ReportBytes,
-    SummaryBytes,
-    ControlBytes,
-    CursorBytes,
-    ChunkBytes,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[error("{code:?}: {message}")]
 pub struct RuntimeError {
     pub code: RuntimeErrorCode,
     pub message: String,
-    #[serde(
-        default,
-        rename = "recoveryBound",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub recovery_bound: Option<RecoveryBound>,
     #[serde(
         default,
         rename = "teamPageProblem",
@@ -3181,7 +3101,6 @@ impl RuntimeError {
         Self {
             code,
             message: message.into(),
-            recovery_bound: None,
             team_page_problem: None,
         }
     }
@@ -3349,126 +3268,6 @@ pub struct OperationProjection {
     )]
     pub imported_count: Option<u16>,
     pub rejection_code: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cross_account_move: Option<CrossAccountMoveProjection>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct CrossAccountMoveProjection {
-    pub phase: CrossAccountMovePhase,
-    pub destination_server_url: String,
-    pub destination_user_id: String,
-    pub destination_vault_id: String,
-    pub source_visible: bool,
-    pub disposition: CrossAccountMoveDisposition,
-}
-
-/// Stateless stale-input evidence. Both Accounts and current Server authority are still checked.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct CrossAccountMoveResumeGuard {
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
-    pub account_id: AccountId,
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
-    pub source_incarnation: Incarnation,
-    #[serde(with = "decimal_u64")]
-    #[cfg_attr(
-        feature = "generators",
-        schemars(schema_with = "decimal_u64::json_schema")
-    )]
-    pub source_lock_epoch: u64,
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
-    pub target_account_id: AccountId,
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
-    pub target_incarnation: Incarnation,
-    #[serde(with = "decimal_u64")]
-    #[cfg_attr(
-        feature = "generators",
-        schemars(schema_with = "decimal_u64::json_schema")
-    )]
-    pub target_lock_epoch: u64,
-    pub operation_id: String,
-    #[serde(with = "decimal_u64")]
-    #[cfg_attr(
-        feature = "generators",
-        schemars(schema_with = "decimal_u64::json_schema")
-    )]
-    pub binding_revision: u64,
-    #[serde(with = "decimal_u64")]
-    #[cfg_attr(
-        feature = "generators",
-        schemars(schema_with = "decimal_u64::json_schema")
-    )]
-    pub source_replica_revision: u64,
-    pub owner_incarnation: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(
-    tag = "type",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
-)]
-pub enum CrossAccountMovePhase {
-    TargetCreate,
-    Attachments {
-        #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
-        next_index: u32,
-    },
-    SourceTrash,
-    SourceDelete,
-    Completed,
-    Rejected,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(
-    tag = "type",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
-)]
-pub enum CrossAccountMoveDisposition {
-    Ready,
-    Waiting {
-        reason: CrossAccountMoveWaitingReason,
-    },
-    Blocked {
-        reason: CrossAccountMoveBlockedReason,
-    },
-    Rejected {
-        code: String,
-    },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub enum CrossAccountMoveWaitingReason {
-    AccountLocked,
-    Offline,
-    PolicyVerificationPending,
-    AccessUnavailable,
-    AttachmentAccessDenied,
-    AttachmentQuotaExceeded,
-    AttachmentSizeRejected,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub enum CrossAccountMoveBlockedReason {
-    DestinationRetired,
-    SourceChanged,
-    TargetChanged,
-    MissingProof,
-    MissingArtifact,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -3525,93 +3324,6 @@ fn optional_import_count_schema(_: &mut schemars::SchemaGenerator) -> schemars::
 #[cfg(feature = "generators")]
 fn optional_plain_i32_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
     schemars::json_schema!({ "type": ["integer", "null"], "minimum": -2147483648_i64, "maximum": 2147483647_i64 })
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct StorageRecoveryDiagnostics {
-    pub failure: Option<RuntimeErrorCode>,
-    pub maintenance: RecoveryMaintenanceStatus,
-    pub schema: RecoverySchemaStatus,
-    pub device: RecoveryDeviceStatus,
-    pub accounts: Vec<StorageRecoveryAccount>,
-}
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct StorageRecoveryAccount {
-    pub email: Option<String>,
-    pub server_url: Option<String>,
-    pub user_id: Option<String>,
-    pub can_rebootstrap: bool,
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
-    pub account_id: AccountId,
-    pub state: RecoveryStorageState,
-    #[cfg_attr(
-        feature = "generators",
-        schemars(schema_with = "optional_plain_u32_schema")
-    )]
-    pub operation_count: Option<u32>,
-    #[cfg_attr(
-        feature = "generators",
-        schemars(schema_with = "optional_plain_u32_schema")
-    )]
-    pub receipt_count: Option<u32>,
-    #[cfg_attr(
-        feature = "generators",
-        schemars(schema_with = "optional_plain_u32_schema")
-    )]
-    pub missing_artifacts: Option<u32>,
-    pub can_export: bool,
-    pub can_repair: bool,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub enum RecoveryClassification {
-    Complete,
-    Partial,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub enum RecoveryMaintenanceStatus {
-    Available,
-    Unsupported,
-    Busy,
-    Unavailable,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub enum RecoverySchemaStatus {
-    Supported,
-    Unsupported,
-    Unknown,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub enum RecoveryDeviceStatus {
-    FreshOrUnknown,
-    KnownAccounts,
-    StorageUnavailable,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub enum RecoveryStorageState {
-    Ready,
-    Corrupt,
-    Missing,
-    Unknown,
-    Unreadable,
 }
 
 /// Transient setup disclosure: never part of an observation or persisted projection.

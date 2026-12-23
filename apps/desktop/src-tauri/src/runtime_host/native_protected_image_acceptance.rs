@@ -352,68 +352,6 @@ pub(super) fn verify_pending(account: &AccountId, directory: &Path) -> Result<()
     }
     Ok(())
 }
-/// Caller holds the existing exclusive recovery maintenance gate after the locked export.
-pub(super) fn damage(account: &AccountId, directory: &Path) -> Result<(), String> {
-    verify_pending(account, directory)?;
-    let db = Connection::open(directory.join("vault-images.sqlite"))
-        .map_err(|_| "Cannot open selected image fault")?;
-    db.execute_batch("PRAGMA foreign_keys=ON")
-        .map_err(|_| "Cannot enable exact image fault cascade")?;
-    for witness in load(directory)? {
-        if artifact(directory, account, &witness.operation_id)? != decode(&witness.artifact)? {
-            return Err("Protected publication changed before process loss".into());
-        }
-        if db
-            .execute(
-                "DELETE FROM vault_image_artifacts WHERE account_id=?1 AND operation_id=?2",
-                params![account.as_str(), witness.operation_id],
-            )
-            .map_err(|_| "Cannot remove witnessed protected image")?
-            != 1
-        {
-            return Err("Image fault did not remove exactly one publication".into());
-        }
-    }
-    Ok(())
-}
-pub(super) fn verify_repaired(account: &AccountId, directory: &Path) -> Result<(), String> {
-    verify_pending(account, directory)?;
-    let mut repaired = Vec::new();
-    for witness in load(directory)? {
-        let current = artifact(directory, account, &witness.operation_id)?;
-        let mut before = decode(&witness.artifact)?;
-        let mut after = current.clone();
-        // A removed publication may be rewrapped; all other metadata and every chunk stay exact.
-        for value in [&mut before, &mut after] {
-            value["protection"]
-                .as_object_mut()
-                .ok_or("Missing protected metadata")?
-                .remove("wrappedKey");
-        }
-        if before != after {
-            return Err(
-                "Native repair changed accepted protected image metadata or ciphertext".into(),
-            );
-        }
-        repaired.push(current);
-    }
-    save(directory, REPAIRED, json!(repaired).to_string().as_bytes())?;
-    eprintln!("Locked native archive restored original protected Create and Update witnesses and ciphertext in a fresh process");
-    Ok(())
-}
-pub(super) fn verify_reopened(account: &AccountId, directory: &Path) -> Result<(), String> {
-    verify_pending(account, directory)?;
-    let repaired = std::fs::read_to_string(directory.join(REPAIRED))
-        .map_err(|_| "Missing repaired image witness")?;
-    let current = load(directory)?
-        .iter()
-        .map(|witness| artifact(directory, account, &witness.operation_id))
-        .collect::<Result<Vec<_>, _>>()?;
-    if json!(current) != decode(&repaired)? {
-        return Err("Native process restart changed protected image wrappers or ciphertext".into());
-    }
-    Ok(())
-}
 pub(super) async fn converge(
     native: &NativeRuntime,
     account: &AccountId,
@@ -451,9 +389,7 @@ pub(super) async fn converge(
         if witness.intent_field == "updateVault"
             && hidden::upload_attempts(&witness.operation_id).await? == 0
         {
-            return Err(
-                "Object fixture did not observe the restored original Update upload".into(),
-            );
+            return Err("Object fixture did not observe the original Update upload".into());
         }
     }
     tokio::time::timeout(Duration::from_secs(30), async {
@@ -466,8 +402,8 @@ pub(super) async fn converge(
     })
     .await
     .map_err(|_| "Protected image terminal artifact cleanup did not finish")?;
-    eprintln!("Actual native protected Create image survived locked recovery and process restart, uploaded original bytes, and completed exact terminal cleanup");
-    eprintln!("Actual native offline protected Update preserved original intent through recovery and restart, uploaded exact PNG bytes, and reconciled current Vault authority");
+    eprintln!("Actual native protected Create image survived a process restart, uploaded original bytes, and completed exact terminal cleanup");
+    eprintln!("Actual native offline protected Update preserved original intent through a restart, uploaded exact PNG bytes, and reconciled current Vault authority");
     Ok(())
 }
 pub(super) fn verify_final(account: &AccountId, directory: &Path) -> Result<(), String> {

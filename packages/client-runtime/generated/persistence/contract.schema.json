@@ -614,7 +614,6 @@
       "enum": [
         "optimisticItems",
         "operations",
-        "crossAccountMoves",
         "attachmentMovePreparations",
         "shareCapabilities",
         "operationReceipts",

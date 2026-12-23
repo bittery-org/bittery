@@ -4842,7 +4842,6 @@ async fn active_attachment_move_refuses_delete_before_transport() {
                 account_id: harness.account_id.clone(),
                 item_id: ITEM_ID.into(),
                 target_vault_id: "vault-2".into(),
-                target_account_id: None,
             },
             RequestCancellation::new(),
         )
@@ -6229,7 +6228,6 @@ async fn active_attachment_move_overlay_refuses_rename_without_patch_or_false_pu
                 account_id: harness.account_id.clone(),
                 item_id: ITEM_ID.into(),
                 target_vault_id: "vault-2".into(),
-                target_account_id: None,
             },
             RequestCancellation::new(),
         )

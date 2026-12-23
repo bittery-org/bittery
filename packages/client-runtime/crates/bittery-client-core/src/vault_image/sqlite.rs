@@ -1,4 +1,5 @@
 use super::*;
+use crate::sqlite_file::SqliteFile;
 use rusqlite::{params, Connection, OptionalExtension};
 use std::path::Path;
 
@@ -32,30 +33,48 @@ pub(crate) enum SqliteVaultImageFailure {
     Sweep,
 }
 pub struct SqliteVaultImageArtifactStore {
-    connection: Mutex<Connection>,
+    file: SqliteFile,
     #[cfg(test)]
     failure: Option<(SqliteVaultImageFailure, usize)>,
 }
+fn prepare(connection: Connection) -> Result<Connection, RuntimeError> {
+    crate::sqlite_schema::admit_unversioned(&connection, SCHEMA).map_err(|_| {
+        RuntimeError::new(
+            RuntimeErrorCode::StorageUnavailable,
+            "Vault image artifact schema is unsupported",
+        )
+    })?;
+    connection
+        .execute_batch(
+            "PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON; PRAGMA journal_size_limit=0;",
+        )
+        .map_err(sqlite_error)?;
+    connection.execute_batch(SCHEMA).map_err(sqlite_error)?;
+    Ok(connection)
+}
+
 impl SqliteVaultImageArtifactStore {
     pub fn open(path: impl AsRef<Path>) -> Result<Self, RuntimeError> {
-        let connection = Connection::open(path).map_err(sqlite_error)?;
-        crate::sqlite_schema::admit_unversioned(&connection, SCHEMA).map_err(|_| {
-            RuntimeError::new(
-                RuntimeErrorCode::StorageUnavailable,
-                "Vault image artifact schema is unsupported",
-            )
-        })?;
-        connection
-            .execute_batch(
-                "PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON; PRAGMA journal_size_limit=0;",
-            )
-            .map_err(sqlite_error)?;
-        connection.execute_batch(SCHEMA).map_err(sqlite_error)?;
-        Ok(Self {
-            connection: Mutex::new(connection),
+        let store = Self::closed(path);
+        store.reopen()?;
+        Ok(store)
+    }
+
+    /// A store whose database `reopen` or `recreate` opens later.
+    pub fn closed(path: impl AsRef<Path>) -> Self {
+        Self {
+            file: SqliteFile::closed(path, prepare),
             #[cfg(test)]
             failure: None,
-        })
+        }
+    }
+
+    pub fn reopen(&self) -> Result<(), RuntimeError> {
+        self.file.open()
+    }
+
+    pub fn recreate(&self) -> Result<(), RuntimeError> {
+        self.file.recreate()
     }
     #[cfg(test)]
     pub(crate) fn open_failing(
@@ -83,10 +102,7 @@ impl SqliteVaultImageArtifactStore {
         &self,
         scope: &VaultImageArtifactScope,
     ) -> Result<Option<VaultImageArtifactMetadata>, RuntimeError> {
-        let connection = self
-            .connection
-            .lock()
-            .expect("Vault image SQLite lock poisoned");
+        let connection = self.file.connection()?;
         let row = connection.query_row(
             "SELECT vault_id,byte_length,content_type,sha256,protection_json FROM vault_image_artifacts WHERE account_id=?1 AND operation_id=?2 AND publication_id=?3 AND published=1",
             params![scope.account_id().as_str(), scope.operation_id(), scope.publication_id().unwrap_or("")],
@@ -136,10 +152,7 @@ impl VaultImageArtifactPort for SqliteVaultImageArtifactStore {
             validate_identity(after, "Image publication cursor")?;
         }
         let publication: Option<String> = {
-            let connection = self
-                .connection
-                .lock()
-                .expect("Vault image SQLite lock poisoned");
+            let connection = self.file.connection()?;
             connection.query_row("SELECT publication_id,published FROM vault_image_artifacts WHERE account_id=?1 AND operation_id=?2 AND (?3 IS NULL OR publication_id>?3) ORDER BY publication_id LIMIT 1",
                 params![family.account_id().as_str(),family.operation_id(),after_publication_id],|row| {
                     if !matches!(row.get::<_,i64>(1)?,0|1) {return Err(rusqlite::Error::InvalidQuery);}
@@ -166,10 +179,7 @@ impl VaultImageArtifactPort for SqliteVaultImageArtifactStore {
     }
 
     async fn delete_generation(&self, scope: &VaultImageArtifactScope) -> Result<(), RuntimeError> {
-        let mut connection = self
-            .connection
-            .lock()
-            .expect("Vault image SQLite lock poisoned");
+        let mut connection = self.file.connection()?;
         let transaction = connection.transaction().map_err(sqlite_error)?;
         transaction.execute("DELETE FROM vault_image_artifacts WHERE account_id=?1 AND operation_id=?2 AND publication_id=?3",params![scope.account_id().as_str(),scope.operation_id(),scope.publication_id().unwrap_or("")]).map_err(sqlite_error)?;
         transaction.commit().map_err(sqlite_error)?;
@@ -179,10 +189,7 @@ impl VaultImageArtifactPort for SqliteVaultImageArtifactStore {
     async fn begin(&self, scope: &VaultImageArtifactScope) -> Result<(), RuntimeError> {
         #[cfg(test)]
         self.fail(SqliteVaultImageFailure::Begin, 1)?;
-        let mut connection = self
-            .connection
-            .lock()
-            .expect("Vault image SQLite lock poisoned");
+        let mut connection = self.file.connection()?;
         let transaction = connection.transaction().map_err(sqlite_error)?;
         transaction.execute("INSERT OR IGNORE INTO vault_image_artifacts(account_id,operation_id,publication_id) VALUES(?1,?2,?3)",params![scope.account_id().as_str(),scope.operation_id(),scope.publication_id().unwrap_or("")]).map_err(sqlite_error)?;
         #[cfg(test)]
@@ -201,10 +208,7 @@ impl VaultImageArtifactPort for SqliteVaultImageArtifactStore {
         }
         #[cfg(test)]
         self.fail(SqliteVaultImageFailure::WriteChunk, 1)?;
-        let mut connection = self
-            .connection
-            .lock()
-            .expect("Vault image SQLite lock poisoned");
+        let mut connection = self.file.connection()?;
         let transaction = connection.transaction().map_err(sqlite_error)?;
         let published:Option<i64>=transaction.query_row("SELECT published FROM vault_image_artifacts WHERE account_id=?1 AND operation_id=?2 AND publication_id=?3",params![scope.account_id().as_str(),scope.operation_id(),scope.publication_id().unwrap_or("")],|row|row.get(0)).optional().map_err(sqlite_error)?;
         if published.is_none() {
@@ -245,10 +249,7 @@ impl VaultImageArtifactPort for SqliteVaultImageArtifactStore {
                 Err(invariant("Vault image artifact publication conflicts"))
             };
         }
-        let mut connection = self
-            .connection
-            .lock()
-            .expect("Vault image SQLite lock poisoned");
+        let mut connection = self.file.connection()?;
         let transaction = connection.transaction().map_err(sqlite_error)?;
         let mut statement=transaction.prepare("SELECT plaintext FROM vault_image_artifact_chunks WHERE account_id=?1 AND operation_id=?2 AND publication_id=?3 ORDER BY chunk_index LIMIT ?4").map_err(sqlite_error)?;
         let maximum_chunks = metadata
@@ -305,10 +306,7 @@ impl VaultImageArtifactPort for SqliteVaultImageArtifactStore {
             }
             Some(_) => {}
         }
-        let connection = self
-            .connection
-            .lock()
-            .expect("Vault image SQLite lock poisoned");
+        let connection = self.file.connection()?;
         let loaded: Option<Vec<u8>> = connection.query_row("SELECT plaintext FROM vault_image_artifact_chunks WHERE account_id=?1 AND operation_id=?2 AND publication_id=?3 AND chunk_index=?4",params![metadata.account_id().as_str(),metadata.operation_id(),metadata.scope().publication_id().unwrap_or(""),index],|row|bounded_chunk(row,0)).optional().map_err(sqlite_error)?;
         Ok(loaded.map(|bytes| {
             let mut owned = Zeroizing::new(bytes);
@@ -318,10 +316,7 @@ impl VaultImageArtifactPort for SqliteVaultImageArtifactStore {
     async fn delete(&self, scope: &VaultImageArtifactScope) -> Result<(), RuntimeError> {
         #[cfg(test)]
         self.fail(SqliteVaultImageFailure::Delete, 1)?;
-        let mut connection = self
-            .connection
-            .lock()
-            .expect("Vault image SQLite lock poisoned");
+        let mut connection = self.file.connection()?;
         let transaction = connection.transaction().map_err(sqlite_error)?;
         transaction
             .execute(
@@ -337,10 +332,7 @@ impl VaultImageArtifactPort for SqliteVaultImageArtifactStore {
     async fn delete_account(&self, account_id: &AccountId) -> Result<(), RuntimeError> {
         #[cfg(test)]
         self.fail(SqliteVaultImageFailure::DeleteAccount, 1)?;
-        let mut connection = self
-            .connection
-            .lock()
-            .expect("Vault image SQLite lock poisoned");
+        let mut connection = self.file.connection()?;
         let transaction = connection.transaction().map_err(sqlite_error)?;
         transaction
             .execute(
@@ -356,10 +348,7 @@ impl VaultImageArtifactPort for SqliteVaultImageArtifactStore {
     async fn wipe(&self) -> Result<(), RuntimeError> {
         #[cfg(test)]
         self.fail(SqliteVaultImageFailure::Wipe, 1)?;
-        let mut connection = self
-            .connection
-            .lock()
-            .expect("Vault image SQLite lock poisoned");
+        let mut connection = self.file.connection()?;
         let transaction = connection.transaction().map_err(sqlite_error)?;
         // Explicit Device Wipe must also remove chunks whose parent was lost or malformed.
         transaction
@@ -380,10 +369,7 @@ impl VaultImageArtifactPort for SqliteVaultImageArtifactStore {
     ) -> Result<(), RuntimeError> {
         #[cfg(test)]
         self.fail(SqliteVaultImageFailure::Sweep, 1)?;
-        let mut connection = self
-            .connection
-            .lock()
-            .expect("Vault image SQLite lock poisoned");
+        let mut connection = self.file.connection()?;
         let transaction = connection.transaction().map_err(sqlite_error)?;
         let mut statement = transaction
             .prepare("SELECT operation_id FROM vault_image_artifacts WHERE account_id=?1")

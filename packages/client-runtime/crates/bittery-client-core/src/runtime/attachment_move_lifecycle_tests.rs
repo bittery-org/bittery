@@ -1171,10 +1171,10 @@ fn synthetic_snapshot(
         lock_epoch: 0,
         items: vec![],
         operations,
-        cross_account_moves: Vec::new(),
         share_capabilities: vec![],
         attachment_move_preparations: preparations,
         receipts: vec![],
+        lost_changes: 0,
         failure: None,
         bootstrap: BootstrapAuthority::default(),
     }

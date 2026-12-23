@@ -33,9 +33,8 @@ class ScopeDouble implements WebRuntimeWorkerScope {
 			typeof message === "object" &&
 			message !== null &&
 			(message as { type?: unknown }).type === "host-request" &&
-			["attachmentDownloadSinkRuntimeScope", "recoveryRuntimeScope"].includes(
-				String((message as { payload?: { type?: unknown } }).payload?.type),
-			)
+			(message as { payload?: { type?: unknown } }).payload?.type ===
+				"attachmentDownloadSinkRuntimeScope"
 		) {
 			const id = (message as { id: number }).id;
 			queueMicrotask(() =>
@@ -55,7 +54,6 @@ class ScopeDouble implements WebRuntimeWorkerScope {
 }
 
 class RuntimeDouble {
-	setRecoveryExecutor(): void {}
 	cancel(): void {}
 	async close(): Promise<void> {}
 	async open(): Promise<void> {}

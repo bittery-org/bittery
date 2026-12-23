@@ -15,8 +15,6 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
-pub(crate) mod recovery;
-
 pub(crate) const PROTECTED_IMAGE_PLAINTEXT_CHUNK_BYTES: usize = 128 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -527,7 +527,6 @@ async fn pending_deletion_refuses_existing_item_and_share_work_only_in_its_vault
             account_id: account_id.clone(),
             item_id: item_id.clone(),
             target_vault_id: "vault-2".into(),
-            target_account_id: None,
         },
         RuntimeRequest::CreateShare {
             account_id: account_id.clone(),
@@ -594,7 +593,6 @@ async fn pending_destination_deletion_refuses_move_and_preserves_source_writes()
                 account_id: h.account_id.clone(),
                 item_id: "item-existing".into(),
                 target_vault_id: "vault-2".into(),
-                target_account_id: None,
             },
             RequestCancellation::new(),
         )
@@ -628,11 +626,8 @@ async fn pending_destination_deletion_refuses_move_and_preserves_source_writes()
 }
 
 #[tokio::test]
-async fn accepted_vault_update_and_delete_are_recoverable_without_weakening_exact_requests() {
-    use crate::replica::{
-        persistence_contract::{ReplicaHead, ReplicaStore},
-        recovery::RecoveryCoverage,
-    };
+async fn stored_vault_update_and_delete_load_only_with_their_exact_request() {
+    use crate::replica::persistence_contract::{reconstruct_snapshot, snapshot_rows, ReplicaHead};
     for delete in [false, true] {
         let h = seeded(true).await;
         let vault_id = crate::test_fixtures::TEST_VAULT_ID.to_owned();
@@ -645,7 +640,7 @@ async fn accepted_vault_update_and_delete_are_recoverable_without_weakening_exac
             RuntimeRequest::UpdateVault {
                 account_id: h.account_id.clone(),
                 vault_id,
-                name: Some("Recovery accepted rename".into()),
+                name: Some("Accepted rename".into()),
                 icon: VaultIconPatch::Clear,
                 image: VaultImageChange::Unchanged,
             }
@@ -665,18 +660,14 @@ async fn accepted_vault_update_and_delete_are_recoverable_without_weakening_exac
             lock_epoch: snapshot.lock_epoch,
             failure: snapshot.failure,
         };
-        let mut coverage = RecoveryCoverage::new(head.clone()).unwrap();
-        coverage
-            .push_row(
-                ReplicaStore::Operations,
-                &operation.operation_id,
-                &serde_json::to_string(operation).unwrap(),
+        let load = |snapshot| {
+            reconstruct_snapshot(
+                &h.account_id,
+                Some(head.clone()),
+                snapshot_rows(snapshot).unwrap(),
             )
-            .expect("actual accepted Vault intent must remain recoverable");
-        let proof = coverage.finish().unwrap();
-        assert_eq!(proof.operation_count, 1);
-        assert_eq!(proof.accepted_rows().count(), 1);
-        // Recovery still delegates to the same exact immutable-request validator as admission.
+        };
+        assert_eq!(load(snapshot.clone()).unwrap(), Some(snapshot.clone()));
         for field in ["body", "path", "method", "headers", "fingerprint", "target"] {
             let mut changed = operation.clone();
             match field {
@@ -692,18 +683,9 @@ async fn accepted_vault_update_and_delete_are_recoverable_without_weakening_exac
                 }
                 _ => unreachable!(),
             }
-            let mut coverage = RecoveryCoverage::new(head.clone()).unwrap();
-            assert!(
-                coverage
-                    .push_row(
-                        ReplicaStore::Operations,
-                        &changed.operation_id,
-                        &serde_json::to_string(&changed).unwrap()
-                    )
-                    .is_err(),
-                "changed {field} must fail closed"
-            );
-            assert!(coverage.finish().is_err());
+            let mut stored = snapshot.clone();
+            stored.operations[0] = changed;
+            assert!(load(stored).is_err(), "changed {field} must fail closed");
         }
         h.runtime.close().await;
     }

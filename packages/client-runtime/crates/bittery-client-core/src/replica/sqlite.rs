@@ -6,15 +6,15 @@ use super::{
     },
     ReplicaPersistence, ReplicaPersistenceRequest, SerializedReplicaExecutor,
 };
-use crate::{AccountId, RuntimeError, RuntimeErrorCode};
+use crate::{sqlite_file::SqliteFile, AccountId, RuntimeError, RuntimeErrorCode};
 use async_trait::async_trait;
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
-use std::{path::Path, sync::Mutex};
+use std::path::Path;
 
 // The physical version is independent of Rust's logical Replica/contract versions. There is one
 // physical schema; every other version is refused unchanged.
 pub(crate) const APPLICATION_ID: i32 = 0x4254_5259; // BTRY
-pub(crate) const PHYSICAL_VERSION: i32 = 1;
+pub(crate) const PHYSICAL_VERSION: i32 = 2;
 pub(crate) const SCHEMA: &[&str] = &[
     r#"
 CREATE TABLE replica_heads (
@@ -152,36 +152,45 @@ fn validate_schema(transaction: &Transaction<'_>) -> Result<(), RuntimeError> {
     Ok(())
 }
 
+fn prepare(mut connection: Connection) -> Result<Connection, RuntimeError> {
+    connection
+        .execute_batch("PRAGMA foreign_keys = ON;")
+        .map_err(sqlite_error)?;
+    initialize(&mut connection, None)?;
+    Ok(connection)
+}
+
 /// Native durable implementation of the Rust-owned Replica persistence contract.
 ///
 /// Hosts choose the database location. Schema and table identity remain private to the adapter.
 pub struct SqliteReplica {
-    connection: Mutex<Connection>,
+    file: SqliteFile,
     #[cfg(test)]
     fail_after_write: Option<usize>,
 }
 
 impl SqliteReplica {
     pub fn open(path: impl AsRef<Path>) -> Result<Self, RuntimeError> {
-        Self::open_with_failure(path, None)
+        let store = Self::closed(path);
+        store.reopen()?;
+        Ok(store)
     }
 
-    fn open_with_failure(
-        path: impl AsRef<Path>,
-        fail_after_write: Option<usize>,
-    ) -> Result<Self, RuntimeError> {
-        let mut connection = Connection::open(path).map_err(sqlite_error)?;
-        connection
-            .execute_batch("PRAGMA foreign_keys = ON;")
-            .map_err(sqlite_error)?;
-        initialize(&mut connection, None)?;
-        #[cfg(not(test))]
-        let _ = fail_after_write;
-        Ok(Self {
-            connection: Mutex::new(connection),
+    /// A store whose database `reopen` or `recreate` opens later.
+    pub fn closed(path: impl AsRef<Path>) -> Self {
+        Self {
+            file: SqliteFile::closed(path, prepare),
             #[cfg(test)]
-            fail_after_write,
-        })
+            fail_after_write: None,
+        }
+    }
+
+    pub fn reopen(&self) -> Result<(), RuntimeError> {
+        self.file.open()
+    }
+
+    pub fn recreate(&self) -> Result<(), RuntimeError> {
+        self.file.recreate()
     }
 
     #[cfg(test)]
@@ -189,7 +198,9 @@ impl SqliteReplica {
         path: impl AsRef<Path>,
         write_count: usize,
     ) -> Result<Self, RuntimeError> {
-        Self::open_with_failure(path, Some(write_count))
+        let mut store = Self::open(path)?;
+        store.fail_after_write = Some(write_count);
+        Ok(store)
     }
 
     #[cfg(test)]
@@ -207,10 +218,7 @@ impl SqliteReplica {
         &self,
         request: ReplicaPersistenceRequest,
     ) -> Result<ReplicaPersistenceResponse, RuntimeError> {
-        let mut connection = self
-            .connection
-            .lock()
-            .map_err(|_| replica_error("SQLite Replica connection lock poisoned"))?;
+        let mut connection = self.file.connection()?;
         let transaction = connection.transaction().map_err(sqlite_error)?;
         let response = match request {
             ReplicaPersistenceRequest::Load { account_id } => {
@@ -414,22 +422,23 @@ fn load_account(
             },
         )
         .optional()
+        .or_else(unreadable_value)
         .map_err(sqlite_error)?
-        .map(
+        .and_then(
             |(user_id, incarnation, replica_revision, lock_epoch, failure_json)| {
-                Ok(ReplicaHead {
+                Some(ReplicaHead {
                     account_id: account_id.clone(),
                     user_id,
                     incarnation: incarnation.into(),
-                    replica_revision: parse_u64(&replica_revision)?,
-                    lock_epoch: parse_u64(&lock_epoch)?,
-                    failure: failure_json
-                        .map(|json| serde_json::from_str(&json).map_err(sqlite_error))
-                        .transpose()?,
+                    replica_revision: replica_revision.parse().ok()?,
+                    lock_epoch: lock_epoch.parse().ok()?,
+                    failure: match failure_json {
+                        Some(json) => Some(serde_json::from_str(&json).ok()?),
+                        None => None,
+                    },
                 })
             },
-        )
-        .transpose()?;
+        );
 
     let mut statement = transaction
         .prepare(
@@ -442,7 +451,8 @@ fn load_account(
             Ok((
                 row.get::<_, i64>(0)?,
                 row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
+                // Core decides what an unreadable payload means, so it must see the row.
+                row.get_ref(2)?.as_str().unwrap_or_default().to_owned(),
             ))
         })
         .map_err(sqlite_error)?
@@ -572,7 +582,6 @@ pub(crate) fn encode_store(store: ReplicaStore) -> i64 {
         ReplicaStore::AuthorityItems => 7,
         ReplicaStore::AttachmentMovePreparations => 8,
         ReplicaStore::ShareCapabilities => 9,
-        ReplicaStore::CrossAccountMoves => 10,
     }
 }
 
@@ -588,15 +597,18 @@ pub(crate) fn decode_store(store: i64) -> Result<ReplicaStore, RuntimeError> {
         7 => Ok(ReplicaStore::AuthorityItems),
         8 => Ok(ReplicaStore::AttachmentMovePreparations),
         9 => Ok(ReplicaStore::ShareCapabilities),
-        10 => Ok(ReplicaStore::CrossAccountMoves),
         _ => Err(replica_error("SQLite Replica row has an unknown store")),
     }
 }
 
-fn parse_u64(value: &str) -> Result<u64, RuntimeError> {
-    value
-        .parse()
-        .map_err(|_| replica_error("SQLite Replica counter is invalid"))
+/// A head whose columns have the wrong type counts as absent. A failing database does not.
+fn unreadable_value<T>(error: rusqlite::Error) -> Result<Option<T>, rusqlite::Error> {
+    match error {
+        rusqlite::Error::FromSqlConversionFailure(..)
+        | rusqlite::Error::InvalidColumnType(..)
+        | rusqlite::Error::Utf8Error(..) => Ok(None),
+        error => Err(error),
+    }
 }
 
 fn sqlite_error(_error: impl std::fmt::Display) -> RuntimeError {

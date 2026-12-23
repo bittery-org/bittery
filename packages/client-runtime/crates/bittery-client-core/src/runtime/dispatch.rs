@@ -1095,7 +1095,6 @@ impl Runtime {
                 continue;
             }
             if (snapshot.operations.is_empty()
-                && snapshot.cross_account_moves.is_empty()
                 && !snapshot.receipts.iter().any(|receipt| {
                     receipt
                         .create_vault_cleanup
@@ -1110,52 +1109,6 @@ impl Runtime {
             }
             let mut account_earliest: Option<u64> = None;
             let mut account_leased_elsewhere = false;
-            for workflow in &snapshot.cross_account_moves {
-                use crate::replica::{CrossAccountMoveDisposition, CrossAccountMoveStage};
-                if matches!(
-                    workflow.stage,
-                    CrossAccountMoveStage::Completed | CrossAccountMoveStage::Rejected
-                ) || matches!(
-                    workflow.disposition,
-                    CrossAccountMoveDisposition::Blocked { .. }
-                ) {
-                    continue;
-                }
-                if workflow.scheduling.not_before_ms > now_ms {
-                    let deadline = workflow.scheduling.not_before_ms;
-                    account_earliest =
-                        Some(account_earliest.map_or(deadline, |current| current.min(deadline)));
-                    continue;
-                }
-                let Some(lease) = self.dispatch_leases.acquire(&workflow.operation_id, now_ms)
-                else {
-                    account_leased_elsewhere = true;
-                    if let Some(deadline) = self.dispatch_leases.deadline(&workflow.operation_id) {
-                        account_earliest = Some(
-                            account_earliest.map_or(deadline, |current| current.min(deadline)),
-                        );
-                    }
-                    continue;
-                };
-                match self
-                    .dispatch_cross_account_move(&snapshot, &workflow.operation_id)
-                    .await
-                {
-                    DispatchPass::Progressed => return DispatchPass::Progressed,
-                    DispatchPass::Parked => drop(lease),
-                    DispatchPass::WaitFor { milliseconds } => {
-                        let deadline = self
-                            .clock
-                            .now_ms()
-                            .unwrap_or(now_ms)
-                            .saturating_add(milliseconds);
-                        lease.defer_until(deadline);
-                        account_earliest = Some(
-                            account_earliest.map_or(deadline, |current| current.min(deadline)),
-                        );
-                    }
-                }
-            }
             for receipt in snapshot.receipts.iter().filter(|receipt| {
                 receipt
                     .create_vault_cleanup

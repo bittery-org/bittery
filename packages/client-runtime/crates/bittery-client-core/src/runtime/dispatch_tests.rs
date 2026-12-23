@@ -1179,7 +1179,6 @@ impl ExistingDispatchCase {
                 account_id,
                 item_id: "item-existing".into(),
                 target_vault_id: "vault-2".into(),
-                target_account_id: None,
             },
             Self::PermanentlyDelete => RuntimeRequest::PermanentlyDeleteItem {
                 account_id,
@@ -2162,7 +2161,7 @@ async fn repaired_artifact_ready_vault_reaches_frozen_exact_put_in_a_fresh_runti
             &DeviceCatalogDocument::new(vec![DeviceCatalogAccount {
                 account_id: harness.account_id.clone(),
                 active_incarnation: Some(repaired_head.incarnation.clone()),
-                pending_retirement: None,
+                removal_pending: false,
                 pending_install: None,
             }])
             .unwrap(),

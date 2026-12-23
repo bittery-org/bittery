@@ -169,7 +169,6 @@ mod tests {
             Subscription::new(ObservationRequest::WritableVaultCatalog, sink.clone(), 0);
         let old = Arc::new(DeliveryToken::new());
         let project = |token| ProjectedDelivery {
-            dependency_revision: None,
             projection: RuntimeProjection::WritableVaultCatalog(WritableVaultCatalogProjection {
                 revision: 7,
                 vaults: vec![],
@@ -195,7 +194,6 @@ mod tests {
         let second = Arc::new(DeliveryToken::new());
         second.invalidate();
         subscription.publish(ProjectedDelivery {
-            dependency_revision: None,
             projection: RuntimeProjection::WritableVaultCatalog(WritableVaultCatalogProjection {
                 revision: 7,
                 vaults: vec![],
@@ -218,7 +216,6 @@ mod tests {
                 account_id: harness.account_id.clone(),
                 item_id: "item-existing".into(),
                 target_vault_id: "vault-2".into(),
-                target_account_id: None,
             })
             .await;
         harness
@@ -392,7 +389,6 @@ mod tests {
                 account_id: account_id.clone(),
                 item_id: "item-existing".into(),
                 target_vault_id: "vault-2".into(),
-                target_account_id: None,
             },
             RuntimeRequest::CreateShare {
                 account_id: account_id.clone(),

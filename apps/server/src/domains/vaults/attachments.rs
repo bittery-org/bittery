@@ -1,6 +1,5 @@
 #[path = "attachment_upload_reservation.rs"]
 mod upload_reservation;
-pub(crate) use upload_reservation::cleanup_durable_attachment_uploads;
 
 use std::{collections::HashMap, sync::LazyLock};
 

@@ -196,7 +196,7 @@ pub(crate) enum AttachmentUploadGrantAnswer {
     AccessDenied,
     QuotaRejected,
     SizeRejected,
-    Conflict { retryable: bool },
+    Conflict,
 }
 
 pub(crate) enum AttachmentMetadataCreateAnswer {
@@ -204,7 +204,7 @@ pub(crate) enum AttachmentMetadataCreateAnswer {
     Ambiguous,
     AccessDenied,
     QuotaRejected,
-    Conflict { retryable: bool },
+    Conflict,
     Missing,
     Rejected,
 }
@@ -1202,14 +1202,12 @@ impl<'transport> AuthHttpClient<'transport> {
                 body,
             } => {
                 require_problem_json_content_type(&headers)?;
-                let problem: ProblemDetails = serde_json::from_slice(&body).map_err(|_| {
+                let _: ProblemDetails = serde_json::from_slice(&body).map_err(|_| {
                     authentication_failure(
                         "Attachment Upload conflict returned invalid Problem Details",
                     )
                 })?;
-                AuthenticatedOutcome::Ok(AttachmentUploadGrantAnswer::Conflict {
-                    retryable: problem.retryable,
-                })
+                AuthenticatedOutcome::Ok(AttachmentUploadGrantAnswer::Conflict)
             }
             HttpResponse::Completed {
                 status: 400 | 413, ..
@@ -1305,14 +1303,12 @@ impl<'transport> AuthHttpClient<'transport> {
                 body,
             } => {
                 require_problem_json_content_type(&headers)?;
-                let problem: ProblemDetails = serde_json::from_slice(&body).map_err(|_| {
+                let _: ProblemDetails = serde_json::from_slice(&body).map_err(|_| {
                     authentication_failure(
                         "Attachment metadata conflict returned invalid Problem Details",
                     )
                 })?;
-                AuthenticatedOutcome::Ok(AttachmentMetadataCreateAnswer::Conflict {
-                    retryable: problem.retryable,
-                })
+                AuthenticatedOutcome::Ok(AttachmentMetadataCreateAnswer::Conflict)
             }
             HttpResponse::Completed { status: 404, .. } => {
                 AuthenticatedOutcome::Ok(AttachmentMetadataCreateAnswer::Missing)
@@ -2948,7 +2944,6 @@ mod tests {
             file_name: "opaque.enc".into(),
             content_type: "application/octet-stream".into(),
             file_size: 7,
-            durable_upload: None,
         };
         let grant = client
             .create_attachment_upload_grant(
@@ -3006,25 +3001,23 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn attachment_registration_retains_quota_and_conflict_retryability() {
-        let problem = |status, code, retryable| {
+    async fn attachment_registration_distinguishes_access_quota_and_conflict() {
+        let problem = |status, code| {
             completed(
                 status,
                 "application/problem+json",
                 json!({
                     "type":"https://bittery.com/problems/attachment", "title":"Attachment unavailable",
                     "status":status, "code":code, "detail":"opaque current policy",
-                    "instance":"urn:bittery:request:test", "requestId":"test", "retryable":retryable, "errors":null
+                    "instance":"urn:bittery:request:test", "requestId":"test", "retryable":false, "errors":null
                 }),
             )
         };
         let executor = Arc::new(ScriptedExecutor::new(vec![
-            problem(403, "FORBIDDEN", false),
-            problem(403, "ATTACHMENT_QUOTA_EXCEEDED", false),
-            problem(409, "CONFLICT", true),
-            problem(409, "CONFLICT", false),
-            problem(409, "CONFLICT", true),
-            problem(409, "CONFLICT", false),
+            problem(403, "FORBIDDEN"),
+            problem(403, "ATTACHMENT_QUOTA_EXCEEDED"),
+            problem(409, "CONFLICT"),
+            problem(409, "CONFLICT"),
         ]));
         let transport = HttpTransport::new(executor);
         let client =
@@ -3035,7 +3028,7 @@ mod tests {
             "encryptedName":"name", "encryptedContentType":"type", "encryptionIv":"iv", "encryptedContentTypeIv":"iv",
             "encryptionAlgorithm":"AES-GCM-AAD-V1", "fileSize":7
         })).unwrap();
-        for index in 0..4 {
+        for index in 0..3 {
             let answer = client
                 .create_attachment_metadata("token", "item-7", &body, RequestCancellation::new())
                 .await
@@ -3050,14 +3043,7 @@ mod tests {
                     AuthenticatedOutcome::Ok(AttachmentMetadataCreateAnswer::QuotaRejected)
                 ) | (
                     2,
-                    AuthenticatedOutcome::Ok(AttachmentMetadataCreateAnswer::Conflict {
-                        retryable: true,
-                    }),
-                ) | (
-                    3,
-                    AuthenticatedOutcome::Ok(AttachmentMetadataCreateAnswer::Conflict {
-                        retryable: false,
-                    }),
+                    AuthenticatedOutcome::Ok(AttachmentMetadataCreateAnswer::Conflict),
                 )
             ));
         }
@@ -3065,22 +3051,15 @@ mod tests {
             file_name: "opaque.enc".into(),
             content_type: "application/octet-stream".into(),
             file_size: 7,
-            durable_upload: None,
         };
-        for expected in [true, false] {
-            let answer = client
-                .create_attachment_upload_grant(
-                    "token",
-                    "item-7",
-                    &body,
-                    RequestCancellation::new(),
-                )
-                .await
-                .unwrap();
-            assert!(
-                matches!(answer, AuthenticatedOutcome::Ok(AttachmentUploadGrantAnswer::Conflict { retryable }) if retryable == expected)
-            );
-        }
+        let answer = client
+            .create_attachment_upload_grant("token", "item-7", &body, RequestCancellation::new())
+            .await
+            .unwrap();
+        assert!(matches!(
+            answer,
+            AuthenticatedOutcome::Ok(AttachmentUploadGrantAnswer::Conflict)
+        ));
     }
 
     #[tokio::test]
@@ -3117,7 +3096,6 @@ mod tests {
             file_name: "opaque.enc".into(),
             content_type: "application/octet-stream".into(),
             file_size: 7,
-            durable_upload: None,
         };
         assert!(matches!(
             client

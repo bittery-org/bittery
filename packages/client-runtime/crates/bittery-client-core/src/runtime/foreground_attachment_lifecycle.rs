@@ -1903,27 +1903,6 @@ fn invitation_lease_refused(message: &str) -> RuntimeError {
 
 #[cfg(test)]
 impl ForegroundAttachmentRegistry {
-    pub(super) fn active_target_count(
-        &self,
-        account_id: &AccountId,
-        incarnation: &Incarnation,
-        target: ForegroundAttachmentTarget,
-    ) -> usize {
-        self.state
-            .lock()
-            .expect("foreground Attachment registry lock poisoned")
-            .scopes
-            .get(&(account_id.clone(), incarnation.clone(), Some(target)))
-            .map_or(0, |scope| {
-                scope
-                    .state
-                    .lock()
-                    .expect("foreground Attachment scope lock poisoned")
-                    .active
-                    .len()
-            })
-    }
-
     pub(super) fn scope_count(&self) -> usize {
         self.state
             .lock()

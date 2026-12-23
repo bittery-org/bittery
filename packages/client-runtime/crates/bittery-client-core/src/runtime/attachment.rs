@@ -1249,7 +1249,7 @@ impl Runtime {
             let http = AuthHttpClient::new(&self.http_transport, &metadata.normalized_server_url, metadata.insecure_transport_confirmed, auth_config)?;
             let mut renewed = false;
             let file_size_i32 = i32::try_from(file_size).map_err(|_| size_rejected("Attachment plaintext is too large"))?;
-            let grant_body = AttachmentUploadBody { file_name: format!("{}.enc", URL_SAFE_NO_PAD.encode(&crypto_authority.attachment_key[..16])), content_type: "application/octet-stream".into(), file_size: file_size_i32, durable_upload: None };
+            let grant_body = AttachmentUploadBody { file_name: format!("{}.enc", URL_SAFE_NO_PAD.encode(&crypto_authority.attachment_key[..16])), content_type: "application/octet-stream".into(), file_size: file_size_i32 };
             let mut grant = http.create_attachment_upload_grant(session.token.as_ref(), &item_id, &grant_body, cancellation.clone()).await?;
             if matches!(grant, AuthenticatedOutcome::ReauthenticationRequired) {
                 renew_once(self, &account_id, &http, &mut session, &mut renewed, cancellation.clone()).await?;
@@ -1260,7 +1260,7 @@ impl Runtime {
                 AuthenticatedOutcome::Ok(AttachmentUploadGrantAnswer::AccessDenied) => return Err(RuntimeError::new(RuntimeErrorCode::AccessDenied, "Attachment Upload was denied")),
                 AuthenticatedOutcome::Ok(AttachmentUploadGrantAnswer::QuotaRejected) => return Err(RuntimeError::new(RuntimeErrorCode::QuotaExceeded, "Attachment quota was exceeded")),
                 AuthenticatedOutcome::Ok(AttachmentUploadGrantAnswer::SizeRejected) => return Err(size_rejected("Attachment size was rejected")),
-                AuthenticatedOutcome::Ok(AttachmentUploadGrantAnswer::Conflict { .. }) | AuthenticatedOutcome::Transient => return Err(retryable("Attachment Upload grant failed")),
+                AuthenticatedOutcome::Ok(AttachmentUploadGrantAnswer::Conflict) | AuthenticatedOutcome::Transient => return Err(retryable("Attachment Upload grant failed")),
                 AuthenticatedOutcome::ReauthenticationRequired => { self.mark_reauthentication_required(&account_id); return Err(authentication_required()); }
             };
             if grant.attachment_id.is_empty() || grant.key.is_empty() || grant.upload_url.is_empty() { return Err(invariant("Attachment Upload grant is malformed")); }
@@ -1392,7 +1392,7 @@ impl Runtime {
                 AuthenticatedOutcome::Ok(AttachmentMetadataCreateAnswer::Missing) => return Err(RuntimeError::new(RuntimeErrorCode::AuthorityMissing, "Item authority is missing")),
                 AuthenticatedOutcome::Ok(AttachmentMetadataCreateAnswer::Rejected) if !upload_was_ambiguous => return Err(retryable("Attachment metadata was rejected")),
                 AuthenticatedOutcome::Ok(AttachmentMetadataCreateAnswer::Rejected) => {},
-                AuthenticatedOutcome::Ok(AttachmentMetadataCreateAnswer::Conflict { .. } | AttachmentMetadataCreateAnswer::Ambiguous) | AuthenticatedOutcome::Transient => {},
+                AuthenticatedOutcome::Ok(AttachmentMetadataCreateAnswer::Conflict | AttachmentMetadataCreateAnswer::Ambiguous) | AuthenticatedOutcome::Transient => {},
                 AuthenticatedOutcome::ReauthenticationRequired => { self.mark_reauthentication_required(&account_id); return Err(authentication_required()); }
             }
             let authority = fetch_item_authority(self, &http, AttachmentAuthority { account_id: &account_id, item_id: &item_id, attachment_id: &grant.attachment_id, expectation: AttachmentAuthorityExpectation::Uploaded { vault_id: &vault.id, uploaded_by: &snapshot.user_id, body: &body }, cancellation: cancellation.clone() }, &mut session, &mut renewed).await?;
@@ -2255,13 +2255,7 @@ async fn fetch_item_authority(
                     "authoritative state did not prove the Attachment Upload",
                 ));
             };
-            if !crate::replica::attachment_registration_matches(
-                uploaded,
-                body,
-                item_id,
-                vault_id,
-                uploaded_by,
-            ) {
+            if !attachment_registration_matches(uploaded, body, item_id, vault_id, uploaded_by) {
                 return Err(retryable(
                     "authoritative Attachment Upload effect did not match exactly",
                 ));
@@ -2269,6 +2263,30 @@ async fn fetch_item_authority(
         }
     }
     Ok(authority)
+}
+
+fn attachment_registration_matches(
+    attachment: &AuthorityAttachmentRecord,
+    body: &CreateAttachmentBody,
+    item_id: &str,
+    vault_id: &str,
+    uploaded_by: &str,
+) -> bool {
+    attachment.id == body.attachment_id
+        && attachment.item_id == item_id
+        && attachment.vault_id == vault_id
+        && attachment.storage_key == body.storage_key
+        && attachment.encrypted_attachment_key == body.encrypted_attachment_key
+        && attachment.attachment_key_iv == body.attachment_key_iv
+        && attachment.attachment_key_algorithm == body.attachment_key_algorithm
+        && attachment.envelope_version == body.envelope_version
+        && attachment.encrypted_name == body.encrypted_name
+        && attachment.encrypted_content_type == body.encrypted_content_type
+        && attachment.encryption_iv == body.encryption_iv
+        && attachment.encrypted_content_type_iv == body.encrypted_content_type_iv
+        && attachment.encryption_algorithm == body.encryption_algorithm
+        && attachment.file_size == body.file_size
+        && attachment.uploaded_by == uploaded_by
 }
 
 fn classify_authority<T>(

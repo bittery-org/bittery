@@ -21,9 +21,10 @@ mod device_timer;
 #[doc(hidden)]
 pub use device_timer::sleep_device_timer_for_test;
 mod protocol;
-mod recovery;
 mod replica;
 mod runtime;
+#[cfg(not(target_arch = "wasm32"))]
+mod sqlite_file;
 #[cfg(not(target_arch = "wasm32"))]
 mod sqlite_schema;
 #[cfg(not(target_arch = "wasm32"))]
@@ -88,30 +89,25 @@ pub use protocol::{
     AccountUnlockCapabilities, AccountUnlockResult, AccountWaitingReason, ActivityKind, Address,
     AttachmentProjection, AuthenticatorItemData, AvailableVaultMember,
     BiometricAccountAvailability, BiometricAccountUnlock, BiometricFailure, BiometricHardware,
-    BiometricKind, CreateShareDraft, CreateVaultType, CreditCardItemData,
-    CrossAccountMoveBlockedReason, CrossAccountMoveDisposition, CrossAccountMovePhase,
-    CrossAccountMoveProjection, CrossAccountMoveResumeGuard, CrossAccountMoveWaitingReason,
-    CurrentVaultMember, CustomField, CustomFieldKind, DeviceSetupDisclosure, DuplicateSourceGuard,
-    EditableItemDraft, EditableLoginItemData, IdentityItemData, ImportItemDraft, Incarnation,
-    InvitationAdminAction, InvitationCandidate, InvitationComposerData, InvitationComposerVault,
-    InvitationSeatPreview, InvitationSeatPreviewLine, InvitationToken, InvitationUncertainPhase,
-    ItemCategory, ItemDraft, ItemDuplicateGuard, ItemEditGuard, ItemProjection,
-    ItemProjectionStatus, ItemsProjection, LoginItemData, MyInvitationAction, MyTeamInvitation,
-    ObservationControl, ObservationRequest, ObservationSink, OperationProjection,
-    OperationProjectionKind, OperationResolution, OperationsProjection, Passkey, PasskeyStatus,
-    PasskeyStatusReason, PasswordHistoryEntry, PendingShareResult, PendingShareResultsProjection,
-    PhoneNumber, PublicItemDraft, PublicLoginItemData, PublicPasskey, RecoveryBound,
-    RecoveryClassification, RecoveryDeviceStatus, RecoveryMaintenanceStatus, RecoverySchemaStatus,
-    RecoveryStorageState, RequestCancellation, RuntimeError, RuntimeErrorCode, RuntimeOutcome,
-    RuntimeProjection, RuntimeRequest, RuntimeResponse, RuntimeStatusProjection,
-    SecureNoteItemData, ServerAccountDeletionOutcome, ShareAccessLog, ShareAccessMode,
-    ShareAllowedEmail, ShareExpiration, ShareLinkStatus, ShareLinkSummary, StorageRecoveryAccount,
-    StorageRecoveryDiagnostics, TeardownPhase, TeardownScope, TeardownStatus, TotpAlgorithm,
-    TotpDigits, TravelModeCommandResult, TravelModeEnforcement, TravelModePolicy,
-    TravelModeProjection, UnverifiedVaultMember, VaultExportItem, VaultExportProjection,
-    VaultExportRetirementReason, VaultIconPatch, VaultImageChange, VaultImageSourceInput,
-    VaultProjection, VaultProjectionRole, VaultProjectionType, WritableVaultCatalogProjection,
-    WritableVaultProjection,
+    BiometricKind, CreateShareDraft, CreateVaultType, CreditCardItemData, CurrentVaultMember,
+    CustomField, CustomFieldKind, DeviceSetupDisclosure, DuplicateSourceGuard, EditableItemDraft,
+    EditableLoginItemData, IdentityItemData, ImportItemDraft, Incarnation, InvitationAdminAction,
+    InvitationCandidate, InvitationComposerData, InvitationComposerVault, InvitationSeatPreview,
+    InvitationSeatPreviewLine, InvitationToken, InvitationUncertainPhase, ItemCategory, ItemDraft,
+    ItemDuplicateGuard, ItemEditGuard, ItemProjection, ItemProjectionStatus, ItemsProjection,
+    LocalDataAccount, LoginItemData, MyInvitationAction, MyTeamInvitation, ObservationControl,
+    ObservationRequest, ObservationSink, OperationProjection, OperationProjectionKind,
+    OperationResolution, OperationsProjection, Passkey, PasskeyStatus, PasskeyStatusReason,
+    PasswordHistoryEntry, PendingShareResult, PendingShareResultsProjection, PhoneNumber,
+    PublicItemDraft, PublicLoginItemData, PublicPasskey, RequestCancellation, RuntimeError,
+    RuntimeErrorCode, RuntimeOutcome, RuntimeProjection, RuntimeRequest, RuntimeResponse,
+    RuntimeStatusProjection, SecureNoteItemData, ServerAccountDeletionOutcome, ShareAccessLog,
+    ShareAccessMode, ShareAllowedEmail, ShareExpiration, ShareLinkStatus, ShareLinkSummary,
+    TeardownPhase, TeardownScope, TeardownStatus, TotpAlgorithm, TotpDigits,
+    TravelModeCommandResult, TravelModeEnforcement, TravelModePolicy, TravelModeProjection,
+    UnverifiedVaultMember, VaultExportItem, VaultExportProjection, VaultExportRetirementReason,
+    VaultIconPatch, VaultImageChange, VaultImageSourceInput, VaultProjection, VaultProjectionRole,
+    VaultProjectionType, WritableVaultCatalogProjection, WritableVaultProjection,
 };
 
 #[cfg(feature = "generators")]
@@ -133,7 +129,7 @@ pub use runtime::{
     AttachmentMoveTransferError, AttachmentMoveTransferPort, AttachmentMoveUpload,
     AttachmentMoveUploadGrant, AttachmentUploadBinary, AttachmentUploadBinaryOutcome,
     AttachmentUploadFacade, AttachmentUploadSource, AttachmentUploadSourceError,
-    AttachmentUploadSourcePort, AttachmentUploadTransferPort, TeardownHostCleanup,
+    AttachmentUploadSourcePort, AttachmentUploadTransferPort, LocalDatabases, TeardownHostCleanup,
     TeardownHostCleanupRequest, TeardownHostCleanupResponse,
 };
 pub use runtime::{ObservationHandle, Runtime};
@@ -149,13 +145,6 @@ pub use vault_image::{
 };
 
 #[doc(hidden)]
-pub use recovery::control::{
-    RecoveryControlRequest, RecoveryControlResponse, RecoveryExpectedRow, RecoveryPhysicalSchemas,
-    RecoveryRecord, RecoveryUnavailableReason, SerializedRecoveryExecutor,
-};
-pub use recovery::limits::{RECOVERY_CHUNK_BYTES, RECOVERY_CONTROL_BYTES, RECOVERY_MAX_FILE_BYTES};
-#[cfg(not(target_arch = "wasm32"))]
-pub use recovery::sqlite::SqliteRecoveryStorage;
 pub use replica::persistence_contract::{ReplicaHead, ReplicaStore};
 
 #[doc(hidden)]
@@ -197,7 +186,4 @@ mod account_email_tests {
     }
 }
 
-#[cfg(feature = "generators")]
-#[doc(hidden)]
-pub use recovery::control::recovery_contract_schema;
 mod recipient_keys;

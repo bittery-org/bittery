@@ -989,9 +989,7 @@ impl Runtime {
                     .attachment_move_preparations
                     .iter()
                     .any(|preparation| preparation.operation_id == overlay.operation_id)
-                || snapshot.cross_account_moves.iter().any(|workflow| {
-                    workflow.operation_id == overlay.operation_id && workflow.owns_source_item()
-                }) {
+            {
                 ItemProjectionStatus::Pending
             } else {
                 ItemProjectionStatus::Failed

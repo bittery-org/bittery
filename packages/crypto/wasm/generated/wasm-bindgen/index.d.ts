@@ -29,6 +29,7 @@ export class WebClientRuntime {
     observation_id: string,
     output_lease_id: string,
   ): void;
+  installLocalDatabases(databases: any): void;
   static normalizeAccountEmail(input: string): string;
   observe_json(
     observation_id: string,
@@ -47,7 +48,6 @@ export class WebClientRuntime {
     byte_length: bigint,
   ): Promise<string>;
   request_json(request_id: string, request_json: string): Promise<string>;
-  setRecoveryExecutor(invoke: Function, cancel: Function): void;
   unobserve(observation_id: string): void;
   static withConfiguredAttachmentMovePreparation(
     replica_invoke: Function,
@@ -1547,6 +1547,7 @@ export interface InitOutput {
     d: number,
     e: number,
   ) => [number, number];
+  readonly webclientruntime_installLocalDatabases: (a: number, b: any) => void;
   readonly webclientruntime_normalizeAccountEmail: (
     a: number,
     b: number,
@@ -1584,11 +1585,6 @@ export interface InitOutput {
     d: number,
     e: number,
   ) => any;
-  readonly webclientruntime_setRecoveryExecutor: (
-    a: number,
-    b: any,
-    c: any,
-  ) => [number, number];
   readonly webclientruntime_unobserve: (
     a: number,
     b: number,

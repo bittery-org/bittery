@@ -2026,247 +2026,109 @@ describe("Runtime main-thread facade", () => {
 		});
 	});
 });
-describe("recovery ownership", () => {
-	for (const failingOpen of ["replica", "family"] as const) {
-		test(`failed startup observation preserves ${failingOpen} storage failure and the same recovery owner`, async () => {
-			const core = Object.assign(new RuntimeDouble(), {
-				setRecoveryExecutor() {},
-			});
-			core.open = async () => {
-				core.openCalls++;
-				throw Object.assign(new Error("stored row invalid"), {
-					code: "STORAGE_UNAVAILABLE",
-				});
-			};
-			core.close = async () => {
-				core.closeCalls++;
-				throw new Error("physical retirement failed");
-			};
-			let constructed = 0;
-			const service = createRuntimeWorkerService(
-				workerDeps({
-					storageFamily: {
-						open: async () => {
-							if (failingOpen === "family")
-								throw Object.assign(
-									new Error("prior connection blocks upgrade"),
-									{ code: "STORAGE_UNAVAILABLE" },
-								);
-						},
-						close: async () => {},
-					},
-					prepareRecoveryRuntimeIncarnation: async () => {},
-					recoveryExecutorFactory: () => ({
-						invoke: async () => ({ controlResponseJson: '{"type":"end"}' }),
-						cancel() {},
-						close: async () => {},
-					}),
-					loadWasm: async () => ({
-						WebClientRuntime: {
-							withConfiguredAttachmentMovePreparation: () => {
-								constructed++;
-								return core;
-							},
-						},
-					}),
-				}),
-			);
-			const signal = new AbortController().signal;
-			const client = createRuntimeClient({
-				transport: {
-					request: async (requestId, requestJson) =>
-						(await service.request(
-							{ type: "request", requestId, requestJson },
-							signal,
-							() => {},
-						)) as string,
-					observe: async (observationId, requestJson, listener) => {
-						await service.request(
-							{ type: "observe", observationId, requestJson },
-							signal,
-							(value) =>
-								listener((value as { projectionJson: string }).projectionJson),
-						);
-					},
-					unobserve: async (observationId) => {
-						await service.request(
-							{ type: "unobserve", observationId },
-							signal,
-							() => {},
-						);
-					},
-					close: service.close,
-				},
-			});
-			const unsubscribe = client.session().subscribe(() => {});
-			await flush();
-			expect(client.session().getSnapshot()).toMatchObject({
-				state: "unavailable",
-				code: "STORAGE_UNAVAILABLE",
-			});
-			expect(core.closeCalls).toBe(0);
-			await service.request(
-				{
-					type: "request",
-					requestId: "recover",
-					requestJson: '{"type":"inspectRecovery"}',
-				},
-				signal,
-				() => {},
-			);
-			expect(core.requests.at(-1)?.requestJson).toBe(
-				'{"type":"inspectRecovery"}',
-			);
-			expect(constructed).toBe(1);
-			expect(core.openCalls).toBe(failingOpen === "replica" ? 1 : 0);
-			unsubscribe();
-			await expect(service.close()).rejects.toMatchObject({
-				code: "ATTACHMENT_MOVE_PREPARATION_FAILED",
-			});
-			await expect(
-				service.request(
-					{
-						type: "request",
-						requestId: "later",
-						requestJson: '{"type":"inspectRecovery"}',
-					},
-					signal,
-					() => {},
-				),
-			).rejects.toThrow();
-			expect(constructed).toBe(1);
+test("a start that fails reports unavailable storage to the session", async () => {
+	const core = new RuntimeDouble();
+	core.open = async () => {
+		throw Object.assign(new Error("stored row invalid"), {
+			code: "STORAGE_UNAVAILABLE",
 		});
-	}
-	test("failed opening retains the same recovery-only Runtime and drains its physical owner on close", async () => {
-		const events: string[] = [];
-		const core = Object.assign(new RuntimeDouble(), {
-			setRecoveryExecutor() {
-				events.push("setter");
+	};
+	const { service } = runtimeService(core);
+	const signal = new AbortController().signal;
+	const send = (command: object) => service.request(command, signal, () => {});
+	const client = createRuntimeClient({
+		transport: {
+			request: async (requestId, requestJson) =>
+				(await send({ type: "request", requestId, requestJson })) as string,
+			observe: async (observationId, requestJson) => {
+				await send({ type: "observe", observationId, requestJson });
 			},
-		});
-		core.open = async () => {
-			core.openCalls++;
-			events.push("open");
-			throw new Error("stored row invalid");
-		};
-		core.close = async () => {
-			core.closeCalls++;
-			events.push("core-close");
-		};
-		const service = createRuntimeWorkerService(
-			workerDeps({
-				storageFamily: {
-					open: async () => {
-						events.push("family-open");
-					},
-					close: async () => {
-						events.push("family-close");
-					},
-				},
-				prepareRecoveryRuntimeIncarnation: async () => {
-					events.push("grants");
-				},
-				recoveryExecutorFactory: () => ({
-					cancel() {},
-					invoke: async () => ({ controlResponseJson: '{"type":"end"}' }),
-					close: async () => {
-						events.push("recovery-close");
-					},
-				}),
-				loadWasm: async () => ({
-					WebClientRuntime: {
-						withConfiguredAttachmentMovePreparation: () => core,
-					},
-				}),
-			}),
-		);
-		const call = (type: string) =>
-			service.request(
-				{
-					type: "request",
-					requestId: type,
-					requestJson: JSON.stringify({ type }),
-				},
-				new AbortController().signal,
-				() => {},
-			);
-		await call("inspectRecovery");
-		await call("inspectRecovery");
-		expect(core.openCalls).toBe(1);
-		expect(core.closeCalls).toBe(0);
-		await expect(call("device")).rejects.toThrow();
-		expect(core.closeCalls).toBe(0);
-		await service.close();
-		expect(events).toEqual([
-			"grants",
-			"setter",
-			"family-open",
-			"open",
-			"core-close",
-			"recovery-close",
-			"family-close",
-		]);
+			unobserve: async (observationId) => {
+				await send({ type: "unobserve", observationId });
+			},
+			close: service.close,
+		},
 	});
-	test("a decorated recovery request cannot retain a Runtime whose normal opening failed", async () => {
-		const core = new RuntimeDouble();
-		core.open = async () => {
-			throw new Error("failed opening");
-		};
-		const service = createRuntimeWorkerService(
-			workerDeps({
-				loadWasm: async () => ({
-					WebClientRuntime: {
-						withConfiguredAttachmentMovePreparation: () => core,
-					},
-				}),
-			}),
-		);
-		await expect(
-			service.request(
-				{
-					type: "request",
-					requestId: "bad",
-					requestJson: '{"type":"inspectRecovery","unknown":true}',
-				},
-				new AbortController().signal,
-				() => {},
-			),
-		).rejects.toThrow("failed opening");
-		expect(core.requests).toEqual([]);
-		expect(core.closeCalls).toBe(1);
+	const unsubscribe = client.session().subscribe(() => {});
+	await flush();
+	expect(client.session().getSnapshot()).toMatchObject({
+		state: "unavailable",
+		code: "STORAGE_UNAVAILABLE",
 	});
-	test("explicit Wipe after recovery uses a fresh Runtime behind the drained close barrier", async () => {
-		const old = new RuntimeDouble();
+	unsubscribe();
+	await service.close();
+});
+
+for (const type of ["inspectLocalData", "resetLocalData"]) {
+	test(`${type} reaches a Runtime that could not open, and the next request starts a new one`, async () => {
+		const broken = new RuntimeDouble();
+		broken.open = async () => {
+			throw new Error("unreadable");
+		};
 		const fresh = new RuntimeDouble();
-		let constructed = 0;
+		let loads = 0;
 		const service = createRuntimeWorkerService(
 			workerDeps({
-				loadWasm: async () => ({
-					WebClientRuntime: {
-						withConfiguredAttachmentMovePreparation: () =>
-							constructed++ === 0 ? old : fresh,
-					},
-				}),
+				loadWasm: async () => {
+					const runtime = loads++ === 0 ? broken : fresh;
+					return {
+						WebClientRuntime: {
+							withConfiguredAttachmentMovePreparation: () => runtime,
+						},
+					};
+				},
 			}),
 		);
-		const call = (type: string) =>
+		const send = (request: object) =>
 			service.request(
 				{
 					type: "request",
-					requestId: type,
-					requestJson: JSON.stringify({ type }),
+					requestId: "id",
+					requestJson: JSON.stringify(request),
 				},
 				new AbortController().signal,
 				() => {},
 			);
-		await call("inspectRecovery");
-		await call("wipe");
-		expect(old.closeCalls).toBe(1);
+		await send({ type });
+		expect(broken.requests).toHaveLength(1);
+		expect(broken.closeCalls).toBe(1);
+		await send({ type: "runtimeStatus" });
 		expect(fresh.openCalls).toBe(1);
-		expect(old.requests.map((x) => x.requestId)).toEqual(["inspectRecovery"]);
-		expect(fresh.requests.map((x) => x.requestId)).toEqual(["wipe"]);
 		await service.close();
 	});
+}
+
+test("the databases close only after the Runtime has drained", async () => {
+	const events: string[] = [];
+	const core = new RuntimeDouble();
+	core.close = async () => {
+		await flush();
+		events.push("runtime");
+	};
+	const service = createRuntimeWorkerService(
+		workerDeps({
+			storage: {
+				open: async () => {},
+				claim: async () => {},
+				recreate: async () => {},
+				close: async () => {
+					events.push("databases");
+				},
+			},
+			loadWasm: async () => ({
+				WebClientRuntime: {
+					withConfiguredAttachmentMovePreparation: () => core,
+				},
+			}),
+		}),
+	);
+	await service.request(
+		{ type: "request", requestId: "any", requestJson: "{}" },
+		new AbortController().signal,
+		() => {},
+	);
+	await service.close();
+	expect(events).toEqual(["runtime", "databases"]);
 });
 
 test("a failed close retains control delivery until the same owner completes cleanup", async () => {

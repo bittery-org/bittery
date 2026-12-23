@@ -132,7 +132,7 @@ impl BiometricPort for HeldOsPrompt {
 
 fn configured(path: &Path, platform: Arc<Platform>, kind: ClientPlatform) -> Arc<Runtime> {
     Runtime::with_configured_serialized_executors(
-        Arc::new(SqliteReplica::open(path).unwrap()),
+        Arc::new(bittery_client_core::SqliteReplica::open(path).unwrap()),
         platform,
         Arc::new(Offline),
         AuthClientConfig::new("framed-native-cancellation".into(), kind, "test".into()).unwrap(),
@@ -211,9 +211,13 @@ async fn source(directory: &Path, prompt: Arc<HeldOsPrompt>) -> Arc<NativeRuntim
         leases: None,
         file_capabilities: Arc::new(NativeFileCapabilities::default()),
         image_sources: None,
-        recovery_files: Arc::new(NativeRecoveryFiles::default()),
         startup_error: None,
-        device_gate: Arc::new(Mutex::new(None)),
+        databases: Arc::new(NativeLocalDatabases::new(
+            directory,
+            NativeDeviceLease::try_acquire(directory, DeviceLeaseMode::Shared)
+                .unwrap()
+                .unwrap(),
+        )),
     })
 }
 

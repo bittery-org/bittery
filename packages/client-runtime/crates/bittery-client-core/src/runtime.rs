@@ -26,6 +26,7 @@ mod biometric;
 mod bootstrap;
 mod inactivity;
 mod local_access;
+mod local_data;
 mod my_invitations;
 mod native_authority;
 mod travel_commands;
@@ -56,7 +57,6 @@ mod create_vault_executor;
 mod create_vault_staging;
 #[cfg(test)]
 mod create_vault_tests;
-mod cross_account_move;
 mod current_user;
 #[cfg(test)]
 mod current_user_tests;
@@ -91,7 +91,6 @@ mod outcome;
 mod outcome_tests;
 mod private_item_commands;
 mod recipient_keys;
-mod recovery;
 mod rotation;
 #[cfg(test)]
 mod rotation_tests;
@@ -139,6 +138,7 @@ use attachment_move_scheduler::{
     AttachmentMovePreparationScheduler, PreparationCandidate, SchedulerPass,
 };
 use dispatch::DispatchLeases;
+pub use local_data::LocalDatabases;
 use lock::AccessRetirement;
 pub use teardown::{TeardownHostCleanup, TeardownHostCleanupRequest, TeardownHostCleanupResponse};
 
@@ -421,24 +421,15 @@ impl Drop for DeliveryLease {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-struct DeliveryRevision {
-    // A newer dependency capture must precede comparison of the source's own revision.
-    dependency_revision: Option<u64>,
-    projection_revision: u64,
-}
-
 struct ProjectedDelivery {
     projection: RuntimeProjection,
     generation: Option<DeliveryGeneration>,
-    dependency_revision: Option<u64>,
     tokens: Vec<Arc<DeliveryToken>>,
 }
 
 struct QueuedDelivery {
     generation: Option<DeliveryGeneration>,
     projection: RuntimeProjection,
-    dependency_revision: Option<u64>,
     tokens: Vec<Arc<DeliveryToken>>,
     foreground_attachment: Option<foreground_attachment_lifecycle::ForegroundAttachmentPublication>,
 }
@@ -457,11 +448,7 @@ struct DeliveryState {
     closed: bool,
     delivering_thread: Option<ThreadId>,
     foreground_delivery: bool,
-    last_queued: Option<(
-        Option<DeliveryGeneration>,
-        DeliveryRevision,
-        Vec<Arc<DeliveryToken>>,
-    )>,
+    last_queued: Option<(Option<DeliveryGeneration>, u64, Vec<Arc<DeliveryToken>>)>,
     queue: VecDeque<QueuedDelivery>,
 }
 
@@ -497,10 +484,7 @@ impl Drop for DeliveryGuard<'_> {
 
 impl Subscription {
     fn forget_refused_delivery(&self, refused: QueuedDelivery) {
-        let refused_revision = DeliveryRevision {
-            dependency_revision: refused.dependency_revision,
-            projection_revision: refused.projection.revision(),
-        };
+        let refused_revision = refused.projection.revision();
         let mut delivery = self
             .delivery
             .lock()
@@ -555,10 +539,7 @@ impl Subscription {
             foreground_attachment_lifecycle::ForegroundAttachmentPublication,
         >,
     ) {
-        let revision = DeliveryRevision {
-            dependency_revision: projected.dependency_revision,
-            projection_revision: projected.projection.revision(),
-        };
+        let revision = projected.projection.revision();
         let current_thread = std::thread::current().id();
         {
             let mut delivery = self
@@ -591,7 +572,6 @@ impl Subscription {
             delivery.queue.push_back(QueuedDelivery {
                 generation: projected.generation,
                 projection: projected.projection,
-                dependency_revision: projected.dependency_revision,
                 tokens: projected.tokens,
                 foreground_attachment,
             });
@@ -715,7 +695,6 @@ pub struct Runtime {
     next_observer_id: AtomicU64,
     device_revision: AtomicU64,
     closed: AtomicBool,
-    storage_recovery: recovery::StorageRecovery,
     ready: AtomicBool,
     close_complete: AtomicBool,
     close_state_cleaned: AtomicBool,
@@ -765,6 +744,7 @@ pub struct Runtime {
     attachment_move_account_cursor: AtomicU64,
     teardown_admission: tokio::sync::RwLock<()>,
     teardown_host_cleanup: Mutex<Arc<dyn TeardownHostCleanup>>,
+    local_databases: Mutex<Option<Arc<dyn LocalDatabases>>>,
     pending_teardown: Mutex<teardown::PendingTeardown>,
 }
 
@@ -1134,7 +1114,6 @@ impl Runtime {
             next_observer_id: AtomicU64::new(1),
             device_revision: AtomicU64::new(0),
             closed: AtomicBool::new(false),
-            storage_recovery: recovery::StorageRecovery::default(),
             ready: AtomicBool::new(ready),
             close_complete: AtomicBool::new(false),
             close_state_cleaned: AtomicBool::new(false),
@@ -1182,6 +1161,7 @@ impl Runtime {
             attachment_move_account_cursor: AtomicU64::new(0),
             teardown_admission: tokio::sync::RwLock::new(()),
             teardown_host_cleanup: Mutex::new(Arc::new(teardown::UnavailableTeardownHostCleanup)),
+            local_databases: Mutex::new(None),
             pending_teardown: Mutex::new(teardown::PendingTeardown::default()),
         });
         if let Some((facade, lease_port)) = attachment_move_preparation {
@@ -1729,15 +1709,6 @@ impl Runtime {
     ) -> Result<RuntimeResponse, RuntimeError> {
         if matches!(
             &request,
-            RuntimeRequest::RebootstrapAccountRecovery { .. }
-                | RuntimeRequest::InspectRecovery { .. }
-                | RuntimeRequest::ExportAccountRecovery { .. }
-                | RuntimeRequest::RepairAccountRecovery { .. }
-        ) {
-            return self.request_storage_recovery(request, cancellation).await;
-        }
-        if matches!(
-            &request,
             RuntimeRequest::LocalSecuritySettings { .. }
                 | RuntimeRequest::SetInactivityTimeout { .. }
                 | RuntimeRequest::RecordActivity { .. }
@@ -1760,6 +1731,13 @@ impl Runtime {
             }
             RuntimeRequest::Wipe => {
                 return self.wipe_device().await;
+            }
+            RuntimeRequest::InspectLocalData => return self.inspect_local_data().await,
+            RuntimeRequest::ResetLocalData => return self.reset_local_data().await,
+            RuntimeRequest::AcknowledgeLostChanges { account_id } => {
+                let _admission = self.teardown_admission.read().await;
+                self.reject_request_during_pending_teardown(&request)?;
+                return self.acknowledge_lost_changes(account_id.clone()).await;
             }
             RuntimeRequest::Lock { account_id } => {
                 return self
@@ -1931,13 +1909,6 @@ impl Runtime {
             | RuntimeRequest::VerifiedRecipientKey { .. }) => {
                 self.request_recipient_key(request, cancellation).await
             }
-            RuntimeRequest::RebootstrapAccountRecovery { .. }
-            | RuntimeRequest::InspectRecovery { .. }
-            | RuntimeRequest::ExportAccountRecovery { .. }
-            | RuntimeRequest::RepairAccountRecovery { .. } => Err(RuntimeError::new(
-                RuntimeErrorCode::StorageUnavailable,
-                "Recovery executor is not installed",
-            )),
             RuntimeRequest::SignIn { .. } => {
                 unreachable!("Sign-in is handled before ordinary admission")
             }
@@ -2163,29 +2134,11 @@ impl Runtime {
                 )
                 .await
             }
-            request @ (RuntimeRequest::PrepareCrossAccountMoveResume { .. }
-            | RuntimeRequest::ResumeCrossAccountMove { .. }) => {
-                self.request_cross_account_move_resume(request, cancellation, accepted)
-                    .await
-            }
             RuntimeRequest::MoveItem {
                 account_id,
                 item_id,
                 target_vault_id,
-                target_account_id,
             } => {
-                if let Some(target_account_id) = target_account_id.filter(|id| id != &account_id) {
-                    return self
-                        .accept_cross_account_move(
-                            account_id,
-                            item_id,
-                            target_account_id,
-                            target_vault_id,
-                            cancellation,
-                            accepted,
-                        )
-                        .await;
-                }
                 self.accept_existing_item_operation(
                     account_id,
                     item_id,
@@ -2243,9 +2196,13 @@ impl Runtime {
             ),
             // Teardown returns before ordinary admission. A Runtime bug must not abort the host,
             // so this reports an error rather than panicking on the request path.
-            RuntimeRequest::RemoveAccount { .. } | RuntimeRequest::Wipe => Err(RuntimeError::new(
+            RuntimeRequest::RemoveAccount { .. }
+            | RuntimeRequest::Wipe
+            | RuntimeRequest::InspectLocalData
+            | RuntimeRequest::ResetLocalData
+            | RuntimeRequest::AcknowledgeLostChanges { .. } => Err(RuntimeError::new(
                 RuntimeErrorCode::InvariantViolation,
-                "teardown requests are handled before ordinary admission",
+                "teardown and local data requests are handled before ordinary admission",
             )),
         }
     }
@@ -2418,10 +2375,6 @@ impl Runtime {
     }
 
     pub async fn close(&self) {
-        self.close_with_recovery().await;
-    }
-
-    async fn close_normal_owner(&self) {
         let already_closed = self.closed.swap(true, Ordering::SeqCst);
         self.biometric.retire_all();
         self.native_authority.retire_all();
@@ -3116,7 +3069,7 @@ impl Runtime {
             catalog_accounts.push(DeviceCatalogAccount {
                 account_id: account,
                 active_incarnation: Some(snapshot.incarnation),
-                pending_retirement: None,
+                removal_pending: false,
                 pending_install: None,
             });
         }
@@ -3190,7 +3143,6 @@ impl Runtime {
                     .get(account_id)
                     .and_then(|presentation| presentation.verified_travel_mode.clone());
                 Ok(ProjectedDelivery {
-                    dependency_revision: None,
                     projection: RuntimeProjection::TravelMode(crate::TravelModeProjection {
                         account_id: account_id.clone(),
                         revision: self.device_revision.load(Ordering::SeqCst),
@@ -3249,7 +3201,6 @@ impl Runtime {
                         .then_with(|| left.vault_id.cmp(&right.vault_id))
                 });
                 Ok(ProjectedDelivery {
-                    dependency_revision: None,
                     projection: RuntimeProjection::WritableVaultCatalog(
                         WritableVaultCatalogProjection {
                             revision: self.device_revision.load(Ordering::SeqCst),
@@ -3275,7 +3226,6 @@ impl Runtime {
                         resolution: crate::OperationResolution::Pending,
                         imported_count: None,
                         rejection_code: None,
-                        cross_account_move: None,
                     })
                     .collect::<Vec<_>>();
                 operations.extend(snapshot.receipts.iter().map(|receipt| {
@@ -3328,14 +3278,10 @@ impl Runtime {
                         resolution,
                         imported_count,
                         rejection_code,
-                        cross_account_move: None,
                     }
                 }));
-                operations.extend(self.cross_account_move_projections(&snapshot));
                 operations.sort_by(|left, right| left.operation_id.cmp(&right.operation_id));
                 Ok(ProjectedDelivery {
-                    // Destination availability is captured under the same publication lock.
-                    dependency_revision: Some(self.device_revision.load(Ordering::SeqCst)),
                     projection: RuntimeProjection::Operations(crate::OperationsProjection {
                         account_id: account_id.clone(),
                         replica_revision: snapshot.revision,
@@ -3384,7 +3330,6 @@ impl Runtime {
                     .unwrap_or_default();
                 self.filter_vault_item_projections(&snapshot, &mut items)?;
                 Ok(ProjectedDelivery {
-                    dependency_revision: None,
                     projection: RuntimeProjection::Items(ItemsProjection {
                         account_id: account_id.clone(),
                         replica_revision: snapshot.revision,
@@ -3530,7 +3475,6 @@ impl Runtime {
                     });
                 }
                 Ok(ProjectedDelivery {
-                    dependency_revision: None,
                     projection: RuntimeProjection::PendingShareResults(
                         PendingShareResultsProjection {
                             account_id: account_id.clone(),
@@ -3585,6 +3529,7 @@ impl Runtime {
                                 .copied(),
                             account_id: value.account_id,
                             replica_revision: value.revision,
+                            lost_changes: value.lost_changes,
                             failure: value.failure,
                         }
                     })
@@ -3609,6 +3554,7 @@ impl Runtime {
                             unlock_capabilities: AccountUnlockCapabilities::default(),
                             display_identity: None,
                             waiting_reason: None,
+                            lost_changes: 0,
                             failure: None,
                         }),
                 );
@@ -3626,7 +3572,6 @@ impl Runtime {
                 accounts.sort_by(|a, b| a.account_id.as_str().cmp(b.account_id.as_str()));
                 let revision = self.device_revision.load(Ordering::SeqCst);
                 Ok(ProjectedDelivery {
-                    dependency_revision: None,
                     projection: RuntimeProjection::RuntimeStatus(RuntimeStatusProjection {
                         account_id: account_id.clone(),
                         revision,
@@ -3675,10 +3620,7 @@ fn reconcile_catalog_account(
     RuntimeError,
 > {
     if snapshot.is_none() && account.active_incarnation.is_some() {
-        return Err(RuntimeError::new(
-            RuntimeErrorCode::StorageUnavailable,
-            "active Account catalog survives but its durable Replica is missing",
-        ));
+        return Err(crate::replica::unreadable_local_data());
     }
     let Some(pending) = &account.pending_install else {
         let active = account
@@ -3686,9 +3628,7 @@ fn reconcile_catalog_account(
             .clone()
             .ok_or_else(|| startup_invariant("catalog Account has no active incarnation"))?;
         if snapshot.is_none_or(|snapshot| snapshot.incarnation != active) {
-            return Err(startup_invariant(
-                "active catalog incarnation does not match the durable Replica head",
-            ));
+            return Err(crate::replica::unreadable_local_data());
         }
         return Ok((Some(active), None));
     };
@@ -3705,9 +3645,7 @@ fn reconcile_catalog_account(
         None if account.active_incarnation.is_none() => {
             Ok((None, Some(pending.incarnation.clone())))
         }
-        _ => Err(startup_invariant(
-            "pending Account installation cannot be reconciled with the durable Replica head",
-        )),
+        _ => Err(crate::replica::unreadable_local_data()),
     }
 }
 
@@ -3734,27 +3672,12 @@ fn stage_catalog_install(
                     "catalog Account changed while staging installation",
                 ));
             }
-            if let Some(expected) = &expected_active_incarnation {
-                let retirement = account.pending_retirement.as_ref().ok_or_else(|| {
-                    startup_invariant("Account replacement requires its retirement intent")
-                })?;
-                if &retirement.incarnation != expected
-                    || retirement.purpose
-                        != crate::platform_storage::AccountRetirementPurpose::Replace
-                {
-                    return Err(startup_invariant(
-                        "Account replacement has another retirement intent",
-                    ));
-                }
-            }
-            // One catalog write consumes Replace into the next durable lifecycle state.
-            account.pending_retirement = None;
             account.pending_install = Some(pending);
         }
         None => accounts.push(DeviceCatalogAccount {
             account_id,
             active_incarnation: None,
-            pending_retirement: None,
+            removal_pending: false,
             pending_install: Some(pending),
         }),
     }

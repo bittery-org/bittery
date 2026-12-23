@@ -25,7 +25,6 @@ const MAX_U64 = 18_446_744_073_709_551_615n;
 export const REPLICA_STORE_MAP = {
 	optimisticItems: "optimistic_items",
 	operations: "operations",
-	crossAccountMoves: "cross_account_moves",
 	attachmentMovePreparations: "attachment_move_preparations",
 	shareCapabilities: "share_capabilities",
 	operationReceipts: "operation_receipts",
@@ -36,8 +35,6 @@ export const REPLICA_STORE_MAP = {
 	authorityItems: "authority_items",
 } as const satisfies Record<ReplicaStore, string>;
 const STORE_NAMES = ["heads", ...Object.values(REPLICA_STORE_MAP)] as const;
-export const RECOVERY_INPUT_STORE = "recovery_input";
-const PHYSICAL_STORES = [...STORE_NAMES, RECOVERY_INPUT_STORE];
 
 type DatabaseStore = (typeof STORE_NAMES)[number];
 
@@ -132,25 +129,12 @@ function createSchema(
 		store.createIndex(ACCOUNT_INDEX, "accountId");
 		failure.afterWrite();
 	}
-	const recoveryInput = database.createObjectStore(RECOVERY_INPUT_STORE, {
-		keyPath: [
-			"accountId",
-			"recoveryId",
-			"kind",
-			"store",
-			"recordId",
-			"chunkIndex",
-		],
-	});
-	failure.afterWrite();
-	recoveryInput.createIndex(ACCOUNT_INDEX, "accountId");
-	failure.afterWrite();
 }
 
 function assertSchema(database: IDBDatabase, upgrade?: IDBTransaction): void {
 	if (
 		JSON.stringify([...database.objectStoreNames].sort()) !==
-		JSON.stringify([...PHYSICAL_STORES].sort())
+		JSON.stringify([...STORE_NAMES].sort())
 	)
 		throw new StorageUnavailableError("unsupported_version");
 	for (const storeName of STORE_NAMES) {
@@ -159,31 +143,10 @@ function assertSchema(database: IDBDatabase, upgrade?: IDBTransaction): void {
 			throw new Error(`IndexedDB schema is missing ${storeName}`);
 		}
 	}
-	const transaction =
-		upgrade ?? database.transaction(PHYSICAL_STORES, "readonly");
-	assertStoreLayouts(transaction, STORE_NAMES);
-	assertRecoveryInputLayout(transaction);
-}
-
-function assertRecoveryInputLayout(transaction: IDBTransaction): void {
-	const input = transaction.objectStore(RECOVERY_INPUT_STORE);
-	if (
-		JSON.stringify(input.keyPath) !==
-			JSON.stringify([
-				"accountId",
-				"recoveryId",
-				"kind",
-				"store",
-				"recordId",
-				"chunkIndex",
-			]) ||
-		input.autoIncrement ||
-		JSON.stringify([...input.indexNames]) !== JSON.stringify([ACCOUNT_INDEX]) ||
-		input.index(ACCOUNT_INDEX).keyPath !== "accountId" ||
-		input.index(ACCOUNT_INDEX).unique ||
-		input.index(ACCOUNT_INDEX).multiEntry
-	)
-		throw new StorageUnavailableError("unsupported_version");
+	assertStoreLayouts(
+		upgrade ?? database.transaction(STORE_NAMES, "readonly"),
+		STORE_NAMES,
+	);
 }
 
 function assertStoreLayouts(
@@ -236,12 +199,11 @@ async function load(
 			),
 		]);
 		await completed;
-		const head =
-			headValue === undefined ? null : parseStoredHead(headValue, accountId);
+		const head = readStoredHead(headValue, accountId);
 		const stores = Object.keys(REPLICA_STORE_MAP) as ReplicaStore[];
 		const rows = stores.flatMap((store, index) =>
-			(storeValues[index] as unknown[]).map((value) =>
-				parseStoredRow(value, store, accountId),
+			(storeValues[index] as { recordId: string }[]).map((value) =>
+				readStoredRow(value, store, accountId),
 			),
 		);
 		return { type: "loaded", head, rows };
@@ -263,10 +225,7 @@ async function install(
 		const heads = transaction.objectStore("heads");
 		const accountId = prepared.nextHead.accountId;
 		const previousValue = await requestResult(heads.get(accountId));
-		const previous =
-			previousValue === undefined
-				? null
-				: parseStoredHead(previousValue, accountId);
+		const previous = readStoredHead(previousValue, accountId);
 		const matches =
 			prepared.expected.type === "missing"
 				? prepared.expected.accountId === accountId && previous === null
@@ -418,12 +377,10 @@ async function deleteAccount(
 	failure: WriteFailureInjection,
 ): Promise<ReplicaPersistenceResponse> {
 	assertIdentifier(accountId, "delete Account");
-	const transaction = database.transaction(PHYSICAL_STORES, "readwrite");
+	const transaction = database.transaction(STORE_NAMES, "readwrite");
 	const completed = transactionDone(transaction);
 	try {
-		for (const storeName of PHYSICAL_STORES.filter(
-			(name) => name !== "heads",
-		)) {
+		for (const storeName of STORE_NAMES.filter((name) => name !== "heads")) {
 			const store = transaction.objectStore(storeName);
 			const keys = await requestResult(
 				store.index(ACCOUNT_INDEX).getAllKeys(accountId),
@@ -446,10 +403,10 @@ async function wipeDevice(
 	database: IDBDatabase,
 	failure: WriteFailureInjection,
 ): Promise<ReplicaPersistenceResponse> {
-	const transaction = database.transaction(PHYSICAL_STORES, "readwrite");
+	const transaction = database.transaction(STORE_NAMES, "readwrite");
 	const completed = transactionDone(transaction);
 	try {
-		for (const storeName of PHYSICAL_STORES) {
+		for (const storeName of STORE_NAMES) {
 			transaction.objectStore(storeName).clear();
 			failure.afterWrite();
 		}
@@ -579,6 +536,16 @@ class WriteFailureInjection {
 	}
 }
 
+/** An unreadable head counts as absent. Core gives the Account a new one. */
+function readStoredHead(value: unknown, accountId: string): ReplicaHead | null {
+	if (value === undefined) return null;
+	try {
+		return parseStoredHead(value, accountId);
+	} catch {
+		return null;
+	}
+}
+
 function parseStoredHead(value: unknown, accountId: string): ReplicaHead {
 	const candidate: ReplicaPersistenceResponse = {
 		type: "loaded",
@@ -603,33 +570,16 @@ function parseStoredHead(value: unknown, accountId: string): ReplicaHead {
 	return candidate.head;
 }
 
-function parseStoredRow(
-	value: unknown,
+/** Core decides what an unreadable payload means, so it must see the row. */
+function readStoredRow(
+	value: { recordId: string; payloadJson?: unknown },
 	store: ReplicaStore,
 	accountId: string,
 ): StoredReplicaRow {
-	if (typeof value !== "object" || value === null || Array.isArray(value)) {
-		throw new Error("stored Replica row must be an object");
-	}
-	const record = value as Record<string, unknown>;
-	if (
-		Object.keys(record).length !== 3 ||
-		typeof record.accountId !== "string" ||
-		typeof record.recordId !== "string" ||
-		typeof record.payloadJson !== "string"
-	) {
-		throw new Error("stored Replica row has an invalid primitive shape");
-	}
-	if (record.accountId !== accountId) {
-		throw new Error(
-			"stored Replica row Account scope does not match its index",
-		);
-	}
-	assertIdentifier(record.recordId, "stored Replica row key");
 	return {
 		store,
-		key: { accountId: record.accountId, recordId: record.recordId },
-		payloadJson: record.payloadJson,
+		key: { accountId, recordId: value.recordId },
+		payloadJson: typeof value.payloadJson === "string" ? value.payloadJson : "",
 	};
 }
 

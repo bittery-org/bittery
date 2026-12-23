@@ -1,11 +1,8 @@
-#[path = "cross_account_move.rs"]
-mod cross_account_move;
 #[path = "vault_retirement.rs"]
 mod vault_retirement;
 use crate::http_transport::{HttpHeader, HttpMethod};
 use crate::wire::decimal_u64;
 use crate::{protocol::Incarnation, AccountId, RuntimeError, RuntimeErrorCode};
-pub(crate) use cross_account_move::*;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 pub(super) use vault_retirement::validate_retired_vault_ids;
@@ -96,32 +93,6 @@ pub(crate) enum PlanMutation {
     },
     PutOptimisticItem(ReplicaItemRecord),
     AcceptOperation(OperationRecord),
-    AdmitCrossAccountMove {
-        record: Box<CrossAccountMoveRecord>,
-        source_overlay: ReplicaItemRecord,
-    },
-    AdvanceCrossAccountMove {
-        operation_id: String,
-        #[serde(with = "decimal_u64")]
-        expected_binding_revision: u64,
-        next: Box<CrossAccountMoveRecord>,
-        source_authority: CrossAccountMoveSourceAuthority,
-    },
-    RetireCrossAccountMoveDestination {
-        operation_id: String,
-        #[serde(with = "decimal_u64")]
-        expected_binding_revision: u64,
-        target_account_id: AccountId,
-        target_incarnation: Incarnation,
-    },
-    ReauthorizeCrossAccountMoveDestination {
-        operation_id: String,
-        #[serde(with = "decimal_u64")]
-        expected_binding_revision: u64,
-        destination_account_id: AccountId,
-        destination_incarnation: Incarnation,
-        verified_attachments: Vec<AuthorityAttachmentRecord>,
-    },
     PutProtectedShareCapability(ProtectedShareCapabilityRecord),
     RemoveAllProtectedShareCapabilities,
     AcceptAttachmentMovePreparation(AttachmentMovePreparationRecord),
@@ -222,6 +193,7 @@ pub(crate) enum PlanMutation {
     FailAccount {
         code: RuntimeErrorCode,
     },
+    AcknowledgeLostChanges,
 }
 
 /// One exact guarded Sync page Cursor step and the Cursor it must start from.
@@ -1337,11 +1309,11 @@ pub(crate) struct ReplicaSnapshot {
     pub lock_epoch: u64,
     pub items: Vec<ReplicaItemRecord>,
     pub operations: Vec<OperationRecord>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub cross_account_moves: Vec<CrossAccountMoveRecord>,
     pub share_capabilities: Vec<ProtectedShareCapabilityRecord>,
     pub attachment_move_preparations: Vec<AttachmentMovePreparationRecord>,
     pub receipts: Vec<OperationReceiptRecord>,
+    #[serde(default, skip_serializing_if = "crate::protocol::is_zero")]
+    pub lost_changes: u32,
     pub failure: Option<RuntimeErrorCode>,
     #[serde(skip)]
     pub bootstrap: BootstrapAuthority,
@@ -1365,7 +1337,7 @@ pub(super) fn apply_plan(
             "Replica revision overflowed",
         )
     })?;
-    if validates_retirement || !next.cross_account_moves.is_empty() {
+    if validates_retirement {
         next.validate_durable_work()?;
     }
     Ok(next.snapshot())
@@ -1404,10 +1376,6 @@ impl ReplicaSnapshot {
                 .attachment_move_preparations
                 .iter()
                 .any(|preparation| preparation.item_id == item_id)
-            || self
-                .cross_account_moves
-                .iter()
-                .any(|record| record.owns_source_item() && record.source.id == item_id)
             || self.items.iter().any(|overlay| overlay.item_id == item_id)
     }
 }
@@ -1421,10 +1389,10 @@ pub(super) struct AccountReplica {
     pub(super) lock_epoch: u64,
     pub(super) items: HashMap<String, ReplicaItemRecord>,
     pub(super) operations: HashMap<String, OperationRecord>,
-    pub(super) cross_account_moves: HashMap<String, CrossAccountMoveRecord>,
     pub(super) share_capabilities: HashMap<String, ProtectedShareCapabilityRecord>,
     pub(super) attachment_move_preparations: HashMap<String, AttachmentMovePreparationRecord>,
     pub(super) receipts: HashMap<String, OperationReceiptRecord>,
+    pub(super) lost_changes: u32,
     pub(super) failure: Option<RuntimeErrorCode>,
     pub(super) bootstrap: BootstrapAuthority,
 }
@@ -1447,11 +1415,6 @@ impl AccountReplica {
                 .into_iter()
                 .map(|operation| (operation.operation_id.clone(), operation))
                 .collect(),
-            cross_account_moves: snapshot
-                .cross_account_moves
-                .into_iter()
-                .map(|record| (record.operation_id.clone(), record))
-                .collect(),
             share_capabilities: snapshot
                 .share_capabilities
                 .into_iter()
@@ -1467,6 +1430,7 @@ impl AccountReplica {
                 .into_iter()
                 .map(|receipt| (receipt.operation_id.clone(), receipt))
                 .collect(),
+            lost_changes: snapshot.lost_changes,
             failure: snapshot.failure,
             bootstrap: snapshot.bootstrap,
         }
@@ -1474,47 +1438,12 @@ impl AccountReplica {
 
     pub(super) fn validate_durable_work(&self) -> Result<(), RuntimeError> {
         for item in self.items.values() {
-            if let Some(record) = self.cross_account_moves.get(&item.operation_id) {
-                record.validate_source_overlay(&self.account_id, item)?;
-            }
-            let witness = self
-                .operations
-                .get(&item.operation_id)
-                .and_then(|operation| operation.accepted_item_category.as_ref())
-                .or_else(|| {
-                    self.attachment_move_preparations
-                        .get(&item.operation_id)
-                        .and_then(|preparation| preparation.accepted_item_category.as_ref())
-                })
-                .or_else(|| {
-                    self.cross_account_moves
-                        .get(&item.operation_id)
-                        .map(|record| &record.source.category)
-                });
-            vault_retirement::validate_category(witness, &item.category)?;
+            self.check_stored_overlay(item)?;
         }
         let mut operation_ids = HashSet::new();
         let mut item_ids = HashSet::new();
         for operation in self.operations.values() {
-            check_immutable_request(operation)?;
-            validate_create_vault_operation_context(operation, &self.account_id, &self.user_id)?;
-            if let Some(recovery) = &operation.attachment_move_recovery {
-                let preparation = recovery.preparation();
-                self.check_attachment_move_preparation(preparation, false)?;
-                let reconstructed = match recovery {
-                    AttachmentMoveRecovery::Prepared { .. } => {
-                        prepared_move_operation(preparation)?
-                    }
-                    AttachmentMoveRecovery::RejectStaleAuthority { .. } => {
-                        rejection_operation(preparation)?
-                    }
-                };
-                if reconstructed != *operation {
-                    return Err(replica_invariant(
-                        "Attachment Move recovery does not match its immutable request",
-                    ));
-                }
-            }
+            self.check_operation(operation)?;
             if !operation_ids.insert(operation.operation_id.clone())
                 || operation
                     .target
@@ -1554,33 +1483,58 @@ impl AccountReplica {
                 ));
             }
         }
-        for record in self.cross_account_moves.values() {
-            record.validate(&self.account_id, &self.user_id)?;
-            for child_id in record.child_operation_ids() {
-                if !operation_ids.insert(child_id.to_owned())
-                    || self.receipts.contains_key(child_id)
-                {
-                    return Err(replica_invariant(
-                        "Cross-Account Move child identity conflicts with accepted work",
-                    ));
+        for receipt in self.receipts.values() {
+            self.check_receipt(receipt)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn check_stored_overlay(
+        &self,
+        item: &ReplicaItemRecord,
+    ) -> Result<(), RuntimeError> {
+        let witness = self
+            .operations
+            .get(&item.operation_id)
+            .and_then(|operation| operation.accepted_item_category.as_ref())
+            .or_else(|| {
+                self.attachment_move_preparations
+                    .get(&item.operation_id)
+                    .and_then(|preparation| preparation.accepted_item_category.as_ref())
+            });
+        vault_retirement::validate_category(witness, &item.category)
+    }
+
+    pub(super) fn check_operation(&self, operation: &OperationRecord) -> Result<(), RuntimeError> {
+        check_immutable_request(operation)?;
+        validate_create_vault_operation_context(operation, &self.account_id, &self.user_id)?;
+        if let Some(recovery) = &operation.attachment_move_recovery {
+            let preparation = recovery.preparation();
+            self.check_attachment_move_preparation(preparation, false)?;
+            let reconstructed = match recovery {
+                AttachmentMoveRecovery::Prepared { .. } => prepared_move_operation(preparation)?,
+                AttachmentMoveRecovery::RejectStaleAuthority { .. } => {
+                    rejection_operation(preparation)?
                 }
-            }
-            if !operation_ids.insert(record.operation_id.clone())
-                || self.receipts.contains_key(&record.operation_id)
-                || (record.owns_source_item() && !item_ids.insert(record.source.id.clone()))
-            {
+            };
+            if reconstructed != *operation {
                 return Err(replica_invariant(
-                    "Cross-Account Move identity conflicts with accepted work",
+                    "Attachment Move recovery does not match its immutable request",
                 ));
             }
         }
-        for receipt in self.receipts.values() {
-            validate_operation_receipt(receipt, &self.user_id)?;
-            if receipt.completed_at_revision == 0 || receipt.completed_at_revision > self.revision {
-                return Err(replica_invariant(
-                    "Operation receipt completion revision is inconsistent",
-                ));
-            }
+        Ok(())
+    }
+
+    pub(super) fn check_receipt(
+        &self,
+        receipt: &OperationReceiptRecord,
+    ) -> Result<(), RuntimeError> {
+        validate_operation_receipt(receipt, &self.user_id)?;
+        if receipt.completed_at_revision == 0 || receipt.completed_at_revision > self.revision {
+            return Err(replica_invariant(
+                "Operation receipt completion revision is inconsistent",
+            ));
         }
         Ok(())
     }
@@ -1892,18 +1846,6 @@ impl AccountReplica {
         next.bootstrap.state = ReplicaState::Ready;
         next.retire_vault_authority(&retired)?;
         next.bootstrap.validate()?;
-        let fresh_items: Vec<_> = next
-            .bootstrap
-            .items
-            .iter()
-            .filter(|((generation, _), _)| {
-                Some(generation) == next.bootstrap.active_generation.as_ref()
-            })
-            .map(|((_, id), item)| (id.clone(), item.version))
-            .collect();
-        for (item_id, version) in fresh_items {
-            next.reconcile_rejected_move_source(&item_id, version);
-        }
         next.revision = next_revision;
         next.validate_durable_work()?;
         *self = next;
@@ -1974,13 +1916,11 @@ impl AccountReplica {
             }
         }
         let next_revision = increment_revision(self.revision)?;
-        let (item_id, version) = (item.id.clone(), item.version);
         self.bootstrap
             .items
             .insert((generation_id, item.id.clone()), item);
         self.bootstrap.active_cursor = next_cursor;
         self.bootstrap.validate()?;
-        self.reconcile_rejected_move_source(&item_id, version);
         self.revision = next_revision;
         Ok(PlanResult::Applied {
             replica_revision: self.revision,
@@ -2059,45 +1999,6 @@ impl AccountReplica {
             return Err(replica_invariant("the Account module has failed"));
         }
         match mutation {
-            PlanMutation::AdmitCrossAccountMove {
-                record,
-                source_overlay,
-            } => self.admit_cross_account_move(*record, source_overlay)?,
-            PlanMutation::AdvanceCrossAccountMove {
-                operation_id,
-                expected_binding_revision,
-                next,
-                source_authority,
-            } => self.advance_cross_account_move(
-                operation_id,
-                expected_binding_revision,
-                *next,
-                source_authority,
-            )?,
-            PlanMutation::RetireCrossAccountMoveDestination {
-                operation_id,
-                expected_binding_revision,
-                target_account_id,
-                target_incarnation,
-            } => self.retire_cross_account_move_destination(
-                &operation_id,
-                expected_binding_revision,
-                &target_account_id,
-                &target_incarnation,
-            )?,
-            PlanMutation::ReauthorizeCrossAccountMoveDestination {
-                operation_id,
-                expected_binding_revision,
-                destination_account_id,
-                destination_incarnation,
-                verified_attachments,
-            } => self.reauthorize_cross_account_move_destination(
-                &operation_id,
-                expected_binding_revision,
-                destination_account_id,
-                destination_incarnation,
-                verified_attachments,
-            )?,
             PlanMutation::RetireVaults { vault_ids } => self.retire_vault_authority(&vault_ids)?,
             PlanMutation::CompleteVaultRetirements { vault_ids } => {
                 validate_retired_vault_ids(&vault_ids)?;
@@ -2124,9 +2025,6 @@ impl AccountReplica {
                 }
                 if self.operations.contains_key(&operation.operation_id)
                     || self
-                        .cross_account_moves
-                        .contains_key(&operation.operation_id)
-                    || self
                         .attachment_move_preparations
                         .contains_key(&operation.operation_id)
                 {
@@ -2152,10 +2050,6 @@ impl AccountReplica {
                         .values()
                         .filter_map(|active| active.target.item_id())
                         .any(|active| active == item_id)
-                        || self
-                            .cross_account_moves
-                            .values()
-                            .any(|record| record.owns_source_item() && record.source.id == item_id)
                         || self
                             .attachment_move_preparations
                             .values()
@@ -2770,11 +2664,12 @@ impl AccountReplica {
             PlanMutation::FailAccount { code } => {
                 self.failure = Some(code);
             }
+            PlanMutation::AcknowledgeLostChanges => self.lost_changes = 0,
         }
         Ok(())
     }
 
-    fn check_attachment_move_preparation(
+    pub(super) fn check_attachment_move_preparation(
         &self,
         preparation: &AttachmentMovePreparationRecord,
         require_current_authority: bool,
@@ -2987,10 +2882,8 @@ impl AccountReplica {
         {
             return Ok(());
         }
-        let version = item.version;
         self.bootstrap.items.insert(key.clone(), item);
         self.bootstrap.validate()?;
-        self.reconcile_rejected_move_source(&key.1, version);
         Ok(())
     }
 
@@ -3040,11 +2933,6 @@ impl AccountReplica {
                 self.attachment_move_preparations
                     .get(&item.operation_id)
                     .and_then(|preparation| preparation.accepted_item_category.as_ref())
-            })
-            .or_else(|| {
-                self.cross_account_moves
-                    .get(&item.operation_id)
-                    .map(|record| &record.source.category)
             });
         vault_retirement::validate_category(witness, &item.category)?;
         let identity = self
@@ -3065,12 +2953,6 @@ impl AccountReplica {
                             preparation.target_vault_id.as_str(),
                         )
                     })
-            })
-            .or_else(|| {
-                self.cross_account_moves
-                    .get(&item.operation_id)
-                    .filter(|record| record.stage != CrossAccountMoveStage::Completed)
-                    .map(|record| (record.source.id.as_str(), record.source.vault_id.as_str()))
             })
             .or_else(|| {
                 self.receipts.get(&item.operation_id).and_then(|receipt| {
@@ -3106,8 +2988,6 @@ impl AccountReplica {
         items.sort_by(|a, b| a.item_id.cmp(&b.item_id));
         let mut operations: Vec<_> = self.operations.values().cloned().collect();
         operations.sort_by(|a, b| a.operation_id.cmp(&b.operation_id));
-        let mut cross_account_moves: Vec<_> = self.cross_account_moves.values().cloned().collect();
-        cross_account_moves.sort_by(|a, b| a.operation_id.cmp(&b.operation_id));
         let mut share_capabilities: Vec<_> = self.share_capabilities.values().cloned().collect();
         share_capabilities.sort_by(|a, b| a.operation_id.cmp(&b.operation_id));
         let mut attachment_move_preparations: Vec<_> = self
@@ -3126,10 +3006,10 @@ impl AccountReplica {
             lock_epoch: self.lock_epoch,
             items,
             operations,
-            cross_account_moves,
             share_capabilities,
             attachment_move_preparations,
             receipts,
+            lost_changes: self.lost_changes,
             failure: self.failure,
             bootstrap: self.bootstrap.clone(),
         }
@@ -4438,7 +4318,7 @@ impl BootstrapAuthority {
     }
 }
 
-fn increment_revision(revision: u64) -> Result<u64, RuntimeError> {
+pub(super) fn increment_revision(revision: u64) -> Result<u64, RuntimeError> {
     revision
         .checked_add(1)
         .ok_or_else(|| replica_invariant("Replica revision overflowed"))
@@ -4667,10 +4547,10 @@ mod share_capability_invariant_tests {
             lock_epoch: 0,
             items: Vec::new(),
             operations: operation.into_iter().collect(),
-            cross_account_moves: Vec::new(),
             share_capabilities: vec![capability],
             attachment_move_preparations: Vec::new(),
             receipts: Vec::new(),
+            lost_changes: 0,
             failure: None,
             bootstrap: BootstrapAuthority::default(),
         })
@@ -5525,149 +5405,4 @@ mod attachment_move_reconciliation_tests {
             assert!(live_artifact_owners(&completed).unwrap().is_empty());
         }
     }
-}
-
-/// Check the same request fingerprints as acceptance without allocating rewritten body bytes.
-pub(super) fn verify_item_request(operation: &OperationRecord) -> Result<(), RuntimeError> {
-    verify_item_request_path(operation)
-}
-
-pub(super) fn verify_item_request_path(operation: &OperationRecord) -> Result<(), RuntimeError> {
-    use HttpMethod::*;
-    let (method, path, content_type, fingerprint) = match operation.kind {
-        OperationKind::CreateVault
-        | OperationKind::UpdateVault
-        | OperationKind::DeleteVault
-        | OperationKind::ImportItems => return Ok(()), // Closed non-Item requests have their own strict validators.
-        OperationKind::CreateItem => {
-            let item_id = operation
-                .target
-                .item_id()
-                .ok_or_else(|| replica_invariant("Create Item target is invalid"))?;
-            let path = format!("/api/v1/vaults/{}/items/{item_id}", operation.vault_id());
-            (
-                Put,
-                path,
-                Some("application/json"),
-                create_item_fingerprint(operation.vault_id(), item_id, &operation.request.body),
-            )
-        }
-        OperationKind::CreateShare => (
-            Post,
-            format!(
-                "/api/v1/items/{}/share-links",
-                operation
-                    .target
-                    .item_id()
-                    .ok_or_else(|| replica_invariant("Share target is invalid"))?
-            ),
-            Some("application/json"),
-            share_operation_fingerprint(
-                operation.target.item_id().unwrap(),
-                &operation.request.body,
-            ),
-        ),
-        kind => {
-            let item = operation
-                .target
-                .item_id()
-                .ok_or_else(|| replica_invariant("Item Operation target is invalid"))?;
-            let (method, suffix, route, content_type) = match kind {
-                OperationKind::UpdateItem => (
-                    Patch,
-                    "",
-                    "PATCH /api/v1/items/{itemId}",
-                    Some("application/merge-patch+json"),
-                ),
-                OperationKind::SetItemFavorite => (
-                    Patch,
-                    "/favorite",
-                    "PATCH /api/v1/items/{itemId}/favorite",
-                    Some("application/merge-patch+json"),
-                ),
-                OperationKind::TrashItem => (Delete, "", "DELETE /api/v1/items/{itemId}", None),
-                OperationKind::RestoreItem => (
-                    Post,
-                    "/restore",
-                    "POST /api/v1/items/{itemId}/restore",
-                    None,
-                ),
-                OperationKind::MoveItem => (
-                    Post,
-                    "/moves",
-                    "POST /api/v1/items/{itemId}/moves",
-                    Some("application/json"),
-                ),
-                OperationKind::PermanentlyDeleteItem => (
-                    Delete,
-                    "/permanent",
-                    "DELETE /api/v1/items/{itemId}/permanent",
-                    None,
-                ),
-                _ => unreachable!(),
-            };
-            let value = operation
-                .request
-                .headers
-                .iter()
-                .find(|header| header.name == "If-Match")
-                .ok_or_else(|| replica_invariant("Item concurrency precondition is missing"))?
-                .value
-                .as_str();
-            let expected = value
-                .strip_prefix('"')
-                .and_then(|value| value.strip_suffix('"'))
-                .and_then(|value| value.parse::<i32>().ok())
-                .filter(|value| *value > 0)
-                .ok_or_else(|| replica_invariant("Item concurrency precondition is invalid"))?;
-            if value != format!("\"{expected}\"") {
-                return Err(replica_invariant(
-                    "Item concurrency precondition is not canonical",
-                ));
-            }
-            let mut headers = content_type
-                .map(|value| HttpHeader {
-                    name: "Content-Type".into(),
-                    value: value.into(),
-                })
-                .into_iter()
-                .collect::<Vec<_>>();
-            headers.push(HttpHeader {
-                name: "If-Match".into(),
-                value: value.into(),
-            });
-            if operation.request.headers != headers {
-                return Err(replica_invariant("Item request headers changed"));
-            }
-            (
-                method,
-                format!("/api/v1/items/{item}{suffix}"),
-                content_type,
-                item_operation_fingerprint(kind, route, item, &operation.request.body, expected),
-            )
-        }
-    };
-    if operation.request.method != method
-        || operation.request.path != path
-        || operation.request_fingerprint != fingerprint
-    {
-        return Err(replica_invariant(
-            "Operation immutable request fingerprint or route changed",
-        ));
-    }
-    if matches!(
-        operation.kind,
-        OperationKind::CreateItem | OperationKind::CreateShare
-    ) && operation.request.headers
-        != content_type
-            .map(|value| HttpHeader {
-                name: "Content-Type".into(),
-                value: value.into(),
-            })
-            .into_iter()
-            .collect::<Vec<_>>()
-    {
-        return Err(replica_invariant("Create request headers changed"));
-    }
-    Ok(())
 }

@@ -18,10 +18,9 @@ mod file_capabilities;
 mod files;
 mod http;
 mod lease;
+mod local_databases;
 mod native;
 mod native_source_transport;
-mod recovery;
-mod recovery_files;
 mod renderer;
 mod storage;
 #[cfg(all(test, unix))]

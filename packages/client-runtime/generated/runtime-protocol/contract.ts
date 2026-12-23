@@ -179,9 +179,6 @@ type: "vaultMemberRoleUpdated"
 userId: string
 vaultId: string
 } | {
-guard: CrossAccountMoveResumeGuard
-type: "crossAccountMoveResumePrepared"
-} | {
 scope: string
 type: "recipientKeyScope"
 } | {
@@ -226,17 +223,13 @@ type: "biometricUnlock"
 periodMs: string
 type: "masterPasswordReentryPeriod"
 } | {
-diagnostics: StorageRecoveryDiagnostics
-type: "recoveryDiagnosed"
+accounts: LocalDataAccount[]
+type: "localData"
+} | {
+type: "localDataReset"
 } | {
 accountId: string
-byteLength: string
-classification: RecoveryClassification
-type: "recoveryExported"
-} | {
-accountId: string
-replicaRevision: string
-type: "recoveryRepaired"
+type: "lostChangesAcknowledged"
 } | {
 accountId: string
 type: "signedIn"
@@ -349,11 +342,6 @@ export type TravelModeEnforcement = ("unverified" | "retiring" | "ready" | "refr
 export type RuntimeErrorCode = (("RECIPIENT_KEY_UNVERIFIED" | "RECIPIENT_KEY_CHANGED" | "RECIPIENT_FINGERPRINT_MISMATCH" | "RUNTIME_CLOSED" | "CANCELLED" | "ACCOUNT_MISSING" | "ACCOUNT_ALREADY_INSTALLED" | "ACCOUNT_FAILED" | "AUTHENTICATION_REQUIRED" | "AUTHENTICATION_UNAVAILABLE" | "CREDENTIAL_UNAVAILABLE" | "STORAGE_UNAVAILABLE" | "RETRYABLE_TRANSPORT" | "VERSION_EVIDENCE_UNAVAILABLE" | "AUTHORITY_MISSING" | "ACCESS_DENIED" | "READ_ONLY" | "QUOTA_EXCEEDED" | "SIZE_REJECTED" | "SOURCE_FAILURE" | "SINK_FAILURE" | "INVARIANT_VIOLATION") | "CONNECTION_REQUIRED")
 export type BiometricFailure = ("unavailable" | "notEnrolled" | "notEnabled" | "passwordRequired" | "cancelled" | "failed" | "lockedOut" | "accountChanged" | "travelUnverified" | "storageUnavailable")
 export type BiometricKind = ("touchId" | "faceId" | "windowsHello" | "fingerprint" | "face" | "other")
-export type RecoveryStorageState = ("ready" | "corrupt" | "missing" | "unknown" | "unreadable")
-export type RecoveryDeviceStatus = ("freshOrUnknown" | "knownAccounts" | "storageUnavailable")
-export type RecoveryMaintenanceStatus = ("available" | "unsupported" | "busy" | "unavailable")
-export type RecoverySchemaStatus = ("supported" | "unsupported" | "unknown")
-export type RecoveryClassification = ("complete" | "partial")
 export type AccountAccessState = ("signedOut" | "locked" | "unlocked")
 export type ServerAccountDeletionOutcome = ("deleted" | "confirmationEmailMismatch" | "blocked")
 export type ShareAccessMode = ("anyone" | "email-restricted")
@@ -369,10 +357,6 @@ type: "account"
 type: "device"
 })
 export type TeardownStatus = ("complete" | "incomplete")
-/**
- * Closed recovery implementation guards; these are not Account capacity limits.
- */
-export type RecoveryBound = ("recordBytes" | "archiveBytes" | "recordCount" | "artifactCount" | "reportBytes" | "summaryBytes" | "controlBytes" | "cursorBytes" | "chunkBytes")
 export type ErrorCode = ("INTERNAL_ERROR" | "BAD_REQUEST" | "NOT_FOUND" | "FORBIDDEN" | "UNAUTHORIZED" | "CONFLICT" | "RATE_LIMITED" | "PAYLOAD_TOO_LARGE" | "INVALID_REQUEST" | "UNSUPPORTED_MEDIA_TYPE" | "PRECONDITION_REQUIRED" | "VERSION_CONFLICT" | "API_ROUTE_NOT_FOUND" | "METHOD_NOT_ALLOWED" | "SERVICE_UNAVAILABLE" | "INVALID_QUERY" | "INVALID_PAGE_LIMIT" | "INVALID_LIMIT" | "INVALID_CURSOR" | "INVALID_IF_MATCH" | "INVALID_VERSION" | "INVALID_ITEM_STATE" | "INVALID_EMAIL" | "ACCOUNT_DELETION_CONFIRMATION_MISMATCH" | "ACCOUNT_DELETION_BLOCKED" | "FIELD_CANNOT_BE_CLEARED" | "SEARCH_TOO_LONG" | "TOO_MANY_HIDDEN_VAULTS" | "INVALID_IDEMPOTENCY_KEY" | "IDEMPOTENCY_NOT_ALLOWED" | "INVALID_OPERATION_ID" | "OPERATION_ID_REUSED" | "OPERATION_OUTCOME_NOT_FOUND" | "ATTACHMENT_STAGING_INCOMPLETE" | "ATTACHMENT_STAGING_MISMATCH" | "ATTACHMENT_STAGING_BUSY" | "ATTACHMENT_AUTHORITY_STALE" | "ATTACHMENT_QUOTA_EXCEEDED")
 export type RuntimeProjection = ({
 type: "vaultExport"
@@ -452,34 +436,6 @@ type: "authoritative"
 } | {
 operationId: string
 type: "acceptedOverlay"
-})
-export type CrossAccountMoveDisposition = ({
-type: "ready"
-} | {
-reason: CrossAccountMoveWaitingReason
-type: "waiting"
-} | {
-reason: CrossAccountMoveBlockedReason
-type: "blocked"
-} | {
-code: string
-type: "rejected"
-})
-export type CrossAccountMoveWaitingReason = ("accountLocked" | "offline" | "policyVerificationPending" | "accessUnavailable" | "attachmentAccessDenied" | "attachmentQuotaExceeded" | "attachmentSizeRejected")
-export type CrossAccountMoveBlockedReason = ("destinationRetired" | "sourceChanged" | "targetChanged" | "missingProof" | "missingArtifact")
-export type CrossAccountMovePhase = ({
-type: "targetCreate"
-} | {
-nextIndex: number
-type: "attachments"
-} | {
-type: "sourceTrash"
-} | {
-type: "sourceDelete"
-} | {
-type: "completed"
-} | {
-type: "rejected"
 })
 export type OperationProjectionKind = ("createVault" | "updateVault" | "deleteVault" | "createItem" | "updateItem" | "setItemFavorite" | "trashItem" | "restoreItem" | "moveItem" | "permanentlyDeleteItem" | "createShare" | "importItems")
 export type OperationResolution = ("pending" | "applied" | "rejected")
@@ -650,21 +606,12 @@ type: "setTravelModeHiddenVaults"
 accountId: string
 type: "refreshTravelMode"
 } | {
-accountId: string
-type: "rebootstrapAccountRecovery"
+type: "inspectLocalData"
 } | {
-accountId?: (string | null)
-type: "inspectRecovery"
+type: "resetLocalData"
 } | {
 accountId: string
-password: string
-sinkCapabilityId: string
-type: "exportAccountRecovery"
-} | {
-accountId: string
-password: string
-sourceCapabilityId: string
-type: "repairAccountRecovery"
+type: "acknowledgeLostChanges"
 } | {
 email: string
 insecureTransportConfirmed: boolean
@@ -795,18 +742,8 @@ type: "restoreItem"
 } | {
 accountId: string
 itemId: string
-targetAccountId?: (string | null)
 targetVaultId: string
 type: "moveItem"
-} | {
-accountId: string
-expectedBindingRevision: string
-operationId: string
-targetAccountId: string
-type: "prepareCrossAccountMoveResume"
-} | {
-guard: CrossAccountMoveResumeGuard
-type: "resumeCrossAccountMove"
 } | {
 accountId: string
 itemId: string
@@ -1171,21 +1108,6 @@ maskedIp: (string | null)
 maskedUserAgent: (string | null)
 }
 /**
- * Stateless stale-input evidence. Both Accounts and current Server authority are still checked.
- */
-export interface CrossAccountMoveResumeGuard {
-accountId: string
-bindingRevision: string
-operationId: string
-ownerIncarnation: string
-sourceIncarnation: string
-sourceLockEpoch: string
-sourceReplicaRevision: string
-targetAccountId: string
-targetIncarnation: string
-targetLockEpoch: string
-}
-/**
  * Presentation of verified durable metadata; timestamps retain decimal millisecond wire values.
  */
 export interface TravelModePolicy {
@@ -1228,25 +1150,27 @@ accountId: string
  */
 failure: (BiometricFailure | null)
 }
-export interface StorageRecoveryDiagnostics {
-accounts: StorageRecoveryAccount[]
-device: RecoveryDeviceStatus
-failure: (RuntimeErrorCode | null)
-maintenance: RecoveryMaintenanceStatus
-schema: RecoverySchemaStatus
-}
-export interface StorageRecoveryAccount {
+/**
+ * One Account as "Reset local data" names it.
+ */
+export interface LocalDataAccount {
 accountId: string
-canExport: boolean
-canRebootstrap: boolean
-canRepair: boolean
-email: (string | null)
-missingArtifacts: (number | null)
-operationCount: (number | null)
-receiptCount: (number | null)
-serverUrl: (string | null)
-state: RecoveryStorageState
-userId: (string | null)
+displayIdentity: (AccountDisplayIdentity | null)
+/**
+ * Absent when the stored changes cannot be counted.
+ */
+unsentChanges: (number | null)
+}
+/**
+ * The non-secret identity a host may render for one installed Account.
+ */
+export interface AccountDisplayIdentity {
+email: string
+name: string
+secretKeyHint: string
+serverUrl: string
+teamAvatarUrl: (string | null)
+teamName: (string | null)
 }
 export interface ShareLinkSummary {
 accessCount: number
@@ -1276,7 +1200,6 @@ userAgent: (string | null)
 export interface RuntimeError {
 code: RuntimeErrorCode
 message: string
-recoveryBound?: (RecoveryBound | null)
 teamPageProblem?: (TeamPageProblem | null)
 }
 export interface TeamPageProblem {
@@ -1591,21 +1514,12 @@ export interface OperationProjection {
  * Terminal receipts do not retain historical scheduling diagnostics.
  */
 attemptCount: (string | null)
-crossAccountMove?: (CrossAccountMoveProjection | null)
 importedCount: (number | null)
 kind: OperationProjectionKind
 nextAttemptAtMs: (string | null)
 operationId: string
 rejectionCode: (string | null)
 resolution: OperationResolution
-}
-export interface CrossAccountMoveProjection {
-destinationServerUrl: string
-destinationUserId: string
-destinationVaultId: string
-disposition: CrossAccountMoveDisposition
-phase: CrossAccountMovePhase
-sourceVisible: boolean
 }
 export interface PendingShareResultsProjection {
 accountId: string
@@ -1630,20 +1544,13 @@ access: AccountAccessState
 accountId: string
 displayIdentity?: (AccountDisplayIdentity | null)
 failure: (RuntimeErrorCode | null)
+/**
+ * Unsent changes that could not be read any more, until the person has seen the notice.
+ */
+lostChanges?: number
 replicaRevision: string
 unlockCapabilities: AccountUnlockCapabilities
 waitingReason?: (AccountWaitingReason | null)
-}
-/**
- * The non-secret identity a host may render for one installed Account.
- */
-export interface AccountDisplayIdentity {
-email: string
-name: string
-secretKeyHint: string
-serverUrl: string
-teamAvatarUrl: (string | null)
-teamName: (string | null)
 }
 /**
  * Core-supported Account unlock actions. Biometric eligibility retains its dedicated projection.

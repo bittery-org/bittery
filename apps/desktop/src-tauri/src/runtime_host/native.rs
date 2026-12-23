@@ -8,15 +8,13 @@ use super::{
     files::NativeFiles,
     http::NativeHttpExecutor,
     lease::NativeAccountLeases,
-    recovery::NativeRecovery,
-    recovery_files::NativeRecoveryFiles,
+    local_databases::NativeLocalDatabases,
     storage::{NativePlatformStorage, OpenedStorage},
     vault_image_source::NativeVaultImageSources,
 };
 use bittery_client_core::{
     AttachmentDownloadFacade, AttachmentMovePreparationFacade, AttachmentUploadFacade,
-    AuthClientConfig, Runtime, RuntimeError, RuntimeErrorCode, SqliteAttachmentArtifactStore,
-    SqliteReplica, SqliteVaultImageArtifactStore, VaultImageIngressFacade,
+    AuthClientConfig, Runtime, RuntimeError, RuntimeErrorCode, VaultImageIngressFacade,
 };
 use std::{path::Path, sync::Arc};
 use tokio::{sync::watch, task::JoinHandle};
@@ -32,9 +30,8 @@ pub(super) struct NativeRuntime {
     leases: Option<Arc<NativeAccountLeases>>,
     file_capabilities: Arc<NativeFileCapabilities>,
     image_sources: Option<Arc<NativeVaultImageSources>>,
-    recovery_files: Arc<NativeRecoveryFiles>,
     startup_error: Option<RuntimeError>,
-    device_gate: Arc<std::sync::Mutex<Option<NativeDeviceLease>>>,
+    databases: Arc<NativeLocalDatabases>,
 }
 
 impl NativeRuntime {
@@ -44,30 +41,22 @@ impl NativeRuntime {
     ) -> Result<Self, RuntimeError> {
         let directory = directory.as_ref().to_path_buf();
         let storage_directory = directory.clone();
-        let (replica, platform, artifacts, images, files, leases, device_lease) =
-            tokio::task::spawn_blocking(move || {
-                let directory = storage_directory;
-                std::fs::create_dir_all(&directory).map_err(|_| storage_unavailable())?;
-                let device_lease =
-                    NativeDeviceLease::try_acquire(&directory, DeviceLeaseMode::Shared)?
-                        .ok_or_else(storage_unavailable)?;
-                Ok::<_, RuntimeError>((
-                    SqliteReplica::open(directory.join("replica.sqlite")),
-                    NativePlatformStorage::open(directory.join("platform.sqlite")),
-                    SqliteAttachmentArtifactStore::open(directory.join("attachments.sqlite")),
-                    SqliteVaultImageArtifactStore::open(directory.join("vault-images.sqlite")),
-                    NativeFiles::open(directory.join("host-files")),
-                    NativeAccountLeases::open(directory.join("account-leases")),
-                    device_lease,
-                ))
-            })
-            .await
-            .map_err(|_| storage_unavailable())??;
+        let (platform, files, leases, device_lease) = tokio::task::spawn_blocking(move || {
+            let directory = storage_directory;
+            std::fs::create_dir_all(&directory).map_err(|_| storage_unavailable())?;
+            let device_lease = NativeDeviceLease::try_acquire(&directory, DeviceLeaseMode::Shared)?
+                .ok_or_else(storage_unavailable)?;
+            Ok::<_, RuntimeError>((
+                NativePlatformStorage::open(directory.join("platform.sqlite")),
+                NativeFiles::open(directory.join("host-files")),
+                NativeAccountLeases::open(directory.join("account-leases")),
+                device_lease,
+            ))
+        })
+        .await
+        .map_err(|_| storage_unavailable())??;
         let mut startup_error = [
-            replica.as_ref().err(),
             platform.as_ref().err(),
-            artifacts.as_ref().err(),
-            images.as_ref().err(),
             files.as_ref().err(),
             leases.as_ref().err(),
         ]
@@ -75,7 +64,7 @@ impl NativeRuntime {
         .flatten()
         .next()
         .cloned();
-        let replica = Arc::new(OpenedStorage(replica));
+        let databases = Arc::new(NativeLocalDatabases::new(&directory, device_lease));
         let platform = Arc::new(OpenedStorage(platform));
         let files = files.ok().map(Arc::new);
         let leases = leases.ok().map(Arc::new);
@@ -86,21 +75,20 @@ impl NativeRuntime {
         let http = Arc::new(NativeHttpExecutor::new()?);
         let file_capabilities = Arc::new(NativeFileCapabilities::default());
         let mut image_sources = None;
-        let core = if startup_error.is_none() {
-            let artifacts = Arc::new(artifacts.expect("Successful native storage admission"));
+        let core = if let (Some(transfer), Some(leases)) = (&transfer, &leases) {
             let preparation = AttachmentMovePreparationFacade::new(
-                artifacts.clone(),
-                artifacts,
-                transfer.as_ref().expect("Native transfer admitted").clone(),
+                databases.artifacts.clone(),
+                databases.artifacts.clone(),
+                transfer.clone(),
             );
             let core =
                 Runtime::with_configured_serialized_executors_and_attachment_move_preparation(
-                    replica,
+                    databases.replica.clone(),
                     platform,
                     http,
                     config,
                     preparation,
-                    leases.as_ref().expect("Native lease admitted").clone(),
+                    leases.clone(),
                 );
             let incarnation = bittery_crypto_core::generate_uuid();
             let sources = Arc::new(
@@ -110,13 +98,19 @@ impl NativeRuntime {
             core.install_vault_image_ingress(VaultImageIngressFacade::new(
                 incarnation,
                 sources.clone(),
-                Arc::new(images.expect("Native image store admitted")),
+                databases.images.clone(),
             )?);
             image_sources = Some(sources);
             core
         } else {
-            Runtime::with_configured_serialized_executors(replica, platform, http, config)
+            Runtime::with_configured_serialized_executors(
+                databases.replica.clone(),
+                platform,
+                http,
+                config,
+            )
         };
+        core.install_local_databases(databases.clone());
         if let Some(transfer) = transfer {
             core.install_attachment_upload(AttachmentUploadFacade::new(
                 file_capabilities.clone(),
@@ -130,13 +124,6 @@ impl NativeRuntime {
         if let Some(files) = files {
             core.install_teardown_host_cleanup(files);
         }
-        let device_gate = Arc::new(std::sync::Mutex::new(Some(device_lease)));
-        let recovery_files = Arc::new(NativeRecoveryFiles::default());
-        core.set_recovery_executor(Arc::new(NativeRecovery::new(
-            directory,
-            device_gate.clone(),
-            recovery_files.clone(),
-        )))?;
         if startup_error.is_none() {
             startup_error = core.open().await.err();
         }
@@ -161,9 +148,8 @@ impl NativeRuntime {
             leases,
             file_capabilities,
             image_sources,
-            recovery_files,
             startup_error,
-            device_gate,
+            databases,
         })
     }
 
@@ -206,7 +192,7 @@ impl NativeRuntime {
         };
         let core = self.core.clone();
         let leases = self.leases.clone();
-        let device_gate = self.device_gate.clone();
+        let databases = self.databases.clone();
         let completion = self.shutdown_result.clone();
         // A single owned job outlives a dropped shutdown waiter and the original Tokio executor.
         // Keep all capability guards until Core retires its work; never abort accepted work here.
@@ -229,7 +215,6 @@ impl NativeRuntime {
                                 failure.get_or_insert(RuntimeError {
                                     code: RuntimeErrorCode::InvariantViolation,
                                     message: "Native Runtime scheduling task failed".into(),
-                                    recovery_bound: None,
                                     team_page_problem: None,
                                 });
                             }
@@ -238,10 +223,7 @@ impl NativeRuntime {
                     if let Some(leases) = leases {
                         leases.close();
                     }
-                    device_gate
-                        .lock()
-                        .map_err(|_| storage_unavailable())?
-                        .take();
+                    databases.release()?;
                     failure.map_or(Ok(()), Err)
                 })
             }))
@@ -249,7 +231,6 @@ impl NativeRuntime {
                 Err(RuntimeError {
                     code: RuntimeErrorCode::InvariantViolation,
                     message: "Native Runtime shutdown failed".into(),
-                    recovery_bound: None,
                     team_page_problem: None,
                 })
             });
@@ -268,7 +249,6 @@ fn storage_unavailable() -> RuntimeError {
     RuntimeError {
         code: RuntimeErrorCode::StorageUnavailable,
         message: "Native Runtime storage is unavailable".into(),
-        recovery_bound: None,
         team_page_problem: None,
     }
 }
@@ -288,14 +268,6 @@ mod travel_settings_acceptance;
 #[cfg(test)]
 #[path = "native_travel_loss_acceptance.rs"]
 mod travel_loss_acceptance;
-
-#[cfg(test)]
-#[path = "native_recovery_acceptance.rs"]
-mod recovery_acceptance;
-
-#[cfg(test)]
-#[path = "native_cross_account_move_acceptance.rs"]
-mod cross_account_move_acceptance;
 
 #[cfg(test)]
 #[path = "native_source_acceptance.rs"]
@@ -831,7 +803,6 @@ mod tests {
                 account_id: account_id.clone(),
                 item_id: item.item_id.clone(),
                 target_vault_id: credentials.target_vault_id.clone(),
-                target_account_id: None,
             },
         )
         .await?;
@@ -1504,9 +1475,7 @@ mod tests {
             };
             let result = loss
                 .and_then(|()| run("sign-in"))
-                .and_then(|()| run("repair"))
-                .and_then(|()| run("restore"))
-                .and_then(|()| run("rebootstrap-reopen"));
+                .and_then(|()| run("restore"));
             if let Err(error) = result {
                 if let Err(cleanup_error) = run("cleanup") {
                     let retained = directory.keep();
@@ -1584,59 +1553,21 @@ mod tests {
                 }
                 .await
             }
-            Some("sign-in") => match acceptance_sign_in(&native, &credentials, &directory).await {
-                Ok(()) => {
-                    super::recovery_acceptance::export_locked_and_damage(
-                        &native,
-                        &directory,
-                        credentials.password.as_ref(),
-                    )
-                    .await
-                }
-                Err(error) => Err(error),
-            },
-            Some("repair") => super::recovery_acceptance::repair_selected_archive(
-                &native,
-                &directory,
-                credentials.password.as_ref(),
-            )
-            .await
-            .and_then(|()| {
-                let account = AccountId::from(
-                    std::fs::read_to_string(directory.join("acceptance-account-id"))
-                        .map_err(|_| "Cannot read accepted Account identity")?,
-                );
-                super::vault_acceptance::verify_pending(&account, &directory)
-            }),
+            Some("sign-in") => acceptance_sign_in(&native, &credentials, &directory).await,
             Some("restore") => {
-                match super::recovery_acceptance::verify_reopened_artifacts(&directory) {
-                    Ok(()) => match acceptance_restore(&native, &credentials, &directory).await {
-                        Ok(()) => {
-                            super::recovery_acceptance::rebootstrap_after_convergence(
-                                &native, &directory,
-                            )
-                            .await
-                        }
-                        Err(error) => Err(error),
-                    },
-                    Err(error) => Err(error),
+                async {
+                    let account = AccountId::from(
+                        std::fs::read_to_string(directory.join("acceptance-account-id"))
+                            .map_err(|_| "Cannot read accepted Account identity")?,
+                    );
+                    super::vault_acceptance::verify_pending(&account, &directory)?;
+                    super::protected_image_acceptance::verify_pending(&account, &directory)?;
+                    acceptance_restore(&native, &credentials, &directory).await?;
+                    super::vault_acceptance::verify_final(&native, &account, &directory)?;
+                    super::protected_image_acceptance::verify_final(&account, &directory)
                 }
+                .await
             }
-            Some("rebootstrap-reopen") => super::recovery_acceptance::verify_rebootstrap_reopen(
-                &native,
-                &directory,
-                credentials.password.as_ref(),
-                &credentials.target_vault_id,
-            )
-            .await
-            .and_then(|()| {
-                let account = AccountId::from(
-                    std::fs::read_to_string(directory.join("acceptance-account-id"))
-                        .map_err(|_| "Cannot read accepted Account identity")?,
-                );
-                super::vault_acceptance::verify_final(&native, &account, &directory)?;
-                super::protected_image_acceptance::verify_final(&account, &directory)
-            }),
             Some("cleanup") => Ok(()),
             _ => Err("Unknown native acceptance child phase".into()),
         };
@@ -1657,13 +1588,12 @@ mod tests {
                 );
             }
         }
-        // Successful recovery phases retain the installed Account for the next real process.
-        let cleanup =
-            if (phase == "sign-in" || phase == "repair" || phase == "restore") && flow.is_ok() {
-                Ok(())
-            } else {
-                cleanup_acceptance_account(&native).await
-            };
+        // A successful sign-in keeps the installed Account for the next real process.
+        let cleanup = if phase == "sign-in" && flow.is_ok() {
+            Ok(())
+        } else {
+            cleanup_acceptance_account(&native).await
+        };
         let shutdown = native
             .shutdown()
             .await
@@ -1753,39 +1683,61 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn corrupt_normal_storage_keeps_one_core_available_for_explicit_recovery() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("replica.sqlite");
-        let original = b"preserve corrupt physical bytes";
-        std::fs::write(&path, original).unwrap();
-        let native = NativeRuntime::open(directory.path(), config())
-            .await
-            .expect("Failed normal open must retain the recovery-capable owner");
-        let connection = native.connection();
-        assert_eq!(
-            connection
-                .observe(
-                    "normal".into(),
-                    r#"{"type":"runtimeStatus","accountId":null}"#,
-                    Arc::new(Projections::default())
-                )
-                .unwrap_err()
-                .code,
-            RuntimeErrorCode::StorageUnavailable
-        );
-        let response = connection
-            .request("inspect".into(), r#"{"type":"inspectRecovery"}"#)
-            .await
-            .unwrap();
-        let outcome: bittery_client_core::RuntimeOutcome = serde_json::from_str(&response).unwrap();
-        assert!(matches!(
-            outcome,
-            bittery_client_core::RuntimeOutcome::Succeeded(
-                RuntimeResponse::RecoveryDiagnosed { .. }
-            )
-        ));
-        assert_eq!(std::fs::read(path).unwrap(), original);
-        native.shutdown().await.unwrap();
+    async fn an_unreadable_database_is_reported_and_only_a_reset_replaces_it() {
+        for name in [
+            "replica.sqlite",
+            "attachments.sqlite",
+            "vault-images.sqlite",
+        ] {
+            let directory = tempfile::tempdir().unwrap();
+            let path = directory.path().join(name);
+            std::fs::write(&path, b"not a database").unwrap();
+            let native = NativeRuntime::open(directory.path(), config())
+                .await
+                .expect("a failed open still answers the renderer");
+            let connection = native.connection();
+            assert_eq!(
+                connection
+                    .observe(
+                        "normal".into(),
+                        r#"{"type":"runtimeStatus","accountId":null}"#,
+                        Arc::new(Projections::default())
+                    )
+                    .unwrap_err()
+                    .code,
+                RuntimeErrorCode::StorageUnavailable
+            );
+            let request = |request: &'static str| {
+                let answer = connection.request(request.into(), request);
+                async move {
+                    serde_json::from_str::<bittery_client_core::RuntimeOutcome>(
+                        &answer.await.unwrap(),
+                    )
+                    .unwrap()
+                }
+            };
+            // Another process may still accept work, so nothing is touched.
+            let other = NativeDeviceLease::try_acquire(directory.path(), DeviceLeaseMode::Shared)
+                .unwrap()
+                .unwrap();
+            assert!(matches!(
+                request(r#"{"type":"resetLocalData"}"#).await,
+                bittery_client_core::RuntimeOutcome::Failed(_)
+            ));
+            assert_eq!(std::fs::read(&path).unwrap(), b"not a database");
+            drop(other);
+            assert!(matches!(
+                request(r#"{"type":"resetLocalData"}"#).await,
+                bittery_client_core::RuntimeOutcome::Succeeded(RuntimeResponse::LocalDataReset)
+            ));
+            native.shutdown().await.unwrap();
+
+            let reopened = NativeRuntime::open(directory.path(), config())
+                .await
+                .unwrap();
+            assert!(reopened.startup_error.is_none(), "{name}");
+            reopened.shutdown().await.unwrap();
+        }
     }
 
     #[tokio::test]

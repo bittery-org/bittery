@@ -27,7 +27,6 @@ type SeedableRuntime = WebClientRuntimeLike & {
 		artifacts: unknown,
 		ready: (history: string) => void,
 	): Promise<void>;
-	setRecoveryExecutor: NonNullable<WebClientRuntimeLike["setRecoveryExecutor"]>;
 	seedCreateVaultTestAuthority(
 		serverUrl: string,
 		pauseCheckpoint?: string,
@@ -62,12 +61,6 @@ class JoinedCreateVaultRuntime implements WebClientRuntimeLike {
 		);
 	}
 
-	setRecoveryExecutor(
-		...args: Parameters<SeedableRuntime["setRecoveryExecutor"]>
-	): void {
-		this.inner.setRecoveryExecutor(...args);
-	}
-
 	async open(): Promise<void> {
 		const retirement = new URL(self.location.href).searchParams.get(
 			"vaultRetirement",
@@ -82,11 +75,7 @@ class JoinedCreateVaultRuntime implements WebClientRuntimeLike {
 				});
 			throw error;
 		}
-		if (
-			retirement === "restore" ||
-			new URL(self.location.href).searchParams.get("recoveryRestore") === "1"
-		)
-			return;
+		if (retirement === "restore") return;
 		if (retirement === "seed") {
 			await this.inner.seedVaultRetirementTestHistory(
 				self.location.origin,

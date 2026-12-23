@@ -1,5 +1,4 @@
 import type {
-	RecoveryBound,
 	RuntimeErrorCode,
 	TeamPageProblem,
 } from "../../generated/runtime-protocol/contract";
@@ -43,20 +42,17 @@ export interface RuntimeTransport {
 export class RuntimeRequestError extends Error {
 	readonly code: RuntimeErrorCode;
 	readonly detail: string;
-	readonly recoveryBound?: RecoveryBound;
 	readonly teamPageProblem?: TeamPageProblem;
 
 	constructor(
 		code: RuntimeErrorCode,
 		detail: string,
-		recoveryBound?: RecoveryBound,
 		teamPageProblem?: TeamPageProblem,
 	) {
 		super(`The Runtime rejected the call: ${code}`);
 		this.name = "RuntimeRequestError";
 		this.code = code;
 		this.detail = detail;
-		if (recoveryBound !== undefined) this.recoveryBound = recoveryBound;
 		if (teamPageProblem !== undefined) this.teamPageProblem = teamPageProblem;
 	}
 }

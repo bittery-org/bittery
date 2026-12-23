@@ -93,8 +93,8 @@ fn sqlite_refuses_foreign_or_unrecognized_unversioned_databases_without_adopting
 
 #[tokio::test]
 async fn sqlite_refuses_every_other_stamp_on_its_own_layout_without_changing_accepted_work() {
-    let current = (1112822361, 1);
-    for (application_id, version) in [(0, 0), (0, 1), (current.0, 0), (current.0, 2), (123, 1)] {
+    let current = (1112822361, 2);
+    for (application_id, version) in [(0, 0), (0, 2), (current.0, 1), (current.0, 3), (123, 2)] {
         let database = TestDatabase::new(&format!("stamp-{application_id}-{version}"));
         let replica = Replica::new(Arc::new(SqliteReplica::open(&database.path).unwrap()));
         install(&replica, "account-a").await;
@@ -503,7 +503,7 @@ async fn sqlite_loads_a_missing_account_without_rows() {
 }
 
 #[tokio::test]
-async fn sqlite_load_rejects_receipts_whose_kind_and_resource_target_disagree() {
+async fn sqlite_load_drops_receipts_whose_kind_and_resource_target_disagree() {
     let cleanup = CreateVaultCleanupObligation {
         image: CreateVaultImageRecord {
             protected_witness: None,
@@ -664,11 +664,15 @@ async fn sqlite_load_rejects_receipts_whose_kind_and_resource_target_disagree() 
         drop(raw);
 
         let reopened = Replica::new(Arc::new(SqliteReplica::open(&database.path).unwrap()));
-        let error = reopened
+        let loaded = reopened
             .load(&AccountId::from("account-corrupt"))
             .await
-            .unwrap_err();
-        assert_eq!(error.code, crate::RuntimeErrorCode::StorageUnavailable);
+            .unwrap()
+            .unwrap();
+        assert!(
+            loaded.receipts.is_empty(),
+            "a contradictory receipt is never used"
+        );
     }
 }
 
@@ -718,7 +722,7 @@ async fn sqlite_load_preserves_a_valid_create_vault_receipt() {
 }
 
 #[tokio::test]
-async fn sqlite_reopen_rejects_each_create_vault_cleanup_authority_mismatch() {
+async fn sqlite_reopen_drops_each_create_vault_cleanup_authority_mismatch() {
     let digest = "fedcba9876543210".repeat(4);
     let valid = OperationReceiptRecord {
         operation_id: "operation-sqlite-image".into(),
@@ -832,15 +836,12 @@ async fn sqlite_reopen_rejects_each_create_vault_cleanup_authority_mismatch() {
         .unwrap();
         drop(raw);
         let reopened = Replica::new(Arc::new(SqliteReplica::open(&database.path).unwrap()));
-        let error = reopened
+        let loaded = reopened
             .load(&AccountId::from("account-sqlite-image"))
             .await
-            .unwrap_err();
-        assert_eq!(
-            error.code,
-            crate::RuntimeErrorCode::StorageUnavailable,
-            "{label}"
-        );
+            .unwrap()
+            .unwrap();
+        assert!(loaded.receipts.is_empty(), "{label}");
     }
 }
 
@@ -1006,17 +1007,14 @@ async fn serialized_and_sqlite_create_vault_rows_validate_exact_final_request_be
         .unwrap();
         drop(raw);
         let reopened = Replica::new(Arc::new(SqliteReplica::open(&database.path).unwrap()));
-        let error = reopened.load(&account_id).await.unwrap_err();
-        assert_eq!(
-            error.code,
-            crate::RuntimeErrorCode::StorageUnavailable,
-            "{label}"
-        );
+        let loaded = reopened.load(&account_id).await.unwrap().unwrap();
+        assert!(loaded.operations.is_empty(), "{label} is never sent");
+        assert_eq!(loaded.lost_changes, 1, "{label}");
     }
 }
 
 #[tokio::test]
-async fn guarded_serialized_and_sqlite_create_vault_reject_self_consistent_invalid_intent() {
+async fn guarded_serialized_and_sqlite_create_vault_never_use_a_self_consistent_invalid_intent() {
     let mut cases = Vec::new();
     for (label, value) in [
         ("one-character-name", "x".into()),
@@ -1148,12 +1146,9 @@ async fn guarded_serialized_and_sqlite_create_vault_reject_self_consistent_inval
         .unwrap();
         drop(raw);
         let reopened = Replica::new(Arc::new(SqliteReplica::open(&database.path).unwrap()));
-        let error = reopened.load(&account_id).await.unwrap_err();
-        assert_eq!(
-            error.code,
-            crate::RuntimeErrorCode::StorageUnavailable,
-            "{label}"
-        );
+        let loaded = reopened.load(&account_id).await.unwrap().unwrap();
+        assert!(loaded.operations.is_empty(), "{label} is never sent");
+        assert_eq!(loaded.lost_changes, 1, "{label}");
     }
 }
 

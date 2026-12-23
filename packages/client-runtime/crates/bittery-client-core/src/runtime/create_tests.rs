@@ -2574,7 +2574,6 @@ impl RemainingKindCase {
                 account_id,
                 item_id: "item-existing".into(),
                 target_vault_id: "vault-2".into(),
-                target_account_id: None,
             },
             Self::PermanentlyDelete => RuntimeRequest::PermanentlyDeleteItem {
                 account_id,
@@ -3029,7 +3028,6 @@ async fn attachment_bearing_move_is_accepted_offline_before_final_request_exists
                 account_id: account_id.clone(),
                 item_id: "item-existing".into(),
                 target_vault_id: "vault-2".into(),
-                target_account_id: None,
             },
             RequestCancellation::new(),
         )
@@ -3079,7 +3077,7 @@ async fn attachment_bearing_move_is_accepted_offline_before_final_request_exists
 }
 
 #[tokio::test]
-async fn attachment_move_restart_rejects_reordered_durable_progress() {
+async fn attachment_move_restart_reports_reordered_durable_progress_as_lost() {
     let executor = RecordingExecutor::seeded_with_two_attachments();
     let (runtime, account_id) = unlocked_runtime(executor.clone()).await;
     runtime
@@ -3095,8 +3093,18 @@ async fn attachment_move_restart_rejects_reordered_durable_progress() {
         .reverse_preparation_progress_on_load
         .store(true, Ordering::SeqCst);
     let restarted = Runtime::with_serialized_replica_executor(executor);
-    let error = restarted.replica().load(&account_id).await.unwrap_err();
-    assert_eq!(error.code, RuntimeErrorCode::StorageUnavailable);
+    let loaded = restarted
+        .replica()
+        .load(&account_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(loaded.attachment_move_preparations.is_empty());
+    assert!(
+        loaded.items.is_empty(),
+        "a lost Move no longer hides its source"
+    );
+    assert_eq!(loaded.lost_changes, 1);
 }
 
 fn prepared_attachment() -> PreparedMoveAttachment {
@@ -3228,17 +3236,6 @@ async fn attachment_move_checkpoints_reset_and_promote_without_rewriting_intent(
     assert!(!durable_wire.contains("AQIDBA=="));
     assert!(!durable_wire.contains(r#"\"encryptedBlob\""#));
     assert!(!durable_wire.contains("[1,2,3,4]"));
-
-    executor
-        .invalidate_artifact_id_on_load
-        .store(true, Ordering::SeqCst);
-    let hostile_restart = Runtime::with_serialized_replica_executor(executor.clone());
-    let invalid_id = hostile_restart
-        .replica()
-        .load(&account_id)
-        .await
-        .unwrap_err();
-    assert_eq!(invalid_id.code, RuntimeErrorCode::StorageUnavailable);
 
     drop(runtime);
     let restarted = Runtime::with_serialized_replica_executor(executor.clone());

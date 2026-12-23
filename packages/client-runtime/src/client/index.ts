@@ -8,6 +8,7 @@
 import type {
 	CreateShareDraft,
 	ItemsProjection,
+	LocalDataAccount,
 	ObservationRequest,
 	OperationsProjection,
 	PendingShareResultsProjection,
@@ -15,7 +16,6 @@ import type {
 	RuntimeRequest,
 	RuntimeResponse,
 	RuntimeStatusProjection,
-	StorageRecoveryDiagnostics,
 	VaultExportProjection,
 	WritableVaultCatalogProjection,
 } from "../../generated/runtime-protocol/contract";
@@ -58,6 +58,7 @@ export type {
 	ItemDuplicateGuard,
 	ItemEditGuard,
 	ItemProjection,
+	LocalDataAccount,
 	LoginItemData,
 	OperationProjection,
 	OperationsProjection,
@@ -69,12 +70,9 @@ export type {
 	PublicItemDraft,
 	PublicLoginItemData,
 	PublicPasskey,
-	RecoveryBound,
 	SecureNoteItemData,
 	ShareAccessLog,
 	ShareLinkSummary,
-	StorageRecoveryAccount,
-	StorageRecoveryDiagnostics,
 	TotpAlgorithm,
 	TotpDigits,
 	VaultExportItem,
@@ -178,14 +176,6 @@ export type MoveItemInput = Omit<
 	Extract<RuntimeRequest, { type: "moveItem" }>,
 	"type"
 >;
-export type PrepareCrossAccountMoveResumeInput = Omit<
-	Extract<RuntimeRequest, { type: "prepareCrossAccountMoveResume" }>,
-	"type"
->;
-export type CrossAccountMoveResumeGuard = Extract<
-	RuntimeResponse,
-	{ type: "crossAccountMoveResumePrepared" }
->["guard"];
 export type PermanentlyDeleteItemInput = Omit<
 	Extract<RuntimeRequest, { type: "permanentlyDeleteItem" }>,
 	"type"
@@ -639,37 +629,6 @@ export interface RuntimeClient {
 		>,
 		options?: RuntimeCallOptions,
 	): Promise<Extract<RuntimeResponse, { type: "verifiedRecipientKey" }>>;
-	rebootstrapAccountRecovery(
-		input: Omit<
-			Extract<RuntimeRequest, { type: "rebootstrapAccountRecovery" }>,
-			"type"
-		>,
-		options?: RuntimeCallOptions,
-	): Promise<
-		Omit<Extract<RuntimeResponse, { type: "recoveryRepaired" }>, "type">
-	>;
-	inspectRecovery(
-		input?: Omit<Extract<RuntimeRequest, { type: "inspectRecovery" }>, "type">,
-		options?: RuntimeCallOptions,
-	): Promise<StorageRecoveryDiagnostics>;
-	exportAccountRecovery(
-		input: Omit<
-			Extract<RuntimeRequest, { type: "exportAccountRecovery" }>,
-			"type"
-		>,
-		options?: RuntimeCallOptions,
-	): Promise<
-		Omit<Extract<RuntimeResponse, { type: "recoveryExported" }>, "type">
-	>;
-	repairAccountRecovery(
-		input: Omit<
-			Extract<RuntimeRequest, { type: "repairAccountRecovery" }>,
-			"type"
-		>,
-		options?: RuntimeCallOptions,
-	): Promise<
-		Omit<Extract<RuntimeResponse, { type: "recoveryRepaired" }>, "type">
-	>;
 	signIn(
 		input: SignInInput,
 		options?: RuntimeCallOptions,
@@ -708,6 +667,16 @@ export interface RuntimeClient {
 	): Promise<RuntimeServerAccountDeletion>;
 	/** Destroys every Account and all Runtime state on this Device. Irreversible. */
 	wipe(options?: RuntimeCallOptions): Promise<RuntimeTeardown>;
+	/** What each Account would lose in a reset. Works while local data cannot be read. */
+	inspectLocalData(
+		options?: RuntimeCallOptions,
+	): Promise<readonly LocalDataAccount[]>;
+	/** Deletes the local databases. Resolves only when nothing of them is left. */
+	resetLocalData(options?: RuntimeCallOptions): Promise<void>;
+	acknowledgeLostChanges(
+		accountId: string,
+		options?: RuntimeCallOptions,
+	): Promise<void>;
 	createVault(
 		input: CreateVaultInput,
 		options?: RuntimeCallOptions,
@@ -742,14 +711,6 @@ export interface RuntimeClient {
 	): Promise<RuntimeAccepted>;
 	moveItem(
 		input: MoveItemInput,
-		options?: RuntimeCallOptions,
-	): Promise<RuntimeAccepted>;
-	prepareCrossAccountMoveResume(
-		input: PrepareCrossAccountMoveResumeInput,
-		options?: RuntimeCallOptions,
-	): Promise<CrossAccountMoveResumeGuard>;
-	resumeCrossAccountMove(
-		guard: CrossAccountMoveResumeGuard,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeAccepted>;
 	permanentlyDeleteItem(
@@ -1128,38 +1089,6 @@ export function createRuntimeClient(
 				captureOptions,
 			);
 		},
-		async rebootstrapAccountRecovery(input, callOptions) {
-			const { type: _, ...result } = await call(
-				{ type: "rebootstrapAccountRecovery", ...input },
-				"recoveryRepaired",
-				callOptions,
-			);
-			return result;
-		},
-		async inspectRecovery(input, callOptions) {
-			const { diagnostics } = await call(
-				{ type: "inspectRecovery", ...input },
-				"recoveryDiagnosed",
-				callOptions,
-			);
-			return diagnostics;
-		},
-		async exportAccountRecovery(input, callOptions) {
-			const { type: _, ...result } = await call(
-				{ type: "exportAccountRecovery", ...input },
-				"recoveryExported",
-				callOptions,
-			);
-			return result;
-		},
-		async repairAccountRecovery(input, callOptions) {
-			const { type: _, ...result } = await call(
-				{ type: "repairAccountRecovery", ...input },
-				"recoveryRepaired",
-				callOptions,
-			);
-			return result;
-		},
 		async signIn(input, callOptions) {
 			const { accountId, userId } = await call(
 				{ type: "signIn", ...input },
@@ -1215,6 +1144,24 @@ export function createRuntimeClient(
 		async wipe(callOptions) {
 			return teardownOutcome(
 				await call({ type: "wipe" }, "teardown", callOptions),
+			);
+		},
+		async inspectLocalData(callOptions) {
+			const { accounts } = await call(
+				{ type: "inspectLocalData" },
+				"localData",
+				callOptions,
+			);
+			return accounts;
+		},
+		async resetLocalData(callOptions) {
+			await call({ type: "resetLocalData" }, "localDataReset", callOptions);
+		},
+		async acknowledgeLostChanges(accountId, callOptions) {
+			await call(
+				{ type: "acknowledgeLostChanges", accountId },
+				"lostChangesAcknowledged",
+				callOptions,
 			);
 		},
 		async createVault(input, callOptions) {
@@ -1278,23 +1225,6 @@ export function createRuntimeClient(
 		async moveItem(input, callOptions) {
 			return accepted(
 				await call({ type: "moveItem", ...input }, "accepted", callOptions),
-			);
-		},
-		async prepareCrossAccountMoveResume(input, callOptions) {
-			const { guard } = await call(
-				{ type: "prepareCrossAccountMoveResume", ...input },
-				"crossAccountMoveResumePrepared",
-				callOptions,
-			);
-			return guard;
-		},
-		async resumeCrossAccountMove(guard, callOptions) {
-			return accepted(
-				await call(
-					{ type: "resumeCrossAccountMove", guard },
-					"accepted",
-					callOptions,
-				),
 			);
 		},
 		async permanentlyDeleteItem(input, callOptions) {
@@ -1460,7 +1390,6 @@ export function decodeOutcome(responseJson: string): RuntimeResponse {
 		throw new RuntimeRequestError(
 			outcome.value.code,
 			outcome.value.message,
-			outcome.value.recoveryBound ?? undefined,
 			outcome.value.teamPageProblem ?? undefined,
 		);
 	}

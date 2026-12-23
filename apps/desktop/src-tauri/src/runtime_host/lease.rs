@@ -56,7 +56,6 @@ fn unavailable() -> RuntimeError {
     RuntimeError {
         code: RuntimeErrorCode::StorageUnavailable,
         message: "Native Account lease is unavailable".into(),
-        recovery_bound: None,
         team_page_problem: None,
     }
 }

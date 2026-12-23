@@ -61,7 +61,6 @@ async function rawDatabaseContents(): Promise<unknown[]> {
 		"operations",
 		"attachment_move_preparations",
 		"share_capabilities",
-		"cross_account_moves",
 		"operation_receipts",
 		"replica_metadata",
 		"bootstrap_generations",
@@ -199,7 +198,6 @@ describe("IndexedDbReplicaExecutor", () => {
 			"operations",
 			"attachment_move_preparations",
 			"share_capabilities",
-			"cross_account_moves",
 			"operation_receipts",
 			"replica_metadata",
 			"bootstrap_generations",
@@ -251,7 +249,6 @@ describe("IndexedDbReplicaExecutor", () => {
 			rows: expect.arrayContaining([
 				expect.objectContaining({ store: "operations" }),
 				expect.objectContaining({ store: "shareCapabilities" }),
-				expect.objectContaining({ store: "crossAccountMoves" }),
 			]),
 		});
 		expect(await rawDatabaseContents()).toContainEqual(
@@ -271,7 +268,7 @@ describe("IndexedDbReplicaExecutor", () => {
 	test("wipes every Replica row including an orphan without recreating the database", async () => {
 		const database = await openRawDatabase();
 		const transaction = database.transaction(
-			["heads", "operations", "share_capabilities", "cross_account_moves"],
+			["heads", "operations", "share_capabilities"],
 			"readwrite",
 		);
 		transaction.objectStore("heads").put({
@@ -291,11 +288,6 @@ describe("IndexedDbReplicaExecutor", () => {
 			accountId: "orphan-account",
 			recordId: "orphan-capability",
 			payloadJson: "opaque",
-		});
-		transaction.objectStore("cross_account_moves").put({
-			accountId: "orphan-cross-account",
-			recordId: "semantic-move",
-			payloadJson: "exact-opaque-move-evidence",
 		});
 		await transactionDone(transaction);
 		database.close();
@@ -546,32 +538,47 @@ describe("IndexedDbReplicaExecutor", () => {
 		);
 	});
 
-	test("rejects a stored head with an empty User identity", async () => {
-		await seedHead({
-			accountId: "account-a",
-			userId: "",
-			incarnation: "incarnation-a",
-			replicaRevision: "0",
-			lockEpoch: "0",
-			failure: null,
+	for (const [field, value] of [
+		["userId", ""],
+		["lockEpoch", "01"],
+	]) {
+		test(`an unreadable ${field} in a stored head counts as no head`, async () => {
+			await seedHead({
+				accountId: "account-a",
+				userId: "user-a",
+				incarnation: "incarnation-a",
+				replicaRevision: "0",
+				lockEpoch: "0",
+				failure: null,
+				[field as string]: value,
+			});
+			expect(await invoke({ type: "load", accountId: "account-a" })).toEqual({
+				type: "loaded",
+				head: null,
+				rows: [],
+			});
 		});
-		await expect(
-			invoke({ type: "load", accountId: "account-a" }),
-		).rejects.toThrow("stored head User must not be empty");
-	});
+	}
 
-	test("rejects malformed stored lock epochs", async () => {
-		await seedHead({
-			accountId: "account-a",
-			userId: "user-a",
-			incarnation: "incarnation-a",
-			replicaRevision: "0",
-			lockEpoch: "01",
-			failure: null,
+	test("a row without a readable payload still reaches Core", async () => {
+		await invoke({ type: "load", accountId: "account-a" });
+		const database = await openRawDatabase();
+		database
+			.transaction("operations", "readwrite")
+			.objectStore("operations")
+			.put({ accountId: "account-a", recordId: "operation-a", payloadJson: 7 });
+		database.close();
+		expect(await invoke({ type: "load", accountId: "account-a" })).toEqual({
+			type: "loaded",
+			head: null,
+			rows: [
+				{
+					store: "operations",
+					key: { accountId: "account-a", recordId: "operation-a" },
+					payloadJson: "",
+				},
+			],
 		});
-		await expect(
-			invoke({ type: "load", accountId: "account-a" }),
-		).rejects.toThrow("stored head does not match the generated contract");
 	});
 
 	test("returns missing before validating unreachable lock guard identities", async () => {

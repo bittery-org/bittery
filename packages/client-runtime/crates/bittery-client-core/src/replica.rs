@@ -4,19 +4,19 @@ use async_trait::async_trait;
 #[cfg(test)]
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{Arc, Mutex},
 };
 
 mod domain;
 pub(crate) mod persistence_contract;
-pub(crate) mod recovery;
 #[cfg(all(any(test, feature = "generators"), not(target_arch = "wasm32")))]
 pub(crate) mod replica_conformance;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod sqlite;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod sqlite_tests;
+mod unreadable_rows;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use sqlite::SqliteReplica;
@@ -30,12 +30,11 @@ use domain::AccountReplica;
 )]
 pub(crate) use domain::{
     attachment_move_artifact_ref, attachment_move_intent_fingerprint,
-    attachment_registration_matches, canonical_create_vault_request,
-    canonical_vault_image_update_request, create_item_fingerprint, cross_account_item_matches,
-    cross_account_item_metadata_matches, import_items_fingerprint, import_items_path,
-    item_operation_fingerprint, share_operation_fingerprint, validate_authority_page,
-    validate_create_vault_text_fields, validate_vault_update_fields, vault_deletion_fingerprint,
-    vault_update_fields, vault_update_fingerprint, AbandonBootstrapPlan, AttachmentMoveArtifactRef,
+    canonical_create_vault_request, canonical_vault_image_update_request, create_item_fingerprint,
+    import_items_fingerprint, import_items_path, item_operation_fingerprint,
+    share_operation_fingerprint, validate_authority_page, validate_create_vault_text_fields,
+    validate_vault_update_fields, vault_deletion_fingerprint, vault_update_fields,
+    vault_update_fingerprint, AbandonBootstrapPlan, AttachmentMoveArtifactRef,
     AttachmentMovePreparationRecord, AttachmentMoveProgress, AttachmentMoveRecovery,
     AttachmentMoveUploadState, AuthorityAttachmentRecord, AuthorityItemCategory,
     AuthorityItemRecord, AuthorityVaultRecord, AuthorityVaultRole, AuthorityVaultType,
@@ -43,35 +42,30 @@ pub(crate) use domain::{
     BootstrapGenerationId, BootstrapGuard, BootstrapPageCursor, BootstrapPageIdentity,
     BootstrapPhase, CanonicalCreateVaultRequest, CreateVaultCheckpoint,
     CreateVaultCleanupObligation, CreateVaultImageRecord, CreateVaultOperationRecord,
-    CreateVaultOperationRejectionCode, CrossAccountMoveAttachmentCheckpoint,
-    CrossAccountMoveAttachmentEvidence, CrossAccountMoveAttachmentProgress,
-    CrossAccountMoveAttachmentRegistration, CrossAccountMoveBindingStatus,
-    CrossAccountMoveBlockedReason, CrossAccountMoveChild, CrossAccountMoveDestinationBinding,
-    CrossAccountMoveDisposition, CrossAccountMoveEndpoint, CrossAccountMoveIdentity,
-    CrossAccountMoveItemOperation, CrossAccountMoveRecord, CrossAccountMoveSourceAuthority,
-    CrossAccountMoveStage, CrossAccountMoveStep, CrossAccountMoveWaitingReason, CursorAdvance,
-    ForegroundAttachmentCommitPlan, ForegroundAttachmentCommitResult, GuardedCommitPlan,
-    ImmutableHttpRequest, ImportItemsOperationRejectionCode, MarkRefreshRequiredPlan,
-    ObservedOutcome, OperationKind, OperationOutcomeResult, OperationReceiptRecord,
-    OperationRecord, OperationRejectionCode, OperationSchedulingState, PlanMutation, PlanResult,
-    PreparedMoveAttachment, PromoteBootstrapPlan, ProtectedShareCapabilityRecord,
-    RecomputedPlanResult, ReplicaItemRecord, ReplicaSnapshot, ReplicaState, ResourceRef,
-    Sha256Fingerprint, StageBootstrapPagePlan, StageBootstrapPageResult, SyncCursor,
-    UpdateVaultImageOperationRecord, VaultMutationOperationRejectionCode, MAX_IMPORT_ITEMS,
+    CreateVaultOperationRejectionCode, CursorAdvance, ForegroundAttachmentCommitPlan,
+    ForegroundAttachmentCommitResult, GuardedCommitPlan, ImmutableHttpRequest,
+    ImportItemsOperationRejectionCode, MarkRefreshRequiredPlan, ObservedOutcome, OperationKind,
+    OperationOutcomeResult, OperationReceiptRecord, OperationRecord, OperationRejectionCode,
+    OperationSchedulingState, PlanMutation, PlanResult, PreparedMoveAttachment,
+    PromoteBootstrapPlan, ProtectedShareCapabilityRecord, RecomputedPlanResult, ReplicaItemRecord,
+    ReplicaSnapshot, ReplicaState, ResourceRef, Sha256Fingerprint, StageBootstrapPagePlan,
+    StageBootstrapPageResult, SyncCursor, UpdateVaultImageOperationRecord,
+    VaultMutationOperationRejectionCode, MAX_IMPORT_ITEMS,
 };
 
 #[cfg(feature = "generators")]
 #[doc(hidden)]
 pub use persistence_contract::persistence_contract_schema;
 use persistence_contract::ReplicaHead;
+#[cfg(test)]
+use persistence_contract::ReplicaRowKey;
 use persistence_contract::{
     apply_prepared_writes_to_rows, prepare_bootstrap_commit, prepare_commit, prepare_install,
-    reconstruct_snapshot, replica_invariant, snapshot_rows, ExpectedReplicaInstall,
+    read_snapshot, reconstruct_snapshot, replica_invariant, snapshot_rows, ExpectedReplicaInstall,
     LockEpochAdvanceResult, PreparedCommitOutcome, PreparedLockEpochAdvance, ReplicaInstallResult,
 };
 pub(crate) use persistence_contract::{ReplicaPersistenceRequest, ReplicaPersistenceResponse};
-#[cfg(test)]
-use persistence_contract::{ReplicaRowKey, ReplicaStore, StoredReplicaRow};
+use persistence_contract::{ReplicaStore, StoredReplicaRow};
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) trait PersistenceRequirements: Send + Sync {}
@@ -1280,32 +1274,101 @@ impl Replica {
         &self,
         account_id: &AccountId,
     ) -> Result<Option<ReplicaSnapshot>, RuntimeError> {
-        let response = self
+        // A repair is read back like any other data. Another tab may have repaired the rows first.
+        for _ in 0..3 {
+            let (head, rows) = self.load_rows(account_id).await?;
+            if let Ok(snapshot) = read_snapshot(account_id, head.as_ref(), &rows) {
+                return Ok(snapshot);
+            }
+            let head = head.ok_or_else(unreadable_local_data)?;
+            let prepared = unreadable_rows::prepare_repair(account_id, head, &rows)
+                .map_err(|_| unreadable_local_data())?;
+            self.persistence
+                .invoke(ReplicaPersistenceRequest::Commit { prepared })
+                .await?;
+        }
+        Err(unreadable_local_data())
+    }
+
+    async fn load_rows(
+        &self,
+        account_id: &AccountId,
+    ) -> Result<(Option<ReplicaHead>, Vec<StoredReplicaRow>), RuntimeError> {
+        match self
             .persistence
             .invoke(ReplicaPersistenceRequest::Load {
                 account_id: account_id.clone(),
             })
+            .await
+            .map_err(|_| unreadable_local_data())?
+        {
+            ReplicaPersistenceResponse::Loaded { head, rows } => Ok((head, rows)),
+            _ => Err(replica_invariant(
+                "Replica persistence returned the wrong response for a load",
+            )),
+        }
+    }
+
+    /// Gives an installed Account a new head when the stored one is gone but its rows are not.
+    pub(crate) async fn restore_missing_head(
+        &self,
+        account_id: &AccountId,
+        user_id: &str,
+        incarnation: &Incarnation,
+    ) -> Result<(), RuntimeError> {
+        let (head, rows) = self.load_rows(account_id).await?;
+        if head.is_some() || rows.is_empty() {
+            return Ok(());
+        }
+        let prepared = unreadable_rows::prepare_new_head(
+            ReplicaHead {
+                account_id: account_id.clone(),
+                user_id: user_id.to_owned(),
+                incarnation: incarnation.clone(),
+                replica_revision: 0,
+                lock_epoch: 0,
+                failure: None,
+            },
+            &rows,
+        )
+        .map_err(|_| unreadable_local_data())?;
+        self.persistence
+            .invoke(ReplicaPersistenceRequest::Install { prepared })
             .await?;
-        let ReplicaPersistenceResponse::Loaded { head, rows } = response else {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::InvariantViolation,
-                "Replica persistence returned a commit response for a load",
-            ));
-        };
-        // The physical load succeeded, but these are stored bytes rather than a caller's command.
-        // Invalid durable rows must keep startup visibly blocked on local storage, never invite
-        // authentication as though this Device had no Account. Executor/protocol failures above
-        // retain their original classification.
-        reconstruct_snapshot(account_id, head, rows).map_err(|error| {
-            if error.code == RuntimeErrorCode::InvariantViolation {
-                RuntimeError::new(
-                    RuntimeErrorCode::StorageUnavailable,
-                    "Stored Replica data is invalid or inconsistent",
+        Ok(())
+    }
+
+    /// Changes that exist only on this Device, also when their row itself is unreadable.
+    pub(crate) async fn unsent_change_count(
+        &self,
+        account_id: &AccountId,
+    ) -> Result<u32, RuntimeError> {
+        let (head, rows) = self.load_rows(account_id).await?;
+        if head.is_none() && rows.is_empty() {
+            return Err(unreadable_local_data());
+        }
+        let unsent: HashSet<_> = rows
+            .iter()
+            .filter(|row| {
+                matches!(
+                    row.store,
+                    ReplicaStore::Operations | ReplicaStore::AttachmentMovePreparations
                 )
-            } else {
-                error
-            }
-        })
+            })
+            .map(|row| row.key.record_id.clone())
+            .collect();
+        // The Server rejected these. Only the overlay still has their content.
+        let rejected = rows
+            .iter()
+            .filter(|row| row.store == ReplicaStore::OptimisticItems)
+            .filter_map(|row| serde_json::from_str::<ReplicaItemRecord>(&row.payload_json).ok())
+            .filter(|overlay| !unsent.contains(&overlay.operation_id))
+            .count();
+        // A start may already have found some of them unreadable without anyone seeing the notice.
+        let lost = persistence_contract::lost_changes(&rows);
+        Ok(u32::try_from(unsent.len() + rejected)
+            .unwrap_or(u32::MAX)
+            .saturating_add(lost))
     }
 
     pub(crate) async fn delete_account(&self, account_id: &AccountId) -> Result<(), RuntimeError> {
@@ -2051,11 +2114,18 @@ impl Replica {
     }
 }
 
+/// The one state in which only "Reset local data" helps.
+pub(crate) fn unreadable_local_data() -> RuntimeError {
+    RuntimeError::new(
+        RuntimeErrorCode::StorageUnavailable,
+        "Local data cannot be read",
+    )
+}
+
 fn same_replica_rows(current: Option<&ReplicaSnapshot>, next: &ReplicaSnapshot) -> bool {
     let Some(current) = current else {
         return next.items.is_empty()
             && next.operations.is_empty()
-            && next.cross_account_moves.is_empty()
             && next.share_capabilities.is_empty()
             && next.attachment_move_preparations.is_empty()
             && next.receipts.is_empty()
@@ -2111,19 +2181,7 @@ fn same_replica_rows(current: Option<&ReplicaSnapshot>, next: &ReplicaSnapshot) 
         .iter()
         .map(|receipt| (&receipt.operation_id, receipt))
         .collect();
-    let current_cross_moves: HashMap<_, _> = current
-        .cross_account_moves
-        .iter()
-        .map(|record| (&record.operation_id, record))
-        .collect();
-    let next_cross_moves: HashMap<_, _> = next
-        .cross_account_moves
-        .iter()
-        .map(|record| (&record.operation_id, record))
-        .collect();
-    current_cross_moves == next_cross_moves
-        && current.bootstrap.policy_verification_pending
-            == next.bootstrap.policy_verification_pending
+    current.bootstrap.policy_verification_pending == next.bootstrap.policy_verification_pending
         && current.bootstrap.pending_vault_retirements == next.bootstrap.pending_vault_retirements
         && current_items == next_items
         && current_operations == next_operations
@@ -2175,10 +2233,10 @@ impl InMemoryReplica {
                 lock_epoch: 0,
                 items: HashMap::new(),
                 operations: HashMap::new(),
-                cross_account_moves: HashMap::new(),
                 share_capabilities: HashMap::new(),
                 attachment_move_preparations: HashMap::new(),
                 receipts: HashMap::new(),
+                lost_changes: 0,
                 failure: None,
                 bootstrap: domain::BootstrapAuthority::default(),
             },
@@ -2534,10 +2592,10 @@ impl ReplicaPersistence for InMemoryReplica {
                                 lock_epoch: head.lock_epoch,
                                 items: HashMap::new(),
                                 operations: HashMap::new(),
-                                cross_account_moves: HashMap::new(),
                                 share_capabilities: HashMap::new(),
                                 attachment_move_preparations: HashMap::new(),
                                 receipts: HashMap::new(),
+                                lost_changes: 0,
                                 failure: head.failure,
                                 bootstrap: domain::BootstrapAuthority::default(),
                             },
@@ -3068,10 +3126,10 @@ mod persistence_contract_tests {
                     lock_epoch: 0,
                     items: vec![item("account-1", "item-1", "operation-1")],
                     operations: vec![operation("operation-1", "item-1")],
-                    cross_account_moves: Vec::new(),
                     share_capabilities: vec![],
                     attachment_move_preparations: vec![],
                     receipts: vec![],
+                    lost_changes: 0,
                     failure: None,
                     bootstrap: BootstrapAuthority::default(),
                 },
@@ -3105,10 +3163,10 @@ mod persistence_contract_tests {
                 lock_epoch: 0,
                 items: vec![item("account-1", "item-1", "operation-1")],
                 operations: vec![operation("operation-1", "item-1")],
-                cross_account_moves: Vec::new(),
                 share_capabilities: vec![],
                 attachment_move_preparations: vec![],
                 receipts: vec![],
+                lost_changes: 0,
                 failure: None,
                 bootstrap: BootstrapAuthority::default(),
             },
@@ -3482,10 +3540,10 @@ mod persistence_contract_tests {
                 lock_epoch: 0,
                 items: vec![],
                 operations: vec![operation("operation-1", "item-1")],
-                cross_account_moves: Vec::new(),
                 share_capabilities: vec![],
                 attachment_move_preparations: vec![],
                 receipts: vec![],
+                lost_changes: 0,
                 failure: None,
                 bootstrap: BootstrapAuthority::default(),
             },
@@ -3605,10 +3663,10 @@ mod persistence_contract_tests {
             lock_epoch: 0,
             items: vec![],
             operations: vec![operation("operation-old", "item-old")],
-            cross_account_moves: Vec::new(),
             share_capabilities: vec![],
             attachment_move_preparations: vec![],
             receipts: vec![],
+            lost_changes: 0,
             failure: None,
             bootstrap: BootstrapAuthority::default(),
         };

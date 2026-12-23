@@ -2,8 +2,6 @@ use super::*;
 #[path = "biometric_tests.rs"]
 mod biometric;
 #[cfg(not(target_arch = "wasm32"))]
-#[path = "cross_account_move_tests.rs"]
-mod cross_account_move;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "native_authority_tests.rs"]
 mod native_authority;
@@ -2696,7 +2694,7 @@ async fn replacement_keeps_the_account_id_and_duplicate_identity_rejects_before_
     catalog.accounts.push(DeviceCatalogAccount {
         account_id: AccountId::from("duplicate"),
         active_incarnation: Some(Incarnation::from("duplicate-generation")),
-        pending_retirement: None,
+        removal_pending: false,
         pending_install: None,
     });
     platform.put_document(
@@ -2711,6 +2709,33 @@ async fn replacement_keeps_the_account_id_and_duplicate_identity_rejects_before_
         .unwrap_err();
     assert_eq!(error.code, RuntimeErrorCode::InvariantViolation);
     assert!(platform.events().is_empty());
+}
+
+#[tokio::test]
+async fn a_failed_new_sign_in_leaves_the_installed_account_as_it_was() {
+    for step in [
+        PersistenceStep::PendingCatalog,
+        PersistenceStep::Metadata,
+        PersistenceStep::QuickUnlock,
+    ] {
+        let (runtime, _replica, platform) = harness().await;
+        let account_id = AccountId::from("account-1");
+        let first = FixedEntropy::new(&["account-1", "generation-1"]);
+        install(&runtime, "user-1", &first).await.unwrap();
+        platform.fail_at(step);
+        assert!(
+            install(&runtime, "user-1", &FixedEntropy::new(&["generation-2"]))
+                .await
+                .is_err()
+        );
+        assert!(runtime.has_live_master_unlock_key(&account_id, &Incarnation::from("generation-1")));
+        assert!(!runtime.account_teardown_is_pending(&account_id));
+        // Nothing is left behind that would refuse the next attempt.
+        install(&runtime, "user-1", &FixedEntropy::new(&["generation-3"]))
+            .await
+            .unwrap();
+        assert!(runtime.has_live_master_unlock_key(&account_id, &Incarnation::from("generation-3")));
+    }
 }
 
 #[tokio::test]
@@ -2814,6 +2839,7 @@ async fn unreadable_replica_outcomes_remain_visible_signed_out_without_a_usable_
             unlock_capabilities: AccountUnlockCapabilities::default(),
             display_identity: None,
             waiting_reason: None,
+            lost_changes: 0,
             failure: None,
         }]
     );

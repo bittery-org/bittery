@@ -242,6 +242,12 @@ export class WebClientRuntime {
     }
   }
   /**
+   * @param {any} databases
+   */
+  installLocalDatabases(databases) {
+    wasm.webclientruntime_installLocalDatabases(this.__wbg_ptr, databases);
+  }
+  /**
    * @param {string} input
    * @returns {string}
    */
@@ -454,20 +460,6 @@ export class WebClientRuntime {
       len1,
     );
     return ret;
-  }
-  /**
-   * @param {Function} invoke
-   * @param {Function} cancel
-   */
-  setRecoveryExecutor(invoke, cancel) {
-    const ret = wasm.webclientruntime_setRecoveryExecutor(
-      this.__wbg_ptr,
-      invoke,
-      cancel,
-    );
-    if (ret[1]) {
-      throw takeFromExternrefTable0(ret[0]);
-    }
   }
   /**
    * @param {string} observation_id
@@ -2940,6 +2932,12 @@ function __wbg_get_imports() {
         return ret;
       }, arguments);
     },
+    __wbg_claim_067e4b736c38d967: function () {
+      return handleError(function (arg0) {
+        const ret = arg0.claim();
+        return ret;
+      }, arguments);
+    },
     __wbg_fill_6ab2ffab47cad7ab: function (arg0, arg1, arg2, arg3) {
       const ret = arg0.fill(arg1, arg2 >>> 0, arg3 >>> 0);
       return ret;
@@ -2987,16 +2985,6 @@ function __wbg_get_imports() {
       let result;
       try {
         result = arg0 instanceof Promise;
-      } catch (_) {
-        result = false;
-      }
-      const ret = result;
-      return ret;
-    },
-    __wbg_instanceof_Uint8Array_d7aeb0dcb3108fea: function (arg0) {
-      let result;
-      try {
-        result = arg0 instanceof Uint8Array;
       } catch (_) {
         result = false;
       }
@@ -3081,6 +3069,12 @@ function __wbg_get_imports() {
       const ret = Date.now();
       return ret;
     },
+    __wbg_open_725dc0f689ded4ff: function () {
+      return handleError(function (arg0) {
+        const ret = arg0.open();
+        return ret;
+      }, arguments);
+    },
     __wbg_ownKeys_c9890d5405932253: function () {
       return handleError(function (arg0) {
         const ret = Reflect.ownKeys(arg0);
@@ -3100,6 +3094,12 @@ function __wbg_get_imports() {
     },
     __wbg_queueMicrotask_4a1a4d8dd332373b: function (arg0) {
       queueMicrotask(arg0);
+    },
+    __wbg_recreate_b9772648b0fdeecb: function () {
+      return handleError(function (arg0) {
+        const ret = arg0.recreate();
+        return ret;
+      }, arguments);
     },
     __wbg_resolve_dbf78ab4942478b0: function (arg0) {
       const ret = Promise.resolve(arg0);
@@ -3136,7 +3136,7 @@ function __wbg_get_imports() {
       return ret;
     },
     __wbindgen_generic_0000000000000001: function (arg0, arg1) {
-      // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 267, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
+      // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 260, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
       const ret = makeMutClosure(
         arg0,
         arg1,

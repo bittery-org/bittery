@@ -1,13 +1,6 @@
-//! One reservation owns ordinary allocation and renewable exact Attachment upload identity.
-#[path = "attachment_upload_reservation_cleanup.rs"]
-mod cleanup;
-pub(crate) use cleanup::cleanup_durable_attachment_uploads;
-
+//! One reservation holds the quota and the scope of one Attachment upload until it is registered.
 use super::*;
-use crate::{
-    domains::billing::entitlements::load_team_billing_entitlement_locked,
-    shared::validate_resource_id,
-};
+use crate::domains::billing::entitlements::load_team_billing_entitlement_locked;
 use sqlx::{Postgres, Transaction};
 
 struct UploadAuthority<'a> {
@@ -83,18 +76,6 @@ async fn authority<'a>(
     })
 }
 
-async fn lock_identity(
-    transaction: &mut Transaction<'_, Postgres>,
-    attachment_id: &str,
-) -> Result<(), AppError> {
-    acquire_advisory_lock(
-        &mut **transaction,
-        &format!("attachment-upload:{}:{attachment_id}", attachment_id.len()),
-        "Failed to lock Attachment upload identity",
-    )
-    .await
-}
-
 #[derive(sqlx::FromRow)]
 struct Reservation {
     id: String,
@@ -102,43 +83,21 @@ struct Reservation {
     storage_key: String,
     file_size: i32,
     storage_size: i32,
-    content_type: String,
-    created_by: Option<String>,
-    item_id: Option<String>,
-    vault_id: Option<String>,
-    team_id: Option<String>,
-    durable_created_by: Option<String>,
-    durable_item_id: Option<String>,
-    durable_vault_id: Option<String>,
-    durable_team_id: Option<String>,
-    durable_request_fingerprint: Option<String>,
-    ciphertext_sha256: Option<String>,
+    created_by: String,
+    item_id: String,
+    vault_id: String,
+    team_id: String,
     expires_at: OffsetDateTime,
     consumed_at: Option<OffsetDateTime>,
-    next_cleanup_at: Option<OffsetDateTime>,
-    cleanup_attempt_id: Option<String>,
 }
 
 async fn load(
     transaction: &mut Transaction<'_, Postgres>,
     attachment_id: &str,
 ) -> Result<Option<Reservation>, AppError> {
-    query_as::<_, Reservation>("SELECT id,attachment_id,storage_key,file_size,storage_size,content_type,created_by,item_id,vault_id,team_id,durable_created_by,durable_item_id,durable_vault_id,durable_team_id,durable_request_fingerprint,ciphertext_sha256,expires_at,consumed_at,next_cleanup_at,cleanup_attempt_id FROM pending_attachment_upload WHERE attachment_id=$1 FOR UPDATE")
+    query_as::<_, Reservation>("SELECT id,attachment_id,storage_key,file_size,storage_size,created_by,item_id,vault_id,team_id,expires_at,consumed_at FROM pending_attachment_upload WHERE attachment_id=$1 FOR UPDATE")
         .bind(attachment_id).fetch_optional(&mut **transaction).await
         .map_err(|e| database_error(e, "Failed to load Attachment reservation"))
-}
-
-impl Reservation {
-    fn matches_live(&self, user_id: &str, scope: &UploadAuthority<'_>) -> bool {
-        self.created_by.as_deref() == Some(user_id)
-            && self.item_id.as_deref() == Some(scope.item.id.as_str())
-            && self.vault_id.as_deref() == Some(scope.item.vault_id.as_str())
-            && self.team_id.as_deref() == Some(scope.actor.team_id.as_str())
-            && self.durable_created_by == self.created_by
-            && self.durable_item_id == self.item_id
-            && self.durable_vault_id == self.vault_id
-            && self.durable_team_id == self.team_id
-    }
 }
 
 fn storage_size(file_size: i32) -> Result<i32, AppError> {
@@ -193,137 +152,30 @@ pub(super) async fn grant(
     {
         return Err(AppError::bad_request("Invalid attachment upload request"));
     }
-    let durable = input.durable_upload.as_ref();
-    if let Some(durable) = durable {
-        validate_resource_id(&durable.attachment_id)?;
-        if durable.ciphertext_sha256.len() != 64
-            || !durable
-                .ciphertext_sha256
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-            || input.content_type != "application/octet-stream"
-            || input.request_bytes.is_empty()
-        {
-            return Err(AppError::bad_request("Invalid durable Attachment upload"));
-        }
-    }
     let size = storage_size(input.file_size)?;
     let mut scope = authority(pool, mode, user_id, &input.item_id).await?;
-    let attachment_id = durable
-        .map(|d| d.attachment_id.clone())
-        .unwrap_or_else(|| generate_resource_id("attachment"));
-    lock_identity(&mut scope.transaction, &attachment_id).await?;
-    let existing = load(&mut scope.transaction, &attachment_id).await?;
-    if existing
-        .as_ref()
-        .is_some_and(|row| row.cleanup_attempt_id.is_some())
-    {
-        return Err(AppError::conflict(
-            "Attachment upload identity has unresolved object cleanup",
-        ));
-    }
-    let published =
-        query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM item_attachment WHERE id=$1)")
-            .bind(&attachment_id)
-            .fetch_one(&mut *scope.transaction)
-            .await
-            .map_err(|e| database_error(e, "Failed to inspect Attachment identity"))?;
-    if published || existing.as_ref().is_some_and(|r| r.consumed_at.is_some()) {
-        return Err(AppError::conflict(
-            "Attachment upload identity is already consumed",
-        ));
-    }
-    let fingerprint = durable.map(|_| {
-        let mut hash = Sha256::new();
-        for field in [
-            b"bittery:durable-attachment-upload:v1".as_slice(),
-            user_id.as_bytes(),
-            input.item_id.as_bytes(),
-            input.request_bytes.as_slice(),
-        ] {
-            hash.update((field.len() as u64).to_be_bytes());
-            hash.update(field);
-        }
-        hex::encode(hash.finalize())
-    });
-    if let Some(previous) = &existing {
-        if durable.is_none()
-            || !previous.matches_live(user_id, &scope)
-            || previous.durable_request_fingerprint != fingerprint
-            || previous.ciphertext_sha256.as_deref()
-                != durable.map(|d| d.ciphertext_sha256.as_str())
-            || previous.file_size != input.file_size
-            || previous.storage_size != size
-            || previous.content_type != input.content_type
-        {
-            return Err(AppError::conflict(
-                "Attachment upload identity was reused or retired",
-            ));
-        }
-    }
-    check_quota(
-        &mut scope,
-        input.file_size,
-        size,
-        existing.as_ref().map(|r| r.id.as_str()),
-    )
-    .await?;
-    let now = OffsetDateTime::now_utc();
-    let expires = pending_attachment_upload_expiry(now);
-    let key = if let Some(previous) = existing {
-        query("UPDATE pending_attachment_upload SET expires_at=$1,next_cleanup_at=$1 WHERE id=$2")
-            .bind(expires)
-            .bind(&previous.id)
-            .execute(&mut *scope.transaction)
-            .await
-            .map_err(|e| database_error(e, "Failed to renew Attachment reservation"))?;
-        previous.storage_key
-    } else {
-        let key = if durable.is_some() {
-            let identity = format!(
-                "bittery:durable-attachment-object:v1\0{user_id}\0{}\0{attachment_id}",
-                input.item_id
-            );
-            format!(
-                "attachments/durable/{}",
-                hex::encode(Sha256::digest(identity.as_bytes()))
-            )
-        } else {
-            create_attachment_key(signing_secret, user_id, &input.item_id, &input.file_name)
-                .map_err(|_| AppError::internal("Attachment upload signing failed"))?
-        };
-        query("INSERT INTO pending_attachment_upload (id,attachment_id,team_id,vault_id,item_id,storage_key,file_size,storage_size,content_type,created_by,expires_at,created_at,durable_request_fingerprint,ciphertext_sha256,durable_created_by,durable_item_id,durable_vault_id,durable_team_id,next_cleanup_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)")
-            .bind(generate_resource_id("attachment_pending")).bind(&attachment_id).bind(&scope.actor.team_id)
-            .bind(&scope.item.vault_id).bind(&input.item_id).bind(&key).bind(input.file_size).bind(size)
-            .bind(&input.content_type).bind(user_id).bind(expires).bind(now).bind(fingerprint)
-            .bind(durable.map(|d| &d.ciphertext_sha256)).bind(durable.map(|_| user_id))
-            .bind(durable.map(|_| &input.item_id)).bind(durable.map(|_| &scope.item.vault_id))
-            .bind(durable.map(|_| &scope.actor.team_id)).bind(durable.map(|_| expires))
-            .execute(&mut *scope.transaction).await
-            .map_err(|e| database_error(e, "Failed to retain Attachment reservation"))?;
-        key
-    };
+    check_quota(&mut scope, input.file_size, size, None).await?;
+    let key = create_attachment_key(signing_secret, user_id, &input.item_id, &input.file_name)
+        .map_err(|_| AppError::internal("Attachment upload signing failed"))?;
     let upload = object_storage
         .presign_upload(
             &key,
             &input.content_type,
             Some(i64::from(size)),
-            durable.map(|durable| durable.ciphertext_sha256.as_str()),
+            None,
             Some(300),
         )
         .await
         .map_err(|_| AppError::internal("Attachment upload signing failed"))?;
-    if upload.key != key {
-        return Err(AppError::internal(
-            "Attachment upload signing returned another identity",
-        ));
-    }
-    // Signing may await the provider. Set the final lease after it succeeds, then expose the
-    // capability only after commit; its 300-second lifetime fits the retained 15-minute lease.
-    let final_expiry = pending_attachment_upload_expiry(OffsetDateTime::now_utc());
-    query("UPDATE pending_attachment_upload SET expires_at=$1,next_cleanup_at=CASE WHEN durable_request_fingerprint IS NOT NULL THEN $1 ELSE NULL END WHERE attachment_id=$2")
-        .bind(final_expiry).bind(&attachment_id).execute(&mut *scope.transaction).await
-        .map_err(|e| database_error(e, "Failed to finalize Attachment upload lease"))?;
+    let attachment_id = generate_resource_id("attachment");
+    // Signing may await the provider, so the lease starts after it.
+    let now = OffsetDateTime::now_utc();
+    query("INSERT INTO pending_attachment_upload (id,attachment_id,team_id,vault_id,item_id,storage_key,file_size,storage_size,content_type,created_by,expires_at,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)")
+        .bind(generate_resource_id("attachment_pending")).bind(&attachment_id).bind(&scope.actor.team_id)
+        .bind(&scope.item.vault_id).bind(&input.item_id).bind(&key).bind(input.file_size).bind(size)
+        .bind(&input.content_type).bind(user_id).bind(pending_attachment_upload_expiry(now)).bind(now)
+        .execute(&mut *scope.transaction).await
+        .map_err(|e| database_error(e, "Failed to retain Attachment reservation"))?;
     scope
         .transaction
         .commit()
@@ -333,11 +185,6 @@ pub(super) async fn grant(
         attachment_id,
         storage_key: key,
         upload_url: upload.upload_url,
-        upload_headers: if durable.is_some() {
-            upload.required_headers
-        } else {
-            Vec::new()
-        },
     })
 }
 
@@ -392,38 +239,25 @@ pub(super) async fn register(
             "Unsupported attachment envelope version",
         ));
     }
-    lock_identity(&mut scope.transaction, &input.attachment_id).await?;
-    let reservation = load(&mut scope.transaction, &input.attachment_id).await?;
-    let durable = reservation
-        .as_ref()
-        .is_some_and(|row| row.durable_request_fingerprint.is_some());
-    if !durable
-        && !is_valid_attachment_upload_key(
-            signing_secret,
-            &input.storage_key,
-            user_id,
-            &input.item_id,
-            None,
-        )
-        .map_err(|_| AppError::internal("Attachment upload key validation failed"))?
+    if !is_valid_attachment_upload_key(
+        signing_secret,
+        &input.storage_key,
+        user_id,
+        &input.item_id,
+        None,
+    )
+    .map_err(|_| AppError::internal("Attachment upload key validation failed"))?
     {
         return Err(AppError::bad_request(
             "Invalid or expired attachment upload key",
         ));
     }
-    let reservation = reservation
+    let reservation = load(&mut scope.transaction, &input.attachment_id)
+        .await?
         .ok_or_else(|| AppError::bad_request("Invalid or expired attachment upload reservation"))?;
-    if reservation.cleanup_attempt_id.is_some() {
-        return Err(AppError::conflict(
-            "Attachment upload identity has unresolved object cleanup",
-        ));
-    }
-    if reservation.created_by.as_deref() == Some(user_id)
-        && reservation.item_id.as_deref() == Some(input.item_id.as_str())
-        && reservation
-            .vault_id
-            .as_deref()
-            .is_some_and(|vault_id| vault_id != scope.item.vault_id)
+    if reservation.created_by == user_id
+        && reservation.item_id == input.item_id
+        && reservation.vault_id != scope.item.vault_id
     {
         // The original grant captures Item scope before a concurrent Move. Preserve the
         // ordinary registration conflict even when the Move committed before our Sync lock.
@@ -431,11 +265,9 @@ pub(super) async fn register(
     }
     if reservation.consumed_at.is_some()
         || reservation.expires_at <= OffsetDateTime::now_utc()
-        || reservation.created_by.as_deref() != Some(user_id)
-        || reservation.item_id.as_deref() != Some(input.item_id.as_str())
-        || reservation.vault_id.as_deref() != Some(scope.item.vault_id.as_str())
-        || reservation.team_id.as_deref() != Some(scope.actor.team_id.as_str())
-        || (durable && !reservation.matches_live(user_id, &scope))
+        || reservation.created_by != user_id
+        || reservation.item_id != input.item_id
+        || reservation.team_id != scope.actor.team_id
     {
         return Err(AppError::bad_request(
             "Invalid or expired attachment upload reservation",
@@ -456,7 +288,7 @@ pub(super) async fn register(
         Some(&reservation.id),
     )
     .await?;
-    // Under a renewed lease the file that was seen may have been cleaned up and uploaded again.
+    // The file that was seen must belong to the reservation that is consumed now.
     let uploaded_object = seen
         .filter(|seen| {
             seen.reservation_id == reservation.id && seen.expires_at == reservation.expires_at
@@ -471,14 +303,6 @@ pub(super) async fn register(
     if uploaded_object.size != i64::from(reservation.storage_size) {
         return Err(AppError::bad_request(
             "Uploaded attachment does not match the reserved encrypted size.",
-        ));
-    }
-    if durable
-        && (uploaded_object.payload_sha256 != reservation.ciphertext_sha256
-            || uploaded_object.content_type.as_deref() != Some(reservation.content_type.as_str()))
-    {
-        return Err(AppError::bad_request(
-            "Uploaded attachment does not match the reserved ciphertext.",
         ));
     }
     insert_registered_attachment(

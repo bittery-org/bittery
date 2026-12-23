@@ -104,7 +104,7 @@ pub async fn cleanup_pending_attachment_uploads(
     loop {
         let now = OffsetDateTime::now_utc();
         let expired_reservations = query_as::<_, DbPendingAttachmentUploadRow>(
-			"SELECT id, storage_key FROM pending_attachment_upload WHERE durable_request_fingerprint IS NULL AND consumed_at IS NULL AND expires_at < $1 LIMIT $2",
+			"SELECT id, storage_key FROM pending_attachment_upload WHERE consumed_at IS NULL AND expires_at < $1 LIMIT $2",
 		)
 		.bind(now)
 		.bind(PENDING_ATTACHMENT_UPLOAD_BATCH_SIZE)
@@ -138,13 +138,6 @@ pub async fn cleanup_pending_attachment_uploads(
             break;
         }
     }
-
-    total_deleted += crate::domains::vaults::cleanup_durable_attachment_uploads(
-        pool,
-        object_storage,
-        PENDING_ATTACHMENT_UPLOAD_BATCH_SIZE,
-    )
-    .await?;
 
     if total_deleted > 0 {
         info!(
