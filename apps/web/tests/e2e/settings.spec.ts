@@ -11,7 +11,11 @@ import {
 } from "../fixtures/auth";
 import { uiText, uiTextIn } from "../fixtures/messages";
 import {
+	createItem,
+	createVault,
 	gotoRoute,
+	itemRow,
+	openVault,
 	reloadRoute,
 	toastWithText,
 	VAULT_READY_TIMEOUT_MS,
@@ -653,6 +657,85 @@ test("changing the master password keeps this device open and replaces the old o
 		await waitForAppReady(signedIn);
 	} finally {
 		await next.close();
+	}
+});
+
+test("a Vault that another device creates during a password change stays readable", async ({
+	page,
+	browser,
+}) => {
+	test.setTimeout(CREDENTIAL_CHANGE_BUDGET_MS);
+	const newPassword = `NewTestPassword-${nanoid(6)}!`;
+	const itemTitle = `Made meanwhile ${nanoid(6)}`;
+	const otherDevice = await browser.newContext();
+	const nextDevice = await browser.newContext();
+	try {
+		const other = await otherDevice.newPage();
+		await signIn(other, user);
+		await signIn(page, user);
+
+		// This device has read the Vault keys already when the other one creates the Vault.
+		let vaultId = "";
+		const answers: number[] = [];
+		await page.route("**/api/v1/users/me/password-changes", async (route) => {
+			if (vaultId === "") {
+				const stored = other.waitForResponse(
+					(response) =>
+						response.request().method() === "PUT" &&
+						/\/vaults\/[^/]+\/items\/[^/]+$/.test(
+							new URL(response.url()).pathname,
+						) &&
+						response.ok(),
+				);
+				vaultId = await createVault(other, `Meanwhile ${nanoid(6)}`);
+				await createItem(other, "secure-note", async (sheet) => {
+					await sheet.locator("#title").fill(itemTitle);
+				});
+				await stored;
+			}
+			const response = await route.fetch();
+			answers.push(response.status());
+			await route.fulfill({ response });
+		});
+
+		await openSettings(page);
+		await openSettingsTab(page, "security");
+		await page
+			.getByRole("button", {
+				name: uiText("settings_change_password_dialog_trigger"),
+			})
+			.click();
+		const dialog = page.getByTestId("change-password-dialog");
+		await dialog.locator("#currentPassword").fill(user.password);
+		await dialog.locator("#newPassword").fill(newPassword);
+		await dialog.locator("#confirmPassword").fill(newPassword);
+		await dialog
+			.getByRole("button", {
+				name: uiText("settings_change_password_dialog_action_submit"),
+			})
+			.click();
+		await expect(recoveryKeyOffer(page)).toBeVisible({
+			timeout: 2 * VAULT_READY_TIMEOUT_MS,
+		});
+		user = { ...user, password: newPassword };
+		expect(answers).toEqual([409, 200]);
+		await recoveryKeyOffer(page)
+			.getByRole("button", {
+				name: uiText("settings_recovery_key_offer_later"),
+			})
+			.click();
+
+		const next = await nextDevice.newPage();
+		await signIn(next, user);
+		for (const device of [page, next]) {
+			await openVault(device, vaultId);
+			await expect(itemRow(device, itemTitle)).toBeVisible({
+				timeout: VAULT_READY_TIMEOUT_MS,
+			});
+		}
+	} finally {
+		await otherDevice.close();
+		await nextDevice.close();
 	}
 });
 
