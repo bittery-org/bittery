@@ -37,7 +37,7 @@
 	},
 	"devDependencies": {
 		"@bittery/config": "workspace:*",
-		"@crxjs/vite-plugin": "^2.7.1",
+		"@crxjs/vite-plugin": "^3.0.0",
 		"@playwright/test": "catalog:",
 		"@tailwindcss/vite": "catalog:",
 		"@types/chrome": "catalog:",
