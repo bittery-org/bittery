@@ -589,7 +589,7 @@ test("changing the master password keeps this device open and replaces the old o
 
 	const previousPassword = user.password;
 	user = { ...user, password: newPassword };
-	await expect(page.getByTestId("vault-nav-link").first()).toBeVisible();
+	await gotoRoute(page, "/vaults", page.getByTestId("vault-nav-link").first());
 	await reloadRoute(
 		page,
 		"/settings",
