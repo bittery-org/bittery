@@ -2563,6 +2563,8 @@ impl Runtime {
                             account_id: value.account_id.clone(),
                             replica_revision: value.revision,
                             lost_changes: value.lost_changes,
+                            unsaved_changes: u32::try_from(value.unsaved().count())
+                                .unwrap_or(u32::MAX),
                         }
                     })
                     .collect();
@@ -2587,6 +2589,7 @@ impl Runtime {
                             display_identity: None,
                             waiting_reason: None,
                             lost_changes: 0,
+                            unsaved_changes: 0,
                         }),
                 );
                 if let Some(requested) = account_id {

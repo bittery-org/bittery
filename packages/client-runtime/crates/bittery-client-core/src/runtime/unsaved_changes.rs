@@ -12,10 +12,7 @@ pub(super) fn unsaved_changes(
     state: &AccountState,
     material: &VaultKeyMaterial,
 ) -> Vec<UnsavedChange> {
-    let operations = state.operations.values();
-    let mut refused: Vec<_> = operations
-        .filter(|operation| operation.rejected.is_some() && !state.is_hidden(operation))
-        .collect();
+    let mut refused: Vec<_> = state.unsaved().collect();
     refused.sort_by_key(|operation| operation.position);
     refused
         .into_iter()

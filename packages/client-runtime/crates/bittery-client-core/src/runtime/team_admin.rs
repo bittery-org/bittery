@@ -200,10 +200,8 @@ async fn read_team_admin(
                 "Team details are missing",
             )
         })?;
-    if details.id != team.id || details.owner_id != team.owner_id {
-        return Err(invalid_answer(
-            "Team administration returned inconsistent Team authority",
-        ));
+    if details.id != team.id {
+        return Err(invalid_answer("Team administration returned another Team"));
     }
     let members: Vec<server_contract::TeamMemberResponse> =
         flow.pages(&team.id, TeamPageListKind::Members).await?;

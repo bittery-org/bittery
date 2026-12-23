@@ -3040,6 +3040,10 @@ pub struct AccountStatus {
     #[serde(default, skip_serializing_if = "is_zero")]
     #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
     pub lost_changes: u32,
+    /// Refused changes that the person still has to decide about. `ItemsProjection` says which.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
+    pub unsaved_changes: u32,
 }
 
 /// Core-supported Account unlock actions. Biometric eligibility retains its dedicated projection.

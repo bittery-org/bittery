@@ -4,7 +4,10 @@ import {
 	unsavedReason,
 } from "@bittery/client-runtime/presentation";
 import type { UnsavedChange } from "@bittery/client-runtime/protocol";
-import { useRuntimeItemsView } from "@bittery/client-runtime/react";
+import {
+	useRuntimeItemsView,
+	useRuntimeSession,
+} from "@bittery/client-runtime/react";
 import {
 	Button,
 	Dialog,
@@ -17,11 +20,18 @@ import {
 import { UnsavedChangeActions } from "@/components/unsaved-change-actions";
 import { useI18n } from "@/providers/i18n-provider";
 
-/** Says on every page that the Server refused changes, until the person has decided about them. */
+/**
+ * Says on every page that the Server refused changes, until the person has decided about them. What
+ * they contain is read only when somebody looks.
+ */
 export function UnsavedChangesNotice() {
 	const { m } = useI18n();
-	const { accountId, unsaved } = useRuntimeItemsView();
-	const isShown = accountId !== null && unsaved.length > 0;
+	const session = useRuntimeSession();
+	const account = session.accounts.find(
+		({ accountId }) => accountId === session.accountId,
+	);
+	const count = session.state === "unlocked" ? account?.unsavedChanges : 0;
+	const isShown = Boolean(count);
 
 	return (
 		<div
@@ -34,11 +44,11 @@ export function UnsavedChangesNotice() {
 		>
 			{/* Always there and never hidden, so a screen reader announces the text when it comes. */}
 			<p role="status" className="min-w-0 flex-1 basis-56">
-				{!isShown
+				{!count
 					? null
-					: unsaved.length === 1
+					: count === 1
 						? m.unsaved_notice()
-						: m.unsaved_notice_plural({ count: unsaved.length })}
+						: m.unsaved_notice_plural({ count })}
 			</p>
 			{isShown && (
 				<Dialog>
@@ -54,19 +64,28 @@ export function UnsavedChangesNotice() {
 								{m.unsaved_dialog_description()}
 							</DialogDescription>
 						</DialogHeader>
-						<ul className="max-h-[60vh] divide-y overflow-y-auto rounded-lg border bg-card text-sm">
-							{unsaved.map((change) => (
-								<UnsavedChangeRow
-									key={change.operationId}
-									accountId={accountId}
-									change={change}
-								/>
-							))}
-						</ul>
+						<UnsavedChanges />
 					</DialogContent>
 				</Dialog>
 			)}
 		</div>
+	);
+}
+
+function UnsavedChanges() {
+	const { accountId, unsaved, vaults } = useRuntimeItemsView();
+	if (accountId === null) return null;
+	return (
+		<ul className="max-h-[60vh] divide-y overflow-y-auto rounded-lg border bg-card text-sm">
+			{unsaved.map((change) => (
+				<UnsavedChangeRow
+					key={change.operationId}
+					accountId={accountId}
+					change={change}
+					vaultName={findRuntimeVault(vaults, change.vaultId)?.name}
+				/>
+			))}
+		</ul>
 	);
 }
 
@@ -76,14 +95,15 @@ const SHOWN_NAMES = 3;
 function UnsavedChangeRow({
 	accountId,
 	change,
+	vaultName,
 }: {
 	accountId: string;
 	change: UnsavedChange;
+	vaultName: string | undefined;
 }) {
-	const { vaults } = useRuntimeItemsView();
 	const isAboutVault = change.items.length === 0;
 	const names = isAboutVault
-		? [findRuntimeVault(vaults, change.vaultId)?.name]
+		? [vaultName]
 		: change.items.map(({ title }) => title);
 	const known = names.filter((name) => name != null);
 	const more = known.length - SHOWN_NAMES;

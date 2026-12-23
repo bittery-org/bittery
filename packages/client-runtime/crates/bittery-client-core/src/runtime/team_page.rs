@@ -80,10 +80,10 @@ impl Runtime {
             .read(TeamPageHttpRoute::Details(&team.id))
             .await?
             .ok_or_else(|| missing("Team details are missing"))?;
-        if details.id != team.id || details.owner_id != team.owner_id {
+        if details.id != team.id {
             return Err(RuntimeError::new(
                 RuntimeErrorCode::AuthenticationUnavailable,
-                "Team page returned inconsistent Team authority",
+                "Team page returned another Team",
             ));
         }
         let members: Vec<server_contract::TeamMemberResponse> =

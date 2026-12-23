@@ -29,6 +29,14 @@ mock.module("@bittery/ui", () => ({
 }));
 mock.module("@bittery/client-runtime/react", () => ({
 	useRuntimeClient: () => ({ saveUnsavedChange, dismissUnsavedChange }),
+	useRuntimeSession: () => ({
+		state: "unlocked",
+		accountId: "account-1",
+		accounts: [
+			{ accountId: "account-2", unsavedChanges: 7 },
+			{ accountId: "account-1", unsavedChanges: unsaved.length },
+		],
+	}),
 	useRuntimeItemsView: () => ({
 		accountId: "account-1",
 		unsaved,

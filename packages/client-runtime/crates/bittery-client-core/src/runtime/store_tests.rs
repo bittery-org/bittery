@@ -573,9 +573,11 @@ async fn nothing_about_a_hidden_vault_is_listed() {
     device.wait_a_while().await;
 
     assert!(device.unsaved().is_empty());
+    assert_eq!(device.status().unsaved_changes, 0);
     device.server.hide_vaults(&[]);
     device.wait_a_while().await;
     assert_eq!(device.unsaved().len(), 1);
+    assert_eq!(device.status().unsaved_changes, 1);
 }
 
 /// The other tab never hears about the Lock and finds it in the store.

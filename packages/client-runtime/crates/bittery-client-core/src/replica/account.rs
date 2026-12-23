@@ -318,6 +318,12 @@ impl AccountState {
     }
 
     /// Whether Travel mode hides any Vault of this work. Then nothing of it may be shown.
+    /// Refused changes, until the person has decided about them. A hidden Vault has none.
+    pub(crate) fn unsaved(&self) -> impl Iterator<Item = &Arc<OperationRecord>> {
+        let operations = self.operations.values();
+        operations.filter(|operation| operation.rejected.is_some() && !self.is_hidden(operation))
+    }
+
     pub(crate) fn is_hidden(&self, operation: &OperationRecord) -> bool {
         let hidden = self.hidden_vault_ids();
         !hidden.is_empty() && operation.vault_ids().iter().any(|id| hidden.contains(id))

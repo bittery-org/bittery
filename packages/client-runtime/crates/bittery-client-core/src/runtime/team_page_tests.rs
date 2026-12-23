@@ -18,6 +18,8 @@ enum TeamScenario {
     EndlessCursor,
     WrongUser,
     WrongTeam,
+    /// Another member becomes the owner between two requests.
+    NewOwner,
     RefreshRefused,
     HoldMembers,
 }
@@ -130,12 +132,17 @@ impl SerializedHttpExecutor for TeamPageServer {
                 } else {
                     "owner"
                 };
+                let owner = if self.scenario == TeamScenario::NewOwner {
+                    "user-2"
+                } else {
+                    USER
+                };
                 let id = if self.scenario == TeamScenario::WrongTeam {
                     "wrong-team"
                 } else {
                     "team-1"
                 };
-                json!({"id":id, "name":"Runtime Team", "teamType":"organization", "ownerId":USER, "ownerName":"Owner", "userRole":role, "memberCount":"1", "createdAt":"2026-01-01T00:00:00Z", "updatedAt":"2026-01-01T00:00:00Z"})
+                json!({"id":id, "name":"Runtime Team", "teamType":"organization", "ownerId":owner, "ownerName":"Owner", "userRole":role, "memberCount":"1", "createdAt":"2026-01-01T00:00:00Z", "updatedAt":"2026-01-01T00:00:00Z"})
             }
             "/api/v1/sessions/current/refresh" => {
                 json!({"token":SECOND_TOKEN,"sessionId":"session-1","expiresAt":"2099-01-01T00:00:00Z"})
@@ -315,6 +322,20 @@ async fn pages_refuse_repeated_oversized_or_endless_cursors() {
         );
         runtime.close().await;
     }
+}
+
+#[tokio::test]
+async fn a_team_that_changes_its_owner_during_the_read_is_shown() {
+    let (runtime, account, _server) = setup(TeamScenario::NewOwner).await;
+    let answer = runtime
+        .request(request(account), RequestCancellation::new())
+        .await
+        .unwrap();
+    let RuntimeResponse::TeamPage { page } = answer else {
+        panic!("expected the Team page");
+    };
+    assert_eq!(page.team.unwrap().owner_id, "user-2");
+    runtime.close().await;
 }
 
 #[tokio::test]

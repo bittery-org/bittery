@@ -2362,6 +2362,7 @@ async fn unreadable_replica_outcomes_remain_visible_signed_out_without_a_usable_
             display_identity: None,
             waiting_reason: None,
             lost_changes: 0,
+            unsaved_changes: 0,
         }]
     );
     assert!(runtime

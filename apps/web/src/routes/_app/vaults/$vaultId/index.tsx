@@ -123,7 +123,8 @@ function VaultDetailPage() {
 			if (!accountId) throw new Error("No unlocked Account");
 			return runtime.listVaultMembers({ accountId, vaultId }, { signal });
 		},
-		enabled: accountId !== null,
+		// The Server cannot name the members of a Vault that it does not have yet.
+		enabled: accountId !== null && vault !== null,
 	});
 
 	// Somebody may have left since the last answer, so the dialog always asks again.

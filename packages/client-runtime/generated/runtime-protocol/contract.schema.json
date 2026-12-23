@@ -166,6 +166,12 @@
             "signIn": false
           }
         },
+        "unsavedChanges": {
+          "description": "Refused changes that the person still has to decide about. `ItemsProjection` says which.",
+          "type": "integer",
+          "maximum": 4294967295,
+          "minimum": 0
+        },
         "waitingReason": {
           "anyOf": [
             {

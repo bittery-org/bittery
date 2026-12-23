@@ -1608,6 +1608,10 @@ displayIdentity?: (AccountDisplayIdentity | null)
 lostChanges?: number
 replicaRevision: string
 unlockCapabilities: AccountUnlockCapabilities
+/**
+ * Refused changes that the person still has to decide about. `ItemsProjection` says which.
+ */
+unsavedChanges?: number
 waitingReason?: (AccountWaitingReason | null)
 }
 /**
