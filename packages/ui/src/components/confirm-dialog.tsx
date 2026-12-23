@@ -57,8 +57,6 @@ export interface ConfirmDialogProps {
 	 * of those actions is mid-flight against the server when the dialog closes.
 	 */
 	busy?: boolean;
-	/** Independent of `busy`: the action is invalid, but Cancel stays live. */
-	confirmDisabled?: boolean;
 	/** Paints the confirm action as destructive. */
 	destructive?: boolean;
 	testId?: string;
@@ -77,7 +75,6 @@ export function ConfirmDialog({
 	confirmLabel,
 	onConfirm,
 	busy = false,
-	confirmDisabled = false,
 	destructive = false,
 	testId,
 	cancelTestId,
@@ -100,7 +97,7 @@ export function ConfirmDialog({
 					</AlertDialogCancel>
 					<AlertDialogAction
 						onClick={onConfirm}
-						disabled={busy || confirmDisabled}
+						disabled={busy}
 						variant={destructive ? "destructive" : "default"}
 						data-testid={confirmTestId}
 					>

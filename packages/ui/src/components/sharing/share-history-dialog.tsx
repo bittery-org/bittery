@@ -1,6 +1,6 @@
 import { useI18n } from "@bittery/i18n/react";
 import { IconHistory } from "@bittery/ui/icons";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps } from "react";
 import { useState } from "react";
 import { Button } from "../button";
 import {
@@ -20,7 +20,6 @@ interface ShareHistoryDialogProps {
 	onRetry?: () => void;
 	onRevoke: ComponentProps<typeof ShareLinksList>["onRevoke"];
 	onLoadAccessLogs: ComponentProps<typeof ShareLinksList>["onLoadAccessLogs"];
-	trigger?: ReactNode;
 	open?: boolean;
 	onOpenChange?: (open: boolean) => void;
 }
@@ -32,7 +31,6 @@ export function ShareHistoryDialog({
 	onRetry,
 	onRevoke,
 	onLoadAccessLogs,
-	trigger,
 	open: controlledOpen,
 	onOpenChange: controlledOnOpenChange,
 }: ShareHistoryDialogProps) {
@@ -48,12 +46,10 @@ export function ShareHistoryDialog({
 		<Dialog open={open} onOpenChange={setOpen}>
 			{!isControlled && (
 				<DialogTrigger asChild>
-					{trigger || (
-						<Button size="sm" variant="outline">
-							<IconHistory className="mr-2 size-4" />
-							{m.sharing_history_dialog_trigger()}
-						</Button>
-					)}
+					<Button size="sm" variant="outline">
+						<IconHistory className="mr-2 size-4" />
+						{m.sharing_history_dialog_trigger()}
+					</Button>
 				</DialogTrigger>
 			)}
 			<DialogContent

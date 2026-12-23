@@ -3,9 +3,7 @@ import { cn } from "../../../../lib/utils";
 
 interface FormSectionProps {
 	label?: string;
-	action?: ReactNode;
 	children: ReactNode;
-	className?: string;
 }
 
 /**
@@ -13,22 +11,14 @@ interface FormSectionProps {
  * separated by full-bleed hairline dividers (divide-y on the scroll
  * container), so each section owns the horizontal padding.
  */
-export function FormSection({
-	label,
-	action,
-	children,
-	className,
-}: FormSectionProps) {
+export function FormSection({ label, children }: FormSectionProps) {
 	return (
-		<section className={cn("px-6 py-5", className)}>
-			{(label || action) && (
-				<div className="mb-3.5 flex min-h-5 items-center justify-between gap-3">
-					{label && (
-						<h3 className="font-semibold text-[10.5px] text-muted-foreground uppercase tracking-[0.06em]">
-							{label}
-						</h3>
-					)}
-					{action}
+		<section className="px-6 py-5">
+			{label && (
+				<div className="mb-3.5 flex min-h-5 items-center">
+					<h3 className="font-semibold text-[10.5px] text-muted-foreground uppercase tracking-[0.06em]">
+						{label}
+					</h3>
 				</div>
 			)}
 			<div className="space-y-4">{children}</div>

@@ -13,7 +13,6 @@ import { useCallback, useState } from "react";
 
 interface SidebarSectionProps {
 	title: string;
-	icon?: React.ReactNode;
 	children: React.ReactNode;
 	defaultOpen?: boolean;
 	storageKey?: string;
@@ -23,7 +22,6 @@ interface SidebarSectionProps {
 
 export function SidebarSection({
 	title,
-	icon,
 	children,
 	defaultOpen = true,
 	storageKey,
@@ -66,7 +64,6 @@ export function SidebarSection({
 							isOpen ? "rotate-90" : "",
 						)}
 					/>
-					{icon && <span className="mr-0.5 shrink-0">{icon}</span>}
 					<span className="truncate">{title}</span>
 				</CollapsibleTrigger>
 				{onAdd && (

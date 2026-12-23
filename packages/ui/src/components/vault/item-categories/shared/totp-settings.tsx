@@ -23,7 +23,6 @@ interface TotpAdvancedSettingsProps {
 	onAlgorithmChange: (algorithm: TotpAlgorithm) => void;
 	onDigitsChange: (digits: TotpDigits) => void;
 	onPeriodChange: (period: number) => void;
-	defaultExpanded?: boolean;
 }
 
 export function TotpAdvancedSettings({
@@ -33,10 +32,9 @@ export function TotpAdvancedSettings({
 	onAlgorithmChange,
 	onDigitsChange,
 	onPeriodChange,
-	defaultExpanded = false,
 }: TotpAdvancedSettingsProps) {
 	const { m } = useI18n();
-	const [showAdvanced, setShowAdvanced] = useState(defaultExpanded);
+	const [showAdvanced, setShowAdvanced] = useState(false);
 
 	return (
 		<div className="overflow-hidden rounded-lg border bg-card">

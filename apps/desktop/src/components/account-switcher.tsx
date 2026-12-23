@@ -215,7 +215,6 @@ export function AccountSwitcher() {
 				accounts={accountsData}
 				activeAccountId={activeAccountId}
 				unlockedAccountIds={unlockedAccountIdsList}
-				isLoading={switchAccount.isPending}
 				labels={{
 					accountsLabel: m.vaults_sidebar_account_switcher_menu_accounts(),
 					noAccountsAdded:
@@ -236,7 +235,6 @@ export function AccountSwitcher() {
 				showSettings={true}
 				onSettings={handleSettings}
 				trigger={trigger}
-				align="start"
 			/>
 
 			<Dialog open={showManageAccounts} onOpenChange={setShowManageAccounts}>

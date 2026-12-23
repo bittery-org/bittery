@@ -135,7 +135,6 @@ export function ExtensionAccountSwitcher() {
 		(a) => a.accountId === activeAccountId,
 	);
 
-	// Custom trigger with AvatarGroup support
 	const trigger = (
 		<Button
 			variant="ghost"
@@ -167,7 +166,6 @@ export function ExtensionAccountSwitcher() {
 			showAddAccount={!desktopStatus.data?.available}
 			onLockAll={handleLockAll}
 			showLockAll={showLockAll}
-			isLoading={switchAccount.isPending || isLockingAll}
 			trigger={trigger}
 		/>
 	);

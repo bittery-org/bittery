@@ -10,24 +10,22 @@ import { cn } from "../lib/utils";
 
 interface PasswordGeneratorProps {
 	onPasswordGenerated?: (password: string) => void;
-	defaultOptions?: PasswordOptions;
 	triggerButton?: React.ReactNode;
 }
 
 export function PasswordGenerator({
 	onPasswordGenerated,
-	defaultOptions,
 	triggerButton,
 }: PasswordGeneratorProps) {
 	const { m } = useI18n();
 	const [password, setPassword] = useState("");
 	const [isOpen, setIsOpen] = useState(false);
 	const [options, setOptions] = useState<PasswordOptions>({
-		length: defaultOptions?.length ?? 20,
-		lowercase: defaultOptions?.lowercase ?? true,
-		uppercase: defaultOptions?.uppercase ?? true,
-		numbers: defaultOptions?.numbers ?? true,
-		symbols: defaultOptions?.symbols ?? true,
+		length: 20,
+		lowercase: true,
+		uppercase: true,
+		numbers: true,
+		symbols: true,
 	});
 
 	const handleGenerate = useCallback(() => {
