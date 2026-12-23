@@ -13,6 +13,7 @@ import {
 import { IconUser as UserMinus } from "@bittery/ui/icons";
 import { useI18n } from "@/providers/i18n-provider";
 import { useQueryInvalidator } from "../../providers/transitional-sync-provider";
+import { VAULT_MEMBER_KEYS } from "../vaults/vault-member-list";
 
 interface MemberListProps {
 	teamId: string;
@@ -30,7 +31,7 @@ export function MemberList({
 	isSelfHostedMode = false,
 }: MemberListProps) {
 	const invalidator = useQueryInvalidator();
-	const removal = useRuntimeRemoveTeamMember();
+	const removal = useRuntimeRemoveTeamMember(VAULT_MEMBER_KEYS);
 	const { m } = useI18n();
 
 	const handleRemoveMember = (userId: string) => {

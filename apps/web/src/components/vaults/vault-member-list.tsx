@@ -27,7 +27,7 @@ import { useI18n } from "@/providers/i18n-provider";
 import { useQueryInvalidator } from "../../providers/transitional-sync-provider";
 
 /** The vault page lists members under `["runtime", "vaultMembers", accountId, vaultId]`. */
-const VAULT_MEMBER_KEYS = [["runtime", "vaultMembers"]];
+export const VAULT_MEMBER_KEYS = [["runtime", "vaultMembers"]];
 
 interface VaultMemberListProps {
 	vaultId: string;

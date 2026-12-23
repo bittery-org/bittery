@@ -117,6 +117,12 @@ function VaultDetailPage() {
 		enabled: accountId !== null,
 	});
 
+	// Somebody may have left since the last answer, so the dialog always asks again.
+	const openMembersDialog = () => {
+		setIsMembersDialogOpen(true);
+		void membersQuery.refetch();
+	};
+
 	const availableTags = useAvailableTags(decryptedItems);
 
 	const role = vault?.role;
@@ -317,9 +323,7 @@ function VaultDetailPage() {
 								</DropdownMenuTrigger>
 								<DropdownMenuContent align="end">
 									{canManageMembers && (
-										<DropdownMenuItem
-											onClick={() => setIsMembersDialogOpen(true)}
-										>
+										<DropdownMenuItem onClick={openMembersDialog}>
 											<Users className="h-4 w-4" />
 											{m.vaults_detail_tab_members()}
 										</DropdownMenuItem>
