@@ -9,6 +9,8 @@ copying and unlock as they are there. The other prototypes and the redesign of t
 
 On a desktop, Vaults and tags stand in a calm column on the left and the entry opens in the list ("Spalte" in the
 prototype). The remaining pages follow there, in small reviewed rounds.
+The maintainer chose the details of the header and the column themselves: words in the header, signs for all entries,
+favourites and Vaults, a coloured dot for each tag, a surface behind the chosen row, no numbers.
 
 The maintainer's company has about 50 Vaults, one per customer, and more to come. The customer is the way in. Every place where somebody chooses a Vault, a tag or a
 person has to work with 60 Vaults and 1,500 Items as well as with five Vaults, also in the code: a list of that size
@@ -25,6 +27,8 @@ It comes before 66, because Web, Desktop and Extension share `packages/ui`. It c
    files differ. They work from 850 px, the smallest Desktop window, with the column of Vaults.
 4. Desktop and Extension take it over with their cutover (66 and 76), the native apps with 128 and 129. The
    marketing site follows last.
+
+The maintainer decided on 2026-12-23 that no code is written before the prototype is finished and they say so.
 
 ## Done when
 
