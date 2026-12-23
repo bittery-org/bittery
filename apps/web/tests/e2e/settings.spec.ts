@@ -199,8 +199,7 @@ test("the account tab shows the identity signup created, and offers no way to re
 		.first();
 	await expect(nameCard.getByRole("button")).toHaveCount(0);
 
-	// Runtime Sign-in leaves no legacy credential; nothing on the page may call the
-	// Server without the Runtime's Session.
+	// Nothing on the page may call the Server without the Runtime's Session.
 	expect(unauthorized).toEqual([]);
 });
 
@@ -240,8 +239,7 @@ test("the devices tab lists every session, renames this one and revokes another"
 	// Two SRP handshakes: this device, plus the session to revoke.
 	test.setTimeout(CREDENTIAL_CHANGE_BUDGET_MS);
 	await signIn(page, user);
-	// The list, rename and revoke go through the Runtime's own Session: after a Runtime
-	// Sign-in there is no legacy token, so a legacy caller would answer 401 here.
+	// The list, rename and revoke go through the Runtime's own Session.
 	const sessionResponses: string[] = [];
 	page.context().on("response", (response) => {
 		const { pathname } = new URL(response.url());

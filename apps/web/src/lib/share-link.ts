@@ -1,4 +1,5 @@
 import { type ApiClient, createApiClient } from "@bittery/api-contract";
+import { resolveInsecureTransportPolicy } from "@bittery/shared/server-transport-policy";
 import type { SharedItemPayload } from "@bittery/shared/types";
 import { nanoid } from "nanoid";
 import { getServerUrl } from "./auth-server";
@@ -10,8 +11,12 @@ import { getServerUrl } from "./auth-server";
 
 export function shareLinkApi(): ApiClient {
 	const id = nanoid();
+	const serverUrl = getServerUrl();
 	return createApiClient({
-		serverUrl: getServerUrl(),
+		serverUrl,
+		// Nobody can confirm plain HTTP to another computer here, so a request fails and the page says so.
+		authorizeInsecureTransport: () =>
+			resolveInsecureTransportPolicy({ serverUrl, accountConfirmed: false }),
 		supportedApiMajors: [1],
 		getClientMetadata: () => ({
 			id,

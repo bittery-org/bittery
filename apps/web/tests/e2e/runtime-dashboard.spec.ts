@@ -11,12 +11,11 @@ import {
 /** One signup (keygen included) plus a Vault and two Items. */
 const TEST_BUDGET_MS = 300_000;
 
-/** The Server resources the Dashboard used to read with a legacy credential. */
+/** The Server resources that the Dashboard must not ask for: Core has them. */
 const DASHBOARD_PATHS = ["/api/v1/vaults"];
 
 /**
- * Every response from a Dashboard resource, from the page or its Runtime Worker. After a
- * Runtime Sign-in there is no legacy token, so any read of these would answer 401.
+ * Every response from a Dashboard resource, from the page or its Runtime Worker.
  */
 function recordDashboardResponses(page: Page): string[] {
 	const seen: string[] = [];
@@ -92,7 +91,7 @@ test("the Dashboard counts Vaults and Items from the local Replica, online and o
 		await page.context().setOffline(false);
 	}
 
-	// The Dashboard no longer reads the legacy Vault list or stats at all...
+	// The Dashboard does not read the Vault list from the Server at all...
 	expect(
 		responses.filter((response) =>
 			DASHBOARD_PATHS.some((path) => response.endsWith(` GET ${path}`)),

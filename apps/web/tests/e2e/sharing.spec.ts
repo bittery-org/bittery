@@ -668,6 +668,33 @@ test("opening a link leaves nothing in the browser of a stranger", async ({
 	}
 });
 
+test("a one-time link survives when the browser cannot load what opens it", async ({
+	page,
+	browser,
+}) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	const { item } = await signInWithItem(page);
+	const shareUrl = await createShareLink(page, { oneTimeUse: true });
+
+	const context = await browser.newContext();
+	try {
+		const view = await context.newPage();
+		await view.route("**/index_bg.wasm*", (route) => route.abort());
+		const reveal = view.getByTestId("share-reveal-button");
+		await gotoRoute(view, shareUrl, reveal);
+		await reveal.click();
+		await expect(view.locator("[data-sonner-toast]")).toBeVisible();
+
+		await view.unroute("**/index_bg.wasm*");
+		await reveal.click();
+		await expect(view.getByText(item.title, { exact: true })).toBeVisible({
+			timeout: VAULT_READY_TIMEOUT_MS,
+		});
+	} finally {
+		await context.close();
+	}
+});
+
 test("a link opens in a browser that forbids storage", async ({
 	page,
 	browser,

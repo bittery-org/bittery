@@ -325,9 +325,6 @@ test("a replaced Runtime renders bootstrapped encrypted authority after transpor
 		expect(bootstrappedAuthority?.row.id).toBe(itemId);
 		expect(bootstrappedAuthority?.row.payload).not.toContain(plaintextMarker);
 		expect(JSON.stringify(bootstrappedReplica)).not.toContain(plaintextMarker);
-		const legacyBeforeRestart = await databaseContents(page, "bittery_records");
-		expect(JSON.stringify(legacyBeforeRestart)).not.toContain(itemId);
-		expect(JSON.stringify(legacyBeforeRestart)).not.toContain(plaintextMarker);
 
 		const initialWorkers = page
 			.workers()
@@ -438,9 +435,6 @@ test("a replaced Runtime renders bootstrapped encrypted authority after transpor
 			bootstrappedAuthority?.row.payload,
 		);
 		expect(JSON.stringify(offlineReplica)).not.toContain(plaintextMarker);
-		const legacyOffline = await databaseContents(page, "bittery_records");
-		expect(JSON.stringify(legacyOffline)).not.toContain(itemId);
-		expect(JSON.stringify(legacyOffline)).not.toContain(plaintextMarker);
 
 		const observationCommands = await runtimeObservationCommands(page);
 		const itemObserves = observationCommands.filter((command) =>
