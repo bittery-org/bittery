@@ -497,7 +497,11 @@ async fn whoever_missed_the_reply_to_a_renewal_asks_again_with_the_same_token() 
         assert!(sessions.verify_token(&old.token).await.unwrap().is_none());
 
         // Signing out ends both.
-        let last = sessions.verify_token(&renewed.token).await.unwrap().unwrap();
+        let last = sessions
+            .verify_token(&renewed.token)
+            .await
+            .unwrap()
+            .unwrap();
         let newest = sessions.refresh_session(&last).await.unwrap();
         sessions.delete_session(&newest.session_id).await.unwrap();
         for token in [&last.token, &newest.token] {
