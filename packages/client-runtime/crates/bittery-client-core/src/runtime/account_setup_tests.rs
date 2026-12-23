@@ -5,6 +5,8 @@ use crate::{
     replica::{OperationKind, OperationRecord},
     InvitationToken, SignupPlan,
 };
+#[path = "account_deletion_tests.rs"]
+mod account_deletion;
 #[path = "credential_change_tests.rs"]
 mod credential_change;
 use bittery_crypto_core::{
@@ -60,7 +62,7 @@ impl StoredUser {
     }
 }
 
-/// What happens to the next signup, password reset or credential change.
+/// What happens to the next signup, password reset, credential change or deletion.
 #[derive(Clone, Copy, PartialEq)]
 enum Fate {
     Answered,
@@ -68,6 +70,7 @@ enum Fate {
     /// The network delivers it twice, and the answer belongs to the second delivery.
     DeliveredTwice,
     NeverArrived,
+    NeverArrivedThenOffline,
     AppliedThenOffline,
     AnsweredThenOffline,
 }
@@ -88,6 +91,8 @@ struct SetupState {
     vaults_created_meanwhile: Vec<(String, String, u64)>,
     /// How many of the next credential changes find the last sign-in too old.
     old_sign_ins: usize,
+    /// The Session and the request of each decided deletion, and the answer.
+    deletions: Vec<((String, String), (u16, Value))>,
 }
 
 struct SetupServer {
@@ -137,7 +142,7 @@ impl SetupServer {
         body: &Value,
         token: Option<&str>,
     ) -> Option<(u16, Value)> {
-        let needs_session = ["users/me/", "sync/", "sessions/", "travel-mode"]
+        let needs_session = ["users/me", "sync/", "sessions/", "travel-mode"]
             .iter()
             .any(|route| path.starts_with(route));
         if !needs_session {
@@ -171,6 +176,19 @@ impl SetupServer {
                 json!({
                     "phase": phase, phase: rows, "hasMore": false, "nextCursor": null,
                     "syncCursor": null
+                }),
+            ));
+        }
+        if path == "users/me" {
+            let user = &state.users[&email];
+            return Some((
+                200,
+                json!({
+                    "createdAt": "2026-08-23T00:00:00Z", "email": email, "id": user.id,
+                    "encryptedPrivateKey": user.encrypted_private_key, "hasRecoveryKey": true,
+                    "name": user.name, "publicKey": user.public_key, "role": "owner",
+                    "secretKeyHint": user.secret_key_hint, "teamAvatarUrl": null, "teamId": null,
+                    "teamName": null, "teamType": null
                 }),
             ));
         }
@@ -211,6 +229,33 @@ impl SetupServer {
         }
         state.users.insert(email, user);
         Some((200, json!({ "success": true })))
+    }
+
+    fn delete(state: &mut SetupState, token: &str, request_id: &str, body: &Value) -> (u16, Value) {
+        let key = (token.to_owned(), request_id.to_owned());
+        if let Some((_, answer)) = state.deletions.iter().find(|(decided, _)| *decided == key) {
+            return answer.clone();
+        }
+        if !state.sessions.iter().any(|it| it == token) {
+            return (401, problem(401, "Session expired"));
+        }
+        let answer = if state
+            .users
+            .contains_key(body["confirmEmail"].as_str().unwrap())
+        {
+            state.users.clear();
+            state.sessions.clear();
+            (
+                200,
+                json!({ "requestId": request_id, "outcome": "deleted" }),
+            )
+        } else {
+            let mut mismatch = problem(400, "Another email");
+            mismatch["code"] = json!("ACCOUNT_DELETION_CONFIRMATION_MISMATCH");
+            (400, mismatch)
+        };
+        state.deletions.push((key, answer.clone()));
+        answer
     }
 
     fn answer(state: &mut SetupState, path: &str, body: &Value) -> (u16, Value) {
@@ -398,33 +443,40 @@ impl SerializedHttpExecutor for SetupServer {
         let request: Value = serde_json::from_str(&request_json).unwrap();
         let url = request["url"].as_str().unwrap();
         let path = url.split_once("/api/v1/").unwrap().1.to_owned();
+        let deletion = request["method"] == "DELETE" && path == "users/me";
         let bytes: Vec<u8> = serde_json::from_value(request["body"].clone()).unwrap();
         let body: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
-        let token = request["headers"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find_map(|header| {
-                let bearer = header["value"].as_str()?.strip_prefix("Bearer ")?;
-                (header["name"] == "Authorization").then(|| bearer.to_owned())
-            });
+        let header = |name: &str| {
+            let headers = request["headers"].as_array().unwrap().iter();
+            let mut values = headers.filter(|header| header["name"] == name);
+            values.next().and_then(|header| header["value"].as_str())
+        };
+        let token =
+            header("Authorization").map(|it| it.strip_prefix("Bearer ").unwrap().to_owned());
+        let request_id = header("Idempotency-Key").unwrap_or_default();
         let mut state = self.state.lock().unwrap();
         if state.offline {
             return lost();
         }
-        state.requests.push((path.clone(), body.clone()));
+        let sent = if deletion { "DELETE users/me" } else { &path };
+        state.requests.push((sent.to_owned(), body.clone()));
         let submission = path == "auth/signups"
             || path.ends_with("/reset-password")
-            || path.starts_with("users/me/");
+            || path.starts_with("users/me/")
+            || deletion;
         let fate = if submission {
             std::mem::replace(&mut *self.fate.lock().unwrap(), Fate::Answered)
         } else {
             Fate::Answered
         };
-        if fate == Fate::NeverArrived {
+        if matches!(fate, Fate::NeverArrived | Fate::NeverArrivedThenOffline) {
+            state.offline = fate == Fate::NeverArrivedThenOffline;
             return lost();
         }
         let deliver = |state: &mut SetupState| {
+            if deletion {
+                return Self::delete(state, token.as_deref().unwrap(), request_id, &body);
+            }
             Self::answer_with_session(state, &path, &body, token.as_deref())
                 .unwrap_or_else(|| Self::answer(state, &path, &body))
         };

@@ -32,7 +32,6 @@ import SignInForm from "@/components/sign-in-form";
 import SignUpForm from "@/components/sign-up-form";
 import { useAnswerInvitation } from "@/hooks/use-answer-invitation";
 import { SIGNUP_MUTATION_KEY } from "@/hooks/use-signup-form";
-import { signOutAccount } from "@/lib/sign-out-account";
 import { useI18n } from "@/providers/i18n-provider";
 
 export const Route = createFileRoute("/_auth/invite/$token")({
@@ -150,8 +149,7 @@ function InvitationPage() {
 				isSameEmail(account.displayIdentity?.email ?? "", invitedEmail),
 			);
 			if (invited) runtime.selectAccount(invited.accountId);
-			else if (session.accountId)
-				await signOutAccount(runtime, session.accountId);
+			else if (session.accountId) await runtime.signOut(session.accountId);
 		},
 		onError: (error) => toast.error(errorText(error)),
 	});

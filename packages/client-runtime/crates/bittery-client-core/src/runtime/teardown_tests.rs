@@ -1510,7 +1510,7 @@ async fn a_removal_interrupted_in_its_last_stage_is_finished_by_the_next_start()
 }
 
 #[tokio::test]
-async fn a_removal_interrupted_earlier_keeps_the_account_listed_without_its_secrets() {
+async fn a_removal_interrupted_earlier_goes_on_with_the_next_start() {
     for fault in [Fault::Host, Fault::Replica] {
         let harness = opened_with_one_account(fault).await;
         assert_eq!(
@@ -1523,13 +1523,35 @@ async fn a_removal_interrupted_earlier_keeps_the_account_listed_without_its_secr
 
         let restarted = restart(&harness);
         restarted.open().await.unwrap();
-        assert!(restarted.account_teardown_is_pending(&AccountId::from("account-1")));
-        assert_eq!(
-            teardown_status(&restarted, remove_account_1()).await,
-            TeardownStatus::Complete
-        );
+        assert!(!restarted.account_teardown_is_pending(&AccountId::from("account-1")));
         assert!(!has_key(&harness.platform, "account-1"));
+        assert!(has_key(&harness.platform, "account-2"));
     }
+}
+
+#[tokio::test]
+async fn a_removal_that_the_next_start_cannot_finish_keeps_the_account_listed() {
+    let harness = opened_with_one_account(Fault::Host).await;
+    assert_eq!(
+        teardown_status(&harness.runtime, remove_account_1()).await,
+        TeardownStatus::Incomplete
+    );
+    // Nobody can delete the host's data at this start.
+    let restarted = Runtime::restart_test_teardown_environment(
+        harness.replica_port.clone(),
+        harness.platform.clone(),
+        Arc::new(teardown::UnavailableTeardownHostCleanup),
+    );
+
+    restarted.open().await.unwrap();
+
+    assert!(restarted.account_teardown_is_pending(&AccountId::from("account-1")));
+    restarted.install_teardown_host_cleanup(harness.host.clone());
+    assert_eq!(
+        teardown_status(&restarted, remove_account_1()).await,
+        TeardownStatus::Complete
+    );
+    assert!(!has_key(&harness.platform, "account-1"));
 }
 
 #[tokio::test]

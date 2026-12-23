@@ -22,7 +22,6 @@ export class WebClientRuntime {
     output_lease_id: string,
   ): void;
   installLocalDatabases(databases: any): void;
-  static normalizeAccountEmail(input: string): string;
   observe_json(
     observation_id: string,
     request_json: string,
@@ -1511,10 +1510,6 @@ export interface InitOutput {
     e: number,
   ) => [number, number];
   readonly webclientruntime_installLocalDatabases: (a: number, b: any) => void;
-  readonly webclientruntime_normalizeAccountEmail: (
-    a: number,
-    b: number,
-  ) => [number, number, number, number];
   readonly webclientruntime_observe_json: (
     a: number,
     b: number,

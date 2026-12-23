@@ -115,7 +115,6 @@ export interface RuntimeAuthClientConfig {
 
 export interface RuntimeWasm {
 	WebClientRuntime: {
-		normalizeAccountEmail?(input: string): string;
 		withConfiguredHost(
 			replicaInvoke: (requestJson: string) => Promise<string>,
 			platformStorageInvoke: (requestJson: string) => Promise<string>,
@@ -176,8 +175,7 @@ type RuntimeCommand =
 			type: "finishVaultExportOutput";
 			observationId: string;
 			outputLeaseId: string;
-	  }
-	| { type: "normalizeAccountEmail"; value: string };
+	  };
 
 type RuntimeNotification =
 	| { type: "observation"; observationId: string; projectionJson: string }
@@ -272,13 +270,6 @@ function parseCommand(value: unknown): RuntimeCommand {
 		throw invalidInput("Runtime commands must be plain objects.");
 	}
 	const command = value as Record<string, unknown>;
-	if (
-		command.type === "normalizeAccountEmail" &&
-		typeof command.value === "string" &&
-		hasExactKeys(command, ["type", "value"])
-	) {
-		return command as RuntimeCommand;
-	}
 	if (
 		command.type === "request" &&
 		typeof command.requestId === "string" &&
@@ -559,19 +550,6 @@ export function createRuntimeWorkerService(
 				ready.runtime.unobserve(command.observationId);
 				return undefined;
 			}
-			if (command.type === "normalizeAccountEmail") {
-				if (closing) throw terminalFailure ?? closed();
-				if (signal.aborted)
-					throw invalidInput("Account email normalization was cancelled.");
-				const wasm = await deps.loadWasm();
-				const normalize = wasm.WebClientRuntime.normalizeAccountEmail;
-				if (normalize === undefined) {
-					throw invalidInput(
-						"The Rust Account email normalizer is unavailable.",
-					);
-				}
-				return normalize.call(wasm.WebClientRuntime, command.value);
-			}
 			// A wipe can only hold the Runtime after `runtime()` resumes it. Claim its interest here,
 			// before the first `await`, where no other request's continuation can run.
 			let counted = worksWithoutOpening(command);
@@ -691,7 +669,6 @@ export function createRuntimeWorkerService(
 }
 
 export interface WorkerRuntime {
-	normalizeAccountEmail(value: string): Promise<string>;
 	request(
 		requestId: string,
 		requestJson: string,
@@ -788,9 +765,6 @@ export function createWorkerRuntime(
 	let closeTask: Promise<void> | undefined;
 
 	return {
-		normalizeAccountEmail(value) {
-			return channel.request<string>({ type: "normalizeAccountEmail", value });
-		},
 		request(requestId, requestJson, options) {
 			return channel.request<string>(
 				{ type: "request", requestId, requestJson } satisfies RuntimeCommand,

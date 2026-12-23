@@ -45,8 +45,7 @@ export type LifecycleStep =
 	| "forget_session"
 	| "lock_all_accounts"
 	| "clear_account_data"
-	| "set_active_account"
-	| "delete_server_account";
+	| "set_active_account";
 
 export interface LifecycleStepFailure {
 	/** `null` for a device-scoped step that belongs to no single account. */
@@ -99,15 +98,6 @@ export function requireCompleteLifecycleOutcome(
 export interface LifecycleDeps {
 	storage: AccountStore;
 	itemCache: ItemCache;
-}
-
-/** Only the deletion path talks to a server, so only it takes a client. */
-export interface LifecycleServerClient {
-	deleteAccount(input: { confirmEmail: string }): Promise<void>;
-}
-
-export interface AccountDeletionDeps extends LifecycleDeps {
-	server: LifecycleServerClient;
 }
 
 export type InvalidationTarget =
@@ -388,42 +378,4 @@ export async function wipeDevice(
 	);
 
 	return buildOutcome(deps.storage, pre, pre.accounts, failures);
-}
-
-/** Delete the account on the server, then remove every trace of it locally. */
-export async function deleteAccountEverywhere(
-	input: { accountId: string; confirmEmail: string },
-	deps: AccountDeletionDeps,
-): Promise<LifecycleOutcome> {
-	const { accountId, confirmEmail } = input;
-	const failures: LifecycleStepFailure[] = [];
-	const pre = await readPreState(deps.storage, failures);
-
-	const deleted = await step(
-		failures,
-		accountId,
-		"delete_server_account",
-		async () => {
-			await deps.server.deleteAccount({ confirmEmail });
-			return true;
-		},
-	);
-	// The only step allowed to stop a sequence: destroying local data for an
-	// account the server still holds is worse than doing nothing.
-	if (!deleted) {
-		return buildOutcome(
-			deps.storage,
-			pre,
-			affectedOf(pre.accounts, accountId),
-			failures,
-		);
-	}
-
-	await removeOne(accountId, pre, deps, failures);
-	return buildOutcome(
-		deps.storage,
-		pre,
-		affectedOf(pre.accounts, accountId),
-		failures,
-	);
 }

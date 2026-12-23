@@ -447,9 +447,14 @@ impl Runtime {
 
         if retirement == AccessRetirement::RefusedSession {
             self.mark_reauthentication_required(account_id);
-            self.platform_storage
-                .remove_current_session(account_id, &snapshot.incarnation)
-                .await?;
+            // Only this Session gets the answer to a deletion that was sent with it.
+            let awaits_deletion =
+                expected.is_some_and(|(session, _)| session.deletion_request_id.is_some());
+            if !awaits_deletion {
+                self.platform_storage
+                    .remove_current_session(account_id, &snapshot.incarnation)
+                    .await?;
+            }
         }
 
         if retirement == AccessRetirement::SignOut {

@@ -715,6 +715,10 @@ pub(crate) struct CurrentSessionDocument {
     pub(crate) server_expires_at_ms: Option<u64>,
     #[zeroize(skip)]
     pub(crate) encrypted_private_key: String,
+    /// The deletion of the Account that was sent with this Session and has no answer yet.
+    #[zeroize(skip)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) deletion_request_id: Option<String>,
 }
 
 map_only_serde!(
@@ -748,6 +752,7 @@ impl CurrentSessionDocument {
             expires_at_ms,
             server_expires_at_ms,
             encrypted_private_key,
+            deletion_request_id: None,
         };
         document.validate()?;
         Ok(document)

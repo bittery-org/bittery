@@ -30,7 +30,6 @@ import { AuthNotice } from "@/components/auth-notice";
 import { InsecureTransportConfirmation } from "@/components/insecure-transport-confirmation";
 import { SecretInput } from "@/components/secret-input";
 import { downloadRecoveryKit } from "@/lib/recovery-kit";
-import { assertRuntimeAuthenticationAllowed } from "@/lib/runtime-authentication";
 import { useI18n } from "@/providers/i18n-provider";
 
 const STEPS = ["email", "code", "recoveryKey", "password"] as const;
@@ -147,7 +146,6 @@ function RecoverRouteComponent() {
 			return;
 		}
 		try {
-			assertRuntimeAuthenticationAllowed();
 			const answer = await runtimeClient.recoverAccount({
 				recoveryKey: recoveryKey.trim(),
 				newMasterPassword: newPassword,

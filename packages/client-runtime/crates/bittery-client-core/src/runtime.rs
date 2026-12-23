@@ -29,6 +29,7 @@ pub use native_authority::{
     NativeAuthorityRequest, NativeAuthorityResponse, NativeAuthoritySnapshot,
     NativeImportChallenge, NativeSourceAttachment, NativeTransferReply, NativeTravelEvidence,
 };
+mod account_deletion;
 mod audit_log;
 #[cfg(test)]
 mod audit_log_tests;
@@ -85,7 +86,6 @@ mod reseal_tests;
 mod rotation;
 #[cfg(test)]
 mod rotation_tests;
-mod server_account_deletion;
 mod share_management;
 #[cfg(test)]
 mod share_management_tests;
@@ -1045,6 +1045,9 @@ impl Runtime {
         ) {
             return Box::pin(self.request_credential_change(request, cancellation)).await;
         }
+        if matches!(&request, RuntimeRequest::DeleteAccount { .. }) {
+            return Box::pin(self.delete_account(request, cancellation)).await;
+        }
         self.request_in_local_scope(request, cancellation, before_acceptance, accepted)
             .await
     }
@@ -1354,22 +1357,14 @@ impl Runtime {
             | RuntimeRequest::SetMasterPasswordReentryPeriod { .. } => {
                 unreachable!("Local biometric commands are handled before ordinary admission")
             }
-            RuntimeRequest::QuickUnlock { .. } => {
-                unreachable!("Quick Unlock is handled before ordinary admission")
+            RuntimeRequest::QuickUnlock { .. } | RuntimeRequest::DeleteAccount { .. } => {
+                unreachable!("they are handled before ordinary admission")
             }
             // Retiring access is the one request a caller cannot take back. Cancellation is
             // never consulted, and the accepted Operations this Account already owes stay
             // durable: signing out is not a cancellation of committed Server work.
             RuntimeRequest::Lock { .. } | RuntimeRequest::SignOut { .. } => {
                 unreachable!("Account lifecycle requests are handled before ordinary admission")
-            }
-            RuntimeRequest::DeleteServerAccount {
-                account_id,
-                confirm_email,
-                request_id,
-            } => {
-                self.delete_server_account(account_id, confirm_email, request_id, cancellation)
-                    .await
             }
             RuntimeRequest::DeleteVault {
                 account_id,

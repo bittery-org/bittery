@@ -18,6 +18,7 @@ import {
 	openVault,
 	reloadRoute,
 	toastWithText,
+	unlock,
 	VAULT_READY_TIMEOUT_MS,
 } from "../fixtures/vault";
 
@@ -126,31 +127,40 @@ async function activeAccountId(page: Page): Promise<string> {
 	return accountId;
 }
 
-/** Retry the existing dialog until its Runtime-led teardown reports success. */
-async function finishAccountDeletion(page: Page): Promise<void> {
-	const deadline = Date.now() + VAULT_READY_TIMEOUT_MS;
-	const retry = page.getByTestId("delete-account-confirm");
-	const success = toastWithText(
-		page,
-		uiText("settings_delete_account_dialog_toast_deleted"),
-	);
-	// Do not read the still-enabled confirmation button from the render that
-	// dispatched the first attempt as an immediate retry.
-	await page.waitForTimeout(100);
+/** Open the deletion dialog and fill in everything it asks for. */
+async function openDeletion(page: Page, account: TestUser) {
+	await openSettings(page);
+	await openSettingsTab(page, "general");
+	await page
+		.getByRole("button", {
+			name: uiText("settings_delete_account_dialog_trigger"),
+		})
+		.click();
+	const dialog = page.getByTestId("delete-account-dialog");
+	await dialog.locator("#confirmEmail").fill(account.email);
+	await dialog
+		.locator("#confirmText")
+		.fill(uiText("settings_delete_account_dialog_confirm_phrase"));
+	await dialog.locator("#deletePassword").fill(account.password);
+	return dialog;
+}
 
-	while (Date.now() < deadline) {
-		if (await success.isVisible()) {
-			return;
-		}
-		if ((await retry.isVisible()) && (await retry.isEnabled())) {
-			await retry.click();
-		}
-		await page.waitForTimeout(100);
-	}
-
-	throw new Error(
-		"Account deletion did not reach the Runtime's complete teardown outcome before the settings timeout.",
+/** What the Runtime stores in this browser about any Account. */
+function runtimeAccountKeys(page: Page): Promise<string[]> {
+	return page.evaluate(
+		(prefix) =>
+			[localStorage, sessionStorage]
+				.flatMap((store) => Object.keys(store))
+				.filter((key) => key.startsWith(prefix))
+				.sort(),
+		`${RUNTIME_STORAGE_PREFIX}account:`,
 	);
+}
+
+async function expectAccountDeleted(page: Page): Promise<void> {
+	await expect(
+		toastWithText(page, uiText("settings_delete_account_dialog_toast_deleted")),
+	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 }
 
 /** The Secret Key hint the server keeps: the key's first two segments. */
@@ -834,118 +844,102 @@ test("regenerating the Secret Key replaces the one a full sign-in needs", async 
 	}
 });
 
-test("a lost successful deletion response replays the exact marker after reload", async ({
+test("a lost answer to a deletion is settled with the same request", async ({
 	page,
 }) => {
 	test.setTimeout(CREDENTIAL_CHANGE_BUDGET_MS);
 	const disposable = await signUp(page, generateTestUser());
-	await openSettings(page);
-	await openSettingsTab(page, "general");
-	let lost = false;
+	const requests: string[] = [];
 	await page.route("**/api/v1/users/me", async (route) => {
-		if (route.request().method() !== "DELETE" || lost) {
-			await route.continue();
-			return;
-		}
+		if (route.request().method() !== "DELETE") return route.continue();
+		const { authorization, "idempotency-key": id } = route.request().headers();
+		requests.push(`${authorization} ${id}`);
+		if (requests.length > 1) return route.continue();
 		await route.fetch();
-		lost = true;
 		await route.abort("connectionreset");
 	});
 
-	await page
-		.getByRole("button", {
-			name: uiText("settings_delete_account_dialog_trigger"),
-		})
-		.click();
-	const dialog = page.getByTestId("delete-account-dialog");
-	await dialog.locator("#confirmEmail").fill(disposable.email);
-	await dialog
-		.locator("#confirmText")
-		.fill(uiText("settings_delete_account_dialog_confirm_phrase"));
+	const dialog = await openDeletion(page, disposable);
 	await dialog.getByTestId("delete-account-confirm").click();
-	await expect
-		.poll(() =>
-			page.evaluate(
-				() =>
-					JSON.parse(localStorage.getItem("bittery_account_deletion") ?? "null")
-						?.phase,
-			),
-		)
-		.toBe("dispatchedUnknown");
 
-	await page.reload();
-	await page.waitForURL((url) => url.pathname === "/login", {
-		timeout: VAULT_READY_TIMEOUT_MS,
-	});
-	await expect
-		.poll(() =>
-			page.evaluate(() => localStorage.getItem("bittery_account_deletion")),
-		)
-		.toBeNull();
+	await expectAccountDeleted(page);
+	expect(requests).toHaveLength(2);
+	expect(requests[1]).toBe(requests[0]);
 });
 
-test("a retained wrong-email refusal clears its marker and preserves local Account data", async ({
+test("unlocking says that the Account was deleted if no answer ever came", async ({
 	page,
 }) => {
 	test.setTimeout(CREDENTIAL_CHANGE_BUDGET_MS);
 	const disposable = await signUp(page, generateTestUser());
-	const before = await page.evaluate(() => ({
-		runtime: localStorage.getItem("bittery_runtime_account_id"),
-		transitional: localStorage.getItem("bittery_active_account"),
-	}));
-	const requestIds: string[] = [];
-	let refuse = true;
+	let sent = 0;
 	await page.route("**/api/v1/users/me", async (route) => {
-		if (route.request().method() !== "DELETE") {
-			await route.continue();
-			return;
-		}
-		requestIds.push(route.request().headers()["idempotency-key"] ?? "");
-		if (refuse) {
-			refuse = false;
-			await route.continue({
-				postData: JSON.stringify({ confirmEmail: "wrong@example.test" }),
-			});
-			return;
-		}
-		await route.continue();
+		if (route.request().method() !== "DELETE") return route.continue();
+		await route.fetch();
+		await route.abort("connectionreset");
+		sent += 1;
 	});
-
-	await openSettings(page);
-	await openSettingsTab(page, "general");
-	await page
-		.getByRole("button", {
-			name: uiText("settings_delete_account_dialog_trigger"),
-		})
-		.click();
-	const dialog = page.getByTestId("delete-account-dialog");
-	await dialog.locator("#confirmEmail").fill(disposable.email);
-	await dialog
-		.locator("#confirmText")
-		.fill(uiText("settings_delete_account_dialog_confirm_phrase"));
+	const dialog = await openDeletion(page, disposable);
 	await dialog.getByTestId("delete-account-confirm").click();
-	await expect(errorToast(page)).toBeVisible({
-		timeout: VAULT_READY_TIMEOUT_MS,
-	});
-	await expect
-		.poll(() =>
-			page.evaluate(() => localStorage.getItem("bittery_account_deletion")),
-		)
-		.toBeNull();
-	expect(
-		await page.evaluate(() => ({
-			runtime: localStorage.getItem("bittery_runtime_account_id"),
-			transitional: localStorage.getItem("bittery_active_account"),
-		})),
-	).toEqual(before);
+	await expect.poll(() => sent, { timeout: VAULT_READY_TIMEOUT_MS }).toBe(3);
 
-	await dialog.getByTestId("delete-account-confirm").click();
-	await finishAccountDeletion(page);
-	expect(requestIds).toHaveLength(2);
-	expect(requestIds[0]).not.toBe(requestIds[1]);
+	await page.unroute("**/api/v1/users/me");
+	await page.goto("/login");
+	const form = page.getByTestId("signin-form");
+	await expect(form.locator("#email")).toBeDisabled();
+	await unlock(page, disposable.password);
+
+	await expect(
+		toastWithText(page, uiText("error_account_deleted")),
+	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+	await expect(form.locator("#email")).toBeEnabled();
+	expect(await runtimeAccountKeys(page)).toEqual([]);
 });
 
-test("a reload during the serverDeleted local tail resumes without a second Server delete", async ({
+test("a refused deletion keeps the Account on the device and can be repeated", async ({
+	page,
+}) => {
+	test.setTimeout(CREDENTIAL_CHANGE_BUDGET_MS);
+	const disposable = await signUp(page, generateTestUser());
+	const before = await runtimeAccountKeys(page);
+	expect(before).not.toEqual([]);
+	const requestIds: string[] = [];
+	await page.route("**/api/v1/users/me", async (route) => {
+		if (route.request().method() !== "DELETE") return route.continue();
+		requestIds.push(route.request().headers()["idempotency-key"] ?? "");
+		await route.continue(
+			requestIds.length > 1
+				? {}
+				: { postData: JSON.stringify({ confirmEmail: "wrong@example.test" }) },
+		);
+	});
+
+	const dialog = await openDeletion(page, {
+		...disposable,
+		password: "not the master password",
+	});
+	await dialog.getByTestId("delete-account-confirm").click();
+	await expect(
+		toastWithText(page, uiText("error_master_password_wrong")),
+	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+	expect(requestIds).toEqual([]);
+
+	await dialog.locator("#deletePassword").fill(disposable.password);
+	await dialog.getByTestId("delete-account-confirm").click();
+	await expect(
+		toastWithText(
+			page,
+			uiText("settings_delete_account_dialog_toast_email_mismatch"),
+		),
+	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+	expect(await runtimeAccountKeys(page)).toEqual(before);
+
+	await dialog.getByTestId("delete-account-confirm").click();
+	await expectAccountDeleted(page);
+	expect(new Set(requestIds).size).toBe(2);
+});
+
+test("the next start finishes what a deletion left on the device", async ({
 	page,
 }) => {
 	test.setTimeout(CREDENTIAL_CHANGE_BUDGET_MS);
@@ -957,142 +951,25 @@ test("a reload during the serverDeleted local tail resumes without a second Serv
 	});
 	await page.evaluate((prefix) => {
 		const original = Storage.prototype.removeItem;
-		let refused = false;
 		Storage.prototype.removeItem = function (key: string) {
-			if (!refused && key.startsWith(prefix)) {
-				refused = true;
+			if (key.startsWith(prefix))
 				throw new Error("forced Runtime platform tail failure");
-			}
 			return original.call(this, key);
 		};
 	}, RUNTIME_STORAGE_PREFIX);
-	await openSettings(page);
-	await openSettingsTab(page, "general");
-	await page
-		.getByRole("button", {
-			name: uiText("settings_delete_account_dialog_trigger"),
-		})
-		.click();
-	const dialog = page.getByTestId("delete-account-dialog");
-	await dialog.locator("#confirmEmail").fill(disposable.email);
-	await dialog
-		.locator("#confirmText")
-		.fill(uiText("settings_delete_account_dialog_confirm_phrase"));
+	const dialog = await openDeletion(page, disposable);
 	await dialog.getByTestId("delete-account-confirm").click();
-	await expect
-		.poll(() =>
-			page.evaluate(
-				() =>
-					JSON.parse(localStorage.getItem("bittery_account_deletion") ?? "null")
-						?.phase,
-			),
-		)
-		.toBe("serverDeleted");
+	await expect(
+		dialog.getByTestId("delete-account-incomplete-areas"),
+	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+
 	await page.reload();
 	await page.waitForURL((url) => url.pathname === "/login", {
 		timeout: VAULT_READY_TIMEOUT_MS,
 	});
-	await expect
-		.poll(() =>
-			page.evaluate(() => localStorage.getItem("bittery_account_deletion")),
-		)
-		.toBeNull();
-	expect(deletes).toBe(1);
-});
-
-test("a deletion marker gates RemoveAccount and SignOut by its dispatch phase", async ({
-	page,
-}) => {
-	test.setTimeout(CREDENTIAL_CHANGE_BUDGET_MS);
-	const disposable = await signUp(page, generateTestUser());
-	const names = await page.evaluate(() => ({
-		runtimeAccountId: localStorage.getItem("bittery_runtime_account_id"),
-		transitionalAccountId: localStorage.getItem("bittery_active_account"),
-	}));
-	if (!names.runtimeAccountId || !names.transitionalAccountId)
-		throw new Error("missing Account names");
-	await page.evaluate(
-		({ runtimeAccountId, transitionalAccountId, email }) => {
-			localStorage.setItem(
-				"bittery_account_deletion",
-				JSON.stringify({
-					version: 1,
-					runtimeAccountId,
-					transitionalAccountId,
-					confirmEmail: email,
-					requestId: "018f47a2-6f40-47da-8d53-a55e557dc723",
-					phase: "dispatchedUnknown",
-				}),
-			);
-		},
-		{ ...names, email: disposable.email },
-	);
-	await page.getByTestId("user-menu").click();
-	await page.getByTestId("sign-out-button").click();
-	await page.getByTestId("log-out-confirm").click();
-	// The refusal itself, so nothing below reads the state from before the attempt.
-	await expect(page.getByTestId("log-out-dialog")).toContainText(
-		uiText("nav_log_out_incomplete_title"),
-	);
-	await expect
-		.poll(() =>
-			page.evaluate(() => localStorage.getItem("bittery_runtime_account_id")),
-		)
-		.toBe(names.runtimeAccountId);
-	await expect
-		.poll(() =>
-			page.evaluate(
-				() =>
-					JSON.parse(localStorage.getItem("bittery_account_deletion") ?? "null")
-						?.phase,
-			),
-		)
-		.toBe("dispatchedUnknown");
-
-	// The locked-screen path invokes Runtime SignOut rather than RemoveAccount. The same
-	// post-dispatch marker must preserve the retry Session there as well.
-	await page.goto("/login");
-	await expect(page.getByTestId("use-different-account")).toBeVisible();
-	await page.getByTestId("use-different-account").click();
-	await expect(
-		toastWithText(page, uiText("auth_signin_different_account_incomplete")),
-	).toBeVisible();
-	await expect(page.getByTestId("use-different-account")).toBeVisible();
-	await expect
-		.poll(() =>
-			page.evaluate(() => localStorage.getItem("bittery_runtime_account_id")),
-		)
-		.toBe(names.runtimeAccountId);
-	await expect
-		.poll(() =>
-			page.evaluate(
-				() =>
-					JSON.parse(localStorage.getItem("bittery_account_deletion") ?? "null")
-						?.phase,
-			),
-		)
-		.toBe("dispatchedUnknown");
-
-	// A pre-dispatch marker owns no Server ambiguity. SignOut may cancel it and proceed.
-	await page.evaluate(() => {
-		const marker = JSON.parse(
-			localStorage.getItem("bittery_account_deletion") ?? "null",
-		);
-		localStorage.setItem(
-			"bittery_account_deletion",
-			JSON.stringify({ ...marker, phase: "prepared" }),
-		);
-	});
-	// A completed sign-out reloads the page. Reading from it before that would race the reload.
-	const reloaded = page.waitForEvent("load");
-	await page.getByTestId("use-different-account").click();
-	await reloaded;
 	await expect(page.getByTestId("signin-form").locator("#email")).toBeEnabled();
-	await expect
-		.poll(() =>
-			page.evaluate(() => localStorage.getItem("bittery_account_deletion")),
-		)
-		.toBeNull();
+	expect(await runtimeAccountKeys(page)).toEqual([]);
+	expect(deletes).toBe(1);
 });
 
 test("deleting the account destroys it on the server and removes it from the device", async ({
@@ -1122,20 +999,18 @@ test("deleting the account destroys it on the server and removes it from the dev
 	const submit = dialog.getByRole("button", {
 		name: uiText("settings_delete_account_dialog_action_submit"),
 	});
-	// Both confirmations are required: the address and the exact phrase.
+	// All of it is required: the address, the exact phrase and the master password.
 	await expect(submit).toBeDisabled();
 	await dialog.locator("#confirmEmail").fill(user.email);
 	await expect(submit).toBeDisabled();
 	await dialog
 		.locator("#confirmText")
 		.fill(uiText("settings_delete_account_dialog_confirm_phrase"));
+	await expect(submit).toBeDisabled();
+	await dialog.locator("#deletePassword").fill(user.password);
 	await expect(submit).toBeEnabled();
 	await submit.click();
-	await finishAccountDeletion(page);
-
-	await expect(
-		toastWithText(page, uiText("settings_delete_account_dialog_toast_deleted")),
-	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+	await expectAccountDeleted(page);
 	// `/` bounces an unauthenticated visitor to `/login`.
 	await page.waitForURL("**/login", { timeout: VAULT_READY_TIMEOUT_MS });
 	const removedShape = await page.evaluate(
@@ -1170,7 +1045,6 @@ test("deleting the account destroys it on the server and removes it from the dev
 				accounts,
 				webAccountId: localStorage.getItem("bittery_web_account_id"),
 				runtimeAccountId: localStorage.getItem("bittery_runtime_account_id"),
-				accountDeletionMarker: localStorage.getItem("bittery_account_deletion"),
 				localAccountKeys: matchingKeys(localStorage, accountPrefix),
 				sessionAccountKeys: matchingKeys(sessionStorage, accountPrefix),
 				localRuntimeAccountKeys: matchingKeys(
@@ -1199,7 +1073,6 @@ test("deleting the account destroys it on the server and removes it from the dev
 		accounts: { version: 2, accounts: [] },
 		webAccountId: null,
 		runtimeAccountId: null,
-		accountDeletionMarker: null,
 		localAccountKeys: [],
 		sessionAccountKeys: [],
 		localRuntimeAccountKeys: [],

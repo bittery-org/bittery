@@ -34,8 +34,6 @@ import {
 	type SessionRetirementIncomplete,
 	type SessionRetirementResult,
 } from "@/lib/account-removal";
-import { assertRuntimeAuthenticationAllowed } from "@/lib/runtime-authentication";
-import { signOutAccount } from "@/lib/sign-out-account";
 import {
 	forgetAccountSession,
 	getTransitionalAccountId,
@@ -259,8 +257,9 @@ function SignInFormContent({
 		resolveRuntimeAccountId: () =>
 			runtimeClient.resolveAccount(quickUnlockAccountId),
 		resolveTransitionalAccountId: getTransitionalAccountId,
-		signOutRuntimeAccount: (accountId: string) =>
-			signOutAccount(runtimeClient, accountId),
+		signOutRuntimeAccount: async (accountId: string) => {
+			await runtimeClient.signOut(accountId);
+		},
 		forgetTransitionalSession: (accountId: string) =>
 			forgetAccountSession(accountId, () => manager.refresh()),
 		selectAccount: (accountId: string | null) =>
@@ -389,7 +388,6 @@ function SignInFormContent({
 			secretKey: string;
 		}) => {
 			if (quickUnlockActive) {
-				assertRuntimeAuthenticationAllowed();
 				// The Account this form is offering wins over any stored pointer, and the
 				// client refuses one the Runtime's catalog no longer recognises. Preferring
 				// the stored id unlocked the wrong Account with the right password.
@@ -408,7 +406,6 @@ function SignInFormContent({
 				return signedIn;
 			}
 			const normalizedEmail = input.email.trim().toLowerCase();
-			assertRuntimeAuthenticationAllowed();
 			const signedIn = await runtimeClient.signIn({
 				serverUrl,
 				email: normalizedEmail,

@@ -34,14 +34,14 @@ use bittery_crypto_core::{
 use subtle::ConstantTimeEq;
 
 /// What this Device stores about how the Account is opened.
-struct Installed {
-    snapshot: Arc<AccountState>,
+pub(super) struct Installed {
+    pub(super) snapshot: Arc<AccountState>,
     metadata: AccountMetadataDocument,
     quick_unlock: QuickUnlockDocument,
 }
 
-struct Credentials {
-    email: String,
+pub(super) struct Credentials {
+    pub(super) email: String,
     master_password: SecretString,
     secret_key: SecretString,
     kdf_profile: KdfProfile,
@@ -59,8 +59,8 @@ impl Credentials {
 }
 
 /// The answer to a sign-in with the current credentials.
-struct Proof {
-    token: Zeroizing<String>,
+pub(super) struct Proof {
+    pub(super) token: Zeroizing<String>,
     master_unlock_key: MasterUnlockKey,
     encrypted_private_key: String,
     vault_keys: Vec<AuthVaultKeyResponse>,
@@ -136,7 +136,7 @@ impl Runtime {
         Ok(response)
     }
 
-    async fn installed_credentials(
+    pub(super) async fn installed_credentials(
         &self,
         account_id: &AccountId,
     ) -> Result<Installed, RuntimeError> {
@@ -257,10 +257,10 @@ impl Runtime {
             let answer = http
                 .change_credentials(&proof.token, &request, lifetime.clone())
                 .await?;
-            if needs_recent_sign_in(&answer) && submission > 1 {
+            if found_an_old_sign_in(&answer) && submission > 1 {
                 return Err(not_applied());
             }
-            if needs_recent_sign_in(&answer)
+            if found_an_old_sign_in(&answer)
                 || (submission < MAX_SUBMISSIONS && vault_keys_were_outdated(&answer))
             {
                 submission += 1;
@@ -311,7 +311,7 @@ impl Runtime {
 
     /// Signing in ends the Session this Device had, so the new one takes its place at once. `None`
     /// means that the Server refused the credentials.
-    async fn prove_current_credentials(
+    pub(super) async fn prove_current_credentials(
         &self,
         http: &AuthHttpClient<'_>,
         installed: &Installed,
@@ -425,7 +425,7 @@ impl Runtime {
             let answer = http
                 .change_credentials(&proof.token, &request, lifetime.clone())
                 .await?;
-            if submission == 1 && needs_recent_sign_in(&answer) {
+            if submission == 1 && found_an_old_sign_in(&answer) {
                 proof = self
                     .prove_current_credentials(&http, installed, &current, &lifetime)
                     .await?
@@ -438,7 +438,7 @@ impl Runtime {
                     return Ok(RuntimeResponse::CredentialsChanged { unlocked: true });
                 }
                 SubmissionAnswer::Refused(error) if submission == 1 => return Err(error),
-                answer if needs_recent_sign_in(&answer) => return Err(not_applied()),
+                answer if found_an_old_sign_in(&answer) => return Err(not_applied()),
                 SubmissionAnswer::Refused(_) => break,
                 SubmissionAnswer::Unanswered => {}
             }
@@ -448,7 +448,7 @@ impl Runtime {
 }
 
 impl Installed {
-    fn credentials(&self, master_password: SecretString) -> Credentials {
+    pub(super) fn credentials(&self, master_password: SecretString) -> Credentials {
         Credentials {
             email: normalize_email(&self.metadata.email),
             master_password,
@@ -457,7 +457,10 @@ impl Installed {
         }
     }
 
-    fn http<'a>(&self, runtime: &'a Runtime) -> Result<AuthHttpClient<'a>, RuntimeError> {
+    pub(super) fn http<'a>(
+        &self,
+        runtime: &'a Runtime,
+    ) -> Result<AuthHttpClient<'a>, RuntimeError> {
         runtime.sessionless_http(
             &self.metadata.normalized_server_url,
             self.metadata.insecure_transport_confirmed,
@@ -465,12 +468,16 @@ impl Installed {
     }
 }
 
+fn found_an_old_sign_in(answer: &SubmissionAnswer) -> bool {
+    matches!(answer, SubmissionAnswer::Refused(error) if needs_recent_sign_in(error))
+}
+
 /// The Server applied nothing, because it found the sign-in before the submission too old.
-fn needs_recent_sign_in(answer: &SubmissionAnswer) -> bool {
-    matches!(answer, SubmissionAnswer::Refused(error)
-    if error.team_page_problem.as_ref().is_some_and(|problem| {
-        problem.code == ErrorCode::RecentSignInRequired
-    }))
+pub(super) fn needs_recent_sign_in(error: &RuntimeError) -> bool {
+    error
+        .team_page_problem
+        .as_ref()
+        .is_some_and(|problem| problem.code == ErrorCode::RecentSignInRequired)
 }
 
 fn change_request(

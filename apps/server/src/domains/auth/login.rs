@@ -211,16 +211,17 @@ async fn verify_login_proof_and_get_user(
     })
 }
 
+/// Answers the verifier that the proof fits, for `require_current_verifier` where it takes effect.
 pub(crate) async fn verify_login_proof_for_user(
     pool: &PgPool,
     expected_user_id: &str,
     input: &FinishLoginInput,
-) -> Result<(), AppError> {
+) -> Result<String, AppError> {
     let verified = verify_login_proof_and_get_user(pool, input).await?;
     if verified.user.id != expected_user_id {
         return Err(AppError::unauthorized("Invalid credentials"));
     }
-    Ok(())
+    Ok(verified.user.srp_verifier)
 }
 
 pub(crate) async fn finish_login(
@@ -239,7 +240,7 @@ pub(crate) async fn finish_login(
     let verified = verify_login_proof_and_get_user(pool, &input).await?;
     let session = app_state
         .sessions
-        .create_session(&verified.user.id, request)
+        .create_session(&verified.user.id, &verified.user.srp_verifier, request)
         .await?;
     let vault_keys = load_auth_vault_keys_page(
         pool,

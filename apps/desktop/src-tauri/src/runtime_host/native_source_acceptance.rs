@@ -1,8 +1,8 @@
 //! Shared real-Server test setup: same protected reader, SignIn path and scoped local cleanup.
 use super::{tests, NativeRuntime};
 use bittery_client_core::{
-    AccountId, NativeAuthorityFacade, RequestCancellation, RuntimeRequest, RuntimeResponse,
-    SecretString, ServerAccountDeletionOutcome,
+    AccountDeletionOutcome, AccountId, NativeAuthorityFacade, RequestCancellation, RuntimeRequest,
+    RuntimeResponse, SecretString,
 };
 
 #[path = "native_source_pending_acceptance.rs"]
@@ -244,24 +244,22 @@ impl InstalledAccounts {
                 // A preceding selective Lock is part of this acceptance path. The ordinary
                 // standalone command restores this test-created Account before Server deletion.
                 self.unlock_access(native, id).await?;
-                let request_id = bittery_crypto_core::generate_uuid();
                 let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(20);
                 loop {
                     let result = native
                         .core
                         .request(
-                            RuntimeRequest::DeleteServerAccount {
+                            RuntimeRequest::DeleteAccount {
                                 account_id: id.clone(),
+                                master_password: credentials.password.clone(),
                                 confirm_email: credentials.email.as_ref().to_owned(),
-                                request_id: request_id.clone(),
                             },
                             RequestCancellation::new(),
                         )
                         .await;
                     match result {
-                        Ok(RuntimeResponse::ServerAccountDeletion {
-                            outcome: ServerAccountDeletionOutcome::Deleted,
-                            ..
+                        Ok(RuntimeResponse::AccountDeletion {
+                            outcome: AccountDeletionOutcome::Deleted { .. },
                         }) => return Ok(()),
                         Ok(_) => {
                             return Err(

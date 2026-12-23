@@ -35,8 +35,10 @@ use crate::{
 const RECENT_SIGN_IN: Duration = Duration::minutes(10);
 
 /// Renewing a Session is no sign-in.
-fn require_recent_sign_in(session: &VerifiedSession) -> Result<(), AppError> {
-    match session.password_proved_at {
+pub(super) fn require_recent_sign_in(
+    password_proved_at: Option<OffsetDateTime>,
+) -> Result<(), AppError> {
+    match password_proved_at {
         Some(at) if OffsetDateTime::now_utc() - at <= RECENT_SIGN_IN => Ok(()),
         _ => Err(AppError::recent_sign_in_required()),
     }
@@ -47,7 +49,7 @@ pub(crate) async fn update_email(
     session: &VerifiedSession,
     input: UpdateEmailInput,
 ) -> Result<LogoutResponse, AppError> {
-    require_recent_sign_in(session)?;
+    require_recent_sign_in(session.password_proved_at)?;
     enforce_account_mutation_limit(app_state, session, SCOPE_UPDATE_EMAIL_USER).await?;
     validate_hex_string(&input.srp_salt, "Invalid SRP salt")?;
     validate_hex_string(&input.srp_verifier, "Invalid SRP verifier")?;
@@ -101,7 +103,7 @@ pub(crate) async fn change_password(
     session: &VerifiedSession,
     input: ChangePasswordInput,
 ) -> Result<LogoutResponse, AppError> {
-    require_recent_sign_in(session)?;
+    require_recent_sign_in(session.password_proved_at)?;
     enforce_account_mutation_limit(app_state, session, SCOPE_CHANGE_PASSWORD_USER).await?;
     validate_hex_string(&input.srp_salt, "Invalid SRP salt")?;
     validate_hex_string(&input.srp_verifier, "Invalid SRP verifier")?;
@@ -141,7 +143,7 @@ pub(crate) async fn regenerate_secret_key(
     session: &VerifiedSession,
     input: RegenerateSecretKeyInput,
 ) -> Result<LogoutResponse, AppError> {
-    require_recent_sign_in(session)?;
+    require_recent_sign_in(session.password_proved_at)?;
     enforce_account_mutation_limit(app_state, session, SCOPE_REGENERATE_SECRET_KEY_USER).await?;
     validate_hex_string(&input.srp_salt, "Invalid SRP salt")?;
     validate_hex_string(&input.srp_verifier, "Invalid SRP verifier")?;
@@ -182,7 +184,7 @@ pub(crate) async fn store_recovery_key(
     session: &VerifiedSession,
     input: StoreRecoveryKeyInput,
 ) -> Result<LogoutResponse, AppError> {
-    require_recent_sign_in(session)?;
+    require_recent_sign_in(session.password_proved_at)?;
     let pool = &app_state.db_pool;
     let user = query_as::<_, DbAccountMutationUserRow>(
         "SELECT encrypted_master_key FROM \"user\" WHERE id = $1 LIMIT 1",
@@ -261,7 +263,6 @@ async fn update_user_email_data(
     kdf_profile: ValidatedKdfProfile,
 ) -> Result<Vec<String>, AppError> {
     let mut transaction = begin_credential_change(pool, session).await?;
-    let ended_sessions = end_sessions(&mut transaction, &session.user_id, None).await?;
     query(
         "UPDATE \"user\" SET email = $1, srp_salt = $2, srp_verifier = $3, encrypted_private_key = $4, encrypted_master_key = NULL, recovery_key_hint = NULL, kdf_algorithm = $5, kdf_iterations = $6, kdf_schema_version = $7 WHERE id = $8",
     )
@@ -276,6 +277,7 @@ async fn update_user_email_data(
     .execute(transaction.as_mut())
     .await
     .map_err(|error| database_error(error, "Failed to update email"))?;
+    let ended_sessions = end_sessions(&mut transaction, &session.user_id, None).await?;
     apply_encrypted_vault_key_updates(
         &mut transaction,
         &session.user_id,
@@ -296,7 +298,6 @@ async fn update_user_password_data(
     kdf_profile: ValidatedKdfProfile,
 ) -> Result<Vec<String>, AppError> {
     let mut transaction = begin_credential_change(pool, session).await?;
-    let ended_sessions = end_sessions(&mut transaction, &session.user_id, None).await?;
     query(
         "UPDATE \"user\" SET srp_salt = $1, srp_verifier = $2, encrypted_private_key = $3, encrypted_master_key = NULL, recovery_key_hint = NULL, kdf_algorithm = $4, kdf_iterations = $5, kdf_schema_version = $6 WHERE id = $7",
     )
@@ -310,6 +311,7 @@ async fn update_user_password_data(
     .execute(transaction.as_mut())
     .await
     .map_err(|error| database_error(error, "Failed to update password"))?;
+    let ended_sessions = end_sessions(&mut transaction, &session.user_id, None).await?;
     apply_encrypted_vault_key_updates(
         &mut transaction,
         &session.user_id,
@@ -330,12 +332,6 @@ async fn update_user_secret_key_data(
     kdf_profile: ValidatedKdfProfile,
 ) -> Result<Vec<String>, AppError> {
     let mut transaction = begin_credential_change(pool, session).await?;
-    let ended_sessions = end_sessions(
-        &mut transaction,
-        &session.user_id,
-        Some(&session.session_id),
-    )
-    .await?;
     query(
         "UPDATE \"user\" SET secret_key_hint = $1, srp_salt = $2, srp_verifier = $3, encrypted_private_key = $4, encrypted_master_key = NULL, recovery_key_hint = NULL, kdf_algorithm = $5, kdf_iterations = $6, kdf_schema_version = $7 WHERE id = $8",
     )
@@ -350,6 +346,12 @@ async fn update_user_secret_key_data(
     .execute(transaction.as_mut())
     .await
     .map_err(|error| database_error(error, "Failed to regenerate secret key"))?;
+    let ended_sessions = end_sessions(
+        &mut transaction,
+        &session.user_id,
+        Some(&session.session_id),
+    )
+    .await?;
     apply_encrypted_vault_key_updates(
         &mut transaction,
         &session.user_id,

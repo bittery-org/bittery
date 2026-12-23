@@ -19,7 +19,6 @@ import { useForm } from "@tanstack/react-form";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import { assertRuntimeAuthenticationAllowed } from "@/lib/runtime-authentication";
 import { downloadSignupKit } from "@/lib/signup-kit";
 import { useI18n } from "@/providers/i18n-provider";
 
@@ -206,7 +205,6 @@ export function useSignupForm({
 		setPending("creatingAccount");
 		let accountId: string | null;
 		try {
-			assertRuntimeAuthenticationAllowed();
 			({ accountId } = await runtimeClient.completeSignup({
 				serverUrl,
 				insecureTransportConfirmed,

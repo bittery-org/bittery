@@ -34,7 +34,7 @@ impl SerializedHttpExecutor for RefreshServer {
         let request: Value = serde_json::from_str(&request).unwrap();
         self.requests.lock().unwrap().push(request.clone());
         let url = request["url"].as_str().unwrap();
-        if url.ends_with("/auth/me") {
+        if url.ends_with("/users/me") {
             assert_eq!(request["method"], "GET");
         } else if url.ends_with("/sessions/current/refresh") {
             assert_eq!(request["method"], "POST");

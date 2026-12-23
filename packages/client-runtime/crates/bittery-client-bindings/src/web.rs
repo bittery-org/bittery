@@ -269,13 +269,6 @@ async fn drain_published_observations(
 
 #[wasm_bindgen]
 impl WebClientRuntime {
-    #[wasm_bindgen(js_name = normalizeAccountEmail)]
-    pub fn normalize_account_email(input: String) -> Result<String, JsValue> {
-        core::normalize_account_email(&input)
-            .map(core::NormalizedAccountEmail::into_string)
-            .map_err(|_| JsValue::from_str("Account deletion confirmation email is invalid"))
-    }
-
     #[wasm_bindgen(js_name = installLocalDatabases)]
     pub fn install_local_databases(&self, databases: JsLocalDatabases) {
         self.inner

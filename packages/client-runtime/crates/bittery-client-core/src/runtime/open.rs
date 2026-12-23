@@ -127,8 +127,8 @@ impl Runtime {
         self.replica.load_with_head(account_id, known).await
     }
 
-    /// Finishes every removal that stopped in its last stage. An Account that still has its Replica
-    /// stays listed, and the person can repeat the removal.
+    /// Goes on with every removal that has begun. An Account that still cannot be deleted stays listed,
+    /// and the next start or the person repeats the removal.
     async fn finish_interrupted_removals(
         &self,
     ) -> Result<Option<DeviceCatalogDocument>, RuntimeError> {
@@ -141,10 +141,21 @@ impl Runtime {
             .filter(|account| account.removal_pending)
         {
             self.ensure_not_closed()?;
-            // The Replica goes first in the last stage, so one that is there means nothing of the
-            // last stage has happened.
-            let replica = self.load_installed_replica(account).await?;
-            if replica.is_none() && self.forget_account(&account.account_id).await.is_err() {
+            let scope = TeardownScope::Account {
+                account_id: account.account_id.clone(),
+            };
+            // The Replica goes first in the last stage, so without one only that stage is left.
+            if self.load_installed_replica(account).await?.is_some()
+                && (self
+                    .delete_secrets(&scope, account.active_incarnation.as_ref())
+                    .await
+                    .is_err()
+                    || self.delete_host_data(&scope).await.is_err())
+            {
+                continue;
+            }
+            if self.forget_account(&account.account_id).await == Err(TeardownPhase::PlatformStorage)
+            {
                 return Err(RuntimeError::new(
                     RuntimeErrorCode::StorageUnavailable,
                     "An interrupted Account removal could not be finished",

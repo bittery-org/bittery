@@ -28,10 +28,9 @@
  * `null` is that half-removal, so it is reported as one and never cleared under.
  *
  * A wedged Runtime refuses its side forever, so both gestures carry a bounded escape,
- * offered only after repeated refusal. Log out uses `clearBrowserStoredDataOnly`; the Danger
- * Zone deletion orchestrator may reuse it only after its versioned marker says the Server
- * Account is already deleted. Retirement uses `forgetBrowserSessionOnly`. Both escape behaviors touch
- * the transitional store alone, report what the Runtime kept, and never call themselves a
+ * offered only after repeated refusal. Log out, and deleting the Account once the Server has
+ * deleted it, use `clearBrowserStoredDataOnly`. Retirement uses `forgetBrowserSessionOnly`. Both
+ * touch the transitional store alone, report what the Runtime kept, and never call themselves a
  * removal.
  *
  * Every decision lives here rather than in a component, so a unit test can reach it.
@@ -49,12 +48,11 @@ import type {
 /**
  * A place that still holds Account material after a teardown asked it to let go.
  *
- * The Runtime's own phases, plus the three this Web host owns: the transitional browser
- * store, the Runtime's live access for an Account it keeps (a retirement, not a removal),
- * and the Server's copy of the Account (a deletion, not a removal).
+ * The Runtime's own phases, plus the two this Web host owns: the transitional browser store, and
+ * the Runtime's live access for an Account it keeps (a retirement, not a removal).
  */
 export type AccountRemovalArea =
-	TeardownPhase | "transitionalStore" | "runtimeSession" | "serverAccount";
+	TeardownPhase | "transitionalStore" | "runtimeSession";
 
 /**
  * What the transitional store answers, structurally.
@@ -97,8 +95,6 @@ export interface AccountRemovalDeps extends AccountNameDeps {
 	): Promise<TransitionalClearOutcome>;
 	/** Forgets the synthetic pre-login id. */
 	forgetTransitionalAccountId(): void;
-	/** Clears the versioned deletion marker after this Device has removed the Account. */
-	clearAccountDeletionMarker(): void;
 }
 
 /**
@@ -148,7 +144,6 @@ export interface BrowserDataCleared {
  * same partial failure reading the same way on every attempt.
  */
 const AREA_ORDER: readonly AccountRemovalArea[] = [
-	"serverAccount",
 	"replica",
 	"platformStorage",
 	"hostCleanup",
@@ -337,15 +332,6 @@ async function destroyLocalAccount(
 		// dialog running forever, so it becomes the same retryable report as everything else.
 		return { areas: ["transitionalStore"], code: transportErrorCode(error) };
 	}
-	// Nothing local is left for the record to guard, and it is the last stray `bittery_*`
-	// key a removal could leave behind. It swallows its own failure, so it cannot undo
-	// any of the destruction above it.
-	try {
-		deps.clearAccountDeletionMarker();
-	} catch {
-		// Destruction is already complete. A refused marker clear cannot make the Account
-		// exist again and must not turn that authoritative outcome into a retry.
-	}
 	return null;
 }
 
@@ -381,42 +367,20 @@ export async function removeAccountFromDevice(
  * Its outcome is `browserDataCleared`, never `removed`, because the Runtime Account was not
  * removed from the Device.
  */
-export function clearBrowserStoredDataOnly(
-	previous: AccountDeletionIncomplete,
-	deps: AccountRemovalDeps,
-): Promise<AccountDeletionResult>;
-export function clearBrowserStoredDataOnly(
+export async function clearBrowserStoredDataOnly(
 	previous: AccountRemovalIncomplete,
 	deps: AccountRemovalDeps,
-): Promise<AccountRemovalResult>;
-export async function clearBrowserStoredDataOnly(
-	previous: AccountRemovalIncomplete | AccountDeletionIncomplete,
-	deps: AccountRemovalDeps,
-): Promise<AccountRemovalResult | AccountDeletionResult> {
-	// A Danger Zone escape is narrower than log out's: deleting only the browser's
-	// transitional data is authorised only after the Server deletion is authoritative and
-	// repeated local attempts have earned the offer. A caller cannot bypass either gate.
-	if (
-		"serverAccountDeleted" in previous &&
-		(!previous.serverAccountDeleted || !previous.canClearBrowserDataOnly)
-	) {
-		return previous;
-	}
+): Promise<AccountRemovalResult> {
 	const attempts = previous.attempts + 1;
 	const target = previous.target;
 	if (target === null) {
-		return browserEscapeIncomplete(
-			previous,
-			attempts,
-			previous.areas,
-			previous.code,
-		);
+		return incomplete(previous.target, attempts, previous.areas, previous.code);
 	}
 	// The same empty pointer, and worse here: this outcome tells the user their Secret Key
 	// is gone from this browser, which is the whole reason they pressed the button.
 	if (target.transitionalAccountId === null) {
-		return browserEscapeIncomplete(
-			previous,
+		return incomplete(
+			previous.target,
 			attempts,
 			[...previous.areas, "transitionalStore"],
 			previous.code,
@@ -427,8 +391,8 @@ export async function clearBrowserStoredDataOnly(
 			target.transitionalAccountId,
 		);
 		if (transitional.failures.length > 0) {
-			return browserEscapeIncomplete(
-				previous,
+			return incomplete(
+				previous.target,
 				attempts,
 				[...previous.areas, "transitionalStore"],
 				null,
@@ -436,32 +400,14 @@ export async function clearBrowserStoredDataOnly(
 		}
 		deps.forgetTransitionalAccountId();
 	} catch (error) {
-		return browserEscapeIncomplete(
-			previous,
+		return incomplete(
+			previous.target,
 			attempts,
 			[...previous.areas, "transitionalStore"],
 			transportErrorCode(error),
 		);
 	}
 	return { status: "browserDataCleared" };
-}
-
-function browserEscapeIncomplete(
-	previous: AccountRemovalIncomplete | AccountDeletionIncomplete,
-	attempts: number,
-	areas: readonly AccountRemovalArea[],
-	code: RuntimeErrorCode | null,
-): AccountRemovalIncomplete | AccountDeletionIncomplete {
-	if ("serverAccountDeleted" in previous) {
-		return {
-			...baseReport(previous.target, attempts, areas, code),
-			serverAccountDeleted: previous.serverAccountDeleted,
-			canClearBrowserDataOnly:
-				previous.serverAccountDeleted &&
-				canOfferBrowserEscape(previous.target, attempts),
-		};
-	}
-	return incomplete(previous.target, attempts, areas, code);
 }
 
 // ---------------------------------------------------------------------------
@@ -647,18 +593,3 @@ export async function forgetBrowserSessionOnly(
 	}
 	return { status: "browserSessionForgotten", areas: ["runtimeSession"] };
 }
-
-/**
- * A Danger Zone deletion whose Server step is owned by the versioned marker orchestrator,
- * but whose local tail still uses the shared removal/escape reporting model.
- */
-export interface AccountDeletionIncomplete extends TeardownIncomplete {
-	readonly serverAccountDeleted: boolean;
-	/** Whether the already-deleted Server Account may use the browser-only escape. */
-	readonly canClearBrowserDataOnly: boolean;
-}
-
-export type AccountDeletionResult =
-	| { readonly status: "deleted" }
-	| BrowserDataCleared
-	| AccountDeletionIncomplete;

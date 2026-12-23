@@ -23,6 +23,7 @@ use crate::{
     shared::transaction::database_error,
 };
 
+use super::control::require_current_verifier;
 use super::user_agent::parse_user_agent;
 #[cfg(test)]
 use super::user_agent::{build_device_name, detect_platform};
@@ -340,14 +341,20 @@ impl SessionService {
         }
     }
 
+    /// `proved_verifier` is what the caller verified the credentials with, or has just stored.
     pub(crate) async fn create_session(
         &self,
         user_id: &str,
+        proved_verifier: &str,
         request: &RequestMetadata,
     ) -> Result<CreatedSession, AppError> {
         match &self.backend {
             SessionBackend::Memory(inner) => Ok(issue_memory_session(inner, user_id, request)),
-            SessionBackend::Postgres(store) => store.create_session(user_id, request).await,
+            SessionBackend::Postgres(store) => {
+                store
+                    .create_session(user_id, proved_verifier, request)
+                    .await
+            }
         }
     }
 
@@ -370,8 +377,14 @@ impl SessionService {
                     user_agent: Some("integration-test".to_string()),
                     ip_address: Some("127.0.0.1".to_string()),
                 };
+                let verifier: String =
+                    query_scalar("SELECT srp_verifier FROM \"user\" WHERE id = $1")
+                        .bind(user_id)
+                        .fetch_one(&store.pool)
+                        .await
+                        .expect("the test user should exist");
                 let created = store
-                    .create_session(user_id, &request)
+                    .create_session(user_id, &verifier, &request)
                     .await
                     .expect("test session issuance should succeed");
                 store
@@ -394,6 +407,7 @@ impl PostgresSessionStore {
     async fn create_session(
         &self,
         user_id: &str,
+        proved_verifier: &str,
         request: &RequestMetadata,
     ) -> Result<CreatedSession, AppError> {
         let platform = normalize_session_platform(request.app_platform.as_deref());
@@ -411,6 +425,7 @@ impl PostgresSessionStore {
             .begin()
             .await
             .map_err(|error| database_error(error, "Session store is unavailable"))?;
+        require_current_verifier(&mut transaction, user_id, proved_verifier).await?;
 
         if client_id.is_some() {
             query("DELETE FROM session WHERE user_id = $1 AND platform = $2 AND client_id = $3")

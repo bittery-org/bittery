@@ -166,7 +166,7 @@ async fn disable_travel_mode(
     ApiJson(body): ApiJson<DisableTravelModeRequest>,
 ) -> Result<Json<TravelModeResponse>, ApiError> {
     let pool = &state.db_pool;
-    auth::verify_login_proof_for_user(
+    let proved_verifier = auth::verify_login_proof_for_user(
         pool,
         &request.session.user_id,
         &FinishLoginInput {
@@ -179,6 +179,7 @@ async fn disable_travel_mode(
     let response = travel_mode::disable_travel_mode(
         pool,
         &request.session.user_id,
+        &proved_verifier,
         request.effective_client_id().as_deref(),
     )
     .await

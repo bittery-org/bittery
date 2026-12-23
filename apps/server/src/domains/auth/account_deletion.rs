@@ -2,6 +2,7 @@ use bittery_crypto_core::normalize_email;
 use sha2::{Digest, Sha256};
 use sqlx::{query, query_as, query_scalar, FromRow, PgConnection, Postgres, Transaction};
 use subtle::ConstantTimeEq;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::{
@@ -20,7 +21,7 @@ use crate::{
     AppState,
 };
 
-use super::enforce_window_limit;
+use super::{credentials::require_recent_sign_in, enforce_window_limit};
 
 const PROOF_DOMAIN: &[u8] = b"bittery/account-deletion-proof/v1";
 const REQUEST_DOMAIN: &[u8] = b"bittery/account-deletion-request/v1";
@@ -77,17 +78,19 @@ pub(crate) async fn delete_server_account(
     let mut connection = state.db_pool.acquire().await.map_err(|error| {
         ApiError::from(database_error(error, "Failed to begin Account deletion"))
     })?;
-    let user_id = session_user(&mut connection, bearer).await?;
+    let session = read_session(&mut connection, bearer).await?;
     if let Some(answer) =
         retained_answer(&mut connection, request_uuid, &proof, &fingerprint).await?
     {
         return Ok(answer);
     }
     drop(connection);
+    let (user_id, password_proved_at) = session.ok_or_else(unauthorized)?;
+    require_recent_sign_in(password_proved_at)?;
     enforce_window_limit(
         state.rate_limiter.as_ref(),
         SCOPE_DELETE_ACCOUNT_USER,
-        &user_id.ok_or_else(unauthorized)?,
+        &user_id,
         account_mutation_limit(&state.config.rate_limit),
     )
     .await
@@ -243,11 +246,12 @@ fn request_fingerprint(request_id: &str, body: &[u8]) -> [u8; 32] {
     hasher.finalize().into()
 }
 
-async fn session_user(
+/// Whose Session this is, and when they last signed in with it.
+async fn read_session(
     connection: &mut PgConnection,
     bearer: &str,
-) -> Result<Option<String>, ApiError> {
-    query_scalar("SELECT user_id FROM session WHERE id = $1 AND expires_at > NOW()")
+) -> Result<Option<(String, Option<OffsetDateTime>)>, ApiError> {
+    query_as("SELECT user_id, password_proved_at FROM session WHERE id = $1 AND expires_at > NOW()")
         .bind(hash_token(bearer))
         .fetch_optional(connection)
         .await
@@ -294,7 +298,7 @@ async fn live_authority(
         JOIN "user" u ON u.id = s.user_id
         LEFT JOIN team t ON t.id = u.team_id
         WHERE s.id = $1 AND s.expires_at > NOW()
-        FOR UPDATE OF s, u
+        FOR UPDATE OF u, s
         "#,
     )
     .bind(hash_token(bearer))

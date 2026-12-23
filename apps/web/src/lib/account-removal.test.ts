@@ -4,7 +4,6 @@ import {
 	type RuntimeTeardown,
 } from "@bittery/client-runtime/client";
 import {
-	type AccountDeletionIncomplete,
 	type AccountRemovalDeps,
 	type AccountRemovalIncomplete,
 	clearBrowserStoredDataOnly,
@@ -34,7 +33,6 @@ interface Recorder extends AccountRemovalDeps {
 	readonly cleared: (string | null)[];
 	readonly forgotten: number[];
 	readonly order: string[];
-	readonly markerClears: number[];
 }
 
 function recorder(overrides: Partial<AccountRemovalDeps> = {}): Recorder {
@@ -43,7 +41,6 @@ function recorder(overrides: Partial<AccountRemovalDeps> = {}): Recorder {
 	const cleared: (string | null)[] = [];
 	const forgotten: number[] = [];
 	const order: string[] = [];
-	const markerClears: number[] = [];
 	let tick = 0;
 	const base: AccountRemovalDeps = {
 		resolveRuntimeAccountId() {
@@ -70,10 +67,6 @@ function recorder(overrides: Partial<AccountRemovalDeps> = {}): Recorder {
 			forgotten.push(tick++);
 			order.push("forget");
 		},
-		clearAccountDeletionMarker() {
-			markerClears.push(markerClears.length);
-			order.push("clearDeletionMarker");
-		},
 	};
 	return {
 		...base,
@@ -83,7 +76,6 @@ function recorder(overrides: Partial<AccountRemovalDeps> = {}): Recorder {
 		cleared,
 		forgotten,
 		order,
-		markerClears,
 	};
 }
 
@@ -148,12 +140,7 @@ describe("log out destroys the Account through the Runtime", () => {
 			"clear:0",
 			"forget",
 			"selectAccount:2",
-			"clearDeletionMarker",
 		]);
-		// An abandoned deletion leaves the record behind, and nothing else drops it. A log
-		// out destroys everything this browser knows about the Account, so it takes that
-		// record with it and leaves no stray `bittery_*` key.
-		expect(deps.markerClears).toHaveLength(1);
 	});
 
 	test("an incomplete teardown keeps every pointer and names the failed phases", async () => {
@@ -926,43 +913,5 @@ describe("a retry that cannot finish is never offered as one", () => {
 			),
 		);
 		expect(retryCannotFinish(unresolved)).toBe(false);
-	});
-});
-
-describe("the Danger Zone browser escape trusts only an authoritative Server outcome", () => {
-	const deletionReport = (
-		serverAccountDeleted: boolean,
-	): AccountDeletionIncomplete => ({
-		status: "incomplete",
-		target: {
-			runtimeAccountId: "account-1",
-			transitionalAccountId: "web-account-1",
-		},
-		attempts: 2,
-		areas: [serverAccountDeleted ? "replica" : "serverAccount"],
-		code: null,
-		serverAccountDeleted,
-		canClearBrowserDataOnly: serverAccountDeleted,
-	});
-
-	test("a non-authoritative Server outcome cannot clear local data", async () => {
-		const deps = recorder();
-		const previous = deletionReport(false);
-
-		expect(await clearBrowserStoredDataOnly(previous, deps)).toBe(previous);
-		expect(deps.cleared).toEqual([]);
-		expect(deps.forgotten).toEqual([]);
-	});
-
-	test("serverDeleted permits only the browser-owned local tail", async () => {
-		const deps = recorder();
-
-		expect(
-			await clearBrowserStoredDataOnly(deletionReport(true), deps),
-		).toEqual({ status: "browserDataCleared" });
-		expect(deps.removed).toEqual([]);
-		expect(deps.selected).toEqual([]);
-		expect(deps.cleared).toEqual(["web-account-1"]);
-		expect(deps.forgotten).toHaveLength(1);
 	});
 });

@@ -2,9 +2,10 @@
 use super::team_page::{refused_server_answer, server_problem};
 use super::*;
 use crate::server_contract::{
-    EmailChangeRequest, PasswordChangeRequest, RecoveryDataResponse, RecoveryKeyRequest,
-    RecoverySessionRequest, ResetPasswordRequest, SecretKeyRotationRequest, SignupRequest,
-    VerifyRecoveryRequest, VerifyRecoveryResponse,
+    DeleteAccountRequest, DeleteAccountResponse, EmailChangeRequest, ErrorCode,
+    PasswordChangeRequest, RecoveryDataResponse, RecoveryKeyRequest, RecoverySessionRequest,
+    ResetPasswordRequest, SecretKeyRotationRequest, SignupRequest, VerifyRecoveryRequest,
+    VerifyRecoveryResponse,
 };
 use zeroize::{Zeroize, Zeroizing};
 
@@ -26,7 +27,64 @@ pub(crate) enum CredentialChangeRequest {
     RecoveryKey(RecoveryKeyRequest),
 }
 
+pub(crate) enum DeletionAnswer {
+    Deleted,
+    ConfirmationEmailMismatch,
+    Blocked,
+    /// The Server deleted nothing.
+    Refused(RuntimeError),
+    /// The Server may or may not have deleted the Account.
+    Unanswered,
+}
+
 impl AuthHttpClient<'_> {
+    /// The Server decides each `request_id` once, and repeats that answer to the same Session.
+    pub(crate) async fn delete_account(
+        &self,
+        token: &str,
+        request_id: &str,
+        confirm_email: &str,
+        cancellation: RequestCancellation,
+    ) -> Result<DeletionAnswer, RuntimeError> {
+        let dispatch = self
+            .account_dispatch(
+                HttpMethod::Delete,
+                &["api", "v1", "users", "me"],
+                Some(token),
+                &DeleteAccountRequest {
+                    confirm_email: confirm_email.to_owned(),
+                },
+            )?
+            .with_header("Idempotency-Key", request_id);
+        let answer = self.transport.execute(dispatch, cancellation).await;
+        Ok(match answer {
+            Ok(HttpResponse::Completed {
+                status: 200,
+                headers,
+                body,
+            }) if confirms_deletion(&headers, &body, request_id) => DeletionAnswer::Deleted,
+            Ok(HttpResponse::Completed {
+                status: status @ 400..=499,
+                headers,
+                body,
+            }) if status != 408 => {
+                let error = refusal(status, &headers, &body);
+                match error
+                    .team_page_problem
+                    .as_ref()
+                    .map(|problem| &problem.code)
+                {
+                    Some(ErrorCode::AccountDeletionConfirmationMismatch) => {
+                        DeletionAnswer::ConfirmationEmailMismatch
+                    }
+                    Some(ErrorCode::AccountDeletionBlocked) => DeletionAnswer::Blocked,
+                    _ => DeletionAnswer::Refused(error),
+                }
+            }
+            _ => DeletionAnswer::Unanswered,
+        })
+    }
+
     pub(crate) async fn change_credentials(
         &self,
         token: &str,
@@ -210,6 +268,13 @@ impl AuthHttpClient<'_> {
             VAULT_KEY_RESPONSE_BYTES,
         ))
     }
+}
+
+/// This Device deletes its data after this answer, so nothing else may pass for it.
+fn confirms_deletion(headers: &[HttpHeader], body: &[u8], request_id: &str) -> bool {
+    require_json_content_type(headers).is_ok()
+        && serde_json::from_slice::<DeleteAccountResponse>(body)
+            .is_ok_and(|answer| answer.outcome == "deleted" && answer.request_id == request_id)
 }
 
 fn refusal(status: u16, headers: &[HttpHeader], body: &[u8]) -> RuntimeError {
