@@ -79,9 +79,9 @@ and `operation`. `Replica::update` is the only way to change it: a change runs o
 and what differs afterwards is stored in one transaction. When another tab was faster, the change runs
 again on what is there now, so every check belongs into the change itself. The head also remembers
 which key this Device trusts for each Vault (`known_keys`), because that has to outlive the row of the
-Vault. SQLite and IndexedDB compare one mark and write rows; they never look into a row. All adapters run the cases in
-`replica-adapter-cases.json`. A database of another version is refused, and the person resets their local
-data.
+Vault. SQLite and IndexedDB compare one mark and write rows; they never look into a row. All adapters
+run the cases in `replica-adapter-cases.json`. A database of another version is refused, and the person
+resets their local data.
 
 `runtime/changes.rs` adds what every change of an Account needs: it was not locked or replaced meanwhile,
 and what is stored is shown. A refresh (`runtime/sync.rs`) collects every page first and replaces the
