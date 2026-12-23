@@ -52,12 +52,6 @@ const roadmapCategories: RoadmapCategory[] = [
 		description: "Core features required before our public release.",
 		items: [
 			{
-				title: "iOS Autofill",
-				description:
-					"Native iOS autofill integration so Bittery works seamlessly on iPhone and iPad.",
-				status: "planned",
-			},
-			{
 				title: "Billing",
 				description: "Plans, payment processing, and upgrade/downgrade flows.",
 				status: "done",
@@ -94,7 +88,7 @@ const roadmapCategories: RoadmapCategory[] = [
 			{
 				title: "Session Revocation",
 				description:
-					"Enforce token revocation across all clients — Desktop, Mobile, and Extension.",
+					"Enforce token revocation across all clients — Web, Desktop, and Extension.",
 				status: "done",
 			},
 			{
@@ -109,6 +103,12 @@ const roadmapCategories: RoadmapCategory[] = [
 		title: "Important Features",
 		description: "High-impact features that make Bittery even better.",
 		items: [
+			{
+				title: "Native Mobile Apps",
+				description:
+					"Native apps for iOS and Android, with autofill on your phone and tablet.",
+				status: "planned",
+			},
 			{
 				title: "Emergency Access",
 				description:

@@ -100,21 +100,3 @@ export function generatePassword(options: PasswordOptions = {}): string {
 
 	return requiredChars.join("");
 }
-
-/**
- * Copy text to clipboard with auto-clear
- */
-export async function copyToClipboard(
-	text: string,
-	autoClearMs = 30000,
-): Promise<void> {
-	await navigator.clipboard.writeText(text);
-
-	if (autoClearMs > 0) {
-		setTimeout(() => {
-			navigator.clipboard.writeText("").catch(() => {
-				// Ignore errors when clearing
-			});
-		}, autoClearMs);
-	}
-}

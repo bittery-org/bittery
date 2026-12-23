@@ -135,6 +135,7 @@ export function PasswordHistoryDialog({
 															copyWithToast(
 																historyEntry.password,
 																m.vaults_detail_items_copy_label_password(),
+																m,
 														)
 													}
 												>

@@ -19,7 +19,7 @@ const lastUpdated = "March 1, 2026";
 const sections = [
 	{
 		title: "1. Introduction",
-		content: `Bittery is a zero-knowledge password manager operated by Bittery Software ("we", "us", "our"), a sole proprietorship registered in Germany. This Privacy Policy explains how we collect, use, and protect information when you use our services, including the Bittery web app, desktop app, mobile app, browser extension, and this website (collectively, the "Service").
+		content: `Bittery is a zero-knowledge password manager operated by Bittery Software ("we", "us", "our"), a sole proprietorship registered in Germany. This Privacy Policy explains how we collect, use, and protect information when you use our services, including the Bittery web app, desktop app, browser extension, and this website (collectively, the "Service").
 
 We are committed to your privacy. Bittery is designed so that we cannot access your passwords, vault data, or encryption keys — ever.`,
 	},

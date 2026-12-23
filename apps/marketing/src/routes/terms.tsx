@@ -19,7 +19,7 @@ const lastUpdated = "March 1, 2026";
 const sections = [
 	{
 		title: "1. Agreement to terms",
-		content: `These Terms of Service ("Terms") govern your access to and use of the Bittery password manager, including the web application, desktop application, mobile application, browser extension, and related services (collectively, the "Service") operated by Bittery Software ("Bittery", "we", "us", "our"), a company registered in Germany.
+		content: `These Terms of Service ("Terms") govern your access to and use of the Bittery password manager, including the web application, desktop application, browser extension, and related services (collectively, the "Service") operated by Bittery Software ("Bittery", "we", "us", "our"), a company registered in Germany.
 
 By creating an account or using the Service, you agree to be bound by these Terms. If you do not agree, do not use the Service.`,
 	},

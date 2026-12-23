@@ -602,6 +602,7 @@ export function VaultPage() {
 							</div>
 						) : selectedItem ? (
 							<ItemDetailPanel
+								key={selectedItem.id}
 								item={selectedItem}
 								onItemUpdated={handleItemUpdated}
 								matchesActiveTab={selectedMatchesTab}

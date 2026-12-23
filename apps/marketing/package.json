@@ -8,6 +8,7 @@
 		"start": "node .output/server/index.mjs",
 		"build": "vite build",
 		"preview": "vite preview",
+		"test": "bun test src",
 		"format": "biome format",
 		"lint": "biome lint",
 		"check": "biome check --write",

@@ -45,7 +45,6 @@ export {
 	DetailSection,
 	DetailUrlField,
 };
-export { handleCopy } from "./shared";
 export type { CustomField, ItemDetailData, ItemDetailProps } from "./shared";
 
 export default function ItemDetail({

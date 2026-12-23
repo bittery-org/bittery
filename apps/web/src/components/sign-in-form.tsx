@@ -17,14 +17,13 @@ import { isRemoteHttpServer } from "@bittery/shared/server-transport-policy";
 import { Button, Checkbox, Input, Label, toast } from "@bittery/ui";
 import {
 	IconClock as Clock,
-	IconEye as Eye,
-	IconEyeOff as EyeOff,
 	IconLoaderCircle as Loader2,
 } from "@bittery/ui/icons";
 import { useForm } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useMemo, useRef, useState } from "react";
+import { SecretInput } from "@/components/secret-input";
 import {
 	type AccountRemovalArea,
 	forgetBrowserSessionOnly,
@@ -233,8 +232,6 @@ function SignInFormContent({
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
 	const [email, setEmail] = useState(initialEmail);
-	const [showPassword, setShowPassword] = useState(false);
-	const [showSecretKey, setShowSecretKey] = useState(false);
 	const [retirement, setRetirement] =
 		useState<RetirementState>(RETIREMENT_IDLE);
 	const [browserSessionForgotten, setBrowserSessionForgotten] = useState(false);
@@ -544,28 +541,17 @@ function SignInFormContent({
 								<Label htmlFor={field.name}>
 									{m.auth_signin_label_secret_key()}
 								</Label>
-								<div className="relative">
-									<Input
-										id={field.name}
-										name={field.name}
-										type={showSecretKey ? "text" : "password"}
-										value={field.state.value}
-										onBlur={field.handleBlur}
-										onChange={(e) => field.handleChange(e.target.value)}
-										placeholder={m.auth_signin_placeholder_secret_key()}
-										required
-										className="h-10 pr-10 font-mono"
-									/>
-									<Button
-										type="button"
-										variant="ghost"
-										size="icon"
-										className="absolute top-0 right-0 h-10 w-10 text-muted-foreground hover:text-foreground"
-										onClick={() => setShowSecretKey(!showSecretKey)}
-									>
-										{showSecretKey ? <EyeOff size={16} /> : <Eye size={16} />}
-									</Button>
-								</div>
+								<SecretInput
+									id={field.name}
+									label={m.auth_signin_label_secret_key()}
+									name={field.name}
+									value={field.state.value}
+									onBlur={field.handleBlur}
+									onChange={(e) => field.handleChange(e.target.value)}
+									placeholder={m.auth_signin_placeholder_secret_key()}
+									required
+									className="font-mono"
+								/>
 							</div>
 						)}
 					</form.Field>
@@ -590,27 +576,15 @@ function SignInFormContent({
 									</button>
 								)}
 							</div>
-							<div className="relative">
-								<Input
-									id={field.name}
-									name={field.name}
-									type={showPassword ? "text" : "password"}
-									value={field.state.value}
-									onBlur={field.handleBlur}
-									onChange={(e) => field.handleChange(e.target.value)}
-									required
-									className="h-10 pr-10"
-								/>
-								<Button
-									type="button"
-									variant="ghost"
-									size="icon"
-									className="absolute top-0 right-0 h-10 w-10 text-muted-foreground hover:text-foreground"
-									onClick={() => setShowPassword(!showPassword)}
-								>
-									{showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-								</Button>
-							</div>
+							<SecretInput
+								id={field.name}
+								label={m.auth_signin_label_password()}
+								name={field.name}
+								value={field.state.value}
+								onBlur={field.handleBlur}
+								onChange={(e) => field.handleChange(e.target.value)}
+								required
+							/>
 						</div>
 					)}
 				</form.Field>

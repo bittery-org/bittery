@@ -7,8 +7,8 @@ import {
 	IconOpenExternal,
 } from "../../../icons";
 import { cn } from "../../../lib/utils";
+import { copyWithToast } from "../../clipboard";
 import type { CustomField } from "./shared";
-import { handleCopy } from "./shared";
 
 const ROW_LABEL_CLASSNAME =
 	"truncate text-[10.5px] font-semibold uppercase tracking-[0.05em] text-muted-foreground";
@@ -149,10 +149,15 @@ export function DetailField({
 	return (
 		<DetailRow
 			className={className}
-			onClick={onCopy ? () => handleCopy(value, copyText, m) : undefined}
+			onClick={onCopy ? () => copyWithToast(value, copyText, m) : undefined}
 			actions={
 				onCopy ? (
-					<DetailFieldActionButton onClick={() => handleCopy(value, copyText, m)}>
+					<DetailFieldActionButton
+						onClick={() => copyWithToast(value, copyText, m)}
+						aria-label={m.vaults_detail_items_detail_action_copy_field({
+							label: copyText,
+						})}
+					>
 						<IconCopy className="size-4" />
 					</DetailFieldActionButton>
 				) : undefined
@@ -190,11 +195,20 @@ export function DetailPasswordField({
 	return (
 		<DetailRow
 			className={className}
-			onClick={() => handleCopy(value, copyText, m)}
+			onClick={() => copyWithToast(value, copyText, m)}
 			actions={
 				<>
 					<DetailFieldActionButton
 						onClick={() => setShowPassword((current) => !current)}
+						aria-label={
+							showPassword
+								? m.vaults_detail_items_detail_action_hide_field({
+										label: copyText,
+									})
+								: m.vaults_detail_items_detail_action_show_field({
+										label: copyText,
+									})
+						}
 					>
 						{showPassword ? (
 							<IconEyeOff className="size-4" />
@@ -202,7 +216,12 @@ export function DetailPasswordField({
 							<IconEye className="size-4" />
 						)}
 					</DetailFieldActionButton>
-					<DetailFieldActionButton onClick={() => handleCopy(value, copyText, m)}>
+					<DetailFieldActionButton
+						onClick={() => copyWithToast(value, copyText, m)}
+						aria-label={m.vaults_detail_items_detail_action_copy_field({
+							label: copyText,
+						})}
+					>
 						<IconCopy className="size-4" />
 					</DetailFieldActionButton>
 				</>
@@ -254,13 +273,23 @@ export function DetailUrlField({
 	return (
 		<DetailRow
 			className={className}
-			onClick={() => handleCopy(value, copyText, m)}
+			onClick={() => copyWithToast(value, copyText, m)}
 			actions={
 				<>
-					<DetailFieldActionButton onClick={() => handleCopy(value, copyText, m)}>
+					<DetailFieldActionButton
+						onClick={() => copyWithToast(value, copyText, m)}
+						aria-label={m.vaults_detail_items_detail_action_copy_field({
+							label: copyText,
+						})}
+					>
 						<IconCopy className="size-4" />
 					</DetailFieldActionButton>
-					<DetailFieldActionButton onClick={() => openHandler(value)}>
+					<DetailFieldActionButton
+						onClick={() => openHandler(value)}
+						aria-label={m.vaults_detail_items_detail_action_open_field({
+							label: copyText,
+						})}
+					>
 						<IconOpenExternal className="size-4" />
 					</DetailFieldActionButton>
 				</>
@@ -311,9 +340,14 @@ export function DetailNoteField({ label, value, copyLabel, className }: DetailNo
 		<DetailFieldGroup className={className}>
 			<DetailRow
 				align="start"
-				onClick={() => handleCopy(value, copyText, m)}
+				onClick={() => copyWithToast(value, copyText, m)}
 				actions={
-					<DetailFieldActionButton onClick={() => handleCopy(value, copyText, m)}>
+					<DetailFieldActionButton
+						onClick={() => copyWithToast(value, copyText, m)}
+						aria-label={m.vaults_detail_items_detail_action_copy_field({
+							label: copyText,
+						})}
+					>
 						<IconCopy className="size-4" />
 					</DetailFieldActionButton>
 				}

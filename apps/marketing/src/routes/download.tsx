@@ -1,7 +1,5 @@
 import {
 	DESKTOP_DOWNLOADS,
-	detectOS,
-	getPrimaryDownloadForOS,
 	RELEASES_PAGE_URL,
 	resolveLatestRelease,
 } from "@bittery/shared/releases";
@@ -18,6 +16,7 @@ import {
 	Smartphone,
 } from "lucide-react";
 import { motion } from "motion/react";
+import { DesktopDownloadButton } from "@/components/desktop-download-button";
 import {
 	AndroidIcon,
 	AppleIcon,
@@ -260,8 +259,6 @@ function SectionBlock({
 
 function DownloadPage() {
 	const { latestRelease } = Route.useLoaderData();
-	const os = detectOS();
-	const primaryDownload = getPrimaryDownloadForOS(os);
 
 	return (
 		<>
@@ -298,34 +295,7 @@ function DownloadPage() {
 						</p>
 
 						<div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-							{primaryDownload ? (
-								<Button size="lg" className="gap-2 rounded-full px-7" asChild>
-									<a
-										href={primaryDownload.url}
-										target="_blank"
-										rel="noopener noreferrer"
-									>
-										<Download className="size-4" />
-										Download for{" "}
-										{os === "macos"
-											? "macOS"
-											: os === "windows"
-												? "Windows"
-												: "Linux"}
-									</a>
-								</Button>
-							) : (
-								<Button size="lg" className="gap-2 rounded-full px-7" asChild>
-									<a
-										href={RELEASES_PAGE_URL}
-										target="_blank"
-										rel="noopener noreferrer"
-									>
-										<Download className="size-4" />
-										Download Desktop
-									</a>
-								</Button>
-							)}
+							<DesktopDownloadButton />
 							<Button
 								size="lg"
 								variant="outline"

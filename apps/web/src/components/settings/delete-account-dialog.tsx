@@ -332,6 +332,7 @@ export function DeleteAccountDialog({
 								{m.settings_delete_account_dialog_field_password()}
 							</Label>
 							<SecretInput
+								label={m.settings_delete_account_dialog_field_password()}
 								id="deletePassword"
 								className="h-8"
 								value={password}
