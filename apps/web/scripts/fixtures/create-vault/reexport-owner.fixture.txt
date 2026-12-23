@@ -1,3 +1,0 @@
-export {
-	useCreateVault as nestedLegacyCreate,
-} from "@bittery/core/hooks";
