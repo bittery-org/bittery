@@ -24,14 +24,15 @@ interface Invitation {
 
 interface PendingInvitationsListProps {
 	invitations: Invitation[];
-	canManage: boolean;
+	/** Sending an Invitation again needs a plan. Withdrawing it does not. */
+	canResend: boolean;
 	accountId: string;
 	teamId: string;
 }
 
 export function PendingInvitationsList({
 	invitations,
-	canManage,
+	canResend,
 	accountId,
 	teamId,
 }: PendingInvitationsListProps) {
@@ -220,8 +221,8 @@ export function PendingInvitationsList({
 										})}
 							</span>
 
-							{canManage && (
-								<div className="flex items-center gap-1">
+							<div className="flex items-center gap-1">
+								{canResend && (
 									<Button
 										variant="ghost"
 										size="sm"
@@ -237,23 +238,23 @@ export function PendingInvitationsList({
 										<RefreshCw className="h-3.5 w-3.5" />
 										{m.team_invitations_action_resend()}
 									</Button>
-									<Button
-										variant="ghost"
-										size="sm"
-										className="h-7 gap-1.5 px-2 text-destructive text-xs hover:bg-destructive/10 hover:text-destructive"
-										onClick={() =>
-											cancelMutation.mutate({ invitationId: invitation.id })
-										}
-										disabled={
-											cancelMutation.isPending || resendMutation.isPending
-										}
-										title={m.team_invitations_action_cancel_title()}
-									>
-										<X className="h-3.5 w-3.5" />
-										{m.team_invitations_action_cancel()}
-									</Button>
-								</div>
-							)}
+								)}
+								<Button
+									variant="ghost"
+									size="sm"
+									className="h-7 gap-1.5 px-2 text-destructive text-xs hover:bg-destructive/10 hover:text-destructive"
+									onClick={() =>
+										cancelMutation.mutate({ invitationId: invitation.id })
+									}
+									disabled={
+										cancelMutation.isPending || resendMutation.isPending
+									}
+									title={m.team_invitations_action_cancel_title()}
+								>
+									<X className="h-3.5 w-3.5" />
+									{m.team_invitations_action_cancel()}
+								</Button>
+							</div>
 						</div>
 
 						{resentLink?.invitationId === invitation.id && (

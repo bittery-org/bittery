@@ -142,10 +142,11 @@ impl Runtime {
                         "Team entitlements are missing",
                     )
                 })?;
+            // An open Invitation can be cancelled without a plan, so it has to be visible.
             let can_view_invitations = matches!(
                 details.user_role,
                 server_contract::TeamRole::Owner | server_contract::TeamRole::Admin
-            ) && billing.entitlements.team_management;
+            );
             let members = self
                 .team_pages::<server_contract::TeamMemberResponse>(
                     &http,

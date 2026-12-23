@@ -58,13 +58,15 @@ function TeamPage() {
 	const registrationStatusQuery = useQuery(
 		apiQueries.auth.registrationStatus(api),
 	);
-	const { teamManagementEnabled, canManageTeam, canViewInvitations } =
+	const { teamManagementEnabled, canManageTeam, canEndAccess } =
 		getTeamPageAccess({
 			userRole: team?.userRole,
 			entitlements: page
 				? { teamManagement: page.teamManagementEnabled }
 				: null,
 		});
+	const canViewInvitations =
+		canManageTeam || (canEndAccess && !!page?.invitations.length);
 
 	const isSelfHostedMode = registrationStatusQuery.data?.mode === "self-hosted";
 	const isCloudMode = registrationStatusQuery.data?.mode === "cloud";
@@ -229,7 +231,7 @@ function TeamPage() {
 								teamId={teamId}
 								members={[...(page?.members || [])]}
 								currentUserId={currentUserId}
-								canManageMembers={canManageTeam}
+								canManageMembers={canEndAccess}
 								isSelfHostedMode={isSelfHostedMode}
 							/>
 						) : null}
@@ -250,7 +252,7 @@ function TeamPage() {
 							{teamId ? (
 								<PendingInvitationsList
 									invitations={[...(page?.invitations || [])]}
-									canManage={canManageTeam}
+									canResend={canManageTeam}
 									accountId={accountId}
 									teamId={teamId}
 								/>

@@ -17,8 +17,8 @@ use crate::{
 };
 
 use super::service::{
-    assert_optional_team_management_entitlement, assert_team_management_entitlement,
-    ensure_team_admin, load_team_membership_actor, SuccessResponse, TeamIdInput,
+    assert_team_management_entitlement, ensure_team_admin, load_team_membership_actor,
+    SuccessResponse, TeamIdInput,
 };
 
 #[derive(Debug, Clone, Deserialize)]
@@ -548,9 +548,9 @@ async fn decline_loaded_invitation(
     Ok(SuccessResponse { success: true })
 }
 
+/// Withdrawing an Invitation needs no plan, like every other way to take access away.
 pub(crate) async fn cancel_invitation(
     pool: &PgPool,
-    deployment_mode: DeploymentMode,
     user_id: &str,
     input: InvitationIdInput,
 ) -> Result<SuccessResponse, AppError> {
@@ -573,12 +573,6 @@ pub(crate) async fn cancel_invitation(
     if !is_admin_or_owner {
         return Err(AppError::forbidden("Insufficient permissions"));
     }
-
-    assert_team_management_entitlement(
-        deployment_mode,
-        invitation.billing_plan,
-        invitation.billing_status,
-    )?;
 
     query("DELETE FROM team_invitation WHERE id = $1")
         .bind(&input.invitation_id)
@@ -679,7 +673,6 @@ pub(crate) mod invitation_handlers {
 
     pub(crate) async fn list_team_invitations(
         pool: &PgPool,
-        deployment_mode: DeploymentMode,
         user_id: &str,
         input: TeamIdInput,
     ) -> Result<Vec<TeamInvitationListEntry>, AppError> {
@@ -696,11 +689,6 @@ pub(crate) mod invitation_handlers {
         let actor =
             actor.ok_or_else(|| AppError::forbidden("You are not a member of this team"))?;
         ensure_team_admin(actor.role)?;
-        assert_optional_team_management_entitlement(
-            deployment_mode,
-            actor.billing_plan,
-            actor.billing_status,
-        )?;
 
         let invitations = query_as::<_, DbTeamInvitationListRow>(
 			"SELECT ti.id, ti.email, ti.role::text AS role, ti.status::text AS status, invited_by.name AS invited_by_name, ti.created_at, ti.expires_at FROM team_invitation ti INNER JOIN \"user\" invited_by ON ti.invited_by_id = invited_by.id WHERE ti.team_id = $1 AND ti.status = 'pending' ORDER BY ti.created_at DESC",

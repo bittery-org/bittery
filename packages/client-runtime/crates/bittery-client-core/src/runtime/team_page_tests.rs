@@ -22,6 +22,7 @@ enum TeamScenario {
     RefreshRefused,
     RefreshThenRefused,
     HoldMembers,
+    NoPlan,
 }
 
 struct TeamPageServer {
@@ -156,7 +157,7 @@ impl SerializedHttpExecutor for TeamPageServer {
                 json!({"token":SECOND_TOKEN,"sessionId":"session-1","expiresAt":"2099-01-01T00:00:00Z"})
             }
             "/api/v1/billing/entitlements" => {
-                json!({"mode":"cloud", "billingEnabled":true, "plan":"team", "status":"active", "isActive":true, "entitlements":{"sentinel":true,"teamManagement":true,"vaultSharing":true,"shareLinks":true,"billingPortal":true,"attachments":true}, "limits":{}})
+                json!({"mode":"cloud", "billingEnabled":true, "plan":"team", "status":"active", "isActive":true, "entitlements":{"sentinel":true,"teamManagement":self.scenario != TeamScenario::NoPlan,"vaultSharing":true,"shareLinks":true,"billingPortal":true,"attachments":true}, "limits":{}})
             }
             "/api/v1/teams/team-1/members" => {
                 if matches!(
@@ -179,7 +180,7 @@ impl SerializedHttpExecutor for TeamPageServer {
                 }
             }
             "/api/v1/teams/team-1/invitations" => {
-                json!({"items":[],"hasMore":false,"nextCursor":null})
+                json!({"items":[{"id":"open","email":"new@example.test","role":"member","status":"pending","invitedBy":USER,"createdAt":"2026-01-01T00:00:00Z","expiresAt":"2099-01-01T00:00:00Z"}],"hasMore":false,"nextCursor":null})
             }
             _ => panic!("unexpected Team route: {path}"),
         };
@@ -235,6 +236,22 @@ async fn team_page_read_uses_the_account_session_and_never_returns_private_ident
                 .iter()
                 .any(|header| header["name"] == "Authorization")));
     }
+    runtime.close().await;
+}
+
+/// They can still be withdrawn.
+#[tokio::test]
+async fn an_owner_sees_open_invitations_without_a_plan() {
+    let (runtime, account, _) = setup(TeamScenario::NoPlan).await;
+    let RuntimeResponse::TeamPage { page } = runtime
+        .request(request(account), RequestCancellation::new())
+        .await
+        .unwrap()
+    else {
+        panic!("Team page result");
+    };
+    assert!(!page.team_management_enabled);
+    assert_eq!(page.invitations.len(), 1);
     runtime.close().await;
 }
 
