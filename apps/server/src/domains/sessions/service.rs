@@ -44,6 +44,8 @@ pub struct VerifiedSession {
     pub expires_at: OffsetDateTime,
     pub platform: String,
     pub client_id: Option<String>,
+    /// Set by a sign-in. Renewing the Session keeps it.
+    pub password_proved_at: Option<OffsetDateTime>,
 }
 
 #[derive(Clone, Debug, FromRow)]
@@ -63,6 +65,9 @@ struct DbSessionRecord {
     browser_version: Option<String>,
     os_name: Option<String>,
     os_version: Option<String>,
+    /// Only the queries that verify or renew a Session read it.
+    #[sqlx(default)]
+    password_proved_at: Option<OffsetDateTime>,
 }
 
 #[derive(Clone, Debug)]
@@ -81,6 +86,7 @@ struct SessionRecord {
     browser_version: Option<String>,
     os_name: Option<String>,
     os_version: Option<String>,
+    password_proved_at: Option<OffsetDateTime>,
 }
 
 #[derive(Clone)]
@@ -190,6 +196,7 @@ impl SessionService {
             browser_version: None,
             os_name: None,
             os_version: None,
+            password_proved_at: Some(issued_at),
         };
         let seeded_session = SeededSession {
             token: seeded_record.token.clone(),
@@ -438,9 +445,10 @@ impl PostgresSessionStore {
 				os_name,
 				os_version,
 				last_active_at,
-				user_id
+				user_id,
+				password_proved_at
 			) VALUES (
-				$1, $2, $3, $3, $4, $5, $6, $7, $8, NULL, $9, $10, $11, $12, $3, $13
+				$1, $2, $3, $3, $4, $5, $6, $7, $8, NULL, $9, $10, $11, $12, $3, $13, $3
 			)
 			"#,
         )
@@ -496,7 +504,8 @@ impl PostgresSessionStore {
 				browser_name,
 				browser_version,
 				os_name,
-				os_version
+				os_version,
+				password_proved_at
 			FROM session
 			WHERE id = $1 AND expires_at > NOW()
 			LIMIT 1
@@ -514,6 +523,7 @@ impl PostgresSessionStore {
             expires_at: row.expires_at,
             platform: normalize_session_platform(row.platform.as_deref()),
             client_id: normalized_session_client_id(row.platform.as_deref(), row.client_id),
+            password_proved_at: row.password_proved_at,
         }))
     }
 
@@ -544,7 +554,8 @@ impl PostgresSessionStore {
 				browser_name,
 				browser_version,
 				os_name,
-				os_version
+				os_version,
+				password_proved_at
 			FROM session
 			WHERE id = $1 AND expires_at > NOW()
 			LIMIT 1
@@ -640,9 +651,10 @@ impl PostgresSessionStore {
 				os_name,
 				os_version,
 				last_active_at,
-				user_id
+				user_id,
+				password_proved_at
 			) VALUES (
-				$1, $2, $3, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $3, $14
+				$1, $2, $3, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $3, $14, $15
 			)
 			"#,
         )
@@ -660,6 +672,7 @@ impl PostgresSessionStore {
         .bind(current.os_name)
         .bind(current.os_version)
         .bind(&current.user_id)
+        .bind(current.password_proved_at)
         .execute(transaction.as_mut())
         .await
         .map_err(|error| database_error(error, "Session store is unavailable"))?;
@@ -885,6 +898,7 @@ fn verify_memory_token(inner: &Arc<SessionServiceInner>, token: &str) -> Option<
         expires_at: session.expires_at,
         platform: session.platform.clone(),
         client_id: session.client_id.clone(),
+        password_proved_at: session.password_proved_at,
     })
 }
 
@@ -914,6 +928,7 @@ fn refresh_memory_session(
         browser_version: None,
         os_name: None,
         os_version: None,
+        password_proved_at: current_session.password_proved_at,
     };
 
     let mut sessions = inner.sessions_by_token.write();
@@ -1107,6 +1122,7 @@ fn issue_memory_session(
         browser_version: None,
         os_name: None,
         os_version: None,
+        password_proved_at: Some(issued_at),
     };
 
     let mut sessions = inner.sessions_by_token.write();
@@ -1150,6 +1166,7 @@ fn issue_memory_session_for_tests(
         browser_version: None,
         os_name: None,
         os_version: None,
+        password_proved_at: Some(issued_at),
     };
 
     inner
@@ -1164,6 +1181,7 @@ fn issue_memory_session_for_tests(
         expires_at: record.expires_at,
         platform: record.platform,
         client_id: record.client_id,
+        password_proved_at: record.password_proved_at,
     }
 }
 

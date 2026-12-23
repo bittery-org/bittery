@@ -3,11 +3,12 @@ use super::{
     encrypted_attachment_storage_size, pending_attachment_upload_expiry,
 };
 use crate::db::enums::VaultRole;
+use crate::domains::sessions::service::VerifiedSession;
 use crate::error::AppErrorCode;
 use crate::test_support::{
     assign_user_to_team, authenticated_json_headers, seed_item, seed_team, seed_user, seed_vault,
-    seed_vault_key, with_api_test_app, with_api_test_app_state, with_test_config,
-    RecordingObjectStorage,
+    seed_vault_key, wait_for_advisory_waiters, with_api_test_app, with_api_test_app_state,
+    with_test_config, RecordingObjectStorage,
 };
 use axum::http::{
     header::{CONTENT_TYPE, ETAG, IF_MATCH},
@@ -579,22 +580,6 @@ async fn seed_attachment(
 		.execute(pool)
 		.await
 		.expect("attachment should seed");
-}
-
-async fn wait_for_advisory_waiters(pool: &PgPool, expected: i64) {
-    for _ in 0..200 {
-        let waiters = query_scalar::<_, i64>(
-            "SELECT COUNT(*)::bigint FROM pg_stat_activity WHERE datname = current_database() AND wait_event = 'advisory'",
-        )
-        .fetch_one(pool)
-        .await
-        .unwrap();
-        if waiters >= expected {
-            return;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-    }
-    panic!("expected {expected} advisory-lock waiters");
 }
 
 async fn mark_item_deleted(pool: &PgPool, item_id: &str) {
@@ -3529,12 +3514,12 @@ async fn create_vault_team_authority_is_read_at_its_turn() {
 			.await
 			.unwrap();
 		let request_pool = app.pool.clone();
-		let request_user_id = fixture.owner_user_id.clone();
+		let request_session = app.issue_session(&fixture.owner_user_id).await;
 		let request = tokio::spawn(async move {
 			super::execute_create_vault_operation(
 				&request_pool,
 				crate::config::DeploymentMode::Cloud,
-				&request_user_id,
+				&request_session,
 				super::CreateVaultOperationInput {
 					operation_id: "locked-team-authority".into(),
 					raw_body: br#"{"name":"Locked authority","vaultType":"team","encryptedVaultKey":"runtime-owner-key","icon":"users"}"#.to_vec(),
@@ -3618,12 +3603,12 @@ async fn create_vault_holds_team_billing_authority_through_its_authorized_commit
             .await
             .unwrap();
         let create_pool = app.pool.clone();
-        let create_user_id = fixture.owner_user_id.clone();
+        let create_session = app.issue_session(&fixture.owner_user_id).await;
         let create = tokio::spawn(async move {
             super::execute_create_vault_operation(
                 &create_pool,
                 crate::config::DeploymentMode::Cloud,
-                &create_user_id,
+                &create_session,
                 super::CreateVaultOperationInput {
                     operation_id: "team-billing-authorized-operation".into(),
                     raw_body: br#"{"name":"Authorized before downgrade","vaultType":"team","encryptedVaultKey":"team-billing-owner-key","icon":"users"}"#.to_vec(),
@@ -3983,13 +3968,13 @@ async fn concurrent_cross_user_shared_vault_admission_serializes_at_the_inclusiv
 			.connect_with(app.pool.connect_options().as_ref().clone())
 			.await
 			.unwrap();
-		let spawn = |user_id: String, operation_id: &'static str, vault_id: &'static str| {
+		let spawn = |session: VerifiedSession, operation_id: &'static str, vault_id: &'static str| {
 			let pool = concurrency_pool.clone();
 			tokio::spawn(async move {
 				super::execute_create_vault_operation(
 					&pool,
 					crate::config::DeploymentMode::Cloud,
-					&user_id,
+					&session,
 					super::CreateVaultOperationInput {
 						operation_id: operation_id.into(),
 						raw_body: format!(r#"{{"name":"Concurrent","vaultType":"team","encryptedVaultKey":"{operation_id}-key","icon":"users"}}"#).into_bytes(),
@@ -4007,7 +3992,7 @@ async fn concurrent_cross_user_shared_vault_admission_serializes_at_the_inclusiv
 			})
 		};
 		let first = spawn(
-			fixture.owner_user_id.clone(),
+			app.issue_session(&fixture.owner_user_id).await,
 			"concurrent-owner-operation",
 			"concurrent-owner-vault",
 		);
@@ -4034,7 +4019,7 @@ async fn concurrent_cross_user_shared_vault_admission_serializes_at_the_inclusiv
 			"first admission did not wait for its turn"
 		);
 		let second = spawn(
-			fixture.admin_user_id.clone(),
+			app.issue_session(&fixture.admin_user_id).await,
 			"concurrent-admin-operation",
 			"concurrent-admin-vault",
 		);
@@ -4216,13 +4201,13 @@ async fn concurrent_distinct_operations_for_one_fresh_vault_id_resolve_apply_the
             .connect_with(app.pool.connect_options().as_ref().clone())
             .await
             .unwrap();
-        let spawn = |user_id: String, operation_id: &'static str| {
+        let spawn = |session: VerifiedSession, operation_id: &'static str| {
             let pool = concurrency_pool.clone();
             tokio::spawn(async move {
                 super::execute_create_vault_operation(
                     &pool,
                     crate::config::DeploymentMode::Cloud,
-                    &user_id,
+                    &session,
                     super::CreateVaultOperationInput {
                         operation_id: operation_id.into(),
                         raw_body: format!(r#"{{"name":"Same Vault","vaultType":"personal","encryptedVaultKey":"{operation_id}-key","icon":"lock"}}"#).into_bytes(),
@@ -4239,9 +4224,15 @@ async fn concurrent_distinct_operations_for_one_fresh_vault_id_resolve_apply_the
                 .await
             })
         };
-        let first = spawn(fixture.owner_user_id.clone(), "concurrent-same-first");
+        let first = spawn(
+            app.issue_session(&fixture.owner_user_id).await,
+            "concurrent-same-first",
+        );
         wait_for_advisory_waiters(&app.pool, 1).await;
-        let second = spawn(fixture.admin_user_id.clone(), "concurrent-same-second");
+        let second = spawn(
+            app.issue_session(&fixture.admin_user_id).await,
+            "concurrent-same-second",
+        );
         wait_for_advisory_waiters(&app.pool, 2).await;
         barrier.commit().await.unwrap();
 
@@ -4328,7 +4319,7 @@ async fn concurrent_distinct_operations_for_one_fresh_vault_id_resolve_apply_the
             let replay = super::execute_create_vault_operation(
                 &app.pool,
                 crate::config::DeploymentMode::Cloud,
-                user_id,
+                &app.issue_session(user_id).await,
                 super::CreateVaultOperationInput {
                     operation_id: operation_id.into(),
                     raw_body: format!(r#"{{"name":"Same Vault","vaultType":"personal","encryptedVaultKey":"{operation_id}-key","icon":"lock"}}"#).into_bytes(),

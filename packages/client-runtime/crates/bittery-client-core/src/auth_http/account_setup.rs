@@ -1,14 +1,15 @@
-//! Signup and Account recovery, the requests that carry no Session.
+//! Signup, Account recovery and the changes to an Account's credentials.
 use super::team_page::{refused_server_answer, server_problem};
 use super::*;
 use crate::server_contract::{
-    RecoveryDataResponse, RecoverySessionRequest, ResetPasswordRequest, SignupRequest,
+    EmailChangeRequest, PasswordChangeRequest, RecoveryDataResponse, RecoveryKeyRequest,
+    RecoverySessionRequest, ResetPasswordRequest, SecretKeyRotationRequest, SignupRequest,
     VerifyRecoveryRequest, VerifyRecoveryResponse,
 };
 use zeroize::{Zeroize, Zeroizing};
 
-/// What the Server's answer to a signup or a password reset proves. Its body is not used: the sign-in
-/// that follows proves the same and more.
+/// What the Server's answer to a signup, a password reset or a credential change proves. Its body is
+/// not used: the sign-in that follows proves the same and more.
 pub(crate) enum SubmissionAnswer {
     Accepted,
     /// The network may deliver a request twice, and the Server refuses the second delivery of one that
@@ -18,7 +19,44 @@ pub(crate) enum SubmissionAnswer {
     Unanswered,
 }
 
+pub(crate) enum CredentialChangeRequest {
+    MasterPassword(PasswordChangeRequest),
+    Email(EmailChangeRequest),
+    SecretKey(SecretKeyRotationRequest),
+    RecoveryKey(RecoveryKeyRequest),
+}
+
 impl AuthHttpClient<'_> {
+    pub(crate) async fn change_credentials(
+        &self,
+        token: &str,
+        request: &CredentialChangeRequest,
+        cancellation: RequestCancellation,
+    ) -> Result<SubmissionAnswer, RuntimeError> {
+        let route = |name| ["api", "v1", "users", "me", name];
+        let dispatch = match request {
+            CredentialChangeRequest::MasterPassword(body) => self.account_dispatch(
+                HttpMethod::Post,
+                &route("password-changes"),
+                Some(token),
+                body,
+            ),
+            CredentialChangeRequest::Email(body) => {
+                self.account_dispatch(HttpMethod::Post, &route("email-changes"), Some(token), body)
+            }
+            CredentialChangeRequest::SecretKey(body) => self.account_dispatch(
+                HttpMethod::Post,
+                &route("secret-key-rotations"),
+                Some(token),
+                body,
+            ),
+            CredentialChangeRequest::RecoveryKey(body) => {
+                self.account_dispatch(HttpMethod::Put, &route("recovery-key"), Some(token), body)
+            }
+        }?;
+        Ok(self.submit(dispatch, cancellation).await)
+    }
+
     /// `None` means that the code is wrong or has expired.
     pub(crate) async fn verify_recovery(
         &self,
@@ -66,8 +104,13 @@ impl AuthHttpClient<'_> {
         request: &SignupRequest,
         cancellation: RequestCancellation,
     ) -> Result<SubmissionAnswer, RuntimeError> {
-        self.submit(&["api", "v1", "auth", "signups"], request, cancellation)
-            .await
+        let dispatch = self.account_dispatch(
+            HttpMethod::Post,
+            &["api", "v1", "auth", "signups"],
+            None,
+            request,
+        )?;
+        Ok(self.submit(dispatch, cancellation).await)
     }
 
     pub(crate) async fn reset_password(
@@ -75,22 +118,21 @@ impl AuthHttpClient<'_> {
         request: &ResetPasswordRequest,
         cancellation: RequestCancellation,
     ) -> Result<SubmissionAnswer, RuntimeError> {
-        self.submit(
+        let dispatch = self.account_dispatch(
+            HttpMethod::Post,
             &["api", "v1", "auth", "recovery-sessions", "reset-password"],
+            None,
             request,
-            cancellation,
-        )
-        .await
+        )?;
+        Ok(self.submit(dispatch, cancellation).await)
     }
 
-    async fn submit<Request: Serialize>(
+    async fn submit(
         &self,
-        path: &[&str],
-        request: &Request,
+        dispatch: HttpDispatch,
         cancellation: RequestCancellation,
-    ) -> Result<SubmissionAnswer, RuntimeError> {
-        let dispatch = self.sessionless_post(path, request)?;
-        Ok(match self.transport.execute(dispatch, cancellation).await {
+    ) -> SubmissionAnswer {
+        match self.transport.execute(dispatch, cancellation).await {
             Ok(HttpResponse::Completed {
                 status: 200..=299,
                 body,
@@ -106,7 +148,7 @@ impl AuthHttpClient<'_> {
                 body,
             }) if status != 408 => SubmissionAnswer::Refused(refusal(status, &headers, &body)),
             _ => SubmissionAnswer::Unanswered,
-        })
+        }
     }
 
     async fn recovery_read<Request: Serialize, Response: DeserializeOwned>(
@@ -115,7 +157,7 @@ impl AuthHttpClient<'_> {
         request: &Request,
         cancellation: RequestCancellation,
     ) -> Result<Response, RuntimeError> {
-        let dispatch = self.sessionless_post(path, request)?;
+        let dispatch = self.account_dispatch(HttpMethod::Post, path, None, request)?;
         match self.transport.execute(dispatch, cancellation).await? {
             HttpResponse::Completed {
                 status: 200,
@@ -146,20 +188,22 @@ impl AuthHttpClient<'_> {
         }
     }
 
-    fn sessionless_post<Request: Serialize>(
+    fn account_dispatch<Request: Serialize>(
         &self,
+        method: HttpMethod,
         path: &[&str],
+        token: Option<&str>,
         request: &Request,
     ) -> Result<HttpDispatch, RuntimeError> {
         let body = serde_json::to_vec(request)
             .map_err(|_| invariant("Account request could not be serialized"))?;
-        let mut headers = self.headers(None)?;
+        let mut headers = self.headers(token)?;
         headers.push(HttpHeader {
             name: "Content-Type".to_owned(),
             value: "application/json".to_owned(),
         });
         Ok(HttpDispatch::new(
-            HttpMethod::Post,
+            method,
             self.endpoint(path)?.into(),
             headers,
             body,

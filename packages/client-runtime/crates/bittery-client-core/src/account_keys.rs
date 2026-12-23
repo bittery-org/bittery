@@ -14,20 +14,20 @@ use zeroize::Zeroizing;
 
 use crate::{
     authentication::{srp_client, srp_private_key},
+    server_contract::EncryptedVaultKeyRequest,
     RuntimeError, RuntimeErrorCode,
 };
 
 pub(crate) type MasterUnlockKey = Zeroizing<[u8; 32]>;
 
-/// Everything that follows from a master password, a Secret Key and a Recovery Key. It has no `Debug`,
-/// because it owns the master unlock key.
+/// Everything that follows from a master password and a Secret Key. It has no `Debug`, because it owns
+/// the master unlock key.
 pub(crate) struct AccountCredentials {
     pub(crate) kdf_profile: KdfProfile,
     pub(crate) srp_salt: String,
     pub(crate) srp_verifier: String,
-    /// The master key, sealed under the Recovery Key.
-    pub(crate) encrypted_master_key: String,
     pub(crate) master_unlock_key: MasterUnlockKey,
+    master_key: Zeroizing<[u8; 32]>,
 }
 
 impl AccountCredentials {
@@ -35,13 +35,9 @@ impl AccountCredentials {
         email: &str,
         master_password: &str,
         secret_key: &str,
-        recovery_key: &str,
     ) -> Result<Self, RuntimeError> {
         let kdf_profile = current_kdf_profile();
-        let master_key = Zeroizing::new(
-            derive_master_key(master_password, secret_key, email, &kdf_profile)
-                .map_err(|_| failure("Account keys could not be derived"))?,
-        );
+        let master_key = account_master_key(email, master_password, secret_key, &kdf_profile)?;
         let keys = derive_keys_from_master_key(master_key.as_slice(), email)
             .map_err(|_| failure("Account keys could not be derived"))?;
         let srp = srp_client();
@@ -49,14 +45,97 @@ impl AccountCredentials {
         let srp_verifier = srp_private_key(&srp, &srp_salt, &keys.auth_key)
             .and_then(|private_key| srp.derive_verifier(&private_key))
             .map_err(|_| failure("SRP verifier could not be derived"))?;
-        let encrypted_master_key = encrypt_master_key(master_key.as_slice(), recovery_key, email)
-            .map_err(|_| failure("Master key could not be sealed"))?;
         Ok(Self {
             kdf_profile,
             srp_salt,
             srp_verifier,
-            encrypted_master_key: write_envelope(&encrypted_master_key)?,
             master_unlock_key: Zeroizing::new(keys.master_unlock_key),
+            master_key,
+        })
+    }
+
+    /// What the Server keeps for a recovery: the master key, sealed under the Recovery Key.
+    pub(crate) fn seal_for_recovery(
+        &self,
+        recovery_key: &str,
+        email: &str,
+    ) -> Result<String, RuntimeError> {
+        seal_master_key(&self.master_key, recovery_key, email)
+    }
+}
+
+/// The same for the credentials that an Account already has.
+pub(crate) fn seal_existing_for_recovery(
+    email: &str,
+    master_password: &str,
+    secret_key: &str,
+    kdf_profile: &KdfProfile,
+    recovery_key: &str,
+) -> Result<String, RuntimeError> {
+    let master_key = account_master_key(email, master_password, secret_key, kdf_profile)?;
+    seal_master_key(&master_key, recovery_key, email)
+}
+
+fn account_master_key(
+    email: &str,
+    master_password: &str,
+    secret_key: &str,
+    kdf_profile: &KdfProfile,
+) -> Result<Zeroizing<[u8; 32]>, RuntimeError> {
+    derive_master_key(master_password, secret_key, email, kdf_profile)
+        .map(Zeroizing::new)
+        .map_err(|_| failure("Account keys could not be derived"))
+}
+
+fn seal_master_key(
+    master_key: &[u8; 32],
+    recovery_key: &str,
+    email: &str,
+) -> Result<String, RuntimeError> {
+    let encrypted = encrypt_master_key(master_key, recovery_key, email)
+        .map_err(|_| failure("Master key could not be sealed"))?;
+    write_envelope(&encrypted)
+}
+
+/// An Account's private key and owned Vault keys, sealed for a new master unlock key.
+pub(crate) struct ResealedAccountKeys {
+    pub(crate) encrypted_private_key: String,
+    pub(crate) encrypted_vault_keys: Vec<EncryptedVaultKeyRequest>,
+}
+
+impl ResealedAccountKeys {
+    /// A member's Vault key is sealed for their public key and stays as it is.
+    pub(crate) fn create<'a>(
+        user_id: &str,
+        encrypted_private_key: &str,
+        vault_keys: impl IntoIterator<Item = (&'a str, &'a str)>,
+        old_master_unlock_key: &[u8; 32],
+        new_master_unlock_key: &[u8; 32],
+    ) -> Result<Self, RuntimeError> {
+        let private_key = open_private_key(encrypted_private_key, old_master_unlock_key)?;
+        let encrypted_vault_keys = vault_keys
+            .into_iter()
+            .filter(|(_, encrypted_vault_key)| is_owner_vault_key(encrypted_vault_key))
+            .map(|(vault_id, encrypted_vault_key)| {
+                let (encrypted_vault_key, context) = reseal_owner_vault_key(
+                    encrypted_vault_key,
+                    vault_id,
+                    user_id,
+                    old_master_unlock_key,
+                    new_master_unlock_key,
+                )?;
+                Ok(EncryptedVaultKeyRequest {
+                    vault_id: context.vault_id,
+                    encrypted_vault_key,
+                    // The Server refuses a key that was replaced since it was read.
+                    vault_key_version: i32::try_from(context.key_version)
+                        .map_err(|_| failure("a Vault key names an impossible version"))?,
+                })
+            })
+            .collect::<Result<_, RuntimeError>>()?;
+        Ok(Self {
+            encrypted_private_key: seal_private_key(&private_key, new_master_unlock_key)?,
+            encrypted_vault_keys,
         })
     }
 }
@@ -118,7 +197,7 @@ pub(crate) fn open_with_recovery_key(
     Ok(Some(Zeroizing::new(keys.master_unlock_key)))
 }
 
-pub(crate) fn seal_private_key(
+fn seal_private_key(
     private_key: &str,
     master_unlock_key: &[u8; 32],
 ) -> Result<String, RuntimeError> {
@@ -166,7 +245,7 @@ pub(crate) fn open_owner_vault_key(
 
 /// Seals an owner's Vault key for a new master unlock key. The Vault, the User and the key version stay,
 /// because the Vault is read with them. The context comes back with the key: it names that version.
-pub(crate) fn reseal_owner_vault_key(
+fn reseal_owner_vault_key(
     encrypted_vault_key: &str,
     vault_id: &str,
     user_id: &str,

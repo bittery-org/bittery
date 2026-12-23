@@ -327,7 +327,6 @@ fn seed_restartable_catalog(harness: &Harness) {
         1,
         1,
         false,
-        false,
         bittery_crypto_core::current_kdf_profile(),
         None,
     )
@@ -1475,6 +1474,12 @@ fn seed_secrets(platform: &PlatformPort) {
                 format!("{prefix}:account:9:account-1:incarnation:13:incarnation-1:quick-unlock"),
             ),
             (
+                "deviceSecret",
+                format!(
+                    "{prefix}:account:9:account-1:incarnation:13:incarnation-1:biometric-unlock"
+                ),
+            ),
+            (
                 "sessionSecret",
                 format!(
                     "{prefix}:account:9:account-1:incarnation:13:incarnation-1:current-session"
@@ -1547,8 +1552,9 @@ async fn a_removal_interrupted_earlier_keeps_the_account_listed_without_its_secr
             teardown_status(&harness.runtime, remove_account_1()).await,
             TeardownStatus::Incomplete
         );
-        assert!(!has_key(&harness.platform, "quick-unlock"));
-        assert!(!has_key(&harness.platform, "current-session"));
+        for secret in ["quick-unlock", "biometric-unlock", "current-session"] {
+            assert!(!has_key(&harness.platform, secret), "{secret} goes first");
+        }
 
         let restarted = restart(&harness);
         restarted.open().await.unwrap();
@@ -1565,19 +1571,12 @@ async fn a_removal_interrupted_earlier_keeps_the_account_listed_without_its_secr
 async fn an_interrupted_wipe_never_looks_finished_and_a_second_one_finishes_it() {
     for fault in [Fault::Host, Fault::Replica] {
         let harness = opened_with_one_account(fault).await;
-        harness.platform.values.lock().unwrap().insert(
-            (
-                "deviceSecret".into(),
-                "bittery:runtime:platform-storage:device-key".into(),
-            ),
-            "secret".into(),
-        );
         assert_eq!(
             teardown_status(&harness.runtime, RuntimeRequest::Wipe).await,
             TeardownStatus::Incomplete
         );
         assert!(has_key(&harness.platform, "device-catalog"));
-        for secret in ["device-key", "quick-unlock", "current-session"] {
+        for secret in ["quick-unlock", "biometric-unlock", "current-session"] {
             assert!(!has_key(&harness.platform, secret), "{secret} goes first");
         }
 

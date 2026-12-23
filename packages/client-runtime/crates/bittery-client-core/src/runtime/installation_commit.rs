@@ -2,12 +2,13 @@
 //! Callers retain catalog and Account execution admission and own final access publication.
 use super::*;
 use crate::platform_storage::{
-    AccountMetadataDocument, CurrentSessionDocument, QuickUnlockDocument,
+    AccountMetadataDocument, BiometricUnlockDocument, CurrentSessionDocument, QuickUnlockDocument,
 };
 
 pub(super) struct InstallationDocuments<'a> {
     pub metadata: &'a AccountMetadataDocument,
     pub quick_unlock: Option<&'a QuickUnlockDocument>,
+    pub biometric_unlock: Option<&'a BiometricUnlockDocument>,
     pub current_session: Option<&'a CurrentSessionDocument>,
 }
 
@@ -72,6 +73,12 @@ impl Runtime {
             if let Some(quick_unlock) = documents.quick_unlock {
                 self.platform_storage
                     .store_quick_unlock(quick_unlock)
+                    .await?;
+                self.ensure_not_closed()?;
+            }
+            if let Some(biometric_unlock) = documents.biometric_unlock {
+                self.platform_storage
+                    .store_biometric_unlock(biometric_unlock)
                     .await?;
                 self.ensure_not_closed()?;
             }

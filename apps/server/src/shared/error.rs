@@ -18,6 +18,7 @@ pub enum AppErrorCode {
     RetryableConflict,
     VaultKeySuperseded,
     AttachmentQuotaExceeded,
+    RecentSignInRequired,
     #[serde(rename = "TOO_MANY_REQUESTS")]
     TooManyRequests,
     #[serde(rename = "PAYLOAD_TOO_LARGE")]
@@ -92,6 +93,13 @@ impl AppError {
         Self {
             code: AppErrorCode::AttachmentQuotaExceeded,
             message: message.into(),
+        }
+    }
+
+    pub(crate) fn recent_sign_in_required() -> Self {
+        Self {
+            code: AppErrorCode::RecentSignInRequired,
+            message: "Sign in again before you change how your account is opened.".to_owned(),
         }
     }
 

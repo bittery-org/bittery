@@ -20,8 +20,9 @@ use crate::db::enums::{BillingPlan, TeamType};
 use crate::domains::auth::email::emailed_code_capture;
 use crate::test_support::{
     assign_user_to_team, authenticated_json_headers, install_account_deletion_after_decision_hook,
-    install_account_deletion_before_commit_hook, seed_team, seed_user, seed_vault, seed_vault_key,
-    with_api_test_app, with_api_test_app_state, with_raw_test_db, with_test_config, ApiTestApp,
+    install_account_deletion_before_commit_hook, overtaken_by, seed_team, seed_user, seed_vault,
+    seed_vault_key, wait_for_advisory_waiters, with_api_test_app, with_api_test_app_state,
+    with_raw_test_db, with_test_config, ApiTestApp,
 };
 use crate::{db::events::hash_token, domains::sessions::service::now_utc};
 use time::{Duration, OffsetDateTime};
@@ -1129,6 +1130,102 @@ async fn auth_account_mutations_update_credentials_and_revoke_sessions() {
             assert_eq!(stored_hint.as_deref(), Some("stored-hint"));
         },
     )
+    .await;
+}
+
+#[tokio::test]
+async fn a_credential_change_needs_a_recent_sign_in() {
+    with_api_test_app("credential_change_recent_sign_in", |app| async move {
+        let fixture = build_seeded_auth_account_fixture(&app.pool, "recent").await;
+        let next = build_auth_crypto_fixture("recent-next", "next-pass");
+        let credentials = |extra: serde_json::Value| {
+            let mut body = json!({
+                "srpSalt": next.srp_salt,
+                "srpVerifier": next.srp_verifier,
+                "encryptedPrivateKey": next.encrypted_private_key,
+                "encryptedVaultKeys": [{ "vaultId": fixture.vault_id, "encryptedVaultKey": "rewrapped", "vaultKeyVersion": 1 }],
+                "kdfParams": floor_kdf_params_json(),
+            });
+            body.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            body
+        };
+        let user = || async {
+            sqlx::query_as::<_, (String, String, Option<String>, Option<String>)>(
+                "SELECT email, srp_verifier, secret_key_hint, encrypted_master_key FROM \"user\" WHERE id = $1",
+            )
+            .bind(&fixture.user_id)
+            .fetch_one(&app.pool)
+            .await
+            .unwrap()
+        };
+        for (method, change, body) in [
+            (
+                Method::PUT,
+                "recovery-key",
+                json!({ "encryptedMasterKey": "sealed", "recoveryKeyHint": "R1-ABCDEF" }),
+            ),
+            (Method::POST, "password-changes", credentials(json!({}))),
+            (
+                Method::POST,
+                "email-changes",
+                credentials(json!({ "newEmail": "recent-new@example.com" })),
+            ),
+            (
+                Method::POST,
+                "secret-key-rotations",
+                credentials(json!({ "secretKeyHint": next.secret_key_hint })),
+            ),
+        ] {
+            let path = format!("/api/v1/users/me/{change}");
+            let send = |token: String| {
+                app.api_json(
+                    method.clone(),
+                    &path,
+                    Some(body.clone()),
+                    authenticated_json_headers(&token),
+                )
+            };
+            let before = user().await;
+            for signed_in in ["now() - interval '11 minutes'", "NULL"] {
+                let session = app.issue_session(&fixture.user_id).await;
+                query(sqlx::AssertSqlSafe(format!(
+                    "UPDATE session SET password_proved_at = {signed_in} WHERE id = $1"
+                )))
+                .bind(&session.session_id)
+                .execute(&app.pool)
+                .await
+                .unwrap();
+                let renewed = app
+                    .api_json(
+                        Method::POST,
+                        "/api/v1/sessions/current/refresh",
+                        None,
+                        authenticated_json_headers(&session.token),
+                    )
+                    .await;
+                let renewed = renewed.body["token"].as_str().unwrap().to_owned();
+
+                let refused = send(renewed).await;
+
+                refused.assert_contract_status();
+                assert_eq!(refused.status, StatusCode::FORBIDDEN, "{change}");
+                assert_eq!(refused.body["code"], "RECENT_SIGN_IN_REQUIRED", "{change}");
+                assert_eq!(user().await, before, "{change}");
+            }
+
+            let session = app.issue_session(&fixture.user_id).await;
+            query("UPDATE session SET password_proved_at = now() - interval '9 minutes' WHERE id = $1")
+                .bind(&session.session_id)
+                .execute(&app.pool)
+                .await
+                .unwrap();
+            let accepted = send(session.token).await;
+            assert_eq!(accepted.status, StatusCode::OK, "{change}: {}", accepted.body);
+            assert_ne!(user().await, before, "{change}");
+        }
+    })
     .await;
 }
 
@@ -4532,70 +4629,90 @@ async fn verifier_mutations_reject_every_noncurrent_kdf_profile() {
     .await;
 }
 
+/// Everything that replaces the master unlock key.
+const NEW_MASTER_UNLOCK_KEY: [&str; 4] = [
+    "email-changes",
+    "password-changes",
+    "secret-key-rotations",
+    "recovery",
+];
+
+/// The path, body and headers of such a change, which covers the Account's own Vault.
+async fn credential_change(
+    app: &ApiTestApp,
+    fixture: &AuthAccountFixture,
+    change: &str,
+) -> (String, serde_json::Value, HeaderMap) {
+    let next = build_auth_crypto_fixture("next", "next-pass");
+    let mut body = json!({
+        "srpSalt": next.srp_salt,
+        "srpVerifier": next.srp_verifier,
+        "encryptedPrivateKey": next.encrypted_private_key,
+        "encryptedVaultKeys": [{ "vaultId": fixture.vault_id, "encryptedVaultKey": "rewrapped", "vaultKeyVersion": 1 }],
+        "kdfParams": floor_kdf_params_json(),
+    });
+    if change == "recovery" {
+        app.api_json(
+            Method::POST,
+            "/api/v1/auth/recovery-verifications",
+            Some(json!({ "email": fixture.email })),
+            unauthenticated_json_headers(),
+        )
+        .await;
+        let code = latest_recovery_code(&app.pool, &fixture.email).await;
+        let verified = app
+            .api_json(
+                Method::POST,
+                "/api/v1/auth/recovery-verifications/verify",
+                Some(json!({ "email": fixture.email, "code": code })),
+                unauthenticated_json_headers(),
+            )
+            .await;
+        body["recoveryToken"] = verified.body["recoveryToken"].clone();
+        body["encryptedMasterKey"] = json!(next.encrypted_master_key);
+        body["recoveryKeyHint"] = json!(next.recovery_key_hint);
+        return (
+            "/api/v1/auth/recovery-sessions/reset-password".to_owned(),
+            body,
+            unauthenticated_json_headers(),
+        );
+    }
+    if change == "email-changes" {
+        body["newEmail"] = json!("next@example.com");
+    }
+    if change == "secret-key-rotations" {
+        body["secretKeyHint"] = json!(next.secret_key_hint);
+    }
+    let session = app.issue_session(&fixture.user_id).await;
+    (
+        format!("/api/v1/users/me/{change}"),
+        body,
+        authenticated_json_headers(&session.token),
+    )
+}
+
 /// A plan holds its owner's own key under the master unlock key of that time. Finalizing it after
 /// the change would lock the owner out of the Vault. Each plan is created while the change waits.
 #[tokio::test]
 async fn a_new_master_unlock_key_ends_the_open_rotation_plans() {
     const PLANS: &str = "INSERT INTO vault_key_rotation_plan (id, vault_id, initiator_user_id, expected_key_version, idle_expires_at, absolute_expires_at, completed_at) SELECT kind || vk.user_id, vk.vault_id, vk.user_id, 1, now() + interval '1 hour', now() + interval '1 day', CASE kind WHEN 'done-' THEN now() END FROM vault_key vk, (VALUES ('open-'), ('done-')) kinds(kind)";
-    for change in [
-        "email-changes",
-        "password-changes",
-        "secret-key-rotations",
-        "recovery",
-    ] {
+    for change in NEW_MASTER_UNLOCK_KEY {
         with_default_cloud_auth_config(async {
             with_api_test_app("credential_change_plans", |app| async move {
                 let fixture = build_seeded_auth_account_fixture(&app.pool, "plans").await;
                 seed_user(&app.pool, "other", "Other", "other@example.com").await;
-                seed_vault_key(&app.pool, "other-key", &fixture.vault_id, "other", "k", "admin")
-                    .await;
-                let next = build_auth_crypto_fixture("plans-next", "next-pass");
-                let mut body = json!({
-                    "srpSalt": next.srp_salt,
-                    "srpVerifier": next.srp_verifier,
-                    "encryptedPrivateKey": next.encrypted_private_key,
-                    "encryptedVaultKeys": [{ "vaultId": fixture.vault_id, "encryptedVaultKey": "rewrapped", "vaultKeyVersion": 1 }],
-                    "kdfParams": floor_kdf_params_json(),
-                });
-                let (path, headers) = if change == "recovery" {
-                    app.api_json(
-                        Method::POST,
-                        "/api/v1/auth/recovery-verifications",
-                        Some(json!({ "email": fixture.email })),
-                        unauthenticated_json_headers(),
-                    )
-                    .await;
-                    let code = latest_recovery_code(&app.pool, &fixture.email).await;
-                    let verified = app
-                        .api_json(
-                            Method::POST,
-                            "/api/v1/auth/recovery-verifications/verify",
-                            Some(json!({ "email": fixture.email, "code": code })),
-                            unauthenticated_json_headers(),
-                        )
-                        .await;
-                    body["recoveryToken"] = verified.body["recoveryToken"].clone();
-                    body["encryptedMasterKey"] = json!(next.encrypted_master_key);
-                    body["recoveryKeyHint"] = json!(next.recovery_key_hint);
-                    (
-                        "/api/v1/auth/recovery-sessions/reset-password".to_owned(),
-                        unauthenticated_json_headers(),
-                    )
-                } else {
-                    if change == "email-changes" {
-                        body["newEmail"] = json!("plans-new@example.com");
-                    }
-                    if change == "secret-key-rotations" {
-                        body["secretKeyHint"] = json!(next.secret_key_hint);
-                    }
-                    let session = app.issue_session(&fixture.user_id).await;
-                    (
-                        format!("/api/v1/users/me/{change}"),
-                        authenticated_json_headers(&session.token),
-                    )
-                };
+                seed_vault_key(
+                    &app.pool,
+                    "other-key",
+                    &fixture.vault_id,
+                    "other",
+                    "k",
+                    "admin",
+                )
+                .await;
+                let (path, body, headers) = credential_change(&app, &fixture, change).await;
 
-                let answer = crate::test_support::overtaken_by(
+                let answer = overtaken_by(
                     &app.pool,
                     PLANS,
                     app.api_json(Method::POST, &path, Some(body), headers),
@@ -4610,6 +4727,124 @@ async fn a_new_master_unlock_key_ends_the_open_rotation_plans() {
                         .unwrap();
                 left.retain(|id| !id.ends_with("other"));
                 assert_eq!(left, [format!("done-{}", fixture.user_id)], "{change}");
+            })
+            .await;
+        })
+        .await;
+    }
+}
+
+/// Another device creates a Vault while the change waits. Its key would be lost with the old master
+/// unlock key. The key of a Vault that somebody shared needs no new wrapping.
+#[tokio::test]
+async fn a_change_that_leaves_an_own_vault_key_behind_is_refused() {
+    const CREATED: &str = r#"WITH created AS (INSERT INTO vault (id, name, type, created_by_id) SELECT 'created_vault', 'Created', 'personal', id FROM "user" WHERE id = 'auth_user_covered' RETURNING id, created_by_id) INSERT INTO vault_key (id, vault_id, user_id, encrypted_vault_key, role) SELECT 'created-key', id, created_by_id, '{"version":1}', 'owner' FROM created"#;
+    const STATE: &str = r#"SELECT concat_ws(' ', email, srp_verifier, secret_key_hint, encrypted_master_key, encrypted_private_key, (SELECT string_agg(encrypted_vault_key, ' ' ORDER BY vault_id) FROM vault_key WHERE user_id = 'auth_user_covered' AND vault_id != 'created_vault'), (SELECT COUNT(*) FROM session)) FROM "user" WHERE id = 'auth_user_covered'"#;
+    for change in NEW_MASTER_UNLOCK_KEY {
+        with_default_cloud_auth_config(async {
+            with_api_test_app("credential_change_coverage", |app| async move {
+                let fixture = build_seeded_auth_account_fixture(&app.pool, "covered").await;
+                seed_user(&app.pool, "other", "Other", "other@example.com").await;
+                seed_vault(&app.pool, "shared", "Shared", "personal", "other", None).await;
+                seed_vault_key(&app.pool, "shared-key", "shared", &fixture.user_id, "c2hhcmVk", "member").await;
+                let (path, mut body, headers) = credential_change(&app, &fixture, change).await;
+                let state = || async {
+                    query_scalar::<_, String>(STATE).fetch_one(&app.pool).await.unwrap()
+                };
+                let before = state().await;
+
+                let refused = overtaken_by(
+                    &app.pool,
+                    CREATED,
+                    app.api_json(Method::POST, &path, Some(body.clone()), headers.clone()),
+                )
+                .await;
+
+                refused.assert_contract_status();
+                assert_eq!(refused.status, StatusCode::CONFLICT, "{change}: {}", refused.body);
+                assert_eq!(refused.body["code"], "VAULT_KEY_SUPERSEDED", "{change}");
+                assert_eq!(state().await, before, "{change}");
+
+                body["encryptedVaultKeys"].as_array_mut().unwrap().push(
+                    json!({ "vaultId": "created_vault", "encryptedVaultKey": "rewrapped too", "vaultKeyVersion": 1 }),
+                );
+                let complete = app.api_json(Method::POST, &path, Some(body), headers).await;
+
+                assert_eq!(complete.status, StatusCode::OK, "{change}: {}", complete.body);
+                let keys: Vec<String> = query_scalar(
+                    "SELECT encrypted_vault_key FROM vault_key WHERE user_id = $1 ORDER BY vault_id",
+                )
+                .bind(&fixture.user_id)
+                .fetch_all(&app.pool)
+                .await
+                .unwrap();
+                assert_eq!(keys, ["rewrapped", "rewrapped too", "c2hhcmVk"], "{change}");
+            })
+            .await;
+        })
+        .await;
+    }
+}
+
+/// Both requests were let in with a Session that the change ahead of them ends.
+#[tokio::test]
+async fn requests_that_wait_behind_a_credential_change_are_refused() {
+    for change in NEW_MASTER_UNLOCK_KEY {
+        with_default_cloud_auth_config(async {
+            with_api_test_app("credential_change_waiting", |app| async move {
+                let fixture = build_seeded_auth_account_fixture(&app.pool, "waiting").await;
+                let (path, body, headers) = credential_change(&app, &fixture, change).await;
+                let mut create_headers =
+                    authenticated_json_headers(&app.issue_session(&fixture.user_id).await.token);
+                create_headers.insert("idempotency-key", HeaderValue::from_static("create"));
+                let recovery_key_headers =
+                    authenticated_json_headers(&app.issue_session(&fixture.user_id).await.token);
+                let barrier = crate::db::events::begin_sync_event_transaction(&app.pool)
+                    .await
+                    .unwrap();
+                // Each one queues before the next is sent, and the lock goes to them in that order.
+                let after = |waiting: i64| wait_for_advisory_waiters(&app.pool, waiting);
+
+                let (changed, created, stored, ()) = tokio::join!(
+                    app.api_json(Method::POST, &path, Some(body), headers),
+                    async {
+                        after(1).await;
+                        app.api_json(
+                            Method::PUT,
+                            "/api/v1/vaults/late_vault",
+                            Some(json!({ "name": "Late", "vaultType": "personal", "encryptedVaultKey": "{}", "icon": "lock" })),
+                            create_headers,
+                        )
+                        .await
+                    },
+                    async {
+                        after(2).await;
+                        app.api_json(
+                            Method::PUT,
+                            "/api/v1/users/me/recovery-key",
+                            Some(json!({ "encryptedMasterKey": "late", "recoveryKeyHint": "R1-LATE" })),
+                            recovery_key_headers,
+                        )
+                        .await
+                    },
+                    async {
+                        after(3).await;
+                        barrier.commit().await.unwrap();
+                    },
+                );
+
+                assert_eq!(changed.status, StatusCode::OK, "{change}: {}", changed.body);
+                for refused in [created, stored] {
+                    refused.assert_contract_status();
+                    assert_eq!(refused.status, StatusCode::UNAUTHORIZED, "{change}: {}", refused.body);
+                }
+                let left: (i64, i64) = sqlx::query_as(
+                    "SELECT (SELECT COUNT(*) FROM vault WHERE id = 'late_vault'), (SELECT COUNT(*) FROM \"user\" WHERE encrypted_master_key = 'late')",
+                )
+                .fetch_one(&app.pool)
+                .await
+                .unwrap();
+                assert_eq!(left, (0, 0), "{change}");
             })
             .await;
         })

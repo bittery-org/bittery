@@ -177,8 +177,7 @@ test("each stored value lives in the store that owns it, and no legacy credentia
 		Object.keys(store).filter((key) => key.startsWith(RUNTIME_STORAGE_PREFIX));
 	const runtimeLocalKeys = runtimeKeys(local);
 	expect(runtimeLocalKeys).toContain(`${RUNTIME_STORAGE_PREFIX}device-catalog`);
-	expect(runtimeLocalKeys).toContain(`${RUNTIME_STORAGE_PREFIX}device-key`);
-	expect(runtimeLocalKeys).toHaveLength(4);
+	expect(runtimeLocalKeys).toHaveLength(3);
 	expect(
 		runtimeLocalKeys
 			.filter((key) => key.startsWith(runtimeAccountPrefix))

@@ -230,7 +230,6 @@ travelEvidence: NativeTravelEvidence
  */
 export interface NativeAccountProfile {
 addedAtMs: string
-biometricEnabled: boolean
 email: string
 lastActiveAtMs: string
 name: string

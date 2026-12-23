@@ -19,7 +19,7 @@ export function SecretInput({
 				type="button"
 				variant="ghost"
 				size="icon"
-				className="absolute top-0 right-0 h-10 w-10 text-muted-foreground hover:text-foreground"
+				className="absolute top-0 right-0 h-full w-10 text-muted-foreground hover:text-foreground"
 				onClick={() => setVisible(!visible)}
 			>
 				{visible ? <EyeOff size={16} /> : <Eye size={16} />}

@@ -987,6 +987,22 @@ pub(crate) async fn overtaken_by<T>(
     request.await
 }
 
+pub(crate) async fn wait_for_advisory_waiters(pool: &PgPool, expected: i64) {
+    for _ in 0..200 {
+        let waiters = query_scalar::<_, i64>(
+            "SELECT COUNT(*)::bigint FROM pg_stat_activity WHERE datname = current_database() AND wait_event = 'advisory'",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        if waiters >= expected {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("expected {expected} advisory-lock waiters");
+}
+
 /// Provision an empty test database WITHOUT running migrations.
 ///
 /// Used by migration-level tests that need to apply the migration chain

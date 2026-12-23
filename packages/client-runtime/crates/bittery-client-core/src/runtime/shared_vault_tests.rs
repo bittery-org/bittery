@@ -158,7 +158,7 @@ async fn rsa_member_can_create_and_read_after_real_account_installation() {
     );
 }
 
-fn items(runtime: &Runtime, account_id: &AccountId) -> Vec<crate::ItemProjection> {
+pub(super) fn items(runtime: &Runtime, account_id: &AccountId) -> Vec<crate::ItemProjection> {
     let projection = runtime
         .projection(&ObservationRequest::Items {
             account_id: account_id.clone(),

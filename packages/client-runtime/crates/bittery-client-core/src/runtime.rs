@@ -47,6 +47,7 @@ mod create_tests;
 mod create_vault;
 #[cfg(test)]
 mod create_vault_tests;
+mod credential_change;
 mod current_user;
 #[cfg(test)]
 mod current_user_tests;
@@ -122,17 +123,19 @@ pub use teardown::{TeardownHostCleanup, TeardownHostCleanupRequest, TeardownHost
 use crate::replica::PlanResult;
 use crate::{
     auth_http::{AuthClientConfig, AuthHttpClient},
-    authentication::{authenticate, AuthenticationInput, VerifiedAuthentication},
+    authentication::{
+        authenticate, credentials_rejected, AuthenticationInput, VerifiedAuthentication,
+    },
     authentication_installation::{
-        prepare_authenticated_installation, prepare_quick_unlock, unwrap_master_unlock_key,
-        AuthenticationInstallationEvidence, Clock, InstallationEntropy, PreparedQuickUnlock,
-        SystemClock, SystemInstallationEntropy,
+        prepare_authenticated_installation, prepare_quick_unlock, seal_biometric_unlock,
+        unwrap_master_unlock_key, AuthenticationInstallationEvidence, Clock, InstallationEntropy,
+        PreparedQuickUnlock, SystemClock, SystemInstallationEntropy,
     },
     device_timer::{DeviceTimer, SystemDeviceTimer},
     http_transport::{HttpTransport, SerializedHttpExecutor},
     platform_storage::{
-        DeviceCatalogAccount, DeviceCatalogDocument, DeviceKeyDocument,
-        PendingAccountInstallIntent, PlatformStorage, SerializedPlatformStorageExecutor,
+        DeviceCatalogAccount, DeviceCatalogDocument, PendingAccountInstallIntent, PlatformStorage,
+        SerializedPlatformStorageExecutor,
     },
     replica::{
         AuthorityVaultRole, AuthorityVaultType, GuardedCommitPlan, InMemoryReplica,
@@ -1107,6 +1110,12 @@ impl Runtime {
         ) {
             return Box::pin(self.request_account_setup(request, cancellation)).await;
         }
+        if matches!(
+            &request,
+            RuntimeRequest::PrepareAccountKey { .. } | RuntimeRequest::ChangeCredentials { .. }
+        ) {
+            return Box::pin(self.request_credential_change(request, cancellation)).await;
+        }
         self.request_in_local_scope(request, cancellation, before_acceptance, accepted)
             .await
     }
@@ -1348,7 +1357,9 @@ impl Runtime {
             | RuntimeRequest::CompleteSignup { .. }
             | RuntimeRequest::VerifyRecovery { .. }
             | RuntimeRequest::RecoverAccount { .. }
-            | RuntimeRequest::DiscardAccountSetup => {
+            | RuntimeRequest::DiscardAccountSetup
+            | RuntimeRequest::PrepareAccountKey { .. }
+            | RuntimeRequest::ChangeCredentials { .. } => {
                 unreachable!("Signing in and up is handled before ordinary admission")
             }
             RuntimeRequest::LocalSecuritySettings { .. }
@@ -2254,7 +2265,6 @@ impl Runtime {
                 "A3".into(),
                 1_777_500_000_000,
                 1_777_500_000_000,
-                false,
                 true,
                 bittery_crypto_core::current_kdf_profile(),
                 None,
@@ -2369,7 +2379,6 @@ impl Runtime {
                 "A3".into(),
                 1_777_500_000_000,
                 1_777_500_000_000,
-                false,
                 true,
                 bittery_crypto_core::current_kdf_profile(),
                 None,
@@ -2454,7 +2463,6 @@ impl Runtime {
         self.platform_storage
             .store_device_catalog(&catalog.with_accounts(catalog_accounts)?)
             .await?;
-        self.ensure_device_key(&SystemInstallationEntropy).await?;
         Ok(())
     }
 

@@ -184,53 +184,6 @@ async function unlock(page: Page, user: TestUser): Promise<void> {
 }
 
 /**
- * Reads the Secret Key of a transitional browser Account. Only the Settings dialogs that still
- * run in TypeScript write one. Key scheme: `packages/storage/src/keys.ts`.
- */
-export async function readSecretKey(page: Page): Promise<string> {
-	const deadline = Date.now() + 15000;
-	for (;;) {
-		const secretKey = await page.evaluate(() => {
-			const suffix = "_secret_key";
-			const stored = Object.keys(localStorage)
-				.filter((key) => key.startsWith("bittery_account_"))
-				.filter((key) => key.endsWith(suffix))
-				.map((key) => ({
-					accountId: key.slice("bittery_account_".length, -suffix.length),
-					value: localStorage.getItem(key),
-				}))
-				.filter((entry): entry is { accountId: string; value: string } =>
-					Boolean(entry.value),
-				);
-			if (stored.length === 0) {
-				return null;
-			}
-			// A full sign-in mints a fresh accountId and leaves the previous
-			// account's Secret Key behind, so the active pointer decides; the
-			// single-entry fallback only covers a pointer that has not caught up.
-			const activeAccountId = localStorage.getItem("bittery_active_account");
-			const active = stored.find(
-				(entry) => entry.accountId === activeAccountId,
-			);
-			if (active) {
-				return active.value;
-			}
-			return stored.length === 1 ? (stored[0]?.value ?? null) : null;
-		});
-		if (secretKey) {
-			return secretKey;
-		}
-		if (Date.now() >= deadline) {
-			const keys = await page.evaluate(() => Object.keys(localStorage));
-			throw new Error(
-				`No Secret Key in localStorage - signup did not finish, or several accounts are stored and none is the active one.\nlocalStorage keys: ${JSON.stringify(keys, null, 2)}`,
-			);
-		}
-		await page.waitForTimeout(250);
-	}
-}
-
-/**
  * Complete cloud signup and land on `/home`.
  *
  * Returns the same user object with `secretKey` filled in, so the caller can
