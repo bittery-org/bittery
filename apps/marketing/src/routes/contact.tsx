@@ -3,7 +3,6 @@ import {
 	ArrowRight,
 	Building2,
 	Clock,
-	Github,
 	Globe,
 	Mail,
 	MapPin,
@@ -11,6 +10,7 @@ import {
 	Shield,
 } from "lucide-react";
 import { motion } from "motion/react";
+import { GitHubIcon } from "@/components/landing/platform-icons";
 import { Button } from "@/components/ui/button";
 import { seo } from "@/lib/seo";
 import { signupUrl } from "@/lib/urls";
@@ -47,7 +47,7 @@ const contactChannels = [
 		iconBg: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
 	},
 	{
-		icon: Github,
+		icon: GitHubIcon,
 		title: "GitHub Issues",
 		description:
 			"Bug reports, feature requests, or contributions — our GitHub is the best place for technical discussions.",
