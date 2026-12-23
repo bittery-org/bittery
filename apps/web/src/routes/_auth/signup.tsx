@@ -1,9 +1,9 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { z } from "zod";
 import SignUpForm from "@/components/sign-up-form";
+import { returnPathSearch } from "@/lib/return-path";
 
-const searchSchema = z.object({
-	redirect: z.string().optional(),
+const searchSchema = returnPathSearch.extend({
 	plan: z.string().optional(),
 });
 

@@ -4,7 +4,7 @@ import {
 	IconLock as Lock,
 	IconTriangleAlert as TriangleAlert,
 } from "@bittery/ui/icons";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { useI18n } from "@/providers/i18n-provider";
 
@@ -19,6 +19,7 @@ import { useI18n } from "@/providers/i18n-provider";
 export function ItemListState({ state }: { state: RuntimeItemsState }) {
 	const { m } = useI18n();
 	const navigate = useNavigate();
+	const router = useRouter();
 
 	if (state === "loading") {
 		return (
@@ -56,7 +57,12 @@ export function ItemListState({ state }: { state: RuntimeItemsState }) {
 				<Button
 					size="sm"
 					className="mt-4"
-					onClick={() => navigate({ to: "/login" })}
+					onClick={() =>
+						navigate({
+							to: "/login",
+							search: { redirect: router.state.location.href },
+						})
+					}
 					data-testid="vault-unlock-button"
 				>
 					{locked

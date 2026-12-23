@@ -362,14 +362,7 @@ export async function completeRuntimeSignupHandoff(
 		await page.locator("#secretKey").fill(secretKey);
 		await page.locator("#password").fill(user.password);
 		await page.getByRole("button", { name: "Sign In", exact: true }).click();
-		await page.waitForURL("**/home", { timeout });
-		if (returnTo !== "/home") {
-			// Keep the process-owned Runtime alive through ordinary in-app navigation.
-			const destination = page.locator(`a[href="${returnTo}"]`).first();
-			await expect(destination).toBeVisible({ timeout });
-			await destination.click();
-			await page.waitForURL(`**${returnTo}`, { timeout });
-		}
+		await page.waitForURL(`**${returnTo}`, { timeout });
 	}
 	await waitForAppReady(page);
 	return secretKey ?? (await readSecretKey(page));

@@ -455,11 +455,8 @@ function SignInFormContent({
 		},
 		onSuccess: () => {
 			toast.success(m.toast_auth_signin_success());
-			if (redirectTo) {
-				navigate({ to: redirectTo });
-			} else {
-				navigate({ to: "/home" });
-			}
+			// `href` keeps the search parameters of the requested page.
+			navigate({ href: redirectTo ?? "/home" });
 		},
 		onError: (error) => {
 			toast.error(

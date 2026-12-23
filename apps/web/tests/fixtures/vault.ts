@@ -234,7 +234,7 @@ export async function gotoRoute(
 	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 }
 
-/** Load a route as a new document, unlock the Account the way a person does, and continue there. */
+/** Load a route as a new document and unlock the way a person does, which leads back to it. */
 export async function reloadRoute(
 	page: Page,
 	url: string,
@@ -242,12 +242,26 @@ export async function reloadRoute(
 	ready: Locator,
 ): Promise<void> {
 	await page.goto(url);
+	await unlock(page, password);
+	await page.waitForURL((at) => at.pathname + at.search === url, {
+		timeout: VAULT_READY_TIMEOUT_MS,
+	});
+	await expect(ready).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+}
+
+/** Enter the master password on the lock screen. */
+export async function unlock(page: Page, password: string): Promise<void> {
 	const input = page.locator("#password");
 	await expect(input).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 	await input.fill(password);
 	await input.press("Enter");
-	await expect(appShell(page)).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
-	await gotoRoute(page, url, ready);
+}
+
+/** What the browser reports when a person comes back to the tab. */
+export async function returnToTab(page: Page): Promise<void> {
+	await page.evaluate(() =>
+		window.dispatchEvent(new Event("visibilitychange")),
+	);
 }
 
 /** Open a Vault through the app, preserving the process-owned Runtime and its live keys. */
