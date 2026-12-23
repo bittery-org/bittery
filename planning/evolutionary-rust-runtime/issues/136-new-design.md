@@ -1,6 +1,6 @@
 # 136 — A better design for every client
 
-Status: needs-info
+Status: in-progress
 Blocked by: none
 
 The maintainer wants Bittery to be the best looking password manager: modern, clean, not crowded, clear without
@@ -8,7 +8,7 @@ explanation. They chose the third prototype (`c2-sheet.html`) on 2026-12-23: dar
 copying and unlock as they are there. The other prototypes and the redesign of today's app are out.
 
 On a desktop, Vaults and tags stand in a calm column on the left and the entry opens in the list ("Spalte" in the
-prototype). The remaining pages follow there, in small reviewed rounds.
+prototype). The pages work from 850 px, the smallest Desktop window, with that column.
 The maintainer chose the details of the header and the column themselves: words in the header, signs for all entries,
 favourites and Vaults, a coloured dot for each tag, a surface behind the chosen row, no numbers.
 
@@ -18,17 +18,39 @@ must stay quick.
 
 It comes before 66, because Web, Desktop and Extension share `packages/ui`. It changes views, tokens and texts, not Core.
 
-1. The prototype shows every page in dark and light, on a desktop and on a phone, and the maintainer approves it before
-   code follows. It lies in `docs/design-explorations/web-2027`, which Git ignores.
-2. `DESIGN.md` and `packages/ui/src/tokens.css` describe the result. The base components follow, with their
-   keyboard and screen reader behaviour.
-3. The Web app, page by page: the other entries, unlock and sign-in, then the rest. No page mixes both looks.
-   Build the pages where Desktop can use them as they are: only the start of the app, the window, biometric unlock and
-   files differ. They work from 850 px, the smallest Desktop window, with the column of Vaults.
-4. Desktop and Extension take it over with their cutover (66 and 76), the native apps with 128 and 129. The
-   marketing site follows last.
+The maintainer is happy with both prototypes and wants them translated one to one into clean components (2026-12-24). The
+design lives on the branch `new-design`, which starts from `pivot/rust-client-core`, and gets a pull request of its own.
 
-The maintainer decided on 2026-12-23 that no code is written before the prototype is finished and they say so.
+## Where things live
+
+- `packages/ui`: building blocks on [Base UI](https://base-ui.com), which know nothing about Vaults, Accounts or the
+  Runtime. Every colour, distance, radius and duration is a token in `tokens.css`.
+- `packages/app`: the pages and what they need from the Runtime. Web and Desktop both show them.
+- `apps/web`, `apps/desktop`: the start, the routes and what only that platform has (window, biometric unlock, files).
+- `apps/extension`: its own views from the same building blocks.
+
+One version of each part. A new part replaces the old one, and the old one is deleted in the same change. Nobody uses
+Bittery yet, so Desktop and Extension may look half new until their turn, but they build and their tests pass.
+
+## Steps
+
+1. **Base UI instead of Radix**, with today's look and behaviour. First delete the parts that nobody uses.
+2. **The prototype is final**: `final.html` and `UEBERGABE.md` (values, parts, screens, rules, what is missing) in
+   `docs/design-explorations/web-2027`, which Git ignores. The maintainer approves them.
+3. **The base**, by one person: tokens, the new `DESIGN.md`, the building blocks, the frame (header, column, bar on the
+   phone) and, as the first real page, the list of Items with an open Item. Everybody copies from it afterwards.
+4. **The pages**, up to three groups at once:
+   - Items: new, edit, search, favourites, tags, Trash, share links, Vaults and their members.
+   - Before the app: unlock, sign-in, sign-up, Emergency Kit, Invitation, recovery, the page behind a share link.
+   - Around it: security, Team, settings, import and export, administration.
+5. **Desktop** with 66 and 73, **Extension** with 74 to 76 and its own prototype. The marketing site and the native apps
+   follow later.
+
+A page shows only what works. What the prototype shows and Core or the Server cannot do yet is left out until it is
+built, each as a small ticket that the maintainer decides on.
+
+A group is ready when each of its screens stands beside the same screen of the prototype, with the same invented data,
+in light and dark, on a desktop and on a phone, and two people who have not seen it find no difference that matters.
 
 ## Done when
 
