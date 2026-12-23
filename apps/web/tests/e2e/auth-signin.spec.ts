@@ -178,7 +178,9 @@ test("each stored value lives in the store that owns it, and no legacy credentia
 	const runtimeLocalKeys = runtimeKeys(local);
 	expect(runtimeLocalKeys).toContain(`${RUNTIME_STORAGE_PREFIX}device-catalog`);
 	expect(runtimeLocalKeys).toContain(`${RUNTIME_STORAGE_PREFIX}device-key`);
-	expect(runtimeLocalKeys).toHaveLength(4);
+	// Auto-lock needs the time of the last input in any tab.
+	expect(runtimeLocalKeys).toContain(`${RUNTIME_STORAGE_PREFIX}last-activity`);
+	expect(runtimeLocalKeys).toHaveLength(5);
 	expect(
 		runtimeLocalKeys
 			.filter((key) => key.startsWith(runtimeAccountPrefix))

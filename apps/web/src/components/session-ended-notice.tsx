@@ -51,23 +51,28 @@ export function SessionEndedNotice() {
 		<>
 			<div
 				data-testid="session-ended-notice"
-				hidden={!ended}
-				className="flex min-h-11 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b bg-warning/10 py-1.5 pr-3 pl-14 text-sm"
+				className={
+					ended
+						? "flex min-h-11 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b bg-warning/10 py-1.5 pr-3 pl-14 text-sm"
+						: undefined
+				}
 			>
-				{/* Always mounted, so that a screen reader announces the text once when it appears. */}
+				{/* Always there and never hidden, so a screen reader announces the text when it comes. */}
 				<p role="status" className="min-w-0 flex-1 basis-56">
 					{ended ? m.session_ended_notice() : null}
 				</p>
-				<Button
-					size="sm"
-					variant="outline"
-					onClick={() => {
-						unlock.reset();
-						setAsking(true);
-					}}
-				>
-					{m.session_ended_action()}
-				</Button>
+				{ended && (
+					<Button
+						size="sm"
+						variant="outline"
+						onClick={() => {
+							unlock.reset();
+							setAsking(true);
+						}}
+					>
+						{m.session_ended_action()}
+					</Button>
+				)}
 			</div>
 			<Dialog
 				open={asking}

@@ -16,6 +16,7 @@ import {
 	openVault,
 	unlock,
 	VAULT_READY_TIMEOUT_MS,
+	vaultNavLink,
 } from "../fixtures/vault";
 
 /** Tabs of one browser share the local data, and each has its own keys and Session. */
@@ -147,6 +148,13 @@ test("two tabs edit side by side, count as one device and lock together", async 
 				.map((id) => `/api/v1/vaults/${vaultId}/items/${id}`)
 				.sort(),
 		);
+
+	// A new Vault makes every tab load everything again.
+	const created = await createVault(first, "Created in the first tab");
+	await expect(vaultNavLink(second, created)).toBeVisible();
+	await createLogin(second, "After the new Vault");
+	await openVault(first, vaultId);
+	await expect(itemRow(first, "After the new Vault")).toBeVisible();
 
 	const devices = await deviceList(second);
 	expect(devices.filter((device) => device.isCurrentSession)).toHaveLength(1);
