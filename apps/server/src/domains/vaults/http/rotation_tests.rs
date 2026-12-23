@@ -337,6 +337,33 @@ async fn an_item_of_the_largest_allowed_size_can_be_rotated() {
     .await;
 }
 
+/// Any Member with write access can store text that is no ciphertext. It must not block a new key.
+#[tokio::test]
+async fn an_item_nobody_can_open_passes_through_unchanged() {
+    with_api_test_app("rotation_damaged_item", |app| async move {
+        seed(&app.pool).await;
+        let damaged = "\u{1}".repeat(ITEM_CIPHERTEXT_BYTES as usize);
+        seed_item(&app.pool, "large", "vault", "login", &damaged, "iv", "member").await;
+        let plan = staged_plan(&app, "alice").await;
+        let page = read(&app, "alice", &plan, "item?cursor=item").await;
+        let record = &page.body["records"][0];
+        let input: Value = serde_json::from_str(record["payload"].as_str().unwrap()).unwrap();
+        let same = json!({ "encryptedData": input["encryptedData"], "encryptionIv": "iv", "encryptionAlgorithm": "a" });
+
+        let stored = stage(&app, "alice", &plan, "item", output("large", same)).await;
+
+        assert_eq!(stored.status, StatusCode::NO_CONTENT, "{}", stored.body);
+        assert_eq!(finalize(&app, "alice", &plan).await.status, StatusCode::OK);
+        let kept: bool = query_scalar("SELECT encrypted_data = $1 FROM item WHERE id = 'large'")
+            .bind(&damaged)
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
+        assert!(kept);
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn outputs_must_fit_the_plan() {
     with_api_test_app("rotation_outputs", |app| async move {

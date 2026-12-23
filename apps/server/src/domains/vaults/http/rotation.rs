@@ -9,7 +9,6 @@ use serde::Deserialize;
 use utoipa::{IntoResponses, ToSchema};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
-use super::ITEM_BODY_LIMIT_BYTES;
 use crate::{
     app::NotifySyncExt,
     db::enums::VaultKeyRotationManifestKind,
@@ -21,6 +20,7 @@ use crate::{
         error::ApiError,
         error_code::ErrorCode,
         extractors::{ApiJson, AuthenticatedRequest},
+        limits::ITEM_CIPHERTEXT_BYTES,
     },
     AppState,
 };
@@ -83,6 +83,10 @@ enum RotationErrorResponses {
     )]
     Internal(ProblemDetails),
 }
+
+/// A client sends an Item that nobody can open back as it is. The Server never checked that text, and
+/// quoting it twice can make it seven times as long.
+const STAGE_BODY_LIMIT_BYTES: usize = 8 * ITEM_CIPHERTEXT_BYTES as usize;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -175,7 +179,7 @@ pub(crate) fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(page))
         .routes(routes!(stage))
         .routes(routes!(finalize))
-        .route_layer(DefaultBodyLimit::max(ITEM_BODY_LIMIT_BYTES))
+        .route_layer(DefaultBodyLimit::max(STAGE_BODY_LIMIT_BYTES))
 }
 
 #[cfg(test)]
