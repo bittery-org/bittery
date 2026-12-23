@@ -18,6 +18,7 @@ Finished tickets and older specifications are in Git under the tag `planning-arc
 
 | Topic | Decision |
 | --- | --- |
+| Hosting | Self-hosted only (maintainer, 2026-12-23). Bittery Cloud, plans and billing go away with [135](issues/135-self-hosted-only.md). |
 | Web | Runtime and crypto share one Worker with IndexedDB. Each tab has its own Session; locking one tab locks all. |
 | Desktop | One Runtime in the Tauri process with SQLite and the OS keychain. The renderer never holds keys. |
 | Extension | Chrome 116+. One offscreen document owns the Runtime; the service worker only passes messages. Firefox and Safari are later work. |
@@ -42,7 +43,7 @@ Finished tickets and older specifications are in Git under the tag `planning-arc
 1. Done: a green build with fast tests, and current dependencies.
 2. Review fixes and a simpler Core: [123](issues/123-server-review-fixes.md),
    [124](issues/124-simplify-core.md)
-3. Web: [132](issues/132-existing-users-join-a-team.md),
+3. Web: [135](issues/135-self-hosted-only.md) right after 115, 121 and 122, then [132](issues/132-existing-users-join-a-team.md),
    [115](issues/115-runtime-key-material-ceremonies.md),
    [121](issues/121-web-two-tabs.md), [122](issues/122-web-auto-lock.md), [133](issues/133-web-leftovers.md),
    [134](issues/134-confirm-a-new-email.md), [114](issues/114-web-legacy-client-removal.md)
