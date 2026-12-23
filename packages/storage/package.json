@@ -17,9 +17,6 @@
 		"./testing": {
 			"default": "./src/testing/in-memory-port.ts"
 		},
-		"./adapters/web": {
-			"default": "./src/adapters/web.ts"
-		},
 		"./adapters/chrome": {
 			"default": "./src/adapters/chrome.ts"
 		},

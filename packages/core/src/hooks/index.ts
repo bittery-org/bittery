@@ -67,14 +67,12 @@ export {
 	type UseLoginOptions,
 	type UseQuickUnlockAllOptions,
 	type UseQuickUnlockOptions,
-	type UseSessionStateOptions,
 	useAccountMetadataSyncAll,
 	useAccountSwitcher,
 	useBiometricUnlock,
 	useLogin,
 	useQuickUnlock,
 	useQuickUnlockAll,
-	useSessionState,
 } from "./auth";
 // Item Mutation Hooks (write operations)
 export {
