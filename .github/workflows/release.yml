@@ -18,7 +18,7 @@ concurrency:
 
 env:
   REGISTRY: ghcr.io
-  PNPM_VERSION: "10.18.3"
+  PNPM_VERSION: "12.29.0"
 
 jobs:
   validate-release:

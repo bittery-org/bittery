@@ -21,7 +21,7 @@ permissions:
   contents: read
 
 env:
-  PNPM_VERSION: "10.18.3"
+  PNPM_VERSION: "12.29.0"
   CARGO_DENY_VERSION: "0.20.2"
   CARGO_DENY_SHA256: "9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f"
 

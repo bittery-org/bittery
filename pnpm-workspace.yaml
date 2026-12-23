@@ -39,8 +39,16 @@ catalog:
   vite: ^8.4.4
   zod: ^4.6.7
 
-onlyBuiltDependencies:
-  - less
+overrides:
+  react: "catalog:"
+  react-dom: "catalog:"
+
+patchedDependencies:
+  uniffi-bindgen-react-native@0.31.0-3: patches/uniffi-bindgen-react-native@0.31.0-3.patch
+
+# pnpm fails when a package with an install script is missing here.
+allowBuilds:
+  esbuild: false
 
 # A release must be a week old before an install picks it.
 minimumReleaseAge: 10080

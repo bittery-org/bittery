@@ -4,15 +4,6 @@
 	"private": true,
 	"license": "AGPL-3.0-only",
 	"type": "module",
-	"pnpm": {
-		"overrides": {
-			"react": "19.3.1",
-			"react-dom": "19.3.1"
-		},
-		"patchedDependencies": {
-			"uniffi-bindgen-react-native@0.31.0-3": "patches/uniffi-bindgen-react-native@0.31.0-3.patch"
-		}
-	},
 	"scripts": {
 		"preinstall": "node ./scripts/load-env.mjs",
 		"postinstall": "pnpm --filter @bittery/i18n run build",
@@ -64,5 +55,5 @@
 		"@types/bun": "^1.4.5",
 		"@types/node": "22.19.13"
 	},
-	"packageManager": "pnpm@10.18.3"
+	"packageManager": "pnpm@12.29.0"
 }

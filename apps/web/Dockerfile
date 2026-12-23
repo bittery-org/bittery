@@ -10,7 +10,7 @@ RUN apt-get update \
 
 ENV PATH="/root/.cargo/bin:${PATH}"
 
-RUN corepack enable && corepack prepare pnpm@10.18.3 --activate
+RUN npm install -g pnpm@12.29.0
 
 WORKDIR /build
 
@@ -22,6 +22,7 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY patches patches
 COPY packages/crypto/wasm/package.json packages/crypto/wasm/package.json
 COPY packages/crypto/core packages/crypto/core
+COPY packages/client-runtime packages/client-runtime
 COPY packages/crypto/kdf-policy.json packages/crypto/kdf-policy.json
 RUN pnpm install --frozen-lockfile --ignore-scripts --filter @bittery/crypto-wasm
 
@@ -32,7 +33,7 @@ RUN packages/crypto/core/build-wasm.sh
 # ============================================================
 FROM node:24-bookworm-slim AS js-builder
 
-RUN corepack enable && corepack prepare pnpm@10.18.3 --activate
+RUN npm install -g pnpm@12.29.0
 
 WORKDIR /app
 
