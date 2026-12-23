@@ -289,7 +289,7 @@ export function AppSidebar() {
 	);
 
 	return (
-		<Sidebar collapsible="icon">
+		<Sidebar>
 			<div
 				aria-hidden
 				className="pointer-events-none absolute inset-x-0 top-0 h-44 bg-[radial-gradient(120%_100%_at_30%_0%,color-mix(in_oklab,var(--color-primary-deep)_8%,transparent),transparent_65%)] dark:bg-[radial-gradient(120%_100%_at_30%_0%,color-mix(in_oklab,var(--color-primary-deep)_14%,transparent),transparent_65%)]"
