@@ -11,6 +11,10 @@ Desktop does not tell the Extension which Server an Account belongs to. The old 
 address, or none, so an Extension without an Account of its own cannot reach the Server. The new connection has to
 carry the address with each Account.
 
+HTTP Basic Auth is new and common at the maintainer's work: answer the request with `webRequest.onAuthRequired` before the
+browser shows its own window. Only for the page itself, never for an embedded foreign address, and never twice with a
+login that was refused.
+
 Background: `../desktop-extension/extension-cutover.md`, which lists every existing route.
 
 ## Done when
