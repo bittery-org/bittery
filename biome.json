@@ -76,7 +76,10 @@
 								"message": "Import server types from @bittery/api-contract's public exports, never the generated schema directly."
 							},
 							{
-								"group": ["@bittery/crypto-wasm/**"],
+								"group": [
+									"@bittery/crypto-wasm/**",
+									"!@bittery/crypto-wasm/runtime"
+								],
 								"message": "Only @bittery/crypto-port may import generated crypto bindings."
 							}
 						]

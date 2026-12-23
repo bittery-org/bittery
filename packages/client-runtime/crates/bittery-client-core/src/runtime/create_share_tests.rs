@@ -1,11 +1,18 @@
 //! A share link through the public request, against a Server that decides one time per Operation ID.
+use super::create::item_plaintext;
+use super::create_tests::item_category_cases;
 use super::operation_fixtures::{
-    seeded_with_share_item, Fault, Harness, RefreshBehavior, SECOND_TOKEN,
+    existing_item_of, seeded_with, seeded_with_share_item, Fault, Harness, RefreshBehavior,
+    SECOND_TOKEN, USER,
 };
 use super::*;
+use crate::{
+    open_shared_item,
+    test_fixtures::{personal_vault, TEST_VAULT_ID},
+};
 use crate::{CreateShareDraft, ShareAccessMode, ShareExpiration};
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
-use bittery_crypto_core::{decrypt, EncryptedData};
+use bittery_crypto_core::encrypt;
 use serde_json::Value;
 use sha2::Digest;
 
@@ -71,21 +78,67 @@ fn open(url: &str, body: &Value) -> Value {
         body["tokenHash"],
         hex::encode(sha2::Sha256::digest(token.as_bytes()))
     );
-    let key_bytes = BASE64.decode(key).unwrap();
     let text = |name: &str| body[name].as_str().unwrap().to_owned();
-    let opened = |ciphertext: &str, iv: &str| {
-        decrypt(
-            &EncryptedData {
-                ciphertext: text(ciphertext),
-                iv: text(iv),
-                algorithm: "AES-GCM-AAD-V1".into(),
-            },
-            &key_bytes,
+    let item = open_shared_item(key, text("encryptedItemData"), text("encryptionIv")).unwrap();
+    serde_json::from_str(&item).unwrap()
+}
+
+#[tokio::test]
+async fn a_link_opens_each_kind_of_item_with_everything_that_was_shared() {
+    for (draft, _, category) in item_category_cases() {
+        let mut expected: Value = serde_json::from_str(&item_plaintext(&draft).unwrap()).unwrap();
+        for local in ["passwordHistory", "passkeys", "tags", "linkedItemId"] {
+            expected.as_object_mut().unwrap().remove(local);
+        }
+        let harness = seeded_with(
+            false,
+            vec![personal_vault(TEST_VAULT_ID, USER)],
+            vec![existing_item_of(&draft, category)],
         )
-        .unwrap()
+        .await;
+
+        let link = link(create(&harness).await.unwrap());
+
+        let mut item = open(&link.share_url, &sent(&harness)[0].1);
+        item.as_object_mut().unwrap().remove("category").unwrap();
+        assert_eq!(item, expected);
+    }
+}
+
+#[test]
+fn a_link_that_does_not_open_never_says_why() {
+    let key = [7; 32];
+    let share_key = BASE64.encode(key);
+    let open = |share_key: &str, content: &str| {
+        let sealed = encrypt(content, &key).unwrap();
+        open_shared_item(share_key, sealed.ciphertext, sealed.iv)
     };
-    assert_eq!(opened("encryptedShareKey", "shareKeyIv"), key);
-    serde_json::from_str(&opened("encryptedItemData", "encryptionIv")).unwrap()
+    let item = r#"{"title":"Mail","category":"login"}"#;
+    assert_eq!(*open(&share_key, item).unwrap(), item);
+
+    for wrong in [
+        "",
+        "no key",
+        &BASE64.encode([8; 32]),
+        &BASE64.encode([7; 16]),
+    ] {
+        assert!(open(wrong, item).is_none());
+    }
+    for unknown in [
+        "",
+        "[]",
+        r#"{"title":"Mail"}"#,
+        r#"{"category":"login"}"#,
+        r#"{"title":"Mail","category":"boat"}"#,
+        r#"{"title":"Mail","category":"login","password":1}"#,
+        r#"{"title":"Mail","category":"login","surprise":"x"}"#,
+    ] {
+        assert!(open(&share_key, unknown).is_none(), "{unknown}");
+    }
+    let sealed = encrypt(item, &key).unwrap();
+    let mut changed = BASE64.decode(&sealed.ciphertext).unwrap();
+    changed[0] ^= 1;
+    assert!(open_shared_item(&share_key, BASE64.encode(changed), sealed.iv).is_none());
 }
 
 #[tokio::test]

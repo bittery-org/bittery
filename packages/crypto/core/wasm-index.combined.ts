@@ -2,11 +2,8 @@
 // Export the generated bindings to the app.
 export * from "./generated/bittery_crypto_api";
 
-// Keep Runtime construction and legacy crypto calls on the same initialized instance.
 import * as bittery_crypto_api from "./generated/bittery_crypto_api";
-import initAsync, { WebClientRuntime } from "./generated/wasm-bindgen/index.js";
-
-export { WebClientRuntime };
+import initAsync from "./generated/wasm-bindgen/index.js";
 
 const wasmPath = new URL(
 	"./generated/wasm-bindgen/index_bg.wasm",

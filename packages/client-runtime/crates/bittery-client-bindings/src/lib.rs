@@ -28,7 +28,7 @@ mod web_binary_transfer_control;
 mod web_binary_transfer_policy;
 
 #[cfg(target_arch = "wasm32")]
-pub use web::WebClientRuntime;
+pub use web::{open_shared_item, WebClientRuntime};
 #[cfg(all(target_arch = "wasm32", feature = "binding-test-harness"))]
 pub use web_attachment_bridge::WebAttachmentBridgeTestHarness;
 

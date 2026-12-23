@@ -4,10 +4,9 @@ import {
   generateUuid,
   uniffiInitAsync,
   validateSecretKey,
-  WebClientRuntime,
 } from "./index";
 
-test("the shared initializer creates one crypto and Runtime module", async () => {
+test("the initializer loads the module once", async () => {
   const wasm = await readFile(
     new URL("./generated/wasm-bindgen/index_bg.wasm", import.meta.url),
   );
@@ -16,7 +15,6 @@ test("the shared initializer creates one crypto and Runtime module", async () =>
   expect(second).toBe(first);
   await first;
 
-  expect(WebClientRuntime).toBeFunction();
   expect(await generateUuid()).toMatch(/^[0-9a-f-]{36}$/);
   expect(await validateSecretKey("not-a-secret-key")).toBe(false);
 });
