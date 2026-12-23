@@ -448,6 +448,7 @@ async fn sqlite_load_preserves_a_valid_create_vault_receipt() {
         result: OperationOutcomeResult::VaultApplied {
             vault_id: "vault-valid".into(),
         },
+        accepted_as: None,
         completed_at_revision: 1,
     };
     let raw = rusqlite::Connection::open(&database.path).unwrap();
@@ -1124,6 +1125,7 @@ async fn sqlite_load_drops_receipts_whose_kind_and_resource_target_disagree() {
             target,
             request_fingerprint: Sha256Fingerprint::of_bytes(b"fixed-request"),
             result,
+            accepted_as: None,
             completed_at_revision: 1,
         };
         let raw = rusqlite::Connection::open(&database.path).unwrap();

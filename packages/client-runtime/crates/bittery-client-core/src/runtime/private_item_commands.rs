@@ -164,12 +164,11 @@ impl Runtime {
                             && !row.permanently_deleted
                     })
                     .ok_or_else(stale_duplicate_source)?;
-                decrypt_item(
+                super::reseal::decrypt_overlay(
                     &master_unlock_key,
                     &snapshot.user_id,
                     vault,
-                    &SealedItem::from_overlay(source),
-                    &source.category,
+                    source,
                 )?
             }
         };

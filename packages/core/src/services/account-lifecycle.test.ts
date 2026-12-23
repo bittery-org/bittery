@@ -58,6 +58,7 @@ function cachedVault(id: string): CachedVaultMetadata {
 
 function vaultKey(accountId: string): VaultKeyData {
 	return {
+		keyVersion: 1,
 		vaultId: `vault-${accountId}`,
 		vaultName: "Personal",
 		vaultType: "personal",

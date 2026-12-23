@@ -115,6 +115,11 @@ impl AuthHttpClient<'_> {
             HttpResponse::Completed {
                 status: 500..=599, ..
             } => Ok(InvitationMutationAnswer::Uncertain),
+            HttpResponse::Completed {
+                status: 409,
+                headers,
+                body,
+            } if refused_for_its_vault_key(&headers, &body) => Err(vault_key_superseded()),
             HttpResponse::Completed { status, .. } => {
                 let code = match status {
                     401 => RuntimeErrorCode::AuthenticationRequired,

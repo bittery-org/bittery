@@ -35,6 +35,7 @@ function vaultKey(vaultId: string, vaultName: string) {
 		vaultIcon: "lock",
 		vaultImageUrl: null,
 		encryptedVaultKey: "",
+		keyVersion: 1,
 		role: "owner" as const,
 	};
 }

@@ -508,6 +508,7 @@ pub(super) fn team_member(item: server_contract::TeamMemberResponse) -> TeamPage
         email: item.email,
         role: role(item.role),
         joined_at: item.joined_at,
+        skipped_vaults: item.skipped_vaults,
     }
 }
 

@@ -279,7 +279,7 @@ test("a tab that slept past the time shows nothing when it comes back", async ({
 		const look = () => {
 			const app = document.querySelector('[data-testid="user-menu"]');
 			if (app !== null && getComputedStyle(document.body).opacity !== "0")
-				shown.push(document.body.innerText);
+				shown.push(document.body.textContent);
 			requestAnimationFrame(look);
 		};
 		look();

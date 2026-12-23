@@ -84,6 +84,7 @@ pub(super) async fn create_item(
         ItemOperationEffect::Create(vault::CreateItemEffectInput {
             item_id,
             vault_id,
+            vault_key_version: body.vault_key_version,
             category: body.category,
             encrypted_data: body.encrypted_data,
             encryption_iv: body.encryption_iv,
@@ -142,6 +143,7 @@ pub(super) async fn bulk_import_items(
         vault::ImportItemsOperationInput {
             operation_id,
             vault_id,
+            vault_key_version: body.vault_key_version,
             client_id: auth.effective_client_id(),
             raw_body: bytes,
             items: body.items.into_iter().map(Into::into).collect(),
@@ -177,6 +179,7 @@ pub(super) async fn update_item(
         ItemOperationEffect::Update(vault::UpdateItemEffectInput {
             item_id,
             vault_id: body.vault_id,
+            vault_key_version: body.vault_key_version,
             encrypted_data,
             encryption_iv,
             encryption_algorithm,
@@ -281,6 +284,7 @@ pub(super) async fn move_item(
             item_id,
             source_vault_id: body.source_vault_id,
             target_vault_id: body.target_vault_id,
+            target_vault_key_version: body.target_vault_key_version,
             expected_version,
             client_id,
             ciphertext_limit: ITEM_CIPHERTEXT_BYTES as usize,

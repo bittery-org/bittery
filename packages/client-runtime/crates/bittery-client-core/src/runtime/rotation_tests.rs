@@ -680,11 +680,12 @@ async fn leaving_names_only_the_team_and_is_sent_once() {
     }
 }
 
+/// Work that waits for the Server keeps its own key, so it neither blocks a new one nor gets lost.
 #[tokio::test]
-async fn accepted_work_of_the_vault_reaches_the_server_first() {
+async fn work_that_waits_does_not_hold_up_a_new_key() {
     let setup = setup(Behaviour::default()).await;
     setup.verify("member-3", other_rsa_identity()).await;
-    setup
+    let accepted = setup
         .request(RuntimeRequest::CreateItem {
             account_id: setup.account_id.clone(),
             vault_id: TEST_VAULT_ID.into(),
@@ -692,11 +693,26 @@ async fn accepted_work_of_the_vault_reaches_the_server_first() {
         })
         .await
         .unwrap();
+    let RuntimeResponse::Accepted { item_id, .. } = accepted else {
+        panic!("expected acceptance, got {accepted:?}")
+    };
 
-    let error = setup.replace().await.unwrap_err();
+    let answer = setup.replace().await.unwrap();
 
-    assert_eq!(error.code, RuntimeErrorCode::RetryableTransport);
-    assert_eq!(setup.server.calls("POST"), 0);
+    assert!(matches!(answer, RuntimeResponse::VaultKeyReplaced { .. }));
+    assert_eq!(setup.server_version(), 2);
+    let request = ObservationRequest::Items {
+        account_id: setup.account_id.clone(),
+    };
+    let RuntimeProjection::Items(shown) = setup.runtime.projection(&request).unwrap().projection
+    else {
+        panic!("expected Items")
+    };
+    let waiting = shown.items.iter().find(|item| item.item_id == item_id);
+    assert_eq!(
+        waiting.map(|item| item.status),
+        Some(crate::ItemProjectionStatus::Pending)
+    );
     setup.runtime.close().await;
 }
 

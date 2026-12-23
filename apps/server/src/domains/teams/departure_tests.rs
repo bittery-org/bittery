@@ -416,7 +416,7 @@ async fn an_unpaid_plan_stops_nobody_from_taking_access_away() {
             (
                 Method::PUT,
                 format!("{members}/dave"),
-                Some(json!({ "role": "member", "encryptedVaultKey": "wrapped" })),
+                Some(json!({ "role": "member", "encryptedVaultKey": "wrapped", "vaultKeyVersion": 1 })),
                 StatusCode::FORBIDDEN,
             ),
             (
@@ -534,7 +534,9 @@ async fn a_resent_invitation_belongs_to_the_person_who_resent_it() {
 async fn an_invitation_to_a_vault_is_resent_only_by_its_managers() {
     with_api_test_app("departure_resend_vaults", |app| async move {
         seed(&app.pool).await;
-        let keys = |vault: &str| format!(r#"[{{"vaultId":"{vault}","encryptedVaultKey":"key"}}]"#);
+        let keys = |vault: &str| {
+            format!(r#"[{{"vaultId":"{vault}","encryptedVaultKey":"key","vaultKeyVersion":1}}]"#)
+        };
         invite(
             &app.pool,
             "both",

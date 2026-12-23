@@ -665,6 +665,11 @@
           "description": "An online-only foreground read or command could not reach the Server. Nothing is queued;\nthe host shows it as unavailable offline, distinct from a failed or absent answer.",
           "type": "string",
           "const": "CONNECTION_REQUIRED"
+        },
+        {
+          "description": "The Server holds a newer key of the Vault. It changed nothing.",
+          "type": "string",
+          "const": "VAULT_KEY_SUPERSEDED"
         }
       ]
     },

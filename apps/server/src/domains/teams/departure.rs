@@ -93,6 +93,11 @@ pub(crate) async fn remove_team_member(
         .execute(&mut *transaction)
         .await
         .map_err(|error| database_error(error, "Failed to withdraw Invitations"))?;
+    query("DELETE FROM vault_access_skipped WHERE user_id = $1")
+        .bind(&user_id)
+        .execute(&mut *transaction)
+        .await
+        .map_err(|error| database_error(error, "Failed to settle skipped Vaults"))?;
     end_sessions(
         &mut transaction,
         &user_id,

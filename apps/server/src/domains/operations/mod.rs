@@ -161,6 +161,7 @@ pub(crate) enum ItemOperationRejectionCode {
     TargetVaultAccessDenied,
     TargetVaultReadOnly,
     AttachmentStateConflict,
+    VaultKeySuperseded,
 }
 
 /// The non-secret answer retained for Share creation. The raw token and Share key exist only in
@@ -253,6 +254,7 @@ pub(crate) enum ImportItemsOperationRejectionCode {
     VaultAccessDenied,
     VaultReadOnly,
     ItemIdConflict,
+    VaultKeySuperseded,
 }
 
 /// The one retained outcome shape, discriminated by Operation kind.

@@ -310,15 +310,15 @@ async fn object_storage_is_asked_outside_the_write_order() {
                 Method::POST,
                 "/api/v1/items/vault_active_item/attachment-uploads",
                 Some(json!({
-                    "vaultId": "vault_main_team_vault", "fileName": "file",
-"contentType": "application/octet-stream", "fileSize": 4
+                    "vaultId": "vault_main_team_vault", "vaultKeyVersion": 1,
+                    "fileName": "file", "contentType": "application/octet-stream", "fileSize": 4
                 })),
                 headers.clone(),
             )
             .await;
         assert_eq!(grant.status, StatusCode::OK, "{}", grant.body);
         let register = json!({
-            "vaultId": "vault_main_team_vault",
+            "vaultId": "vault_main_team_vault", "vaultKeyVersion": 1,
             "attachmentId": grant.body["attachmentId"], "storageKey": grant.body["key"], "fileSize": 4,
             "encryptedAttachmentKey": "key", "attachmentKeyIv": "iv",
             "attachmentKeyAlgorithm": "AES-GCM-AAD-V1", "envelopeVersion": 1,
@@ -508,8 +508,8 @@ async fn an_upload_that_was_never_registered_leaves_no_file_behind() {
                         Method::POST,
                         "/api/v1/items/vault_active_item/attachment-uploads",
                         Some(json!({
-                            "vaultId": "vault_main_team_vault", "fileName": "file",
-                        "contentType": "application/octet-stream", "fileSize": 4
+                            "vaultId": "vault_main_team_vault", "vaultKeyVersion": 1,
+                            "fileName": "file", "contentType": "application/octet-stream", "fileSize": 4
                         })),
                         authenticated_json_headers(&session.token),
                     )

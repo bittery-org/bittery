@@ -218,11 +218,10 @@ async fn verified_incoming_policy_retires_only_hidden_authority_and_resumes_queu
         .iter()
         .all(|item| item.vault_id != TEST_VAULT_ID));
     assert_eq!(
-        current
-            .operations
-            .iter()
+        crate::test_fixtures::accepted_content(&current.operations)
+            .into_iter()
             .find(|operation| operation.operation_id == operation_id),
-        Some(&accepted),
+        crate::test_fixtures::accepted_content(std::slice::from_ref(&accepted)).pop(),
         "verified hiding retains the exact already-accepted ciphertext and identity"
     );
     let session = setup
@@ -570,11 +569,10 @@ async fn full_refresh_without_travel_event_verifies_policy_after_watermark_befor
         .values()
         .all(|item| item.vault_id != TEST_VAULT_ID));
     assert_eq!(
-        current
-            .operations
-            .iter()
+        crate::test_fixtures::accepted_content(&current.operations)
+            .into_iter()
             .find(|operation| operation.operation_id == operation_id),
-        Some(&accepted)
+        crate::test_fixtures::accepted_content(std::slice::from_ref(&accepted)).pop()
     );
     assert!(current
         .bootstrap

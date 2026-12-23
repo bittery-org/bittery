@@ -261,6 +261,13 @@ impl From<AppError> for ApiError {
                 error.message,
                 true,
             ),
+            AppErrorCode::VaultKeySuperseded => (
+                StatusCode::CONFLICT,
+                ErrorCode::VaultKeySuperseded,
+                "Vault key superseded",
+                error.message,
+                false,
+            ),
             AppErrorCode::AttachmentQuotaExceeded => (
                 StatusCode::FORBIDDEN,
                 ErrorCode::AttachmentQuotaExceeded,

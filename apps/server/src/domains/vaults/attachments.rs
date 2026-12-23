@@ -13,6 +13,7 @@ use time::OffsetDateTime;
 
 use super::{
     access::{assert_item_write_access, insert_item_sync_event, load_item_row, load_vault_access},
+    key::require_current_vault_key,
     AttachmentDownloadResponse, AttachmentIdInput, CreateAttachmentInput, CreateAttachmentResponse,
     CreateAttachmentUploadInput, CreateAttachmentUploadResponse, ItemIdInput, SuccessResponse,
     UpdateAttachmentInput, VaultAttachmentResponse,
@@ -379,6 +380,7 @@ pub(crate) async fn update_vault_attachment(
     if attachment.vault_id != input.vault_id {
         return Err(AppError::conflict("Attachment authority changed"));
     }
+    require_current_vault_key(&mut transaction, &input.vault_id, input.vault_key_version).await?;
     // Rename changes the Item's authoritative Attachment metadata, not either ciphertext AAD
     // version. Advance only its concurrency revision so an already prepared Move cannot overwrite
     // the new name. The Item and Attachment writes share this transaction and writer lock.

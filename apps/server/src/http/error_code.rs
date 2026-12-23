@@ -91,6 +91,8 @@ pub enum ErrorCode {
     OperationOutcomeNotFound,
     /// 403 — the Team's Attachment storage quota cannot admit another upload.
     AttachmentQuotaExceeded,
+    /// 409 — the request was sealed or wrapped under a Vault key that has been replaced.
+    VaultKeySuperseded,
 }
 
 impl ErrorCode {
@@ -131,6 +133,7 @@ impl ErrorCode {
         Self::OperationIdReused,
         Self::OperationOutcomeNotFound,
         Self::AttachmentQuotaExceeded,
+        Self::VaultKeySuperseded,
     ];
 
     pub(crate) const fn as_str(&self) -> &'static str {
@@ -169,6 +172,7 @@ impl ErrorCode {
             Self::OperationIdReused => "OPERATION_ID_REUSED",
             Self::OperationOutcomeNotFound => "OPERATION_OUTCOME_NOT_FOUND",
             Self::AttachmentQuotaExceeded => "ATTACHMENT_QUOTA_EXCEEDED",
+            Self::VaultKeySuperseded => "VAULT_KEY_SUPERSEDED",
         }
     }
 

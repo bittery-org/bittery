@@ -247,9 +247,11 @@ impl<'a> VaultMemberFlow<'a> {
                 local.role,
                 AuthorityVaultRole::Owner | AuthorityVaultRole::Admin
             )
-            || local.encrypted_vault_key != wrapped
         {
             return Err(authority_missing());
+        }
+        if local.encrypted_vault_key != wrapped {
+            return Err(super::vault_key::outdated_here());
         }
         Ok(local)
     }
@@ -318,6 +320,7 @@ impl<'a> VaultMemberFlow<'a> {
                 &server_contract::AddVaultMemberBody {
                     role,
                     encrypted_vault_key: encrypted,
+                    vault_key_version: vault.key_version,
                 },
                 self.lifetime.cancellation.clone(),
             )

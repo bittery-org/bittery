@@ -13,9 +13,9 @@ use crate::{
     },
     auth_http::SubmissionAnswer,
     authentication::try_authenticate,
-    replica::{resealed_vault_creation, OperationKind},
     server_contract::{
-        EncryptedVaultKeyRequest, KdfParamsRequest, ResetPasswordRequest, SignupRequest,
+        EncryptedVaultKeyRequest, KdfParamsRequest, RecoveryDataResponse, ResetPasswordRequest,
+        SignupRequest,
     },
     SecretString, SignupPlan,
 };
@@ -313,28 +313,14 @@ impl Runtime {
         let credentials =
             AccountCredentials::create(&email, new_master_password, &secret_key, recovery_key)?;
         let private_key = open_private_key(&data.encrypted_private_key, &old_master_unlock_key)?;
-        let encrypted_vault_keys = data
-            .vault_keys
-            .iter()
-            .filter(|vault| is_owner_vault_key(&vault.encrypted_vault_key))
-            .map(|vault| {
-                let (encrypted_vault_key, context) = reseal_owner_vault_key(
-                    &vault.encrypted_vault_key,
-                    &vault.vault_id,
-                    &data.user_id,
-                    &old_master_unlock_key,
-                    &credentials.master_unlock_key,
-                )?;
-                Ok(EncryptedVaultKeyRequest {
-                    vault_id: context.vault_id,
-                    encrypted_vault_key,
-                })
-            })
-            .collect::<Result<Vec<_>, RuntimeError>>()?;
         let mut request = ResetPasswordRequest {
             recovery_token: recovery_token.to_string(),
             encrypted_private_key: seal_private_key(&private_key, &credentials.master_unlock_key)?,
-            encrypted_vault_keys,
+            encrypted_vault_keys: wrap_vault_keys_again(
+                &data,
+                &old_master_unlock_key,
+                &credentials.master_unlock_key,
+            )?,
             srp_salt: credentials.srp_salt,
             srp_verifier: credentials.srp_verifier,
             encrypted_master_key: credentials.encrypted_master_key,
@@ -344,7 +330,26 @@ impl Runtime {
         };
         self.require_account_setup(generation)?;
         require_not_cancelled(&cancellation)?;
-        let answer = http.reset_password(&request, cancellation.clone()).await;
+        let mut answer = http.reset_password(&request, cancellation.clone()).await;
+        if matches!(&answer, Ok(SubmissionAnswer::Refused(error))
+            if error.code == RuntimeErrorCode::VaultKeySuperseded)
+        {
+            // A Vault got a new key in the meantime, and the Server changed nothing.
+            answer = async {
+                let data = http
+                    .recovery_data(&recovery_token, cancellation.clone())
+                    .await?;
+                request.encrypted_vault_keys = wrap_vault_keys_again(
+                    &data,
+                    &old_master_unlock_key,
+                    &credentials.master_unlock_key,
+                )?;
+                self.require_account_setup(generation)?;
+                require_not_cancelled(&cancellation)?;
+                http.reset_password(&request, cancellation.clone()).await
+            }
+            .await;
+        }
         request.recovery_token.zeroize();
         let verified = settle_submission(
             &http,
@@ -359,11 +364,10 @@ impl Runtime {
             cancellation,
         )
         .await?;
-        let mut evidence = AuthenticationInstallationEvidence::new(
+        let evidence = AuthenticationInstallationEvidence::new(
             secret_key.to_string(),
             insecure_transport_confirmed,
         );
-        evidence.replaced_master_unlock_key = Some(old_master_unlock_key);
         Ok(RuntimeResponse::AccountRecovered {
             account_id: self.open_account(generation, verified, evidence).await,
             secret_key: SecretString::from(secret_key.as_str()),
@@ -389,60 +393,6 @@ impl Runtime {
             _ => None,
         }
     }
-
-    /// A Vault creation that waits to be sent carries its key under the old master unlock key. The
-    /// Server would accept it, and nobody could ever open that Vault.
-    pub(super) async fn reseal_waiting_vault_creations(
-        &self,
-        snapshot: ReplicaSnapshot,
-        old_master_unlock_key: &MasterUnlockKey,
-        new_master_unlock_key: &MasterUnlockKey,
-        vaults_on_server: &HashSet<String>,
-    ) -> Result<ReplicaSnapshot, RuntimeError> {
-        let mutations: Vec<_> = snapshot
-            .operations
-            .iter()
-            .filter(|operation| operation.kind == OperationKind::CreateVault)
-            // The Server applied this one, and the recovery has sealed its key again.
-            .filter(|operation| !vaults_on_server.contains(operation.vault_id()))
-            .filter_map(|operation| {
-                let replacement = resealed_vault_creation(operation, |encrypted_vault_key| {
-                    reseal_owner_vault_key(
-                        encrypted_vault_key,
-                        operation.vault_id(),
-                        &snapshot.user_id,
-                        old_master_unlock_key,
-                        new_master_unlock_key,
-                    )
-                    .map(|(resealed, _)| resealed)
-                });
-                // A key that the old credentials do not open was lost before this recovery.
-                Some(PlanMutation::ReplaceVaultCreation {
-                    operation_id: operation.operation_id.clone(),
-                    replacement: replacement.ok()?,
-                })
-            })
-            .collect();
-        if mutations.is_empty() {
-            return Ok(snapshot);
-        }
-        match self
-            .replica
-            .execute_recomputing(GuardedCommitPlan::new(
-                snapshot.account_id,
-                snapshot.incarnation,
-                snapshot.revision,
-                snapshot.lock_epoch,
-                mutations,
-            ))
-            .await?
-        {
-            RecomputedPlanResult::Applied { snapshot } => Ok(snapshot),
-            RecomputedPlanResult::Missing | RecomputedPlanResult::Fenced { .. } => Err(
-                startup_invariant("Account changed while its waiting work was sealed again"),
-            ),
-        }
-    }
 }
 
 /// The Account's keys, read right before they are sealed again, and the master unlock key that opens
@@ -453,19 +403,40 @@ async fn open_recovery(
     recovery_key: &str,
     email: &str,
     cancellation: RequestCancellation,
-) -> Result<
-    Option<(
-        crate::server_contract::RecoveryDataResponse,
-        MasterUnlockKey,
-    )>,
-    RuntimeError,
-> {
+) -> Result<Option<(RecoveryDataResponse, MasterUnlockKey)>, RuntimeError> {
     if !validate_recovery_key(recovery_key) {
         return Ok(None);
     }
     let data = http.recovery_data(recovery_token, cancellation).await?;
     let opened = open_with_recovery_key(&data.encrypted_master_key, recovery_key, email)?;
     Ok(opened.map(|master_unlock_key| (data, master_unlock_key)))
+}
+
+/// Every key names its version, so that the Server can refuse one that was replaced since it was read.
+fn wrap_vault_keys_again(
+    data: &RecoveryDataResponse,
+    old_master_unlock_key: &MasterUnlockKey,
+    new_master_unlock_key: &MasterUnlockKey,
+) -> Result<Vec<EncryptedVaultKeyRequest>, RuntimeError> {
+    data.vault_keys
+        .iter()
+        .filter(|vault| is_owner_vault_key(&vault.encrypted_vault_key))
+        .map(|vault| {
+            let (encrypted_vault_key, context) = reseal_owner_vault_key(
+                &vault.encrypted_vault_key,
+                &vault.vault_id,
+                &data.user_id,
+                old_master_unlock_key,
+                new_master_unlock_key,
+            )?;
+            Ok(EncryptedVaultKeyRequest {
+                vault_id: context.vault_id,
+                encrypted_vault_key,
+                vault_key_version: i32::try_from(context.key_version)
+                    .map_err(|_| startup_invariant("a Vault key names an impossible version"))?,
+            })
+        })
+        .collect()
 }
 
 /// Signs in with what was submitted. `None` means that the Server has it, but the sign-in failed.

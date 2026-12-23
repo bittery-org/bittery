@@ -29,6 +29,7 @@ function vaultKey(vaultId: string) {
 		vaultName: vaultId,
 		vaultType: "personal" as const,
 		encryptedVaultKey: `wrapped-${vaultId}`,
+		keyVersion: 1,
 		role: "owner" as const,
 	};
 }
@@ -557,7 +558,7 @@ describe("session-refreshing API client account isolation", () => {
 
 		await client.items.update(
 			"item-1",
-			{ vaultId: "vault-1", encryptedData: "ciphertext" },
+			{ vaultId: "vault-1", vaultKeyVersion: 1, encryptedData: "ciphertext" },
 			{ etag: '"1"', idempotencyKey: "mutation-1" },
 		);
 
@@ -578,8 +579,8 @@ describe("session-refreshing API client account isolation", () => {
 		expect(
 			await Promise.all(mutationRequests.map((request) => request.json())),
 		).toEqual([
-			{ vaultId: "vault-1", encryptedData: "ciphertext" },
-			{ vaultId: "vault-1", encryptedData: "ciphertext" },
+			{ vaultId: "vault-1", vaultKeyVersion: 1, encryptedData: "ciphertext" },
+			{ vaultId: "vault-1", vaultKeyVersion: 1, encryptedData: "ciphertext" },
 		]);
 	});
 
@@ -599,15 +600,23 @@ describe("session-refreshing API client account isolation", () => {
 		const streamed = await countStreamedBodies(() =>
 			client.items.update(
 				"item-1",
-				{ vaultId: "vault-1", encryptedData: "ciphertext" },
+				{ vaultId: "vault-1", vaultKeyVersion: 1, encryptedData: "ciphertext" },
 				{ etag: '"1"', idempotencyKey: "mutation-1" },
 			),
 		);
 
 		expect(streamed).toBe(0);
 		expect(bodies).toEqual([
-			JSON.stringify({ vaultId: "vault-1", encryptedData: "ciphertext" }),
-			JSON.stringify({ vaultId: "vault-1", encryptedData: "ciphertext" }),
+			JSON.stringify({
+				vaultId: "vault-1",
+				vaultKeyVersion: 1,
+				encryptedData: "ciphertext",
+			}),
+			JSON.stringify({
+				vaultId: "vault-1",
+				vaultKeyVersion: 1,
+				encryptedData: "ciphertext",
+			}),
 		]);
 	});
 

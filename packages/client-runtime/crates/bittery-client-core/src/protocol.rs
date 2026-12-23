@@ -3151,6 +3151,8 @@ pub enum RuntimeErrorCode {
     AuthorityMissing,
     AccessDenied,
     ReadOnly,
+    /// The Server holds a newer key of the Vault. It changed nothing.
+    VaultKeySuperseded,
     QuotaExceeded,
     SizeRejected,
     SourceFailure,

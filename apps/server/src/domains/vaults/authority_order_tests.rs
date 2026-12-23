@@ -10,8 +10,8 @@ async fn membership_and_attachment_writes_use_the_authority_at_their_turn() {
     const OWNER_DEMOTED: &str =
         "UPDATE vault_key SET role = 'read-only' WHERE user_id = 'vault_owner_user'";
     const OWNER_REMOVED: &str = "DELETE FROM vault_key WHERE user_id = 'vault_owner_user'";
-    let add = json!({ "role": "member", "encryptedVaultKey": "wrapped" });
-    let rename = json!({ "vaultId": "vault_main_team_vault", "encryptedName": "name", "encryptionIv": "iv", "encryptionAlgorithm": "AES-GCM-AAD-V1" });
+    let add = json!({ "role": "member", "encryptedVaultKey": "wrapped", "vaultKeyVersion": 1 });
+    let rename = json!({ "vaultId": "vault_main_team_vault", "vaultKeyVersion": 1, "encryptedName": "name", "encryptionIv": "iv", "encryptionAlgorithm": "AES-GCM-AAD-V1" });
     let member = "/api/v1/vaults/vault_main_team_vault/members";
     let attachment = "/api/v1/attachments/vault_main_attachment";
     for (method, path, body, change, expected) in [

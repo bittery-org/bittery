@@ -43,6 +43,7 @@ describe("travel-mode-sync", () => {
 	it("restores vault keys and refreshes coordinator after travel mode is disabled", async () => {
 		const vaultKeys: VaultKeyData[] = [
 			{
+				keyVersion: 1,
 				vaultId: "vault-1",
 				vaultName: "Private",
 				vaultType: "personal",
@@ -70,6 +71,7 @@ describe("travel-mode-sync", () => {
 							icon: null,
 							imageUrl: null,
 							encryptedVaultKey: "encrypted",
+							keyVersion: 1,
 							role: "owner",
 						},
 					],
@@ -111,6 +113,7 @@ describe("travel-mode-sync", () => {
 	it("restores vault access when a sync event disables travel mode", async () => {
 		const vaultKeys: VaultKeyData[] = [
 			{
+				keyVersion: 1,
 				vaultId: "vault-1",
 				vaultName: "Private",
 				vaultType: "personal",
@@ -137,6 +140,7 @@ describe("travel-mode-sync", () => {
 							icon: null,
 							imageUrl: null,
 							encryptedVaultKey: "encrypted",
+							keyVersion: 1,
 							role: "owner",
 						},
 					],

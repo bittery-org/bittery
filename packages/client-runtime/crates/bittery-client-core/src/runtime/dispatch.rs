@@ -15,6 +15,7 @@ mod failure_scope_tests;
 mod vault_retirement_dispatch_tests;
 
 use super::outcome::{CompletionResult, OutcomeResolutionAuthBudget, SemanticAnswer};
+use super::reseal::Resealed;
 use super::*;
 use crate::{
     auth_http::AuthenticatedOutcome,
@@ -762,6 +763,9 @@ impl Runtime {
     ) -> AttemptOutcome {
         // Another tab may have sent it while this one waited.
         let turn = self.take_turn(&snapshot.account_id).await;
+        if operation.superseded {
+            return self.attempt_reseal(snapshot, operation).await;
+        }
         if operation.kind == OperationKind::ImportItems {
             return self.attempt_import_dispatch(snapshot, operation).await;
         }
@@ -841,6 +845,66 @@ impl Runtime {
         };
         self.send_with_session(&snapshot, &operation, &http, session, turn.is_some())
             .await
+    }
+
+    /// Seals superseded work again, so that the next pass sends it as new work.
+    ///
+    /// It waits while the Account is locked or its authority is not refreshed yet. The end of a
+    /// refresh wakes the dispatcher.
+    async fn attempt_reseal(
+        &self,
+        captured: &ReplicaSnapshot,
+        operation: &OperationRecord,
+    ) -> AttemptOutcome {
+        let account_id = &captured.account_id;
+        let Ok(execution_lock) = self.account_execution_lock(account_id) else {
+            return AttemptOutcome::Parked;
+        };
+        let _execution_guard = execution_lock.lock().await;
+        let Some(snapshot) = self.replica.snapshot(account_id) else {
+            return AttemptOutcome::Progressed;
+        };
+        let Some(operation) = snapshot
+            .operations
+            .iter()
+            .find(|candidate| candidate.operation_id == operation.operation_id)
+            .filter(|_| snapshot.incarnation == captured.incarnation)
+        else {
+            return AttemptOutcome::Progressed;
+        };
+        if !self.dispatch_account_is_eligible(&snapshot)
+            || snapshot.bootstrap.state != crate::replica::ReplicaState::Ready
+            || self
+                .copy_live_vault_key_material(account_id, &snapshot.incarnation)
+                .is_none()
+        {
+            return AttemptOutcome::Parked;
+        }
+        let mutation = match self.seal_again(&snapshot, operation) {
+            Resealed::Work(work, overlay) => PlanMutation::ReplaceSealedOperation {
+                operation_id: operation.operation_id.clone(),
+                operation: work,
+                overlay,
+            },
+            Resealed::Unsaved(overlays) => PlanMutation::KeepUnsavedWork {
+                operation_id: operation.operation_id.clone(),
+                overlays,
+            },
+            Resealed::NotYet => {
+                // Refused for a newer key that this Device has not seen. The delay keeps a Server
+                // that contradicts itself from starting one refresh after the other.
+                let attempt = self.retry_later(&snapshot, operation).await;
+                let _ = self.require_authority_refresh(account_id).await;
+                return attempt;
+            }
+        };
+        match self
+            .commit_completion_fenced(account_id, &snapshot, vec![mutation])
+            .await
+        {
+            CompletionResult::Completed => AttemptOutcome::Progressed,
+            _ => self.retry_later(&snapshot, operation).await,
+        }
     }
 
     async fn attempt_import_dispatch(

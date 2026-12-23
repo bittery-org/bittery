@@ -478,6 +478,9 @@ fn operation(operation_id: &str, item_id: &str) -> OperationRecord {
         },
         request_fingerprint: Sha256Fingerprint::of_bytes(&body),
         accepted_item_category: None,
+        sealed_under: None,
+        superseded: false,
+        accepted_as: None,
         scheduling: OperationSchedulingState::default(),
     }
 }
@@ -501,6 +504,9 @@ fn create_vault_operation() -> OperationRecord {
         request_fingerprint: super::create_vault_fingerprint(&request.path, &request.body),
         request,
         accepted_item_category: None,
+        sealed_under: None,
+        superseded: false,
+        accepted_as: None,
         scheduling: OperationSchedulingState::default(),
     }
 }
@@ -524,6 +530,7 @@ fn overlay(account_id: &str, operation_id: &str, item_id: &str) -> ReplicaItemRe
         deleted_at: None,
         attachments: Vec::new(),
         permanently_deleted: false,
+        sealed_under: None,
     }
 }
 
@@ -602,6 +609,7 @@ fn move_operation(operation_id: &str) -> OperationRecord {
         encryption_iv: "target-item-iv".into(),
         source_vault_id: "vault-1".into(),
         target_vault_id: "vault-2".into(),
+        target_vault_key_version: 1,
     })
     .unwrap();
     value.request_fingerprint = Sha256Fingerprint::of_bytes(&value.request.body);
@@ -871,7 +879,7 @@ fn import_batch_history() -> Result<History, RuntimeError> {
             generation_id: BootstrapGenerationId("generation-1".into()),
         },
     )?;
-    let body = br#"{"items":[]}"#.to_vec();
+    let body = br#"{"vaultKeyVersion":1,"items":[]}"#.to_vec();
     let path = super::import_items_path("vault-1");
     let request_fingerprint = super::import_items_fingerprint("vault-1", &body);
     let operation = OperationRecord {
@@ -891,6 +899,9 @@ fn import_batch_history() -> Result<History, RuntimeError> {
         },
         request_fingerprint,
         accepted_item_category: None,
+        sealed_under: None,
+        superseded: false,
+        accepted_as: None,
         scheduling: OperationSchedulingState::default(),
     };
     history.commit_plan(
@@ -963,7 +974,7 @@ fn import_operation(
             })
         })
         .collect::<Vec<_>>();
-    let body = serde_json::to_vec(&serde_json::json!({"items": items}))
+    let body = serde_json::to_vec(&serde_json::json!({"vaultKeyVersion": 1, "items": items}))
         .map_err(|_| oracle_error("Import conformance body could not be serialized"))?;
     let request_fingerprint = super::import_items_fingerprint("vault-1", &body);
     Ok(OperationRecord {
@@ -983,6 +994,9 @@ fn import_operation(
         },
         request_fingerprint,
         accepted_item_category: None,
+        sealed_under: None,
+        superseded: false,
+        accepted_as: None,
         scheduling: OperationSchedulingState::default(),
     })
 }
@@ -1812,6 +1826,9 @@ fn known_plaintext_marker_is_encrypted_before_the_create_plan_reaches_durable_ro
                 },
                 request_fingerprint,
                 accepted_item_category: None,
+                sealed_under: None,
+                superseded: false,
+                accepted_as: None,
                 scheduling: OperationSchedulingState::default(),
             }),
             PlanMutation::PutOptimisticItem(ReplicaItemRecord {
@@ -1832,6 +1849,7 @@ fn known_plaintext_marker_is_encrypted_before_the_create_plan_reaches_durable_ro
                 deleted_at: None,
                 attachments: Vec::new(),
                 permanently_deleted: false,
+                sealed_under: None,
             }),
         ],
     );

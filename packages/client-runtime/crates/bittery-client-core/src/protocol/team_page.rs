@@ -48,6 +48,9 @@ pub struct TeamPageMember {
     pub email: String,
     pub role: TeamPageRole,
     pub joined_at: String,
+    /// Vaults this person joined without, because the key had changed since the Invitation. Only
+    /// the ones the reader manages.
+    pub skipped_vaults: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -28,6 +28,7 @@ async fn independent_revalidation_refuses_proof_after_consumer_account_replaceme
         .vaults
         .iter()
         .map(|vault| AuthVaultKeyResponse {
+            key_version: 1,
             encrypted_vault_key: vault.encrypted_vault_key.clone(),
             role: VaultRole::Owner,
             vault_icon: None,

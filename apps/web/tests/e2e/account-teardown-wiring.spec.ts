@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
 import { expect, generateTestUser, signUp, test } from "../fixtures/auth";
 import { uiText } from "../fixtures/messages";
-import { VAULT_READY_TIMEOUT_MS } from "../fixtures/vault";
+import { appShell, VAULT_READY_TIMEOUT_MS } from "../fixtures/vault";
 
 // Authentication in this file necessarily handles real passwords and Secret Keys. Keep
 // Playwright from persisting browser state or API-call arguments in retry artifacts.
@@ -427,6 +427,9 @@ test("Danger Zone deletion keeps its Account beside another one through a second
 			fallback,
 		},
 	);
+	// The lock led to the lock screen, and a new document would lock again.
+	await page.evaluate(() => window.history.pushState(null, "", "/home"));
+	await expect(appShell(page)).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 	await expect
 		.poll(() =>
 			page.evaluate(() => localStorage.getItem("bittery_runtime_account_id")),
