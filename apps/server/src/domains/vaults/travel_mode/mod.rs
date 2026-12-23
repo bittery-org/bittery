@@ -11,6 +11,7 @@ use crate::{
     config::format_timestamp,
     db::enums::{SyncEntityType, SyncEventType},
     db::events::{begin_sync_event_transaction, insert_user_sync_event},
+    domains::sessions::control::require_current_verifier,
     error::AppError,
     shared::transaction::database_error,
 };
@@ -95,10 +96,14 @@ async fn persist_travel_mode_with_sync_event(
     enabled: bool,
     hidden_vault_ids: &[String],
     enabled_at: Option<OffsetDateTime>,
+    proved_verifier: Option<&str>,
 ) -> Result<TravelModeResponse, AppError> {
     let mut transaction = begin_sync_event_transaction(pool)
         .await
         .map_err(|error| database_error(error, "Failed to save travel mode config"))?;
+    if let Some(proved_verifier) = proved_verifier {
+        require_current_verifier(&mut transaction, user_id, proved_verifier).await?;
+    }
 
     let row = upsert_user_travel_mode(
         &mut *transaction,
@@ -148,6 +153,7 @@ pub async fn set_travel_mode_hidden_vaults(
         false,
         &input.hidden_vault_ids,
         None,
+        None,
     )
     .await
 }
@@ -168,6 +174,7 @@ pub async fn enable_travel_mode(
         true,
         &input.hidden_vault_ids,
         Some(now),
+        None,
     )
     .await
 }
@@ -175,6 +182,7 @@ pub async fn enable_travel_mode(
 pub async fn disable_travel_mode(
     pool: &PgPool,
     user_id: &str,
+    proved_verifier: &str,
     client_id: Option<&str>,
 ) -> Result<TravelModeResponse, AppError> {
     let existing = fetch_user_travel_mode(pool, user_id).await?;
@@ -183,8 +191,16 @@ pub async fn disable_travel_mode(
         .map(|row| row.hidden_vault_ids.clone())
         .unwrap_or_default();
 
-    persist_travel_mode_with_sync_event(pool, user_id, client_id, false, &hidden_vault_ids, None)
-        .await
+    persist_travel_mode_with_sync_event(
+        pool,
+        user_id,
+        client_id,
+        false,
+        &hidden_vault_ids,
+        None,
+        Some(proved_verifier),
+    )
+    .await
 }
 
 #[cfg(test)]
@@ -285,7 +301,13 @@ mod tests {
             .await;
             assert!(blocked.is_err());
 
-            let disabled = disable_travel_mode(&pool, &user_id, Some("client-1"))
+            let verifier: String = query("SELECT srp_verifier FROM \"user\" WHERE id = $1")
+                .bind(&user_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+                .get(0);
+            let disabled = disable_travel_mode(&pool, &user_id, &verifier, Some("client-1"))
                 .await
                 .expect("disable travel mode");
             assert!(!disabled.enabled);

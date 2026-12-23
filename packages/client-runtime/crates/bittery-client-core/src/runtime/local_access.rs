@@ -215,7 +215,20 @@ impl Runtime {
             },
             cancellation.clone(),
         )
-        .await?;
+        .await;
+        let is_refused = matches!(&verified, Err(error)
+            if error.code == RuntimeErrorCode::CredentialsRejected);
+        if is_refused
+            && self
+                .was_deleted(&http, &snapshot, &normalized_email, cancellation.clone())
+                .await?
+        {
+            drop(execution_guard);
+            drop(_admission);
+            self.remove_deleted_account(account_id).await;
+            return Err(account_deletion::account_deleted());
+        }
+        let verified = verified?;
         drop(master_password);
         let prepared = prepare_quick_unlock(
             verified,

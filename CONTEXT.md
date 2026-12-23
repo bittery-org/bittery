@@ -166,7 +166,7 @@ Replace local databases that cannot be read with empty ones and sync everything 
 _Avoid_: repair, recovery, clear cache
 
 **Delete account**:
-Destroy the account on the server, then remove it locally. The only one of these operations that cannot be undone from another device.
+Destroy the account on the server, which needs the master password, then remove it locally. The only one of these operations that cannot be undone from another device.
 _Avoid_: close account, deactivate
 
 **Full sign-in**:

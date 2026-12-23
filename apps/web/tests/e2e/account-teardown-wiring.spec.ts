@@ -9,7 +9,6 @@ import { appShell, VAULT_READY_TIMEOUT_MS } from "../fixtures/vault";
 test.use({ trace: "off", screenshot: "off", video: "off" });
 
 const RUNTIME_STORAGE_PREFIX = "bittery:runtime:platform-storage:";
-const ACCOUNT_DELETION_MARKER_KEY = "bittery_account_deletion";
 const TRANSITIONAL_SENTINEL = "e2e-non-secret-transitional-preservation";
 
 async function signUpWithoutCredentialArtifacts(
@@ -33,7 +32,10 @@ async function openLogOutDialog(page: Page): Promise<void> {
 	await expect(page.getByTestId("log-out-dialog")).toBeVisible();
 }
 
-async function openDeleteDialog(page: Page, email: string): Promise<void> {
+async function openDeleteDialog(
+	page: Page,
+	user: { email: string; password: string },
+): Promise<void> {
 	await page.locator('a[href="/settings"]').first().click();
 	await expect(page.getByTestId("settings-tab-account")).toBeVisible({
 		timeout: VAULT_READY_TIMEOUT_MS,
@@ -45,7 +47,8 @@ async function openDeleteDialog(page: Page, email: string): Promise<void> {
 		})
 		.click();
 	const dialog = page.getByTestId("delete-account-dialog");
-	await dialog.locator("#confirmEmail").fill(email);
+	await dialog.locator("#confirmEmail").fill(user.email);
+	await dialog.locator("#deletePassword").fill(user.password);
 	await dialog
 		.locator("#confirmText")
 		.fill(uiText("settings_delete_account_dialog_confirm_phrase"));
@@ -441,7 +444,7 @@ test("Danger Zone deletion keeps its Account beside another one through a second
 		await route.continue();
 	});
 	await forceRuntimeAccountRemovalFailure(page);
-	await openDeleteDialog(page, disposable.email);
+	await openDeleteDialog(page, disposable);
 	const dialog = page.getByTestId("delete-account-dialog");
 	const originalPath = new URL(page.url()).pathname;
 	await expect(dialog).toHaveAttribute(
@@ -456,14 +459,6 @@ test("Danger Zone deletion keeps its Account beside another one through a second
 	).toBeVisible({
 		timeout: VAULT_READY_TIMEOUT_MS,
 	});
-	await expect
-		.poll(() =>
-			page.evaluate(
-				(key) => JSON.parse(localStorage.getItem(key) ?? "null")?.phase,
-				ACCOUNT_DELETION_MARKER_KEY,
-			),
-		)
-		.toBe("serverDeleted");
 	expect(deleteRequests).toBe(1);
 	await expect
 		.poll(() =>
@@ -508,7 +503,8 @@ test("Danger Zone deletion keeps its Account beside another one through a second
 				localStorage.getItem("__e2e_removed_runtime_accounts") ?? "[]",
 			),
 		),
-	).toEqual([names.runtimeAccountId, names.runtimeAccountId]);
+		// The first attempt belongs to the deletion itself.
+	).toEqual([names.runtimeAccountId]);
 	await expect(
 		dialog.getByTestId("delete-account-clear-browser-data"),
 	).toBeVisible();
@@ -537,59 +533,4 @@ test("Danger Zone deletion keeps its Account beside another one through a second
 			localStorage.getItem("bittery_runtime_account_id"),
 		),
 	).toBe(names.runtimeAccountId);
-	expect(
-		await page.evaluate(
-			(key) => localStorage.getItem(key),
-			ACCOUNT_DELETION_MARKER_KEY,
-		),
-	).toBeNull();
-});
-
-test("Sidebar Log out clears a truly abandoned pre-transport prepared deletion", async ({
-	page,
-}) => {
-	test.setTimeout(300000);
-	const signedUp = await signUpWithoutCredentialArtifacts(
-		page,
-		generateTestUser(),
-	);
-	let deleteRequests = 0;
-	await page.route("**/api/v1/users/me", async (route) => {
-		if (route.request().method() === "DELETE") deleteRequests += 1;
-		await route.continue();
-	});
-	await openDeleteDialog(page, signedUp.email);
-	await page.evaluate((markerKey) => {
-		const original = Storage.prototype.setItem;
-		Storage.prototype.setItem = function (key: string, value: string) {
-			if (
-				key === markerKey &&
-				(JSON.parse(value) as { phase?: string }).phase === "dispatchedUnknown"
-			) {
-				throw new Error("forced pre-transport marker promotion failure");
-			}
-			return original.call(this, key, value);
-		};
-	}, ACCOUNT_DELETION_MARKER_KEY);
-	const deleteDialog = page.getByTestId("delete-account-dialog");
-	await deleteDialog.getByTestId("delete-account-confirm").click();
-	await expect
-		.poll(() =>
-			page.evaluate(
-				(key) => JSON.parse(localStorage.getItem(key) ?? "null")?.phase,
-				ACCOUNT_DELETION_MARKER_KEY,
-			),
-		)
-		.toBe("prepared");
-	expect(deleteRequests).toBe(0);
-	await deleteDialog.getByTestId("delete-account-cancel").click();
-	await openLogOutDialog(page);
-	await page.getByTestId("log-out-confirm").click();
-	await page.waitForURL("**/login", { timeout: VAULT_READY_TIMEOUT_MS });
-	expect(
-		await page.evaluate(
-			(key) => localStorage.getItem(key),
-			ACCOUNT_DELETION_MARKER_KEY,
-		),
-	).toBeNull();
 });

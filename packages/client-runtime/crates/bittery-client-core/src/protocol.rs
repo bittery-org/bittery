@@ -485,16 +485,18 @@ pub enum RuntimeRequest {
         )]
         account_id: AccountId,
     },
-    /// Uses this installed Account's Runtime-owned Session to request authoritative Server
-    /// deletion. The host retains the exact request identity until the workflow is closed.
-    DeleteServerAccount {
+    /// Deletes the unlocked Account at the Server and then removes it from this Device. Online only.
+    /// `CredentialsRejected` means a wrong master password. After `OutcomeUnknown` the same request, or
+    /// the next Quick unlock, finds out whether the Account still exists.
+    DeleteAccount {
         #[cfg_attr(
             feature = "generators",
             schemars(with = "String", regex(pattern = "^[\\s\\S]+$"))
         )]
         account_id: AccountId,
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        master_password: crate::SecretString,
         confirm_email: String,
-        request_id: String,
     },
     /// Irreversibly removes every Runtime-owned Account and Device record.
     Wipe,
@@ -892,9 +894,7 @@ impl fmt::Debug for RuntimeRequest {
                 .field("account_id", account_id)
                 .finish(),
             Self::RemoveAccount { .. } => formatter.write_str("RemoveAccount([redacted scope])"),
-            Self::DeleteServerAccount { .. } => {
-                formatter.write_str("DeleteServerAccount([redacted scope and confirmation])")
-            }
+            Self::DeleteAccount { .. } => formatter.write_str("DeleteAccount([redacted])"),
             Self::Wipe => formatter.write_str("Wipe"),
             Self::DeleteVault {
                 account_id,
@@ -1176,7 +1176,7 @@ impl RuntimeRequest {
             }
             Self::Lock { account_id } | Self::SignOut { account_id } => Some(account_id),
             Self::RemoveAccount { account_id } => Some(account_id),
-            Self::DeleteServerAccount { account_id, .. } => Some(account_id),
+            Self::DeleteAccount { account_id, .. } => Some(account_id),
             Self::Wipe => None,
             Self::CreateVault { account_id, .. }
             | Self::UpdateVault { account_id, .. }
@@ -2326,14 +2326,8 @@ pub enum RuntimeResponse {
         account_id: AccountId,
         access: AccountAccessState,
     },
-    ServerAccountDeletion {
-        #[cfg_attr(
-            feature = "generators",
-            schemars(with = "String", regex(pattern = "^[\\s\\S]+$"))
-        )]
-        account_id: AccountId,
-        request_id: String,
-        outcome: ServerAccountDeletionOutcome,
+    AccountDeletion {
+        outcome: AccountDeletionOutcome,
     },
     VaultDeletionAccepted {
         operation_id: String,
@@ -2474,12 +2468,19 @@ pub enum TeardownStatus {
     Incomplete,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub enum ServerAccountDeletionOutcome {
-    Deleted,
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum AccountDeletionOutcome {
+    /// The Server has deleted the Account. `failures` names what may still be on this Device, and
+    /// `RemoveAccount` repeats that part.
+    Deleted {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[cfg_attr(feature = "generators", schemars(length(max = 4)))]
+        failures: Vec<TeardownPhase>,
+    },
     ConfirmationEmailMismatch,
+    /// The Account owns a Team that others still use.
     Blocked,
 }
 
@@ -3208,6 +3209,8 @@ pub enum RuntimeErrorCode {
     /// These are not the credentials of an Account. The Server does not say which part is wrong, or
     /// whether the email has an Account.
     CredentialsRejected,
+    /// The Server has deleted the Account. This Device then removes it as well.
+    AccountDeleted,
     /// The answer to a request was lost, and the Server then proved that it did not apply it.
     NotApplied,
     /// The answer to a request was lost, and Core could not find out whether the Server applied it.
@@ -3342,46 +3345,6 @@ impl RequestCancellation {
                 return;
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod server_account_deletion_protocol_tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn server_account_deletion_protocol_is_explicit_scoped_and_redacted() {
-        let request = RuntimeRequest::DeleteServerAccount {
-            account_id: AccountId::from("account-1"),
-            confirm_email: "user@example.com".into(),
-            request_id: "018f05c4-7b6a-4a89-9237-2e612fa96d01".into(),
-        };
-        assert_eq!(
-            serde_json::to_value(&request).unwrap(),
-            json!({
-                "type": "deleteServerAccount",
-                "accountId": "account-1",
-                "confirmEmail": "user@example.com",
-                "requestId": "018f05c4-7b6a-4a89-9237-2e612fa96d01"
-            })
-        );
-        assert!(!format!("{request:?}").contains("user@example.com"));
-
-        let response = RuntimeResponse::ServerAccountDeletion {
-            account_id: AccountId::from("account-1"),
-            request_id: "018f05c4-7b6a-4a89-9237-2e612fa96d01".into(),
-            outcome: ServerAccountDeletionOutcome::Deleted,
-        };
-        assert_eq!(
-            serde_json::to_value(response).unwrap(),
-            json!({
-                "type": "serverAccountDeletion",
-                "accountId": "account-1",
-                "requestId": "018f05c4-7b6a-4a89-9237-2e612fa96d01",
-                "outcome": "deleted"
-            })
-        );
     }
 }
 

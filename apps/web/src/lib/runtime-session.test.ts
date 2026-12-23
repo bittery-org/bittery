@@ -147,16 +147,6 @@ describe("the Runtime owns the session, and nothing mirrors it", () => {
 		expect(guard).not.toContain("storage.isAuthenticated");
 	});
 
-	test("post-dispatch deletion recovery runs before route authentication can refresh", () => {
-		const root = source("../routes/__root.tsx");
-		const storageReady = root.indexOf("await initializeStorage()");
-		const deletionRecovered = root.indexOf(
-			"await recoverAccountDeletionAtStartup()",
-		);
-		expect(storageReady).toBeGreaterThan(-1);
-		expect(deletionRecovered).toBeGreaterThan(storageReady);
-	});
-
 	// Web "Log out" removes the whole Account from the Device, so it routes through the
 	// Runtime's irreversible teardown, asks first, and reports what survived. `signOut` is
 	// the weaker request and no longer reachable from here.
@@ -192,7 +182,7 @@ describe("the Runtime owns the session, and nothing mirrors it", () => {
 	test("switching account retires the session and reports what did not finish", () => {
 		const form = source("../components/sign-in-form.tsx");
 		expect(form).toContain("retireAccountSession");
-		expect(form).toContain("signOutAccount(runtimeClient");
+		expect(form).toContain("runtimeClient.signOut(accountId)");
 		expect(form).not.toContain(".catch(() => undefined)");
 		// The unnamed sign-out, which forgets nothing when the pointer is already empty.
 		expect(form).not.toContain("forgetActiveSession");
@@ -246,130 +236,6 @@ describe("the Runtime owns the session, and nothing mirrors it", () => {
 		expect(form).toContain("retryCannotFinish(heldReport)");
 		expect(form).toMatch(
 			/\{stranded \? null : \([\s\S]{0,400}?"use-different-account"/,
-		);
-	});
-
-	// The Danger Zone keeps the one ordering the Runtime cannot express: the Server first.
-	// Everything after it is the Runtime's, and every local failure has to reach the user —
-	// the transitional orchestrator surfaced only the server step and dropped the rest.
-	test("account deletion deletes on the Server first, then destroys through the Runtime", () => {
-		const dialog = source("../components/settings/delete-account-dialog.tsx");
-		const orchestration = source("./account-deletion.ts");
-		expect(dialog).toContain("deleteAccountEverywhere");
-		expect(dialog).toContain("runtimeClient.deleteServerAccount");
-		expect(dialog).toContain("normalizeAccountEmail");
-		expect(orchestration).toContain(
-			"await deps.normalizeAccountEmail(confirmEmail)",
-		);
-		expect(orchestration).not.toContain(".toLowerCase(");
-		expect(orchestration).not.toContain('.normalize("NFKC")');
-		expect(dialog).toContain("runtimeClient.removeAccount");
-		expect(dialog).toContain("clearActiveAccountData");
-		expect(dialog).toContain("forgetWebAccountId");
-		expect(dialog).not.toContain("@bittery/core/services/account-lifecycle");
-		expect(dialog).not.toContain("apiClient.auth.deleteAccount");
-		expect(dialog).not.toContain('failure.step === "delete_server_account"');
-		// The success effects belong to the deleted arm alone. Navigating on anything
-		// else claims a deletion that did not happen.
-		const navigations = dialog.match(/navigate\(\{ to: "\/" \}\)/g) ?? [];
-		expect(navigations).toHaveLength(1);
-		// Bounded to the branch's own `return;`. Slicing to the end of the file swallows
-		// the failure arm below it, so moving the navigation there would still pass.
-		const deletedStart = dialog.indexOf('result.status === "deleted"');
-		const deletedBranch = dialog.slice(
-			deletedStart,
-			dialog.indexOf("\n\t\t\treturn;", deletedStart),
-		);
-		expect(deletedBranch).toContain('navigate({ to: "/" })');
-	});
-
-	test("a repeated local deletion failure offers a truthful browser-only terminal action", () => {
-		const dialog = source("../components/settings/delete-account-dialog.tsx");
-		expect(dialog).toContain("report?.canClearBrowserDataOnly");
-		expect(dialog).toContain("delete-account-clear-browser-data");
-		expect(dialog).toContain('result.status === "browserDataCleared"');
-		expect(dialog).toContain("const heldTarget = previous?.target");
-		expect(dialog).toContain("runtimeAccountId: heldTarget.runtimeAccountId");
-
-		// Bounded to the driver. An import or an unrelated handler mentioning the escape
-		// does not prove the clear action dispatches to it instead of deleting again.
-		const runDeletionStart = dialog.indexOf("const runDeletion = async (");
-		const runDeletion = dialog.slice(
-			runDeletionStart,
-			dialog.indexOf("\n\tconst report =", runDeletionStart),
-		);
-		expect(runDeletion).toContain('action === "clearBrowserData"');
-		expect(runDeletion).toContain(
-			"await clearBrowserStoredDataOnly(previous, removalDeps)",
-		);
-		expect(runDeletion).toContain("await deleteAccountEverywhere(");
-
-		const terminalStart = dialog.indexOf(
-			'result.status === "browserDataCleared"',
-		);
-		const terminalBranch = dialog.slice(
-			terminalStart,
-			dialog.indexOf("\n\t\t\treturn;", terminalStart),
-		);
-		expect(terminalBranch).not.toContain("navigate");
-		expect(terminalBranch).not.toContain("toast.success");
-		expect(terminalBranch).not.toContain("incomplete_retry");
-		expect(terminalBranch).not.toContain("needsConfirmation");
-		expect(terminalBranch).toContain('phase: "browserDataCleared"');
-		expect(dialog).toContain("cleared || stranded ? null");
-		expect(dialog).toContain("!cleared &&");
-
-		const english = JSON.parse(
-			source("../../../../packages/i18n/messages/en.json"),
-		) as Record<string, string>;
-		const german = JSON.parse(
-			source("../../../../packages/i18n/messages/de.json"),
-		) as Record<string, string>;
-		expect(english.settings_delete_account_dialog_clear_browser_data_hint).toBe(
-			"The Server Account is already deleted. Removing the surviving Device data keeps failing. You can still clear what this browser stored, including your Secret Key. Runtime-owned Account data can remain on this Device.",
-		);
-		expect(
-			english.settings_delete_account_dialog_browser_cleared_description,
-		).toBe(
-			"The Server Account is deleted. This browser's transitional Account data is gone, including your Secret Key. The Account was not removed from this Device; Runtime-owned data can remain.",
-		);
-		expect(german.settings_delete_account_dialog_clear_browser_data_hint).toBe(
-			"Das Server-Konto ist bereits gelöscht. Das Entfernen der verbliebenen Gerätedaten schlägt weiterhin fehl. Du kannst trotzdem löschen, was dieser Browser gespeichert hat, einschließlich deines Secret Keys. Runtime-eigene Kontodaten können auf diesem Gerät verbleiben.",
-		);
-		expect(
-			german.settings_delete_account_dialog_browser_cleared_description,
-		).toBe(
-			"Das Server-Konto ist gelöscht. Die Übergangsdaten dieses Browsers sind weg, einschließlich deines Secret Keys. Das Konto wurde nicht von diesem Gerät entfernt; Runtime-eigene Daten können verbleiben.",
-		);
-	});
-
-	// A report that dies with the dialog takes `serverAccountDeleted` with it, and the next
-	// attempt asks the Server for an Account it no longer has. That answer is an error, and
-	// reading it as "the Server still holds it" strands this Device's copy forever.
-	test("an incomplete deletion report outlives the dialog that showed it", () => {
-		const dialog = source("../components/settings/delete-account-dialog.tsx");
-		expect(dialog).toContain("useRef<AccountDeletionIncomplete | null>(null)");
-		expect(dialog).toMatch(
-			/lastIncompleteReport\.current = report;[\s\S]{0,120}?setDeletion\(\{ phase: "incomplete"/,
-		);
-		// The read, not only the write. A ref nothing reads back is a ref that carries
-		// nothing: the reopened dialog would show a fresh confirmation and the next
-		// attempt would ask the Server for an Account it no longer has.
-		expect(dialog).toContain("result: lastIncompleteReport.current");
-	});
-
-	// A ref dies with the document, and this one is guaranteed a document swap: the Server
-	// Account is gone, so the next authenticated request answers 401 and `router.tsx` sends
-	// the browser to `/login`. The fact the retry cannot re-derive is written down.
-	test("the deleted Server Account is remembered outside React memory", () => {
-		const dialog = source("../components/settings/delete-account-dialog.tsx");
-		expect(dialog).toContain("readAccountDeletionMarker");
-		expect(dialog).toContain("writeAccountDeletionMarker");
-
-		const store = source("./storage.ts");
-		// Keyed by the account it is about, so it can never speak for another one.
-		expect(store).toMatch(
-			/writeAccountDeletionMarker\([\s\S]{0,300}?JSON\.stringify\(marker\)/,
 		);
 	});
 

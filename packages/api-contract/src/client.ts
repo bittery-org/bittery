@@ -29,8 +29,6 @@ import type {
 	CreateVaultInput,
 	CreateVaultResponse,
 	CreateVaultWriteOptions,
-	DeleteAccountInput,
-	DeleteAccountResponse,
 	EmailCheckInput,
 	EmailCheckResponse,
 	FavoriteInput,
@@ -147,10 +145,6 @@ export interface ApiClient {
 			input: VerifySignupVerificationInput,
 		): Promise<ApiResult<VerifySignupVerificationResponse>>;
 		me(): Promise<ApiResult<AuthUser>>;
-		deleteAccount(
-			input: DeleteAccountInput,
-			options: ApiWriteOptions & { readonly idempotencyKey: string },
-		): Promise<ApiResult<DeleteAccountResponse>>;
 		sessions: {
 			list(): Promise<ApiResult<readonly Session[]>>;
 			refresh(): Promise<ApiResult<RefreshSessionResponse>>;
@@ -829,14 +823,6 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
 					body: input,
 				}),
 			me: () => call("GET", "/api/v1/users/me"),
-			deleteAccount: (input, write) =>
-				call("DELETE", "/api/v1/users/me", {
-					body: input,
-					params: {
-						header: { "Idempotency-Key": write.idempotencyKey },
-					},
-					headers: writeHeaders(write),
-				}),
 			sessions: {
 				async list() {
 					const result = await drainPages("/api/v1/sessions");

@@ -18,7 +18,6 @@ import {
 	seedAccountWithSession,
 } from "../testing/account-store-harness";
 import {
-	deleteAccountEverywhere,
 	type LifecycleDeps,
 	type LifecycleOutcome,
 	type LifecycleStepFailure,
@@ -677,54 +676,6 @@ describe("wipeDevice", () => {
 		expect(outcome.failures).toEqual([
 			{ accountId: "acc-1", step: "clear_account_data", cause: FAILURE },
 		]);
-	});
-});
-
-describe("deleteAccountEverywhere", () => {
-	it("aborts and leaves every local record intact when the server delete fails", async () => {
-		const fixture = await createFixture();
-		const before = fullState(fixture);
-
-		const outcome = await deleteAccountEverywhere(
-			{ accountId: "acc-1", confirmEmail: "acc-1@test.com" },
-			{
-				...fixture.deps,
-				server: {
-					deleteAccount: async (): Promise<void> => {
-						throw FAILURE;
-					},
-				},
-			},
-		);
-
-		expect(fullState(fixture)).toEqual(before);
-		expect(outcome.failures).toEqual([
-			{ accountId: "acc-1", step: "delete_server_account", cause: FAILURE },
-		]);
-	});
-
-	it("removes every local trace after the server delete succeeds", async () => {
-		const fixture = await createFixture();
-		const confirmed: string[] = [];
-
-		const outcome = await deleteAccountEverywhere(
-			{ accountId: "acc-1", confirmEmail: "acc-1@test.com" },
-			{
-				...fixture.deps,
-				server: {
-					deleteAccount: async ({ confirmEmail }): Promise<void> => {
-						confirmed.push(confirmEmail);
-					},
-				},
-			},
-		);
-
-		expect(confirmed).toEqual(["acc-1@test.com"]);
-		expect(outcome.failures).toEqual([]);
-		expect(await accountIds(fixture.storage)).toEqual(["acc-2"]);
-		expect(accountKeys(fixture.port, "acc-1")).toEqual([]);
-		expect(fixture.cachePort.collections()).toEqual(segmentsOf("acc-2"));
-		expect(outcome.activeAccountId).toBe("acc-2");
 	});
 });
 

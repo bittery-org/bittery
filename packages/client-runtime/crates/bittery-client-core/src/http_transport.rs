@@ -57,6 +57,14 @@ pub(crate) struct HttpDispatch {
 }
 
 impl HttpDispatch {
+    pub(crate) fn with_header(mut self, name: &str, value: &str) -> Self {
+        self.headers.push(HttpHeader {
+            name: name.to_owned(),
+            value: value.to_owned(),
+        });
+        self
+    }
+
     pub(crate) fn new(
         method: HttpMethod,
         url: String,

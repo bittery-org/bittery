@@ -1230,6 +1230,66 @@ async fn a_credential_change_needs_a_recent_sign_in() {
 }
 
 #[tokio::test]
+async fn deleting_the_account_needs_a_recent_sign_in() {
+    with_api_test_app("account_deletion_recent_sign_in", |app| async move {
+        let fixture = build_seeded_auth_account_fixture(&app.pool, "recent-delete").await;
+        let session = app.issue_session(&fixture.user_id).await;
+        let signed_in = |ago: &'static str| {
+            query(AssertSqlSafe(format!(
+                "UPDATE session SET password_proved_at = now() - interval '{ago}'"
+            )))
+            .execute(&app.pool)
+        };
+        let delete = |request_id: &'static str, email: &str| {
+            app.api_json(
+                Method::DELETE,
+                "/api/v1/users/me",
+                Some(json!({ "confirmEmail": email })),
+                account_deletion_headers(&session.token, request_id),
+            )
+        };
+        const MISMATCH: &str = "018f05c4-7b6a-4a89-9237-2e612fa96e01";
+        const DELETION: &str = "018f05c4-7b6a-4a89-9237-2e612fa96e02";
+
+        let mismatch = delete(MISMATCH, "other@example.com").await;
+        assert_eq!(
+            mismatch.status,
+            StatusCode::BAD_REQUEST,
+            "{}",
+            mismatch.body
+        );
+
+        signed_in("11 minutes").await.unwrap();
+        let refused = delete(DELETION, &fixture.email).await;
+        refused.assert_contract_status();
+        assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.body);
+        assert_eq!(refused.body["code"], "RECENT_SIGN_IN_REQUIRED");
+        // An answer that was given already does not ask for another sign-in.
+        let repeated = delete(MISMATCH, "other@example.com").await;
+        assert_eq!(repeated.status, StatusCode::BAD_REQUEST);
+        assert_eq!(repeated.body, mismatch.body);
+        assert_eq!(repeated.headers["idempotency-replayed"], "true");
+
+        signed_in("9 minutes").await.unwrap();
+        for replayed in [false, true] {
+            let deleted = delete(DELETION, &fixture.email).await;
+            assert_eq!(deleted.status, StatusCode::OK, "{}", deleted.body);
+            assert_eq!(
+                deleted.headers.contains_key("idempotency-replayed"),
+                replayed
+            );
+        }
+        let left: i64 = query_scalar("SELECT COUNT(*) FROM \"user\" WHERE id = $1")
+            .bind(&fixture.user_id)
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
+        assert_eq!(left, 0);
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn auth_session_management_and_account_deletion_flow() {
     with_api_test_app(
         "auth_session_management_and_account_deletion_flow",
@@ -4850,6 +4910,232 @@ async fn requests_that_wait_behind_a_credential_change_are_refused() {
         })
         .await;
     }
+}
+
+/// Lets the Account sign in with `build_auth_crypto_fixture` credentials.
+async fn store_login_credentials(pool: &PgPool, user_id: &str, crypto: &AuthCryptoFixture) {
+    query("UPDATE \"user\" SET srp_salt = $1, srp_verifier = $2 WHERE id = $3")
+        .bind(&crypto.srp_salt)
+        .bind(&crypto.srp_verifier)
+        .bind(user_id)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+/// The first half of a sign-in. Its answer finishes a sign-in, or proves the password elsewhere.
+async fn prove_login(
+    app: &ApiTestApp,
+    email: &str,
+    crypto: &AuthCryptoFixture,
+) -> (String, serde_json::Value) {
+    let ephemeral = build_login_ephemeral_fixture();
+    let started = app
+        .api_json(
+            Method::POST,
+            "/api/v1/auth/login-attempts",
+            Some(json!({ "email": email, "clientPublicKey": ephemeral.public_key })),
+            unauthenticated_json_headers(),
+        )
+        .await;
+    assert_eq!(started.status, StatusCode::CREATED, "{}", started.body);
+    let proof = derive_login_proof(
+        &ephemeral,
+        started.body["salt"].as_str().unwrap(),
+        started.body["serverPublicKey"].as_str().unwrap(),
+        &crypto.auth_password,
+        TEST_SRP_ITERATIONS,
+    );
+    (
+        started.body["attemptId"].as_str().unwrap().to_owned(),
+        json!({ "clientPublicKey": ephemeral.public_key, "clientProof": proof }),
+    )
+}
+
+/// The change has replaced the credentials and has not committed yet, so the proof with the old ones
+/// still counts when the sign-in checks it.
+#[tokio::test]
+async fn a_sign_in_that_overlaps_a_credential_change_gets_no_session() {
+    for change in NEW_MASTER_UNLOCK_KEY {
+        with_default_cloud_auth_config(async {
+            with_api_test_app("sign_in_overlaps_change", |app| async move {
+                let fixture = build_seeded_auth_account_fixture(&app.pool, "overlap").await;
+                let old = build_auth_crypto_fixture("overlap-old", "old-pass");
+                store_login_credentials(&app.pool, &fixture.user_id, &old).await;
+                for statement in [
+                    "CREATE FUNCTION test_hold_change() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_advisory_xact_lock(hashtext('test-hold-change')); RETURN NEW; END $$",
+                    "CREATE TRIGGER test_hold_change BEFORE UPDATE ON vault_key FOR EACH ROW EXECUTE FUNCTION test_hold_change()",
+                ] {
+                    query(statement).execute(&app.pool).await.unwrap();
+                }
+                let mut barrier = app.pool.begin().await.unwrap();
+                query("SELECT pg_advisory_xact_lock(hashtext('test-hold-change'))")
+                    .execute(&mut *barrier)
+                    .await
+                    .unwrap();
+                let (path, body, headers) = credential_change(&app, &fixture, change).await;
+                let (attempt, proof) = prove_login(&app, &fixture.email, &old).await;
+                let mut other_device = unauthenticated_json_headers();
+                other_device.insert("bittery-client-id", HeaderValue::from_static("other-device"));
+                let answered = std::cell::Cell::new(false);
+
+                let (changed, signed_in, ()) = tokio::join!(
+                    app.api_json(Method::POST, &path, Some(body), headers),
+                    async {
+                        wait_for_advisory_waiters(&app.pool, 1).await;
+                        let answer = app
+                            .api_json(
+                                Method::POST,
+                                &format!("/api/v1/auth/login-attempts/{attempt}/finish"),
+                                Some(proof),
+                                other_device,
+                            )
+                            .await;
+                        answered.set(true);
+                        answer
+                    },
+                    async {
+                        // The change goes on once the sign-in has answered or waits for it.
+                        let mut blocked = 0_i64;
+                        for _ in 0..500 {
+                            if answered.get() || blocked == 2 {
+                                break;
+                            }
+                            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                            blocked = query_scalar("SELECT COUNT(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'")
+                                .fetch_one(&app.pool)
+                                .await
+                                .unwrap();
+                        }
+                        barrier.commit().await.unwrap();
+                    },
+                );
+
+                assert_eq!(changed.status, StatusCode::OK, "{change}: {}", changed.body);
+                let sessions: Vec<String> = query_scalar(
+                    "SELECT client_id FROM session WHERE client_id = 'other-device'",
+                )
+                .fetch_all(&app.pool)
+                .await
+                .unwrap();
+                assert!(sessions.is_empty(), "{change}");
+                signed_in.assert_contract_status();
+                assert_eq!(signed_in.status, StatusCode::UNAUTHORIZED, "{change}: {}", signed_in.body);
+            })
+            .await;
+        })
+        .await;
+    }
+}
+
+/// The other order: the sign-in has checked the credentials, and the change waits for its Session.
+#[tokio::test]
+async fn a_credential_change_ends_the_session_of_a_sign_in_ahead_of_it() {
+    for change in NEW_MASTER_UNLOCK_KEY {
+        with_default_cloud_auth_config(async {
+            with_api_test_app("sign_in_ahead_of_change", |app| async move {
+                let fixture = build_seeded_auth_account_fixture(&app.pool, "ahead").await;
+                let (path, body, headers) = credential_change(&app, &fixture, change).await;
+                let mut sign_in = app.pool.begin().await.unwrap();
+                query("SELECT 1 FROM \"user\" WHERE id = $1 FOR SHARE")
+                    .bind(&fixture.user_id)
+                    .execute(&mut *sign_in)
+                    .await
+                    .unwrap();
+
+                let (changed, ()) = tokio::join!(
+                    app.api_json(Method::POST, &path, Some(body), headers),
+                    async {
+                        let mut waits = false;
+                        for _ in 0..500 {
+                            waits = query_scalar("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock')")
+                                .fetch_one(&app.pool)
+                                .await
+                                .unwrap();
+                            if waits {
+                                break;
+                            }
+                            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                        }
+                        assert!(waits, "{change} should wait for the sign-in");
+                        query("INSERT INTO session (id, user_id, expires_at, created_at, updated_at, last_active_at) VALUES ('ahead', $1, now() + interval '1 day', now(), now(), now())")
+                            .bind(&fixture.user_id)
+                            .execute(&mut *sign_in)
+                            .await
+                            .unwrap();
+                        sign_in.commit().await.unwrap();
+                    },
+                );
+
+                assert_eq!(changed.status, StatusCode::OK, "{change}: {}", changed.body);
+                let survives: bool =
+                    query_scalar("SELECT EXISTS(SELECT 1 FROM session WHERE id = 'ahead')")
+                        .fetch_one(&app.pool)
+                        .await
+                        .unwrap();
+                assert!(!survives, "{change}");
+            })
+            .await;
+        })
+        .await;
+    }
+}
+
+#[tokio::test]
+async fn travel_mode_stays_on_if_the_password_was_changed_after_the_proof() {
+    with_default_cloud_auth_config(async {
+        with_api_test_app("travel_mode_overtaken_proof", |app| async move {
+            let fixture = build_seeded_auth_account_fixture(&app.pool, "travel").await;
+            let crypto = build_auth_crypto_fixture("travel", "old-pass");
+            store_login_credentials(&app.pool, &fixture.user_id, &crypto).await;
+            let session = app.issue_session(&fixture.user_id).await;
+            let headers = authenticated_json_headers(&session.token);
+            let enabled = app
+                .api_json(
+                    Method::POST,
+                    "/api/v1/travel-mode/enable",
+                    Some(json!({ "hiddenVaultIds": [fixture.vault_id] })),
+                    headers.clone(),
+                )
+                .await;
+            assert_eq!(enabled.status, StatusCode::OK, "{}", enabled.body);
+            let disable = |attempt: String, mut proof: serde_json::Value| {
+                proof["attemptId"] = json!(attempt);
+                app.api_json(
+                    Method::POST,
+                    "/api/v1/travel-mode/disable",
+                    Some(proof),
+                    headers.clone(),
+                )
+            };
+            let is_enabled = || async {
+                query_scalar::<_, bool>("SELECT enabled FROM user_travel_mode")
+                    .fetch_one(&app.pool)
+                    .await
+                    .unwrap()
+            };
+
+            let (attempt, proof) = prove_login(&app, &fixture.email, &crypto).await;
+            let refused = overtaken_by(
+                &app.pool,
+                "UPDATE \"user\" SET srp_verifier = 'replaced'",
+                disable(attempt, proof),
+            )
+            .await;
+
+            refused.assert_contract_status();
+            assert_eq!(refused.status, StatusCode::UNAUTHORIZED, "{}", refused.body);
+            assert!(is_enabled().await);
+
+            store_login_credentials(&app.pool, &fixture.user_id, &crypto).await;
+            let (attempt, proof) = prove_login(&app, &fixture.email, &crypto).await;
+            let accepted = disable(attempt, proof).await;
+            assert_eq!(accepted.status, StatusCode::OK, "{}", accepted.body);
+            assert!(!is_enabled().await);
+        })
+        .await;
+    })
+    .await;
 }
 
 #[tokio::test]

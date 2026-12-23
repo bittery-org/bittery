@@ -74,7 +74,6 @@ async function accountStorageShape(page: Page) {
 			accounts: accountsDocument,
 			webAccountId: localStorage.getItem("bittery_web_account_id"),
 			runtimeAccountId: localStorage.getItem("bittery_runtime_account_id"),
-			accountDeletionMarker: localStorage.getItem("bittery_account_deletion"),
 			secretKeyNames: Object.keys(localStorage)
 				.filter((key) => key.endsWith("_secret_key"))
 				.sort(),
@@ -158,8 +157,6 @@ test("each stored value lives in the store that owns it, and no legacy credentia
 	expect(local).not.toHaveProperty("bittery_accounts_list");
 	expect(local.bittery_active_account).toBe(local.bittery_web_account_id);
 	expect(local.bittery_active_account).not.toBe(runtimeAccountId);
-	// Deletion recovery state is absent in an ordinary signed-in profile.
-	expect(local).not.toHaveProperty("bittery_account_deletion");
 
 	for (const store of [local, session]) {
 		expect(
@@ -271,7 +268,6 @@ test("a wrong master password is refused and keeps the user on /login", async ({
 	expect(failedShape.accounts).toBeNull();
 	expect(failedShape.activeAccountId).toBe(failedShape.webAccountId);
 	expect(failedShape.runtimeAccountId).toBeNull();
-	expect(failedShape.accountDeletionMarker).toBeNull();
 });
 
 test("signing out removes the account from the device and forces a full sign-in", async ({
@@ -293,7 +289,6 @@ test("signing out removes the account from the device and forces a full sign-in"
 		signedInShape.activeAccountId,
 	);
 	expect(signedInShape.runtimeAccountId).not.toBe(signedInShape.webAccountId);
-	expect(signedInShape.accountDeletionMarker).toBeNull();
 	const removedRuntimeAccountId = signedInShape.runtimeAccountId;
 	if (!removedRuntimeAccountId) {
 		throw new Error("Sign-in did not persist the Runtime Account id.");
@@ -315,7 +310,6 @@ test("signing out removes the account from the device and forces a full sign-in"
 		accounts: { version: 2, accounts: [] },
 		webAccountId: null,
 		runtimeAccountId: null,
-		accountDeletionMarker: null,
 		secretKeyNames: [],
 	});
 	expect(

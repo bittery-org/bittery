@@ -122,14 +122,14 @@ export type RuntimeAccepted = Omit<
 	Extract<RuntimeResponse, { type: "accepted" }>,
 	"type"
 >;
-export type DeleteServerAccountInput = Omit<
-	Extract<RuntimeRequest, { type: "deleteServerAccount" }>,
+export type DeleteAccountInput = Omit<
+	Extract<RuntimeRequest, { type: "deleteAccount" }>,
 	"type"
 >;
-export type RuntimeServerAccountDeletion = Omit<
-	Extract<RuntimeResponse, { type: "serverAccountDeletion" }>,
-	"type"
->;
+export type RuntimeAccountDeletion = Extract<
+	RuntimeResponse,
+	{ type: "accountDeletion" }
+>["outcome"];
 export type SignInInput = Omit<
 	Extract<RuntimeRequest, { type: "signIn" }>,
 	"type"
@@ -787,11 +787,16 @@ export interface RuntimeClient {
 		accountId: string,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeTeardown>;
-	/** Uses caller-owned durable retry material to delete the authenticated Server Account. */
-	deleteServerAccount(
-		input: DeleteServerAccountInput,
+	/**
+	 * Deletes the Account at the Server and then on this Device. Irreversible and online only. After
+	 * `deleted`, `failures` names what may still be on this Device, and
+	 * {@link RuntimeClient.removeAccount} repeats that part. After `OUTCOME_UNKNOWN` the same call, or
+	 * the next Quick unlock, finds out what happened.
+	 */
+	deleteAccount(
+		input: DeleteAccountInput,
 		options?: RuntimeCallOptions,
-	): Promise<RuntimeServerAccountDeletion>;
+	): Promise<RuntimeAccountDeletion>;
 	/** Somebody is using the page. The time until the lock starts again, in every tab. */
 	recordActivity(
 		accountId: string,
@@ -1371,13 +1376,13 @@ export function createRuntimeClient(
 				),
 			);
 		},
-		async deleteServerAccount(input, callOptions) {
-			const { accountId, requestId, outcome } = await call(
-				{ type: "deleteServerAccount", ...input },
-				"serverAccountDeletion",
+		async deleteAccount(input, callOptions) {
+			const { outcome } = await call(
+				{ type: "deleteAccount", ...input },
+				"accountDeletion",
 				callOptions,
 			);
-			return { accountId, requestId, outcome };
+			return outcome;
 		},
 		async recordActivity(accountId, callOptions) {
 			await call(

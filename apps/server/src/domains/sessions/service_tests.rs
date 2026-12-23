@@ -264,11 +264,11 @@ async fn create_session_reuses_existing_desktop_client_id() {
     };
 
     let first = sessions
-        .create_session("user-desktop", &request)
+        .create_session("user-desktop", "verifier", &request)
         .await
         .expect("first session should be created");
     let second = sessions
-        .create_session("user-desktop", &request)
+        .create_session("user-desktop", "verifier", &request)
         .await
         .expect("second session should be created");
 
@@ -365,18 +365,28 @@ async fn every_tab_has_its_own_session(sessions: SessionService, user_id: &str) 
         let sessions = sessions.clone();
         async move { sessions.verify_token(&token).await.unwrap() }
     };
-    let first = sessions.create_session(user_id, &tab("1")).await.unwrap();
+    let sign_in = |number: &'static str| {
+        let sessions = sessions.clone();
+        let request = tab(number);
+        async move {
+            sessions
+                .create_session(user_id, "verifier", &request)
+                .await
+                .unwrap()
+        }
+    };
+    let first = sign_in("1").await;
     sessions
         .rename_device(&first.session_id, user_id, "Work laptop")
         .await
         .unwrap();
-    let second = sessions.create_session(user_id, &tab("2")).await.unwrap();
+    let second = sign_in("2").await;
     let first_session = verify(first.token.clone())
         .await
         .expect("the first tab stays signed in");
 
     // Unlocking the same tab again leaves nothing behind.
-    let second_again = sessions.create_session(user_id, &tab("2")).await.unwrap();
+    let second_again = sign_in("2").await;
     assert!(verify(second.token).await.is_none());
 
     let renewed = sessions.refresh_session(&first_session).await.unwrap();

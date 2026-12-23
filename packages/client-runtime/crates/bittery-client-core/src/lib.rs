@@ -6,7 +6,6 @@
 mod http_transport;
 mod platform_storage;
 // Ticket 19 keeps Server authentication policy behind one typed Rust-owned HTTP seam.
-mod account_email;
 mod account_keys;
 mod binary_transfer_integrity;
 pub use binary_transfer_integrity::{AttachmentUploadIntegrity, BINARY_TRANSFER_CHUNK_BYTES};
@@ -53,7 +52,6 @@ pub use http_transport::{
     HttpHeader, HttpMethod, HttpRequest, HttpResponse, HttpStreamCommand, HttpStreamResponse,
 };
 
-pub use account_email::{normalize_account_email, NormalizedAccountEmail};
 #[cfg(feature = "generators")]
 #[doc(hidden)]
 pub use platform_storage::platform_storage_contract_schema;
@@ -67,9 +65,9 @@ pub use platform_storage::{
 #[doc(hidden)]
 pub use protocol::runtime_protocol_contract_schema;
 pub use protocol::{
-    AccountAccessState, AccountDisplayIdentity, AccountId, AccountKeyKind, AccountStatus,
-    AccountUnlockCapabilities, AccountUnlockResult, AccountWaitingReason, ActivityKind, Address,
-    AttachmentProjection, AuthenticatorItemData, AvailableVaultMember,
+    AccountAccessState, AccountDeletionOutcome, AccountDisplayIdentity, AccountId, AccountKeyKind,
+    AccountStatus, AccountUnlockCapabilities, AccountUnlockResult, AccountWaitingReason,
+    ActivityKind, Address, AttachmentProjection, AuthenticatorItemData, AvailableVaultMember,
     BiometricAccountAvailability, BiometricAccountUnlock, BiometricFailure, BiometricHardware,
     BiometricKind, CreateShareDraft, CreateVaultType, CreatedShareLink, CredentialChange,
     CreditCardItemData, CurrentVaultMember, CustomField, CustomFieldKind, DeviceSetupDisclosure,
@@ -83,14 +81,13 @@ pub use protocol::{
     OperationResolution, OperationsProjection, Passkey, PasskeyStatus, PasskeyStatusReason,
     PasswordHistoryEntry, PhoneNumber, PublicItemDraft, PublicLoginItemData, PublicPasskey,
     RequestCancellation, RuntimeError, RuntimeErrorCode, RuntimeOutcome, RuntimeProjection,
-    RuntimeRequest, RuntimeResponse, RuntimeStatusProjection, SecureNoteItemData,
-    ServerAccountDeletionOutcome, ShareAccessLog, ShareAccessMode, ShareAllowedEmail,
-    ShareExpiration, ShareLinkStatus, ShareLinkSummary, ShareRefusal, SignupPlan, TeardownPhase,
-    TeardownScope, TeardownStatus, TotpAlgorithm, TotpDigits, TravelModeCommandResult,
-    TravelModeEnforcement, TravelModePolicy, TravelModeProjection, UnverifiedVaultMember,
-    VaultExportItem, VaultExportProjection, VaultExportRetirementReason, VaultIconPatch,
-    VaultProjection, VaultProjectionRole, VaultProjectionType, WritableVaultCatalogProjection,
-    WritableVaultProjection,
+    RuntimeRequest, RuntimeResponse, RuntimeStatusProjection, SecureNoteItemData, ShareAccessLog,
+    ShareAccessMode, ShareAllowedEmail, ShareExpiration, ShareLinkStatus, ShareLinkSummary,
+    ShareRefusal, SignupPlan, TeardownPhase, TeardownScope, TeardownStatus, TotpAlgorithm,
+    TotpDigits, TravelModeCommandResult, TravelModeEnforcement, TravelModePolicy,
+    TravelModeProjection, UnverifiedVaultMember, VaultExportItem, VaultExportProjection,
+    VaultExportRetirementReason, VaultIconPatch, VaultProjection, VaultProjectionRole,
+    VaultProjectionType, WritableVaultCatalogProjection, WritableVaultProjection,
 };
 
 #[cfg(feature = "generators")]
@@ -131,31 +128,5 @@ pub use runtime::{
     NativeRestrictionBatch, NativeRestrictionDisposition, NativeRestrictionEvidence,
     NativeRestrictiveContinuity, NativeSourceAttachment, NativeTransferReply, NativeTravelEvidence,
 };
-
-#[cfg(test)]
-mod account_email_tests {
-    use super::normalize_account_email;
-
-    #[test]
-    fn account_email_normalization_uses_shared_crypto_core_vectors_and_utf8_byte_limit() {
-        assert_eq!(
-            normalize_account_email("  MU\u{0308}LLER@EXAMPLE.COM  ")
-                .expect("valid email")
-                .as_str(),
-            "müller@example.com"
-        );
-        assert_eq!(
-            normalize_account_email("ＭＵ̈ＬＬＥＲ＠ＥＸＡＭＰＬＥ．ＣＯＭ")
-                .expect("valid email")
-                .as_str(),
-            "müller@example.com"
-        );
-        let boundary = format!("{}@example.com", "a".repeat(242));
-        assert_eq!(boundary.len(), 254);
-        assert!(normalize_account_email(&boundary).is_ok());
-        assert!(normalize_account_email(&format!("a{boundary}")).is_err());
-        assert!(normalize_account_email(" \t\n ").is_err());
-    }
-}
 
 mod recipient_keys;

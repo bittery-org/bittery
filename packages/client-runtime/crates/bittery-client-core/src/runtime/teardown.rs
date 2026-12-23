@@ -469,7 +469,7 @@ impl Runtime {
         }
     }
 
-    async fn delete_host_data(&self, scope: &TeardownScope) -> Result<(), RuntimeError> {
+    pub(super) async fn delete_host_data(&self, scope: &TeardownScope) -> Result<(), RuntimeError> {
         let cleanup = self
             .teardown_host_cleanup
             .lock()
@@ -497,7 +497,7 @@ impl Runtime {
         }
     }
 
-    async fn delete_secrets(
+    pub(super) async fn delete_secrets(
         &self,
         scope: &TeardownScope,
         incarnation: Option<&crate::protocol::Incarnation>,

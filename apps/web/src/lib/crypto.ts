@@ -53,8 +53,6 @@ export const runtime = composition.runtime;
 export const attachmentUploadSources = composition.attachmentUploadSources;
 /** Atomic plaintext Download grants; Runtime lifecycle remains package-private. */
 export const attachmentDownloadSinks = composition.attachmentDownloadSinks;
-/** Rust-owned Account identity normalization used before durable deletion markers. */
-export const normalizeAccountEmail = composition.normalizeAccountEmail;
 /**
  * The typed host binding over that Worker. Built here, above React, because the
  * observation registry inside it owns observation identity and lifetime: a client built
