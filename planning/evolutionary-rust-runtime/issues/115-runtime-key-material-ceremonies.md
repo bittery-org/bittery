@@ -15,5 +15,5 @@ share the key creation and re-wrapping code with 116.
 
 ## Done when
 
-The key cases in `settings.spec.ts` pass. A test shows that a Vault created on another device during
+The key cases in `settings.spec.ts` and the Recovery Key test in `auth-recovery.spec.ts` pass. A test shows that a Vault created on another device during
 the change stays readable.

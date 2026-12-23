@@ -6,6 +6,7 @@ import { runE2eSql, sqlString } from "../fixtures/e2e-database";
 import { uiText } from "../fixtures/messages";
 import {
 	createItem,
+	createVault,
 	itemRow,
 	VAULT_READY_TIMEOUT_MS,
 	vaultNavLink,
@@ -326,19 +327,13 @@ test("the Rust Runtime durably reconciles an offline create after restart and re
 			.click();
 		await page.waitForURL("**/home", { timeout: VAULT_READY_TIMEOUT_MS });
 
-		// Team has no route Items consumer. Leave Home's dashboard projections as well
+		// Settings has no route Items consumer. Leave Home's dashboard projections as well
 		// as the initiating Vault view before letting the Runtime dispatch continue.
-		await page.getByRole("link", { name: "Team", exact: true }).first().click();
-		await page.waitForURL("**/team");
-		await expect(
-			page
-				.getByRole("tab", {
-					name: uiText("team_page_tab_members"),
-					exact: true,
-				})
-				.or(page.getByText(uiText("team_page_empty_no_team"), { exact: true })),
-		).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
-		expect(new URL(page.url()).pathname).toBe("/team");
+		await page.getByRole("link", { name: "Settings", exact: true }).click();
+		await page.waitForURL("**/settings");
+		await expect(page.getByTestId("settings-tab-account")).toBeVisible({
+			timeout: VAULT_READY_TIMEOUT_MS,
+		});
 		await expect(page.getByTestId("item-row")).toHaveCount(0);
 		await expect(page.getByTestId("item-detail-pane")).toHaveCount(0);
 		dispatchReleased = true;
@@ -457,5 +452,47 @@ test("the Rust Runtime durably reconciles an offline create after restart and re
 		expect(consoleMessages.join("\n")).not.toContain(plaintextMarker);
 	} finally {
 		await context.close();
+	}
+});
+
+// Red until Core sends without holding the Account's execution lock (ticket 124).
+test("an online page opens while a write still waits for its answer", async ({
+	page,
+}) => {
+	const suffix = nanoid(6);
+	await signUp(page, generateTestUser());
+	await createVault(page, `Held write ${suffix}`);
+
+	let heldWrites = 0;
+	let release = () => {};
+	const released = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	await page.context().route("**/api/v1/vaults/*/items/*", async (route) => {
+		if (route.request().method() === "PUT") {
+			heldWrites += 1;
+			await released;
+		}
+		await route.continue();
+	});
+
+	try {
+		await createItem(page, "login", async (sheet) => {
+			await sheet.locator("#title").fill(`Held write ${suffix}`);
+		});
+		await expect.poll(() => heldWrites).toBe(1);
+
+		await page.getByRole("link", { name: "Team", exact: true }).click();
+		await expect(
+			page
+				.getByRole("tab", {
+					name: uiText("team_page_tab_members"),
+					exact: true,
+				})
+				.or(page.getByText(uiText("team_page_empty_no_team"), { exact: true })),
+		).toBeVisible();
+	} finally {
+		release();
+		await page.context().unrouteAll({ behavior: "ignoreErrors" });
 	}
 });

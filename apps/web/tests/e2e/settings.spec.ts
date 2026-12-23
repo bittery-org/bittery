@@ -890,7 +890,10 @@ test("a deletion marker gates RemoveAccount and SignOut by its dispatch phase", 
 	await page.getByTestId("user-menu").click();
 	await page.getByTestId("sign-out-button").click();
 	await page.getByTestId("log-out-confirm").click();
-	await expect(page.getByTestId("log-out-dialog")).toBeVisible();
+	// The refusal itself, so nothing below reads the state from before the attempt.
+	await expect(page.getByTestId("log-out-dialog")).toContainText(
+		uiText("nav_log_out_incomplete_title"),
+	);
 	await expect
 		.poll(() =>
 			page.evaluate(() => localStorage.getItem("bittery_runtime_account_id")),
@@ -911,6 +914,9 @@ test("a deletion marker gates RemoveAccount and SignOut by its dispatch phase", 
 	await page.goto("/login");
 	await expect(page.getByTestId("use-different-account")).toBeVisible();
 	await page.getByTestId("use-different-account").click();
+	await expect(
+		toastWithText(page, uiText("auth_signin_different_account_incomplete")),
+	).toBeVisible();
 	await expect(page.getByTestId("use-different-account")).toBeVisible();
 	await expect
 		.poll(() =>

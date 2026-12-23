@@ -25,7 +25,7 @@ Each step leaves the tree green and goes through Core, bindings, TypeScript, hos
 3. Replace recovery export and repair with "Reset local data".
 4. Remove the durable cross-Account Move.
 5. Move Items without uploading their files again.
-6. Vault images as one request.
+6. Vault images as one request, together with 118 and 117.
 7. Share links online only.
 8. Done with 107: rotation as one online command.
 9. The new store.

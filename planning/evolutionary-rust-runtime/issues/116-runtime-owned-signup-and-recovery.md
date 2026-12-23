@@ -15,4 +15,5 @@ have to sign in again after signing up.
 
 ## Done when
 
-`auth-signup`, `auth-recovery` and `smoke` pass, and signup ends in an unlocked Runtime Account.
+`auth-signup`, `smoke` and `auth-recovery` pass, except the Recovery Key test in Settings, which belongs to 115.
+Signup and recovery end in an unlocked Runtime Account.

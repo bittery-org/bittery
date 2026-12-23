@@ -520,7 +520,7 @@ test("authenticated real Core resumes durable Attachment Move preparation after 
 		if (!accountId)
 			throw new Error("Sign-up did not install a Runtime Account.");
 		const upload = (await page.evaluate(
-			async ({ accountId, itemId, suffix }) => {
+			async ({ accountId, itemId, vaultId, suffix }) => {
 				const cryptoModulePath = "/src/lib/crypto.ts";
 				const { attachmentUploadSources, runtime } = await import(
 					cryptoModulePath
@@ -528,6 +528,8 @@ test("authenticated real Core resumes durable Attachment Move preparation after 
 				const plaintext = new TextEncoder().encode(`ticket-28-d-${suffix}`);
 				let offset = 0;
 				const sourceCapabilityId = attachmentUploadSources.grant({
+					scope: attachmentUploadSources.captureScope(accountId, vaultId),
+					vaultId,
 					accountId,
 					itemId,
 					name: `move-${suffix}.txt`,
@@ -558,7 +560,7 @@ test("authenticated real Core resumes durable Attachment Move preparation after 
 					),
 				);
 			},
-			{ accountId, itemId, suffix },
+			{ accountId, itemId, vaultId: sourceVaultId, suffix },
 		)) as {
 			type: string;
 			value?: { type: string; attachmentId?: string };

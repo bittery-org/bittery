@@ -1,18 +1,13 @@
 import { type CloudPlanId, planInfoMap } from "@bittery/shared/pricing";
 import type { Page } from "@playwright/test";
-import {
-	expect,
-	readSecretKey,
-	type TestUser,
-	test,
-	waitForAppReady,
-} from "../fixtures/auth";
+import { expect, readSecretKey, type TestUser, test } from "../fixtures/auth";
 import {
 	type MailOutboxEntry,
 	mailOutboxNow,
 	waitForMail,
 } from "../fixtures/mail-outbox";
 import { uiText } from "../fixtures/messages";
+import { appShell, gotoRoute } from "../fixtures/vault";
 
 /**
  * Cloud signup. Signing up is what is under test here, so this is the one spec
@@ -101,12 +96,20 @@ async function downloadEmergencyKit(page: Page): Promise<void> {
 
 /** The address the first test registers, reused by the duplicate-email test. */
 let registeredUser: TestUser;
+/** The page the first signup ended on, for the last test to pick up. */
+let registeredPage: Page;
+
+test.afterAll(async () => {
+	await registeredPage?.context().close();
+});
 
 test("free plan: comparison dialog, Emergency Kit gate, wrong code, resend, correct code", async ({
-	page,
+	browser,
 	testUser,
 }) => {
 	test.setTimeout(300000);
+	const page = await (await browser.newContext()).newPage();
+	registeredPage = page;
 
 	// No `?plan=`, so cloud billing puts the plan step first.
 	await page.goto("/signup");
@@ -208,22 +211,10 @@ test("free plan: comparison dialog, Emergency Kit gate, wrong code, resend, corr
 	await verify.click();
 
 	await page.waitForURL("**/home", { timeout: KEY_GENERATION_MS });
-	await waitForAppReady(page);
 
 	const secretKey = await readSecretKey(page);
 	expect(secretKey).toMatch(/^A3-/);
 	registeredUser = { ...testUser, secretKey };
-
-	// The account the server created is the one the browser holds keys for: its
-	// Secret Key hint is the first two segments of the key that never left here.
-	await page.goto("/settings");
-	const accountTab = page.getByTestId("settings-tab-account");
-	await expect(accountTab).toBeVisible({ timeout: COLD_START_MS });
-	await accountTab.click();
-	await expect(page.getByText(testUser.email).first()).toBeVisible();
-	await expect(
-		page.getByText(secretKey.split("-").slice(0, 2).join("-")),
-	).toBeVisible();
 });
 
 test("the account step refuses a missing name and a malformed email", async ({
@@ -291,4 +282,20 @@ test("a second signup with an already registered email is rejected", async ({
 	await expect(errorToast(page)).toBeVisible({ timeout: KEY_GENERATION_MS });
 	await expect(page).toHaveURL(/\/signup/);
 	await expect(verification).toBeVisible();
+});
+
+// Last, because a failure here skips every test after it.
+test("signing up ends in an unlocked Account", async () => {
+	const page = registeredPage;
+	await expect(appShell(page)).toBeVisible();
+
+	// The account the server created is the one the browser holds keys for: its
+	// Secret Key hint is the first two segments of the key that never left here.
+	const accountTab = page.getByTestId("settings-tab-account");
+	await gotoRoute(page, "/settings", accountTab);
+	await accountTab.click();
+	await expect(page.getByText(registeredUser.email).first()).toBeVisible();
+	await expect(
+		page.getByText(registeredUser.secretKey.split("-").slice(0, 2).join("-")),
+	).toBeVisible();
 });
