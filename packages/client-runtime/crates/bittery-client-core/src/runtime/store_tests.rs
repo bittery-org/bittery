@@ -2,7 +2,10 @@
 use super::test_runtime::*;
 use super::test_server::*;
 use super::*;
-use crate::{ItemProjectionStatus, OperationResolution};
+use crate::{
+    replica::{InMemoryReplica, SerializedReplicaExecutor},
+    ItemProjectionStatus, OperationResolution,
+};
 
 const HOME: &str = "vault-home";
 const WORK: &str = "vault-work";
@@ -204,28 +207,33 @@ async fn accepted_work_survives_a_crash_between_any_two_writes() {
 
 #[tokio::test]
 async fn two_tabs_that_save_at_the_same_time_both_succeed() {
-    let first = device().await;
-    let second = first.another_tab().await;
-    first.server.state().offline = true;
+    let memory: Arc<dyn SerializedReplicaExecutor> =
+        operation_fixtures::PlainReplica::new(InMemoryReplica::default());
+    let file = Arc::new(crate::SqliteReplica::open(":memory:").unwrap());
+    for rows in [memory, file] {
+        let first = TestRuntime::start_on(&server(Holds::AsOwner), rows).await;
+        let second = first.another_tab().await;
+        first.server.state().offline = true;
 
-    let (one, two) = tokio::join!(
-        first.accept(create(HOME, "First")),
-        second.accept(create(HOME, "Second"))
-    );
-    let three = second.accept(second.edit("mail", "Mail, changed")).await;
-    let four = first.accept(favorite("wiki")).await;
-    first.server.change(|state| state.offline = false);
-    first.wait_a_while().await;
+        let (one, two) = tokio::join!(
+            first.accept(create(HOME, "First")),
+            second.accept(create(HOME, "Second"))
+        );
+        let three = second.accept(second.edit("mail", "Mail, changed")).await;
+        let four = first.accept(favorite("wiki")).await;
+        first.server.change(|state| state.offline = false);
+        first.wait_a_while().await;
 
-    let contents = first.server.contents();
-    assert!(contents[&one.item_ids[0]].contains("First"));
-    assert!(contents[&two.item_ids[0]].contains("Second"));
-    assert!(contents["mail"].contains("Mail, changed"));
-    let mut effects = first.server.state().effects.clone();
-    effects.sort();
-    let mut accepted = [one, two, three, four].map(|accepted| accepted.operation_id);
-    accepted.sort();
-    assert_eq!(effects, accepted);
+        let contents = first.server.contents();
+        assert!(contents[&one.item_ids[0]].contains("First"));
+        assert!(contents[&two.item_ids[0]].contains("Second"));
+        assert!(contents["mail"].contains("Mail, changed"));
+        let mut effects = first.server.state().effects.clone();
+        effects.sort();
+        let mut accepted = [one, two, three, four].map(|accepted| accepted.operation_id);
+        accepted.sort();
+        assert_eq!(effects, accepted);
+    }
 }
 
 #[tokio::test]
