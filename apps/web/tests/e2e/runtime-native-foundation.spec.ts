@@ -100,7 +100,7 @@ async function nativeFoundationAcceptance(
 	);
 	test.setTimeout(480_000);
 	const user = await signUp(page, generateTestUser());
-	const fixtureAccount = await captureFixtureAccount(page, user.email);
+	const fixtureAccount = await captureFixtureAccount(page, user);
 	const directory = await mkdtemp(join(tmpdir(), "bittery-native-foundation-"));
 	const credentials = join(directory, "credentials.json");
 	await writeFile(

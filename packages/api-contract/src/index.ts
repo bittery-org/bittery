@@ -62,8 +62,6 @@ export type {
 	CreateVaultInput,
 	CreateVaultResponse,
 	CreateVaultWriteOptions,
-	DeleteAccountInput,
-	DeleteAccountResponse,
 	DisableTravelModeInput,
 	EmailCheckInput,
 	EmailCheckResponse,

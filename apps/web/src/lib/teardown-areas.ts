@@ -25,8 +25,6 @@ export function getTeardownAreaLabel(
 			return m.teardown_area_host_cleanup();
 		case "runtimeSession":
 			return m.teardown_area_runtime_session();
-		case "serverAccount":
-			return m.teardown_area_server_account();
 		case "transitionalStore":
 			return m.teardown_area_transitional_store();
 	}

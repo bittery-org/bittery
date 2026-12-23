@@ -58,6 +58,10 @@ delivers the keys to seal again, and the new credentials are signed in with afte
 stays open. A new key is shown before it counts: `PrepareAccountKey` creates it, and only
 `ChangeCredentials` sends anything.
 
+Deleting the Account runs in `runtime/account_deletion.rs`: sign in, delete at the Server, remove the
+Account from the Device. A request without an answer is noted at the stored Session. The next Quick
+unlock or deletion then learns from the Server whether the Account still exists.
+
 Generated Server types are a recursively closed allowlist sourced from the checked-in OpenAPI
 document. The generator is deterministic, committed output is compiled into the Core, and `--check`
 fails on either OpenAPI drift or generator drift. Expanding the allowlist is an explicit Runtime

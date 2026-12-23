@@ -25,7 +25,7 @@ use crate::{
             LockoutVerificationCodeOutcome, VerificationCodeService, VerificationPurpose,
         },
         sessions::{
-            control::record_session_revocations,
+            control::{end_sessions, record_session_revocations},
             service::{format_rfc3339, now_utc, RequestMetadata},
         },
     },
@@ -254,7 +254,10 @@ pub(crate) async fn reset_password(
     )
     .await
     .map_err(|error| database_error(error, "Failed to record session revocations"))?;
-    let session = app_state.sessions.create_session(&user_id, request).await?;
+    let session = app_state
+        .sessions
+        .create_session(&user_id, &input.srp_verifier, request)
+        .await?;
 
     insert_audit_event(
         pool,
@@ -350,13 +353,6 @@ async fn reset_user_password_with_recovery(
     .await
     .map_err(|error| database_error(error, "Failed to load recovery account"))?
     .ok_or_else(|| AppError::unauthorized("Invalid recovery session"))?;
-    let revoked_session_ids =
-        query_scalar::<_, String>("SELECT id FROM session WHERE user_id = $1 FOR UPDATE")
-            .bind(&user_id)
-            .fetch_all(transaction.as_mut())
-            .await
-            .map_err(|error| database_error(error, "Failed to load recovery sessions"))?;
-
     query(
         "UPDATE \"user\" SET srp_salt = $1, srp_verifier = $2, encrypted_private_key = $3, encrypted_master_key = $4, recovery_key_hint = $5, secret_key_hint = COALESCE($6, secret_key_hint), kdf_algorithm = $7, kdf_iterations = $8, kdf_schema_version = $9 WHERE id = $10",
     )
@@ -381,11 +377,7 @@ async fn reset_user_password_with_recovery(
     )
     .await?;
 
-    query("DELETE FROM session WHERE user_id = $1")
-        .bind(&user_id)
-        .execute(transaction.as_mut())
-        .await
-        .map_err(|error| database_error(error, "Failed to revoke sessions after recovery"))?;
+    let revoked_session_ids = end_sessions(&mut transaction, &user_id, None).await?;
     if !VerificationCodeService::new(pool, auth_config, rate_limit_config)
         .consume_recovery_session(&mut transaction, &verification.id)
         .await?

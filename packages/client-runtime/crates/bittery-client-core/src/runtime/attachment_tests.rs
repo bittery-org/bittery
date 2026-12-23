@@ -18,7 +18,7 @@ use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 use tokio::sync::Semaphore;
 
-struct SuccessfulHostTeardown;
+pub(super) struct SuccessfulHostTeardown;
 
 #[async_trait]
 impl TeardownHostCleanup for SuccessfulHostTeardown {

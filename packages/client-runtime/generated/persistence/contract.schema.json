@@ -657,6 +657,11 @@
           "const": "CREDENTIALS_REJECTED"
         },
         {
+          "description": "The Server has deleted the Account. This Device then removes it as well.",
+          "type": "string",
+          "const": "ACCOUNT_DELETED"
+        },
+        {
           "description": "The answer to a request was lost, and the Server then proved that it did not apply it.",
           "type": "string",
           "const": "NOT_APPLIED"

@@ -35,6 +35,55 @@
         "unlocked"
       ]
     },
+    "AccountDeletionOutcome": {
+      "oneOf": [
+        {
+          "description": "The Server has deleted the Account. `failures` names what may still be on this Device, and\n`RemoveAccount` repeats that part.",
+          "type": "object",
+          "properties": {
+            "failures": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/TeardownPhase"
+              },
+              "maxItems": 4
+            },
+            "type": {
+              "type": "string",
+              "const": "deleted"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "confirmationEmailMismatch"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "The Account owns a Team that others still use.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "blocked"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        }
+      ]
+    },
     "AccountDisplayIdentity": {
       "description": "The non-secret identity a host may render for one installed Account.",
       "type": "object",
@@ -3230,6 +3279,11 @@
           "const": "CREDENTIALS_REJECTED"
         },
         {
+          "description": "The Server has deleted the Account. This Device then removes it as well.",
+          "type": "string",
+          "const": "ACCOUNT_DELETED"
+        },
+        {
           "description": "The answer to a request was lost, and the Server then proved that it did not apply it.",
           "type": "string",
           "const": "NOT_APPLIED"
@@ -4941,7 +4995,7 @@
           ]
         },
         {
-          "description": "Uses this installed Account's Runtime-owned Session to request authoritative Server\ndeletion. The host retains the exact request identity until the workflow is closed.",
+          "description": "Deletes the unlocked Account at the Server and then removes it from this Device. Online only.\n`CredentialsRejected` means a wrong master password. After `OutcomeUnknown` the same request, or\nthe next Quick unlock, finds out whether the Account still exists.",
           "type": "object",
           "properties": {
             "accountId": {
@@ -4951,20 +5005,20 @@
             "confirmEmail": {
               "type": "string"
             },
-            "requestId": {
+            "masterPassword": {
               "type": "string"
             },
             "type": {
               "type": "string",
-              "const": "deleteServerAccount"
+              "const": "deleteAccount"
             }
           },
           "additionalProperties": false,
           "required": [
             "type",
             "accountId",
-            "confirmEmail",
-            "requestId"
+            "masterPassword",
+            "confirmEmail"
           ]
         },
         {
@@ -6862,26 +6916,17 @@
         {
           "type": "object",
           "properties": {
-            "accountId": {
-              "type": "string",
-              "pattern": "^[\\s\\S]+$"
-            },
             "outcome": {
-              "$ref": "#/$defs/ServerAccountDeletionOutcome"
-            },
-            "requestId": {
-              "type": "string"
+              "$ref": "#/$defs/AccountDeletionOutcome"
             },
             "type": {
               "type": "string",
-              "const": "serverAccountDeletion"
+              "const": "accountDeletion"
             }
           },
           "additionalProperties": false,
           "required": [
             "type",
-            "accountId",
-            "requestId",
             "outcome"
           ]
         },
@@ -7323,14 +7368,6 @@
       "required": [
         "title",
         "note"
-      ]
-    },
-    "ServerAccountDeletionOutcome": {
-      "type": "string",
-      "enum": [
-        "deleted",
-        "confirmationEmailMismatch",
-        "blocked"
       ]
     },
     "ShareAccessLog": {

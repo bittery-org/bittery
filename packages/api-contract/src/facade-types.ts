@@ -93,8 +93,6 @@ export type VerifySignupVerificationInput =
 export type VerifySignupVerificationResponse =
 	Schema<"VerifySignupVerificationResponse">;
 export type AuthUser = Schema<"MeResponse">;
-export type DeleteAccountInput = Schema<"DeleteAccountRequest">;
-export type DeleteAccountResponse = Schema<"DeleteAccountResponse">;
 export type Session = Omit<
 	Schema<"SessionResponse">,
 	"createdAt" | "lastActiveAt"

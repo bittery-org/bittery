@@ -210,11 +210,6 @@ export const TRANSITIONAL_SURFACE: readonly TransitionalEntry[] = [
 		kind: "account",
 	},
 	{
-		module: "@bittery/core/services/account-lifecycle",
-		symbol: "deleteAccountEverywhere",
-		kind: "account",
-	},
-	{
 		module: "@bittery/core/services/account-resolver",
 		symbol: "getClientForAccount",
 		kind: "account",

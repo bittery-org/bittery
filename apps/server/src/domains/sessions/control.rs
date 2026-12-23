@@ -36,7 +36,25 @@ pub(crate) async fn require_session(
     }
 }
 
-/// Ends the User's Sessions, all but the `kept` one, together with the change that ends them.
+/// Refuses what a proof was given for if the User's credentials were replaced since. The lock makes a
+/// change of the credentials wait until the caller has committed, and then finds what the caller wrote.
+pub(crate) async fn require_current_verifier(
+    transaction: &mut Transaction<'_, Postgres>,
+    user_id: &str,
+    proved_verifier: &str,
+) -> Result<(), AppError> {
+    query_scalar::<_, i32>("SELECT 1 FROM \"user\" WHERE id = $1 AND srp_verifier = $2 FOR SHARE")
+        .bind(user_id)
+        .bind(proved_verifier)
+        .fetch_optional(&mut **transaction)
+        .await
+        .map_err(|error| database_error(error, "Failed to check the credentials"))?
+        .map(|_| ())
+        .ok_or_else(|| AppError::unauthorized("Invalid credentials"))
+}
+
+/// Ends the User's Sessions, all but the `kept` one, together with the change that ends them. The
+/// caller has replaced the credentials already, so no sign-in with the old ones comes in behind this.
 pub(crate) async fn end_sessions(
     transaction: &mut Transaction<'_, Postgres>,
     user_id: &str,

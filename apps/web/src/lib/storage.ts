@@ -21,10 +21,6 @@ import {
 	createWebPlatformPort,
 	createWebRecordPort,
 } from "@bittery/storage/adapters/web";
-import {
-	type AccountDeletionMarker,
-	decodeAccountDeletionMarker,
-} from "./account-deletion";
 import { crypto } from "./crypto";
 import {
 	clearTransitionalAccount,
@@ -83,25 +79,6 @@ export function forgetWebAccountId(): void {
 		return;
 	}
 	localStorage.removeItem(WEB_ACCOUNT_ID_KEY);
-}
-
-const ACCOUNT_DELETION_MARKER_KEY = "bittery_account_deletion";
-
-export function readAccountDeletionMarker(): AccountDeletionMarker | null {
-	if (typeof window === "undefined") return null;
-	const encoded = localStorage.getItem(ACCOUNT_DELETION_MARKER_KEY);
-	return encoded === null
-		? null
-		: decodeAccountDeletionMarker(JSON.parse(encoded));
-}
-
-export function writeAccountDeletionMarker(
-	marker: AccountDeletionMarker | null,
-): void {
-	if (typeof window === "undefined") return;
-	if (marker === null) localStorage.removeItem(ACCOUNT_DELETION_MARKER_KEY);
-	else
-		localStorage.setItem(ACCOUNT_DELETION_MARKER_KEY, JSON.stringify(marker));
 }
 
 /**

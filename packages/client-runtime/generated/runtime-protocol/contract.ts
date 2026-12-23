@@ -268,10 +268,8 @@ access: AccountAccessState
 accountId: string
 type: "accessChanged"
 } | {
-accountId: string
-outcome: ServerAccountDeletionOutcome
-requestId: string
-type: "serverAccountDeletion"
+outcome: AccountDeletionOutcome
+type: "accountDeletion"
 } | {
 operationId: string
 replicaRevision: string
@@ -372,18 +370,28 @@ lastVerifiedPolicy: (TravelModePolicy | null)
 type: "uncertain"
 })
 export type TravelModeEnforcement = ("unverified" | "retiring" | "ready" | "refreshing")
-export type RuntimeErrorCode = (("RECIPIENT_KEY_UNVERIFIED" | "RECIPIENT_KEY_CHANGED" | "RECIPIENT_FINGERPRINT_MISMATCH" | "RUNTIME_CLOSED" | "CANCELLED" | "ACCOUNT_MISSING" | "ACCOUNT_ALREADY_INSTALLED" | "ACCOUNT_FAILED" | "AUTHENTICATION_REQUIRED" | "AUTHENTICATION_UNAVAILABLE" | "CREDENTIAL_UNAVAILABLE" | "STORAGE_UNAVAILABLE" | "RETRYABLE_TRANSPORT" | "VERSION_EVIDENCE_UNAVAILABLE" | "AUTHORITY_MISSING" | "ACCESS_DENIED" | "READ_ONLY" | "QUOTA_EXCEEDED" | "SIZE_REJECTED" | "SOURCE_FAILURE" | "SINK_FAILURE" | "INVARIANT_VIOLATION") | "CREDENTIALS_REJECTED" | "NOT_APPLIED" | "OUTCOME_UNKNOWN" | "CONNECTION_REQUIRED" | "VAULT_KEY_SUPERSEDED")
+export type RuntimeErrorCode = (("RECIPIENT_KEY_UNVERIFIED" | "RECIPIENT_KEY_CHANGED" | "RECIPIENT_FINGERPRINT_MISMATCH" | "RUNTIME_CLOSED" | "CANCELLED" | "ACCOUNT_MISSING" | "ACCOUNT_ALREADY_INSTALLED" | "ACCOUNT_FAILED" | "AUTHENTICATION_REQUIRED" | "AUTHENTICATION_UNAVAILABLE" | "CREDENTIAL_UNAVAILABLE" | "STORAGE_UNAVAILABLE" | "RETRYABLE_TRANSPORT" | "VERSION_EVIDENCE_UNAVAILABLE" | "AUTHORITY_MISSING" | "ACCESS_DENIED" | "READ_ONLY" | "QUOTA_EXCEEDED" | "SIZE_REJECTED" | "SOURCE_FAILURE" | "SINK_FAILURE" | "INVARIANT_VIOLATION") | "CREDENTIALS_REJECTED" | "ACCOUNT_DELETED" | "NOT_APPLIED" | "OUTCOME_UNKNOWN" | "CONNECTION_REQUIRED" | "VAULT_KEY_SUPERSEDED")
 export type BiometricFailure = ("unavailable" | "notEnrolled" | "notEnabled" | "passwordRequired" | "cancelled" | "failed" | "lockedOut" | "accountChanged" | "travelUnverified" | "storageUnavailable")
 export type BiometricKind = ("touchId" | "faceId" | "windowsHello" | "fingerprint" | "face" | "other")
 export type AccountAccessState = ("signedOut" | "locked" | "unlocked")
-export type ServerAccountDeletionOutcome = ("deleted" | "confirmationEmailMismatch" | "blocked")
-export type ShareRefusal = ("itemMissing" | "readOnly" | "notInPlan" | "limitReached")
-export type ShareAccessMode = ("anyone" | "email-restricted")
-export type ShareLinkStatus = ("active" | "expired" | "exhausted" | "revoked")
+export type AccountDeletionOutcome = ({
+/**
+ * @maxItems 4
+ */
+failures?: []|[TeardownPhase]|[TeardownPhase, TeardownPhase]|[TeardownPhase, TeardownPhase, TeardownPhase]|[TeardownPhase, TeardownPhase, TeardownPhase, TeardownPhase]
+type: "deleted"
+} | {
+type: "confirmationEmailMismatch"
+} | {
+type: "blocked"
+})
 /**
  * Closed, bounded failure vocabulary. It deliberately carries no host detail or identity.
  */
 export type TeardownPhase = ("hostCleanup" | "platformStorage" | "replica")
+export type ShareRefusal = ("itemMissing" | "readOnly" | "notInPlan" | "limitReached")
+export type ShareAccessMode = ("anyone" | "email-restricted")
+export type ShareLinkStatus = ("active" | "expired" | "exhausted" | "revoked")
 export type TeardownScope = ({
 accountId: string
 type: "account"
@@ -767,8 +775,8 @@ type: "removeAccount"
 } | {
 accountId: string
 confirmEmail: string
-requestId: string
-type: "deleteServerAccount"
+masterPassword: string
+type: "deleteAccount"
 } | {
 type: "wipe"
 } | {

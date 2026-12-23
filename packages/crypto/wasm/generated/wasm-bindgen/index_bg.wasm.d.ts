@@ -901,10 +901,6 @@ export const webclientruntime_installLocalDatabases: (
   a: number,
   b: any,
 ) => void;
-export const webclientruntime_normalizeAccountEmail: (
-  a: number,
-  b: number,
-) => [number, number, number, number];
 export const webclientruntime_observe_json: (
   a: number,
   b: number,
