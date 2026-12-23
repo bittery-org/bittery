@@ -132,6 +132,10 @@ test("the Activity tab lists audit events, filters them, and opens one in detail
 	const backdated = runE2eSql(
 		`UPDATE audit_log SET created_at = created_at - interval '5 minutes' WHERE entity_id IN ('${sqlString(vaultId)}', '${sqlString(itemId)}')`,
 	);
+	// The Team sees what a Member does from joining on, and the signup was just now.
+	runE2eSql(
+		`UPDATE "user" SET team_joined_at = team_joined_at - interval '1 hour' WHERE email = '${sqlString(owner.email)}'`,
+	);
 	if (backdated !== "UPDATE 2") {
 		throw new Error(
 			`Expected two audit rows for the new vault and item, psql said: ${backdated}`,

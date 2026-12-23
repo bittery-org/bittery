@@ -717,44 +717,17 @@ async fn auth_account_mutations_update_credentials_and_revoke_sessions() {
         "auth_account_mutations_update_credentials_and_revoke_sessions",
         |app| async move {
             let fixture = build_seeded_auth_account_fixture(&app.pool, "mutations").await;
-            seed_user(
-                &app.pool,
-                "auth_conflict_user",
-                "Conflict User",
-                "conflict@example.com",
-            )
-            .await;
-
             let update_session = app.issue_session(&fixture.user_id).await;
             let update_crypto = build_auth_crypto_fixture("update-email", "update-email-pass");
 
-            let conflict = app
-                .api_json(
-                    Method::POST,
-                    "/api/v1/users/me/email-changes",
-                    Some(json!({
-                        "newEmail": "conflict@example.com",
-                        "srpSalt": update_crypto.srp_salt,
-                        "srpVerifier": update_crypto.srp_verifier,
-                        "encryptedPrivateKey": update_crypto.encrypted_private_key,
-                        "encryptedVaultKeys": [{
-                            "vaultId": fixture.vault_id,
-                            "encryptedVaultKey": "updated-vault-key", "vaultKeyVersion": 1
-                        }],
-                        "kdfParams": floor_kdf_params_json(),
-                    })),
-                    authenticated_json_headers(&update_session.token),
-                )
-                .await;
-            conflict.assert_contract_status();
-            assert_handler_error(&conflict.body, "BAD_REQUEST", "Email already in use");
-
+            let code = email_change_code(&app, &fixture.user_id, "updated-auth@example.com").await;
             let update_email = app
                 .api_json(
                     Method::POST,
                     "/api/v1/users/me/email-changes",
                     Some(json!({
                         "newEmail": "updated-auth@example.com",
+                        "code": code,
                         "srpSalt": update_crypto.srp_salt,
                         "srpVerifier": update_crypto.srp_verifier,
                         "encryptedPrivateKey": update_crypto.encrypted_private_key,
@@ -950,6 +923,7 @@ async fn a_credential_change_needs_a_recent_sign_in() {
             .await
             .unwrap()
         };
+        let email_code = email_change_code(&app, &fixture.user_id, "recent-new@example.com").await;
         for (method, change, body) in [
             (
                 Method::PUT,
@@ -960,7 +934,7 @@ async fn a_credential_change_needs_a_recent_sign_in() {
             (
                 Method::POST,
                 "email-changes",
-                credentials(json!({ "newEmail": "recent-new@example.com" })),
+                credentials(json!({ "newEmail": "recent-new@example.com", "code": email_code })),
             ),
             (
                 Method::POST,
@@ -2778,7 +2752,7 @@ fn build_valid_token(label: &str) -> String {
 
 async fn latest_recovery_code(pool: &PgPool, email: &str) -> String {
     let verification_id = query_scalar::<_, String>(
-        "SELECT id FROM recovery_verification WHERE email = $1 AND used_at IS NULL ORDER BY created_at DESC LIMIT 1",
+        "SELECT id FROM verification_code WHERE purpose = 'recovery' AND email = $1 AND used_at IS NULL ORDER BY created_at DESC LIMIT 1",
     )
     .bind(normalize_email(email))
     .fetch_one(pool)
@@ -3048,9 +3022,9 @@ async fn verify_recovery_code_locks_out_after_repeated_failures() {
                 crate::shared::rate_limit::RATE_LIMITED_MESSAGE,
             );
 
-            // The pending recovery_verification row is invalidated.
+            // The pending code is invalidated.
             let invalidated = query_scalar::<_, i64>(
-                "SELECT COUNT(*)::bigint FROM recovery_verification WHERE email = $1 AND used_at IS NOT NULL",
+                "SELECT COUNT(*)::bigint FROM verification_code WHERE purpose = 'recovery' AND email = $1 AND used_at IS NOT NULL",
             )
             .bind(normalize_email(&fixture.email))
             .fetch_one(&app.pool)
@@ -3081,7 +3055,7 @@ async fn verify_recovery_code_locks_out_after_repeated_failures() {
     .await;
 }
 
-/// Finding 5c: same guarantee for `recovery_verification.code_hash`.
+/// Finding 5c: same guarantee for `verification_code.code_hash`.
 #[tokio::test]
 async fn recovery_verification_code_is_stored_hashed_and_still_verifies() {
     with_api_test_app("recovery_verification_code_hashed", |app| async move {
@@ -3094,7 +3068,7 @@ async fn recovery_verification_code_is_stored_hashed_and_still_verifies() {
 
         let code = latest_recovery_code(&app.pool, &fixture.email).await;
         let stored = query_scalar::<_, String>(
-            "SELECT code_hash FROM recovery_verification WHERE email = $1 ORDER BY created_at DESC LIMIT 1",
+            "SELECT code_hash FROM verification_code WHERE purpose = 'recovery' AND email = $1 ORDER BY created_at DESC LIMIT 1",
         )
         .bind(normalize_email(&fixture.email))
         .fetch_one(&app.pool)
@@ -3890,6 +3864,34 @@ const NEW_MASTER_UNLOCK_KEY: [&str; 4] = [
     "recovery",
 ];
 
+/// Asks for the code of a new address and reads it from the mail.
+pub(super) async fn email_change_code(
+    app: &ApiTestApp,
+    user_id: &str,
+    new_email: &str,
+) -> Option<String> {
+    let session = app.issue_session(user_id).await;
+    let answer = app
+        .api_json(
+            Method::POST,
+            "/api/v1/users/me/email-change-codes",
+            Some(json!({ "newEmail": new_email })),
+            authenticated_json_headers(&session.token),
+        )
+        .await;
+    answer.assert_contract_status();
+    assert_eq!(answer.body, json!({ "codeRequired": true }));
+    let verification_id: String = query_scalar(
+        "SELECT id FROM verification_code WHERE user_id = $1 AND email = $2 AND used_at IS NULL",
+    )
+    .bind(user_id)
+    .bind(new_email)
+    .fetch_one(&app.pool)
+    .await
+    .unwrap();
+    emailed_code_capture::latest(&verification_id)
+}
+
 /// The path, body and headers of such a change, which covers the Account's own Vault.
 async fn credential_change(
     app: &ApiTestApp,
@@ -3932,6 +3934,7 @@ async fn credential_change(
     }
     if change == "email-changes" {
         body["newEmail"] = json!("next@example.com");
+        body["code"] = json!(email_change_code(app, &fixture.user_id, "next@example.com").await);
     }
     if change == "secret-key-rotations" {
         body["secretKeyHint"] = json!(next.secret_key_hint);

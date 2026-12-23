@@ -364,46 +364,26 @@ pub(crate) async fn request_email_verification(
         ));
     }
 
-    let total_codes = query_scalar::<_, i64>(
-		"SELECT COUNT(*)::bigint FROM share_email_verification WHERE share_link_id = $1 AND email = $2",
-	)
-	.bind(&details.link.id)
-	.bind(&normalized_email)
-	.fetch_one(pool)
-	.await
-	.map_err(|error| database_error(error, "Failed to count share email verification codes"))?;
-    if total_codes >= MAX_VERIFICATION_CODES_PER_EMAIL {
+    let codes =
+        VerificationCodeService::new(pool, &app_state.config.auth, &app_state.config.rate_limit);
+    let purpose = VerificationPurpose::ShareEmail {
+        share_link_id: &details.link.id,
+    };
+    if codes.count_codes(purpose, &normalized_email).await? >= MAX_VERIFICATION_CODES_PER_EMAIL {
         return Err(AppError::too_many_requests(
             "Too many verification attempts for this email. Contact the link creator.",
         ));
     }
-
-    let existing_verification = query_as::<_, DbShareEmailVerificationRow>(
-		"SELECT id, share_link_id, email, code_hash, attempts, max_attempts, expires_at, created_at, used_at FROM share_email_verification WHERE share_link_id = $1 AND email = $2 AND expires_at > $3 AND used_at IS NULL ORDER BY created_at DESC LIMIT 1",
-	)
-	.bind(&details.link.id)
-	.bind(&normalized_email)
-	.bind(now)
-	.fetch_optional(pool)
-	.await
-	.map_err(|error| database_error(error, "Failed to load existing share email verification"))?;
-
-    if let Some(existing_verification) = existing_verification {
-        if (now - existing_verification.created_at) < time::Duration::minutes(1) {
-            return Err(AppError::too_many_requests(
-                "Please wait before requesting another code",
-            ));
-        }
+    if codes
+        .newest_active_code(purpose, &normalized_email, None)
+        .await?
+        .is_some_and(|code| now - code.created_at < time::Duration::minutes(1))
+    {
+        return Err(AppError::too_many_requests(
+            "Please wait before requesting another code",
+        ));
     }
-
-    VerificationCodeService::new(pool, &app_state.config.auth, &app_state.config.rate_limit)
-        .issue_and_deliver(
-            VerificationPurpose::ShareEmail {
-                share_link_id: &details.link.id,
-            },
-            &normalized_email,
-        )
-        .await?;
+    codes.issue_and_deliver(purpose, &normalized_email).await?;
 
     Ok(RequestEmailVerificationResponse {
         success: true,
@@ -530,15 +510,7 @@ pub(crate) async fn verify_email_and_access(
         ));
     }
 
-    if !verification_codes
-        .consume(
-            VerificationPurpose::ShareEmail {
-                share_link_id: &details.link.id,
-            },
-            &verification_id,
-        )
-        .await?
-    {
+    if !verification_codes.consume(pool, &verification_id).await? {
         log_share_access(
             pool,
             &details.link.id,

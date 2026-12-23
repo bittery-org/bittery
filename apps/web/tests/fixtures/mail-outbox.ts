@@ -16,12 +16,14 @@ const webAppDir = path.resolve(
 );
 
 /** Matches `purpose` in the outbox line; mirrors `VerificationPurpose`. */
-export type MailPurpose = "recovery" | "share_email";
+export type MailPurpose =
+	"recovery" | "share_email" | "email_change" | "email_changed_notice";
 
 export interface MailOutboxEntry {
 	purpose: MailPurpose;
 	email: string;
-	code: string;
+	/** A notice has none. */
+	code?: string;
 	context: Record<string, unknown>;
 	/** RFC3339 with nanosecond precision; `new Date()` parses it. */
 	issuedAt: string;
@@ -145,9 +147,9 @@ export async function waitForMail(
 	throw new Error(describeFailure(options, outboxPath, entries, timeoutMs));
 }
 
-/** The 6-digit code of the newest matching outbox entry. */
+/** The 6-digit code of the newest matching outbox entry, or nothing for a notice. */
 export async function waitForCode(
 	options: WaitForMailOptions,
 ): Promise<string> {
-	return (await waitForMail(options)).code;
+	return (await waitForMail(options)).code ?? "";
 }

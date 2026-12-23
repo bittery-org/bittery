@@ -7,6 +7,8 @@ type CaseOptions = {
 	/** What happens right after the Vault was accepted. */
 	then?: "loseWorker" | "signOut";
 	preCancel?: boolean;
+	/** The name the Server has by now. Until the refresh, the list shows the Vault as it was created. */
+	authorityName?: string;
 };
 
 declare global {
@@ -160,7 +162,12 @@ Object.assign(globalThis, {
 		if (receipt?.resolution === "applied") {
 			const catalog = await waitForProjection(
 				client.writableVaults(),
-				(value) => value.vaults.some((vault) => vault.vaultId === vaultId),
+				(value) =>
+					value.vaults.some(
+						(vault) =>
+							vault.vaultId === vaultId &&
+							vault.name === (options.authorityName ?? options.name),
+					),
 			);
 			authority = catalog.vaults.find((vault) => vault.vaultId === vaultId);
 		}

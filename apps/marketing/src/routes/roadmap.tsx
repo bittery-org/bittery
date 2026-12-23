@@ -75,9 +75,8 @@ const roadmapCategories: RoadmapCategory[] = [
 			},
 			{
 				title: "Security Audit",
-				description:
-					"Comprehensive third-party security audit including session revocation enforcement.",
-				status: "in-progress",
+				description: "A comprehensive security audit by a third party.",
+				status: "planned",
 			},
 			{
 				title: "Session Revocation",

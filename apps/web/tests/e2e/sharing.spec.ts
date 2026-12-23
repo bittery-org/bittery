@@ -213,6 +213,103 @@ test("a share link only decrypts with its fragment key, and reveals the item", a
 	}
 });
 
+test("the recipient gets the own fields and further websites of a login, and all of an identity", async ({
+	page,
+	browser,
+}) => {
+	test.setTimeout(TEST_BUDGET_MS * 2);
+	await signIn(page, user);
+	await createVault(page, `Sharing ${nanoid(6)}`);
+	const addField = "vaults_detail_items_form_login_action_add_custom_field";
+	const fields = "vaults_detail_items_form_login_placeholder_custom_field";
+	await createItem(page, "login", async (sheet) => {
+		await sheet.locator("#title").fill("Everything about the bank");
+		await sheet.locator("#url").fill("https://bank.example.com");
+		await sheet
+			.getByRole("button", {
+				name: uiText("vaults_detail_items_form_login_action_add_website"),
+			})
+			.click();
+		await sheet
+			.getByPlaceholder(
+				uiText("vaults_detail_items_form_login_placeholder_website"),
+			)
+			.last()
+			.fill("https://cards.example.com");
+		await sheet.getByRole("button", { name: uiText(addField) }).click();
+		await sheet.getByPlaceholder(uiText(`${fields}_label`)).fill("Branch");
+		await sheet.getByPlaceholder(uiText(`${fields}_value`)).fill("Berlin");
+	});
+	const loginLink = await createShareLink(page);
+
+	await createItem(page, "identity", async (sheet) => {
+		await sheet.locator("#title").fill("Ada");
+		await sheet.locator("#firstName").fill("Ada");
+		await sheet.locator("#lastName").fill("Lovelace");
+		await sheet.locator("#passportNumber").fill("C01X00T47");
+		await sheet
+			.getByRole("button", {
+				name: uiText("vaults_detail_items_form_identity_action_add_phone"),
+			})
+			.click();
+		await sheet
+			.getByPlaceholder(
+				uiText("vaults_detail_items_form_identity_placeholder_phone_number"),
+			)
+			.fill("+49 30 1234567");
+		await sheet
+			.getByRole("button", {
+				name: uiText("vaults_detail_items_form_identity_action_add_address"),
+			})
+			.click();
+		await sheet
+			.getByPlaceholder(
+				uiText("vaults_detail_items_form_identity_placeholder_street_address"),
+			)
+			.fill("12 St James Square");
+	});
+	const identityLink = await createShareLink(page);
+
+	for (const [link, shown] of [
+		[
+			loginLink,
+			{
+				[RECIPIENT_COPY.fieldWebsite]: "https://bank.example.com",
+				[uiText("vaults_detail_items_detail_login_field_additional_websites")]:
+					"https://cards.example.com",
+				Branch: "Berlin",
+			},
+		],
+		[
+			identityLink,
+			{
+				[uiText("vaults_detail_items_form_identity_field_first_name")]: "Ada",
+				[uiText("vaults_detail_items_form_identity_field_last_name")]:
+					"Lovelace",
+				[uiText("vaults_detail_items_form_identity_field_passport_number")]:
+					"C01X00T47",
+				[uiText("vaults_detail_items_form_identity_phone_type_mobile")]:
+					"+49 30 1234567",
+				[uiText("vaults_detail_items_copy_label_address")]:
+					/^12 St James Square/,
+			},
+		],
+	] as const) {
+		const recipient = await openAsRecipient(browser, link, (view) =>
+			view.getByText(uiText("share_access_gate_title"), { exact: true }),
+		);
+		try {
+			await recipient.page.getByTestId("share-reveal-button").click();
+			for (const [label, value] of Object.entries(shown))
+				await expect(
+					sharedField(recipient.page, label).locator("input"),
+				).toHaveValue(value, { timeout: VAULT_READY_TIMEOUT_MS });
+		} finally {
+			await recipient.close();
+		}
+	}
+});
+
 test("a German browser gets the recipient page in German", async ({
 	page,
 	browser,

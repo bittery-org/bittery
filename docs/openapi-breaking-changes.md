@@ -62,6 +62,76 @@ Clients ship with the Server, so the old contract is not kept.
 - POST /api/v1/vaults/{vaultId}/type-conversions removed the required property `previousType` from the response with the `200` status
 - POST /api/v1/vaults/{vaultId}/type-conversions removed the required property `vaultId` from the response with the `200` status
 
+## Work that is sent once, under the current Vault key
+
+Every write names its Operation and the key it is sealed under, and answers with the outcome of the
+Operation.
+
+- PATCH /api/v1/attachments/{attachmentId} added the new required request property `vaultId`
+- PATCH /api/v1/attachments/{attachmentId} added the new required request property `vaultKeyVersion`
+- POST /api/v1/auth/recovery-sessions/reset-password added the new required request property `encryptedVaultKeys/items/vaultKeyVersion`
+- DELETE /api/v1/items/{itemId} the `header` request parameter `Idempotency-Key` became not nullable
+- DELETE /api/v1/items/{itemId} the `header` request parameter `Idempotency-Key` became required
+- DELETE /api/v1/items/{itemId} added `subschema #1, subschema #2, subschema #3, subschema #4, subschema #5, subschema #6, subschema #7, subschema #8, subschema #9, subschema #10, subschema #11, subschema #12` to the response body `oneOf` list for the response status `200`
+- DELETE /api/v1/items/{itemId} the response's body `type` changed from `object` to `any` for status `200`
+- PATCH /api/v1/items/{itemId} added the new required request property `vaultId`
+- PATCH /api/v1/items/{itemId} added the new required request property `vaultKeyVersion`
+- PATCH /api/v1/items/{itemId} the `header` request parameter `Idempotency-Key` became not nullable
+- PATCH /api/v1/items/{itemId} the `header` request parameter `Idempotency-Key` became required
+- PATCH /api/v1/items/{itemId} added `subschema #1, subschema #2, subschema #3, subschema #4, subschema #5, subschema #6, subschema #7, subschema #8, subschema #9, subschema #10, subschema #11, subschema #12` to the response body `oneOf` list for the response status `200`
+- PATCH /api/v1/items/{itemId} the response's body `type` changed from `object` to `any` for status `200`
+- POST /api/v1/items/{itemId}/attachment-uploads added the new required request property `vaultId`
+- POST /api/v1/items/{itemId}/attachment-uploads added the new required request property `vaultKeyVersion`
+- POST /api/v1/items/{itemId}/attachments added the new required request property `vaultId`
+- POST /api/v1/items/{itemId}/attachments added the new required request property `vaultKeyVersion`
+- PATCH /api/v1/items/{itemId}/favorite the `header` request parameter `Idempotency-Key` became not nullable
+- PATCH /api/v1/items/{itemId}/favorite the `header` request parameter `Idempotency-Key` became required
+- PATCH /api/v1/items/{itemId}/favorite added `subschema #1, subschema #2, subschema #3, subschema #4, subschema #5, subschema #6, subschema #7, subschema #8, subschema #9, subschema #10, subschema #11, subschema #12` to the response body `oneOf` list for the response status `200`
+- PATCH /api/v1/items/{itemId}/favorite the response's body `type` changed from `object` to `any` for status `200`
+- POST /api/v1/items/{itemId}/moves added the new required request property `attachments`
+- POST /api/v1/items/{itemId}/moves added the new required request property `targetVaultKeyVersion`
+- POST /api/v1/items/{itemId}/moves the `header` request parameter `Idempotency-Key` became not nullable
+- POST /api/v1/items/{itemId}/moves the `header` request parameter `Idempotency-Key` became required
+- POST /api/v1/items/{itemId}/moves added `subschema #1, subschema #2, subschema #3, subschema #4, subschema #5, subschema #6, subschema #7, subschema #8, subschema #9, subschema #10, subschema #11, subschema #12` to the response body `oneOf` list for the response status `200`
+- POST /api/v1/items/{itemId}/moves the response's body `type` changed from `object` to `any` for status `200`
+- DELETE /api/v1/items/{itemId}/permanent the `header` request parameter `Idempotency-Key` became not nullable
+- DELETE /api/v1/items/{itemId}/permanent the `header` request parameter `Idempotency-Key` became required
+- DELETE /api/v1/items/{itemId}/permanent added `subschema #1, subschema #2, subschema #3, subschema #4, subschema #5, subschema #6, subschema #7, subschema #8, subschema #9, subschema #10, subschema #11, subschema #12` to the response body `oneOf` list for the response status `200`
+- DELETE /api/v1/items/{itemId}/permanent the response's body `type` changed from `object` to `any` for status `200`
+- POST /api/v1/items/{itemId}/restore the `header` request parameter `Idempotency-Key` became not nullable
+- POST /api/v1/items/{itemId}/restore the `header` request parameter `Idempotency-Key` became required
+- POST /api/v1/items/{itemId}/restore added `subschema #1, subschema #2, subschema #3, subschema #4, subschema #5, subschema #6, subschema #7, subschema #8, subschema #9, subschema #10, subschema #11, subschema #12` to the response body `oneOf` list for the response status `200`
+- POST /api/v1/items/{itemId}/restore the response's body `type` changed from `object` to `any` for status `200`
+- POST /api/v1/items/{itemId}/share-links added the new required request property `tokenHash`
+- POST /api/v1/items/{itemId}/share-links the `header` request parameter `Idempotency-Key` became not nullable
+- POST /api/v1/items/{itemId}/share-links the `header` request parameter `Idempotency-Key` became required
+- GET /api/v1/sync/bootstrap added the new required `query` request parameter `phase`
+- GET /api/v1/sync/bootstrap the response body was restructured into a oneOf, so a field that was previously guaranteed may no longer be present
+- POST /api/v1/teams/{teamId}/invitations added the new required request property `pendingVaultKeys/items/vaultKeyVersion`
+- DELETE /api/v1/users/me added the new required `header` request parameter `Idempotency-Key`
+- POST /api/v1/users/me/email-changes added the new required request property `encryptedVaultKeys/items/vaultKeyVersion`
+- POST /api/v1/users/me/password-changes added the new required request property `encryptedVaultKeys/items/vaultKeyVersion`
+- POST /api/v1/users/me/secret-key-rotations added the new required request property `encryptedVaultKeys/items/vaultKeyVersion`
+- PUT /api/v1/vault-key-rotation-plans/{planId}/staged/{kind} the `outputs` request property's maxItems was set to `100`
+- PUT /api/v1/vaults/{vaultId} added the new required `header` request parameter `Idempotency-Key`
+- PUT /api/v1/vaults/{vaultId} the request property `icon` became not nullable
+- PUT /api/v1/vaults/{vaultId} the request property `icon` became required
+- PUT /api/v1/vaults/{vaultId} the `icon` request property's maxLength was set to `128`
+- PUT /api/v1/vaults/{vaultId} the `icon` request property's minLength was set to `1`
+- PUT /api/v1/vaults/{vaultId} the `name` request property's minLength was set to `2`
+- PUT /api/v1/vaults/{vaultId} added `subschema #1, subschema #2, subschema #3, subschema #4, subschema #5, subschema #6, subschema #7, subschema #8, subschema #9, subschema #10, subschema #11, subschema #12` to the response body `oneOf` list for the response status `200`
+- PUT /api/v1/vaults/{vaultId} the response's body `type` changed from `object` to `any` for status `200`
+- POST /api/v1/vaults/{vaultId}/item-imports added the new required `header` request parameter `Idempotency-Key`
+- POST /api/v1/vaults/{vaultId}/item-imports added the new required request property `vaultKeyVersion`
+- POST /api/v1/vaults/{vaultId}/item-imports added `subschema #1, subschema #2, subschema #3, subschema #4, subschema #5, subschema #6, subschema #7, subschema #8, subschema #9, subschema #10, subschema #11, subschema #12` to the response body `oneOf` list for the response status `200`
+- POST /api/v1/vaults/{vaultId}/item-imports the response's body `type` changed from `object` to `any` for status `200`
+- PUT /api/v1/vaults/{vaultId}/items/{itemId} added the new required request property `vaultKeyVersion`
+- PUT /api/v1/vaults/{vaultId}/items/{itemId} the `header` request parameter `Idempotency-Key` became not nullable
+- PUT /api/v1/vaults/{vaultId}/items/{itemId} the `header` request parameter `Idempotency-Key` became required
+- PUT /api/v1/vaults/{vaultId}/items/{itemId} added `subschema #1, subschema #2, subschema #3, subschema #4, subschema #5, subschema #6, subschema #7, subschema #8, subschema #9, subschema #10, subschema #11, subschema #12` to the response body `oneOf` list for the response status `200`
+- PUT /api/v1/vaults/{vaultId}/items/{itemId} the response's body `type` changed from `object` to `any` for status `200`
+- PUT /api/v1/vaults/{vaultId}/members/{userId} added the new required request property `vaultKeyVersion`
+
 ## Only self-hosted
 
 A Server has no plans, no billing and no code at signup any more

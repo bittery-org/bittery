@@ -1,16 +1,28 @@
+import type { Page } from "@playwright/test";
 import { nanoid } from "nanoid";
 import {
 	expect,
 	generateTestUser,
 	signIn,
 	signUp,
+	signUpFromInvite,
 	type TestUser,
 	test,
 } from "../fixtures/auth";
-import { runE2eSql, sqlString } from "../fixtures/e2e-database";
 import { uiText } from "../fixtures/messages";
-import { inviteMember, memberRow, openTeamPage } from "../fixtures/team";
 import {
+	inviteMember,
+	leaveTeam,
+	memberRow,
+	openTeamPage,
+	readOwnFingerprint,
+} from "../fixtures/team";
+import {
+	createItem,
+	createVault,
+	openItem,
+	openVault,
+	returnToTab,
 	toastWithText,
 	unlock,
 	VAULT_READY_TIMEOUT_MS,
@@ -23,9 +35,6 @@ import {
  */
 
 let owner: TestUser;
-const accepting = invitee();
-const declining = invitee();
-const links = new Map<string, string>();
 
 function invitee(): TestUser {
 	return {
@@ -34,57 +43,139 @@ function invitee(): TestUser {
 	};
 }
 
+/** Adds a login to the Vault on the page and answers its title. */
+async function createLogin(page: Page): Promise<string> {
+	const title = `Login ${nanoid(6)}`;
+	await createItem(page, "login", async (sheet) => {
+		await sheet.locator("#title").fill(title);
+		await sheet.locator("#username").fill("somebody");
+	});
+	return title;
+}
+
 test.beforeAll(async ({ browser }) => {
-	test.setTimeout(480000);
+	test.setTimeout(300000);
 	const context = await browser.newContext();
 	try {
-		const page = await context.newPage();
-		owner = await signUp(page, generateTestUser());
-		await openTeamPage(page);
-		// Before their signup: the Server invites nobody who has an Account.
-		for (const { email } of [accepting, declining])
-			links.set(email, await inviteMember(page, email));
+		owner = await signUp(await context.newPage(), generateTestUser());
 	} finally {
 		await context.close();
 	}
 });
 
-test("somebody who is locked comes back to the Invitation and joins the Team", async ({
+test("somebody who left the Team comes back and keeps their own Vault", async ({
 	page,
+	browser,
 }) => {
-	test.setTimeout(300000);
-	await signUp(page, accepting);
-	// Every signup creates a Team, and nobody can be in two. Until ticket 132 only the database
-	// can make an Account that may still join one.
-	const left = runE2eSql(
-		`UPDATE "user" SET team_id = NULL WHERE email = '${sqlString(accepting.email)}'`,
-	);
-	expect(left).toBe("UPDATE 1");
-
-	await page.goto(links.get(accepting.email) ?? "");
-	await unlock(page, accepting.password);
-	const heading = page.getByRole("heading", {
-		name: uiText("auth_invite_header_title"),
+	test.setTimeout(480000);
+	await signIn(page, owner);
+	const sharedVault = await createVault(page, `Shared ${nanoid(6)}`, {
+		type: "team",
 	});
-	await expect(heading).toBeFocused({ timeout: VAULT_READY_TIMEOUT_MS });
-	await expect(page.getByText(owner.organizationName)).toBeVisible();
+	const sharedItem = await createLogin(page);
+	await openTeamPage(page);
+	const invited = invitee();
+	const firstLink = await inviteMember(page, invited.email);
 
-	await page
-		.getByRole("button", { name: uiText("auth_invite_action_accept") })
-		.click();
-	await expect(
-		toastWithText(
+	const context = await browser.newContext();
+	try {
+		const member = await context.newPage();
+		const returning = await signUpFromInvite(member, firstLink, invited);
+		await member.locator('a[href="/vaults"]').first().click();
+		// Signup creates this Vault and names it so.
+		const personalId =
+			(await member
+				.getByTestId("vault-nav-link")
+				.filter({ hasText: "Personal" })
+				.getAttribute("data-vault-id")) ?? "";
+		await openVault(member, personalId);
+		const personalItem = await createLogin(member);
+		const fingerprint = await readOwnFingerprint(member);
+		await leaveTeam(member, owner.organizationName);
+
+		await returnToTab(page);
+		await expect(memberRow(page, returning.email)).toHaveCount(0, {
+			timeout: VAULT_READY_TIMEOUT_MS,
+		});
+		const link = await inviteMember(
 			page,
-			uiText("dashboard_pending_toast_joined", {
-				teamName: owner.organizationName,
-			}),
-		),
-	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
-	await page.waitForURL("**/team");
-	await expect(memberRow(page, owner.email)).toBeVisible({
+			returning.email,
+			"member",
+			fingerprint,
+		);
+
+		// The link opens a new document, so it starts locked, and leaving ended the Session.
+		await member.goto(link);
+		await unlock(member, returning.password);
+		await expect(
+			member.getByRole("heading", { name: uiText("auth_invite_header_title") }),
+		).toBeFocused({ timeout: VAULT_READY_TIMEOUT_MS });
+		await expect(member.getByText(owner.organizationName)).toBeVisible();
+		await member
+			.getByRole("button", { name: uiText("auth_invite_action_accept") })
+			.click();
+		await expect(
+			toastWithText(
+				member,
+				uiText("dashboard_pending_toast_joined", {
+					teamName: owner.organizationName,
+				}),
+			),
+		).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+		await member.waitForURL("**/team");
+		await expect(memberRow(member, owner.email)).toBeVisible({
+			timeout: VAULT_READY_TIMEOUT_MS,
+		});
+		await expect(memberRow(member, returning.email)).toBeVisible();
+
+		await openVault(member, sharedVault);
+		await openItem(member, sharedItem);
+		await openVault(member, personalId);
+		await openItem(member, personalItem);
+	} finally {
+		await context.close();
+	}
+});
+
+test("an invitation without a checked fingerprint still has a link", async ({
+	page,
+	browser,
+}) => {
+	test.setTimeout(480000);
+	await signIn(page, owner);
+	await openTeamPage(page);
+	const invited = invitee();
+	const context = await browser.newContext();
+	try {
+		const member = await context.newPage();
+		await signUpFromInvite(
+			member,
+			await inviteMember(page, invited.email),
+			invited,
+		);
+		await leaveTeam(member, owner.organizationName);
+	} finally {
+		await context.close();
+	}
+	await returnToTab(page);
+	await expect(memberRow(page, invited.email)).toHaveCount(0, {
 		timeout: VAULT_READY_TIMEOUT_MS,
 	});
-	await expect(memberRow(page, accepting.email)).toBeVisible();
+
+	await page
+		.getByRole("button", { name: uiText("team_invite_dialog_trigger") })
+		.click();
+	const dialog = page.getByTestId("invite-dialog");
+	await dialog.locator("#email").fill(invited.email);
+	await page.getByTestId("invite-submit-button").click();
+	await page
+		.getByRole("button", { name: uiText("recipient_key_cancel") })
+		.click();
+
+	await expect(page.getByTestId("invite-link-value")).toContainText("/invite/");
+	await expect(
+		dialog.getByText(uiText("team_invite_dialog_without_vaults")),
+	).toBeVisible();
 });
 
 test("an Invitation for another address is not answered before the Account is switched", async ({
@@ -92,16 +183,17 @@ test("an Invitation for another address is not answered before the Account is sw
 	browser,
 }) => {
 	test.setTimeout(300000);
-	const link = links.get(declining.email) ?? "";
 	const signup = await browser.newContext();
 	let invited: TestUser;
 	try {
-		invited = await signUp(await signup.newPage(), declining);
+		invited = await signUp(await signup.newPage(), invitee());
 	} finally {
 		await signup.close();
 	}
 
 	await signIn(page, owner);
+	await openTeamPage(page);
+	const link = await inviteMember(page, invited.email);
 	await page.goto(link);
 	await expect(
 		page.getByText(
@@ -131,7 +223,7 @@ test("an Invitation for another address is not answered before the Account is sw
 	await page.locator("#secretKey").fill(invited.secretKey);
 	await unlock(page, invited.password);
 
-	// This Account has a Team, so the Server refuses, and the Invitation stays open.
+	// This Account owns a Team, so the Server refuses, and the Invitation stays open.
 	await accept.click({ timeout: VAULT_READY_TIMEOUT_MS });
 	await expect(
 		toastWithText(page, uiText("team_invitation_error_refused")),

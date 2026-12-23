@@ -875,7 +875,7 @@ async fn request_email_verification_persists_codes_for_allowed_emails_and_reject
         );
 
         let verification_count = query_scalar::<_, i64>(
-				"SELECT COUNT(*)::bigint FROM share_email_verification WHERE share_link_id = $1 AND email = $2",
+				"SELECT COUNT(*)::bigint FROM verification_code WHERE share_link_id = $1 AND email = $2",
 			)
 			.bind(&fixture.email_link_id)
 			.bind(&fixture.request_email)
@@ -956,7 +956,7 @@ async fn request_email_verification_delivers_a_code_the_recipient_can_use() {
             assert_eq!(requested.body["success"], json!(true));
 
             let verification_id = query_scalar::<_, String>(
-                "SELECT id FROM share_email_verification WHERE share_link_id = $1 AND email = $2 ORDER BY created_at DESC LIMIT 1",
+                "SELECT id FROM verification_code WHERE share_link_id = $1 AND email = $2 ORDER BY created_at DESC LIMIT 1",
             )
             .bind(&fixture.email_link_id)
             .bind(&fixture.request_email)
@@ -1000,7 +1000,7 @@ async fn share_email_verification_code_is_stored_hashed_and_still_verifies() {
 
         // The seeded code: the column holds its digest, not the code.
         let seeded = query_scalar::<_, String>(
-			"SELECT code_hash FROM share_email_verification WHERE share_link_id = $1 AND email = $2 LIMIT 1",
+			"SELECT code_hash FROM verification_code WHERE share_link_id = $1 AND email = $2 LIMIT 1",
 		)
 		.bind(&fixture.email_link_id)
 		.bind(&fixture.allowed_email)
@@ -1020,7 +1020,7 @@ async fn share_email_verification_code_is_stored_hashed_and_still_verifies() {
             .await;
         assert_eq!(requested.body["success"], json!(true));
         let generated = query_scalar::<_, String>(
-			"SELECT code_hash FROM share_email_verification WHERE share_link_id = $1 AND email = $2 ORDER BY created_at DESC LIMIT 1",
+			"SELECT code_hash FROM verification_code WHERE share_link_id = $1 AND email = $2 ORDER BY created_at DESC LIMIT 1",
 		)
 		.bind(&fixture.email_link_id)
 		.bind(&fixture.request_email)
@@ -1438,7 +1438,7 @@ async fn verify_email_and_access_returns_payload_and_marks_email_verified() {
 			assert!(allowed_email_state.verified_at.is_some());
 
 			let verification_state = query_as::<_, ShareVerificationStateRow>(
-				"SELECT attempts, used_at FROM share_email_verification WHERE share_link_id = $1 AND email = $2 LIMIT 1",
+				"SELECT attempts, used_at FROM verification_code WHERE share_link_id = $1 AND email = $2 LIMIT 1",
 			)
 			.bind(&fixture.email_link_id)
 			.bind(&allowed_email_state.email)
@@ -1482,7 +1482,7 @@ async fn verify_email_and_access_rejects_invalid_codes_and_increments_attempts()
 			);
 
 			let verification_state = query_as::<_, ShareVerificationStateRow>(
-				"SELECT attempts, used_at FROM share_email_verification WHERE share_link_id = $1 AND email = $2 LIMIT 1",
+				"SELECT attempts, used_at FROM verification_code WHERE share_link_id = $1 AND email = $2 LIMIT 1",
 			)
 			.bind(&fixture.email_link_id)
 			.bind(&fixture.allowed_email)
@@ -1535,7 +1535,7 @@ async fn share_email_verification_lockout_burns_pending_code() {
         );
 
         let state = query_as::<_, ShareVerificationStateRow>(
-            "SELECT attempts, used_at FROM share_email_verification WHERE share_link_id = $1 AND email = $2 LIMIT 1",
+            "SELECT attempts, used_at FROM verification_code WHERE share_link_id = $1 AND email = $2 LIMIT 1",
         )
         .bind(&fixture.email_link_id)
         .bind(&fixture.allowed_email)
@@ -2184,7 +2184,7 @@ async fn seed_share_email_verification(
     used_at: Option<time::OffsetDateTime>,
 ) {
     query(
-			"INSERT INTO share_email_verification (id, share_link_id, email, code_hash, attempts, max_attempts, expires_at, created_at, used_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+			"INSERT INTO verification_code (id, purpose, share_link_id, email, code_hash, attempts, max_attempts, expires_at, created_at, used_at) VALUES ($1, 'share_email', $2, $3, $4, $5, $6, $7, $8, $9)",
 		)
 		.bind(id)
 		.bind(share_link_id)

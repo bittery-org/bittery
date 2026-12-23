@@ -1,13 +1,18 @@
 use std::collections::HashSet;
 
+use bittery_crypto_core::normalize_email;
 use serde::{Deserialize, Serialize};
-use sqlx::{query, query_as, query_scalar, PgConnection, PgPool};
+use serde_json::json;
+use sqlx::{query, query_as, query_scalar, PgConnection, PgPool, Postgres, Transaction};
 use time::OffsetDateTime;
 
 use crate::{
     config::format_timestamp,
-    db::enums::{InvitationStatus, TeamRole, TeamType},
-    db::events::{begin_sync_event_transaction, generate_resource_id, hash_token},
+    db::enums::{InvitationStatus, SyncEntityType, SyncEventType, TeamRole, TeamType},
+    db::events::{
+        begin_sync_event_transaction, generate_resource_id, hash_token, insert_audit_event,
+        insert_sync_event,
+    },
     db::models::*,
     domains::vaults::key::{
         is_current_vault_key, require_current_vault_key, validate_encrypted_vault_key,
@@ -16,7 +21,10 @@ use crate::{
     shared::{generate_secure_token, transaction::database_error},
 };
 
-use super::service::{ensure_team_admin, load_team_membership_actor, SuccessResponse, TeamIdInput};
+use super::{
+    departure::end_personal_team,
+    service::{ensure_team_admin, load_team_membership_actor, SuccessResponse, TeamIdInput},
+};
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -137,19 +145,15 @@ pub(crate) async fn get_invitation_by_token(
     })
 }
 
-#[allow(non_snake_case)]
+/// The Invitations for the User's address, if that is confirmed. Without that only the link counts.
 pub(crate) async fn get_pending_invitations(
     pool: &PgPool,
     user_id: &str,
 ) -> Result<Vec<PendingTeamInvitationResponse>, AppError> {
-    let current_user = load_team_membership_actor(pool, user_id)
-        .await?
-        .ok_or_else(|| AppError::not_found("User not found"))?;
-
     let invitations = query_as::<_, DbPendingTeamInvitationRow>(
-		"SELECT ti.id, ti.team_id, t.name AS team_name, ti.role::text AS role, invited_by.name AS invited_by_name, ti.expires_at FROM team_invitation ti INNER JOIN team t ON ti.team_id = t.id INNER JOIN \"user\" invited_by ON ti.invited_by_id = invited_by.id WHERE ti.email = $1 AND ti.status = 'pending' AND ti.expires_at > $2 ORDER BY ti.created_at DESC",
+		"SELECT ti.id, ti.team_id, t.name AS team_name, ti.role::text AS role, invited_by.name AS invited_by_name, ti.expires_at FROM team_invitation ti INNER JOIN team t ON ti.team_id = t.id INNER JOIN \"user\" invited_by ON ti.invited_by_id = invited_by.id INNER JOIN \"user\" me ON me.email = ti.email AND me.email_verified WHERE me.id = $1 AND ti.status = 'pending' AND ti.expires_at > $2 ORDER BY ti.created_at DESC",
 	)
-	.bind(&current_user.email)
+	.bind(user_id)
 	.bind(OffsetDateTime::now_utc())
 	.fetch_all(pool)
 	.await
@@ -192,41 +196,37 @@ pub(crate) async fn send_invitation(
         return Err(AppError::bad_request("Invalid invitation role"));
     }
 
-    let team_type =
-        query_scalar::<_, TeamType>("SELECT type::text FROM team WHERE id = $1 LIMIT 1")
-            .bind(&input.team_id)
-            .fetch_optional(&mut *transaction)
-            .await
-            .map_err(|error| database_error(error, "Failed to load team"))?
-            .ok_or_else(|| AppError::not_found("Team not found"))?;
     // Whoever left a Team or was removed owns a personal one. They must not bring people onto the
     // Server from there.
-    if team_type == TeamType::Personal {
+    if load_team_type(&mut transaction, &input.team_id).await? == TeamType::Personal {
         return Err(AppError::bad_request(
             "A personal team has no other members",
         ));
     }
 
-    let existing_user = query_as::<_, DbExistingInviteeRow>(
-        "SELECT id, team_id, public_key FROM \"user\" WHERE email = $1 LIMIT 1",
+    let email = normalize_email(&input.email);
+    let invitee = query_as::<_, DbExistingInviteeRow>(
+        "SELECT u.id, u.team_id, t.type::text AS team_type, u.public_key FROM \"user\" u LEFT JOIN team t ON t.id = u.team_id WHERE u.email = $1",
     )
-    .bind(&input.email)
+    .bind(&email)
     .fetch_optional(&mut *transaction)
     .await
     .map_err(|error| database_error(error, "Failed to load existing user"))?;
-    if existing_user
+    if invitee
         .as_ref()
-        .and_then(|value| value.team_id.as_ref())
-        .is_some()
+        .is_some_and(|value| value.team_id.as_deref() == Some(&input.team_id))
     {
-        return Err(AppError::bad_request("This user already belongs to a team"));
+        return Err(AppError::bad_request("This user is already in this team"));
     }
+    // The sender wraps Vault keys for somebody who can join now. An Account in another Team gets the
+    // answer of an unknown address and can accept once it has left that Team.
+    let existing_user = invitee.filter(|value| value.team_type != Some(TeamType::Organization));
 
     let has_pending_invitation = query_scalar::<_, bool>(
 		"SELECT EXISTS(SELECT 1 FROM team_invitation WHERE team_id = $1 AND email = $2 AND status = 'pending')",
 	)
 	.bind(&input.team_id)
-	.bind(&input.email)
+	.bind(&email)
 	.fetch_one(&mut *transaction)
 	.await
 	.map_err(|error| database_error(error, "Failed to check pending invitations"))?;
@@ -266,7 +266,7 @@ pub(crate) async fn send_invitation(
 	)
 	.bind(&invitation_id)
 	.bind(&input.team_id)
-	.bind(&input.email)
+	.bind(&email)
 	.bind(input.role)
 	.bind(user_id)
 	.bind(hash_token(&token))
@@ -288,15 +288,27 @@ pub(crate) async fn send_invitation(
     })
 }
 
+async fn load_team_type(
+    connection: &mut PgConnection,
+    team_id: &str,
+) -> Result<TeamType, AppError> {
+    query_scalar("SELECT type::text FROM team WHERE id = $1")
+        .bind(team_id)
+        .fetch_optional(connection)
+        .await
+        .map_err(|error| database_error(error, "Failed to load team"))?
+        .ok_or_else(|| AppError::not_found("Team not found"))
+}
+
 /// Loads a still-pending invitation from the raw token handed out at creation
 /// time. Only the SHA-256 digest is stored, so the caller's token is hashed
 /// before comparison, exactly as session tokens are.
-async fn load_pending_invitation_by_token(
+pub(crate) async fn load_pending_invitation_by_token(
     connection: &mut PgConnection,
     token: &str,
 ) -> Result<DbTeamInvitationAcceptRow, AppError> {
     query_as::<_, DbTeamInvitationAcceptRow>(
-		"SELECT ti.id, ti.team_id, t.name AS team_name, ti.email, ti.role::text AS role, ti.invited_by_id, ti.expires_at, ti.pending_vault_keys FROM team_invitation ti INNER JOIN team t ON ti.team_id = t.id WHERE ti.token_hash = $1 AND ti.status = 'pending' FOR UPDATE OF ti",
+		"SELECT ti.id, ti.team_id, t.name AS team_name, t.type::text AS team_type, t.image_key AS team_image_key, ti.email, ti.role::text AS role, ti.invited_by_id, ti.expires_at, ti.pending_vault_keys FROM team_invitation ti INNER JOIN team t ON ti.team_id = t.id WHERE ti.token_hash = $1 AND ti.status = 'pending' FOR UPDATE OF ti",
 	)
 	.bind(hash_token(token))
 	.fetch_optional(connection)
@@ -307,16 +319,18 @@ async fn load_pending_invitation_by_token(
 
 /// Loads a still-pending invitation by its opaque id. Used by the in-app pending
 /// invitation list, which can no longer surface the raw token. The id is not a
-/// bearer credential: every caller re-checks that the invitation email matches
-/// the authenticated session user.
+/// bearer credential: the User's address has to be confirmed, and every caller
+/// re-checks that it is the one of the invitation.
 async fn load_pending_invitation_by_id(
     connection: &mut PgConnection,
+    user_id: &str,
     invitation_id: &str,
 ) -> Result<DbTeamInvitationAcceptRow, AppError> {
     query_as::<_, DbTeamInvitationAcceptRow>(
-		"SELECT ti.id, ti.team_id, t.name AS team_name, ti.email, ti.role::text AS role, ti.invited_by_id, ti.expires_at, ti.pending_vault_keys FROM team_invitation ti INNER JOIN team t ON ti.team_id = t.id WHERE ti.id = $1 AND ti.status = 'pending' FOR UPDATE OF ti",
+		"SELECT ti.id, ti.team_id, t.name AS team_name, t.type::text AS team_type, t.image_key AS team_image_key, ti.email, ti.role::text AS role, ti.invited_by_id, ti.expires_at, ti.pending_vault_keys FROM team_invitation ti INNER JOIN team t ON ti.team_id = t.id WHERE ti.id = $1 AND ti.status = 'pending' AND EXISTS(SELECT 1 FROM \"user\" WHERE id = $2 AND email_verified) FOR UPDATE OF ti",
 	)
 	.bind(invitation_id)
+	.bind(user_id)
 	.fetch_optional(connection)
 	.await
 	.map_err(|error| database_error(error, "Failed to load invitation"))?
@@ -342,21 +356,20 @@ pub(crate) async fn accept_invitation_by_id(
     input: InvitationIdInput,
 ) -> Result<AcceptInvitationResponse, AppError> {
     let mut transaction = begin_invitation_change(pool).await?;
-    let invitation = load_pending_invitation_by_id(&mut transaction, &input.invitation_id).await?;
+    let invitation =
+        load_pending_invitation_by_id(&mut transaction, user_id, &input.invitation_id).await?;
     accept_loaded_invitation(transaction, user_id, invitation).await
 }
 
 /// The Sync order comes first. Only then may the Invitation be read.
-async fn begin_invitation_change(
-    pool: &PgPool,
-) -> Result<sqlx::Transaction<'_, sqlx::Postgres>, AppError> {
+async fn begin_invitation_change(pool: &PgPool) -> Result<Transaction<'_, Postgres>, AppError> {
     begin_sync_event_transaction(pool)
         .await
         .map_err(|error| database_error(error, "Failed to start invitation change"))
 }
 
 async fn accept_loaded_invitation(
-    mut transaction: sqlx::Transaction<'_, sqlx::Postgres>,
+    mut transaction: Transaction<'_, Postgres>,
     user_id: &str,
     invitation: DbTeamInvitationAcceptRow,
 ) -> Result<AcceptInvitationResponse, AppError> {
@@ -382,35 +395,13 @@ async fn accept_loaded_invitation(
         return Err(AppError::forbidden("This invitation is not for you"));
     }
 
-    if current_user.team_id.is_some() {
-        return Err(AppError::bad_request("You already belong to a team"));
+    if let Some(team_id) = &current_user.team_id {
+        if load_team_type(&mut transaction, team_id).await? != TeamType::Personal {
+            return Err(AppError::bad_request("You already belong to a team"));
+        }
+        end_personal_team(&mut transaction, team_id, user_id).await?;
     }
-
-    let pending_keys = parse_pending_vault_keys(invitation.pending_vault_keys.as_deref())?;
-    assert_invitation_pending_vault_keys_are_authorized(
-        &mut transaction,
-        &invitation.team_id,
-        &invitation.invited_by_id,
-        &pending_keys,
-    )
-    .await?;
-
-    query("UPDATE \"user\" SET team_id = $1, role = $2::team_role WHERE id = $3")
-        .bind(&invitation.team_id)
-        .bind(invitation.role)
-        .bind(user_id)
-        .execute(&mut *transaction)
-        .await
-        .map_err(|error| database_error(error, "Failed to update team membership"))?;
-    grant_invited_vaults(&mut transaction, user_id, invitation.role, &pending_keys).await?;
-
-    query("UPDATE team_invitation SET status = 'accepted', accepted_at = $1 WHERE id = $2")
-        .bind(OffsetDateTime::now_utc())
-        .bind(&invitation.id)
-        .execute(&mut *transaction)
-        .await
-        .map_err(|error| database_error(error, "Failed to accept invitation"))?;
-
+    join_team(&mut transaction, user_id, &invitation).await?;
     transaction
         .commit()
         .await
@@ -422,12 +413,57 @@ async fn accept_loaded_invitation(
     })
 }
 
+/// The one place where an Invitation makes somebody a Member. The caller holds the Sync order and has
+/// checked that the Invitation is open and for this User, who is in no Team.
+pub(crate) async fn join_team(
+    transaction: &mut Transaction<'_, Postgres>,
+    user_id: &str,
+    invitation: &DbTeamInvitationAcceptRow,
+) -> Result<(), AppError> {
+    let pending_keys = parse_pending_vault_keys(invitation.pending_vault_keys.as_deref())?;
+    assert_invitation_pending_vault_keys_are_authorized(
+        transaction,
+        &invitation.team_id,
+        &invitation.invited_by_id,
+        &pending_keys,
+    )
+    .await?;
+    let now = OffsetDateTime::now_utc();
+    query(
+        "UPDATE \"user\" SET team_id = $1, role = $2::team_role, team_joined_at = $3 WHERE id = $4",
+    )
+    .bind(&invitation.team_id)
+    .bind(invitation.role)
+    .bind(now)
+    .bind(user_id)
+    .execute(&mut **transaction)
+    .await
+    .map_err(|error| database_error(error, "Failed to update team membership"))?;
+    grant_invited_vaults(transaction, user_id, invitation, &pending_keys).await?;
+    query("UPDATE team_invitation SET status = 'accepted', accepted_at = $1 WHERE id = $2")
+        .bind(now)
+        .bind(&invitation.id)
+        .execute(&mut **transaction)
+        .await
+        .map_err(|error| database_error(error, "Failed to accept invitation"))?;
+    insert_audit_event(
+        &mut **transaction,
+        &generate_resource_id("audit"),
+        user_id,
+        "team_member_joined",
+        "team",
+        &invitation.team_id,
+        Some(json!({ "invitedBy": invitation.invited_by_id, "role": invitation.role })),
+    )
+    .await
+}
+
 /// Gives somebody who joins the Vaults of their Invitation. A key that was replaced since then opens
 /// nothing, so they join without that Vault, and its managers can see that.
-pub(crate) async fn grant_invited_vaults(
-    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+async fn grant_invited_vaults(
+    transaction: &mut Transaction<'_, Postgres>,
     user_id: &str,
-    role: TeamRole,
+    invitation: &DbTeamInvitationAcceptRow,
     pending_keys: &[PendingVaultKeyEntry],
 ) -> Result<(), AppError> {
     for pending_key in pending_keys {
@@ -463,10 +499,26 @@ pub(crate) async fn grant_invited_vaults(
             .bind(&pending_key.vault_id)
             .bind(user_id)
             .bind(&pending_key.encrypted_vault_key)
-            .bind(role.vault_role())
+            .bind(invitation.role.vault_role())
             .execute(&mut **transaction)
             .await
             .map_err(|error| database_error(error, "Failed to provision vault access"))?;
+        // Tells the User's other devices and the Members of the Vault.
+        insert_sync_event(
+            transaction,
+            SyncEventType::VaultMemberAdded,
+            user_id,
+            SyncEntityType::VaultMember,
+            &pending_key.vault_id,
+            &invitation.invited_by_id,
+            1,
+            None,
+            Some(
+                &json!({ "addedUserId": user_id, "role": invitation.role.vault_role() })
+                    .to_string(),
+            ),
+        )
+        .await?;
     }
     Ok(())
 }
@@ -490,12 +542,13 @@ pub(crate) async fn decline_invitation_by_id(
     input: InvitationIdInput,
 ) -> Result<SuccessResponse, AppError> {
     let mut transaction = begin_invitation_change(pool).await?;
-    let invitation = load_pending_invitation_by_id(&mut transaction, &input.invitation_id).await?;
+    let invitation =
+        load_pending_invitation_by_id(&mut transaction, user_id, &input.invitation_id).await?;
     decline_loaded_invitation(transaction, user_id, invitation).await
 }
 
 async fn decline_loaded_invitation(
-    mut transaction: sqlx::Transaction<'_, sqlx::Postgres>,
+    mut transaction: Transaction<'_, Postgres>,
     user_id: &str,
     invitation: DbTeamInvitationAcceptRow,
 ) -> Result<SuccessResponse, AppError> {
@@ -520,34 +573,44 @@ async fn decline_loaded_invitation(
     Ok(SuccessResponse { success: true })
 }
 
+/// An Invitation that was answered stays answered.
+async fn load_managed_invitation(
+    connection: &mut PgConnection,
+    user_id: &str,
+    invitation_id: &str,
+) -> Result<DbManageTeamInvitationRow, AppError> {
+    let invitation = query_as::<_, DbManageTeamInvitationRow>(
+        "SELECT id, team_id, pending_vault_keys FROM team_invitation WHERE id = $1 AND status IN ('pending', 'expired')",
+    )
+    .bind(invitation_id)
+    .fetch_optional(&mut *connection)
+    .await
+    .map_err(|error| database_error(error, "Failed to load invitation"))?
+    .ok_or_else(|| AppError::not_found("Invitation not found"))?;
+    load_team_membership_actor(connection, user_id)
+        .await?
+        .filter(|actor| {
+            actor.team_id.as_deref() == Some(&invitation.team_id) && actor.role.can_manage()
+        })
+        .ok_or_else(|| AppError::forbidden("Insufficient permissions"))?;
+    Ok(invitation)
+}
+
 pub(crate) async fn cancel_invitation(
     pool: &PgPool,
     user_id: &str,
     input: InvitationIdInput,
 ) -> Result<SuccessResponse, AppError> {
-    let invitation = query_as::<_, DbManageTeamInvitationRow>(
-        "SELECT id, team_id, pending_vault_keys FROM team_invitation WHERE id = $1 LIMIT 1",
-    )
-    .bind(&input.invitation_id)
-    .fetch_optional(pool)
-    .await
-    .map_err(|error| database_error(error, "Failed to load invitation"))?
-    .ok_or_else(|| AppError::not_found("Invitation not found"))?;
-
-    let actor = load_team_membership_actor(pool, user_id).await?;
-    let is_admin_or_owner = actor
-        .as_ref()
-        .map(|value| {
-            value.team_id.as_deref() == Some(invitation.team_id.as_str()) && value.role.can_manage()
-        })
-        .unwrap_or(false);
-    if !is_admin_or_owner {
-        return Err(AppError::forbidden("Insufficient permissions"));
-    }
-
+    let mut transaction = begin_invitation_change(pool).await?;
+    let invitation =
+        load_managed_invitation(&mut transaction, user_id, &input.invitation_id).await?;
     query("DELETE FROM team_invitation WHERE id = $1")
-        .bind(&input.invitation_id)
-        .execute(pool)
+        .bind(&invitation.id)
+        .execute(&mut *transaction)
+        .await
+        .map_err(|error| database_error(error, "Failed to cancel invitation"))?;
+    transaction
+        .commit()
         .await
         .map_err(|error| database_error(error, "Failed to cancel invitation"))?;
 
@@ -563,33 +626,15 @@ pub(crate) async fn cancel_invitation(
 /// token returned once so the caller can hand out a working link.
 ///
 /// Whoever resends an invitation becomes its sender: it is withdrawn when they are removed, and they
-/// have to manage the vaults it gives access to. An invitation that was answered stays answered.
+/// have to manage the vaults it gives access to.
 pub(crate) async fn resend_invitation(
     pool: &PgPool,
     user_id: &str,
     input: InvitationIdInput,
 ) -> Result<ResendInvitationResponse, AppError> {
     let mut transaction = begin_invitation_change(pool).await?;
-    let invitation = query_as::<_, DbManageTeamInvitationRow>(
-		"SELECT id, team_id, pending_vault_keys FROM team_invitation WHERE id = $1 AND status IN ('pending', 'expired') LIMIT 1",
-	)
-	.bind(&input.invitation_id)
-	.fetch_optional(&mut *transaction)
-	.await
-	.map_err(|error| database_error(error, "Failed to load invitation"))?
-	.ok_or_else(|| AppError::not_found("Invitation not found"))?;
-
-    let actor = load_team_membership_actor(&mut *transaction, user_id).await?;
-    let is_admin_or_owner = actor
-        .as_ref()
-        .map(|value| {
-            value.team_id.as_deref() == Some(invitation.team_id.as_str()) && value.role.can_manage()
-        })
-        .unwrap_or(false);
-    if !is_admin_or_owner {
-        return Err(AppError::forbidden("Insufficient permissions"));
-    }
-
+    let invitation =
+        load_managed_invitation(&mut transaction, user_id, &input.invitation_id).await?;
     assert_invitation_pending_vault_keys_are_authorized(
         &mut transaction,
         &invitation.team_id,
@@ -745,7 +790,7 @@ pub(crate) fn parse_pending_vault_keys(
     normalize_pending_vault_keys(Some(parsed))
 }
 
-pub(crate) async fn assert_invitation_pending_vault_keys_are_authorized(
+async fn assert_invitation_pending_vault_keys_are_authorized(
     connection: &mut PgConnection,
     team_id: &str,
     inviter_id: &str,
@@ -795,3 +840,7 @@ pub(crate) async fn assert_invitation_pending_vault_keys_are_authorized(
 
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "joining_tests.rs"]
+mod joining_tests;

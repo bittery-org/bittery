@@ -2,10 +2,10 @@
 use super::team_page::{refused_server_answer, server_problem};
 use super::*;
 use crate::server_contract::{
-    DeleteAccountRequest, DeleteAccountResponse, EmailChangeRequest, ErrorCode,
-    PasswordChangeRequest, RecoveryDataResponse, RecoveryKeyRequest, RecoverySessionRequest,
-    ResetPasswordRequest, SecretKeyRotationRequest, SignupRequest, VerifyRecoveryRequest,
-    VerifyRecoveryResponse,
+    DeleteAccountRequest, DeleteAccountResponse, EmailChangeCodeRequest, EmailChangeCodeResponse,
+    EmailChangeRequest, ErrorCode, PasswordChangeRequest, RecoveryDataResponse, RecoveryKeyRequest,
+    RecoverySessionRequest, ResetPasswordRequest, SecretKeyRotationRequest, SignupRequest,
+    VerifyRecoveryRequest, VerifyRecoveryResponse,
 };
 use zeroize::{Zeroize, Zeroizing};
 
@@ -115,6 +115,24 @@ impl AuthHttpClient<'_> {
         Ok(self.submit(dispatch, cancellation).await)
     }
 
+    /// Whether the change of the address needs a code. It is on its way then.
+    pub(crate) async fn request_email_change_code(
+        &self,
+        token: &str,
+        new_email: String,
+        cancellation: RequestCancellation,
+    ) -> Result<bool, RuntimeError> {
+        let answer: EmailChangeCodeResponse = self
+            .account_read(
+                &["api", "v1", "users", "me", "email-change-codes"],
+                Some(token),
+                &EmailChangeCodeRequest { new_email },
+                cancellation,
+            )
+            .await?;
+        Ok(answer.code_required)
+    }
+
     /// `None` means that the code is wrong or has expired.
     pub(crate) async fn verify_recovery(
         &self,
@@ -123,8 +141,9 @@ impl AuthHttpClient<'_> {
         cancellation: RequestCancellation,
     ) -> Result<Option<Zeroizing<String>>, RuntimeError> {
         let answer: VerifyRecoveryResponse = self
-            .recovery_read(
+            .account_read(
                 &["api", "v1", "auth", "recovery-verifications", "verify"],
+                None,
                 &VerifyRecoveryRequest {
                     email: email.to_owned(),
                     code,
@@ -147,8 +166,9 @@ impl AuthHttpClient<'_> {
             recovery_token: recovery_token.to_owned(),
         };
         let answer = self
-            .recovery_read(
+            .account_read(
                 &["api", "v1", "auth", "recovery-sessions", "data"],
+                None,
                 &request,
                 cancellation,
             )
@@ -209,13 +229,14 @@ impl AuthHttpClient<'_> {
         }
     }
 
-    async fn recovery_read<Request: Serialize, Response: DeserializeOwned>(
+    async fn account_read<Request: Serialize, Response: DeserializeOwned>(
         &self,
         path: &[&str],
+        token: Option<&str>,
         request: &Request,
         cancellation: RequestCancellation,
     ) -> Result<Response, RuntimeError> {
-        let dispatch = self.account_dispatch(HttpMethod::Post, path, None, request)?;
+        let dispatch = self.account_dispatch(HttpMethod::Post, path, token, request)?;
         match self.transport.execute(dispatch, cancellation).await? {
             HttpResponse::Completed {
                 status: 200,
@@ -225,7 +246,7 @@ impl AuthHttpClient<'_> {
                 let body = Zeroizing::new(body);
                 require_json_content_type(&headers)?;
                 serde_json::from_slice(&body)
-                    .map_err(|_| authentication_failure("Account recovery answer is invalid"))
+                    .map_err(|_| authentication_failure("The answer about the Account is invalid"))
             }
             HttpResponse::Completed {
                 status,
@@ -234,14 +255,14 @@ impl AuthHttpClient<'_> {
             } => Err(refusal(status, &headers, &body)),
             HttpResponse::Cancelled => Err(RuntimeError::new(
                 RuntimeErrorCode::Cancelled,
-                "Account recovery was cancelled",
+                "The request about the Account was cancelled",
             )),
             HttpResponse::NetworkFailure => Err(RuntimeError::new(
                 RuntimeErrorCode::ConnectionRequired,
                 "Server is unreachable",
             )),
             HttpResponse::ResponseTooLarge => Err(authentication_failure(
-                "Account recovery answer is too large",
+                "The answer about the Account is too large",
             )),
         }
     }

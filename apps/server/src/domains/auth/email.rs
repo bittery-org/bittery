@@ -15,6 +15,13 @@ use crate::{
     config::AuthConfig, domains::auth::verification_code::VerificationPurpose, error::AppError,
 };
 
+impl AuthConfig {
+    /// Whether this Server can send mail. The development outbox is the only way so far.
+    pub(crate) fn delivers_mail(&self) -> bool {
+        self.dev_stubs_enabled
+    }
+}
+
 /// The single sink every emailed verification code passes through, so a new
 /// purpose cannot be added that issues a code and forgets to send it.
 pub(crate) fn deliver_code(
@@ -24,7 +31,7 @@ pub(crate) fn deliver_code(
     code: &str,
     _delivery_id: &str,
 ) -> Result<(), AppError> {
-    if !config.dev_stubs_enabled {
+    if !config.delivers_mail() {
         return Err(AppError::internal(
 			"Auth email delivery is not configured. Set BITTERY_ENABLE_DEV_AUTH_STUBS=true for local development or configure a real email provider.",
 		));
@@ -33,26 +40,33 @@ pub(crate) fn deliver_code(
     #[cfg(test)]
     emailed_code_capture::record(_delivery_id, code);
 
-    log_delivery(purpose, email, code);
-    append_to_dev_outbox(config.dev_mail_outbox.as_deref(), purpose, email, code);
+    let purpose_slug = purpose.slug();
+    info!(%email, %code, purpose = purpose_slug, "[auth-email] Verification code");
+    append_to_dev_outbox(
+        config.dev_mail_outbox.as_deref(),
+        purpose_slug,
+        email,
+        Some(code),
+        purpose_context(purpose),
+    );
 
     Ok(())
 }
 
-fn log_delivery(purpose: &VerificationPurpose<'_>, email: &str, code: &str) {
-    match purpose {
-        VerificationPurpose::Recovery => info!(
-            email = %email,
-            code = %code,
-            "[auth-email] Recovery code"
-        ),
-        VerificationPurpose::ShareEmail { share_link_id } => info!(
-            email = %email,
-            code = %code,
-            share_link_id = %share_link_id,
-            "[auth-email] Share link verification code"
-        ),
+/// Tells the old address that it no longer belongs to the Account. Whoever reads it may not be the
+/// person who changed it, so it does not name the new one.
+pub(crate) fn deliver_email_changed_notice(config: &AuthConfig, old_email: &str) {
+    if !config.delivers_mail() {
+        return;
     }
+    info!(email = %old_email, "[auth-email] The email address of the account was changed");
+    append_to_dev_outbox(
+        config.dev_mail_outbox.as_deref(),
+        "email_changed_notice",
+        old_email,
+        None,
+        json!({}),
+    );
 }
 
 #[derive(Serialize)]
@@ -60,7 +74,8 @@ fn log_delivery(purpose: &VerificationPurpose<'_>, email: &str, code: &str) {
 struct DevOutboxEntry<'a> {
     purpose: &'a str,
     email: &'a str,
-    code: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    code: Option<&'a str>,
     context: Value,
     issued_at: String,
 }
@@ -69,9 +84,10 @@ struct DevOutboxEntry<'a> {
 /// every network surface; an endpoint serving them would be a takeover primitive.
 fn append_to_dev_outbox(
     path: Option<&Path>,
-    purpose: &VerificationPurpose<'_>,
+    purpose: &str,
     email: &str,
-    code: &str,
+    code: Option<&str>,
+    context: Value,
 ) {
     let Some(path) = path else {
         return;
@@ -80,10 +96,10 @@ fn append_to_dev_outbox(
         return;
     };
     let entry = DevOutboxEntry {
-        purpose: purpose_slug(purpose),
+        purpose,
         email,
         code,
-        context: purpose_context(purpose),
+        context,
         issued_at,
     };
     let Ok(line) = serde_json::to_string(&entry) else {
@@ -125,16 +141,9 @@ fn restrict_to_owner(_file: &File) -> std::io::Result<()> {
     Ok(())
 }
 
-fn purpose_slug(purpose: &VerificationPurpose<'_>) -> &'static str {
-    match purpose {
-        VerificationPurpose::Recovery => "recovery",
-        VerificationPurpose::ShareEmail { .. } => "share_email",
-    }
-}
-
 fn purpose_context(purpose: &VerificationPurpose<'_>) -> Value {
     match purpose {
-        VerificationPurpose::Recovery => json!({}),
+        VerificationPurpose::Recovery | VerificationPurpose::EmailChange { .. } => json!({}),
         VerificationPurpose::ShareEmail { share_link_id } => {
             json!({ "shareLinkId": share_link_id })
         }

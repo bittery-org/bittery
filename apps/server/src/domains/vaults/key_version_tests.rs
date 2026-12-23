@@ -7,8 +7,8 @@ use sqlx::{query, query_scalar, PgPool};
 
 use super::tests::build_vault_router_fixture;
 use crate::test_support::{
-    authenticated_json_headers, overtaken_by, with_api_test_app_state, ApiTestApp, ApiTestResponse,
-    RecordingObjectStorage,
+    authenticated_json_headers, overtaken_by, with_api_test_app_state, with_test_config,
+    ApiTestApp, ApiTestResponse, RecordingObjectStorage,
 };
 
 const TEAM_VAULT: &str = "vault_main_team_vault";
@@ -202,7 +202,11 @@ where
     );
     with_api_test_app_state(
         name,
-        |state| state.with_object_storage(Arc::new(storage)),
+        // Without mail the new address needs no code.
+        |state| {
+            with_test_config(state, &[("BITTERY_ENABLE_DEV_AUTH_STUBS", "false")])
+                .with_object_storage(Arc::new(storage))
+        },
         |app| async move {
             build_vault_router_fixture(&app.pool).await;
             test(app).await;

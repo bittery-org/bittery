@@ -102,7 +102,7 @@ async fn load_member_sessions(
     .map_err(|error| database_error(error, "Failed to load member sessions"))
 }
 
-/// Share links the member created, newest first, capped at [`MAX_SHARE_LINKS`].
+/// Share links the member created since they joined, newest first, capped at [`MAX_SHARE_LINKS`].
 async fn load_member_share_links(
     pool: &PgPool,
     user_id: &str,
@@ -112,6 +112,7 @@ async fn load_member_share_links(
                 access_count, max_access_count, expires_at, created_at, last_accessed_at
          FROM share_link
          WHERE created_by_id = $1
+           AND created_at >= (SELECT u.team_joined_at FROM \"user\" u WHERE u.id = $1)
          ORDER BY created_at DESC
          LIMIT $2",
     )
@@ -122,9 +123,9 @@ async fn load_member_share_links(
     .map_err(|error| database_error(error, "Failed to load member share links"))
 }
 
-/// Total share links created by the member, so the UI can say when its list is capped.
+/// Total share links created by the member since they joined, so the UI can say when its list is capped.
 async fn count_member_share_links(pool: &PgPool, user_id: &str) -> Result<i64, AppError> {
-    query_scalar::<_, i64>("SELECT COUNT(*) FROM share_link WHERE created_by_id = $1")
+    query_scalar::<_, i64>("SELECT COUNT(*) FROM share_link WHERE created_by_id = $1 AND created_at >= (SELECT u.team_joined_at FROM \"user\" u WHERE u.id = $1)")
         .bind(user_id)
         .fetch_one(pool)
         .await

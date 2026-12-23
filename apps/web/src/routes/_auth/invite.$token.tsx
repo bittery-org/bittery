@@ -141,7 +141,7 @@ function InvitationPage() {
 	const answer = useAnswerInvitation((answered) => {
 		if (answered === null) void invitationQuery.refetch();
 		else navigate({ to: answered === "accepted" ? "/team" : "/home" });
-	});
+	}, token);
 
 	const switchAccount = useMutation({
 		mutationFn: async (invitedEmail: string) => {
