@@ -318,7 +318,11 @@ pub(in crate::runtime_host) fn require_access(
     else {
         return Err("Missing native Account status".into());
     };
-    match status.accounts.iter().find(|account| &account.account_id == id) {
+    match status
+        .accounts
+        .iter()
+        .find(|account| &account.account_id == id)
+    {
         Some(account) if account.access == expected => Ok(()),
         Some(account) => Err(format!(
             "Native Account access at {phase}: expected {expected:?}, actual {:?}",

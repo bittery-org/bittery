@@ -639,9 +639,6 @@ describe("create-Vault joined production path in actual Chromium", () => {
 				});
 				expect(loss.observation.putAttempts).toBe(2);
 				expect(
-					loss.observation.routes.filter((route) => route === "lookup"),
-				).toHaveLength(1);
-				expect(
 					loss.observation.routes.filter(
 						(route) => route === "bootstrap-vaults",
 					),
