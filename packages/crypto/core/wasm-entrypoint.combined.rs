@@ -2,7 +2,7 @@
 
 #[allow(clippy::single_component_path_imports, unused_imports)]
 use bittery_crypto_api;
-pub use bittery_client_bindings::WebClientRuntime;
+pub use bittery_client_bindings::{open_shared_item, WebClientRuntime};
 #[cfg(feature = "binding-test-harness")]
 pub use bittery_client_bindings::WebAttachmentBridgeTestHarness;
 mod bittery_crypto_api_module;

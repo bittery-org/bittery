@@ -1,6 +1,8 @@
 import { useRuntimeItemsView } from "@bittery/client-runtime/react";
-import { usePasswordSecurity } from "@bittery/core/hooks/use-password-security";
-import type { SecurityRecommendation } from "@bittery/shared/password-analysis";
+import {
+	reportPasswordSecurity,
+	type SecurityRecommendation,
+} from "@bittery/shared/password-analysis";
 import { Button, cn } from "@bittery/ui";
 import {
 	IconCircleAlert as AlertCircle,
@@ -53,7 +55,10 @@ export function SecurityPostureCard() {
 
 	// Defer so zxcvbn analysis doesn't block first paint (same as Sentinel).
 	const deferredItems = useDeferredValue(items);
-	const report = usePasswordSecurity(deferredItems);
+	const report = useMemo(
+		() => reportPasswordSecurity(deferredItems),
+		[deferredItems],
+	);
 
 	const atRiskCount = useMemo(() => {
 		const ids = new Set<string>();

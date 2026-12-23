@@ -1,21 +1,5 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { buildWebImportGraph } from "../../scripts/web-import-graph";
-
-test("export reaches Runtime reads and downloads without the transitional bearer client or keys", () => {
-	const hook = new URL("../hooks/use-vault-export.ts", import.meta.url)
-		.pathname;
-	const graph = buildWebImportGraph([hook]);
-	const source = readFileSync(hook, "utf8");
-	expect(source).not.toContain("api.items.list");
-	expect(source).not.toContain("api.auth.me");
-	expect(
-		graph.imports.filter(({ module }) => module.includes("attachment-crypto")),
-	).toEqual([]);
-	expect(source).not.toContain("vaultCrypto");
-});
-
 import { createRuntimeClient } from "@bittery/client-runtime/client";
 import type {
 	ItemDraft,

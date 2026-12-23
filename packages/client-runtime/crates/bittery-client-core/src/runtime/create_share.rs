@@ -8,16 +8,18 @@ use super::create::{item_plaintext, require_storable_item, ZeroizingJsonValue};
 use super::foreground_server::{
     AttemptFuture, ForegroundServerErrors, ForegroundServerFlow, ServerCommandAttempt,
 };
-use super::item_content::{decrypt_item, SealedItem};
+use super::item_content::{decode_item_plaintext, decrypt_item, SealedItem};
 use super::*;
 use crate::{
     protocol::{CreatedShareLink, ShareRefusal},
     replica::AuthorityItemCategory,
-    server_contract::{CreateShareOperationRejectionCode, CreateShareOperationResult},
+    server_contract::{
+        CreateShareOperationRejectionCode, CreateShareOperationResult, ItemCategory,
+    },
     CreateShareDraft, ShareAccessMode,
 };
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
-use bittery_crypto_core::{encrypt, generate_encryption_key};
+use bittery_crypto_core::{decrypt, encrypt, generate_encryption_key, EncryptedData};
 use serde::Serialize;
 use sha2::Digest;
 
@@ -183,6 +185,30 @@ impl Runtime {
             Zeroizing::new(format!("{}#{}", *token, *share_key_base64)),
         ))
     }
+}
+
+/// Opens what `seal_share` sealed, with the key from the link. Whoever has a link needs no Account, so
+/// this needs no Runtime. `None` is a wrong key, changed bytes and an unknown content alike.
+pub fn open_shared_item(
+    share_key: &str,
+    encrypted_item_data: String,
+    encryption_iv: String,
+) -> Option<Zeroizing<String>> {
+    let share_key = Zeroizing::new(BASE64.decode(share_key).ok()?);
+    let sealed = EncryptedData {
+        ciphertext: encrypted_item_data,
+        iv: encryption_iv,
+        algorithm: "AES-GCM-AAD-V1".into(),
+    };
+    let item = Zeroizing::new(decrypt(&sealed, &share_key).ok()?);
+    let mut content: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_str(&item).ok()?;
+    let category = content.remove("category");
+    let content = ZeroizingJsonValue::new(content.into());
+    let category: ItemCategory = serde_json::from_value(category?).ok()?;
+    let plaintext = Zeroizing::new(content.as_value().to_string());
+    decode_item_plaintext(&plaintext, &category.into()).ok()?;
+    Some(item)
 }
 
 fn validate_share_draft(draft: &CreateShareDraft) -> Result<(), RuntimeError> {

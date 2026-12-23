@@ -13,8 +13,7 @@ import { openTeamPage, openTeamTab } from "../fixtures/team";
 import { toastWithText, VAULT_READY_TIMEOUT_MS } from "../fixtures/vault";
 
 /**
- * Ticket 113: Team rename after Runtime Sign-in. It is a closed, online-only Runtime command;
- * the Session never leaves the Runtime, so the legacy client would answer 401 here.
+ * The Team is renamed through a closed, online-only Runtime command. The Session never leaves the Runtime.
  */
 
 const TEST_BUDGET_MS = 240_000;

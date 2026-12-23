@@ -1,12 +1,8 @@
 import { isApiErrorStatus } from "@bittery/api-contract";
 import { errorText } from "@bittery/client-runtime/presentation";
-import { usePlatformCrypto } from "@bittery/core/hooks";
-import { readShareKeyFromUrl } from "@bittery/core/services/share-url";
 import { formatDate, formatDateTime } from "@bittery/i18n/format/browser";
 import { m as messages } from "@bittery/i18n/paraglide/messages";
-import { useApiClient } from "@bittery/shared/api";
 import { apiQueries } from "@bittery/shared/api-query";
-import { base64ToArrayBuffer } from "@bittery/shared/crypto";
 import type { SharedItemPayload } from "@bittery/shared/types";
 import {
 	Button,
@@ -40,12 +36,13 @@ import {
 } from "@bittery/ui/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import {
 	isOneTimeShareLink,
 	resolveShareAccessStage,
 	type ShareLinkInfoStatus,
 } from "@/lib/share-access-gate";
+import { loadShareOpener, readShareKey, shareLinkApi } from "@/lib/share-link";
 import { useI18n } from "@/providers/i18n-provider";
 
 export const Route = createFileRoute("/share/$token")({
@@ -65,8 +62,7 @@ const categoryTitles = {
 
 function ShareAccessPage() {
 	const { token } = Route.useParams();
-	const api = useApiClient();
-	const crypto = usePlatformCrypto();
+	const [api] = useState(shareLinkApi);
 	const { m } = useI18n();
 
 	const [email, setEmail] = useState("");
@@ -78,7 +74,7 @@ function ShareAccessPage() {
 	const [decryptionFailed, setDecryptionFailed] = useState(false);
 
 	const [shareKey] = useState<string | null>(() =>
-		readShareKeyFromUrl(window.location.href),
+		readShareKey(window.location.href),
 	);
 
 	// Get share link info
@@ -103,62 +99,33 @@ function ShareAccessPage() {
 		onError: (error: Error) => toast.error(accessError(error)),
 	});
 
-	// Verify email and access
-	const verifyAndAccessMutation = useMutation({
-		mutationFn: () =>
-			api.share
-				.emailAccess(token, {
-					email,
-					code: verificationCode,
-				})
-				.then((r) => r.data),
-		onSuccess: async (data) => {
-			await showItem(data);
-		},
-		onError: (error: Error) => toast.error(accessError(error)),
-	});
-
-	async function showItem(data: Parameters<typeof decryptSharedItem>[0]) {
+	/** Asking for the Item uses up a one-time link, so what opens it has to be here before. */
+	async function reveal(access: () => ReturnType<typeof api.share.access>) {
+		if (!shareKey) return;
+		const open = await loadShareOpener();
+		const { data } = await access();
 		try {
-			setDecryptedItem(await decryptSharedItem(data));
+			setDecryptedItem(open(shareKey, data));
 			setDecryptionFailed(false);
-		} catch (error) {
-			console.error("Decryption error:", error);
+		} catch {
 			setDecryptionFailed(true);
 		}
 	}
 
-	async function decryptSharedItem(data: {
-		encryptedItemData: string;
-		encryptionIv: string;
-		encryptedShareKey: string;
-		shareKeyIv: string;
-	}) {
-		if (!shareKey) {
-			throw new Error("The share link has no key");
-		}
+	// Verify email and access
+	const verifyAndAccessMutation = useMutation({
+		mutationFn: () =>
+			reveal(() =>
+				api.share.emailAccess(token, { email, code: verificationCode }),
+			),
+		onError: (error: Error) => toast.error(accessError(error)),
+	});
 
-		const shareKeyRef = await crypto.importKey(base64ToArrayBuffer(shareKey));
-		try {
-			const decrypted = await crypto.decrypt(
-				{
-					ciphertext: data.encryptedItemData,
-					iv: data.encryptionIv,
-					algorithm: "AES-GCM-AAD-V1",
-				},
-				shareKeyRef,
-				null,
-			);
-			return JSON.parse(decrypted) as SharedItemPayload;
-		} finally {
-			await crypto.destroyKey(shareKeyRef);
-		}
-	}
 	// Consuming the link is a deliberate user action, never a side effect of
 	// navigation: `share.accessPublic` increments `access_count` server-side, so
 	// firing it on mount would let a plain refresh burn a one-time link.
 	const revealMutation = useMutation({
-		mutationFn: async () => showItem((await api.share.access(token)).data),
+		mutationFn: () => reveal(() => api.share.access(token)),
 		onError: (error: Error) => {
 			toast.error(errorText(error));
 			// The link may be used up although the answer got lost.
@@ -167,6 +134,12 @@ function ShareAccessPage() {
 	});
 
 	const linkInfo = linkInfoQuery.data;
+	const canOpen = linkInfo?.valid === true && shareKey !== null;
+	// In the background, so that the page stands first and opening the link is quick. A failure shows
+	// when the person opens it.
+	useEffect(() => {
+		if (canOpen) void loadShareOpener().catch(() => {});
+	}, [canOpen]);
 	const linkInfoStatus: ShareLinkInfoStatus = linkInfoQuery.isLoading
 		? "loading"
 		: linkInfoQuery.error

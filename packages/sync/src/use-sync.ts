@@ -391,18 +391,3 @@ export function useSync(options: UseSyncOptions): SyncContextValue {
 export function generateClientId(): string {
 	return `client_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
 }
-
-/**
- * Get or create a client ID from storage
- */
-export function getOrCreateClientId(storage: Storage): string {
-	const key = "bittery_sync_client_id";
-	let clientId = storage.getItem(key);
-
-	if (!clientId) {
-		clientId = generateClientId();
-		storage.setItem(key, clientId);
-	}
-
-	return clientId;
-}

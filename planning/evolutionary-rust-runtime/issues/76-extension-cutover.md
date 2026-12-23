@@ -11,6 +11,14 @@ Desktop does not tell the Extension which Server an Account belongs to. The old 
 address, or none, so an Extension without an Account of its own cannot reach the Server. The new connection has to
 carry the address with each Account.
 
+The new look and the ways through it are in the prototype `docs/design-explorations/extension-2027/extension.html`, which
+Git ignores. The end of its `RUNDEN.md` lists what has to be built and what the maintainer still has to decide. First come
+the Runtime and these parts: filling in over several steps, recognising fields, the suggested Vault, and Basic Auth.
+
+HTTP Basic Auth is new and common at the maintainer's work: answer the request with `webRequest.onAuthRequired` before the
+browser shows its own window. Only for the page itself, never for an embedded foreign address, and never twice with a
+login that was refused.
+
 Background: `../desktop-extension/extension-cutover.md`, which lists every existing route.
 
 ## Done when

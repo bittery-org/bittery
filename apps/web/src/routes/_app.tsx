@@ -13,41 +13,33 @@ import { useEffect } from "react";
 import { AppSidebar } from "@/components/layout/sidebar";
 import { RevealLoader } from "@/components/loader";
 import { SessionEndedNotice } from "@/components/session-ended-notice";
+import { StorageAvailabilityBoundary } from "@/components/storage-availability-boundary";
 import { UnsavedChangesNotice } from "@/components/unsaved-changes-notice";
-import { runtimeClient } from "@/lib/crypto";
-import {
-	evaluateRuntimeSessionAccess,
-	settledRuntimeSession,
-} from "@/lib/runtime-session";
+import { isUnlocked } from "@/lib/runtime-session";
 import { RecipientKeyVerificationProvider } from "@/providers/recipient-key-verification-provider";
 
 export const Route = createFileRoute("/_app")({
 	component: AppLayout,
-	// The Runtime's own published session is the gate. The guard it replaces read a
-	// credential store that Sign-in had primed with the literal `"runtime-session"`, which
-	// `api-client-factory` then sent as a bearer token.
 	beforeLoad: async ({ location }) => {
 		// A prerender has no Worker and renders nothing account-scoped.
-		if (typeof window === "undefined") return;
-		const to = evaluateRuntimeSessionAccess(
-			await settledRuntimeSession(runtimeClient.session()),
-		);
-		// Unlocking leads back to the requested page. `/home` is where it leads anyway.
-		if (to !== null)
-			throw redirect({
-				to,
-				search:
-					location.pathname === "/home"
-						? undefined
-						: { redirect: location.href },
-			});
+		if (typeof window === "undefined" || (await isUnlocked())) return;
+		throw redirect({
+			to: "/login",
+			// Unlocking leads back to the requested page. `/home` is where it leads anyway.
+			search:
+				location.pathname === "/home" ? undefined : { redirect: location.href },
+		});
 	},
 });
 
 /** The app can be locked while a page is open: by the clock, in the menu or in another tab. */
 function AppLayout() {
 	const { state } = useRuntimeSession();
-	return state === "locked" ? <LeaveLockedApp /> : <OpenApp />;
+	return (
+		<StorageAvailabilityBoundary>
+			{state === "locked" ? <LeaveLockedApp /> : <OpenApp />}
+		</StorageAvailabilityBoundary>
+	);
 }
 
 function LeaveLockedApp() {

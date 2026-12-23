@@ -1,5 +1,5 @@
 import type { VaultNavEntry } from "@bittery/client-runtime/presentation";
-import type { VaultItemCounts } from "@bittery/core/hooks";
+import type { VaultItemCounts } from "@bittery/client-runtime/react";
 import {
 	ActiveRail,
 	activeRailTarget,
@@ -41,13 +41,7 @@ const navRowClass = (isActive: boolean) =>
 		? "font-medium text-foreground"
 		: "text-muted-foreground hover:bg-sidebar-accent hover:text-foreground";
 
-/**
- * What one sidebar row renders, and nothing else.
- *
- * Declared here rather than narrowed from the transitional Vault-key record: the Runtime's
- * Vault projection fills these rows now, and it carries no wrapped key material and no
- * account metadata the sidebar does not group by.
- */
+/** What one sidebar row renders, and nothing else. */
 type SidebarVault = VaultNavEntry;
 
 interface DroppableVaultEntryProps {

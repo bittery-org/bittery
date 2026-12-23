@@ -2,6 +2,7 @@ import "../../../../../packages/client-runtime/src/testing/jsdom-preload";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { RuntimeRequestError } from "@bittery/client-runtime/client";
 import { errorText } from "@bittery/client-runtime/presentation";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
 	cleanup,
 	fireEvent,
@@ -36,9 +37,6 @@ mock.module("@/providers/i18n-provider", () => ({
 		m: new Proxy({}, { get: (_target, key) => () => String(key) }),
 	}),
 }));
-mock.module("@/providers/transitional-sync-provider", () => ({
-	useQueryInvalidator: () => ({ invalidateTeam: async () => {} }),
-}));
 
 const { LeaveTeamDialog } = await import("./leave-team-dialog");
 
@@ -48,7 +46,11 @@ afterEach(() => {
 });
 
 async function leave() {
-	const view = render(<LeaveTeamDialog teamId="team-1" teamName="Team" />);
+	const view = render(
+		<QueryClientProvider client={new QueryClient()}>
+			<LeaveTeamDialog teamId="team-1" teamName="Team" />
+		</QueryClientProvider>,
+	);
 	fireEvent.click(
 		view.getByRole("button", { name: "team_leave_dialog_trigger" }),
 	);

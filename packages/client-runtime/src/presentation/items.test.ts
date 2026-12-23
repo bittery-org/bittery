@@ -483,7 +483,7 @@ describe("the Vaults a create can use", () => {
 		},
 	];
 
-	test("the Runtime names them, so no transitional reader has to", () => {
+	test("the Runtime names them", () => {
 		const view = deriveRuntimeItemsView(
 			session({ state: "unlocked", accountId: "account-1" }),
 			{

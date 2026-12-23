@@ -19,6 +19,8 @@ const forbiddenDependencies = new Map([
 	["core", new Set(["ui"])],
 	["sync", new Set(["core", "storage", "ui"])],
 	["shared", new Set(["core", "storage", "sync", "ui"])],
+	// Core owns Session, keys, cache and Sync of the Web app. The TypeScript owners stay out.
+	["web", new Set(["core", "crypto-port", "storage", "sync"])],
 ]);
 
 function tokens(source, start = 0, stopAtClosingBrace = false) {
@@ -172,7 +174,8 @@ export function classifyImport(
 }
 
 export function findViolation(importerPackage, dependency) {
-	if (dependency === "apps") return "packages cannot import apps";
+	if (dependency === "apps")
+		return importerPackage === "web" ? null : "packages cannot import apps";
 	if (importerPackage === "types" && dependency !== "api-contract") {
 		return "@bittery/types may only import @bittery/api-contract";
 	}
@@ -237,9 +240,10 @@ export async function discoverPackages(packagesRoot) {
 }
 
 export async function checkArchitecture(repositoryRoot) {
-	const packageOwners = await discoverPackages(
-		path.join(repositoryRoot, "packages"),
-	);
+	const packageOwners = [
+		...(await discoverPackages(path.join(repositoryRoot, "packages"))),
+		{ name: "web", root: path.join(repositoryRoot, "apps/web") },
+	];
 	const violations = [];
 	for (const owner of packageOwners) {
 		const files = await packageSourceFiles(owner);

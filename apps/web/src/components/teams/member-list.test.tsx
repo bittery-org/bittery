@@ -22,9 +22,6 @@ mock.module("@/providers/i18n-provider", () => ({
 		),
 	}),
 }));
-mock.module("@/providers/transitional-sync-provider", () => ({
-	useQueryInvalidator: () => ({ invalidateTeam: async () => {} }),
-}));
 
 const { MemberList } = await import("./member-list");
 

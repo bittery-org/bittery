@@ -4,7 +4,7 @@ import type {
 	UnreadableItem,
 	UnsavedMark,
 } from "@bittery/client-runtime/protocol";
-import { useItemListFilters } from "@bittery/core/hooks";
+import { useItemListFilters } from "@bittery/client-runtime/react";
 import { detectCardBrand, maskCardNumber } from "@bittery/shared/credit-card";
 import type {
 	ItemContextMetadata,
@@ -80,7 +80,7 @@ export function ItemList({
 		favoriteItems,
 		regularItems,
 		hasActiveFilters,
-	} = useItemListFilters({ items });
+	} = useItemListFilters(items);
 
 	if (isLoading) {
 		return (

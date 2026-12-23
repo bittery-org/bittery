@@ -11,7 +11,6 @@
 	"exports": {
 		".": "./src/index.ts",
 		"./hooks": "./src/hooks/index.ts",
-		"./hooks/use-password-security": "./src/hooks/use-password-security.ts",
 		"./services/account-lifecycle": "./src/services/account-lifecycle.ts",
 		"./services/account-vault-runtime": "./src/services/account-vault-runtime.ts",
 		"./services/account-sync": "./src/services/account-sync.ts",
@@ -25,7 +24,6 @@
 		"./services/material-publication": "./src/services/material-publication.ts",
 		"./services/cross-account-item-command-executor": "./src/services/cross-account-item-command-executor.ts",
 		"./services/vault-service": "./src/services/vault-service.ts",
-		"./services/share-url": "./src/services/share-url.ts",
 		"./services/account-session-manager": "./src/services/account-session-manager.ts",
 		"./services/attachment-crypto": "./src/services/attachment-crypto.ts",
 		"./services/select-active-account": "./src/services/select-active-account.ts",
@@ -45,13 +43,11 @@
 		"@bittery/storage": "workspace:*",
 		"@bittery/sync": "workspace:*",
 		"@bittery/types": "workspace:*",
-		"@tanstack/react-query": "catalog:",
-		"zxcvbn": "^4.4.2"
+		"@tanstack/react-query": "catalog:"
 	},
 	"devDependencies": {
 		"@bittery/config": "workspace:*",
 		"@types/react": "catalog:",
-		"@types/zxcvbn": "^4.4.5",
 		"typescript": "catalog:"
 	},
 	"peerDependencies": {

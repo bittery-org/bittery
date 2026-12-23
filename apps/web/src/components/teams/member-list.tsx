@@ -2,6 +2,7 @@ import type { TeamMember } from "@bittery/api-contract";
 import { errorText } from "@bittery/client-runtime/presentation";
 import { useRuntimeRemoveTeamMember } from "@bittery/client-runtime/react";
 import { formatDate } from "@bittery/i18n/format/browser";
+import { apiQueryKeys } from "@bittery/shared/api-query";
 import {
 	Avatar,
 	AvatarFallback,
@@ -12,8 +13,9 @@ import {
 } from "@bittery/ui";
 import { IconUser as UserMinus } from "@bittery/ui/icons";
 import { useI18n } from "@/providers/i18n-provider";
-import { useQueryInvalidator } from "../../providers/transitional-sync-provider";
 import { VAULT_MEMBER_KEYS } from "../vaults/vault-member-list";
+
+const REFRESHED_KEYS = [...VAULT_MEMBER_KEYS, apiQueryKeys.teams.all];
 
 interface MemberListProps {
 	teamId: string;
@@ -28,15 +30,14 @@ export function MemberList({
 	currentUserId,
 	canManageMembers,
 }: MemberListProps) {
-	const invalidator = useQueryInvalidator();
-	const removal = useRuntimeRemoveTeamMember(VAULT_MEMBER_KEYS);
+	const removal = useRuntimeRemoveTeamMember(REFRESHED_KEYS);
 	const { m } = useI18n();
 
 	const handleRemoveMember = (userId: string) => {
 		removal.mutate(
 			{ teamId, userId },
 			{
-				onSuccess: async ({ vaultIdsDue, vaultsDueForOthers }) => {
+				onSuccess: ({ vaultIdsDue, vaultsDueForOthers }) => {
 					const due = [
 						vaultIdsDue.length > 0 && m.team_members_toast_keys_due(),
 						vaultsDueForOthers === 1 &&
@@ -50,7 +51,6 @@ export function MemberList({
 						m.team_members_toast_remove_success(),
 						due.length > 0 ? { description: due.join(" ") } : undefined,
 					);
-					await invalidator.invalidateTeam();
 				},
 				onError: (error) => {
 					toast.error(errorText(error));

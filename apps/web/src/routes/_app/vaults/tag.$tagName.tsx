@@ -3,8 +3,10 @@ import {
 	creatableVaults,
 	errorText,
 } from "@bittery/client-runtime/presentation";
-import { useRuntimeItemsView } from "@bittery/client-runtime/react";
-import { useAvailableTags } from "@bittery/core/hooks";
+import {
+	useAvailableTags,
+	useRuntimeItemsView,
+} from "@bittery/client-runtime/react";
 import type {
 	DecryptedItemData,
 	ItemCategory,

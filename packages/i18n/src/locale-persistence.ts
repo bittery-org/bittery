@@ -1,5 +1,5 @@
 import type { LocaleRuntimeAdapter, LocaleStorageAdapter } from "./adapters";
-import { type AppLocale, defaultLocale, localeStorageKey } from "./index";
+import { type AppLocale, localeStorageKey } from "./index";
 import { resolveLocale } from "./locale-resolution";
 
 export async function persistLocaleSelection(input: {
@@ -46,12 +46,8 @@ export async function initializeLocale(input: {
 		browserLocale,
 	});
 
-	await persistLocaleSelection({
-		locale: resolvedLocale ?? defaultLocale,
-		runtime,
-		storage,
-		storageKey,
-	});
+	// Only a language that somebody chose is stored.
+	await runtime.setLocale(resolvedLocale, { reload: false });
 
 	return resolvedLocale;
 }

@@ -11,12 +11,6 @@ const modules: Record<string, string> = {
 		export const useRuntimeWritableVaults = () => ({ state: "ready", value: {vaults: globalThis.__importVaults} });
 		export const useRuntimeOperations = () => ({ state: "ready", value: {operations: []} });
 	`,
-	"@bittery/core/hooks": `
-		import { useSyncExternalStore } from "react";
-		export const useAccountSwitcher = () => ({ activeAccount: useSyncExternalStore(
-			listener => { globalThis.__importAccountListeners.add(listener); return () => globalThis.__importAccountListeners.delete(listener); },
-			() => globalThis.__importAccount + "-legacy", () => null) });
-	`,
 	"@/lib/import": `
 		export class ImportProviderError extends Error {}
 		export const getImportProvider = () => ({ id: "chrome", title: "Chrome", canParse: () => true,

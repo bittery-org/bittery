@@ -9,21 +9,19 @@ Core's Serde definitions directly. Desktop links the Core crate. The bindings fo
 back with the first Android screen that needs them.
 
 The generic Worker transport lives in `src/worker/`. It carries correlation, cancellation,
-lifetime and a clone-safe wire vocabulary for every channel, and contains no crypto. The Runtime is
-the top-level abstraction, so it owns the transport it is assembled from. `src/web/` holds the two
-Web composition roots: `worker-entry.ts` inside the Worker and `composition.ts` on the main thread.
-One owner means one Worker, and therefore one Crypto key table.
-
-`@bittery/crypto-port` still imports that transport, because it still hosts Desktop's
-own Worker root (ADR 0010). Until that moves, an import from this package into `crypto-port` would
-close a package cycle that turbo rejects, so `src/web/worker-entry.ts` receives the Crypto channel
-injected instead. `scripts/check-architecture.mjs` cannot forbid the `crypto-port` to
-`client-runtime` edge until that inversion is gone.
+lifetime and a clone-safe wire vocabulary for every channel, and contains no crypto. `src/web/` holds
+the two Web composition roots: `worker-entry.ts` inside the Worker and `composition.ts` on the main
+thread. `@bittery/crypto-port` still imports that transport for Desktop's own Worker (ADR 0010).
 
 `packages/crypto/wasm` holds the combined WebAssembly artifact, and its Rust crate depends on
-`crates/bittery-client-bindings` and re-exports `WebClientRuntime`. That edge is a Cargo path
-dependency, so the package graph holds a cycle neither pnpm, turbo, nor
-`scripts/check-architecture.mjs` can see. Rehoming the artifact is its own ticket.
+`crates/bittery-client-bindings`. A Runtime host loads it through `@bittery/crypto-wasm/runtime`, which
+leaves out the crypto bindings of the TypeScript client. That edge is a Cargo path dependency, so the
+package graph holds a cycle neither pnpm, turbo, nor `scripts/check-architecture.mjs` can see. Rehoming
+the artifact is its own ticket.
+
+A host starts its Runtime where an Account is needed, once per tab. Opening a share link needs no Account
+and therefore no Runtime: `open_shared_item` is a plain function next to the one that seals a link, so
+nothing is stored in the browser of whoever opens it.
 
 Every browser tab runs its own Runtime over the same IndexedDB and `localStorage`; `sessionStorage` and
 the Session belong to one tab. `runtime/other_tabs.rs` compares what a Runtime holds with what is
@@ -120,9 +118,8 @@ row holds ciphertext, names of Vaults and what the Server needs to route a reque
 The `Items` observation carries the Vaults its Items live in, each with the Account's role in the
 Server's own closed `VaultRole` spelling. A host derives "may I write an Item here" from the role
 rather than being handed a second boolean, and the same projection names the Vault a list row, a
-sidebar entry or a Vault header renders. That is deliberate reuse of one observation: after the Web
-cutover no transitional reader holds Vault metadata at all, and a separate Vault observation would
-publish a second revision line a host would have to reconcile against the Items it just received.
+sidebar entry or a Vault header renders. That is deliberate reuse of one observation: a separate one
+would publish a second revision line a host would have to reconcile against the Items it just received.
 Vault membership, Attachments and deleted Items are not in it; they still belong to the read paths
 that own them.
 

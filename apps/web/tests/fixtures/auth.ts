@@ -278,7 +278,7 @@ export async function signOut(page: Page): Promise<void> {
 	await page.waitForURL("**/login", { timeout: COLD_START_TIMEOUT_MS });
 }
 
-/** The number of Vaults that the TypeScript crypto of Desktop and the Extension opens. */
+/** The number of Vaults that Desktop and the Extension open. */
 export async function vaultsOpenedByTypeScript(
 	page: Page,
 	user: TestUser,
@@ -287,11 +287,11 @@ export async function vaultsOpenedByTypeScript(
 		async ({ module, user }) => {
 			const device = (await import(
 				module
-			)) as typeof import("./native-member-device");
-			return device.openWithTypeScriptCrypto(user);
+			)) as typeof import("./typescript-device.browser");
+			return device.openEveryKey(user);
 		},
 		{
-			module: `/@fs${resolve(import.meta.dirname, "native-member-device.ts")}`,
+			module: `/@fs${resolve(import.meta.dirname, "typescript-device.browser.ts")}`,
 			user,
 		},
 	);

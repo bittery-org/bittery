@@ -3,11 +3,12 @@ import {
 	useRuntimeClient,
 	useRuntimeSession,
 } from "@bittery/client-runtime/react";
+import { apiQueryKeys } from "@bittery/shared/api-query";
 import { Button, ConfirmDialog, toast } from "@bittery/ui";
 import { IconLogOut as LogOut } from "@bittery/ui/icons";
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useI18n } from "@/providers/i18n-provider";
-import { useQueryInvalidator } from "../../providers/transitional-sync-provider";
 
 interface LeaveTeamDialogProps {
 	teamId: string;
@@ -18,7 +19,7 @@ export function LeaveTeamDialog({ teamId, teamName }: LeaveTeamDialogProps) {
 	const [isLeaving, setIsLeaving] = useState(false);
 	const client = useRuntimeClient();
 	const session = useRuntimeSession();
-	const invalidator = useQueryInvalidator();
+	const queryClient = useQueryClient();
 	const { m } = useI18n();
 
 	// Leaving ends the Session, so this component is usually gone before the answer arrives. The
@@ -33,7 +34,7 @@ export function LeaveTeamDialog({ teamId, teamName }: LeaveTeamDialogProps) {
 			toast.error(errorText(error));
 		} finally {
 			setIsLeaving(false);
-			await invalidator.invalidateTeam();
+			await queryClient.invalidateQueries({ queryKey: apiQueryKeys.teams.all });
 		}
 	};
 

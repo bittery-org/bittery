@@ -41,8 +41,7 @@ export type RuntimeVaultOption = VaultOption & {
 /**
  * One Vault as the nav sidebar renders it.
  *
- * The field names are the sidebar's, which grew around the transitional Vault-key record.
- * Renaming them is a UI change, not a cutover, so the mapping happens here instead.
+ * The field names are the ones that the sidebar already reads.
  */
 export interface VaultNavEntry {
 	readonly vaultId: string;
@@ -83,8 +82,7 @@ export interface RuntimeItemsView {
 	/** The Account these Items belong to, as the Runtime itself names it. */
 	readonly accountId: string | null;
 	/**
-	 * The Vaults behind those Items. The Runtime is the only reader that still knows them
-	 * after a Runtime Sign-in, so a page asking a transitional source would see none.
+	 * The Vaults behind those Items.
 	 */
 	readonly vaults: readonly RuntimeVaultOption[];
 	readonly state: RuntimeItemsState;

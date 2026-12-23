@@ -8,7 +8,6 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { useVaultImport } from "../../../apps/web/src/hooks/use-vault-import";
 import type { ImportPreview } from "../../../apps/web/src/lib/import";
-import { webRuntimeClient } from "../../../apps/web/src/lib/web-runtime-client";
 import { createRuntimeClient, type RuntimeStore } from "../src/client";
 import { RuntimeProvider } from "../src/react";
 import { createWebClientRuntime } from "../src/web/composition";
@@ -35,7 +34,6 @@ export interface JoinedImportResult {
 	unsaved: UnsavedChange[];
 	beforeRemount: ImportHookView;
 	afterRemount: ImportHookView;
-	legacyCalls: number;
 }
 
 declare global {
@@ -43,7 +41,6 @@ declare global {
 	var __runtimeImportActiveAccount: string | null;
 	var __runtimeImportAccountListeners: Set<() => void>;
 	var __runtimeImportParse: (file: File) => Promise<ImportPreview>;
-	var __runtimeImportLegacyCalls: number;
 	var exerciseJoinedRuntimeImportDefault: (
 		scenario?: JoinedImportScenario,
 	) => Promise<JoinedImportResult>;
@@ -55,12 +52,12 @@ if (new URL(location.href).searchParams.get("secondAccount") === "1")
 const composition = createWebClientRuntime({
 	createWorker: () => new Worker(workerUrl, { type: "module" }),
 });
-globalThis.__joinedRuntimeClient = createRuntimeClient({
+const runtimeClient = createRuntimeClient({
 	transport: composition.runtime,
 });
+globalThis.__joinedRuntimeClient = runtimeClient;
 globalThis.__runtimeImportActiveAccount = "account-1";
 globalThis.__runtimeImportAccountListeners = new Set();
-globalThis.__runtimeImportLegacyCalls = 0;
 
 function preview(count: number): ImportPreview {
 	const categories = [
@@ -131,7 +128,7 @@ function mount(container: HTMLElement): Root {
 	const root = createRoot(container);
 	flushSync(() =>
 		root.render(
-			<RuntimeProvider client={webRuntimeClient}>
+			<RuntimeProvider client={runtimeClient}>
 				<Probe />
 			</RuntimeProvider>,
 		),
@@ -184,8 +181,8 @@ async function readProjection<T>(
 }
 async function sourceSnapshot() {
 	return {
-		items: (await readProjection(webRuntimeClient.items("account-1"))).items,
-		operations: await readProjection(webRuntimeClient.operations("account-1")),
+		items: (await readProjection(runtimeClient.items("account-1"))).items,
+		operations: await readProjection(runtimeClient.operations("account-1")),
 	};
 }
 
@@ -202,9 +199,9 @@ Object.assign(globalThis, {
 		let root: Root | null = mount(container);
 		try {
 			// With multiple installed Accounts, the Runtime intentionally makes no implicit selection.
-			webRuntimeClient.selectAccount("account-1");
+			runtimeClient.selectAccount("account-1");
 			await waitUntil(() => {
-				const session = webRuntimeClient.session().getSnapshot();
+				const session = runtimeClient.session().getSnapshot();
 				return (
 					session.state === "unlocked" &&
 					session.accounts.some(
@@ -217,14 +214,14 @@ Object.assign(globalThis, {
 			const sourceBefore = await sourceSnapshot();
 			let existingVaultId: string | null = null;
 			if (scenario === "existing" || scenario === "multi-account") {
-				const accepted = await webRuntimeClient.createVault({
+				const accepted = await runtimeClient.createVault({
 					accountId: targetAccountId,
 					name: "Existing target",
 					vaultType: "personal",
 					icon: "lock",
 				});
 				existingVaultId = accepted.vaultId;
-				await readProjection(webRuntimeClient.writableVaults(), (catalog) =>
+				await readProjection(runtimeClient.writableVaults(), (catalog) =>
 					catalog.vaults.some(
 						(vault) =>
 							vault.vaultId === existingVaultId &&
@@ -271,17 +268,15 @@ Object.assign(globalThis, {
 						item.vaultId === beforeRemount.targetVaultId && !item.unsaved,
 				);
 			const itemProjection = await readProjection(
-				webRuntimeClient.items(targetAccountId),
+				runtimeClient.items(targetAccountId),
 				(value) => savedItems(value).length === expectedCount,
 			);
 			const items = savedItems(itemProjection);
 			const operations = await readProjection(
-				webRuntimeClient.operations(targetAccountId),
+				runtimeClient.operations(targetAccountId),
 			);
 			const sourceAfter = await sourceSnapshot();
-			const activeAccountId = webRuntimeClient
-				.session()
-				.getSnapshot().accountId;
+			const activeAccountId = runtimeClient.session().getSnapshot().accountId;
 			return {
 				scenario,
 				existingVaultId,
@@ -297,7 +292,6 @@ Object.assign(globalThis, {
 				items,
 				beforeRemount,
 				afterRemount,
-				legacyCalls: globalThis.__runtimeImportLegacyCalls,
 			};
 		} finally {
 			root?.unmount();

@@ -12,10 +12,8 @@ import { openTeamTab } from "../fixtures/team";
 import { gotoRoute, VAULT_READY_TIMEOUT_MS } from "../fixtures/vault";
 
 /**
- * Ticket 114: after Runtime Sign-in, a signed-in session across Dashboard, Settings (Account,
- * Security, Devices), Admin and Team answers no request with 401. Runtime Sign-in
- * never fills the legacy token store, so any screen still on the legacy authenticated client
- * would show up here.
+ * A signed-in session across Dashboard, Settings (Account, Security, Devices), Admin and Team answers
+ * no request with 401. Only Core has the Session, so a screen that asks the Server past it shows up here.
  *
  * Only rendering is exercised. The dialogs that change the credentials are not opened here;
  * `settings.spec.ts` does that.

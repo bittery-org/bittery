@@ -98,6 +98,7 @@ pub use replica::SerializedReplicaExecutor;
 #[cfg(not(target_arch = "wasm32"))]
 #[doc(hidden)]
 pub use replica::SqliteReplica;
+pub use runtime::{open_shared_item, ObservationHandle, Runtime};
 #[doc(hidden)]
 pub use runtime::{
     AttachmentDownloadBinary, AttachmentDownloadBinaryRequest, AttachmentDownloadFacade,
@@ -108,7 +109,6 @@ pub use runtime::{
     LocalDatabases, TeardownHostCleanup, TeardownHostCleanupRequest, TeardownHostCleanupResponse,
     Turn,
 };
-pub use runtime::{ObservationHandle, Runtime};
 
 #[doc(hidden)]
 #[cfg(feature = "generators")]

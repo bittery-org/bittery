@@ -74,7 +74,7 @@ export default defineConfig({
 				"pdf-lib",
 				"@tanstack/react-router > @tanstack/react-store > use-sync-external-store/shim",
 				"@tanstack/react-router > @tanstack/react-store > use-sync-external-store/shim/with-selector",
-				"@bittery/core > zxcvbn",
+				"@bittery/shared > zxcvbn",
 			],
 		},
 	}),

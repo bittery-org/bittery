@@ -1110,8 +1110,15 @@ async fn seeded_inner(hold_time: bool, authority: SeedAuthority) -> Harness {
 
 /// The Login `item-existing` as the first Vault holds it.
 pub(super) fn existing_item() -> AuthorityItemRecord {
+    existing_item_of(&draft(), AuthorityItemCategory::Login)
+}
+
+pub(super) fn existing_item_of(
+    draft: &crate::ItemDraft,
+    category: AuthorityItemCategory,
+) -> AuthorityItemRecord {
     let sealed = encrypt_with_aad(
-        &super::create::item_plaintext(&draft()).unwrap(),
+        &super::create::item_plaintext(draft).unwrap(),
         &TEST_VAULT_KEY,
         &AadContext {
             vault_id: TEST_VAULT_ID.into(),
@@ -1125,7 +1132,7 @@ pub(super) fn existing_item() -> AuthorityItemRecord {
     AuthorityItemRecord {
         id: "item-existing".into(),
         vault_id: TEST_VAULT_ID.into(),
-        category: AuthorityItemCategory::Login,
+        category,
         favorite: false,
         encrypted_data: sealed.ciphertext,
         encryption_iv: sealed.iv,
