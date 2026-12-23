@@ -15,6 +15,8 @@ const CHANNEL = "bittery:local-data";
 const RUNTIME_STORAGE = "bittery:runtime:";
 /** Every tab reads the time of the last input when it needs it. */
 const LAST_ACTIVITY = ":last-activity";
+/** Core writes the type first, and a whole Replica is too much to parse for it. */
+const IS_READ = /^\{"type":"load(Head)?"/;
 
 /**
  * Gives this tab the lowest number that no open tab holds, so the Sessions of closed tabs are
@@ -60,8 +62,8 @@ export function announceChanges(
 	return {
 		async invoke(requestJson) {
 			const response = await executor.invoke(requestJson);
-			// Core writes the type first, and a whole Replica is too much to parse for it.
-			if (!requestJson.startsWith('{"type":"load"')) channel.postMessage(tab());
+			// A read that is announced makes the other tab read too, and that never ends.
+			if (!IS_READ.test(requestJson)) channel.postMessage(tab());
 			return response;
 		},
 	};

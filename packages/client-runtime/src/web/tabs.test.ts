@@ -88,8 +88,11 @@ test("only what is written is announced, and with the tab that wrote it", async 
 		() => "3",
 	);
 	await executor.invoke('{"type":"load","accountId":"a"}');
+	await executor.invoke('{"type":"loadHead","accountId":"a"}');
 	await executor.invoke('{"type":"commit"}');
 	await arrived;
+	// A message about a read would only be on its way now.
+	await Bun.sleep(20);
 	otherTab.close();
 	expect(heard).toEqual(["3"]);
 });
