@@ -2099,7 +2099,7 @@ async fn concurrent_conflicting_body_rereads_retained_outcome_after_request_lock
 }
 
 #[tokio::test]
-async fn concurrent_different_uuid_waits_for_live_user_authority_and_retains_no_loser() {
+async fn concurrent_different_uuid_waits_for_its_turn_and_retains_no_loser() {
     with_api_test_app(
         "account_deletion_concurrent_different_uuid",
         |app| async move {
@@ -2145,7 +2145,7 @@ async fn concurrent_different_uuid_waits_for_live_user_authority_and_retains_no_
                 tokio::time::timeout(std::time::Duration::from_millis(50), &mut second)
                     .await
                     .is_err(),
-                "a different UUID must wait for the same locked User authority"
+                "a different UUID must wait for its turn in the Sync order"
             );
 
             control.release();
