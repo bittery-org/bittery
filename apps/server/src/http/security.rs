@@ -85,6 +85,7 @@ const OPERATION_SECURITY: &[(&str, OperationSecurity)] = &[
     ("setTravelModeHiddenVaults", OperationSecurity::Bearer),
     ("me", OperationSecurity::Bearer),
     ("deleteAccount", OperationSecurity::Bearer),
+    ("requestEmailChangeCode", OperationSecurity::Bearer),
     ("updateEmail", OperationSecurity::Bearer),
     ("changePassword", OperationSecurity::Bearer),
     ("storeRecoveryKey", OperationSecurity::Bearer),

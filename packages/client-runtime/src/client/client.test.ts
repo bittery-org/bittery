@@ -103,12 +103,14 @@ describe("Runtime client requests", () => {
 		const accepting = client.acceptMyTeamInvitation({
 			accountId: "account-1",
 			invitationId: "invitation-1",
+			linkToken: null,
 		});
 		await transport.settled();
 		expect(transport.pendingRequests()[0]?.request).toEqual({
 			type: "acceptMyTeamInvitation",
 			accountId: "account-1",
 			invitationId: "invitation-1",
+			linkToken: null,
 		});
 		transport.answer({
 			type: "succeeded",

@@ -1547,6 +1547,7 @@
 	"travel_mode_toast_disable_failed": "Failed to disable travel mode",
 	"travel_mode_toast_password_invalid": "Incorrect master password",
 	"settings_change_email_dialog_action_submit": "Update Email",
+	"settings_change_email_dialog_code_sent": "We sent a code to {email}. If none arrives, check the address and your spam folder. An address that belongs to another account gets no code.",
 	"settings_change_email_dialog_action_updating": "Updating...",
 	"settings_change_email_dialog_description": "Update your account email address. Your encryption keys will be re-derived with the new email. All other devices will be signed out.",
 	"settings_change_email_dialog_field_confirm_new_email": "Confirm New Email",

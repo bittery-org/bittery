@@ -329,6 +329,7 @@ reset_password_shape!(service_struct {
 #[serde(deny_unknown_fields)]
 pub struct UpdateEmailInput {
     pub new_email: String,
+    pub code: Option<String>,
     pub srp_salt: String,
     pub srp_verifier: String,
     pub encrypted_private_key: String,
@@ -387,7 +388,8 @@ use bittery_crypto_core::srp6a::{HashAlgorithm, PrimeGroup};
 #[cfg(test)]
 use credentials::validate_encrypted_vault_keys;
 pub(crate) use credentials::{
-    change_password, regenerate_secret_key, store_recovery_key, update_email,
+    change_password, regenerate_secret_key, request_email_change_code, store_recovery_key,
+    update_email,
 };
 pub(crate) use devices::{do_refresh_session, get_me, list_devices, rename_device, revoke_device};
 #[cfg(test)]
@@ -462,6 +464,8 @@ fn bad_request_handler_error(message: &str) -> AppError {
     AppError::bad_request(message)
 }
 
+#[cfg(test)]
+mod email_change_tests;
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;

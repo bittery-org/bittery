@@ -86,8 +86,14 @@ request_dto!(ResetPasswordRequest {
     encrypted_vault_keys: Vec<EncryptedVaultKeyRequest>,
     kdf_params: KdfParamsRequest,
 });
+request_dto!(EmailChangeCodeRequest {
+    #[schema(max_length = 254)]
+    new_email: String,
+});
 request_dto!(EmailChangeRequest {
     new_email: String,
+    /// From the mail to the new address. A Server that sends no mail asks for none.
+    code: Option<String>,
     srp_salt: String,
     srp_verifier: String,
     encrypted_private_key: String,
@@ -238,6 +244,10 @@ response_dto!(SignupResponse {
     expires_at: String,
     user: AuthUserResponse,
     vault_keys: CursorPage<AuthVaultKeyResponse>,
+});
+response_dto!(EmailChangeCodeResponse {
+    /// False on a Server that sends no mail. The change then needs no code.
+    code_required: bool,
 });
 me_shape!(wire_struct {
     #[derive(Debug, serde::Serialize, utoipa::ToSchema)]
@@ -561,6 +571,17 @@ async fn list_sessions(
     )?))
 }
 
+#[utoipa::path(post, path = "/users/me/email-change-codes", operation_id = "requestEmailChangeCode", description = "Sends a code to the new address. The answer is the same for every address.", request_body = EmailChangeCodeRequest, responses((status = 200, body = EmailChangeCodeResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 403, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying")))))]
+async fn request_email_change_code(
+    State(state): State<AppState>,
+    request: AuthenticatedRequest,
+    ApiJson(input): ApiJson<EmailChangeCodeRequest>,
+) -> Result<Json<EmailChangeCodeResponse>, ApiError> {
+    let code_required =
+        auth::request_email_change_code(&state, &request.session, &input.new_email).await?;
+    Ok(Json(EmailChangeCodeResponse { code_required }))
+}
+
 #[utoipa::path(post, path = "/users/me/email-changes", operation_id = "updateEmail", request_body = EmailChangeRequest, responses((status = 200, body = SuccessResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 403, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 409, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying")))))]
 async fn update_email(
     State(state): State<AppState>,
@@ -572,6 +593,7 @@ async fn update_email(
         &request.session,
         auth::UpdateEmailInput {
             new_email: input.new_email,
+            code: input.code,
             srp_salt: input.srp_salt,
             srp_verifier: input.srp_verifier,
             encrypted_private_key: input.encrypted_private_key,
@@ -751,6 +773,7 @@ pub(crate) fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(reset_password))
         .routes(routes!(me))
         .routes(routes!(list_sessions))
+        .routes(routes!(request_email_change_code))
         .routes(routes!(update_email))
         .routes(routes!(change_password))
         .routes(routes!(regenerate_secret_key))
@@ -931,6 +954,7 @@ mod tests {
             ("/auth/recovery-sessions/reset-password", "post"),
             ("/users/me", "get"),
             ("/sessions", "get"),
+            ("/users/me/email-change-codes", "post"),
             ("/users/me/email-changes", "post"),
             ("/users/me/password-changes", "post"),
             ("/users/me/secret-key-rotations", "post"),

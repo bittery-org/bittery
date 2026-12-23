@@ -9,8 +9,8 @@ use crate::{
     db::events::{begin_sync_event_transaction, hash_token},
     test_support::{
         assign_user_to_team, authenticated_json_headers, seed_item, seed_team, seed_user,
-        seed_vault, seed_vault_key, wait_for_advisory_waiters, with_api_test_app, ApiTestApp,
-        ApiTestResponse,
+        seed_vault, seed_vault_key, wait_for_advisory_waiters, with_api_test_app,
+        with_api_test_app_state, with_test_config, ApiTestApp, ApiTestResponse,
     },
 };
 
@@ -412,6 +412,43 @@ async fn a_team_has_to_be_left_before_joining_another_one() {
 
         let again = invite(&app, "alice", "mia@example.com", json!([])).await;
         assert_eq!(again.status, StatusCode::BAD_REQUEST, "{}", again.body);
+    })
+    .await;
+}
+
+/// A Server without mail confirms no address. Whoever changed theirs there joins with the link.
+#[tokio::test]
+async fn an_unconfirmed_address_joins_with_the_link_of_the_invitation() {
+    let without_mail =
+        |state| with_test_config(state, &[("BITTERY_ENABLE_DEV_AUTH_STUBS", "false")]);
+    with_api_test_app_state("join_unproven_address", without_mail, |app| async move {
+        seed(&app.pool).await;
+        let invitation = invite(&app, "alice", "new@example.com", json!([])).await;
+        let changed = send(
+            &app,
+            "bob",
+            Method::POST,
+            "/api/v1/users/me/email-changes",
+            Some(json!({
+                "newEmail": "new@example.com",
+                "srpSalt": "aa", "srpVerifier": "bb", "encryptedPrivateKey": "private",
+                "encryptedVaultKeys": [],
+                "kdfParams": { "schemaVersion": 1, "algorithm": "pbkdf2-sha256", "iterations": 600000 }
+            })),
+        )
+        .await;
+        assert_eq!(changed.status, StatusCode::OK, "{}", changed.body);
+
+        let list = "/api/v1/users/me/team-invitations";
+        let listed = send(&app, "bob", Method::GET, list, None).await;
+        assert_eq!(listed.body["items"], json!([]));
+        let refused = accept(&app, "bob", &by_id(&invitation)).await;
+        assert_eq!(refused.status, StatusCode::NOT_FOUND, "{}", refused.body);
+        assert_eq!(team_of(&app.pool, "bob").await.0, "bobs");
+
+        let joined = accept(&app, "bob", &by_link(&invitation)).await;
+        assert_eq!(joined.status, StatusCode::OK, "{}", joined.body);
+        assert_eq!(team_of(&app.pool, "bob").await.0, "team");
     })
     .await;
 }

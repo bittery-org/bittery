@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import {
 	expect,
 	generateTestUser,
@@ -11,11 +11,12 @@ import {
 } from "../fixtures/auth";
 import { mailOutboxNow, waitForCode } from "../fixtures/mail-outbox";
 import { uiText } from "../fixtures/messages";
+import { confirmEmailChange, requestEmailChange } from "../fixtures/settings";
 import { appShell, gotoRoute } from "../fixtures/vault";
 
 /**
- * Account recovery end to end: regenerate the Recovery Key in Settings, sign
- * out, reset the master password through `/recover` with the emailed code, and
+ * Account recovery end to end: regenerate the Recovery Key in Settings, change
+ * the email address, reset the master password through `/recover` with the emailed code, and
  * sign in on a clean device with the credentials that came out of it.
  *
  * `/recover` takes the Recovery Key from Settings if that test passed, and the
@@ -46,6 +47,27 @@ test.beforeAll(async ({ browser }) => {
 	}
 });
 
+/** Creates the Recovery Key that the open dialog is about, and answers it. */
+async function takeNewRecoveryKey(page: Page, dialog: Locator) {
+	// It is sealed under the current keys, so it has to prove the password.
+	await dialog.locator("#currentPassword").fill(user.password);
+	await dialog.locator('button[type="submit"]').click();
+
+	const keyValue = page.getByTestId("new-key-value");
+	await expect(keyValue).toBeVisible({ timeout: 30000 });
+	const newKey = (await keyValue.innerText()).trim();
+	expect(newKey).toMatch(/^R1-/);
+
+	// The new key is only stored once the user confirms they wrote it down.
+	const confirm = dialog.locator('[data-slot="dialog-footer"] button').last();
+	await expect(confirm).toBeDisabled();
+	await dialog.locator('input[type="checkbox"]').check();
+	await expect(confirm).toBeEnabled();
+	await confirm.click();
+	await expect(dialog).toBeHidden({ timeout: KEY_WORK_MS });
+	return newKey;
+}
+
 test("Settings regenerates the Recovery Key and shows it once", async ({
 	page,
 }) => {
@@ -64,23 +86,27 @@ test("Settings regenerates the Recovery Key and shows it once", async ({
 
 	const dialog = page.getByTestId("regenerate-recovery-key-dialog");
 	await expect(dialog).toBeVisible();
-	// Regeneration re-derives the master key, so it has to prove the password.
-	await dialog.locator("#currentPassword").fill(user.password);
-	await dialog.locator('button[type="submit"]').click();
+	recoveryKey = await takeNewRecoveryKey(page, dialog);
 
-	const keyValue = page.getByTestId("new-key-value");
-	await expect(keyValue).toBeVisible({ timeout: 30000 });
-	recoveryKey = (await keyValue.innerText()).trim();
-	expect(recoveryKey).toMatch(/^R1-/);
+	await signOut(page);
+});
 
-	// The new key is only stored once the user confirms they wrote it down.
-	const confirm = dialog.locator('[data-slot="dialog-footer"] button').last();
-	await expect(confirm).toBeDisabled();
-	await dialog.locator('input[type="checkbox"]').check();
-	await expect(confirm).toBeEnabled();
-	await confirm.click();
-	await expect(dialog).toBeHidden({ timeout: KEY_WORK_MS });
+test("a changed email address is the one that recovery then uses", async ({
+	page,
+}) => {
+	test.setTimeout(KEY_WORK_MS * 2);
+	await signIn(page, user);
+	await gotoRoute(page, "/settings", page.getByTestId("settings-tab-account"));
+	const newEmail = generateTestUser().email;
+	const { dialog, code } = await requestEmailChange(page, user, newEmail);
+	await confirmEmailChange(page, user, dialog, code);
+	user = { ...user, email: newEmail };
 
+	// The change ended the old Recovery Key, and the page offers a new one.
+	recoveryKey = await takeNewRecoveryKey(
+		page,
+		page.getByTestId("setup-recovery-key-dialog"),
+	);
 	await signOut(page);
 });
 

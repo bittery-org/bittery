@@ -134,15 +134,23 @@ pub enum RuntimeRequest {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
+    /// `link_token` comes from an opened link. Without it the Invitation has to be in the User's list,
+    /// which is empty while their address is not confirmed.
     AcceptMyTeamInvitation {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         invitation_id: String,
+        #[serde(default)]
+        #[cfg_attr(feature = "generators", schemars(with = "Option<String>"))]
+        link_token: Option<InvitationToken>,
     },
     DeclineMyTeamInvitation {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         invitation_id: String,
+        #[serde(default)]
+        #[cfg_attr(feature = "generators", schemars(with = "Option<String>"))]
+        link_token: Option<InvitationToken>,
     },
     CreateTeamInvitation {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
@@ -366,6 +374,15 @@ pub enum RuntimeRequest {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         current_master_password: crate::SecretString,
         kind: AccountKeyKind,
+    },
+    /// Proves the master password and has the Server send a code to the new address, unless it sends no
+    /// mail. Nothing changes yet.
+    PrepareEmailChange {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        current_master_password: crate::SecretString,
+        new_email: String,
     },
     /// Changes how an unlocked Account is opened. Online only and never queued. `CredentialsRejected`
     /// means that the current master password is wrong, `NotApplied` that the current credentials still
@@ -666,6 +683,9 @@ pub enum CredentialChange {
     },
     Email {
         new_email: String,
+        /// From the mail to the new address, if the Server asked for one.
+        #[serde(default)]
+        code: Option<String>,
     },
     SecretKey,
     RecoveryKey,
@@ -821,6 +841,10 @@ impl fmt::Debug for RuntimeRequest {
             Self::DiscardAccountSetup => formatter.write_str("DiscardAccountSetup"),
             Self::PrepareAccountKey { account_id, .. } => formatter
                 .debug_struct("PrepareAccountKey")
+                .field("account_id", account_id)
+                .finish_non_exhaustive(),
+            Self::PrepareEmailChange { account_id, .. } => formatter
+                .debug_struct("PrepareEmailChange")
                 .field("account_id", account_id)
                 .finish_non_exhaustive(),
             Self::ChangeCredentials { account_id, .. } => formatter
@@ -1123,6 +1147,7 @@ impl RuntimeRequest {
             | Self::ListUnsavedChanges { account_id }
             | Self::DismissUnsavedChange { account_id, .. }
             | Self::PrepareAccountKey { account_id, .. }
+            | Self::PrepareEmailChange { account_id, .. }
             | Self::ChangeCredentials { account_id, .. } => Some(account_id),
             Self::SignIn { .. }
             | Self::PrepareSignup
@@ -2253,6 +2278,11 @@ pub enum RuntimeResponse {
     AccountKeyPrepared {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         key: crate::SecretString,
+    },
+    /// Without `code_required` the Server sends no mail, and the change needs no code. The answer never
+    /// tells whether another Account has the address.
+    EmailChangePrepared {
+        code_required: bool,
     },
     /// The Server has the new credentials. Without `unlocked` this Device could not open the Account
     /// with them and has locked it.

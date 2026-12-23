@@ -1,5 +1,10 @@
 use super::{
-    bad_request_handler_error, enforce_window_limit, validate_hex_string, validate_resource_id,
+    bad_request_handler_error,
+    email::deliver_email_changed_notice,
+    enforce_window_limit, hash_normalized_email, validate_hex_string, validate_resource_id,
+    verification_code::{
+        LockoutVerificationCodeOutcome, VerificationCodeService, VerificationPurpose,
+    },
     ChangePasswordInput, EncryptedVaultKeyInput, LogoutResponse, RegenerateSecretKeyInput,
     StoreRecoveryKeyInput, UpdateEmailInput, ValidatedKdfProfile,
 };
@@ -23,7 +28,9 @@ use crate::{
     error::AppError,
     shared::{
         rate_limit::{
-            account_mutation_limit, SCOPE_CHANGE_PASSWORD_USER, SCOPE_REGENERATE_SECRET_KEY_USER,
+            account_mutation_limit, rate_limited_error, recovery_request_limit,
+            SCOPE_CHANGE_PASSWORD_USER, SCOPE_EMAIL_CHANGE_CODE_EMAIL,
+            SCOPE_EMAIL_CHANGE_CODE_USER, SCOPE_REGENERATE_SECRET_KEY_USER,
             SCOPE_UPDATE_EMAIL_USER,
         },
         transaction::database_error,
@@ -44,6 +51,49 @@ pub(super) fn require_recent_sign_in(
     }
 }
 
+/// Sends a code to the new address and answers whether the change needs one.
+///
+/// Whether another Account uses the address stays unknown: that Account's address gets no code, but the
+/// answers here and to a guessed code are the same.
+pub(crate) async fn request_email_change_code(
+    app_state: &AppState,
+    session: &VerifiedSession,
+    new_email: &str,
+) -> Result<bool, AppError> {
+    require_recent_sign_in(session.password_proved_at)?;
+    if !app_state.config.auth.delivers_mail() {
+        return Ok(false);
+    }
+    let new_email = validated_new_email(new_email)?;
+    let limit = recovery_request_limit(&app_state.config.rate_limit);
+    for (scope, key) in [
+        (SCOPE_EMAIL_CHANGE_CODE_USER, session.user_id.clone()),
+        (
+            SCOPE_EMAIL_CHANGE_CODE_EMAIL,
+            hash_normalized_email(&new_email),
+        ),
+    ] {
+        enforce_window_limit(app_state.rate_limiter.as_ref(), scope, &key, limit).await?;
+    }
+    let is_taken: bool =
+        query_scalar("SELECT EXISTS(SELECT 1 FROM \"user\" WHERE LOWER(email) = $1 AND id <> $2)")
+            .bind(&new_email)
+            .bind(&session.user_id)
+            .fetch_one(&app_state.db_pool)
+            .await
+            .map_err(|error| database_error(error, "Failed to check email"))?;
+    let codes = verification_codes(app_state);
+    let purpose = VerificationPurpose::EmailChange {
+        user_id: &session.user_id,
+    };
+    if is_taken {
+        codes.issue_for_nobody(purpose, &new_email).await?;
+    } else {
+        codes.issue_and_deliver(purpose, &new_email).await?;
+    }
+    Ok(true)
+}
+
 pub(crate) async fn update_email(
     app_state: &AppState,
     session: &VerifiedSession,
@@ -56,22 +106,24 @@ pub(crate) async fn update_email(
     let kdf_profile = ValidatedKdfProfile::try_from(&input.kdf_params)?;
     validate_encrypted_vault_keys(&input.encrypted_vault_keys)?;
     let pool = &app_state.db_pool;
-    let normalized_new_email = normalize_email(&input.new_email);
-    let existing_user_id =
-        query_scalar::<_, String>("SELECT id FROM \"user\" WHERE LOWER(email) = $1 LIMIT 1")
-            .bind(&normalized_new_email)
-            .fetch_optional(pool)
-            .await
-            .map_err(|error| database_error(error, "Failed to check email"))?;
-    if existing_user_id
-        .as_deref()
-        .is_some_and(|value| value != session.user_id)
-    {
-        return Err(bad_request_handler_error("Email already in use"));
-    }
+    let new_email = validated_new_email(&input.new_email)?;
+    // A wrong code is counted here, where no later failure takes that back.
+    let verification_id = if app_state.config.auth.delivers_mail() {
+        Some(check_email_change_code(app_state, session, &new_email, input.code.as_deref()).await?)
+    } else {
+        None
+    };
 
-    let revoked_session_ids =
-        update_user_email_data(pool, session, &normalized_new_email, &input, kdf_profile).await?;
+    let (old_email, revoked_session_ids) = update_user_email_data(
+        app_state,
+        session,
+        &new_email,
+        verification_id.as_deref(),
+        &input,
+        kdf_profile,
+    )
+    .await?;
+    deliver_email_changed_notice(&app_state.config.auth, &old_email);
     record_session_revocations(
         pool,
         &session.user_id,
@@ -87,7 +139,9 @@ pub(crate) async fn update_email(
         "email_changed",
         "user",
         &session.user_id,
-        Some(json!({ "newEmail": normalized_new_email, "vaultKeysUpdated": input.encrypted_vault_keys.len() })),
+        Some(
+            json!({ "newEmail": new_email, "vaultKeysUpdated": input.encrypted_vault_keys.len() }),
+        ),
     )
     .await
     .map_err(|error| {
@@ -96,6 +150,59 @@ pub(crate) async fn update_email(
     })?;
 
     Ok(LogoutResponse { success: true })
+}
+
+fn validated_new_email(value: &str) -> Result<String, AppError> {
+    let email = normalize_email(value);
+    let is_address = email.len() <= 254
+        && !email.chars().any(char::is_whitespace)
+        && email
+            .split_once('@')
+            .is_some_and(|(name, domain)| !name.is_empty() && !domain.is_empty());
+    if is_address {
+        Ok(email)
+    } else {
+        Err(bad_request_handler_error("Invalid email address"))
+    }
+}
+
+fn verification_codes(app_state: &AppState) -> VerificationCodeService<'_> {
+    VerificationCodeService::new(
+        &app_state.db_pool,
+        &app_state.config.auth,
+        &app_state.config.rate_limit,
+    )
+}
+
+fn wrong_email_change_code() -> AppError {
+    bad_request_handler_error("Invalid or expired verification code")
+}
+
+/// Finds the code of this User for this address. The change uses it up.
+async fn check_email_change_code(
+    app_state: &AppState,
+    session: &VerifiedSession,
+    new_email: &str,
+    code: Option<&str>,
+) -> Result<String, AppError> {
+    let outcome = verification_codes(app_state)
+        .verify_with_lockout(
+            VerificationPurpose::EmailChange {
+                user_id: &session.user_id,
+            },
+            new_email,
+            code.unwrap_or_default(),
+            app_state.rate_limiter.as_ref(),
+        )
+        .await?;
+    match outcome {
+        LockoutVerificationCodeOutcome::Valid { verification_id } => Ok(verification_id),
+        LockoutVerificationCodeOutcome::Invalid | LockoutVerificationCodeOutcome::Exhausted => {
+            Err(wrong_email_change_code())
+        }
+        LockoutVerificationCodeOutcome::Locked
+        | LockoutVerificationCodeOutcome::LockoutTriggered => Err(rate_limited_error()),
+    }
 }
 
 pub(crate) async fn change_password(
@@ -255,16 +362,40 @@ async fn begin_credential_change<'pool>(
     Ok(transaction)
 }
 
+/// Answers the old address and the Sessions that ended.
 async fn update_user_email_data(
-    pool: &PgPool,
+    app_state: &AppState,
     session: &VerifiedSession,
     new_email: &str,
+    verification_id: Option<&str>,
     input: &UpdateEmailInput,
     kdf_profile: ValidatedKdfProfile,
-) -> Result<Vec<String>, AppError> {
-    let mut transaction = begin_credential_change(pool, session).await?;
+) -> Result<(String, Vec<String>), AppError> {
+    let mut transaction = begin_credential_change(&app_state.db_pool, session).await?;
+    if let Some(verification_id) = verification_id {
+        let is_used_now = verification_codes(app_state)
+            .consume(&mut *transaction, verification_id)
+            .await?;
+        if !is_used_now {
+            return Err(wrong_email_change_code());
+        }
+    }
+    let (old_email, is_taken): (String, bool) = query_as(
+        "SELECT email, EXISTS(SELECT 1 FROM \"user\" other WHERE LOWER(other.email) = $1 AND other.id <> $2) FROM \"user\" WHERE id = $2",
+    )
+    .bind(new_email)
+    .bind(&session.user_id)
+    .fetch_one(&mut *transaction)
+    .await
+    .map_err(|error| database_error(error, "Failed to check email"))?;
+    if is_taken {
+        return Err(match verification_id {
+            Some(_) => wrong_email_change_code(),
+            None => bad_request_handler_error("The email address was not changed"),
+        });
+    }
     query(
-        "UPDATE \"user\" SET email = $1, srp_salt = $2, srp_verifier = $3, encrypted_private_key = $4, encrypted_master_key = NULL, recovery_key_hint = NULL, kdf_algorithm = $5, kdf_iterations = $6, kdf_schema_version = $7 WHERE id = $8",
+        "UPDATE \"user\" SET email = $1, srp_salt = $2, srp_verifier = $3, encrypted_private_key = $4, encrypted_master_key = NULL, recovery_key_hint = NULL, kdf_algorithm = $5, kdf_iterations = $6, kdf_schema_version = $7, email_verified = $8 WHERE id = $9",
     )
     .bind(new_email)
     .bind(&input.srp_salt)
@@ -273,6 +404,7 @@ async fn update_user_email_data(
     .bind(kdf_profile.algorithm)
     .bind(kdf_profile.iterations)
     .bind(kdf_profile.schema_version)
+    .bind(verification_id.is_some())
     .bind(&session.user_id)
     .execute(transaction.as_mut())
     .await
@@ -288,7 +420,7 @@ async fn update_user_email_data(
         .commit()
         .await
         .map_err(|error| database_error(error, "Failed to commit email update"))?;
-    Ok(ended_sessions)
+    Ok((old_email, ended_sessions))
 }
 
 async fn update_user_password_data(

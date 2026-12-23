@@ -42,6 +42,9 @@ pub const SCOPE_SHARE_EMAIL_VERIFY: &str = "share_email_verify";
 pub const SCOPE_GENERIC_IP: &str = "auth_generic_ip";
 pub const SCOPE_SHARE_CREATE_DAILY: &str = "share_create_daily";
 pub const SCOPE_UPDATE_EMAIL_USER: &str = "auth_update_email_user";
+pub const SCOPE_EMAIL_CHANGE_CODE_USER: &str = "auth_email_change_code_user";
+pub const SCOPE_EMAIL_CHANGE_CODE_EMAIL: &str = "auth_email_change_code_email";
+pub const SCOPE_EMAIL_CHANGE_VERIFY: &str = "auth_email_change_verify";
 pub const SCOPE_CHANGE_PASSWORD_USER: &str = "auth_change_password_user";
 pub const SCOPE_REGENERATE_SECRET_KEY_USER: &str = "auth_regenerate_secret_key_user";
 pub const SCOPE_DELETE_ACCOUNT_USER: &str = "auth_delete_account_user";
@@ -157,7 +160,7 @@ pub fn device_rename_limit(config: &RateLimitConfig) -> WindowLimit {
 pub fn recovery_verify_max_attempts(config: &RateLimitConfig) -> i64 {
     // This is the rate-limiter lockout threshold that also throttles/locks the
     // caller across recovery-code attempts. It is independent of the per-code
-    // database cap enforced by `recovery_verification.max_attempts` (default 5),
+    // database cap enforced by `verification_code.max_attempts` (default 5),
     // which invalidates a single code after too many guesses regardless of this
     // limiter. Both caps apply; the stricter one trips first.
     config.recovery_verify_max

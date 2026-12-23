@@ -7010,6 +7010,87 @@
         ]
       }
     },
+    "/api/v1/users/me/email-change-codes": {
+      "post": {
+        "description": "Sends a code to the new address. The answer is the same for every address.",
+        "operationId": "requestEmailChangeCode",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailChangeCodeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailChangeCodeResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Seconds before retrying"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/users/me/email-changes": {
       "post": {
         "operationId": "updateEmail",
@@ -13352,6 +13433,31 @@
         "type": "string",
         "pattern": "^.{1,320}$"
       },
+      "EmailChangeCodeRequest": {
+        "type": "object",
+        "required": [
+          "newEmail"
+        ],
+        "properties": {
+          "newEmail": {
+            "type": "string",
+            "maxLength": 254
+          }
+        },
+        "additionalProperties": false
+      },
+      "EmailChangeCodeResponse": {
+        "type": "object",
+        "required": [
+          "codeRequired"
+        ],
+        "properties": {
+          "codeRequired": {
+            "type": "boolean",
+            "description": "False on a Server that sends no mail. The change then needs no code."
+          }
+        }
+      },
       "EmailChangeRequest": {
         "type": "object",
         "required": [
@@ -13363,6 +13469,13 @@
           "kdfParams"
         ],
         "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "From the mail to the new address. A Server that sends no mail asks for none."
+          },
           "encryptedPrivateKey": {
             "type": "string"
           },

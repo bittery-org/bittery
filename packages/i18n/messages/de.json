@@ -1547,6 +1547,7 @@
 	"travel_mode_toast_disable_failed": "Reisemodus konnte nicht deaktiviert werden",
 	"travel_mode_toast_password_invalid": "Falsches Master-Passwort",
 	"settings_change_email_dialog_action_submit": "E-Mail aktualisieren",
+	"settings_change_email_dialog_code_sent": "Wir haben einen Code an {email} geschickt. Wenn keiner ankommt, prüfe die Adresse und deinen Spam-Ordner. Eine Adresse, die zu einem anderen Konto gehört, bekommt keinen Code.",
 	"settings_change_email_dialog_action_updating": "Wird aktualisiert...",
 	"settings_change_email_dialog_description": "Aktualisiere die E-Mail-Adresse deines Kontos. Deine Verschlüsselungsschlüssel werden mit der neuen E-Mail neu abgeleitet. Alle anderen Geräte werden abgemeldet.",
 	"settings_change_email_dialog_field_confirm_new_email": "Neue E-Mail bestätigen",

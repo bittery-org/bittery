@@ -1044,7 +1044,9 @@ impl Runtime {
         }
         if matches!(
             &request,
-            RuntimeRequest::PrepareAccountKey { .. } | RuntimeRequest::ChangeCredentials { .. }
+            RuntimeRequest::PrepareAccountKey { .. }
+                | RuntimeRequest::PrepareEmailChange { .. }
+                | RuntimeRequest::ChangeCredentials { .. }
         ) {
             return Box::pin(self.request_credential_change(request, cancellation)).await;
         }
@@ -1311,6 +1313,7 @@ impl Runtime {
             | RuntimeRequest::RecoverAccount { .. }
             | RuntimeRequest::DiscardAccountSetup
             | RuntimeRequest::PrepareAccountKey { .. }
+            | RuntimeRequest::PrepareEmailChange { .. }
             | RuntimeRequest::ChangeCredentials { .. } => {
                 unreachable!("Signing in and up is handled before ordinary admission")
             }

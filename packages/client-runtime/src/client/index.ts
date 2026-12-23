@@ -165,6 +165,10 @@ export type PrepareAccountKeyInput = Omit<
 	Extract<RuntimeRequest, { type: "prepareAccountKey" }>,
 	"type"
 >;
+export type PrepareEmailChangeInput = Omit<
+	Extract<RuntimeRequest, { type: "prepareEmailChange" }>,
+	"type"
+>;
 export type ChangeCredentialsInput = Omit<
 	Extract<RuntimeRequest, { type: "changeCredentials" }>,
 	"type"
@@ -687,6 +691,14 @@ export interface RuntimeClient {
 		input: PrepareAccountKeyInput,
 		options?: RuntimeCallOptions,
 	): Promise<string>;
+	/**
+	 * Has a code sent to the new address and answers whether the change needs it. A Server without mail
+	 * asks for none. `CREDENTIALS_REJECTED` means that the master password is wrong.
+	 */
+	prepareEmailChange(
+		input: PrepareEmailChangeInput,
+		options?: RuntimeCallOptions,
+	): Promise<boolean>;
 	/**
 	 * Online only. An error after which the Server may have made the change is one that
 	 * `mayHaveBeenApplied` names. The same call can always be repeated.
@@ -1215,6 +1227,14 @@ export function createRuntimeClient(
 				callOptions,
 			);
 			return key;
+		},
+		async prepareEmailChange(input, callOptions) {
+			const { codeRequired } = await call(
+				{ type: "prepareEmailChange", ...input },
+				"emailChangePrepared",
+				callOptions,
+			);
+			return codeRequired;
 		},
 		changeCredentials(input, callOptions) {
 			return call(

@@ -14,10 +14,12 @@ export const MY_INVITATIONS_KEY = ["runtime", "myTeamInvitations"] as const;
 
 /**
  * Accepts or declines an Invitation for the unlocked Account and says what came of it. `onSettled`
- * gets the certain answer, or `null` when the Invitation may still be open.
+ * gets the certain answer, or `null` when the Invitation may still be open. Somebody who opened a link
+ * passes its token, because an Invitation is only listed for a confirmed address.
  */
 export function useAnswerInvitation(
 	onSettled?: (answer: "accepted" | "declined" | null) => void,
+	linkToken: string | null = null,
 ) {
 	const { m } = useI18n();
 	const command = useRuntimeServerCommand<
@@ -27,11 +29,11 @@ export function useAnswerInvitation(
 		send: (runtime, accountId, { invitationId, accept }, signal) =>
 			accept
 				? runtime.acceptMyTeamInvitation(
-						{ accountId, invitationId },
+						{ accountId, invitationId, linkToken },
 						{ signal },
 					)
 				: runtime.declineMyTeamInvitation(
-						{ accountId, invitationId },
+						{ accountId, invitationId, linkToken },
 						{ signal },
 					),
 		invalidates: () => [MY_INVITATIONS_KEY, apiQueryKeys.teams.all],

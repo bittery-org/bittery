@@ -11,6 +11,11 @@ import {
 } from "../fixtures/auth";
 import { uiText, uiTextIn } from "../fixtures/messages";
 import {
+	confirmEmailChange,
+	requestEmailChange,
+	submitEmailChange,
+} from "../fixtures/settings";
+import {
 	createItem,
 	createVault,
 	gotoRoute,
@@ -510,28 +515,22 @@ test("changing the email re-keys the account and the new address is what signs i
 	await openSettings(page);
 
 	const newEmail = `e2e-test-${nanoid(8).toLowerCase()}@test.bittery.com`;
-	await page
-		.getByRole("button", {
-			name: uiText("settings_change_email_dialog_trigger"),
-		})
-		.click();
-	const dialog = page.getByRole("dialog", {
-		name: uiText("settings_change_email_dialog_title"),
-	});
-	await expect(dialog).toBeVisible();
-	await expect(dialog.locator("#currentEmail")).toHaveValue(user.email);
-	await dialog.locator("#newEmail").fill(newEmail);
-	await dialog.locator("#confirmEmail").fill(newEmail);
-	await dialog.locator("#emailChangePassword").fill(user.password);
-	await dialog
-		.getByRole("button", {
-			name: uiText("settings_change_email_dialog_action_submit"),
-		})
-		.click();
+	const { dialog, code } = await requestEmailChange(page, user, newEmail);
 
+	// A wrong code changes nothing, and nothing that was typed is lost.
+	const wrongCode = code === "000000" ? "111111" : "000000";
+	await dialog.locator("#emailChangeCode").fill(wrongCode);
+	await submitEmailChange(dialog);
 	await expect(
-		toastWithText(page, uiText("settings_change_email_dialog_toast_updated")),
+		toastWithText(page, uiText("auth_recover_toast_code_invalid_or_expired")),
 	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+	await expect(dialog.locator("#newEmail")).toHaveValue(newEmail);
+	await expect(dialog.locator("#emailChangePassword")).toHaveValue(
+		user.password,
+	);
+	await expect(dialog.locator("#emailChangeCode")).toHaveValue(wrongCode);
+
+	await confirmEmailChange(page, user, dialog, code);
 
 	user = { ...user, email: newEmail };
 	await recoveryKeyOffer(page)

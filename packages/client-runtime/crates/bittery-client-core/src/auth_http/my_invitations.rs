@@ -19,11 +19,18 @@ impl<T> MyInvitationMutationAnswer<T> {
     }
 }
 
+/// What lets the User answer an Invitation.
+#[derive(Clone, Copy)]
+pub(crate) enum InvitationAccess<'a> {
+    Listed { invitation_id: &'a str },
+    Link { token: &'a str },
+}
+
 impl AuthHttpClient<'_> {
     pub(crate) async fn my_invitation_mutation<T: DeserializeOwned>(
         &self,
         token: &str,
-        invitation_id: &str,
+        invitation: InvitationAccess<'_>,
         action: crate::protocol::MyInvitationAction,
         cancellation: RequestCancellation,
     ) -> Result<MyInvitationMutationAnswer<T>, RuntimeError> {
@@ -31,15 +38,25 @@ impl AuthHttpClient<'_> {
             crate::protocol::MyInvitationAction::Accept => "accept",
             crate::protocol::MyInvitationAction::Decline => "decline",
         };
-        let url = self.endpoint(&[
-            "api",
-            "v1",
-            "users",
-            "me",
-            "team-invitations",
-            invitation_id,
-            action_segment,
-        ])?;
+        let url = match invitation {
+            InvitationAccess::Listed { invitation_id } => self.endpoint(&[
+                "api",
+                "v1",
+                "users",
+                "me",
+                "team-invitations",
+                invitation_id,
+                action_segment,
+            ]),
+            InvitationAccess::Link { token } => self.endpoint(&[
+                "api",
+                "v1",
+                "public",
+                "team-invitations",
+                token,
+                action_segment,
+            ]),
+        }?;
         let answer = match self
             .transport
             .execute(
