@@ -411,7 +411,6 @@ test("the Rust Runtime durably reconciles an offline create after restart and re
 	}
 });
 
-// Red until Core sends without holding the Account's execution lock (ticket 124).
 test("an online page opens while a write still waits for its answer", async ({
 	page,
 }) => {

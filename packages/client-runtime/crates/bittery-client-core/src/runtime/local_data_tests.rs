@@ -441,6 +441,54 @@ async fn a_start_that_waited_for_another_tab_does_not_repeat_its_reset() {
 }
 
 #[tokio::test]
+async fn a_start_finishes_the_reset_that_another_tab_began_in_the_meantime() {
+    struct BegunElsewhere {
+        inner: Files,
+        platform: Arc<MemoryPlatformExecutor>,
+        opened: AtomicUsize,
+    }
+    #[async_trait]
+    impl LocalDatabases for BegunElsewhere {
+        async fn open(&self) -> Result<(), RuntimeError> {
+            if self.opened.fetch_add(1, Ordering::SeqCst) == 0 {
+                let mut catalog = self.platform.catalog().unwrap();
+                catalog.local_data_reset_pending = true;
+                self.platform.put("devicePlain", catalog_key(), &catalog);
+            }
+            self.inner.open().await
+        }
+        async fn claim(&self) -> Result<(), RuntimeError> {
+            self.inner.claim().await
+        }
+        async fn recreate(&self) -> Result<(), RuntimeError> {
+            self.inner.recreate().await
+        }
+    }
+    let device = Device::new(&["account"]);
+    device.store("account", &["old"]);
+    let replica = Arc::new(SqliteReplica::closed(device.database()));
+    let runtime = Runtime::with_serialized_executors(
+        replica.clone(),
+        device.platform.clone(),
+        Arc::new(UnusedHttpExecutor),
+    );
+    runtime.install_teardown_host_cleanup(Arc::new(HostFiles(Fault::None)));
+    runtime.install_local_databases(Arc::new(BegunElsewhere {
+        inner: Files {
+            replica,
+            fault: Fault::None,
+            recreated: AtomicUsize::new(0),
+        },
+        platform: device.platform.clone(),
+        opened: AtomicUsize::new(0),
+    }));
+    runtime.open().await.unwrap();
+    // Otherwise the next start would delete what is accepted from now on.
+    assert!(!device.reset_is_pending());
+    assert!(pending_items(&runtime, "account").is_empty());
+}
+
+#[tokio::test]
 async fn readable_local_data_cannot_be_reset() {
     let device = Device::new(&["account"]);
     device.store("account", &["kept"]);
