@@ -1,7 +1,7 @@
 # 134 — Confirm a new email address
 
 Status: ready-for-agent
-Blocked by: 115
+Blocked by: 135
 
 Signup confirms the email address with a code. Changing it does not, so after a typing error the code for
 Account recovery goes to somebody else or to nobody.
