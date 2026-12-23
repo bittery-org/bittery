@@ -431,6 +431,7 @@ describe("create-Vault joined production path in actual Chromium", () => {
 												imageUrl: state.vault.imageUrl,
 												role: state.vault.userRole,
 												encryptedVaultKey: state.encryptedVaultKey,
+												keyVersion: 1,
 											},
 										]
 									: [],

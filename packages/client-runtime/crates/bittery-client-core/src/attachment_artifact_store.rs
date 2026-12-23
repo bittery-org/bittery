@@ -11,7 +11,7 @@ pub(crate) mod sqlite;
 mod test_fixture;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests;
-#[cfg(any(test, feature = "binding-test-harness"))]
+#[cfg(test)]
 pub(crate) use test_fixture::authenticated_target_for;
 #[cfg(feature = "binding-test-harness")]
 pub(crate) use test_fixture::authenticated_target_for_vaults;
