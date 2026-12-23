@@ -5,7 +5,11 @@ import { useAvailableTags } from "./use-available-tags";
 import { useItemCounts } from "./use-item-counts";
 import { useItemListFilters } from "./use-item-list-filters";
 
-const item = (title: string, day: number, more: object = {}) => ({
+const item = (
+	title: string,
+	day: number,
+	more: { [field: string]: unknown; tags?: string[] } = {},
+) => ({
 	title,
 	category: "login" as const,
 	createdAt: `2026-01-0${10 - day}T00:00:00Z`,
