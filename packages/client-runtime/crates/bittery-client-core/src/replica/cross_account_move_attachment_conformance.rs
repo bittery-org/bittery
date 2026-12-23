@@ -401,6 +401,3 @@ async fn serialized_resume_only_adds_exact_evidence_to_an_existing_unproved_regi
     drop(replica);
     assert!(coverage(&loaded(&adapter).await).is_ok());
 }
-
-#[path = "cross_account_move_attachment_recovery_tests.rs"]
-mod recovery_tests;

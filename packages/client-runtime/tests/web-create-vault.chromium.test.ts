@@ -752,34 +752,8 @@ describe("create-Vault joined production path in actual Chromium", () => {
 					cleanupAfter?: Record<string, unknown>;
 					receipt?: { operationId: string; resolution: string };
 					authority?: { vaultId: string; name: string; vaultType: string };
-					recoveryEvidence?: {
-						classification: string;
-						sameOperation: boolean;
-						sameArtifacts: boolean;
-						workerReplaced: boolean;
-					};
 				};
 			};
-
-			const protectedRecovery = await run("success", {
-				name: "Protected recovery",
-				image: true,
-				pause: "artifactReady",
-				protectedRecovery: true,
-			});
-			expect(protectedRecovery.recoveryEvidence).toMatchObject({
-				classification: "complete",
-				sameOperation: true,
-				sameArtifacts: true,
-				workerReplaced: true,
-				retryStable: true,
-				exactUpload: true,
-				currentAuthority: true,
-				lockedExport: true,
-			});
-			expect(protectedRecovery.observation.uploadAttempts).toBe(1);
-			expect(protectedRecovery.observation.routes).toContain("travel-policy");
-			expect(invalidPolicyAuthorization).toBe(false);
 
 			const cleanupReplay = await run(
 				"rejection",

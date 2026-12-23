@@ -35,7 +35,6 @@ mod web_binary_transfer_control;
 #[cfg(any(target_arch = "wasm32", test))]
 mod web_binary_transfer_policy;
 #[cfg(target_arch = "wasm32")]
-mod web_recovery_bridge;
 #[cfg(target_arch = "wasm32")]
 mod web_vault_image_bridge;
 

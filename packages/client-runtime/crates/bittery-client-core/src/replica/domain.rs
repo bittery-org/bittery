@@ -262,6 +262,7 @@ pub(crate) enum PlanMutation {
     FailAccount {
         code: RuntimeErrorCode,
     },
+    AcknowledgeLostChanges,
 }
 
 /// One exact guarded Sync page Cursor step and the Cursor it must start from.
@@ -1430,6 +1431,8 @@ pub(crate) struct ReplicaSnapshot {
     pub receipts: Vec<OperationReceiptRecord>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rotation_attempts: Vec<RotationAttemptRecord>,
+    #[serde(default, skip_serializing_if = "crate::protocol::is_zero")]
+    pub lost_changes: u32,
     pub failure: Option<RuntimeErrorCode>,
     #[serde(skip)]
     pub bootstrap: BootstrapAuthority,
@@ -1524,6 +1527,7 @@ pub(super) struct AccountReplica {
     pub(super) attachment_move_preparations: HashMap<String, AttachmentMovePreparationRecord>,
     pub(super) receipts: HashMap<String, OperationReceiptRecord>,
     pub(super) rotation_attempts: HashMap<String, RotationAttemptRecord>,
+    pub(super) lost_changes: u32,
     pub(super) failure: Option<RuntimeErrorCode>,
     pub(super) bootstrap: BootstrapAuthority,
 }
@@ -1571,6 +1575,7 @@ impl AccountReplica {
                 .into_iter()
                 .map(|attempt| (attempt.start_operation_id.clone(), attempt))
                 .collect(),
+            lost_changes: snapshot.lost_changes,
             failure: snapshot.failure,
             bootstrap: snapshot.bootstrap,
         }
@@ -1578,47 +1583,12 @@ impl AccountReplica {
 
     pub(super) fn validate_durable_work(&self) -> Result<(), RuntimeError> {
         for item in self.items.values() {
-            if let Some(record) = self.cross_account_moves.get(&item.operation_id) {
-                record.validate_source_overlay(&self.account_id, item)?;
-            }
-            let witness = self
-                .operations
-                .get(&item.operation_id)
-                .and_then(|operation| operation.accepted_item_category.as_ref())
-                .or_else(|| {
-                    self.attachment_move_preparations
-                        .get(&item.operation_id)
-                        .and_then(|preparation| preparation.accepted_item_category.as_ref())
-                })
-                .or_else(|| {
-                    self.cross_account_moves
-                        .get(&item.operation_id)
-                        .map(|record| &record.source.category)
-                });
-            vault_retirement::validate_category(witness, &item.category)?;
+            self.check_stored_overlay(item)?;
         }
         let mut operation_ids = HashSet::new();
         let mut item_ids = HashSet::new();
         for operation in self.operations.values() {
-            check_immutable_request(operation)?;
-            validate_create_vault_operation_context(operation, &self.account_id, &self.user_id)?;
-            if let Some(recovery) = &operation.attachment_move_recovery {
-                let preparation = recovery.preparation();
-                self.check_attachment_move_preparation(preparation, false)?;
-                let reconstructed = match recovery {
-                    AttachmentMoveRecovery::Prepared { .. } => {
-                        prepared_move_operation(preparation)?
-                    }
-                    AttachmentMoveRecovery::RejectStaleAuthority { .. } => {
-                        rejection_operation(preparation)?
-                    }
-                };
-                if reconstructed != *operation {
-                    return Err(replica_invariant(
-                        "Attachment Move recovery does not match its immutable request",
-                    ));
-                }
-            }
+            self.check_operation(operation)?;
             if !operation_ids.insert(operation.operation_id.clone())
                 || operation
                     .target
@@ -1679,14 +1649,67 @@ impl AccountReplica {
             }
         }
         for receipt in self.receipts.values() {
-            validate_operation_receipt(receipt, &self.user_id)?;
-            if receipt.completed_at_revision == 0 || receipt.completed_at_revision > self.revision {
+            self.check_receipt(receipt)?;
+        }
+        self.validate_rotation_attempts()?;
+        Ok(())
+    }
+
+    pub(super) fn check_stored_overlay(
+        &self,
+        item: &ReplicaItemRecord,
+    ) -> Result<(), RuntimeError> {
+        if let Some(record) = self.cross_account_moves.get(&item.operation_id) {
+            record.validate_source_overlay(&self.account_id, item)?;
+        }
+        let witness = self
+            .operations
+            .get(&item.operation_id)
+            .and_then(|operation| operation.accepted_item_category.as_ref())
+            .or_else(|| {
+                self.attachment_move_preparations
+                    .get(&item.operation_id)
+                    .and_then(|preparation| preparation.accepted_item_category.as_ref())
+            })
+            .or_else(|| {
+                self.cross_account_moves
+                    .get(&item.operation_id)
+                    .map(|record| &record.source.category)
+            });
+        vault_retirement::validate_category(witness, &item.category)
+    }
+
+    pub(super) fn check_operation(&self, operation: &OperationRecord) -> Result<(), RuntimeError> {
+        check_immutable_request(operation)?;
+        validate_create_vault_operation_context(operation, &self.account_id, &self.user_id)?;
+        if let Some(recovery) = &operation.attachment_move_recovery {
+            let preparation = recovery.preparation();
+            self.check_attachment_move_preparation(preparation, false)?;
+            let reconstructed = match recovery {
+                AttachmentMoveRecovery::Prepared { .. } => prepared_move_operation(preparation)?,
+                AttachmentMoveRecovery::RejectStaleAuthority { .. } => {
+                    rejection_operation(preparation)?
+                }
+            };
+            if reconstructed != *operation {
                 return Err(replica_invariant(
-                    "Operation receipt completion revision is inconsistent",
+                    "Attachment Move recovery does not match its immutable request",
                 ));
             }
         }
-        self.validate_rotation_attempts()?;
+        Ok(())
+    }
+
+    pub(super) fn check_receipt(
+        &self,
+        receipt: &OperationReceiptRecord,
+    ) -> Result<(), RuntimeError> {
+        validate_operation_receipt(receipt, &self.user_id)?;
+        if receipt.completed_at_revision == 0 || receipt.completed_at_revision > self.revision {
+            return Err(replica_invariant(
+                "Operation receipt completion revision is inconsistent",
+            ));
+        }
         Ok(())
     }
 
@@ -2930,11 +2953,12 @@ impl AccountReplica {
             PlanMutation::FailAccount { code } => {
                 self.failure = Some(code);
             }
+            PlanMutation::AcknowledgeLostChanges => self.lost_changes = 0,
         }
         Ok(())
     }
 
-    fn check_attachment_move_preparation(
+    pub(super) fn check_attachment_move_preparation(
         &self,
         preparation: &AttachmentMovePreparationRecord,
         require_current_authority: bool,
@@ -3293,6 +3317,7 @@ impl AccountReplica {
             attachment_move_preparations,
             receipts,
             rotation_attempts,
+            lost_changes: self.lost_changes,
             failure: self.failure,
             bootstrap: self.bootstrap.clone(),
         }
@@ -4810,7 +4835,7 @@ impl BootstrapAuthority {
     }
 }
 
-fn increment_revision(revision: u64) -> Result<u64, RuntimeError> {
+pub(super) fn increment_revision(revision: u64) -> Result<u64, RuntimeError> {
     revision
         .checked_add(1)
         .ok_or_else(|| replica_invariant("Replica revision overflowed"))
@@ -5043,6 +5068,7 @@ mod share_capability_invariant_tests {
             attachment_move_preparations: Vec::new(),
             receipts: Vec::new(),
             rotation_attempts: Vec::new(),
+            lost_changes: 0,
             failure: None,
             bootstrap: BootstrapAuthority::default(),
         })
@@ -5897,11 +5923,6 @@ mod attachment_move_reconciliation_tests {
             assert!(live_artifact_owners(&completed).unwrap().is_empty());
         }
     }
-}
-
-/// Check the same request fingerprints as acceptance without allocating rewritten body bytes.
-pub(super) fn verify_item_request(operation: &OperationRecord) -> Result<(), RuntimeError> {
-    verify_item_request_path(operation)
 }
 
 pub(crate) fn encode_component(value: &str) -> String {

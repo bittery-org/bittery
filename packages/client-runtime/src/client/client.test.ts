@@ -1106,32 +1106,6 @@ describe("Runtime client requests", () => {
 		expect(failure.detail).toBe("srp verifier mismatch at replica.rs:214");
 	});
 
-	test("recovery resource failure preserves its typed bound without exposing diagnostic text", async () => {
-		const transport = createFakeRuntimeTransport();
-		const client = createRuntimeClient({ transport });
-		const exporting = client.exportAccountRecovery({
-			accountId: "account-1",
-			password: "separate",
-			sinkCapabilityId: "sink",
-		});
-		await transport.settled();
-		transport.answer({
-			type: "failed",
-			value: {
-				code: "SIZE_REJECTED",
-				recoveryBound: "archiveBytes",
-				message: "private raw detail",
-			},
-		});
-		const failure = (await exporting.catch(
-			(error: unknown) => error,
-		)) as RuntimeRequestError;
-		expect(failure.code).toBe("SIZE_REJECTED");
-		expect(failure.recoveryBound).toBe("archiveBytes");
-		expect(failure.message).not.toContain("private raw detail");
-		await client.close();
-	});
-
 	test("rejects a response of the wrong variant instead of returning it", async () => {
 		const transport = createFakeRuntimeTransport();
 		const client = createRuntimeClient({ transport });

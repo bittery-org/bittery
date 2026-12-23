@@ -258,7 +258,6 @@ fn invocation_error() -> RuntimeError {
     RuntimeError {
         code: RuntimeErrorCode::InvariantViolation,
         message: "native HTTP capability invocation failed".into(),
-        recovery_bound: None,
         team_page_problem: None,
     }
 }

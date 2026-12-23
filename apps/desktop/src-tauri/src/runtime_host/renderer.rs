@@ -98,7 +98,6 @@ fn failure(code: RuntimeErrorCode) -> RuntimeError {
     RuntimeError {
         code,
         message: "Desktop renderer attachment is unavailable".into(),
-        recovery_bound: None,
         team_page_problem: None,
     }
 }

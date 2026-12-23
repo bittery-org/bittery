@@ -306,11 +306,11 @@ async function nativeFoundationAcceptance(
 		}
 		console.info(deletionEvidence);
 		const protectedImageEvidence =
-			"Actual native protected Create image survived locked recovery and process restart, uploaded original bytes, and completed exact terminal cleanup";
+			"Actual native protected Create image survived a process restart, uploaded original bytes, and completed exact terminal cleanup";
 		expect(stderr).toContain(protectedImageEvidence);
 		console.info(protectedImageEvidence);
 		const protectedUpdateEvidence =
-			"Actual native offline protected Update preserved original intent through recovery and restart, uploaded exact PNG bytes, and reconciled current Vault authority";
+			"Actual native offline protected Update preserved original intent through a restart, uploaded exact PNG bytes, and reconciled current Vault authority";
 		expect(stderr).toContain(protectedUpdateEvidence);
 		console.info(protectedUpdateEvidence);
 		const hiddenEvidence =

@@ -26,6 +26,7 @@ mod biometric;
 mod bootstrap;
 mod inactivity;
 mod local_access;
+mod local_data;
 mod my_invitations;
 mod native_authority;
 mod travel_commands;
@@ -91,7 +92,6 @@ mod outcome;
 mod outcome_tests;
 mod private_item_commands;
 mod recipient_keys;
-mod recovery;
 mod rotation;
 #[cfg(test)]
 mod rotation_start_tests;
@@ -139,6 +139,7 @@ use attachment_move_scheduler::{
     AttachmentMovePreparationScheduler, PreparationCandidate, SchedulerPass,
 };
 use dispatch::DispatchLeases;
+pub use local_data::LocalDatabases;
 use lock::AccessRetirement;
 pub use teardown::{TeardownHostCleanup, TeardownHostCleanupRequest, TeardownHostCleanupResponse};
 
@@ -715,7 +716,6 @@ pub struct Runtime {
     next_observer_id: AtomicU64,
     device_revision: AtomicU64,
     closed: AtomicBool,
-    storage_recovery: recovery::StorageRecovery,
     ready: AtomicBool,
     close_complete: AtomicBool,
     close_state_cleaned: AtomicBool,
@@ -765,6 +765,7 @@ pub struct Runtime {
     attachment_move_account_cursor: AtomicU64,
     teardown_admission: tokio::sync::RwLock<()>,
     teardown_host_cleanup: Mutex<Arc<dyn TeardownHostCleanup>>,
+    local_databases: Mutex<Option<Arc<dyn LocalDatabases>>>,
     pending_teardown: Mutex<teardown::PendingTeardown>,
 }
 
@@ -1134,7 +1135,6 @@ impl Runtime {
             next_observer_id: AtomicU64::new(1),
             device_revision: AtomicU64::new(0),
             closed: AtomicBool::new(false),
-            storage_recovery: recovery::StorageRecovery::default(),
             ready: AtomicBool::new(ready),
             close_complete: AtomicBool::new(false),
             close_state_cleaned: AtomicBool::new(false),
@@ -1182,6 +1182,7 @@ impl Runtime {
             attachment_move_account_cursor: AtomicU64::new(0),
             teardown_admission: tokio::sync::RwLock::new(()),
             teardown_host_cleanup: Mutex::new(Arc::new(teardown::UnavailableTeardownHostCleanup)),
+            local_databases: Mutex::new(None),
             pending_teardown: Mutex::new(teardown::PendingTeardown::default()),
         });
         if let Some((facade, lease_port)) = attachment_move_preparation {
@@ -1729,15 +1730,6 @@ impl Runtime {
     ) -> Result<RuntimeResponse, RuntimeError> {
         if matches!(
             &request,
-            RuntimeRequest::RebootstrapAccountRecovery { .. }
-                | RuntimeRequest::InspectRecovery { .. }
-                | RuntimeRequest::ExportAccountRecovery { .. }
-                | RuntimeRequest::RepairAccountRecovery { .. }
-        ) {
-            return self.request_storage_recovery(request, cancellation).await;
-        }
-        if matches!(
-            &request,
             RuntimeRequest::LocalSecuritySettings { .. }
                 | RuntimeRequest::SetInactivityTimeout { .. }
                 | RuntimeRequest::RecordActivity { .. }
@@ -1760,6 +1752,13 @@ impl Runtime {
             }
             RuntimeRequest::Wipe => {
                 return self.wipe_device().await;
+            }
+            RuntimeRequest::InspectLocalData => return self.inspect_local_data().await,
+            RuntimeRequest::ResetLocalData => return self.reset_local_data().await,
+            RuntimeRequest::AcknowledgeLostChanges { account_id } => {
+                let _admission = self.teardown_admission.read().await;
+                self.reject_request_during_pending_teardown(&request)?;
+                return self.acknowledge_lost_changes(account_id.clone()).await;
             }
             RuntimeRequest::Lock { account_id } => {
                 return self
@@ -1937,13 +1936,6 @@ impl Runtime {
             | RuntimeRequest::VerifiedRecipientKey { .. }) => {
                 self.request_recipient_key(request, cancellation).await
             }
-            RuntimeRequest::RebootstrapAccountRecovery { .. }
-            | RuntimeRequest::InspectRecovery { .. }
-            | RuntimeRequest::ExportAccountRecovery { .. }
-            | RuntimeRequest::RepairAccountRecovery { .. } => Err(RuntimeError::new(
-                RuntimeErrorCode::StorageUnavailable,
-                "Recovery executor is not installed",
-            )),
             RuntimeRequest::SignIn { .. } => {
                 unreachable!("Sign-in is handled before ordinary admission")
             }
@@ -2249,9 +2241,13 @@ impl Runtime {
             ),
             // Teardown returns before ordinary admission. A Runtime bug must not abort the host,
             // so this reports an error rather than panicking on the request path.
-            RuntimeRequest::RemoveAccount { .. } | RuntimeRequest::Wipe => Err(RuntimeError::new(
+            RuntimeRequest::RemoveAccount { .. }
+            | RuntimeRequest::Wipe
+            | RuntimeRequest::InspectLocalData
+            | RuntimeRequest::ResetLocalData
+            | RuntimeRequest::AcknowledgeLostChanges { .. } => Err(RuntimeError::new(
                 RuntimeErrorCode::InvariantViolation,
-                "teardown requests are handled before ordinary admission",
+                "teardown and local data requests are handled before ordinary admission",
             )),
         }
     }
@@ -2424,10 +2420,6 @@ impl Runtime {
     }
 
     pub async fn close(&self) {
-        self.close_with_recovery().await;
-    }
-
-    async fn close_normal_owner(&self) {
         let already_closed = self.closed.swap(true, Ordering::SeqCst);
         self.biometric.retire_all();
         self.native_authority.retire_all();
@@ -3608,6 +3600,7 @@ impl Runtime {
                                 .copied(),
                             account_id: value.account_id,
                             replica_revision: value.revision,
+                            lost_changes: value.lost_changes,
                             failure: value.failure,
                         }
                     })
@@ -3632,6 +3625,7 @@ impl Runtime {
                             unlock_capabilities: AccountUnlockCapabilities::default(),
                             display_identity: None,
                             waiting_reason: None,
+                            lost_changes: 0,
                             failure: None,
                         }),
                 );
@@ -3698,10 +3692,7 @@ fn reconcile_catalog_account(
     RuntimeError,
 > {
     if snapshot.is_none() && account.active_incarnation.is_some() {
-        return Err(RuntimeError::new(
-            RuntimeErrorCode::StorageUnavailable,
-            "active Account catalog survives but its durable Replica is missing",
-        ));
+        return Err(crate::replica::unreadable_local_data());
     }
     let Some(pending) = &account.pending_install else {
         let active = account
@@ -3709,9 +3700,7 @@ fn reconcile_catalog_account(
             .clone()
             .ok_or_else(|| startup_invariant("catalog Account has no active incarnation"))?;
         if snapshot.is_none_or(|snapshot| snapshot.incarnation != active) {
-            return Err(startup_invariant(
-                "active catalog incarnation does not match the durable Replica head",
-            ));
+            return Err(crate::replica::unreadable_local_data());
         }
         return Ok((Some(active), None));
     };
@@ -3728,9 +3717,7 @@ fn reconcile_catalog_account(
         None if account.active_incarnation.is_none() => {
             Ok((None, Some(pending.incarnation.clone())))
         }
-        _ => Err(startup_invariant(
-            "pending Account installation cannot be reconciled with the durable Replica head",
-        )),
+        _ => Err(crate::replica::unreadable_local_data()),
     }
 }
 

@@ -13,7 +13,7 @@ import {
 import { IndexedDbReplicaExecutor } from "./indexeddb-executor.ts";
 
 const DB_NAME = "bittery_replica";
-const DB_VERSION = 10;
+const DB_VERSION = 11;
 let indexedDB: IDBFactory;
 
 beforeEach(() => {
@@ -548,32 +548,47 @@ describe("IndexedDbReplicaExecutor", () => {
 		);
 	});
 
-	test("rejects a stored head with an empty User identity", async () => {
-		await seedHead({
-			accountId: "account-a",
-			userId: "",
-			incarnation: "incarnation-a",
-			replicaRevision: "0",
-			lockEpoch: "0",
-			failure: null,
+	for (const [field, value] of [
+		["userId", ""],
+		["lockEpoch", "01"],
+	]) {
+		test(`an unreadable ${field} in a stored head counts as no head`, async () => {
+			await seedHead({
+				accountId: "account-a",
+				userId: "user-a",
+				incarnation: "incarnation-a",
+				replicaRevision: "0",
+				lockEpoch: "0",
+				failure: null,
+				[field as string]: value,
+			});
+			expect(await invoke({ type: "load", accountId: "account-a" })).toEqual({
+				type: "loaded",
+				head: null,
+				rows: [],
+			});
 		});
-		await expect(
-			invoke({ type: "load", accountId: "account-a" }),
-		).rejects.toThrow("stored head User must not be empty");
-	});
+	}
 
-	test("rejects malformed stored lock epochs", async () => {
-		await seedHead({
-			accountId: "account-a",
-			userId: "user-a",
-			incarnation: "incarnation-a",
-			replicaRevision: "0",
-			lockEpoch: "01",
-			failure: null,
+	test("a row without a readable payload still reaches Core", async () => {
+		await invoke({ type: "load", accountId: "account-a" });
+		const database = await openRawDatabase();
+		database
+			.transaction("operations", "readwrite")
+			.objectStore("operations")
+			.put({ accountId: "account-a", recordId: "operation-a", payloadJson: 7 });
+		database.close();
+		expect(await invoke({ type: "load", accountId: "account-a" })).toEqual({
+			type: "loaded",
+			head: null,
+			rows: [
+				{
+					store: "operations",
+					key: { accountId: "account-a", recordId: "operation-a" },
+					payloadJson: "",
+				},
+			],
 		});
-		await expect(
-			invoke({ type: "load", accountId: "account-a" }),
-		).rejects.toThrow("stored head does not match the generated contract");
 	});
 
 	test("returns missing before validating unreachable lock guard identities", async () => {

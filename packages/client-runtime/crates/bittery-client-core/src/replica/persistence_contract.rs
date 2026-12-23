@@ -431,6 +431,16 @@ pub(super) fn prepare_commit(
             )?);
             continue;
         }
+        if matches!(mutation, PlanMutation::AcknowledgeLostChanges) {
+            writes.push(PreparedReplicaWrite::Delete {
+                store: ReplicaStore::ReplicaMetadata,
+                key: ReplicaRowKey {
+                    account_id: plan.account_id.clone(),
+                    record_id: LOST_CHANGES_METADATA_ID.into(),
+                },
+            });
+            continue;
+        }
         if matches!(mutation, PlanMutation::FailAccount { .. }) {
             // The failure lives in the head, and no row moves because of it.
             continue;
@@ -615,6 +625,7 @@ pub(super) fn prepare_commit(
             | PlanMutation::CompleteRotationRefresh { .. }
             | PlanMutation::AdvanceSyncPageCursor { .. }
             | PlanMutation::FailAccount { .. }
+            | PlanMutation::AcknowledgeLostChanges
             | PlanMutation::FreezeAttachmentMoveRejection { .. }
             | PlanMutation::PromoteAttachmentMovePreparation { .. }
             | PlanMutation::ReactivateAttachmentMovePreparation { .. } => {
@@ -836,6 +847,16 @@ pub(crate) fn snapshot_rows(
             &attempt,
         )?);
     }
+    if snapshot.lost_changes > 0 {
+        rows.push(stored_row(
+            ReplicaStore::ReplicaMetadata,
+            &snapshot.account_id,
+            LOST_CHANGES_METADATA_ID,
+            &LostChangesMetadataRecord {
+                count: snapshot.lost_changes,
+            },
+        )?);
+    }
     rows.extend(bootstrap_rows(&snapshot.account_id, &snapshot.bootstrap)?);
     Ok(rows)
 }
@@ -862,32 +883,72 @@ pub(crate) fn reconstruct_snapshot(
     head: Option<ReplicaHead>,
     rows: Vec<StoredReplicaRow>,
 ) -> Result<Option<ReplicaSnapshot>, RuntimeError> {
+    read_snapshot(requested_account_id, head.as_ref(), &rows)
+}
+
+pub(super) fn read_snapshot(
+    requested_account_id: &AccountId,
+    head: Option<&ReplicaHead>,
+    rows: &[StoredReplicaRow],
+) -> Result<Option<ReplicaSnapshot>, RuntimeError> {
     let Some(head) = head else {
         if rows.is_empty() {
             return Ok(None);
         }
         return Err(replica_invariant("Replica rows exist without a head"));
     };
-    if head.account_id != *requested_account_id {
-        return Err(replica_invariant(
-            "Replica persistence returned another Account's head",
-        ));
+    let mut stored = StoredAccount::new(requested_account_id, head.clone())?;
+    for row in rows {
+        stored.read(row)?;
     }
-    if head.user_id.is_empty() {
-        return Err(replica_invariant("Replica head User identity is empty"));
+    stored.validate()?;
+    Ok(Some(stored.account.snapshot()))
+}
+
+/// One Account while its stored rows are read back one by one.
+pub(super) struct StoredAccount {
+    pub(super) account: AccountReplica,
+    pub(super) saw_metadata: bool,
+}
+
+impl StoredAccount {
+    pub(super) fn new(
+        requested_account_id: &AccountId,
+        head: ReplicaHead,
+    ) -> Result<Self, RuntimeError> {
+        if head.account_id != *requested_account_id {
+            return Err(replica_invariant(
+                "Replica persistence returned another Account's head",
+            ));
+        }
+        if head.user_id.is_empty() {
+            return Err(replica_invariant("Replica head User identity is empty"));
+        }
+        Ok(Self {
+            account: AccountReplica {
+                account_id: head.account_id,
+                user_id: head.user_id,
+                incarnation: head.incarnation,
+                revision: head.replica_revision,
+                lock_epoch: head.lock_epoch,
+                items: HashMap::new(),
+                operations: HashMap::new(),
+                cross_account_moves: HashMap::new(),
+                share_capabilities: HashMap::new(),
+                attachment_move_preparations: HashMap::new(),
+                receipts: HashMap::new(),
+                rotation_attempts: HashMap::new(),
+                lost_changes: 0,
+                failure: head.failure,
+                bootstrap: BootstrapAuthority::default(),
+            },
+            saw_metadata: false,
+        })
     }
 
-    let mut items = HashMap::new();
-    let mut operations = HashMap::new();
-    let mut cross_account_moves = HashMap::new();
-    let mut share_capabilities = HashMap::new();
-    let mut attachment_move_preparations = HashMap::new();
-    let mut receipts = HashMap::new();
-    let mut rotation_attempts = HashMap::new();
-    let mut bootstrap = BootstrapAuthority::default();
-    let mut saw_metadata = false;
-    for row in rows {
-        if row.key.account_id != head.account_id {
+    pub(super) fn read(&mut self, row: &StoredReplicaRow) -> Result<(), RuntimeError> {
+        let account = &mut self.account;
+        if row.key.account_id != account.account_id {
             return Err(replica_invariant(
                 "Replica row Account does not match its head",
             ));
@@ -896,12 +957,12 @@ pub(crate) fn reconstruct_snapshot(
             ReplicaStore::OptimisticItems => {
                 let item: ReplicaItemRecord = serde_json::from_str(&row.payload_json)
                     .map_err(|_| replica_invariant("Replica item row payload is invalid"))?;
-                if item.account_id != head.account_id || item.item_id != row.key.record_id {
+                if item.account_id != account.account_id || item.item_id != row.key.record_id {
                     return Err(replica_invariant(
                         "Replica item row key does not match its payload",
                     ));
                 }
-                if items.insert(item.item_id.clone(), item).is_some() {
+                if account.items.insert(item.item_id.clone(), item).is_some() {
                     return Err(replica_invariant("Replica item row key is duplicated"));
                 }
             }
@@ -913,7 +974,8 @@ pub(crate) fn reconstruct_snapshot(
                         "Replica operation row key does not match its payload",
                     ));
                 }
-                if operations
+                if account
+                    .operations
                     .insert(operation.operation_id.clone(), operation)
                     .is_some()
                 {
@@ -926,7 +988,8 @@ pub(crate) fn reconstruct_snapshot(
                         replica_invariant("Replica Cross-Account Move payload is invalid")
                     })?;
                 if record.operation_id != row.key.record_id
-                    || cross_account_moves
+                    || account
+                        .cross_account_moves
                         .insert(record.operation_id.clone(), record)
                         .is_some()
                 {
@@ -940,14 +1003,15 @@ pub(crate) fn reconstruct_snapshot(
                     serde_json::from_str(&row.payload_json).map_err(|_| {
                         replica_invariant("Replica Attachment Move preparation payload is invalid")
                     })?;
-                if preparation.account_id != head.account_id
+                if preparation.account_id != account.account_id
                     || preparation.operation_id != row.key.record_id
                 {
                     return Err(replica_invariant(
                         "Replica Attachment Move preparation key does not match its payload",
                     ));
                 }
-                if attachment_move_preparations
+                if account
+                    .attachment_move_preparations
                     .insert(preparation.operation_id.clone(), preparation)
                     .is_some()
                 {
@@ -961,14 +1025,15 @@ pub(crate) fn reconstruct_snapshot(
                     serde_json::from_str(&row.payload_json).map_err(|_| {
                         replica_invariant("Replica protected Share capability payload is invalid")
                     })?;
-                if capability.account_id != head.account_id
+                if capability.account_id != account.account_id
                     || capability.operation_id != row.key.record_id
                 {
                     return Err(replica_invariant(
                         "Replica protected Share capability key does not match its payload",
                     ));
                 }
-                if share_capabilities
+                if account
+                    .share_capabilities
                     .insert(capability.operation_id.clone(), capability)
                     .is_some()
                 {
@@ -985,7 +1050,8 @@ pub(crate) fn reconstruct_snapshot(
                         "Replica receipt row key does not match its payload",
                     ));
                 }
-                if receipts
+                if account
+                    .receipts
                     .insert(receipt.operation_id.clone(), receipt)
                     .is_some()
                 {
@@ -995,9 +1061,10 @@ pub(crate) fn reconstruct_snapshot(
             ReplicaStore::RotationAttempts => {
                 let attempt: RotationAttemptRecord = serde_json::from_str(&row.payload_json)
                     .map_err(|_| replica_invariant("Replica Rotation attempt row is invalid"))?;
-                if attempt.account_id != head.account_id
+                if attempt.account_id != account.account_id
                     || attempt.start_operation_id != row.key.record_id
-                    || rotation_attempts
+                    || account
+                        .rotation_attempts
                         .insert(attempt.start_operation_id.clone(), attempt)
                         .is_some()
                 {
@@ -1008,15 +1075,23 @@ pub(crate) fn reconstruct_snapshot(
             }
             ReplicaStore::ReplicaMetadata => {
                 if row.key.record_id == VAULT_RETIREMENTS_METADATA_ID {
-                    if !bootstrap.pending_vault_retirements.is_empty() {
+                    if !account.bootstrap.pending_vault_retirements.is_empty() {
                         return Err(replica_invariant("Vault cleanup journal is duplicated"));
                     }
                     let journal: VaultRetirementMetadataRecord =
                         serde_json::from_str(&row.payload_json)
                             .map_err(|_| replica_invariant("Vault cleanup journal is invalid"))?;
                     journal.validate()?;
-                    bootstrap.pending_vault_retirements = journal.vault_ids;
-                    continue;
+                    account.bootstrap.pending_vault_retirements = journal.vault_ids;
+                    return Ok(());
+                }
+                if row.key.record_id == LOST_CHANGES_METADATA_ID {
+                    let lost: LostChangesMetadataRecord = serde_json::from_str(&row.payload_json)
+                        .map_err(|_| {
+                        replica_invariant("Replica lost-change count is invalid")
+                    })?;
+                    account.lost_changes = lost.count;
+                    return Ok(());
                 }
                 if row.key.record_id != BOOTSTRAP_METADATA_ID {
                     return Err(replica_invariant(
@@ -1025,17 +1100,18 @@ pub(crate) fn reconstruct_snapshot(
                 }
                 let metadata: BootstrapMetadataRecord = serde_json::from_str(&row.payload_json)
                     .map_err(|_| replica_invariant("Replica Bootstrap metadata is invalid"))?;
-                if saw_metadata {
+                if self.saw_metadata {
                     return Err(replica_invariant(
                         "Replica Bootstrap metadata is duplicated",
                     ));
                 }
-                saw_metadata = true;
-                bootstrap.policy_verification_pending = metadata.policy_verification_pending;
-                bootstrap.state = metadata.state;
-                bootstrap.active_generation = metadata.active_generation;
-                bootstrap.active_cursor = metadata.active_cursor;
-                bootstrap.staging_generation = metadata.staging_generation;
+                self.saw_metadata = true;
+                account.bootstrap.policy_verification_pending =
+                    metadata.policy_verification_pending;
+                account.bootstrap.state = metadata.state;
+                account.bootstrap.active_generation = metadata.active_generation;
+                account.bootstrap.active_cursor = metadata.active_cursor;
+                account.bootstrap.staging_generation = metadata.staging_generation;
             }
             ReplicaStore::BootstrapGenerations => {
                 let generation: BootstrapGenerationRecord = serde_json::from_str(&row.payload_json)
@@ -1047,7 +1123,8 @@ pub(crate) fn reconstruct_snapshot(
                         "Replica Bootstrap generation key does not match its payload",
                     ));
                 }
-                if bootstrap
+                if account
+                    .bootstrap
                     .generations
                     .insert(generation.generation_id.clone(), generation)
                     .is_some()
@@ -1067,7 +1144,8 @@ pub(crate) fn reconstruct_snapshot(
                         "Replica Bootstrap page key does not match its payload",
                     ));
                 }
-                if bootstrap
+                if account
+                    .bootstrap
                     .pages
                     .insert(
                         (receipt.generation_id.clone(), receipt.page_identity),
@@ -1089,7 +1167,8 @@ pub(crate) fn reconstruct_snapshot(
                         "Replica Vault key does not match its payload",
                     ));
                 }
-                if bootstrap
+                if account
+                    .bootstrap
                     .vaults
                     .insert(
                         (BootstrapGenerationId(generation_id), vault.id.clone()),
@@ -1109,7 +1188,8 @@ pub(crate) fn reconstruct_snapshot(
                         "Replica Item key does not match its payload",
                     ));
                 }
-                if bootstrap
+                if account
+                    .bootstrap
                     .items
                     .insert(
                         (BootstrapGenerationId(generation_id), item.id.clone()),
@@ -1121,34 +1201,25 @@ pub(crate) fn reconstruct_snapshot(
                 }
             }
         }
+        Ok(())
     }
-    if !saw_metadata && bootstrap.has_control_state() {
-        return Err(replica_invariant(
-            "Replica Bootstrap rows exist without metadata",
-        ));
-    }
-    bootstrap
-        .validate()
-        .map_err(|_| replica_invariant("Replica Bootstrap authority is inconsistent"))?;
 
-    let account = AccountReplica {
-        account_id: head.account_id,
-        user_id: head.user_id,
-        incarnation: head.incarnation,
-        revision: head.replica_revision,
-        lock_epoch: head.lock_epoch,
-        items,
-        operations,
-        cross_account_moves,
-        share_capabilities,
-        attachment_move_preparations,
-        receipts,
-        rotation_attempts,
-        failure: head.failure,
-        bootstrap,
-    };
-    account.validate_durable_work()?;
-    Ok(Some(account.snapshot()))
+    pub(super) fn validate(&self) -> Result<(), RuntimeError> {
+        self.validate_cache()?;
+        self.account.validate_durable_work()
+    }
+
+    pub(super) fn validate_cache(&self) -> Result<(), RuntimeError> {
+        if !self.saw_metadata && self.account.bootstrap.has_control_state() {
+            return Err(replica_invariant(
+                "Replica Bootstrap rows exist without metadata",
+            ));
+        }
+        self.account
+            .bootstrap
+            .validate()
+            .map_err(|_| replica_invariant("Replica Bootstrap authority is inconsistent"))
+    }
 }
 
 pub(super) fn replica_invariant(message: impl Into<String>) -> RuntimeError {
@@ -1157,6 +1228,24 @@ pub(super) fn replica_invariant(message: impl Into<String>) -> RuntimeError {
 
 pub(super) const BOOTSTRAP_METADATA_ID: &str = "bootstrap";
 pub(super) const VAULT_RETIREMENTS_METADATA_ID: &str = "vault-retirements";
+const LOST_CHANGES_METADATA_ID: &str = "lost-changes";
+
+/// Unsent changes whose rows could not be read. It stays until the person has seen it.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LostChangesMetadataRecord {
+    count: u32,
+}
+
+pub(super) fn lost_changes(rows: &[StoredReplicaRow]) -> u32 {
+    rows.iter()
+        .find(|row| {
+            row.store == ReplicaStore::ReplicaMetadata
+                && row.key.record_id == LOST_CHANGES_METADATA_ID
+        })
+        .and_then(|row| serde_json::from_str::<LostChangesMetadataRecord>(&row.payload_json).ok())
+        .map_or(0, |lost| lost.count)
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

@@ -4,7 +4,6 @@ import { createRuntimeClient, type RuntimeStore } from "../src/client";
 import { IndexedDbReplicaExecutor } from "../src/indexeddb-executor";
 import { IndexedDbVaultImageArtifactExecutor } from "../src/indexeddb-vault-image-artifact-executor";
 import { createWebClientRuntime } from "../src/web/composition";
-import { exerciseProtectedImageRecovery } from "./web-protected-image-recovery-chromium-harness";
 
 type CaseOptions = {
 	name: string;
@@ -15,7 +14,6 @@ type CaseOptions = {
 	preCancel?: boolean;
 	cancelAfterSourceRead?: boolean;
 	crashDuringCleanup?: boolean;
-	protectedRecovery?: boolean;
 };
 
 declare global {
@@ -28,7 +26,7 @@ const makeComposition = (pause?: string) => {
 	const composition = createWebClientRuntime({
 		createWorker: () => {
 			worker = new Worker(
-				`/create-vault-worker.js${pause === "recoveryRestore" ? "?recoveryRestore=1" : pause === undefined ? "" : `?pause=${pause}`}`,
+				`/create-vault-worker.js${pause === undefined ? "" : `?pause=${pause}`}`,
 				{ type: "module" },
 			);
 			return worker;
@@ -227,37 +225,6 @@ Object.assign(globalThis, {
 
 		const operationId = response.value?.operationId ?? "";
 		const vaultId = response.value?.vaultId ?? "";
-		if (options.protectedRecovery) {
-			const recoveryEvidence = await exerciseProtectedImageRecovery(
-				composition,
-				openRuntime,
-				operationId,
-				async (resumed) => {
-					const client = createRuntimeClient({ transport: resumed.runtime });
-					await waitForProjection(client.operations("account-1"), (value) =>
-						value.operations.some(
-							(operation) =>
-								operation.operationId === operationId &&
-								operation.resolution === "applied",
-						),
-					);
-					await waitForProjection(client.writableVaults(), (value) =>
-						value.vaults.some(
-							(vault) =>
-								vault.vaultId === vaultId && vault.name === options.name,
-						),
-					);
-				},
-			);
-			return {
-				response,
-				recoveryEvidence,
-				observation: await fetch("/create-vault-observation").then((value) =>
-					value.json(),
-				),
-			};
-		}
-
 		let cleanupBefore: Record<string, unknown> | undefined;
 		let cleanupAfter: Record<string, unknown> | undefined;
 		if (options.pause !== undefined && options.action === undefined) {

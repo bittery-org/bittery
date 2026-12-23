@@ -161,6 +161,10 @@ _Avoid_: delete account, forget, unlink
 Remove every account on this device, plus the device-scoped material behind them.
 _Avoid_: reset, clear data, factory reset
 
+**Reset local data**:
+Replace local databases that cannot be read with empty ones and sync everything again after the next unlock. Unlike a Wipe it keeps every account, its Secret Key and its quick unlock; only unsent changes are lost, and the person sees whose.
+_Avoid_: repair, recovery, clear cache
+
 **Delete account**:
 Destroy the account on the server, then remove it locally. The only one of these operations that cannot be undone from another device.
 _Avoid_: close account, deactivate
@@ -265,12 +269,6 @@ accepted Operations and their optimistic effects, retained Operation outcomes al
 the Sync cursor that makes those values one coherent commit history. A Replica is not merely a
 disposable Item cache, and its invariants do not belong to a UI or platform adapter.
 _Avoid_: cache, local database, offline store, client state
-
-**Replica recovery export**:
-A copy of one Account's recoverable local state, including accepted Operations and their required
-stored data, protected by a separate password. It is labeled complete or partial; a partial export
-preserves evidence without claiming the Account can be repaired.
-_Avoid_: Recovery key, Emergency Kit, Item export
 
 **Operation**:
 One immutable Account-scoped request accepted durably by the Client Runtime under a stable Operation

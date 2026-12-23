@@ -1,4 +1,4 @@
-//! Actual Core/Server deletion racing all Item categories in the existing process-recovery fixture.
+//! Actual Core/Server deletion racing all Item categories in the existing process-restart fixture.
 //! Network faults discard real replies; this module never supplies a semantic outcome.
 use super::{tests, NativeRuntime};
 use bittery_client_core::{
