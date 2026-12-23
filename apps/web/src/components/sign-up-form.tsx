@@ -1,13 +1,11 @@
 import { type CloudPlanId, planInfo } from "@bittery/shared/pricing";
-import { Badge, Button, Checkbox, cn, Input, Label, toast } from "@bittery/ui";
+import { Badge, Button, cn, Input, Label, toast } from "@bittery/ui";
 import {
 	IconArrowLeft as ArrowLeft,
 	IconBriefcase as Briefcase,
 	IconCheck as Check,
 	IconCircleCheck as CheckCircle2,
 	IconClipboardPaste as Download,
-	IconEye as Eye,
-	IconEyeOff as EyeOff,
 	IconHeart as Heart,
 	IconLoaderCircle as Loader2,
 	IconLock as Lock,
@@ -15,10 +13,13 @@ import {
 	IconSparkles as Sparkle,
 } from "@bittery/ui/icons";
 import { useState } from "react";
-import { useSignupForm } from "@/hooks/use-signup-form";
+import { type SignupForm, useSignupForm } from "@/hooks/use-signup-form";
 import { useI18n } from "@/providers/i18n-provider";
+import { InsecureTransportConfirmation } from "./insecure-transport-confirmation";
 import PlanComparisonDialog from "./plan-comparison-dialog";
+import { SecretInput } from "./secret-input";
 import SelfHostedSignUpForm from "./self-hosted-sign-up-form";
+import { SignupEndedNotice } from "./signup-ended-notice";
 import { SignupVerificationStep } from "./signup-verification-dialog";
 
 const planIcons: Record<
@@ -78,21 +79,14 @@ export default function SignUpForm({
 		initialPlan && validPlanIds.has(initialPlan)
 			? (initialPlan as CloudPlanId)
 			: undefined;
-	const [cloudSignupStep, setCloudSignupStep] = useState<
-		"plan" | "account" | "verify"
-	>(resolvedPlan ? "account" : "plan");
 	const signup = useSignupForm({
 		invitationToken,
 		redirectTo,
 		initialPlan: resolvedPlan,
-		verificationMode: "inline",
-		onVerificationRequested: () => setCloudSignupStep("verify"),
+		onSwitchToSignIn,
 	});
 
-	if (
-		signup.requiresInsecureTransportConfirmation &&
-		!signup.insecureTransportConfirmed
-	) {
+	if (!signup.transportAllowed) {
 		return (
 			<div className="w-full">
 				<div className="text-center">
@@ -106,19 +100,12 @@ export default function SignUpForm({
 
 				<div className="mt-6 rounded-2xl border bg-card p-6">
 					<div className="space-y-4">
-						<Label
-							htmlFor="signup-insecure-http-confirmation"
-							className="flex cursor-pointer items-start gap-2.5 rounded-md border bg-foreground/3 px-3 py-2.5 font-normal transition-colors hover:bg-foreground/5"
-						>
-							<Checkbox
-								id="signup-insecure-http-confirmation"
-								checked={signup.insecureTransportConfirmed}
-								onCheckedChange={(checked) =>
-									signup.setInsecureTransportConfirmed(checked === true)
-								}
-							/>
-							<span>{m.auth_insecure_http_confirmation_label()}</span>
-						</Label>
+						<InsecureTransportConfirmation
+							id="signup-insecure-http-confirmation"
+							confirmed={signup.insecureTransportConfirmed}
+							onChange={signup.setInsecureTransportConfirmed}
+							showDescription={false}
+						/>
 						<Button type="button" onClick={onSwitchToSignIn} className="w-full">
 							{m.auth_signup_button_back_to_signin()}
 						</Button>
@@ -132,20 +119,14 @@ export default function SignUpForm({
 	if (signup.isSelfHostedMode || signup.isInvitationSignup) {
 		return (
 			<SelfHostedSignUpForm
+				signup={signup}
 				onSwitchToSignIn={onSwitchToSignIn}
-				invitationToken={invitationToken}
-				redirectTo={redirectTo}
-				initialInsecureTransportConfirmed={signup.insecureTransportConfirmed}
 			/>
 		);
 	}
 
 	// Guard states for cloud mode
-	if (
-		!signup.hasInvitationToken &&
-		!signup.registrationStatusQuery.isLoading &&
-		!signup.allowPublicSignup
-	) {
+	if (signup.isSignupClosed) {
 		return (
 			<div className="w-full">
 				<h1 className="text-center font-semibold text-2xl tracking-tight">
@@ -166,19 +147,10 @@ export default function SignUpForm({
 	}
 
 	const canChooseCloudPlan = signup.isCloudBillingEnabled;
-	const effectiveCloudSignupStep =
-		canChooseCloudPlan || cloudSignupStep === "verify"
-			? cloudSignupStep
-			: "account";
-	const showPlanStep =
-		canChooseCloudPlan && effectiveCloudSignupStep === "plan";
-	const showAccountStep = effectiveCloudSignupStep === "account";
-	const showVerifyStep = effectiveCloudSignupStep === "verify";
-	const isFlowLocked =
-		signup.requestSignupVerificationMutation.isPending ||
-		signup.verifySignupVerificationMutation.isPending ||
-		signup.isEncrypting ||
-		signup.signupMutation.isPending;
+	const showPlanStep = canChooseCloudPlan && signup.step === "plan";
+	const showVerifyStep = signup.step === "verify";
+	const showAccountStep = !showPlanStep && !showVerifyStep;
+	const isFlowLocked = signup.pending !== null;
 
 	return (
 		<div className="w-full">
@@ -228,7 +200,7 @@ export default function SignUpForm({
 									? "text-foreground"
 									: "text-muted-foreground hover:text-foreground/70",
 							)}
-							onClick={() => setCloudSignupStep("plan")}
+							onClick={() => signup.setStep("plan")}
 							disabled={isFlowLocked}
 						>
 							{showPlanStep ? (
@@ -251,7 +223,7 @@ export default function SignUpForm({
 								? "text-foreground"
 								: "text-muted-foreground hover:text-foreground/70",
 						)}
-						onClick={() => setCloudSignupStep("account")}
+						onClick={() => signup.setStep("account")}
 						disabled={(canChooseCloudPlan && showPlanStep) || isFlowLocked}
 					>
 						{showVerifyStep ? (
@@ -300,7 +272,7 @@ export default function SignUpForm({
 					<PlanSelectionStep
 						m={m}
 						form={signup.form}
-						onContinue={() => setCloudSignupStep("account")}
+						onContinue={() => signup.setStep("account")}
 						onSwitchToSignIn={onSwitchToSignIn}
 					/>
 				) : showAccountStep ? (
@@ -308,16 +280,14 @@ export default function SignUpForm({
 						m={m}
 						signup={signup}
 						onBack={() =>
-							canChooseCloudPlan
-								? setCloudSignupStep("plan")
-								: onSwitchToSignIn()
+							canChooseCloudPlan ? signup.setStep("plan") : onSwitchToSignIn()
 						}
 						onSwitchToSignIn={onSwitchToSignIn}
 					/>
 				) : (
 					<VerificationStep
 						signup={signup}
-						onBack={() => setCloudSignupStep("account")}
+						onBack={() => signup.setStep("account")}
 					/>
 				)}
 			</div>
@@ -334,7 +304,7 @@ function PlanSelectionStep({
 	onSwitchToSignIn,
 }: {
 	m: ReturnType<typeof useI18n>["m"];
-	form: ReturnType<typeof useSignupForm>["form"];
+	form: SignupForm["form"];
 	onContinue: () => void;
 	onSwitchToSignIn: () => void;
 }) {
@@ -539,25 +509,11 @@ function AccountSetupStep({
 	onSwitchToSignIn,
 }: {
 	m: ReturnType<typeof useI18n>["m"];
-	signup: ReturnType<typeof useSignupForm>;
+	signup: SignupForm;
 	onBack: () => void;
 	onSwitchToSignIn: () => void;
 }) {
-	const {
-		form,
-		signupMutation,
-		hasDownloadedKit,
-		showPassword,
-		setShowPassword,
-		isEncrypting,
-		downloadEmergencyKit,
-		hasAllKeyMaterial,
-		hasVerifiedSignup,
-		requestSignupVerificationMutation,
-		requiresInsecureTransportConfirmation,
-		insecureTransportConfirmed,
-		setInsecureTransportConfirmed,
-	} = signup;
+	const { form, kit, pending } = signup;
 
 	return (
 		<form
@@ -569,6 +525,8 @@ function AccountSetupStep({
 			className="space-y-4"
 			data-testid="signup-form"
 		>
+			<SignupEndedNotice ended={signup.ended} />
+
 			{/* Plan summary chip */}
 			<form.Subscribe
 				selector={(state) => ({
@@ -667,27 +625,14 @@ function AccountSetupStep({
 						<Label htmlFor={field.name} className="font-medium text-xs">
 							{m.auth_signup_form_master_password()}
 						</Label>
-						<div className="relative">
-							<Input
-								id={field.name}
-								name={field.name}
-								type={showPassword ? "text" : "password"}
-								value={field.state.value}
-								onBlur={field.handleBlur}
-								onChange={(e) => field.handleChange(e.target.value)}
-								required
-								className="h-10 pr-10"
-							/>
-							<Button
-								type="button"
-								variant="ghost"
-								size="icon"
-								className="absolute top-0 right-0 h-10 w-10 text-muted-foreground hover:text-foreground"
-								onClick={() => setShowPassword(!showPassword)}
-							>
-								{showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-							</Button>
-						</div>
+						<SecretInput
+							id={field.name}
+							name={field.name}
+							value={field.state.value}
+							onBlur={field.handleBlur}
+							onChange={(e) => field.handleChange(e.target.value)}
+							required
+						/>
 						<p className="text-[11px] text-muted-foreground/70">
 							{m.auth_signup_form_master_password_help()}
 						</p>
@@ -698,12 +643,12 @@ function AccountSetupStep({
 			{/* Emergency Kit — distinctive card */}
 			<button
 				type="button"
-				disabled={!hasAllKeyMaterial}
-				onClick={downloadEmergencyKit}
+				disabled={!kit.ready}
+				onClick={kit.download}
 				data-testid="emergency-kit-download-button"
 				className={cn(
 					"group relative flex w-full items-center gap-3 overflow-hidden rounded-xl border px-4 py-3.5 text-left transition-all duration-200",
-					hasDownloadedKit
+					kit.downloaded
 						? "border-emerald-300/70 bg-emerald-50/40 dark:border-emerald-800/50 dark:bg-emerald-950/20"
 						: "border-border border-dashed hover:border-primary/40 hover:bg-primary/2",
 				)}
@@ -712,35 +657,35 @@ function AccountSetupStep({
 				<div
 					className={cn(
 						"flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-colors duration-200",
-						hasDownloadedKit
+						kit.downloaded
 							? "bg-emerald-100 text-emerald-600 dark:bg-emerald-900/30 dark:text-emerald-400"
 							: "bg-muted/60 text-muted-foreground group-hover:bg-primary/10 group-hover:text-primary",
 					)}
 				>
-					{hasDownloadedKit ? <CheckCircle2 size={18} /> : <Shield size={18} />}
+					{kit.downloaded ? <CheckCircle2 size={18} /> : <Shield size={18} />}
 				</div>
 
 				<div className="min-w-0 flex-1">
 					<p className="font-medium text-sm leading-none">
-						{hasDownloadedKit
+						{kit.downloaded
 							? m.auth_signup_emergency_kit_saved_title()
 							: m.auth_signup_emergency_kit_download_title()}
 					</p>
 					<p
 						className={cn(
 							"mt-1 text-[11px] leading-snug",
-							hasDownloadedKit
+							kit.downloaded
 								? "text-emerald-700/70 dark:text-emerald-400/60"
 								: "text-muted-foreground/70",
 						)}
 					>
-						{hasDownloadedKit
+						{kit.downloaded
 							? m.auth_signup_emergency_kit_saved_description()
 							: m.auth_signup_emergency_kit_required_description()}
 					</p>
 				</div>
 
-				{!hasDownloadedKit && (
+				{!kit.downloaded && (
 					<Download
 						size={16}
 						className="shrink-0 text-muted-foreground/50 transition-colors group-hover:text-primary"
@@ -748,61 +693,39 @@ function AccountSetupStep({
 				)}
 			</button>
 
-			{requiresInsecureTransportConfirmation ? (
-				<Label
-					htmlFor="signup-insecure-http-confirmation"
-					className="flex cursor-pointer items-start gap-2.5 rounded-md border bg-foreground/3 px-3 py-2.5 font-normal transition-colors hover:bg-foreground/5"
-				>
-					<Checkbox
-						id="signup-insecure-http-confirmation"
-						checked={insecureTransportConfirmed}
-						onCheckedChange={(checked) =>
-							setInsecureTransportConfirmed(checked === true)
-						}
-					/>
-					<span className="grid gap-0.5">
-						<span>{m.auth_insecure_http_confirmation_label()}</span>
-						<span className="text-muted-foreground text-xs">
-							{m.auth_insecure_http_confirmation_description()}
-						</span>
-					</span>
-				</Label>
-			) : null}
-
 			{/* Submit */}
 			<div className="pt-1">
 				<Button
 					type="submit"
 					className="h-10 w-full font-medium shadow-sm"
 					data-testid="signup-submit-button"
-					disabled={
-						isEncrypting ||
-						signupMutation.isPending ||
-						requestSignupVerificationMutation.isPending ||
-						!hasDownloadedKit
-					}
+					disabled={pending !== null || !kit.downloaded}
 				>
-					{isEncrypting || signupMutation.isPending ? (
+					{pending === "creatingAccount" ? (
 						<>
 							<Loader2 size={16} className="mr-2 animate-spin" />
-							{isEncrypting
-								? m.auth_signup_button_setting_up_encryption()
-								: m.auth_signup_button_creating_account()}
+							{m.auth_signup_button_setting_up_encryption()}
 						</>
-					) : requestSignupVerificationMutation.isPending ? (
+					) : pending === "requestingCode" ? (
 						<>
 							<Loader2 size={16} className="mr-2 animate-spin" />
 							{m.auth_signup_button_sending_verification_code()}
 						</>
-					) : !hasDownloadedKit ? (
+					) : !kit.downloaded ? (
 						<>
 							<Shield size={16} className="mr-2" />
 							{m.auth_signup_button_download_kit_to_continue()}
 						</>
-					) : hasVerifiedSignup ? (
-						m.auth_signup_button_create_account()
 					) : (
-						m.auth_signup_button_continue_to_verification()
+						<form.Subscribe
+							selector={(state) => signup.isEmailVerified(state.values)}
+						>
+							{(verified) =>
+								verified
+									? m.auth_signup_button_create_account()
+									: m.auth_signup_button_continue_to_verification()
+							}
+						</form.Subscribe>
 					)}
 				</Button>
 			</div>
@@ -835,7 +758,7 @@ function VerificationStep({
 	signup,
 	onBack,
 }: {
-	signup: ReturnType<typeof useSignupForm>;
+	signup: SignupForm;
 	onBack: () => void;
 }) {
 	const { form } = signup;
@@ -855,15 +778,15 @@ function VerificationStep({
 
 				return (
 					<SignupVerificationStep
-						email={signup.verificationEmail}
-						code={signup.verificationCode}
-						onCodeChange={signup.setVerificationCode}
-						onVerify={signup.submitSignupVerificationCode}
-						onResend={signup.resendSignupVerificationCode}
+						email={signup.codeSentTo}
+						code={signup.code}
+						onCodeChange={signup.setCode}
+						onVerify={signup.submitCode}
+						onResend={signup.resendCode}
 						onBack={onBack}
-						isVerifying={signup.verifySignupVerificationMutation.isPending}
-						isRequesting={signup.requestSignupVerificationMutation.isPending}
-						isFinishing={signup.isEncrypting || signup.signupMutation.isPending}
+						isVerifying={signup.pending === "verifyingCode"}
+						isRequesting={signup.pending === "requestingCode"}
+						isFinishing={signup.pending === "creatingAccount"}
 						isPaidPlan={selectedPlan.id !== "free"}
 						planName={selectedPlan.name}
 						planPrice={`${selectedPlan.priceLabel}${selectedPlan.priceSuffix || ""}`}
@@ -872,7 +795,6 @@ function VerificationStep({
 								? organizationName.trim()
 								: undefined
 						}
-						isVerified={signup.hasVerifiedSignup}
 					/>
 				);
 			}}

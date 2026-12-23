@@ -3,7 +3,15 @@
  * sign-out helpers that drive the real DOM, so a spec never has to know the
  * shape of the auth forms.
  */
-import { test as base, expect, type Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import {
+	test as base,
+	type Download,
+	expect,
+	type Locator,
+	type Page,
+} from "@playwright/test";
 import { nanoid } from "nanoid";
 import { mailOutboxNow, waitForCode } from "./mail-outbox";
 import { uiText } from "./messages";
@@ -16,6 +24,8 @@ export interface TestUser {
 	email: string;
 	password: string;
 	secretKey: string;
+	/** From the Emergency Kit of the signup. */
+	recoveryKey?: string;
 	name: string;
 	organizationName: string;
 }
@@ -112,13 +122,6 @@ export interface SignUpOptions {
 	plan?: SignUpPlan;
 	/** Budget for the whole flow; WASM key generation and SRP dominate it. */
 	timeoutMs?: number;
-	/**
-	 * Runs after legacy signup has installed its authenticated Account but before
-	 * the fixture performs the first full Runtime sign-in. Acceptance fixtures use
-	 * this only to create Server authority that the initial Runtime Bootstrap must
-	 * discover; it does not replace or shorten either authentication ceremony.
-	 */
-	beforeRuntimeSignIn?: (page: Page) => Promise<void>;
 }
 
 /** The Team tile's name in `packages/shared/src/pricing.ts`. */
@@ -134,10 +137,54 @@ export async function waitForAppReady(page: Page): Promise<void> {
 	await expect(appShell(page)).toBeVisible({ timeout: COLD_START_TIMEOUT_MS });
 }
 
+/** The two keys that only the Emergency Kit shows. */
+export interface EmergencyKit {
+	secretKey: string;
+	recoveryKey: string;
+}
+
 /**
- * The Secret Key is generated in the browser and never rendered, so
- * localStorage is the only place a spec can read it back from.
- * Key scheme: `packages/storage/src/keys.ts`.
+ * Saves the Emergency Kit and reads the keys from it, as a person has to: the app shows them nowhere
+ * else. Without the PDF library the app writes the kit as text, which a test can read.
+ */
+export async function saveEmergencyKit(
+	page: Page,
+	button: Locator,
+): Promise<EmergencyKit> {
+	await page.route(/pdf-lib/, (route) => route.abort());
+	await expect(button).toBeEnabled({ timeout: COLD_START_TIMEOUT_MS });
+	const [download] = await Promise.all([
+		page.waitForEvent("download"),
+		button.click(),
+	]);
+	return readEmergencyKit(download);
+}
+
+async function readEmergencyKit(download: Download): Promise<EmergencyKit> {
+	expect(download.suggestedFilename()).toBe("bittery-emergency-kit.txt");
+	const kit = await readFile(await download.path(), "utf8");
+	const key = (label: string) =>
+		new RegExp(`^${label}: (\\S+)$`, "m").exec(kit)?.[1] ?? "";
+	const keys = {
+		secretKey: key("SECRET KEY"),
+		recoveryKey: key("RECOVERY KEY"),
+	};
+	expect(keys.secretKey).toMatch(/^A3-/);
+	expect(keys.recoveryKey).toMatch(/^R1-/);
+	return keys;
+}
+
+/** Unlocks the Account after a new document, for example on the way back from the checkout. */
+async function unlock(page: Page, user: TestUser): Promise<void> {
+	const password = page.locator("#password");
+	await expect(password).toBeVisible({ timeout: COLD_START_TIMEOUT_MS });
+	await password.fill(user.password);
+	await password.press("Enter");
+}
+
+/**
+ * Reads the Secret Key of a transitional browser Account. Only the Settings dialogs that still
+ * run in TypeScript write one. Key scheme: `packages/storage/src/keys.ts`.
  */
 export async function readSecretKey(page: Page): Promise<string> {
 	const deadline = Date.now() + 15000;
@@ -222,15 +269,10 @@ export async function signUp(
 	await page.locator("#email").fill(user.email);
 	await page.locator("#password").fill(user.password);
 
-	// The gate and the disabled submit both read "Download Emergency Kit"; only
-	// the gate carries this description.
-	const emergencyKitGate = page
-		.locator("button")
-		.filter({ hasText: "Required before creating your account" });
-	await expect(emergencyKitGate).toBeEnabled({ timeout });
-	const download = page.waitForEvent("download").catch(() => null);
-	await emergencyKitGate.click();
-	await download;
+	const kit = await saveEmergencyKit(
+		page,
+		page.getByTestId("emergency-kit-download-button"),
+	);
 	await expect(
 		page.getByText("Your Secret Key & Recovery Key have been saved"),
 	).toBeVisible({ timeout });
@@ -265,114 +307,11 @@ export async function signUp(
 	);
 	if (plan !== "free") {
 		await page.goto(new URL("/home", appOrigin).href);
+		await unlock(page, user);
 		await page.waitForURL("**/home", { timeout });
-	}
-	return {
-		...user,
-		secretKey: await completeRuntimeSignupHandoff(
-			page,
-			user,
-			timeout,
-			"/home",
-			options.beforeRuntimeSignIn,
-		),
-	};
-}
-
-/**
- * Retire the locked account and converge on the full sign-in form.
- *
- * A Runtime refusal deliberately keeps the page in place. The first refusal
- * leaves the ordinary retry available; the second also exposes the labelled
- * browser-only escape. The signup fixture must drive that public contract
- * instead of assuming every press reloads the document.
- */
-async function switchToFullSignIn(page: Page, timeout: number): Promise<void> {
-	const fullSignIn = page.locator("#secretKey");
-	const retry = page.getByTestId("use-different-account");
-	const browserOnlyEscape = page.getByTestId("use-different-account-escape");
-	const deadline = Date.now() + timeout;
-	let action = retry;
-
-	for (;;) {
-		await action.click();
-		// Let React publish the running state before accepting the same enabled
-		// button as the settled retry from this attempt.
-		await page.waitForTimeout(100);
-
-		while (Date.now() < deadline) {
-			if (await fullSignIn.isVisible()) {
-				return;
-			}
-			if (
-				(await browserOnlyEscape.isVisible()) &&
-				(await browserOnlyEscape.isEnabled())
-			) {
-				action = browserOnlyEscape;
-				break;
-			}
-			if ((await retry.isVisible()) && (await retry.isEnabled())) {
-				action = retry;
-				break;
-			}
-			await page.waitForTimeout(100);
-		}
-
-		if (Date.now() >= deadline) {
-			throw new Error(
-				"The account retirement neither reached full sign-in nor exposed a retry/escape before the signup timeout.",
-			);
-		}
-	}
-}
-
-/**
- * Complete the public full Runtime sign-in after either signup flow.
- *
- * Signup first installs the legacy browser account. The Runtime route guard
- * then sends the first visit through Quick Unlock, where no Runtime
- * installation exists yet. The existing public switch and full sign-in form
- * establish it; an invited self-hosted signup resumes at `/team` afterwards.
- */
-export async function completeRuntimeSignupHandoff(
-	page: Page,
-	user: TestUser,
-	timeout: number,
-	returnTo: "/home" | "/team",
-	beforeRuntimeSignIn?: (page: Page) => Promise<void>,
-): Promise<string> {
-	const unlockButton = page.getByRole("button", {
-		name: "Unlock Vault",
-		exact: true,
-	});
-	const needsRuntimeUnlock = await Promise.race([
-		unlockButton.waitFor({ state: "visible", timeout }).then(() => true),
-		appShell(page)
-			.waitFor({ state: "visible", timeout })
-			.then(() => false),
-	]);
-	let secretKey: string | undefined;
-	if (needsRuntimeUnlock) {
-		await beforeRuntimeSignIn?.(page);
-		// Keep the Secret Key before switching forms, then perform the full
-		// Runtime sign-in that creates the account's installation.
-		secretKey = await readSecretKey(page);
-		await switchToFullSignIn(page, timeout);
-		await page.locator("#email").fill(user.email);
-		await page.locator("#secretKey").fill(secretKey);
-		await page.locator("#password").fill(user.password);
-		await page.getByRole("button", { name: "Sign In", exact: true }).click();
-		await page.waitForURL("**/home", { timeout });
-		if (returnTo !== "/home") {
-			// Keep the process-owned Runtime alive through ordinary in-app navigation.
-			const destination = page.locator(`a[href="${returnTo}"]`).first();
-			await expect(destination).toBeVisible({ timeout });
-			await destination.click();
-			await page.waitForURL(`**${returnTo}`, { timeout });
-		}
 	}
 	await waitForAppReady(page);
-	return secretKey ?? (await readSecretKey(page));
+	return { ...user, ...kit };
 }
 
 export interface SelfHostedSignUpOptions {
@@ -392,8 +331,7 @@ export interface SelfHostedSignUpOptions {
  *
  * A different form from the one `signUp()` drives. The server reports
  * `requiresEmailVerification: false` in self-hosted mode, so there is no code
- * to wait for and the outbox never receives one. Both flows finish through the
- * same public Runtime sign-in handoff.
+ * to wait for and the outbox never receives one.
  */
 export async function signUpSelfHosted(
 	page: Page,
@@ -428,12 +366,8 @@ export async function signUpSelfHosted(
 	}
 	await form.locator("#password").fill(user.password);
 
-	// Disabled until the Secret Key and Recovery Key the kit carries exist.
 	const emergencyKit = page.getByTestId("emergency-kit-download-button");
-	await expect(emergencyKit).toBeEnabled({ timeout });
-	const download = page.waitForEvent("download").catch(() => null);
-	await emergencyKit.click();
-	await download;
+	const kit = await saveEmergencyKit(page, emergencyKit);
 	await expect(emergencyKit).toContainText(
 		uiText("auth_signup_emergency_kit_saved_title"),
 	);
@@ -445,18 +379,9 @@ export async function signUpSelfHosted(
 
 	// An invitation is accepted server-side as part of the signup, which is what
 	// lands the new account on the team rather than on its own home.
-	const returnTo = inviteUrl ? "/team" : "/home";
 	await page.waitForURL(inviteUrl ? "**/team" : "**/home", { timeout });
-
-	return {
-		...user,
-		secretKey: await completeRuntimeSignupHandoff(
-			page,
-			user,
-			timeout,
-			returnTo,
-		),
-	};
+	await waitForAppReady(page);
+	return { ...user, ...kit };
 }
 
 /**
@@ -496,6 +421,25 @@ export async function signOut(page: Page): Promise<void> {
 	await expect(page.getByTestId("log-out-dialog")).toBeVisible();
 	await page.getByTestId("log-out-confirm").click();
 	await page.waitForURL("**/login", { timeout: COLD_START_TIMEOUT_MS });
+}
+
+/** The number of Vaults that the TypeScript crypto of Desktop and the Extension opens. */
+export async function vaultsOpenedByTypeScript(
+	page: Page,
+	user: TestUser,
+): Promise<number> {
+	return page.evaluate(
+		async ({ module, user }) => {
+			const device = (await import(
+				module
+			)) as typeof import("./native-member-device");
+			return device.openWithTypeScriptCrypto(user);
+		},
+		{
+			module: `/@fs${resolve(import.meta.dirname, "native-member-device.ts")}`,
+			user,
+		},
+	);
 }
 
 /**

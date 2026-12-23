@@ -1,14 +1,13 @@
-import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import {
 	expect,
 	generateTestUser,
-	readSecretKey,
 	signIn,
 	signOut,
 	signUp,
 	type TestUser,
 	test,
+	vaultsOpenedByTypeScript,
 } from "../fixtures/auth";
 import { mailOutboxNow, waitForCode } from "../fixtures/mail-outbox";
 import { uiText } from "../fixtures/messages";
@@ -40,15 +39,8 @@ test.beforeAll(async ({ browser }) => {
 	const context = await browser.newContext();
 	try {
 		const page = await context.newPage();
-		// Without the PDF library the app writes the kit as text, which a test can read.
-		await page.route(/pdf-lib/, (route) => route.abort());
-		const downloading = page.waitForEvent("download", {
-			timeout: COLD_START_MS,
-		});
 		user = await signUp(page, generateTestUser());
-		const kit = await readFile(await (await downloading).path(), "utf8");
-		recoveryKey = /^RECOVERY KEY: (\S+)$/m.exec(kit)?.[1] ?? "";
-		expect(recoveryKey).toMatch(/^R1-/);
+		recoveryKey = user.recoveryKey ?? "";
 	} finally {
 		await context.close();
 	}
@@ -130,12 +122,27 @@ test.describe("recovery", () => {
 			email: user.email,
 			since,
 		});
+		await codeInput.fill(code === "000000" ? "111111" : "000000");
+		await submit.click();
+		await expect(
+			page.getByText(uiText("auth_recover_toast_code_invalid_or_expired")),
+		).toBeVisible();
 		await codeInput.fill(code);
 		await submit.click();
 
-		// Step 3 - the Recovery Key.
+		// Step 3 - a Recovery Key of somebody else first, then the right one.
 		const recoveryKeyInput = page.locator("#recoveryKey");
 		await expect(recoveryKeyInput).toBeVisible({ timeout: COLD_START_MS });
+		await recoveryKeyInput.fill(
+			"R1-ABCDEF-GHIJKL-MNOPQ-RSTUV-WXYZ2-BCDEF-GHIJK",
+		);
+		await submit.click();
+		await page.locator("#newPassword").fill(newPassword);
+		await page.locator("#confirmPassword").fill(newPassword);
+		await submit.click();
+		await expect(
+			page.getByText(uiText("auth_recover_toast_recovery_key_rejected")),
+		).toBeVisible({ timeout: KEY_WORK_MS });
 		await recoveryKeyInput.fill(recoveryKey);
 		await submit.click();
 
@@ -150,10 +157,10 @@ test.describe("recovery", () => {
 		await expect(page.locator("#newPassword")).toHaveCount(0, {
 			timeout: 240000,
 		});
-		const newSecretKey = await readSecretKey(page);
-		expect(newSecretKey).toMatch(/^A3-/);
+		const newSecretKey = (
+			await page.getByText(/^A3-[A-Z2-7-]+$/).innerText()
+		).trim();
 		expect(newSecretKey).not.toBe(user.secretKey);
-		await expect(page.getByText(newSecretKey)).toBeVisible();
 
 		// The kit gate again: no way past this screen without saving the new key.
 		const continueToVault = page.getByRole("button", {
@@ -194,6 +201,21 @@ test.describe("recovery", () => {
 			"/vaults",
 			page.getByTestId("vault-nav-link").first(),
 		);
+		expect(await vaultsOpenedByTypeScript(page, recoveredUser)).toBe(1);
+	});
+
+	test("the previous password no longer signs in", async ({ page }) => {
+		await page.goto("/login");
+		await page.locator("#email").fill(user.email);
+		await page.locator("#secretKey").fill(user.secretKey);
+		await page.locator("#password").fill(user.password);
+		await page.getByTestId("signin-submit-button").click();
+		await expect(
+			page
+				.locator("[data-sonner-toast]")
+				.filter({ has: page.locator(".text-destructive") }),
+		).toBeVisible({ timeout: KEY_WORK_MS });
+		await expect(page).toHaveURL(/\/login/);
 	});
 
 	// Last, because a failure here skips every test after it.

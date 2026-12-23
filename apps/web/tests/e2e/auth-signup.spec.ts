@@ -1,6 +1,12 @@
 import { type CloudPlanId, planInfoMap } from "@bittery/shared/pricing";
 import type { Page } from "@playwright/test";
-import { expect, readSecretKey, type TestUser, test } from "../fixtures/auth";
+import {
+	expect,
+	saveEmergencyKit,
+	type TestUser,
+	test,
+	vaultsOpenedByTypeScript,
+} from "../fixtures/auth";
 import {
 	type MailOutboxEntry,
 	mailOutboxNow,
@@ -33,8 +39,7 @@ const ALL_PLANS: CloudPlanId[] = ["free", "personal", "family", "team"];
  * `@bittery/ui` renders every toast through `toast.custom`, so Sonner stamps
  * `data-type="default"` on all of them and the destructive icon tint is the
  * only thing in the DOM that distinguishes an error from a success. `.first()`
- * because one failure can raise more than one toast - a rejected signup raises
- * both the mutation's own error and the one its caller re-reports.
+ * because an earlier one may still be on screen.
  */
 function errorToast(page: Page) {
 	return page
@@ -169,7 +174,10 @@ test("free plan: comparison dialog, Emergency Kit gate, wrong code, resend, corr
 		uiText("auth_signup_button_download_kit_to_continue"),
 	);
 
-	await downloadEmergencyKit(page);
+	const kit = await saveEmergencyKit(
+		page,
+		page.getByTestId("emergency-kit-download-button"),
+	);
 	await expect(submit).toBeEnabled();
 	await expect(submit).toContainText(
 		uiText("auth_signup_button_continue_to_verification"),
@@ -212,9 +220,7 @@ test("free plan: comparison dialog, Emergency Kit gate, wrong code, resend, corr
 
 	await page.waitForURL("**/home", { timeout: KEY_GENERATION_MS });
 
-	const secretKey = await readSecretKey(page);
-	expect(secretKey).toMatch(/^A3-/);
-	registeredUser = { ...testUser, secretKey };
+	registeredUser = { ...testUser, ...kit };
 });
 
 test("the account step refuses a missing name and a malformed email", async ({
@@ -281,7 +287,14 @@ test("a second signup with an already registered email is rejected", async ({
 
 	await expect(errorToast(page)).toBeVisible({ timeout: KEY_GENERATION_MS });
 	await expect(page).toHaveURL(/\/signup/);
-	await expect(verification).toBeVisible();
+	// The saved kit belongs to an Account that does not exist, so the page asks for the new one.
+	await expect(verification).toHaveCount(0);
+	await expect(page.getByTestId("auth-notice")).toHaveText(
+		uiText("auth_signup_notice_not_created"),
+	);
+	await expect(page.getByTestId("signup-submit-button")).toBeDisabled();
+	await downloadEmergencyKit(page);
+	await expect(page.getByTestId("signup-submit-button")).toBeEnabled();
 });
 
 // Last, because a failure here skips every test after it.
@@ -298,4 +311,11 @@ test("signing up ends in an unlocked Account", async () => {
 	await expect(
 		page.getByText(registeredUser.secretKey.split("-").slice(0, 2).join("-")),
 	).toBeVisible();
+	// No secret of the signup is left where a script or a person could find it.
+	const stored = await page.evaluate(() =>
+		JSON.stringify([location.href, { ...localStorage }, { ...sessionStorage }]),
+	);
+	expect(stored).not.toContain(registeredUser.secretKey);
+	expect(stored).not.toContain(registeredUser.recoveryKey);
+	expect(await vaultsOpenedByTypeScript(page, registeredUser)).toBe(1);
 });
