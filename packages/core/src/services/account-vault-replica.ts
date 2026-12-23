@@ -607,6 +607,13 @@ export class AccountVaultReplica {
 	}
 
 	private async decryptVaultKey(vaultId: string): Promise<KeyRef> {
+		return (await this.openVaultKey(vaultId)).key;
+	}
+
+	/** The key and its version come from one read, so they always belong together. */
+	private async openVaultKey(
+		vaultId: string,
+	): Promise<{ key: KeyRef; keyVersion: number }> {
 		const vaultKeys = await this.storage.getVaultKeys(this.accountId);
 		if (!vaultKeys) {
 			throw new Error(`No vault key found for vault ${vaultId}.`);
@@ -620,12 +627,13 @@ export class AccountVaultReplica {
 		}
 
 		const userId = await this.resolveUserId();
-		return this.vaultCrypto.unwrapStoredVaultKey({
+		const key = await this.vaultCrypto.unwrapStoredVaultKey({
 			encryptedVaultKey: vaultKeyData.encryptedVaultKey,
 			vaultId,
 			userId,
 			accountId: this.accountId,
 		});
+		return { key, keyVersion: vaultKeyData.keyVersion };
 	}
 
 	async decryptItem(item: CachedEncryptedItem): Promise<VaultRepositoryItem> {
@@ -1380,7 +1388,7 @@ export class AccountVaultReplica {
 			userId?: string;
 		},
 	): Promise<EncryptedPayload> {
-		const vaultKey = await this.decryptVaultKey(vaultId);
+		const { key: vaultKey, keyVersion } = await this.openVaultKey(vaultId);
 		try {
 			const encryptionVersion = options.version;
 			const encryptedByUserId = options.userId ?? (await this.resolveUserId());
@@ -1397,7 +1405,12 @@ export class AccountVaultReplica {
 				vaultKey,
 				scope,
 			);
-			return { ...encrypted, encryptionVersion, encryptedByUserId };
+			return {
+				...encrypted,
+				encryptionVersion,
+				encryptedByUserId,
+				vaultKeyVersion: keyVersion,
+			};
 		} finally {
 			await this.crypto.destroyKey(vaultKey);
 		}

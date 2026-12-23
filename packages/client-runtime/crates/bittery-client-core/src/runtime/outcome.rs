@@ -1169,13 +1169,14 @@ fn rejection_allowed(kind: OperationKind, code: OperationRejectionCode) -> bool 
     use OperationRejectionCode::{
         AttachmentStateConflict, InvalidCiphertext, ItemNotFound, ItemNotTrashed, ItemTrashed,
         ItemVersionConflict, SourceVaultMismatch, TargetVaultAccessDenied, TargetVaultReadOnly,
-        VaultAccessDenied, VaultReadOnly,
+        VaultAccessDenied, VaultKeySuperseded, VaultReadOnly,
     };
 
     match kind {
         UpdateItem => matches!(
             code,
             InvalidCiphertext
+                | VaultKeySuperseded
                 | VaultAccessDenied
                 | VaultReadOnly
                 | ItemNotFound
@@ -1271,6 +1272,9 @@ fn import_rejection_code(
         crate::server_contract::ImportItemsOperationRejectionCode::ItemIdConflict => {
             Local::ItemIdConflict
         }
+        crate::server_contract::ImportItemsOperationRejectionCode::VaultKeySuperseded => {
+            Local::VaultKeySuperseded
+        }
     }
 }
 
@@ -1308,6 +1312,9 @@ pub(super) fn rejection_code(code: WireOperationRejectionCode) -> OperationRejec
         }
         WireOperationRejectionCode::AttachmentStateConflict => {
             OperationRejectionCode::AttachmentStateConflict
+        }
+        WireOperationRejectionCode::VaultKeySuperseded => {
+            OperationRejectionCode::VaultKeySuperseded
         }
     }
 }

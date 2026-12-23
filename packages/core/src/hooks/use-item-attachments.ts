@@ -145,9 +145,9 @@ export function useItemAttachments(
 	});
 
 	// Helper to get the decrypted vault key
-	async function getVaultKey(): Promise<KeyRef> {
+	async function getVaultKey() {
 		if (!vaultId) throw new Error("vaultId is required");
-		const key = await vaultCrypto.getVaultKey({
+		const key = await vaultCrypto.getVersionedVaultKey({
 			vaultId,
 			accountId,
 		});
@@ -156,11 +156,11 @@ export function useItemAttachments(
 	}
 
 	async function withVaultKey<T>(
-		work: (key: KeyRef) => Promise<T>,
+		work: (key: KeyRef, keyVersion: number) => Promise<T>,
 	): Promise<T> {
-		const key = await getVaultKey();
+		const { key, keyVersion } = await getVaultKey();
 		try {
-			return await work(key);
+			return await work(key, keyVersion);
 		} finally {
 			await crypto.destroyKey(key);
 		}
@@ -214,7 +214,7 @@ export function useItemAttachments(
 		mutationFn: async (file: FileInput & { displayName?: string }) => {
 			if (!itemId) throw new Error("itemId is required");
 			if (!vaultId) throw new Error("vaultId is required");
-			return withVaultKey(async (vaultKey) => {
+			return withVaultKey(async (vaultKey, vaultKeyVersion) => {
 				const userId = await getCurrentUserId();
 				const accountClient = await getAccountApiClient();
 
@@ -228,6 +228,8 @@ export function useItemAttachments(
 				const { data: upload } = await accountClient.attachments.createUpload(
 					itemId,
 					{
+						vaultId,
+						vaultKeyVersion,
 						fileName: `${globalThis.crypto?.randomUUID?.() ?? Date.now()}.enc`,
 						contentType: "application/octet-stream",
 						fileSize: file.size,
@@ -277,6 +279,8 @@ export function useItemAttachments(
 
 					// Save metadata
 					await accountClient.attachments.create(itemId, {
+						vaultId,
+						vaultKeyVersion,
 						attachmentId: upload.attachmentId,
 						storageKey: upload.key,
 						...attachment.encryptedAttachmentKey,
@@ -378,7 +382,7 @@ export function useItemAttachments(
 			if (!attachment) {
 				throw new Error("Attachment metadata not found");
 			}
-			return withVaultKey(async (vaultKey) => {
+			return withVaultKey(async (vaultKey, vaultKeyVersion) => {
 				const contextUserId = attachment.uploadedBy;
 				const scope = {
 					vaultId: attachment.vaultId,
@@ -400,6 +404,8 @@ export function useItemAttachments(
 						newName.trim(),
 					);
 					await (await getAccountApiClient()).attachments.update(attachmentId, {
+						vaultId: attachment.vaultId,
+						vaultKeyVersion,
 						encryptedName: encryptedName.ciphertext,
 						encryptionIv: encryptedName.iv,
 						encryptionAlgorithm: encryptedName.algorithm,

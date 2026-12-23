@@ -741,6 +741,7 @@ impl<'a> InvitationFlow<'a> {
             pending.push(server_contract::PendingVaultKeyRequest {
                 vault_id: vault.id.clone(),
                 encrypted_vault_key,
+                vault_key_version: local.key_version,
             });
         }
         if !current.is_empty() {

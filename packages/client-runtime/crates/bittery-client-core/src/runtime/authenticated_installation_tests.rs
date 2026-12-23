@@ -989,6 +989,7 @@ fn routing_problem_completed(status: u16, body: Value) -> String {
 
 fn vault_key(id: &str) -> AuthVaultKeyResponse {
     AuthVaultKeyResponse {
+        key_version: 1,
         encrypted_vault_key: format!("wrapped-{id}"),
         role: VaultRole::Owner,
         vault_icon: None,

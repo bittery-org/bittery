@@ -4,12 +4,13 @@ use crate::jobs::sql::cleanup_pending_attachment_uploads;
 
 const FILE_SIZE: i32 = 4;
 
-fn grant_body() -> Value {
-    json!({"fileName":"opaque.enc","contentType":"application/octet-stream","fileSize":FILE_SIZE})
+fn grant_body(vault_id: &str) -> Value {
+    json!({"vaultId":vault_id,"vaultKeyVersion":1,"fileName":"opaque.enc","contentType":"application/octet-stream","fileSize":FILE_SIZE})
 }
 
-fn metadata(grant: &Value) -> Value {
+fn metadata(vault_id: &str, grant: &Value) -> Value {
     json!({
+        "vaultId":vault_id,"vaultKeyVersion":1,
         "attachmentId":grant["attachmentId"],"storageKey":grant["key"],"fileSize":FILE_SIZE,
         "encryptedAttachmentKey":"key","attachmentKeyIv":"iv",
         "attachmentKeyAlgorithm":"AES-GCM-AAD-V1","envelopeVersion":1,
@@ -48,7 +49,8 @@ async fn an_open_upload_holds_exactly_its_quota_until_it_expires() {
                 .execute(&app.pool)
                 .await
                 .unwrap();
-            let upload = || app.api_json(Method::POST, &path, Some(grant_body()), headers.clone());
+            let body = grant_body(&fixture.main_vault_id);
+            let upload = || app.api_json(Method::POST, &path, Some(body.clone()), headers.clone());
 
             // Only one file still fits, also when two devices ask at once.
             let (first, second) = tokio::join!(upload(), upload());
@@ -95,7 +97,7 @@ async fn an_object_of_another_size_is_never_registered() {
                 .api_json(
                     Method::POST,
                     &format!("/api/v1/items/{item}/attachment-uploads"),
-                    Some(grant_body()),
+                    Some(grant_body(&fixture.main_vault_id)),
                     headers.clone(),
                 )
                 .await;
@@ -103,7 +105,7 @@ async fn an_object_of_another_size_is_never_registered() {
                 .api_json(
                     Method::POST,
                     &format!("/api/v1/items/{item}/attachments"),
-                    Some(metadata(&grant.body)),
+                    Some(metadata(&fixture.main_vault_id, &grant.body)),
                     headers,
                 )
                 .await;
@@ -134,12 +136,16 @@ async fn a_reservation_ends_with_the_item_vault_user_or_team_it_belongs_to() {
                     "team" => &fixture.personal_item_id,
                     _ => &fixture.movable_item_id,
                 };
+                let vault = match parent {
+                    "team" => &fixture.owner_personal_vault_id,
+                    _ => &fixture.main_vault_id,
+                };
                 let session = app.issue_session(actor).await;
                 let grant = app
                     .api_json(
                         Method::POST,
                         &format!("/api/v1/items/{item}/attachment-uploads"),
-                        Some(grant_body()),
+                        Some(grant_body(vault)),
                         authenticated_json_headers(&session.token),
                     )
                     .await;
@@ -194,12 +200,17 @@ async fn an_upload_that_expires_while_its_object_is_checked_is_not_registered() 
                 .api_json(
                     Method::POST,
                     &format!("/api/v1/items/{item}/attachment-uploads"),
-                    Some(grant_body()),
+                    Some(grant_body(&fixture.main_vault_id)),
                     headers.clone(),
                 )
                 .await;
             let path = format!("/api/v1/items/{item}/attachments");
-            let register = app.api_json(Method::POST, &path, Some(metadata(&grant.body)), headers);
+            let register = app.api_json(
+                Method::POST,
+                &path,
+                Some(metadata(&fixture.main_vault_id, &grant.body)),
+                headers,
+            );
             // Nothing is locked meanwhile, so the cleanup may take the expired object.
             let expire = async {
                 tokio::time::timeout(std::time::Duration::from_secs(5), started.notified())
@@ -242,7 +253,8 @@ async fn an_abandoned_upload_request_stops_waiting_for_the_write_order() {
             let caller = app.clone();
             let request = tokio::spawn(async move {
                 let headers = authenticated_json_headers(&session.token);
-                caller.api_json(Method::POST, &path, Some(grant_body()), headers).await
+                let body = grant_body(&fixture.main_vault_id);
+                caller.api_json(Method::POST, &path, Some(body), headers).await
             });
             let waiting = || async {
                 query_scalar::<_, i64>("SELECT COUNT(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event='advisory'")

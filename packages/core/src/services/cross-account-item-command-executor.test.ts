@@ -32,6 +32,7 @@ function command(overrides: Partial<ItemSyncCommand> = {}): ItemSyncCommand {
 		targetItemId: "item-target",
 		category: "login",
 		encryptedPayload: {
+			vaultKeyVersion: 1,
 			encryptedData: "ciphertext",
 			encryptionIv: "iv",
 			encryptionAlgorithm: "AES-GCM-AAD-V1",
@@ -71,7 +72,13 @@ function appliedCreateOutcome(operationId = "move-1") {
 function executor(clients: Record<string, unknown>) {
 	return new CrossAccountItemCommandExecutor({
 		crypto: { destroyKey: async () => undefined } as never,
-		vaultCrypto: { getVaultKey: async () => ({ id: "target-key" }) } as never,
+		vaultCrypto: {
+			getVaultKey: async () => ({ id: "source-key" }),
+			getVersionedVaultKey: async () => ({
+				key: { id: "target-key" },
+				keyVersion: 3,
+			}),
+		} as never,
 		getClientForAccount: async (accountId) => clients[accountId] as never,
 	});
 }
@@ -353,7 +360,11 @@ describe("CrossAccountItemCommandExecutor", () => {
 			vaultCrypto: {
 				getVaultKey: async ({ accountId }: { accountId: string }) => {
 					keyScopes.push(accountId);
-					return accountId === SOURCE ? sourceKey : null;
+					return sourceKey;
+				},
+				getVersionedVaultKey: async (scope: { accountId: string }) => {
+					keyScopes.push(scope.accountId);
+					return null;
 				},
 			} as never,
 			getClientForAccount: async (accountId) =>

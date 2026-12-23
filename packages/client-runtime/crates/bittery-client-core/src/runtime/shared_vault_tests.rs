@@ -43,7 +43,7 @@ impl SerializedHttpExecutor for MemberHttp {
         let mut body: Value = serde_json::from_slice(&bytes).unwrap();
         body["user"]["encryptedPrivateKey"] = json!(self.encrypted_private_key);
         body["vaultKeys"]["items"] = json!([{
-            "encryptedVaultKey": self.wrapped, "role": "member", "vaultIcon": null,
+            "encryptedVaultKey": self.wrapped, "keyVersion": 1, "role": "member", "vaultIcon": null,
             "vaultId": "vault-1", "vaultImageUrl": null, "vaultName": "Shared", "vaultType": "team"
         }]);
         answer["body"] = json!(serde_json::to_vec(&body).unwrap());

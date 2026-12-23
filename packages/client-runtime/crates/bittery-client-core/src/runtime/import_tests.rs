@@ -1194,6 +1194,7 @@ async fn a_batch_with_duplicate_item_ids_is_refused_before_it_can_become_durable
         .remove(0);
     item.favorite = false;
     let body = serde_json::to_vec(&super::import::ImportRequestBody {
+        vault_key_version: 1,
         items: vec![item.clone(), item],
     })
     .unwrap();
@@ -1568,6 +1569,7 @@ async fn a_batch_past_the_byte_bound_is_refused_before_it_becomes_durable() {
     let body = super::import::decode_import_request(&measurement.operations[0]).unwrap();
     assert!(body.items[0].encrypted_data.len() <= super::create::SERVER_ITEM_CIPHERTEXT_BYTES);
     let measured_batch = super::import::ImportRequestBody {
+        vault_key_version: 1,
         items: vec![body.items[0].clone(); 20],
     };
     assert!(

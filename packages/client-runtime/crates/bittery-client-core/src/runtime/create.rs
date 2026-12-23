@@ -1091,6 +1091,7 @@ impl Runtime {
         drop(vault_key);
 
         let body = serde_json::to_vec(&CreateItemBody {
+            vault_key_version: vault.key_version,
             category: server_item_category(draft.category()),
             encrypted_data: sealed.ciphertext.clone(),
             encryption_algorithm: sealed.algorithm.clone(),
@@ -1425,6 +1426,8 @@ impl Runtime {
                 overlay.encryption_version = overlay.version;
                 overlay.encrypted_by_user_id = snapshot.user_id.clone();
                 let body = serde_json::to_vec(&UpdateItemBody {
+                    vault_id: item.vault_id.clone(),
+                    vault_key_version: source_vault.key_version,
                     encrypted_data: Some(sealed.ciphertext),
                     encryption_algorithm: Some(sealed.algorithm),
                     encryption_iv: Some(sealed.iv),

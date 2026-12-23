@@ -156,10 +156,12 @@ impl Runtime {
             ));
         }
         self.require_vault_accepting_work(&snapshot, &vault_id)?;
-        let vault_key = if drafts.is_empty() {
+        let (vault_key, vault_key_version) = if drafts.is_empty() {
             // Empty Import still reaches Server authority: an inaccessible or read-only Vault is
             // a retained semantic rejection, while an accessible writable one applies zero.
-            None
+            let vaults = snapshot.bootstrap.snapshot().visible_vaults;
+            let known = vaults.iter().find(|vault| vault.id == vault_id);
+            (None, known.map_or(1, |vault| vault.key_version))
         } else {
             let generation = snapshot
                 .bootstrap
@@ -185,7 +187,7 @@ impl Runtime {
                 &master_unlock_key,
             )?);
             drop(master_unlock_key);
-            Some(key)
+            (Some(key), vault.key_version)
         };
 
         let operation_id = bittery_crypto_core::generate_uuid();
@@ -224,8 +226,11 @@ impl Runtime {
             item_ids.push(item_id);
         }
         drop(vault_key);
-        let body = serde_json::to_vec(&ImportRequestBody { items })
-            .map_err(|_| invalid_request("Import request could not be serialized"))?;
+        let body = serde_json::to_vec(&ImportRequestBody {
+            vault_key_version,
+            items,
+        })
+        .map_err(|_| invalid_request("Import request could not be serialized"))?;
         // The exact bytes are the only honest measure, so the bound is checked on them rather
         // than estimated from the drafts. This is still accept time: nothing durable exists yet,
         // so a batch neither ceiling can carry is refused instead of stranded.

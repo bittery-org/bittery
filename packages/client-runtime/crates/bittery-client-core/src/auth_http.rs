@@ -2609,6 +2609,7 @@ mod tests {
     fn vault_key(id: &str) -> Value {
         json!({
             "encryptedVaultKey": format!("wrapped-{id}"),
+            "keyVersion": 1,
             "role": "owner",
             "vaultIcon": null,
             "vaultId": id,
@@ -2620,6 +2621,7 @@ mod tests {
 
     fn contract_vault_key(id: &str, encrypted_vault_key: &str) -> AuthVaultKeyResponse {
         AuthVaultKeyResponse {
+            key_version: 1,
             encrypted_vault_key: encrypted_vault_key.into(),
             role: VaultRole::Owner,
             vault_icon: None,
@@ -2711,6 +2713,8 @@ mod tests {
         let client =
             AuthHttpClient::new(&transport, "https://server.test", false, metadata()).unwrap();
         let grant_body = crate::server_contract::AttachmentUploadBody {
+            vault_id: "vault-1".into(),
+            vault_key_version: 1,
             file_name: "opaque.enc".into(),
             content_type: "application/octet-stream".into(),
             file_size: 7,
@@ -2729,6 +2733,8 @@ mod tests {
             AuthenticatedOutcome::Ok(AttachmentUploadGrantAnswer::Grant(_))
         ));
         let create_body = crate::server_contract::CreateAttachmentBody {
+            vault_id: "vault-1".into(),
+            vault_key_version: 1,
             attachment_id: "attachment-7".into(),
             storage_key: "attachments/key".into(),
             encrypted_attachment_key: "key".into(),
@@ -2793,6 +2799,7 @@ mod tests {
         let client =
             AuthHttpClient::new(&transport, "https://server.test", false, metadata()).unwrap();
         let body: crate::server_contract::CreateAttachmentBody = serde_json::from_value(json!({
+            "vaultId":"vault-1", "vaultKeyVersion":1,
             "attachmentId":"attachment-7", "storageKey":"attachments/key", "encryptedAttachmentKey":"key",
             "attachmentKeyIv":"iv", "attachmentKeyAlgorithm":"AES-GCM-AAD-V1", "envelopeVersion":1,
             "encryptedName":"name", "encryptedContentType":"type", "encryptionIv":"iv", "encryptedContentTypeIv":"iv",
@@ -2818,6 +2825,8 @@ mod tests {
             ));
         }
         let body = crate::server_contract::AttachmentUploadBody {
+            vault_id: "vault-1".into(),
+            vault_key_version: 1,
             file_name: "opaque.enc".into(),
             content_type: "application/octet-stream".into(),
             file_size: 7,
@@ -2863,6 +2872,8 @@ mod tests {
         let client =
             AuthHttpClient::new(&transport, "https://server.test", false, metadata()).unwrap();
         let body = crate::server_contract::AttachmentUploadBody {
+            vault_id: "vault-1".into(),
+            vault_key_version: 1,
             file_name: "opaque.enc".into(),
             content_type: "application/octet-stream".into(),
             file_size: 7,

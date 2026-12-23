@@ -144,6 +144,7 @@ fn closed_sets_keep_their_wire_strings() {
             "team_membership_required",
             "vault_sharing_entitlement_denied",
             "shared_vault_limit_reached",
+            "vault_key_superseded",
         ]
     );
 }

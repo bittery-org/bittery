@@ -83,6 +83,8 @@ request_dto!(EncryptedVaultKeyRequest {
     vault_id: String,
     #[schema(max_length = 65536)]
     encrypted_vault_key: String,
+    #[schema(minimum = 1)]
+    vault_key_version: i32,
 });
 request_dto!(ResetPasswordRequest {
     recovery_token: String,
@@ -242,6 +244,8 @@ response_dto!(AuthVaultKeyResponse {
     vault_image_url: Option<String>,
     #[schema(max_length = 65536)]
     encrypted_vault_key: String,
+    #[schema(minimum = 1)]
+    key_version: i32,
     role: VaultRole,
     #[serde(skip)]
     #[schema(ignore)]
@@ -301,6 +305,7 @@ fn encrypted_vault_keys(
         .map(|value| auth::EncryptedVaultKeyInput {
             vault_id: value.vault_id,
             encrypted_vault_key: value.encrypted_vault_key,
+            vault_key_version: value.vault_key_version,
         })
         .collect()
 }
@@ -654,7 +659,7 @@ async fn update_email(
     }))
 }
 
-#[utoipa::path(post, path = "/users/me/password-changes", operation_id = "changePassword", request_body = PasswordChangeRequest, responses((status = 200, body = SuccessResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying"))), (status = 500, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json")))]
+#[utoipa::path(post, path = "/users/me/password-changes", operation_id = "changePassword", request_body = PasswordChangeRequest, responses((status = 200, body = SuccessResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 409, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying"))), (status = 500, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json")))]
 async fn change_password(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
@@ -677,7 +682,7 @@ async fn change_password(
     }))
 }
 
-#[utoipa::path(post, path = "/users/me/secret-key-rotations", operation_id = "regenerateSecretKey", request_body = SecretKeyRotationRequest, responses((status = 200, body = SuccessResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying")))))]
+#[utoipa::path(post, path = "/users/me/secret-key-rotations", operation_id = "regenerateSecretKey", request_body = SecretKeyRotationRequest, responses((status = 200, body = SuccessResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 409, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying")))))]
 async fn regenerate_secret_key(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
@@ -861,6 +866,7 @@ fn map_auth_vault_key(value: auth::AuthVaultKeyResponse) -> Result<AuthVaultKeyR
         vault_icon: value.vault_icon,
         vault_image_url: value.vault_image_url,
         encrypted_vault_key: value.encrypted_vault_key,
+        key_version: value.key_version,
         role: value.role,
     })
 }

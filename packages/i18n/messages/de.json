@@ -1012,6 +1012,7 @@
 	"team_members_empty": "Keine Mitglieder gefunden",
 	"team_members_badge_you": "Du",
 	"team_members_joined_date": "Beigetreten am {date}",
+	"team_members_skipped_vaults": "Ohne Zugriff auf {vaults} beigetreten, weil sich der Schlüssel nach der Einladung geändert hat. Du kannst die Person jetzt im Tresor hinzufügen.",
 	"team_members_joined_none": "Beigetreten —",
 	"team_members_action_remove": "Entfernen",
 	"team_members_remove_dialog_title": "Mitglied entfernen",

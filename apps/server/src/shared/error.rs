@@ -16,6 +16,7 @@ pub enum AppErrorCode {
     Conflict,
     #[serde(rename = "CONFLICT")]
     RetryableConflict,
+    VaultKeySuperseded,
     AttachmentStagingBusy,
     AttachmentStagingIncomplete,
     AttachmentStagingMismatch,
@@ -80,6 +81,14 @@ impl AppError {
         Self {
             code: AppErrorCode::RetryableConflict,
             message: message.into(),
+        }
+    }
+
+    /// The request carries something sealed or wrapped under a Vault key that has been replaced.
+    pub(crate) fn vault_key_superseded() -> Self {
+        Self {
+            code: AppErrorCode::VaultKeySuperseded,
+            message: "The key of this vault was replaced. Refresh and try again.".to_owned(),
         }
     }
 

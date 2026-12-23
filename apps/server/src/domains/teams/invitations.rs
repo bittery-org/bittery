@@ -10,7 +10,9 @@ use crate::{
     db::events::{begin_sync_event_transaction, generate_resource_id, hash_token},
     db::models::*,
     domains::billing::sync_team_seats_best_effort,
-    domains::vaults::key::validate_encrypted_vault_key,
+    domains::vaults::key::{
+        is_current_vault_key, require_current_vault_key, validate_encrypted_vault_key,
+    },
     error::AppError,
     integrations::stripe::BillingGateway,
     shared::{generate_secure_token, transaction::database_error},
@@ -103,6 +105,7 @@ pub struct AcceptInvitationResponse {
 pub struct PendingVaultKeyEntry {
     pub vault_id: String,
     pub encrypted_vault_key: String,
+    pub vault_key_version: i32,
 }
 
 pub(crate) async fn get_invitation_by_token(
@@ -261,6 +264,10 @@ pub(crate) async fn send_invitation(
         &pending_vault_keys,
     )
     .await?;
+    for entry in &pending_vault_keys {
+        require_current_vault_key(&mut transaction, &entry.vault_id, entry.vault_key_version)
+            .await?;
+    }
 
     let invitation_id = generate_resource_id("team_invitation");
     let token = generate_secure_token();
@@ -437,8 +444,6 @@ async fn accept_loaded_invitation(
     )
     .await?;
 
-    let vault_role = invitation.role.vault_role();
-
     query("UPDATE \"user\" SET team_id = $1, role = $2::team_role WHERE id = $3")
         .bind(&invitation.team_id)
         .bind(invitation.role)
@@ -446,32 +451,7 @@ async fn accept_loaded_invitation(
         .execute(&mut *transaction)
         .await
         .map_err(|error| database_error(error, "Failed to update team membership"))?;
-
-    for pending_key in pending_keys {
-        validate_encrypted_vault_key(&pending_key.encrypted_vault_key)?;
-        let existing_key = query_scalar::<_, bool>(
-            "SELECT EXISTS(SELECT 1 FROM vault_key WHERE vault_id = $1 AND user_id = $2)",
-        )
-        .bind(&pending_key.vault_id)
-        .bind(user_id)
-        .fetch_one(&mut *transaction)
-        .await
-        .map_err(|error| database_error(error, "Failed to load existing vault access"))?;
-
-        if !existing_key {
-            query(
-				"INSERT INTO vault_key (id, vault_id, user_id, encrypted_vault_key, role) VALUES ($1, $2, $3, $4, $5::vault_role)",
-			)
-			.bind(generate_resource_id("vault_key"))
-			.bind(&pending_key.vault_id)
-			.bind(user_id)
-			.bind(&pending_key.encrypted_vault_key)
-			.bind(vault_role)
-			.execute(&mut *transaction)
-			.await
-			.map_err(|error| database_error(error, "Failed to provision vault access"))?;
-        }
-    }
+    grant_invited_vaults(&mut transaction, user_id, invitation.role, &pending_keys).await?;
 
     query("UPDATE team_invitation SET status = 'accepted', accepted_at = $1 WHERE id = $2")
         .bind(OffsetDateTime::now_utc())
@@ -497,6 +477,55 @@ async fn accept_loaded_invitation(
         team_id: invitation.team_id,
         team_name: invitation.team_name,
     })
+}
+
+/// Gives somebody who joins the Vaults of their Invitation. A key that was replaced since then opens
+/// nothing, so they join without that Vault, and its managers can see that.
+pub(crate) async fn grant_invited_vaults(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user_id: &str,
+    role: TeamRole,
+    pending_keys: &[PendingVaultKeyEntry],
+) -> Result<(), AppError> {
+    for pending_key in pending_keys {
+        validate_encrypted_vault_key(&pending_key.encrypted_vault_key)?;
+        let has_access = query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM vault_key WHERE vault_id = $1 AND user_id = $2)",
+        )
+        .bind(&pending_key.vault_id)
+        .bind(user_id)
+        .fetch_one(&mut **transaction)
+        .await
+        .map_err(|error| database_error(error, "Failed to load existing vault access"))?;
+        if has_access {
+            continue;
+        }
+        if !is_current_vault_key(
+            transaction,
+            &pending_key.vault_id,
+            pending_key.vault_key_version,
+        )
+        .await?
+        {
+            query("INSERT INTO vault_access_skipped (vault_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING")
+                .bind(&pending_key.vault_id)
+                .bind(user_id)
+                .execute(&mut **transaction)
+                .await
+                .map_err(|error| database_error(error, "Failed to record a skipped Vault"))?;
+            continue;
+        }
+        query("INSERT INTO vault_key (id, vault_id, user_id, encrypted_vault_key, role) VALUES ($1, $2, $3, $4, $5::vault_role)")
+            .bind(generate_resource_id("vault_key"))
+            .bind(&pending_key.vault_id)
+            .bind(user_id)
+            .bind(&pending_key.encrypted_vault_key)
+            .bind(role.vault_role())
+            .execute(&mut **transaction)
+            .await
+            .map_err(|error| database_error(error, "Failed to provision vault access"))?;
+    }
+    Ok(())
 }
 
 pub(crate) async fn decline_invitation(
@@ -759,6 +788,7 @@ pub(crate) fn normalize_pending_vault_keys(
         normalized.push(PendingVaultKeyEntry {
             vault_id,
             encrypted_vault_key,
+            vault_key_version: entry.vault_key_version,
         });
     }
 

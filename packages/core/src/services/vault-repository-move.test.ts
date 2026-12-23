@@ -27,6 +27,7 @@ function vaultKey(vaultId: string, vaultName: string) {
 		vaultIcon: "lock",
 		vaultImageUrl: null,
 		encryptedVaultKey: "",
+		keyVersion: 1,
 		role: "owner" as const,
 	};
 }
@@ -143,6 +144,7 @@ describe("VaultRepository.moveItem", () => {
 			algorithm: "AES-GCM",
 			encryptionVersion: 2,
 			encryptedByUserId: USER_ID,
+			vaultKeyVersion: 1,
 		};
 
 		await repo.moveItem("item_1", "vault_2", payload, { title: "Item" });
@@ -170,6 +172,7 @@ describe("VaultRepository.moveItem", () => {
 			algorithm: "AES-GCM",
 			encryptionVersion: 2,
 			encryptedByUserId: USER_ID,
+			vaultKeyVersion: 1,
 		};
 
 		await repo.upsertEncrypted(

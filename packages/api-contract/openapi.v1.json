@@ -8246,6 +8246,16 @@
               }
             }
           },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Too Many Requests",
             "headers": {
@@ -8370,6 +8380,16 @@
           },
           "401": {
             "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -12473,7 +12493,8 @@
         "type": "object",
         "required": [
           "role",
-          "encryptedVaultKey"
+          "encryptedVaultKey",
+          "vaultKeyVersion"
         ],
         "properties": {
           "encryptedVaultKey": {
@@ -12482,6 +12503,11 @@
           },
           "role": {
             "$ref": "#/components/schemas/VaultRole"
+          },
+          "vaultKeyVersion": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
           }
         },
         "additionalProperties": false
@@ -12737,6 +12763,8 @@
       "AttachmentUploadBody": {
         "type": "object",
         "required": [
+          "vaultId",
+          "vaultKeyVersion",
           "fileName",
           "contentType",
           "fileSize"
@@ -12751,6 +12779,14 @@
           "fileSize": {
             "type": "integer",
             "format": "int32"
+          },
+          "vaultId": {
+            "type": "string"
+          },
+          "vaultKeyVersion": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
           }
         },
         "additionalProperties": false
@@ -12905,12 +12941,18 @@
           "vaultName",
           "vaultType",
           "encryptedVaultKey",
+          "keyVersion",
           "role"
         ],
         "properties": {
           "encryptedVaultKey": {
             "type": "string",
             "maxLength": 65536
+          },
+          "keyVersion": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
           },
           "role": {
             "$ref": "#/components/schemas/VaultRole"
@@ -13378,6 +13420,7 @@
       "BulkImportBody": {
         "type": "object",
         "required": [
+          "vaultKeyVersion",
           "items"
         ],
         "properties": {
@@ -13387,6 +13430,12 @@
               "$ref": "#/components/schemas/BulkImportItemInput"
             },
             "maxItems": 200
+          },
+          "vaultKeyVersion": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The version of the Vault key every Item is encrypted with.",
+            "minimum": 1
           }
         },
         "additionalProperties": false
@@ -13480,6 +13529,8 @@
       "CreateAttachmentBody": {
         "type": "object",
         "required": [
+          "vaultId",
+          "vaultKeyVersion",
           "attachmentId",
           "storageKey",
           "encryptedAttachmentKey",
@@ -13531,6 +13582,14 @@
           },
           "storageKey": {
             "type": "string"
+          },
+          "vaultId": {
+            "type": "string"
+          },
+          "vaultKeyVersion": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
           }
         },
         "additionalProperties": false
@@ -13549,6 +13608,7 @@
       "CreateItemBody": {
         "type": "object",
         "required": [
+          "vaultKeyVersion",
           "category",
           "encryptedData",
           "encryptionIv",
@@ -13567,6 +13627,12 @@
           },
           "encryptionIv": {
             "type": "string"
+          },
+          "vaultKeyVersion": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The version of the Vault key the ciphertext is encrypted with.",
+            "minimum": 1
           }
         },
         "additionalProperties": false
@@ -13799,12 +13865,18 @@
                 "vaultName",
                 "vaultType",
                 "encryptedVaultKey",
+                "keyVersion",
                 "role"
               ],
               "properties": {
                 "encryptedVaultKey": {
                   "type": "string",
                   "maxLength": 65536
+                },
+                "keyVersion": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 1
                 },
                 "role": {
                   "$ref": "#/components/schemas/VaultRole"
@@ -14141,7 +14213,8 @@
                 "name",
                 "email",
                 "role",
-                "joinedAt"
+                "joinedAt",
+                "skippedVaults"
               ],
               "properties": {
                 "email": {
@@ -14155,6 +14228,13 @@
                 },
                 "role": {
                   "$ref": "#/components/schemas/TeamRole"
+                },
+                "skippedVaults": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Vaults this person joined without, because their key had been replaced since the invitation."
                 },
                 "userId": {
                   "type": "string"
@@ -14492,6 +14572,7 @@
                 "role",
                 "itemCount",
                 "encryptedVaultKey",
+                "keyVersion",
                 "createdById"
               ],
               "properties": {
@@ -14519,6 +14600,11 @@
                 "itemCount": {
                   "type": "string",
                   "pattern": "^(0|[1-9][0-9]*)$"
+                },
+                "keyVersion": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 1
                 },
                 "name": {
                   "type": "string"
@@ -14759,7 +14845,8 @@
         "type": "object",
         "required": [
           "vaultId",
-          "encryptedVaultKey"
+          "encryptedVaultKey",
+          "vaultKeyVersion"
         ],
         "properties": {
           "encryptedVaultKey": {
@@ -14768,6 +14855,11 @@
           },
           "vaultId": {
             "type": "string"
+          },
+          "vaultKeyVersion": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
           }
         },
         "additionalProperties": false
@@ -14858,7 +14950,8 @@
           "ATTACHMENT_STAGING_MISMATCH",
           "ATTACHMENT_STAGING_BUSY",
           "ATTACHMENT_AUTHORITY_STALE",
-          "ATTACHMENT_QUOTA_EXCEEDED"
+          "ATTACHMENT_QUOTA_EXCEEDED",
+          "VAULT_KEY_SUPERSEDED"
         ]
       },
       "EventSource": {
@@ -14949,7 +15042,8 @@
           "invalid_ciphertext",
           "vault_access_denied",
           "vault_read_only",
-          "item_id_conflict"
+          "item_id_conflict",
+          "vault_key_superseded"
         ]
       },
       "ImportItemsOperationResult": {
@@ -16007,7 +16101,8 @@
           "source_vault_mismatch",
           "target_vault_access_denied",
           "target_vault_read_only",
-          "attachment_state_conflict"
+          "attachment_state_conflict",
+          "vault_key_superseded"
         ]
       },
       "PageCursor": {
@@ -16104,7 +16199,8 @@
         "type": "object",
         "required": [
           "vaultId",
-          "encryptedVaultKey"
+          "encryptedVaultKey",
+          "vaultKeyVersion"
         ],
         "properties": {
           "encryptedVaultKey": {
@@ -16113,6 +16209,11 @@
           },
           "vaultId": {
             "type": "string"
+          },
+          "vaultKeyVersion": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
           }
         },
         "additionalProperties": false
@@ -17432,7 +17533,8 @@
           "name",
           "email",
           "role",
-          "joinedAt"
+          "joinedAt",
+          "skippedVaults"
         ],
         "properties": {
           "email": {
@@ -17446,6 +17548,13 @@
           },
           "role": {
             "$ref": "#/components/schemas/TeamRole"
+          },
+          "skippedVaults": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Vaults this person joined without, because their key had been replaced since the invitation."
           },
           "userId": {
             "type": "string"
@@ -17627,6 +17736,8 @@
       "UpdateAttachmentBody": {
         "type": "object",
         "required": [
+          "vaultId",
+          "vaultKeyVersion",
           "encryptedName",
           "encryptionIv",
           "encryptionAlgorithm"
@@ -17640,12 +17751,24 @@
           },
           "encryptionIv": {
             "type": "string"
+          },
+          "vaultId": {
+            "type": "string"
+          },
+          "vaultKeyVersion": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
           }
         },
         "additionalProperties": false
       },
       "UpdateItemBody": {
         "type": "object",
+        "required": [
+          "vaultId",
+          "vaultKeyVersion"
+        ],
         "properties": {
           "encryptedData": {
             "type": [
@@ -17665,6 +17788,15 @@
               "string",
               "null"
             ]
+          },
+          "vaultId": {
+            "type": "string",
+            "description": "The Vault the ciphertext is encrypted for."
+          },
+          "vaultKeyVersion": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
           }
         },
         "additionalProperties": false
@@ -17969,6 +18101,7 @@
           "role",
           "itemCount",
           "encryptedVaultKey",
+          "keyVersion",
           "createdById"
         ],
         "properties": {
@@ -17996,6 +18129,11 @@
           "itemCount": {
             "type": "string",
             "pattern": "^(0|[1-9][0-9]*)$"
+          },
+          "keyVersion": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
           },
           "name": {
             "type": "string"

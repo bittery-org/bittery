@@ -28,7 +28,7 @@ export type ServerVaultSummary = Pick<
 >;
 
 export type ServerVaultListEntry = ServerVaultSummary &
-	Pick<Vault, "encryptedVaultKey" | "role">;
+	Pick<Vault, "encryptedVaultKey" | "keyVersion" | "role">;
 
 /** Wire DTO returned as part of signup and recovery auth payloads. */
 export type ServerAuthVaultKeyEntry = AuthVaultKey;
@@ -61,6 +61,7 @@ function toCanonicalVaultKeyEntry(
 		vaultIcon: input.vaultIcon,
 		vaultImageUrl: input.vaultImageUrl,
 		encryptedVaultKey: input.encryptedVaultKey,
+		keyVersion: input.keyVersion,
 		role: decodeVaultRole(input.role),
 	};
 }
@@ -74,6 +75,7 @@ export function toVaultKeyEntry(vault: ServerVaultListEntry): VaultKeyEntry {
 		vaultImageUrl: vault.imageUrl,
 		vaultType: vault.vaultType,
 		encryptedVaultKey: vault.encryptedVaultKey,
+		keyVersion: vault.keyVersion,
 		role: vault.role,
 	});
 }

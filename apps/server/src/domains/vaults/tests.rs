@@ -2054,7 +2054,7 @@ async fn move_serializes_a_stale_source_attachment_update_without_aad_overwrite(
             let update_done = competing_done.clone();
             let update_request = async {
                 wait_for_advisory_waiters(&app.pool, 1).await;
-                let response = app.api_json(Method::PATCH, "/api/v1/attachments/move_attachment", Some(json!({
+                let response = app.api_json(Method::PATCH, "/api/v1/attachments/move_attachment", Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1,
                     "encryptedName": "stale-source-name",
                     "encryptionIv": "stale-source-iv",
                     "encryptionAlgorithm": "AES-GCM-AAD-V1"
@@ -2113,7 +2113,7 @@ async fn rename_committed_before_move_advances_item_revision_and_move_rejects() 
             let rename = app.api_json(
                 Method::PATCH,
                 "/api/v1/attachments/move_attachment",
-                Some(json!({
+                Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1,
                     "encryptedName": "newer-source-name",
                     "encryptionIv": "newer-source-iv",
                     "encryptionAlgorithm": "AES-GCM-AAD-V1"
@@ -2249,7 +2249,7 @@ async fn move_serializes_a_concurrent_attachment_create_without_source_phantom()
                 .await
                 .unwrap();
             let session = app.issue_session(&fixture.owner_user_id).await;
-            let upload = app.api_json(Method::POST, &format!("/api/v1/items/{}/attachment-uploads", fixture.movable_item_id), Some(json!({"fileName":"new.enc","contentType":"application/octet-stream","fileSize":16})), authenticated_json_headers(&session.token)).await;
+            let upload = app.api_json(Method::POST, &format!("/api/v1/items/{}/attachment-uploads", fixture.movable_item_id), Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1,"fileName":"new.enc","contentType":"application/octet-stream","fileSize":16})), authenticated_json_headers(&session.token)).await;
             assert_eq!(upload.status, StatusCode::OK, "{}", upload.body);
             let operation_id = "move-before-phantom-create";
             let manifest = app.api_json(Method::PUT, &format!("/api/v1/operations/{operation_id}/attachment-move-manifest"), Some(attachment_move_manifest_body(&fixture)), authenticated_json_headers(&session.token)).await;
@@ -2261,7 +2261,7 @@ async fn move_serializes_a_concurrent_attachment_create_without_source_phantom()
             let create_done = competing_done.clone();
             let create_request = async {
                 wait_for_advisory_waiters(&app.pool, 1).await;
-                let response = app.api_json(Method::POST, &format!("/api/v1/items/{}/attachments", fixture.movable_item_id), Some(json!({
+                let response = app.api_json(Method::POST, &format!("/api/v1/items/{}/attachments", fixture.movable_item_id), Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1,
                     "attachmentId": upload.body["attachmentId"], "storageKey": upload.body["key"],
                     "encryptedAttachmentKey":"new-key", "attachmentKeyIv":"new-key-iv", "attachmentKeyAlgorithm":"AES-GCM-AAD-V1",
                     "envelopeVersion":1, "encryptedName":"new-name", "encryptedContentType":"new-type",
@@ -3730,7 +3730,7 @@ async fn item_create_audit_failure_rolls_back_mutation() {
                     "/api/v1/vaults/{}/items/{item_id}",
                     fixture.owner_personal_vault_id
                 ),
-                Some(json!({
+                Some(json!({ "vaultKeyVersion": 1,
                     "category": "login",
                     "encryptedData": "atomic-audit-data",
                     "encryptionIv": "atomic-audit-iv",
@@ -3791,7 +3791,7 @@ async fn create_item_rolls_back_when_a_late_operation_step_fails() {
                         "/api/v1/vaults/{}/items/{item_id}",
                         fixture.owner_personal_vault_id
                     ),
-                    Some(json!({
+                    Some(json!({ "vaultKeyVersion": 1,
                         "category": "login",
                         "encryptedData": "atomic-ciphertext",
                         "encryptionIv": "atomic-iv",
@@ -3847,20 +3847,20 @@ async fn vault_item_mutation_handlers_manage_item_lifecycle() {
             let imported_item_b = "vault_import_item_b";
 
             let empty_import_response = app
-                .api_json(Method::POST, &format!("/api/v1/vaults/{}/item-imports", fixture.owner_personal_vault_id), Some(json!({ "items": [] })), idempotency_headers(&owner_session.token, "lifecycle-empty-import"))
+                .api_json(Method::POST, &format!("/api/v1/vaults/{}/item-imports", fixture.owner_personal_vault_id), Some(json!({ "vaultKeyVersion": 1, "items": [] })), idempotency_headers(&owner_session.token, "lifecycle-empty-import"))
                 .await;
             empty_import_response.assert_contract_status();
             assert_eq!(empty_import_response.body["kind"], json!("import_items"));
             assert_eq!(empty_import_response.body["result"]["importedCount"], json!(0));
 
             let create_item_response = app
-                .api_json(Method::PUT, &format!("/api/v1/vaults/{}/items/{}", fixture.owner_personal_vault_id, created_item_id), Some(json!({ "category": "login", "encryptedData": "created-encrypted-data", "encryptionIv": "created-iv", "encryptionAlgorithm": "aes-gcm" })), idempotency_headers(&owner_session.token, "lifecycle-create-item"))
+                .api_json(Method::PUT, &format!("/api/v1/vaults/{}/items/{}", fixture.owner_personal_vault_id, created_item_id), Some(json!({ "vaultKeyVersion": 1, "category": "login", "encryptedData": "created-encrypted-data", "encryptionIv": "created-iv", "encryptionAlgorithm": "aes-gcm" })), idempotency_headers(&owner_session.token, "lifecycle-create-item"))
                 .await;
             create_item_response.assert_contract_status();
             assert_eq!(create_item_response.body["result"]["itemId"], json!(created_item_id));
 
             let bulk_import_response = app
-                .api_json(Method::POST, &format!("/api/v1/vaults/{}/item-imports", fixture.owner_personal_vault_id), Some(json!({ "items": [
+                .api_json(Method::POST, &format!("/api/v1/vaults/{}/item-imports", fixture.owner_personal_vault_id), Some(json!({ "vaultKeyVersion": 1, "items": [
                             {
                                 "itemId": imported_item_a,
                                 "category": "login",
@@ -3888,7 +3888,7 @@ async fn vault_item_mutation_handlers_manage_item_lifecycle() {
                 .await
                 .expect("active item version should load");
             let update_response = app
-                .api_json(Method::PATCH, &format!("/api/v1/items/{}", fixture.active_item_id), Some(json!({ "encryptedData": "active-encrypted-data-updated", "encryptionIv": "active-iv-updated" })), idempotent_item_headers(&owner_session.token, current_version, "lifecycle-update-item"))
+                .api_json(Method::PATCH, &format!("/api/v1/items/{}", fixture.active_item_id), Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "encryptedData": "active-encrypted-data-updated", "encryptionIv": "active-iv-updated" })), idempotent_item_headers(&owner_session.token, current_version, "lifecycle-update-item"))
                 .await;
             update_response.assert_contract_status();
             assert_applied(&update_response.body, "update_item", &fixture.active_item_id, current_version + 1);
@@ -3987,7 +3987,7 @@ async fn rest_item_mutations_require_and_advance_strong_versions() {
                 .api_json(
                     Method::PATCH,
                     &item_uri,
-                    Some(json!({ "encryptedData": "must-not-write" })),
+                    Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "encryptedData": "must-not-write" })),
                     headers.clone(),
                 )
                 .await;
@@ -4005,7 +4005,7 @@ async fn rest_item_mutations_require_and_advance_strong_versions() {
                 .api_json(
                     Method::PATCH,
                     &item_uri,
-                    Some(json!({ "encryptedData": "must-not-write" })),
+                    Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "encryptedData": "must-not-write" })),
                     with_if_match(headers.clone(), 1),
                 )
                 .await;
@@ -4019,7 +4019,7 @@ async fn rest_item_mutations_require_and_advance_strong_versions() {
                 .api_json(
                     Method::PATCH,
                     &item_uri,
-                    Some(json!({ "encryptedData": "stale-write" })),
+                    Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "encryptedData": "stale-write" })),
                     idempotent_item_headers(
                         &owner_session.token,
                         99,
@@ -4055,7 +4055,7 @@ async fn rest_item_mutations_require_and_advance_strong_versions() {
                 .api_json(
                     Method::PATCH,
                     &item_uri,
-                    Some(json!({ "encryptedData": "version-two" })),
+                    Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "encryptedData": "version-two" })),
                     idempotent_item_headers(&owner_session.token, 1, "strong-version-update"),
                 )
                 .await;
@@ -4221,7 +4221,7 @@ async fn attachment_update_event_names_the_parent_item() {
             .api_json(
                 Method::PATCH,
                 &format!("/api/v1/attachments/{}", fixture.attachment_id),
-                Some(json!({
+                Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1,
                     "encryptedName": "renamed-attachment",
                     "encryptionIv": "renamed-iv",
                     "encryptionAlgorithm": "aes-gcm"
@@ -4255,7 +4255,7 @@ async fn item_encryption_context_tracks_ciphertext_not_metadata_revisions() {
             .api_json(
                 Method::PUT,
                 &format!("/api/v1/vaults/{}/items/{item_id}", fixture.main_vault_id),
-                Some(json!({
+                Some(json!({ "vaultKeyVersion": 1,
                     "category": "login",
                     "encryptedData": "created-ciphertext",
                     "encryptionIv": "created-iv",
@@ -4321,7 +4321,7 @@ async fn item_encryption_context_tracks_ciphertext_not_metadata_revisions() {
             .api_json(
                 Method::PATCH,
                 &item_uri,
-                Some(json!({
+                Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1,
                     "encryptedData": "member-ciphertext",
                     "encryptionIv": "member-iv"
                 })),
@@ -4437,7 +4437,7 @@ async fn queued_item_create_replays_a_lost_success_without_duplicate_side_effect
             "/api/v1/vaults/{}/items/{item_id}",
             fixture.main_vault_id
         );
-        let body = json!({
+        let body = json!({ "vaultKeyVersion": 1,
             "category": "login",
             "encryptedData": "queued-create-ciphertext",
             "encryptionIv": "queued-create-iv",
@@ -4605,7 +4605,7 @@ async fn create_item_retains_a_semantic_rejection_even_after_authorization_chang
         let session = app.issue_session(&fixture.readonly_user_id).await;
         let item_id = "item_retained_rejection";
         let uri = format!("/api/v1/vaults/{}/items/{item_id}", fixture.main_vault_id);
-        let body = json!({
+        let body = json!({ "vaultKeyVersion": 1,
             "category": "login",
             "encryptedData": "rejected-ciphertext",
             "encryptionIv": "rejected-iv",
@@ -4679,7 +4679,7 @@ async fn create_item_requires_an_operation_id_before_semantic_execution() {
             .api_json(
                 Method::PUT,
                 &format!("/api/v1/vaults/{}/items/{item_id}", fixture.main_vault_id),
-                Some(json!({
+                Some(json!({ "vaultKeyVersion": 1,
                     "category": "login",
                     "encryptedData": "ciphertext",
                     "encryptionIv": "iv",
@@ -4746,7 +4746,7 @@ async fn concurrent_queued_item_create_executes_once_and_then_replays() {
             "/api/v1/vaults/{}/items/{item_id}",
             fixture.main_vault_id
         );
-        let body = json!({
+        let body = json!({ "vaultKeyVersion": 1,
             "category": "login",
             "encryptedData": "concurrent-create",
             "encryptionIv": "concurrent-iv",
@@ -4804,7 +4804,7 @@ async fn different_operations_racing_for_one_item_retain_applied_and_rejected_ou
         let session = app.issue_session(&fixture.owner_user_id).await;
         let item_id = "item_different_operation_race";
         let uri = format!("/api/v1/vaults/{}/items/{item_id}", fixture.main_vault_id);
-        let body = json!({
+        let body = json!({ "vaultKeyVersion": 1,
             "category": "login",
             "encryptedData": "race-ciphertext",
             "encryptionIv": "race-iv",
@@ -4867,7 +4867,7 @@ async fn vault_item_mutation_handlers_reject_invalid_state_and_access() {
             let readonly_session = app.issue_session(&fixture.readonly_user_id).await;
 
             let readonly_create_response = app
-                .api_json(Method::PUT, &format!("/api/v1/vaults/{}/items/{}", fixture.main_vault_id, "item_explicit_request"), Some(json!({ "category": "login", "encryptedData": "enc", "encryptionIv": "iv", "encryptionAlgorithm": "aes-gcm" })), idempotency_headers(&readonly_session.token, "readonly-create-item"))
+                .api_json(Method::PUT, &format!("/api/v1/vaults/{}/items/{}", fixture.main_vault_id, "item_explicit_request"), Some(json!({ "vaultKeyVersion": 1, "category": "login", "encryptedData": "enc", "encryptionIv": "iv", "encryptionAlgorithm": "aes-gcm" })), idempotency_headers(&readonly_session.token, "readonly-create-item"))
                 .await;
             readonly_create_response.assert_contract_status();
             assert_rejected(
@@ -4877,7 +4877,7 @@ async fn vault_item_mutation_handlers_reject_invalid_state_and_access() {
             );
 
             let readonly_update_response = app
-                .api_json(Method::PATCH, &format!("/api/v1/items/{}", fixture.active_item_id), Some(json!({ "encryptedData": "enc" })), idempotent_item_headers(&readonly_session.token, 1, "readonly-update-item"))
+                .api_json(Method::PATCH, &format!("/api/v1/items/{}", fixture.active_item_id), Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "encryptedData": "enc" })), idempotent_item_headers(&readonly_session.token, 1, "readonly-update-item"))
                 .await;
             readonly_update_response.assert_contract_status();
             assert_rejected(
@@ -4887,7 +4887,7 @@ async fn vault_item_mutation_handlers_reject_invalid_state_and_access() {
             );
 
             let duplicate_import_response = app
-                .api_json(Method::POST, &format!("/api/v1/vaults/{}/item-imports", fixture.owner_personal_vault_id), Some(json!({ "items": [
+                .api_json(Method::POST, &format!("/api/v1/vaults/{}/item-imports", fixture.owner_personal_vault_id), Some(json!({ "vaultKeyVersion": 1, "items": [
                             {
                                 "itemId": "duplicate_item",
                                 "category": "login",
@@ -4914,7 +4914,7 @@ async fn vault_item_mutation_handlers_reject_invalid_state_and_access() {
             );
 
             let stale_update_response = app
-                .api_json(Method::PATCH, &format!("/api/v1/items/{}", fixture.active_item_id), Some(json!({ "encryptedData": "stale-update" })), idempotent_item_headers(&owner_session.token, 99, "stale-update-item"))
+                .api_json(Method::PATCH, &format!("/api/v1/items/{}", fixture.active_item_id), Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "encryptedData": "stale-update" })), idempotent_item_headers(&owner_session.token, 99, "stale-update-item"))
                 .await;
             stale_update_response.assert_contract_status();
             assert_rejected(
@@ -5057,8 +5057,12 @@ async fn item_operation_cases(
             kind: "update_item",
             method: Method::PATCH,
             path: "/api/v1/items/case_update_item".into(),
-            body: Some(json!({ "encryptedData": "case-updated", "encryptionIv": "case-iv" })),
-            other_bytes: Some(json!({ "encryptedData": "case-other", "encryptionIv": "case-iv" })),
+            body: Some(
+                json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "encryptedData": "case-updated", "encryptionIv": "case-iv" }),
+            ),
+            other_bytes: Some(
+                json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "encryptedData": "case-other", "encryptionIv": "case-iv" }),
+            ),
             other_precondition: 2,
             item_id: "case_update_item".into(),
             expected_version: 1,
@@ -7158,7 +7162,7 @@ async fn item_operations_prove_their_closed_rejection_sets() {
             (
                 Method::PATCH,
                 format!("/api/v1/items/{missing}"),
-                Some(json!({ "encryptedData": "enc" })),
+                Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "encryptedData": "enc" })),
                 "update_item",
             ),
             (
@@ -7343,7 +7347,7 @@ async fn item_operations_prove_their_closed_rejection_sets() {
             .api_json(
                 Method::PATCH,
                 &format!("/api/v1/items/{}", fixture.active_item_id),
-                Some(json!({ "encryptedData": oversized })),
+                Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "encryptedData": oversized })),
                 idempotent_item_headers(&owner.token, 1, "oversized-update"),
             )
             .await;
@@ -7626,7 +7630,7 @@ async fn vault_key_write_routes_reject_oversized_keys() {
                     "/api/v1/vaults/{}/members/{}",
                     fixture.main_vault_id, fixture.addable_user_id
                 ),
-                json!({ "role": "member", "encryptedVaultKey": oversized }),
+                json!({ "vaultKeyVersion": 1, "role": "member", "encryptedVaultKey": oversized }),
                 headers,
             ),
         ];
@@ -7667,7 +7671,7 @@ async fn vault_attachment_handlers_cover_presign_and_access_paths() {
 				let member_headers = authenticated_json_headers(&member_session.token);
 
 				let invalid_attachment_upload_response = app
-					.api_json(Method::POST, &format!("/api/v1/items/{}/attachment-uploads", fixture.active_item_id), Some(json!({ "fileName": "   ", "contentType": "application/octet-stream", "fileSize": 4 })), owner_headers.clone())
+					.api_json(Method::POST, &format!("/api/v1/items/{}/attachment-uploads", fixture.active_item_id), Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "fileName": "   ", "contentType": "application/octet-stream", "fileSize": 4 })), owner_headers.clone())
 					.await;
 				invalid_attachment_upload_response.assert_contract_status();
 				assert_handler_error(
@@ -7677,7 +7681,7 @@ async fn vault_attachment_handlers_cover_presign_and_access_paths() {
 				);
 
 				let attachment_upload_response = app
-					.api_json(Method::POST, &format!("/api/v1/items/{}/attachment-uploads", fixture.active_item_id), Some(json!({ "fileName": "attachment.bin", "contentType": "application/octet-stream", "fileSize": 4 })), owner_headers.clone())
+					.api_json(Method::POST, &format!("/api/v1/items/{}/attachment-uploads", fixture.active_item_id), Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "fileName": "attachment.bin", "contentType": "application/octet-stream", "fileSize": 4 })), owner_headers.clone())
 					.await;
 				attachment_upload_response.assert_contract_status();
 				let attachment_upload_key = attachment_upload_response.body["key"]
@@ -7699,7 +7703,7 @@ async fn vault_attachment_handlers_cover_presign_and_access_paths() {
 				assert_eq!(pending_storage_size, 102);
 
 				let invalid_envelope_version = app
-					.api_json(Method::POST, &format!("/api/v1/items/{}/attachments", fixture.active_item_id), Some(json!({ "attachmentId": "attachment_pending", "storageKey": "invalid-key", "encryptedAttachmentKey": "encrypted-attachment-key", "attachmentKeyIv": "attachment-key-iv", "attachmentKeyAlgorithm": "aes-gcm", "envelopeVersion": 0, "encryptedName": "encrypted-name", "encryptedContentType": "encrypted-content-type", "encryptionIv": "attachment-iv", "encryptedContentTypeIv": "content-type-iv", "encryptionAlgorithm": "aes-gcm", "fileSize": 4 })), owner_headers.clone())
+					.api_json(Method::POST, &format!("/api/v1/items/{}/attachments", fixture.active_item_id), Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "attachmentId": "attachment_pending", "storageKey": "invalid-key", "encryptedAttachmentKey": "encrypted-attachment-key", "attachmentKeyIv": "attachment-key-iv", "attachmentKeyAlgorithm": "aes-gcm", "envelopeVersion": 0, "encryptedName": "encrypted-name", "encryptedContentType": "encrypted-content-type", "encryptionIv": "attachment-iv", "encryptedContentTypeIv": "content-type-iv", "encryptionAlgorithm": "aes-gcm", "fileSize": 4 })), owner_headers.clone())
 					.await;
 				invalid_envelope_version.assert_contract_status();
 				assert_handler_error(
@@ -7709,7 +7713,7 @@ async fn vault_attachment_handlers_cover_presign_and_access_paths() {
 				);
 
 				let create_attachment_response = app
-					.api_json(Method::POST, &format!("/api/v1/items/{}/attachments", fixture.active_item_id), Some(json!({ "attachmentId": "attachment_pending", "storageKey": "invalid-key", "encryptedAttachmentKey": "encrypted-attachment-key", "attachmentKeyIv": "attachment-key-iv", "attachmentKeyAlgorithm": "aes-gcm", "envelopeVersion": 1, "encryptedName": "encrypted-name", "encryptedContentType": "encrypted-content-type", "encryptionIv": "attachment-iv", "encryptedContentTypeIv": "content-type-iv", "encryptionAlgorithm": "aes-gcm", "fileSize": 4 })), owner_headers.clone())
+					.api_json(Method::POST, &format!("/api/v1/items/{}/attachments", fixture.active_item_id), Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "attachmentId": "attachment_pending", "storageKey": "invalid-key", "encryptedAttachmentKey": "encrypted-attachment-key", "attachmentKeyIv": "attachment-key-iv", "attachmentKeyAlgorithm": "aes-gcm", "envelopeVersion": 1, "encryptedName": "encrypted-name", "encryptedContentType": "encrypted-content-type", "encryptionIv": "attachment-iv", "encryptedContentTypeIv": "content-type-iv", "encryptionAlgorithm": "aes-gcm", "fileSize": 4 })), owner_headers.clone())
 					.await;
 				create_attachment_response.assert_contract_status();
 				assert_handler_error(
@@ -7748,7 +7752,7 @@ async fn vault_attachment_handlers_cover_presign_and_access_paths() {
 				.expect("original Attachment key authority should load");
 
 				let update_attachment_response = app
-					.api_json(Method::PATCH, &format!("/api/v1/attachments/{}", fixture.attachment_id), Some(json!({ "encryptedName": "first-renamed-encrypted-name", "encryptionIv": "first-renamed-attachment-iv", "encryptionAlgorithm": "first-rename-algorithm" })), owner_headers.clone())
+					.api_json(Method::PATCH, &format!("/api/v1/attachments/{}", fixture.attachment_id), Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "encryptedName": "first-renamed-encrypted-name", "encryptionIv": "first-renamed-attachment-iv", "encryptionAlgorithm": "first-rename-algorithm" })), owner_headers.clone())
 					.await;
 				update_attachment_response.assert_contract_status();
 				let first_renamed_authority: (String, String, String, i32, String, String, String) = query_as(
@@ -7771,7 +7775,7 @@ async fn vault_attachment_handlers_cover_presign_and_access_paths() {
 					"first Rename must not replace Attachment key-envelope authority",
 				);
 				let second_update_attachment_response = app
-					.api_json(Method::PATCH, &format!("/api/v1/attachments/{}", fixture.attachment_id), Some(json!({ "encryptedName": "second-renamed-encrypted-name", "encryptionIv": "second-renamed-attachment-iv", "encryptionAlgorithm": "second-rename-algorithm" })), owner_headers.clone())
+					.api_json(Method::PATCH, &format!("/api/v1/attachments/{}", fixture.attachment_id), Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "encryptedName": "second-renamed-encrypted-name", "encryptionIv": "second-renamed-attachment-iv", "encryptionAlgorithm": "second-rename-algorithm" })), owner_headers.clone())
 					.await;
 				second_update_attachment_response.assert_contract_status();
 				let renamed_authority: (String, String, String, i32, String, String, String) = query_as(
@@ -7966,7 +7970,7 @@ async fn vault_member_handlers_manage_members() {
                     "/api/v1/vaults/{}/members/{}",
                     fixture.main_vault_id, fixture.addable_user_id
                 ),
-                Some(json!({ "role": "member", "encryptedVaultKey": "addable-member-key" })),
+                Some(json!({ "vaultKeyVersion": 1, "role": "member", "encryptedVaultKey": "addable-member-key" })),
                 owner_headers.clone(),
             )
             .await;
@@ -8076,7 +8080,7 @@ async fn vault_member_handlers_reject_invalid_and_forbidden_requests() {
                         "/api/v1/vaults/{}/members/{}",
                         fixture.main_vault_id, fixture.outsider_user_id
                     ),
-                    Some(json!({ "role": "member", "encryptedVaultKey": "outsider-key" })),
+                    Some(json!({ "vaultKeyVersion": 1, "role": "member", "encryptedVaultKey": "outsider-key" })),
                     owner_headers.clone(),
                 )
                 .await;
@@ -8180,7 +8184,7 @@ async fn import_items_applies_an_empty_batch_without_audit_or_vault_event() {
             .api_json(
                 Method::POST,
                 &format!("/api/v1/vaults/{vault_id}/item-imports"),
-                Some(json!({ "items": [] })),
+                Some(json!({ "vaultKeyVersion": 1, "items": [] })),
                 idempotency_headers(&session.token, operation_id),
             )
             .await;
@@ -8221,7 +8225,7 @@ async fn import_items_applies_an_empty_batch_without_audit_or_vault_event() {
             .api_json(
                 Method::POST,
                 &format!("/api/v1/vaults/{vault_id}/item-imports"),
-                Some(json!({ "items": [] })),
+                Some(json!({ "vaultKeyVersion": 1, "items": [] })),
                 idempotency_headers(&session.token, operation_id),
             )
             .await;
@@ -8238,7 +8242,7 @@ async fn import_items_applies_an_empty_batch_without_audit_or_vault_event() {
                 Method::POST,
                 &format!("/api/v1/vaults/{vault_id}/item-imports"),
                 Some(
-                    json!({ "items": [import_item("import_empty_reuse", "login", false, "enc")] }),
+                    json!({ "vaultKeyVersion": 1, "items": [import_item("import_empty_reuse", "login", false, "enc")] }),
                 ),
                 idempotency_headers(&session.token, operation_id),
             )
@@ -8276,7 +8280,7 @@ async fn import_items_applies_one_nonempty_batch_atomically() {
                 )
             })
             .collect();
-        let body = json!({ "items": items });
+        let body = json!({ "vaultKeyVersion": 1, "items": items });
 
         let response = app
             .api_json(
@@ -8355,7 +8359,7 @@ async fn import_items_applies_one_nonempty_batch_atomically() {
             .api_json(
                 Method::POST,
                 &format!("/api/v1/vaults/{vault_id}/item-imports"),
-                Some(json!({ "items": [import_item("import_batch_item_c", "login", false, "import-c")] })),
+                Some(json!({ "vaultKeyVersion": 1, "items": [import_item("import_batch_item_c", "login", false, "import-c")] })),
                 idempotency_headers(&session.token, operation_id),
             )
             .await;
@@ -8387,7 +8391,7 @@ async fn import_items_requires_a_stable_operation_id() {
             .api_json(
                 Method::POST,
                 &format!("/api/v1/vaults/{vault_id}/item-imports"),
-                Some(json!({ "items": [import_item("import_headerless_item", "login", false, "x")] })),
+                Some(json!({ "vaultKeyVersion": 1, "items": [import_item("import_headerless_item", "login", false, "x")] })),
                 authenticated_json_headers(&session.token),
             )
             .await;
@@ -8459,7 +8463,7 @@ async fn import_items_rejections_are_terminal_and_replayable() {
             ),
         ] {
             let operation_id = format!("import-reject-{name}");
-            let body = json!({ "items": items });
+            let body = json!({ "vaultKeyVersion": 1, "items": items });
             let expected = json!({
                 "kind": "import_items",
                 "operationId": operation_id,
@@ -8531,7 +8535,7 @@ async fn import_items_refuses_a_batch_beyond_its_item_bound() {
             .api_json(
                 Method::POST,
                 &format!("/api/v1/vaults/{vault_id}/item-imports"),
-                Some(json!({ "items": over })),
+                Some(json!({ "vaultKeyVersion": 1, "items": over })),
                 idempotency_headers(&session.token, operation_id),
             )
             .await;
@@ -8554,7 +8558,7 @@ async fn import_items_refuses_a_batch_beyond_its_item_bound() {
             .api_json(
                 Method::POST,
                 &format!("/api/v1/vaults/{vault_id}/item-imports"),
-                Some(json!({ "items": at_bound })),
+                Some(json!({ "vaultKeyVersion": 1, "items": at_bound })),
                 idempotency_headers(&session.token, "import-at-bound"),
             )
             .await;
@@ -8586,10 +8590,11 @@ fn import_executor_input(
     items: &[Value],
 ) -> super::ImportItemsOperationInput {
     super::ImportItemsOperationInput {
+        vault_key_version: 1,
         operation_id: operation_id.into(),
         vault_id: vault_id.into(),
         client_id: Some("import-acceptance-test".into()),
-        raw_body: serde_json::to_vec(&json!({ "items": items })).unwrap(),
+        raw_body: serde_json::to_vec(&json!({ "vaultKeyVersion": 1, "items": items })).unwrap(),
         items: items
             .iter()
             .map(|item| serde_json::from_value(item.clone()).unwrap())
@@ -8854,7 +8859,7 @@ async fn import_executor_lost_response_is_recovered_after_session_renewal_and_is
             lookup.assert_contract_status();
             assert_eq!(lookup.body, expected);
             let replay = app.api_json(Method::POST, &format!("/api/v1/vaults/{vault_id}/item-imports"),
-                Some(json!({"items": items})), idempotency_headers(renewed_token, &operation_id)).await;
+                Some(json!({ "vaultKeyVersion": 1,"items": items})), idempotency_headers(renewed_token, &operation_id)).await;
             replay.assert_contract_status();
             assert_eq!(replay.body, expected);
             assert_eq!(import_footprint(&app.pool, &fixture.owner_user_id, vault_id, &operation_id).await, footprint);
@@ -8862,7 +8867,7 @@ async fn import_executor_lost_response_is_recovered_after_session_renewal_and_is
                 let mut reordered = items.clone();
                 reordered.reverse();
                 let changed = app.api_json(Method::POST, &format!("/api/v1/vaults/{vault_id}/item-imports"),
-                    Some(json!({"items": reordered})), idempotency_headers(renewed_token, &operation_id)).await;
+                    Some(json!({ "vaultKeyVersion": 1,"items": reordered})), idempotency_headers(renewed_token, &operation_id)).await;
                 assert_eq!(changed.status, StatusCode::UNPROCESSABLE_ENTITY);
                 assert_eq!(changed.body["code"], json!("OPERATION_ID_REUSED"), "ordered Import bytes cannot change on replay");
                 assert_eq!(import_footprint(&app.pool, &fixture.owner_user_id, vault_id, &operation_id).await, footprint);
@@ -8874,7 +8879,7 @@ async fn import_executor_lost_response_is_recovered_after_session_renewal_and_is
             // The same identity belongs to an independent Operation for another User. Their
             // retained access rejection cannot replace or reveal the original User's answer.
             let outsider_result = app.api_json(Method::POST, &format!("/api/v1/vaults/{vault_id}/item-imports"),
-                Some(json!({"items": items})), idempotency_headers(&outsider.token, &operation_id)).await;
+                Some(json!({ "vaultKeyVersion": 1,"items": items})), idempotency_headers(&outsider.token, &operation_id)).await;
             outsider_result.assert_contract_status();
             assert_eq!(outsider_result.body["result"], json!({"status": "rejected", "code": "vault_access_denied"}));
             let owner_again = app.api_json(Method::GET, &format!("/api/v1/operations/{operation_id}"), None,

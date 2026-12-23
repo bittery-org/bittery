@@ -885,6 +885,7 @@ export class ItemSyncEngine {
 					mutation.vaultId,
 					mutation.entityId,
 					{
+						vaultKeyVersion: payload.vaultKeyVersion,
 						category: mutation.category,
 						encryptedData: payload.encryptedData,
 						encryptionIv: payload.encryptionIv,
@@ -916,6 +917,8 @@ export class ItemSyncEngine {
 				const response = await client.items.update(
 					mutation.entityId,
 					{
+						vaultId: mutation.vaultId,
+						vaultKeyVersion: payload.vaultKeyVersion,
 						encryptedData: payload.encryptedData,
 						encryptionIv: payload.encryptionIv,
 						encryptionAlgorithm: payload.encryptionAlgorithm,

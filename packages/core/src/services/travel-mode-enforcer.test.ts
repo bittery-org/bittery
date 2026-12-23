@@ -33,6 +33,7 @@ async function createLayers(
 	await store.storeVaultKeys(
 		[
 			{
+				keyVersion: 1,
 				vaultId: "v1",
 				vaultName: "V1",
 				vaultType: "personal",

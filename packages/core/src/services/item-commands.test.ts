@@ -61,6 +61,7 @@ function fixture() {
 				algorithm: "AES",
 				encryptionVersion: version,
 				encryptedByUserId: userId ?? "user-1",
+				vaultKeyVersion: 1,
 			};
 		},
 	};

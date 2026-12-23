@@ -2513,6 +2513,8 @@ struct ExpectedUpdateBody<'a> {
     encrypted_data: &'a str,
     encryption_algorithm: &'a str,
     encryption_iv: &'a str,
+    vault_id: &'a str,
+    vault_key_version: i32,
 }
 
 #[derive(Serialize)]
@@ -2944,6 +2946,8 @@ async fn remaining_item_kinds_are_durably_accepted_under_explicit_account_scope(
                         encrypted_data: &overlay.encrypted_data,
                         encryption_algorithm: &overlay.encryption_algorithm,
                         encryption_iv: &overlay.encryption_iv,
+                        vault_id: &overlay.vault_id,
+                        vault_key_version: 1,
                     })
                     .unwrap()
                 );

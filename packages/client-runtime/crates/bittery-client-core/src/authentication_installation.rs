@@ -479,6 +479,7 @@ mod tests {
 
     fn vault_key(vault_id: &str) -> AuthVaultKeyResponse {
         AuthVaultKeyResponse {
+            key_version: 1,
             encrypted_vault_key: format!("wrapped-{vault_id}"),
             role: VaultRole::Owner,
             vault_icon: None,

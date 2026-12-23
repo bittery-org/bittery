@@ -406,6 +406,7 @@ async fn completed_native_target_removal(history: RemovedTargetHistory) {
             .vaults
             .iter()
             .map(|vault| AuthVaultKeyResponse {
+                key_version: 1,
                 encrypted_vault_key: vault.encrypted_vault_key.clone(),
                 role: VaultRole::Owner,
                 vault_icon: None,
@@ -1002,6 +1003,7 @@ async fn install_bounded_travel_account(source: &SqliteOwner, index: usize) {
         .map(|id| {
             let vault = personal_vault(id, "user-1");
             AuthVaultKeyResponse {
+                key_version: 1,
                 encrypted_vault_key: vault.encrypted_vault_key,
                 role: VaultRole::Owner,
                 vault_icon: None,

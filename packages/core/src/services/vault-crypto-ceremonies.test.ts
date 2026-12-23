@@ -207,6 +207,7 @@ async function seedAccount(
 
 function vaultEntry(vaultId: string, encryptedVaultKey: string): VaultKeyEntry {
 	return {
+		keyVersion: 1,
 		vaultId,
 		vaultName: vaultId,
 		vaultType: "personal",
@@ -279,6 +280,7 @@ describe("changeAccountPassword", () => {
 
 		const sent = payloads[0]?.encryptedVaultKeys ?? [];
 		expect(sent.map((entry) => entry.vaultId)).toEqual([OWNED_VAULT]);
+		expect(sent[0]?.vaultKeyVersion).toBe(KEY_VERSION);
 
 		const newMuk = await mukFor(harness.crypto, { password: NEW_PASSWORD });
 		expect(
@@ -979,6 +981,9 @@ describe("recoverAccount", () => {
 		expect(payloads[0]?.encryptedVaultKeys.map((k) => k.vaultId)).toEqual([
 			OWNED_VAULT,
 		]);
+		expect(payloads[0]?.encryptedVaultKeys[0]?.vaultKeyVersion).toBe(
+			KEY_VERSION,
+		);
 		expect(
 			isOwnerWrappedVaultKey(
 				payloads[0]?.encryptedVaultKeys[0]?.encryptedVaultKey ?? "",

@@ -1249,7 +1249,7 @@ impl Runtime {
             let http = AuthHttpClient::new(&self.http_transport, &metadata.normalized_server_url, metadata.insecure_transport_confirmed, auth_config)?;
             let mut renewed = false;
             let file_size_i32 = i32::try_from(file_size).map_err(|_| size_rejected("Attachment plaintext is too large"))?;
-            let grant_body = AttachmentUploadBody { file_name: format!("{}.enc", URL_SAFE_NO_PAD.encode(&crypto_authority.attachment_key[..16])), content_type: "application/octet-stream".into(), file_size: file_size_i32 };
+            let grant_body = AttachmentUploadBody { vault_id: vault.id.clone(), vault_key_version: vault.key_version, file_name: format!("{}.enc", URL_SAFE_NO_PAD.encode(&crypto_authority.attachment_key[..16])), content_type: "application/octet-stream".into(), file_size: file_size_i32 };
             let mut grant = http.create_attachment_upload_grant(session.token.as_ref(), &item_id, &grant_body, cancellation.clone()).await?;
             if matches!(grant, AuthenticatedOutcome::ReauthenticationRequired) {
                 renew_once(self, &account_id, &http, &mut session, &mut renewed, cancellation.clone()).await?;
@@ -1960,11 +1960,14 @@ struct UploadCryptoAuthority {
     attachment_key: Zeroizing<[u8; 32]>,
     vault_key: Zeroizing<Vec<u8>>,
     vault_id: String,
+    vault_key_version: i32,
     user_id: String,
     name: String,
     content_type: String,
 }
 struct PreparedUploadCrypto {
+    vault_id: String,
+    vault_key_version: i32,
     attachment_key: Zeroizing<[u8; 32]>,
     encrypted_attachment_key: EncryptedData,
     encrypted_name: EncryptedData,
@@ -1998,6 +2001,8 @@ impl UploadCryptoAuthority {
         )
         .map_err(|_| invariant("Attachment content type could not be encrypted"))?;
         Ok(PreparedUploadCrypto {
+            vault_id: self.vault_id,
+            vault_key_version: self.vault_key_version,
             attachment_key: self.attachment_key,
             encrypted_attachment_key,
             encrypted_name,
@@ -2013,6 +2018,8 @@ impl PreparedUploadCrypto {
         file_size: i32,
     ) -> CreateAttachmentBody {
         CreateAttachmentBody {
+            vault_id: self.vault_id,
+            vault_key_version: self.vault_key_version,
             attachment_id,
             storage_key,
             encrypted_attachment_key: self.encrypted_attachment_key.ciphertext,
@@ -2048,6 +2055,7 @@ fn prepare_upload_crypto(
         attachment_key,
         vault_key,
         vault_id: vault.id.clone(),
+        vault_key_version: vault.key_version,
         user_id: snapshot.user_id.clone(),
         name: name.to_owned(),
         content_type: content_type.to_owned(),
@@ -2468,6 +2476,8 @@ fn encrypt_attachment_name(
             )
         })?;
     Ok(UpdateAttachmentBody {
+        vault_id: vault.id.clone(),
+        vault_key_version: vault.key_version,
         encrypted_name: encrypted.ciphertext,
         encryption_iv: encrypted.iv,
         encryption_algorithm: encrypted.algorithm,

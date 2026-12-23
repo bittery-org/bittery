@@ -424,17 +424,21 @@ async fn content_that_would_block_a_rotation_is_not_stored() {
             created["category"] = json!("login");
             let mut imported = created.clone();
             imported["itemId"] = json!("item_imported");
-            let mut moved = sealed.clone();
+            created["vaultKeyVersion"] = json!(1);
+            let mut updated = sealed.clone();
+            updated["vaultId"] = json!("vault");
+            updated["vaultKeyVersion"] = json!(1);
+            let mut moved = sealed;
             moved["mode"] = json!("prepared");
             moved["sourceVaultId"] = json!("vault");
             moved["targetVaultId"] = json!("vault");
             for (method, path, body) in [
                 (Method::PUT, "/api/v1/vaults/vault/items/item_created", created),
-                (Method::PATCH, "/api/v1/items/item", sealed),
+                (Method::PATCH, "/api/v1/items/item", updated),
                 (
                     Method::POST,
                     "/api/v1/vaults/vault/item-imports",
-                    json!({ "items": [imported] }),
+                    json!({ "vaultKeyVersion": 1, "items": [imported] }),
                 ),
                 (Method::POST, "/api/v1/items/item/moves", moved),
             ] {
@@ -460,15 +464,16 @@ async fn content_that_would_block_a_rotation_is_not_stored() {
 async fn an_item_id_that_no_client_would_choose_is_refused() {
     with_api_test_app("rotation_item_ids", |app| async move {
         seed(&app.pool).await;
-        let sealed = json!({ "category": "login", "encryptedData": "data", "encryptionIv": "iv", "encryptionAlgorithm": "a" });
+        let mut sealed = json!({ "category": "login", "encryptedData": "data", "encryptionIv": "iv", "encryptionAlgorithm": "a" });
         let mut imported = sealed.clone();
         imported["itemId"] = json!("a b");
+        sealed["vaultKeyVersion"] = json!(1);
         for (method, path, body) in [
             (Method::PUT, "/api/v1/vaults/vault/items/a%20b", sealed),
             (
                 Method::POST,
                 "/api/v1/vaults/vault/item-imports",
-                json!({ "items": [imported] }),
+                json!({ "vaultKeyVersion": 1, "items": [imported] }),
             ),
         ] {
             let session = app.issue_session("member").await;

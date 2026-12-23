@@ -223,6 +223,8 @@ pub(crate) enum OperationRejectionCode {
     AttachmentStateConflict,
     ShareEntitlementDenied,
     ShareLimitReached,
+    /// Sealed under a Vault key that has been replaced. The same bytes are never stored.
+    VaultKeySuperseded,
 }
 
 /// What the Server decided about one Operation. Transport status is deliberately absent.
@@ -286,6 +288,7 @@ pub(crate) enum ImportItemsOperationRejectionCode {
     VaultAccessDenied,
     VaultReadOnly,
     ItemIdConflict,
+    VaultKeySuperseded,
 }
 
 /// One observed semantic outcome, carrying the fingerprint it was answered for.
@@ -3530,16 +3533,21 @@ fn receipt_rejection_allowed(kind: OperationKind, code: OperationRejectionCode) 
     use OperationRejectionCode::{
         AttachmentStateConflict, InvalidCiphertext, ItemIdConflict, ItemNotFound, ItemNotTrashed,
         ItemTrashed, ItemVersionConflict, SourceVaultMismatch, TargetVaultAccessDenied,
-        TargetVaultReadOnly, VaultAccessDenied, VaultReadOnly,
+        TargetVaultReadOnly, VaultAccessDenied, VaultKeySuperseded, VaultReadOnly,
     };
     match kind {
         OperationKind::CreateItem => matches!(
             code,
-            InvalidCiphertext | VaultAccessDenied | VaultReadOnly | ItemIdConflict
+            InvalidCiphertext
+                | VaultAccessDenied
+                | VaultReadOnly
+                | VaultKeySuperseded
+                | ItemIdConflict
         ),
         UpdateItem => matches!(
             code,
             InvalidCiphertext
+                | VaultKeySuperseded
                 | VaultAccessDenied
                 | VaultReadOnly
                 | ItemNotFound

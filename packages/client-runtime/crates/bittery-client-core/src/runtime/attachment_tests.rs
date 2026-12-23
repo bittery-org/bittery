@@ -5387,7 +5387,9 @@ async fn repeated_rename_uses_exact_patch_and_preserves_readable_key_authority()
             Some("Bearer session-token-1")
         );
         let body: Value = serde_json::from_slice(&patch.body).unwrap();
-        assert_eq!(body.as_object().unwrap().len(), 3);
+        assert_eq!(body.as_object().unwrap().len(), 5);
+        assert_eq!(body["vaultKeyVersion"], 1);
+        assert!(body["vaultId"].is_string());
         assert!(body.get("encryptedName").is_some());
         assert!(body.get("encryptionIv").is_some());
         assert_eq!(body["encryptionAlgorithm"], "AES-GCM-AAD-V1");

@@ -12,12 +12,17 @@ struct UploadAuthority<'a> {
     item: DbBootstrapItemRow,
 }
 
+/// Both steps of an upload name the Vault and the key that wraps the file key. If the Item is in
+/// another Vault by now, that is a conflict.
+///
 /// Sync -> billing -> quota -> Vault membership/Item -> reservation.
 async fn authority<'a>(
     pool: &'a PgPool,
     deployment_mode: DeploymentMode,
     user_id: &str,
     item_id: &str,
+    vault_id: &str,
+    vault_key_version: i32,
 ) -> Result<UploadAuthority<'a>, AppError> {
     let mut transaction = pool
         .begin()
@@ -68,9 +73,10 @@ async fn authority<'a>(
             .fetch_optional(&mut *transaction)
             .await
             .map_err(|e| database_error(e, "Failed to lock Attachment Item"))?;
-    if current_vault.as_deref() != Some(item.vault_id.as_str()) {
+    if current_vault.as_deref() != Some(vault_id) {
         return Err(AppError::conflict("Item authority changed"));
     }
+    require_current_vault_key(&mut transaction, vault_id, vault_key_version).await?;
     let item = load_item_row(&mut *transaction, item_id).await?;
     Ok(UploadAuthority {
         transaction,
@@ -156,7 +162,15 @@ pub(super) async fn grant(
         return Err(AppError::bad_request("Invalid attachment upload request"));
     }
     let size = storage_size(input.file_size)?;
-    let mut scope = authority(pool, mode, user_id, &input.item_id).await?;
+    let mut scope = authority(
+        pool,
+        mode,
+        user_id,
+        &input.item_id,
+        &input.vault_id,
+        input.vault_key_version,
+    )
+    .await?;
     check_quota(&mut scope, input.file_size, size, None).await?;
     let key = create_attachment_key(signing_secret, user_id, &input.item_id, &input.file_name)
         .map_err(|_| AppError::internal("Attachment upload signing failed"))?;
@@ -236,7 +250,15 @@ pub(super) async fn register(
     input: CreateAttachmentInput,
 ) -> Result<CreateAttachmentResponse, AppError> {
     let seen = look_at_upload(pool, object_storage, user_id, &input.attachment_id).await?;
-    let mut scope = authority(pool, mode, user_id, &input.item_id).await?;
+    let mut scope = authority(
+        pool,
+        mode,
+        user_id,
+        &input.item_id,
+        &input.vault_id,
+        input.vault_key_version,
+    )
+    .await?;
     if input.envelope_version != ATTACHMENT_ENVELOPE_VERSION {
         return Err(AppError::bad_request(
             "Unsupported attachment envelope version",

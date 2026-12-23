@@ -95,6 +95,8 @@ pub enum ErrorCode {
     AttachmentAuthorityStale,
     /// 403 — the Team's Attachment storage quota cannot admit another upload.
     AttachmentQuotaExceeded,
+    /// 409 — the request was sealed or wrapped under a Vault key that has been replaced.
+    VaultKeySuperseded,
 }
 
 impl ErrorCode {
@@ -139,6 +141,7 @@ impl ErrorCode {
         Self::AttachmentStagingBusy,
         Self::AttachmentAuthorityStale,
         Self::AttachmentQuotaExceeded,
+        Self::VaultKeySuperseded,
     ];
 
     pub(crate) const fn as_str(&self) -> &'static str {
@@ -181,6 +184,7 @@ impl ErrorCode {
             Self::AttachmentStagingBusy => "ATTACHMENT_STAGING_BUSY",
             Self::AttachmentAuthorityStale => "ATTACHMENT_AUTHORITY_STALE",
             Self::AttachmentQuotaExceeded => "ATTACHMENT_QUOTA_EXCEEDED",
+            Self::VaultKeySuperseded => "VAULT_KEY_SUPERSEDED",
         }
     }
 

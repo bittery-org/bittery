@@ -318,10 +318,12 @@ fn normalize_pending_vault_keys_rejects_duplicate_vault_ids() {
         PendingVaultKeyEntry {
             vault_id: "vault_1".to_string(),
             encrypted_vault_key: "encrypted-a".to_string(),
+            vault_key_version: 1,
         },
         PendingVaultKeyEntry {
             vault_id: "vault_1".to_string(),
             encrypted_vault_key: "encrypted-b".to_string(),
+            vault_key_version: 1,
         },
     ]))
     .unwrap_err();
@@ -338,6 +340,7 @@ fn normalize_pending_vault_keys_trims_valid_entries() {
     let entries = normalize_pending_vault_keys(Some(vec![PendingVaultKeyEntry {
         vault_id: " vault_1 ".to_string(),
         encrypted_vault_key: " wrapped-key ".to_string(),
+        vault_key_version: 1,
     }]))
     .unwrap();
 
@@ -351,6 +354,7 @@ fn normalize_pending_vault_keys_rejects_blank_entries() {
     let error = normalize_pending_vault_keys(Some(vec![PendingVaultKeyEntry {
         vault_id: " ".to_string(),
         encrypted_vault_key: "wrapped-key".to_string(),
+        vault_key_version: 1,
     }]))
     .unwrap_err();
 
@@ -365,6 +369,7 @@ fn team_invitation_rejects_oversized_vault_keys() {
         normalize_pending_vault_keys(Some(vec![PendingVaultKeyEntry {
             vault_id: "vault_pending_limit".to_string(),
             encrypted_vault_key: oversized.clone(),
+            vault_key_version: 1,
         }]))
         .is_err()
     );
@@ -496,7 +501,8 @@ async fn team_invitation_lookup_send_list_pending_cancel_and_resend_paths() {
                     "email": "team-invitee@example.com",
                     "pendingVaultKeys": [{
                         "vaultId": fixture.accessible_vault_id,
-                        "encryptedVaultKey": "invitee-wrapped-key"
+                        "encryptedVaultKey": "invitee-wrapped-key",
+                        "vaultKeyVersion": 1
                     }]
                 })),
                 owner_headers.clone(),
@@ -1344,7 +1350,7 @@ async fn accepting_an_invitation_checks_it_when_its_turn_comes() {
                     &format!("/api/v1/teams/{}/invitations", fixture.team_id),
                     Some(json!({
                         "email": "team-accept@example.com",
-                        "pendingVaultKeys": [{ "vaultId": "invite-vault", "encryptedVaultKey": "wrapped" }]
+                        "pendingVaultKeys": [{ "vaultId": "invite-vault", "encryptedVaultKey": "wrapped", "vaultKeyVersion": 1 }]
                     })),
                     authenticated_json_headers(&owner_session.token),
                 )
@@ -1375,6 +1381,94 @@ async fn accepting_an_invitation_checks_it_when_its_turn_comes() {
     }
 }
 
+/// A key that was replaced after the Invitation was sent opens nothing. The person joins without that
+/// Vault, and whoever manages it can see that until they add the person.
+#[tokio::test]
+async fn an_accepted_invitation_leaves_out_a_vault_whose_key_was_replaced() {
+    with_api_test_app("team_accept_skips_vault", |app| async move {
+        let fixture = build_team_router_fixture(&app.pool).await;
+        let (owner, joining) = (&fixture.owner_user_id, &fixture.accept_user_id);
+        for vault in ["replaced-vault", "current-vault"] {
+            seed_vault(&app.pool, vault, vault, "team", owner, Some(&fixture.team_id)).await;
+            seed_vault_key(&app.pool, &format!("key-{vault}"), vault, owner, "wrapped", "owner").await;
+        }
+        let owner_session = app.issue_session(owner).await;
+        let owner_headers = || authenticated_json_headers(&owner_session.token);
+        let invitation = app
+            .api_json(
+                Method::POST,
+                &format!("/api/v1/teams/{}/invitations", fixture.team_id),
+                Some(json!({
+                    "email": "team-accept@example.com",
+                    "pendingVaultKeys": [
+                        { "vaultId": "replaced-vault", "encryptedVaultKey": "old", "vaultKeyVersion": 1 },
+                        { "vaultId": "current-vault", "encryptedVaultKey": "current", "vaultKeyVersion": 1 }
+                    ]
+                })),
+                owner_headers(),
+            )
+            .await;
+        let session = app.issue_session(joining).await;
+        let path = format!(
+            "/api/v1/users/me/team-invitations/{}/accept",
+            invitation.body["invitationId"].as_str().unwrap()
+        );
+        let accept = app.api_json(
+            Method::POST,
+            &path,
+            None,
+            authenticated_json_headers(&session.token),
+        );
+
+        let answer = overtaken_by(
+            &app.pool,
+            "UPDATE vault SET key_version = 2 WHERE id = 'replaced-vault'",
+            accept,
+        )
+        .await;
+
+        assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
+        let joined: Vec<String> = query_scalar("SELECT vault_id FROM vault_key WHERE user_id = $1")
+            .bind(joining)
+            .fetch_all(&app.pool)
+            .await
+            .unwrap();
+        assert_eq!(joined, ["current-vault"]);
+
+        let members = format!("/api/v1/teams/{}/members", fixture.team_id);
+        let skipped = |headers| {
+            let (app, members) = (&app, &members);
+            async move {
+                let page = app.api_json(Method::GET, members, None, headers).await;
+                page.assert_contract_status();
+                page.body["items"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|member| member["userId"] == json!(joining))
+                    .unwrap()["skippedVaults"]
+                    .clone()
+            }
+        };
+        assert_eq!(skipped(owner_headers()).await, json!(["replaced-vault"]));
+        // The name of a Vault is only for people who manage it.
+        let own = authenticated_json_headers(&session.token);
+        assert_eq!(skipped(own).await, json!([]));
+
+        let added = app
+            .api_json(
+                Method::PUT,
+                &format!("/api/v1/vaults/replaced-vault/members/{joining}"),
+                Some(json!({ "role": "member", "encryptedVaultKey": "new", "vaultKeyVersion": 2 })),
+                owner_headers(),
+            )
+            .await;
+        assert_eq!(added.status, StatusCode::OK, "{}", added.body);
+        assert_eq!(skipped(owner_headers()).await, json!([]));
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn team_invitation_accept_and_decline_paths() {
     with_api_test_app("team_accept_decline", |app| async move {
@@ -1391,7 +1485,8 @@ async fn team_invitation_accept_and_decline_paths() {
                     "email": "team-accept@example.com",
                     "pendingVaultKeys": [{
                         "vaultId": fixture.accessible_vault_id,
-                        "encryptedVaultKey": "accepted-user-key"
+                        "encryptedVaultKey": "accepted-user-key",
+                        "vaultKeyVersion": 1
                     }]
                 })),
                 owner_headers.clone(),

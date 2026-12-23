@@ -1408,6 +1408,8 @@ export interface components {
         readonly AddVaultMemberBody: {
             readonly encryptedVaultKey: string;
             readonly role: components["schemas"]["VaultRole"];
+            /** Format: int32 */
+            readonly vaultKeyVersion: number;
         };
         readonly AllowedEmailResponse: {
             readonly email: string;
@@ -1476,6 +1478,9 @@ export interface components {
             readonly fileName: string;
             /** Format: int32 */
             readonly fileSize: number;
+            readonly vaultId: string;
+            /** Format: int32 */
+            readonly vaultKeyVersion: number;
         };
         readonly AttachmentUploadResponse: {
             readonly attachmentId: string;
@@ -1509,6 +1514,8 @@ export interface components {
         };
         readonly AuthVaultKeyResponse: {
             readonly encryptedVaultKey: string;
+            /** Format: int32 */
+            readonly keyVersion: number;
             readonly role: components["schemas"]["VaultRole"];
             readonly vaultIcon?: string | null;
             readonly vaultId: string;
@@ -1626,6 +1633,11 @@ export interface components {
         };
         readonly BulkImportBody: {
             readonly items: readonly components["schemas"]["BulkImportItemInput"][];
+            /**
+             * Format: int32
+             * @description The version of the Vault key every Item is encrypted with.
+             */
+            readonly vaultKeyVersion: number;
         };
         readonly BulkImportItemInput: {
             readonly category: components["schemas"]["ItemCategory"];
@@ -1662,6 +1674,9 @@ export interface components {
             /** Format: int32 */
             readonly fileSize: number;
             readonly storageKey: string;
+            readonly vaultId: string;
+            /** Format: int32 */
+            readonly vaultKeyVersion: number;
         };
         readonly CreateAttachmentResponse: {
             readonly attachmentId: string;
@@ -1671,6 +1686,11 @@ export interface components {
             readonly encryptedData: string;
             readonly encryptionAlgorithm: string;
             readonly encryptionIv: string;
+            /**
+             * Format: int32
+             * @description The version of the Vault key the ciphertext is encrypted with.
+             */
+            readonly vaultKeyVersion: number;
         };
         readonly CreateShareLinkRequest: {
             readonly accessMode: components["schemas"]["ShareLinkAccessMode"];
@@ -1726,6 +1746,8 @@ export interface components {
             readonly hasMore: boolean;
             readonly items: readonly {
                 readonly encryptedVaultKey: string;
+                /** Format: int32 */
+                readonly keyVersion: number;
                 readonly role: components["schemas"]["VaultRole"];
                 readonly vaultIcon?: string | null;
                 readonly vaultId: string;
@@ -1797,6 +1819,8 @@ export interface components {
                 readonly joinedAt: string;
                 readonly name: string;
                 readonly role: components["schemas"]["TeamRole"];
+                /** @description Vaults this person joined without, because their key had been replaced since the invitation. */
+                readonly skippedVaults: readonly string[];
                 readonly userId: string;
             }[];
             readonly nextCursor?: components["schemas"]["PageCursor"] | null;
@@ -1876,6 +1900,8 @@ export interface components {
                 readonly id: string;
                 readonly imageUrl?: string | null;
                 readonly itemCount: string;
+                /** Format: int32 */
+                readonly keyVersion: number;
                 readonly name: string;
                 readonly role: components["schemas"]["VaultRole"];
                 readonly vaultType: components["schemas"]["VaultType"];
@@ -1935,6 +1961,8 @@ export interface components {
         readonly EncryptedVaultKeyRequest: {
             readonly encryptedVaultKey: string;
             readonly vaultId: string;
+            /** Format: int32 */
+            readonly vaultKeyVersion: number;
         };
         readonly EntitlementLimits: {
             readonly attachmentMaxFileSizeBytes?: components["schemas"]["DecimalString"] | null;
@@ -1946,7 +1974,7 @@ export interface components {
          * @description A stable, machine-readable Bittery error code.
          * @enum {string}
          */
-        readonly ErrorCode: "INTERNAL_ERROR" | "BAD_REQUEST" | "NOT_FOUND" | "FORBIDDEN" | "UNAUTHORIZED" | "CONFLICT" | "RATE_LIMITED" | "PAYLOAD_TOO_LARGE" | "INVALID_REQUEST" | "UNSUPPORTED_MEDIA_TYPE" | "PRECONDITION_REQUIRED" | "VERSION_CONFLICT" | "API_ROUTE_NOT_FOUND" | "METHOD_NOT_ALLOWED" | "SERVICE_UNAVAILABLE" | "INVALID_QUERY" | "INVALID_PAGE_LIMIT" | "INVALID_LIMIT" | "INVALID_CURSOR" | "INVALID_IF_MATCH" | "INVALID_VERSION" | "INVALID_ITEM_STATE" | "INVALID_EMAIL" | "ACCOUNT_DELETION_CONFIRMATION_MISMATCH" | "ACCOUNT_DELETION_BLOCKED" | "FIELD_CANNOT_BE_CLEARED" | "SEARCH_TOO_LONG" | "TOO_MANY_HIDDEN_VAULTS" | "INVALID_IDEMPOTENCY_KEY" | "IDEMPOTENCY_NOT_ALLOWED" | "INVALID_OPERATION_ID" | "OPERATION_ID_REUSED" | "OPERATION_OUTCOME_NOT_FOUND" | "ATTACHMENT_STAGING_INCOMPLETE" | "ATTACHMENT_STAGING_MISMATCH" | "ATTACHMENT_STAGING_BUSY" | "ATTACHMENT_AUTHORITY_STALE" | "ATTACHMENT_QUOTA_EXCEEDED";
+        readonly ErrorCode: "INTERNAL_ERROR" | "BAD_REQUEST" | "NOT_FOUND" | "FORBIDDEN" | "UNAUTHORIZED" | "CONFLICT" | "RATE_LIMITED" | "PAYLOAD_TOO_LARGE" | "INVALID_REQUEST" | "UNSUPPORTED_MEDIA_TYPE" | "PRECONDITION_REQUIRED" | "VERSION_CONFLICT" | "API_ROUTE_NOT_FOUND" | "METHOD_NOT_ALLOWED" | "SERVICE_UNAVAILABLE" | "INVALID_QUERY" | "INVALID_PAGE_LIMIT" | "INVALID_LIMIT" | "INVALID_CURSOR" | "INVALID_IF_MATCH" | "INVALID_VERSION" | "INVALID_ITEM_STATE" | "INVALID_EMAIL" | "ACCOUNT_DELETION_CONFIRMATION_MISMATCH" | "ACCOUNT_DELETION_BLOCKED" | "FIELD_CANNOT_BE_CLEARED" | "SEARCH_TOO_LONG" | "TOO_MANY_HIDDEN_VAULTS" | "INVALID_IDEMPOTENCY_KEY" | "IDEMPOTENCY_NOT_ALLOWED" | "INVALID_OPERATION_ID" | "OPERATION_ID_REUSED" | "OPERATION_OUTCOME_NOT_FOUND" | "ATTACHMENT_STAGING_INCOMPLETE" | "ATTACHMENT_STAGING_MISMATCH" | "ATTACHMENT_STAGING_BUSY" | "ATTACHMENT_AUTHORITY_STALE" | "ATTACHMENT_QUOTA_EXCEEDED" | "VAULT_KEY_SUPERSEDED";
         /** @enum {string} */
         readonly EventSource: "audit_log" | "share_access_log";
         readonly FavoriteBody: {
@@ -1968,7 +1996,7 @@ export interface components {
             readonly hiddenVaultIds: readonly string[];
         };
         /** @enum {string} */
-        readonly ImportItemsOperationRejectionCode: "invalid_ciphertext" | "vault_access_denied" | "vault_read_only" | "item_id_conflict";
+        readonly ImportItemsOperationRejectionCode: "invalid_ciphertext" | "vault_access_denied" | "vault_read_only" | "item_id_conflict" | "vault_key_superseded";
         /** @description The closed retained answer for one Import batch. Runtime dispatch remains gated until Ticket 57. */
         readonly ImportItemsOperationResult: {
             /** Format: int32 */
@@ -2237,7 +2265,7 @@ export interface components {
          *     already generated this contract; Share-only failures belong to the Share result instead.
          * @enum {string}
          */
-        readonly OperationRejectionCode: "invalid_ciphertext" | "vault_access_denied" | "vault_read_only" | "item_id_conflict" | "item_not_found" | "item_version_conflict" | "item_trashed" | "item_not_trashed" | "source_vault_mismatch" | "target_vault_access_denied" | "target_vault_read_only" | "attachment_state_conflict";
+        readonly OperationRejectionCode: "invalid_ciphertext" | "vault_access_denied" | "vault_read_only" | "item_id_conflict" | "item_not_found" | "item_version_conflict" | "item_trashed" | "item_not_trashed" | "source_vault_mismatch" | "target_vault_access_denied" | "target_vault_read_only" | "attachment_state_conflict" | "vault_key_superseded";
         readonly PageCursor: string;
         readonly PageRequest: {
             readonly cursor?: components["schemas"]["PageCursor"] | null;
@@ -2265,6 +2293,8 @@ export interface components {
         readonly PendingVaultKeyRequest: {
             readonly encryptedVaultKey: string;
             readonly vaultId: string;
+            /** Format: int32 */
+            readonly vaultKeyVersion: number;
         };
         readonly PortalSessionResponse: {
             readonly url: string;
@@ -2589,6 +2619,8 @@ export interface components {
             readonly joinedAt: string;
             readonly name: string;
             readonly role: components["schemas"]["TeamRole"];
+            /** @description Vaults this person joined without, because their key had been replaced since the invitation. */
+            readonly skippedVaults: readonly string[];
             readonly userId: string;
         };
         /**
@@ -2639,11 +2671,18 @@ export interface components {
             readonly encryptedName: string;
             readonly encryptionAlgorithm: string;
             readonly encryptionIv: string;
+            readonly vaultId: string;
+            /** Format: int32 */
+            readonly vaultKeyVersion: number;
         };
         readonly UpdateItemBody: {
             readonly encryptedData?: string | null;
             readonly encryptionAlgorithm?: string | null;
             readonly encryptionIv?: string | null;
+            /** @description The Vault the ciphertext is encrypted for. */
+            readonly vaultId: string;
+            /** Format: int32 */
+            readonly vaultKeyVersion: number;
         };
         readonly UpdateTeamRequest: {
             readonly name?: string | null;
@@ -2725,6 +2764,8 @@ export interface components {
             readonly id: string;
             readonly imageUrl?: string | null;
             readonly itemCount: string;
+            /** Format: int32 */
+            readonly keyVersion: number;
             readonly name: string;
             readonly role: components["schemas"]["VaultRole"];
             readonly vaultType: components["schemas"]["VaultType"];
@@ -9047,6 +9088,15 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Conflict */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
             /** @description Too Many Requests */
             readonly 429: {
                 headers: {
@@ -9144,6 +9194,15 @@ export interface operations {
             };
             /** @description Unauthorized */
             readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            readonly 409: {
                 headers: {
                     readonly [name: string]: unknown;
                 };

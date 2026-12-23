@@ -318,6 +318,7 @@ impl<'a> VaultMemberFlow<'a> {
                 &server_contract::AddVaultMemberBody {
                     role,
                     encrypted_vault_key: encrypted,
+                    vault_key_version: vault.key_version,
                 },
                 self.lifetime.cancellation.clone(),
             )

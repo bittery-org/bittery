@@ -109,6 +109,7 @@ async fn travel_owner_with_clock(
     authentication.vault_keys = vaults
         .into_iter()
         .map(|vault| AuthVaultKeyResponse {
+            key_version: 1,
             encrypted_vault_key: vault.encrypted_vault_key,
             role: VaultRole::Owner,
             vault_icon: None,
@@ -542,6 +543,7 @@ async fn install_second_travel_account(owner: &SqliteOwner, token: &str) {
         .map(|id| {
             let vault = personal_vault(id, "user-1");
             AuthVaultKeyResponse {
+                key_version: 1,
                 encrypted_vault_key: vault.encrypted_vault_key,
                 role: VaultRole::Owner,
                 vault_icon: None,
@@ -1819,6 +1821,7 @@ async fn travel_owner_with_stage_gate(
     authentication.vault_keys = vaults
         .into_iter()
         .map(|vault| AuthVaultKeyResponse {
+            key_version: 1,
             encrypted_vault_key: vault.encrypted_vault_key,
             role: VaultRole::Owner,
             vault_icon: None,
@@ -2951,6 +2954,7 @@ async fn coalesced_source_account_replacement_retires_the_old_borrowed_authority
         .vaults
         .iter()
         .map(|vault| AuthVaultKeyResponse {
+            key_version: 1,
             encrypted_vault_key: vault.encrypted_vault_key.clone(),
             role: VaultRole::Owner,
             vault_icon: None,

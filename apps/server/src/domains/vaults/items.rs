@@ -10,7 +10,7 @@ use super::{
         load_vault_access,
     },
     attachments::load_item_attachments,
-    key::is_storable_ciphertext,
+    key::{is_current_vault_key, is_storable_ciphertext},
     pagination::{bounded_page_ids, ByteBoundedPage, ItemPageWeight, ITEM_PAGE_QUERY_BYTES},
 };
 use super::{
@@ -165,12 +165,11 @@ pub(crate) async fn apply_create_item(
     ) {
         Some(OperationRejectionCode::InvalidCiphertext)
     } else {
-        writable_vault_rejection(
-            &mut **transaction,
+        sealed_write_rejection(
+            transaction,
             &input.vault_id,
             user_id,
-            OperationRejectionCode::VaultAccessDenied,
-            OperationRejectionCode::VaultReadOnly,
+            input.vault_key_version,
         )
         .await?
     };
@@ -286,12 +285,11 @@ async fn apply_import_items(
     }) {
         Some(OperationRejectionCode::InvalidCiphertext)
     } else {
-        writable_vault_rejection(
-            &mut **transaction,
+        sealed_write_rejection(
+            transaction,
             &input.vault_id,
             user_id,
-            OperationRejectionCode::VaultAccessDenied,
-            OperationRejectionCode::VaultReadOnly,
+            input.vault_key_version,
         )
         .await?
     };
@@ -429,15 +427,27 @@ pub(crate) async fn apply_update_item(
         )
         .await;
     };
-    if let Some(code) = writable_vault_rejection(
-        &mut **transaction,
-        &existing_item.vault_id,
-        user_id,
-        OperationRejectionCode::VaultAccessDenied,
-        OperationRejectionCode::VaultReadOnly,
-    )
-    .await?
-    {
+    let refused = if existing_item.vault_id == input.vault_id {
+        sealed_write_rejection(
+            transaction,
+            &input.vault_id,
+            user_id,
+            input.vault_key_version,
+        )
+        .await?
+    } else {
+        // The Item is in another Vault by now. That is a change like any other.
+        writable_vault_rejection(
+            &mut **transaction,
+            &existing_item.vault_id,
+            user_id,
+            OperationRejectionCode::VaultAccessDenied,
+            OperationRejectionCode::VaultReadOnly,
+        )
+        .await?
+        .or(Some(OperationRejectionCode::ItemVersionConflict))
+    };
+    if let Some(code) = refused {
         return reject_item_operation(
             transaction,
             REJECTED,
@@ -514,6 +524,27 @@ async fn writable_vault_rejection<'e>(
             Some(_) => None,
         },
     )
+}
+
+/// The same for a write that carries ciphertext: first the access, then the key it is sealed under.
+async fn sealed_write_rejection(
+    transaction: &mut Transaction<'_, Postgres>,
+    vault_id: &str,
+    user_id: &str,
+    key_version: i32,
+) -> Result<Option<OperationRejectionCode>, AppError> {
+    let refused = writable_vault_rejection(
+        &mut **transaction,
+        vault_id,
+        user_id,
+        OperationRejectionCode::VaultAccessDenied,
+        OperationRejectionCode::VaultReadOnly,
+    )
+    .await?;
+    if refused.is_some() || is_current_vault_key(transaction, vault_id, key_version).await? {
+        return Ok(refused);
+    }
+    Ok(Some(OperationRejectionCode::VaultKeySuperseded))
 }
 
 /// Records the rejection audit that proves the Server decided, and reports the closed code.

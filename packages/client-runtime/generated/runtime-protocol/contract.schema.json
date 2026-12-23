@@ -1599,7 +1599,8 @@
         "ATTACHMENT_STAGING_MISMATCH",
         "ATTACHMENT_STAGING_BUSY",
         "ATTACHMENT_AUTHORITY_STALE",
-        "ATTACHMENT_QUOTA_EXCEEDED"
+        "ATTACHMENT_QUOTA_EXCEEDED",
+        "VAULT_KEY_SUPERSEDED"
       ]
     },
     "IdentityItemData": {
@@ -7458,6 +7459,13 @@
         "role": {
           "$ref": "#/$defs/TeamPageRole"
         },
+        "skippedVaults": {
+          "description": "Vaults this person joined without, because the key had changed since the Invitation. Only\nthe ones the reader manages.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "userId": {
           "type": "string"
         }
@@ -7468,7 +7476,8 @@
         "name",
         "email",
         "role",
-        "joinedAt"
+        "joinedAt",
+        "skippedVaults"
       ]
     },
     "TeamPageProblem": {

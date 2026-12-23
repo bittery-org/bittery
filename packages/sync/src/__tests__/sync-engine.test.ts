@@ -307,7 +307,7 @@ interface OutboundClientHandlers {
 	create?: (
 		itemId: string,
 		options?: TestWriteOptions,
-	) => Promise<"vault_read_only" | undefined>;
+	) => Promise<"vault_read_only" | "vault_key_superseded" | undefined>;
 	update?: (itemId: string, options?: TestWriteOptions) => Promise<void>;
 	trash?: (itemId: string, options?: TestWriteOptions) => Promise<void>;
 	deletePermanently?: (
@@ -896,6 +896,7 @@ describe("sync engine regressions", () => {
 			vaultId: "vault_1",
 			category: "login",
 			encryptedPayload: {
+				vaultKeyVersion: 1,
 				encryptedData: "ciphertext",
 				encryptionIv: "iv",
 				encryptionAlgorithm: "AES-GCM-AAD-V1",
@@ -1162,6 +1163,7 @@ describe("sync engine regressions", () => {
 			entityId: "item_1",
 			vaultId: "vault_1",
 			encryptedPayload: {
+				vaultKeyVersion: 1,
 				encryptedData: "cipher",
 				encryptionIv: "iv",
 				encryptionAlgorithm: "AES-GCM-AAD-V1",
@@ -1304,6 +1306,7 @@ describe("outbound queue multi-account drain isolation", () => {
 			encryptionAlgorithm: "AES-GCM-AAD-V1",
 			encryptionVersion: 1,
 			encryptedByUserId: "user_1",
+			vaultKeyVersion: 1,
 		};
 		await queue.enqueue(
 			buildDeleteMutation("account_a", "item_a", {
@@ -1459,6 +1462,7 @@ describe("outbound queue multi-account drain isolation", () => {
 				targetItemId: "item_b",
 				category: "login",
 				encryptedPayload: {
+					vaultKeyVersion: 1,
 					encryptedData: "target_ciphertext",
 					encryptionIv: "target_iv",
 					encryptionAlgorithm: "AES-GCM-AAD-V1",
@@ -1518,6 +1522,7 @@ describe("outbound queue multi-account drain isolation", () => {
 			targetItemId: "target-item-id",
 			category: "login",
 			encryptedPayload: {
+				vaultKeyVersion: 1,
 				encryptedData: "original-target-ciphertext",
 				encryptionIv: "original-target-iv",
 				encryptionAlgorithm: "AES-GCM-AAD-V1",
@@ -1891,6 +1896,7 @@ describe("outbound queue multi-account drain isolation", () => {
 				id: "edit_1",
 				type: "update",
 				encryptedPayload: {
+					vaultKeyVersion: 1,
 					encryptedData: "cipher_1",
 					encryptionIv: "iv_1",
 					encryptionAlgorithm: "AES-GCM-AAD-V1",
@@ -1963,6 +1969,7 @@ describe("outbound queue multi-account drain isolation", () => {
 					type: type as "update" | "move",
 					targetVaultId: type === "move" ? `vault_${index}` : undefined,
 					encryptedPayload: {
+						vaultKeyVersion: 1,
 						encryptedData: `cipher_${index}`,
 						encryptionIv: `iv_${index}`,
 						encryptionAlgorithm: "AES-GCM-AAD-V1",
@@ -2101,6 +2108,7 @@ describe("outbound queue multi-account drain isolation", () => {
 					baseVersion: 1,
 					timestamp: 2,
 					encryptedPayload: {
+						vaultKeyVersion: 1,
 						encryptedData: "offline_cipher",
 						encryptionIv: "offline_iv",
 						encryptionAlgorithm: "AES-GCM-AAD-V1",
@@ -2241,6 +2249,7 @@ describe("outbound queue multi-account drain isolation", () => {
 			encryptionAlgorithm: "AES-GCM-AAD-V1",
 			encryptionVersion: 7,
 			encryptedByUserId: "local_author",
+			vaultKeyVersion: 1,
 		};
 		await queue.enqueue(
 			buildDeleteMutation("account_a", "updated_item", {
@@ -2282,6 +2291,8 @@ describe("outbound queue multi-account drain isolation", () => {
 		await queue.drain(() => client);
 
 		expect(requests.get("updated_item")?.input).toEqual({
+			vaultId: "vault_1",
+			vaultKeyVersion: 1,
 			encryptedData: "new_ciphertext",
 			encryptionIv: "new_iv",
 			encryptionAlgorithm: "AES-GCM-AAD-V1",
@@ -2363,6 +2374,7 @@ describe("outbound queue multi-account drain isolation", () => {
 				targetItemId: "item_b",
 				category: "login",
 				encryptedPayload: {
+					vaultKeyVersion: 1,
 					encryptedData: "original-destination-ciphertext",
 					encryptionIv: "original-destination-iv",
 					encryptionAlgorithm: "AES-GCM-AAD-V1",
@@ -2543,6 +2555,7 @@ describe("outbound queue multi-account drain isolation", () => {
 					category: "login",
 					baseVersion: 0,
 					encryptedPayload: {
+						vaultKeyVersion: 1,
 						encryptedData: "conflict_cipher",
 						encryptionIv: "conflict_iv",
 						encryptionAlgorithm: "AES-GCM-AAD-V1",
@@ -2562,6 +2575,7 @@ describe("outbound queue multi-account drain isolation", () => {
 			buildDeleteMutation("account_a", "item_a", {
 				type: "update",
 				encryptedPayload: {
+					vaultKeyVersion: 1,
 					encryptedData: "cipher",
 					encryptionIv: "iv",
 					encryptionAlgorithm: "AES-GCM-AAD-V1",
@@ -2660,6 +2674,7 @@ describe("outbound queue multi-account drain isolation", () => {
 			entityId: "item:offline",
 			vaultId: "vault:offline",
 			encryptedPayload: {
+				vaultKeyVersion: 1,
 				encryptedData: "sealed-local-ciphertext",
 				encryptionIv: "sealed-local-iv",
 				encryptionAlgorithm: "AES-GCM-AAD-V1",
@@ -2684,6 +2699,8 @@ describe("outbound queue multi-account drain isolation", () => {
 			ordering.push("update-attempt");
 			expect(itemId).toBe("item:offline");
 			expect(input).toEqual({
+				vaultId: "vault:offline",
+				vaultKeyVersion: 1,
 				encryptedData: "sealed-local-ciphertext",
 				encryptionIv: "sealed-local-iv",
 				encryptionAlgorithm: "AES-GCM-AAD-V1",
@@ -2790,6 +2807,7 @@ describe("outbound queue multi-account drain isolation", () => {
 			buildDeleteMutation("account_a", "item_a", {
 				type: "update",
 				encryptedPayload: {
+					vaultKeyVersion: 1,
 					encryptedData: "offline_cipher",
 					encryptionIv: "offline_iv",
 					encryptionAlgorithm: "AES-GCM-AAD-V1",
@@ -2829,6 +2847,7 @@ describe("outbound queue multi-account drain isolation", () => {
 			vaultId: "vault_1",
 			category: "login",
 			encryptedPayload: {
+				vaultKeyVersion: 1,
 				encryptedData: "cipher",
 				encryptionIv: "iv",
 				encryptionAlgorithm: "AES-GCM-AAD-V1",
@@ -2846,6 +2865,7 @@ describe("outbound queue multi-account drain isolation", () => {
 			entityId: "item_existing",
 			vaultId: "vault_1",
 			encryptedPayload: {
+				vaultKeyVersion: 1,
 				encryptedData: "cipher",
 				encryptionIv: "iv",
 				encryptionAlgorithm: "AES-GCM-AAD-V1",
@@ -2899,6 +2919,7 @@ describe("outbound queue multi-account drain isolation", () => {
 			vaultId: "vault_1",
 			category: "login",
 			encryptedPayload: {
+				vaultKeyVersion: 1,
 				encryptedData: "cipher",
 				encryptionIv: "iv",
 				encryptionAlgorithm: "AES-GCM-AAD-V1",
@@ -2933,6 +2954,50 @@ describe("outbound queue multi-account drain isolation", () => {
 		]);
 	});
 
+	test("work sealed under a replaced Vault key stays visible as failed", async () => {
+		const sent: unknown[] = [];
+		const queue = new OutboundQueue(new MemoryStorage(), "self_client");
+		await queue.enqueue({
+			accountId: "account_a",
+			id: "outdated_create",
+			type: "create",
+			entityId: "item_outdated",
+			vaultId: "vault_1",
+			category: "login",
+			encryptedPayload: {
+				vaultKeyVersion: 4,
+				encryptedData: "cipher",
+				encryptionIv: "iv",
+				encryptionAlgorithm: "AES-GCM-AAD-V1",
+				encryptionVersion: 1,
+				encryptedByUserId: "user_1",
+			},
+			baseVersion: 0,
+			timestamp: 1,
+			retryCount: 0,
+		});
+		const client = outboundApiClient({
+			create: async () => "vault_key_superseded",
+		});
+		const create = client.items.create;
+		client.items.create = (vaultId, itemId, input, options) => {
+			sent.push(input);
+			return create(vaultId, itemId, input, options);
+		};
+
+		await queue.drain(() => client);
+		await queue.drain(() => client);
+
+		expect(sent).toMatchObject([{ vaultKeyVersion: 4 }]);
+		expect(queue.getCommands("account_a")).toMatchObject([
+			{
+				status: "failed",
+				lastError: expect.stringContaining("vault_key_superseded"),
+				encryptedPayload: { encryptedData: "cipher" },
+			},
+		]);
+	});
+
 	test("acknowledges a queued create from an applied outcome discovered by Sync", async () => {
 		const acknowledged: string[] = [];
 		const queue = new OutboundQueue(new MemoryStorage(), "self_client", {
@@ -2951,6 +3016,7 @@ describe("outbound queue multi-account drain isolation", () => {
 			vaultId: "vault_1",
 			category: "login",
 			encryptedPayload: {
+				vaultKeyVersion: 1,
 				encryptedData: "cipher",
 				encryptionIv: "iv",
 				encryptionAlgorithm: "AES-GCM-AAD-V1",

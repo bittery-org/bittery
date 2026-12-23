@@ -65,6 +65,8 @@ use items::oversized;
 #[cfg(test)]
 mod authority_order_tests;
 #[cfg(test)]
+mod key_version_tests;
+#[cfg(test)]
 pub(crate) mod tests;
 #[cfg(test)]
 mod vault_mutation_tests;
@@ -86,6 +88,7 @@ pub struct ItemIdInput {
 pub(crate) struct CreateItemEffectInput {
     pub(crate) item_id: String,
     pub(crate) vault_id: String,
+    pub(crate) vault_key_version: i32,
     pub(crate) category: ItemCategory,
     pub(crate) encrypted_data: String,
     pub(crate) encryption_iv: String,
@@ -106,6 +109,8 @@ pub(crate) enum ItemEffect {
 
 pub(crate) struct UpdateItemEffectInput {
     pub(crate) item_id: String,
+    pub(crate) vault_id: String,
+    pub(crate) vault_key_version: i32,
     pub(crate) encrypted_data: Option<String>,
     pub(crate) encryption_iv: Option<String>,
     pub(crate) encryption_algorithm: Option<String>,
@@ -175,6 +180,8 @@ pub(crate) struct MoveAttachmentEffectInput {
 #[serde(deny_unknown_fields)]
 pub struct CreateAttachmentUploadInput {
     pub item_id: String,
+    pub vault_id: String,
+    pub vault_key_version: i32,
     pub file_name: String,
     pub content_type: String,
     pub file_size: i32,
@@ -185,6 +192,8 @@ pub struct CreateAttachmentUploadInput {
 #[serde(deny_unknown_fields)]
 pub struct CreateAttachmentInput {
     pub item_id: String,
+    pub vault_id: String,
+    pub vault_key_version: i32,
     pub attachment_id: String,
     pub storage_key: String,
     pub encrypted_attachment_key: String,
@@ -217,6 +226,8 @@ pub struct AttachmentIdInput {
 #[serde(deny_unknown_fields)]
 pub struct UpdateAttachmentInput {
     pub attachment_id: String,
+    pub vault_id: String,
+    pub vault_key_version: i32,
     pub encrypted_name: String,
     pub encryption_iv: String,
     pub encryption_algorithm: String,
@@ -287,6 +298,7 @@ pub struct AddVaultMemberInput {
     pub user_id: String,
     pub role: VaultRole,
     pub encrypted_vault_key: String,
+    pub vault_key_version: i32,
     pub client_id: Option<String>,
 }
 
@@ -301,6 +313,7 @@ bulk_import_item_shape!(service_struct {
 pub struct ImportItemsOperationInput {
     pub operation_id: String,
     pub vault_id: String,
+    pub vault_key_version: i32,
     pub client_id: Option<String>,
     pub raw_body: Vec<u8>,
     pub items: Vec<BulkImportItemInput>,
