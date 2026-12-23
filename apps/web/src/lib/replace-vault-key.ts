@@ -2,10 +2,7 @@ import type { RuntimeClient } from "@bittery/client-runtime/client";
 import type { VerifiedRecipientGesture } from "./recipient-key-verification";
 
 interface Verification {
-	run<T>(
-		task: (gesture: VerifiedRecipientGesture) => Promise<T>,
-		ownerSignal?: AbortSignal,
-	): Promise<T>;
+	run<T>(task: (gesture: VerifiedRecipientGesture) => Promise<T>): Promise<T>;
 }
 
 /**
@@ -17,7 +14,6 @@ export function replaceVaultKey(
 	verification: Verification,
 	vaultId: string,
 	labelOf: (userId: string) => string | undefined,
-	signal?: AbortSignal,
 ): Promise<void> {
 	return verification.run(async (gesture) => {
 		for (;;) {
@@ -33,5 +29,5 @@ export function replaceVaultKey(
 					label: labelOf(member.userId),
 				});
 		}
-	}, signal);
+	});
 }

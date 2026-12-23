@@ -2,7 +2,7 @@ import { isConnectionRequired } from "@bittery/client-runtime/presentation";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { Button, toast } from "@bittery/ui";
 import { IconKey as Key } from "@bittery/ui/icons";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { replaceVaultKey } from "@/lib/replace-vault-key";
 import { useI18n } from "@/providers/i18n-provider";
 import { useRecipientKeyVerification } from "@/providers/recipient-key-verification-provider";
@@ -16,15 +16,12 @@ interface VaultKeyNoticeProps {
 export function VaultKeyNotice({ vaultId, members }: VaultKeyNoticeProps) {
 	const client = useRuntimeClient();
 	const verification = useRecipientKeyVerification();
-	const active = useRef<AbortController | null>(null);
 	const [isReplacing, setIsReplacing] = useState(false);
 	const { m } = useI18n();
 
-	useEffect(() => () => active.current?.abort(), []);
-
+	// The notice disappears as soon as the Vault has its new key, before the answer arrives. The
+	// request is not tied to it, or the person would never learn that it worked.
 	const handleReplace = async () => {
-		const controller = new AbortController();
-		active.current = controller;
 		setIsReplacing(true);
 		try {
 			await replaceVaultKey(
@@ -32,11 +29,10 @@ export function VaultKeyNotice({ vaultId, members }: VaultKeyNoticeProps) {
 				verification,
 				vaultId,
 				(userId) => members.find((member) => member.userId === userId)?.email,
-				controller.signal,
 			);
 			toast.success(m.vault_key_notice_toast_replaced());
 		} catch (error) {
-			if (controller.signal.aborted || isCancelled(error)) return;
+			if (isCancelled(error)) return;
 			toast.error(
 				isConnectionRequired(error)
 					? m.server_command_offline()
