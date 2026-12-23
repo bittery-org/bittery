@@ -301,6 +301,14 @@ pub enum RuntimeRequest {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
+    /// The Accounts of this Device and what each would lose in a reset.
+    InspectLocalData,
+    /// Deletes every local database. Offered only while they cannot be read.
+    ResetLocalData,
+    AcknowledgeLostChanges {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+    },
     SignIn {
         server_url: String,
         email: String,
@@ -732,6 +740,12 @@ impl fmt::Debug for RuntimeRequest {
                 .debug_struct("RefreshTravelMode")
                 .field("account_id", account_id)
                 .finish(),
+            Self::InspectLocalData => formatter.write_str("InspectLocalData"),
+            Self::ResetLocalData => formatter.write_str("ResetLocalData"),
+            Self::AcknowledgeLostChanges { account_id } => formatter
+                .debug_struct("AcknowledgeLostChanges")
+                .field("account_id", account_id)
+                .finish(),
             Self::SignIn {
                 server_url, email, ..
             } => formatter
@@ -1063,7 +1077,10 @@ impl RuntimeRequest {
             | Self::LocalSecuritySettings { account_id }
             | Self::SetInactivityTimeout { account_id, .. }
             | Self::RecordActivity { account_id, .. } => Some(account_id),
+            Self::AcknowledgeLostChanges { account_id } => Some(account_id),
             Self::SignIn { .. }
+            | Self::InspectLocalData
+            | Self::ResetLocalData
             | Self::QuickUnlockAccounts { .. }
             | Self::BiometricAvailability { .. }
             | Self::BiometricUnlockAccounts { .. }
@@ -2180,6 +2197,15 @@ pub enum RuntimeResponse {
         )]
         period_ms: i64,
     },
+    LocalData {
+        accounts: Vec<LocalDataAccount>,
+    },
+    /// Everything local is gone. A reset that did not finish is an error instead.
+    LocalDataReset,
+    LostChangesAcknowledged {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+    },
     SignedIn {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
@@ -2957,6 +2983,10 @@ pub struct AccountStatus {
     pub display_identity: Option<AccountDisplayIdentity>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiting_reason: Option<AccountWaitingReason>,
+    /// Unsent changes that could not be read any more, until the person has seen the notice.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
+    pub lost_changes: u32,
     pub failure: Option<RuntimeErrorCode>,
 }
 
@@ -2978,6 +3008,26 @@ pub struct AccountUnlockResult {
     #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
     pub failure: Option<RuntimeErrorCode>,
+}
+
+pub(crate) fn is_zero(count: &u32) -> bool {
+    *count == 0
+}
+
+/// One Account as "Reset local data" names it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LocalDataAccount {
+    #[cfg_attr(feature = "generators", schemars(with = "String"))]
+    pub account_id: AccountId,
+    pub display_identity: Option<AccountDisplayIdentity>,
+    /// Absent when the stored changes cannot be counted.
+    #[cfg_attr(
+        feature = "generators",
+        schemars(schema_with = "optional_plain_u32_schema")
+    )]
+    pub unsent_changes: Option<u32>,
 }
 
 /// The non-secret identity a host may render for one installed Account.

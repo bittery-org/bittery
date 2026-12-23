@@ -8,14 +8,18 @@ use super::{
     ProvisionalAttachmentArtifactStoreResponse, ProvisionalAttachmentArtifactWriter,
     PublishedArtifactChunk, ARTIFACT_CHUNK_BYTES,
 };
-use crate::{replica::attachment_move_artifact_ref, AccountId, RuntimeError, RuntimeErrorCode};
+use crate::{
+    replica::attachment_move_artifact_ref,
+    sqlite_file::{OpenConnection, SqliteFile},
+    AccountId, RuntimeError, RuntimeErrorCode,
+};
 use async_trait::async_trait;
 use bittery_crypto_core::attachment_move::AttachmentPublicationProof;
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use sha2::{Digest, Sha256};
 #[cfg(test)]
 use std::sync::{Arc, Barrier};
-use std::{collections::HashSet, io::Read, path::Path, sync::Mutex};
+use std::{collections::HashSet, io::Read, path::Path};
 
 pub(crate) const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS attachment_move_artifacts (
@@ -98,10 +102,21 @@ struct InjectedFailure {
 /// chunks have committed, so a restart sees either an incomplete artifact or a completely verified
 /// one and never exposes the former to readers.
 pub struct SqliteAttachmentArtifactStore {
-    connection: Mutex<Connection>,
+    file: SqliteFile,
     injected_failure: Option<InjectedFailure>,
     #[cfg(test)]
     publish_barrier: Option<Arc<Barrier>>,
+}
+
+fn prepare(connection: Connection) -> Result<Connection, RuntimeError> {
+    // Validate before CREATE, so an unknown database is never changed.
+    crate::sqlite_schema::admit_unversioned(&connection, SCHEMA)
+        .map_err(|_| sqlite_error("Unsupported attachment artifact schema"))?;
+    connection
+        .execute_batch("PRAGMA foreign_keys = ON;")
+        .map_err(sqlite_error)?;
+    connection.execute_batch(SCHEMA).map_err(sqlite_error)?;
+    Ok(connection)
 }
 
 impl SqliteAttachmentArtifactStore {
@@ -109,24 +124,32 @@ impl SqliteAttachmentArtifactStore {
         Self::open_with_failure(path, None)
     }
 
+    /// A store whose database `reopen` or `recreate` opens later.
+    pub fn closed(path: impl AsRef<Path>) -> Self {
+        Self {
+            file: SqliteFile::closed(path, prepare),
+            injected_failure: None,
+            #[cfg(test)]
+            publish_barrier: None,
+        }
+    }
+
+    pub fn reopen(&self) -> Result<(), RuntimeError> {
+        self.file.open()
+    }
+
+    pub fn recreate(&self) -> Result<(), RuntimeError> {
+        self.file.recreate()
+    }
+
     fn open_with_failure(
         path: impl AsRef<Path>,
         injected_failure: Option<InjectedFailure>,
     ) -> Result<Self, RuntimeError> {
-        let connection = Connection::open(path).map_err(sqlite_error)?;
-        // Validate before CREATE: unknown databases are retained for recovery unchanged.
-        crate::sqlite_schema::admit_unversioned(&connection, SCHEMA)
-            .map_err(|_| sqlite_error("Unsupported attachment artifact schema"))?;
-        connection
-            .execute_batch("PRAGMA foreign_keys = ON;")
-            .map_err(sqlite_error)?;
-        connection.execute_batch(SCHEMA).map_err(sqlite_error)?;
-        Ok(Self {
-            connection: Mutex::new(connection),
-            injected_failure,
-            #[cfg(test)]
-            publish_barrier: None,
-        })
+        let mut store = Self::closed(path);
+        store.injected_failure = injected_failure;
+        store.reopen()?;
+        Ok(store)
     }
 
     #[cfg(test)]
@@ -1169,10 +1192,8 @@ impl SqliteAttachmentArtifactStore {
         Ok(deleted)
     }
 
-    fn connection(&self) -> Result<std::sync::MutexGuard<'_, Connection>, RuntimeError> {
-        self.connection
-            .lock()
-            .map_err(|_| artifact_error("SQLite Attachment artifact connection lock poisoned"))
+    fn connection(&self) -> Result<OpenConnection<'_>, RuntimeError> {
+        self.file.connection()
     }
 
     fn after_write(

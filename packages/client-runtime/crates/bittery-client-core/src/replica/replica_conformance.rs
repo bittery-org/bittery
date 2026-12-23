@@ -2035,6 +2035,7 @@ fn known_plaintext_marker_is_encrypted_before_the_create_plan_reaches_durable_ro
         attachment_move_preparations: Vec::new(),
         receipts: Vec::new(),
         rotation_attempts: Vec::new(),
+        lost_changes: 0,
         failure: None,
         bootstrap: BootstrapAuthority::default(),
     };

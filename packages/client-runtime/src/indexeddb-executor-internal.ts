@@ -201,12 +201,11 @@ async function load(
 			),
 		]);
 		await completed;
-		const head =
-			headValue === undefined ? null : parseStoredHead(headValue, accountId);
+		const head = readStoredHead(headValue, accountId);
 		const stores = Object.keys(REPLICA_STORE_MAP) as ReplicaStore[];
 		const rows = stores.flatMap((store, index) =>
-			(storeValues[index] as unknown[]).map((value) =>
-				parseStoredRow(value, store, accountId),
+			(storeValues[index] as { recordId: string }[]).map((value) =>
+				readStoredRow(value, store, accountId),
 			),
 		);
 		return { type: "loaded", head, rows };
@@ -228,10 +227,7 @@ async function install(
 		const heads = transaction.objectStore("heads");
 		const accountId = prepared.nextHead.accountId;
 		const previousValue = await requestResult(heads.get(accountId));
-		const previous =
-			previousValue === undefined
-				? null
-				: parseStoredHead(previousValue, accountId);
+		const previous = readStoredHead(previousValue, accountId);
 		const matches =
 			prepared.expected.type === "missing"
 				? prepared.expected.accountId === accountId && previous === null
@@ -542,6 +538,16 @@ class WriteFailureInjection {
 	}
 }
 
+/** An unreadable head counts as absent. Core gives the Account a new one. */
+function readStoredHead(value: unknown, accountId: string): ReplicaHead | null {
+	if (value === undefined) return null;
+	try {
+		return parseStoredHead(value, accountId);
+	} catch {
+		return null;
+	}
+}
+
 function parseStoredHead(value: unknown, accountId: string): ReplicaHead {
 	const candidate: ReplicaPersistenceResponse = {
 		type: "loaded",
@@ -566,33 +572,16 @@ function parseStoredHead(value: unknown, accountId: string): ReplicaHead {
 	return candidate.head;
 }
 
-function parseStoredRow(
-	value: unknown,
+/** Core decides what an unreadable payload means, so it must see the row. */
+function readStoredRow(
+	value: { recordId: string; payloadJson?: unknown },
 	store: ReplicaStore,
 	accountId: string,
 ): StoredReplicaRow {
-	if (typeof value !== "object" || value === null || Array.isArray(value)) {
-		throw new Error("stored Replica row must be an object");
-	}
-	const record = value as Record<string, unknown>;
-	if (
-		Object.keys(record).length !== 3 ||
-		typeof record.accountId !== "string" ||
-		typeof record.recordId !== "string" ||
-		typeof record.payloadJson !== "string"
-	) {
-		throw new Error("stored Replica row has an invalid primitive shape");
-	}
-	if (record.accountId !== accountId) {
-		throw new Error(
-			"stored Replica row Account scope does not match its index",
-		);
-	}
-	assertIdentifier(record.recordId, "stored Replica row key");
 	return {
 		store,
-		key: { accountId: record.accountId, recordId: record.recordId },
-		payloadJson: record.payloadJson,
+		key: { accountId, recordId: value.recordId },
+		payloadJson: typeof value.payloadJson === "string" ? value.payloadJson : "",
 	};
 }
 

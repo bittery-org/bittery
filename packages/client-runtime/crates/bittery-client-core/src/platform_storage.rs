@@ -361,6 +361,9 @@ impl DeviceCatalogAccount {
 pub(crate) struct DeviceCatalogDocument {
     version: u32,
     pub(crate) accounts: Vec<DeviceCatalogAccount>,
+    /// "Reset local data" has begun. Every start repeats it until nothing of the old data is left.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) local_data_reset_pending: bool,
 }
 
 map_only_serde!(
@@ -375,6 +378,7 @@ impl DeviceCatalogDocument {
         let document = Self {
             version: DOCUMENT_VERSION,
             accounts,
+            local_data_reset_pending: false,
         };
         document.validate()?;
         Ok(document)
@@ -387,6 +391,7 @@ impl DeviceCatalogDocument {
         let document = Self {
             version: self.version,
             accounts,
+            local_data_reset_pending: self.local_data_reset_pending,
         };
         document.validate()?;
         Ok(document)

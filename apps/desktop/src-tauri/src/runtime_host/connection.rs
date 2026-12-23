@@ -120,7 +120,12 @@ impl RuntimeConnection {
             )
         })?;
         if let Some(error) = &self.startup_error {
-            if !matches!(request, RuntimeRequest::Wipe) {
+            if !matches!(
+                request,
+                RuntimeRequest::Wipe
+                    | RuntimeRequest::InspectLocalData
+                    | RuntimeRequest::ResetLocalData
+            ) {
                 return Err(error.clone());
             }
         }

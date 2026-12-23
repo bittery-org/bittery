@@ -90,6 +90,40 @@ impl core::SerializedHttpExecutor for JsSerializedHttpExecutor {
     }
 }
 
+#[wasm_bindgen]
+extern "C" {
+    pub type JsLocalDatabases;
+    #[wasm_bindgen(method, catch)]
+    async fn open(this: &JsLocalDatabases) -> Result<(), JsValue>;
+    #[wasm_bindgen(method, catch)]
+    async fn claim(this: &JsLocalDatabases) -> Result<(), JsValue>;
+    #[wasm_bindgen(method, catch)]
+    async fn recreate(this: &JsLocalDatabases) -> Result<(), JsValue>;
+}
+
+struct LocalDatabases(JsLocalDatabases);
+
+#[async_trait::async_trait(?Send)]
+impl core::LocalDatabases for LocalDatabases {
+    async fn open(&self) -> Result<(), core::RuntimeError> {
+        self.0.open().await.map_err(local_data_unavailable)
+    }
+    async fn claim(&self) -> Result<(), core::RuntimeError> {
+        self.0.claim().await.map_err(local_data_unavailable)
+    }
+    async fn recreate(&self) -> Result<(), core::RuntimeError> {
+        self.0.recreate().await.map_err(local_data_unavailable)
+    }
+}
+
+fn local_data_unavailable(_: JsValue) -> core::RuntimeError {
+    core::RuntimeError {
+        team_page_problem: None,
+        code: core::RuntimeErrorCode::StorageUnavailable,
+        message: "Local data is unavailable".into(),
+    }
+}
+
 async fn invoke_serialized(
     invoke: &js_sys::Function,
     request_json: &str,
@@ -263,6 +297,12 @@ impl WebClientRuntime {
         core::normalize_account_email(&input)
             .map(core::NormalizedAccountEmail::into_string)
             .map_err(|_| JsValue::from_str("Account deletion confirmation email is invalid"))
+    }
+
+    #[wasm_bindgen(js_name = installLocalDatabases)]
+    pub fn install_local_databases(&self, databases: JsLocalDatabases) {
+        self.inner
+            .install_local_databases(Arc::new(LocalDatabases(databases)));
     }
 
     #[doc(hidden)]

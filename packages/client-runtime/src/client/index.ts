@@ -8,6 +8,7 @@
 import type {
 	CreateShareDraft,
 	ItemsProjection,
+	LocalDataAccount,
 	ObservationRequest,
 	OperationsProjection,
 	PendingShareResultsProjection,
@@ -57,6 +58,7 @@ export type {
 	ItemDuplicateGuard,
 	ItemEditGuard,
 	ItemProjection,
+	LocalDataAccount,
 	LoginItemData,
 	OperationProjection,
 	OperationsProjection,
@@ -714,6 +716,16 @@ export interface RuntimeClient {
 	): Promise<RuntimeServerAccountDeletion>;
 	/** Destroys every Account and all Runtime state on this Device. Irreversible. */
 	wipe(options?: RuntimeCallOptions): Promise<RuntimeTeardown>;
+	/** What each Account would lose in a reset. Works while local data cannot be read. */
+	inspectLocalData(
+		options?: RuntimeCallOptions,
+	): Promise<readonly LocalDataAccount[]>;
+	/** Deletes the local databases. Resolves only when nothing of them is left. */
+	resetLocalData(options?: RuntimeCallOptions): Promise<void>;
+	acknowledgeLostChanges(
+		accountId: string,
+		options?: RuntimeCallOptions,
+	): Promise<void>;
 	createVault(
 		input: CreateVaultInput,
 		options?: RuntimeCallOptions,
@@ -1227,6 +1239,24 @@ export function createRuntimeClient(
 		async wipe(callOptions) {
 			return teardownOutcome(
 				await call({ type: "wipe" }, "teardown", callOptions),
+			);
+		},
+		async inspectLocalData(callOptions) {
+			const { accounts } = await call(
+				{ type: "inspectLocalData" },
+				"localData",
+				callOptions,
+			);
+			return accounts;
+		},
+		async resetLocalData(callOptions) {
+			await call({ type: "resetLocalData" }, "localDataReset", callOptions);
+		},
+		async acknowledgeLostChanges(accountId, callOptions) {
+			await call(
+				{ type: "acknowledgeLostChanges", accountId },
+				"lostChangesAcknowledged",
+				callOptions,
 			);
 		},
 		async createVault(input, callOptions) {

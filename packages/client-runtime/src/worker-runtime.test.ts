@@ -2026,66 +2026,74 @@ describe("Runtime main-thread facade", () => {
 		});
 	});
 });
-for (const failing of ["replica", "databases"] as const) {
-	test(`a start that fails in the ${failing} reports unavailable storage to the session`, async () => {
-		const unavailable = Object.assign(new Error("stored row invalid"), {
+test("a start that fails reports unavailable storage to the session", async () => {
+	const core = new RuntimeDouble();
+	core.open = async () => {
+		throw Object.assign(new Error("stored row invalid"), {
 			code: "STORAGE_UNAVAILABLE",
 		});
-		const core = new RuntimeDouble();
-		core.open = async () => {
-			core.openCalls++;
-			throw unavailable;
+	};
+	const { service } = runtimeService(core);
+	const signal = new AbortController().signal;
+	const send = (command: object) => service.request(command, signal, () => {});
+	const client = createRuntimeClient({
+		transport: {
+			request: async (requestId, requestJson) =>
+				(await send({ type: "request", requestId, requestJson })) as string,
+			observe: async (observationId, requestJson) => {
+				await send({ type: "observe", observationId, requestJson });
+			},
+			unobserve: async (observationId) => {
+				await send({ type: "unobserve", observationId });
+			},
+			close: service.close,
+		},
+	});
+	const unsubscribe = client.session().subscribe(() => {});
+	await flush();
+	expect(client.session().getSnapshot()).toMatchObject({
+		state: "unavailable",
+		code: "STORAGE_UNAVAILABLE",
+	});
+	unsubscribe();
+	await service.close();
+});
+
+for (const type of ["inspectLocalData", "resetLocalData"]) {
+	test(`${type} reaches a Runtime that could not open, and the next request starts a new one`, async () => {
+		const broken = new RuntimeDouble();
+		broken.open = async () => {
+			throw new Error("unreadable");
 		};
+		const fresh = new RuntimeDouble();
+		let loads = 0;
 		const service = createRuntimeWorkerService(
 			workerDeps({
-				storage: {
-					open: async () => {
-						if (failing === "databases") throw unavailable;
-					},
-					close: async () => {},
+				loadWasm: async () => {
+					const runtime = loads++ === 0 ? broken : fresh;
+					return {
+						WebClientRuntime: {
+							withConfiguredAttachmentMovePreparation: () => runtime,
+						},
+					};
 				},
-				loadWasm: async () => ({
-					WebClientRuntime: {
-						withConfiguredAttachmentMovePreparation: () => core,
-					},
-				}),
 			}),
 		);
-		const signal = new AbortController().signal;
-		const client = createRuntimeClient({
-			transport: {
-				request: async (requestId, requestJson) =>
-					(await service.request(
-						{ type: "request", requestId, requestJson },
-						signal,
-						() => {},
-					)) as string,
-				observe: async (observationId, requestJson, listener) => {
-					await service.request(
-						{ type: "observe", observationId, requestJson },
-						signal,
-						(value) =>
-							listener((value as { projectionJson: string }).projectionJson),
-					);
+		const send = (request: object) =>
+			service.request(
+				{
+					type: "request",
+					requestId: "id",
+					requestJson: JSON.stringify(request),
 				},
-				unobserve: async (observationId) => {
-					await service.request(
-						{ type: "unobserve", observationId },
-						signal,
-						() => {},
-					);
-				},
-				close: service.close,
-			},
-		});
-		const unsubscribe = client.session().subscribe(() => {});
-		await flush();
-		expect(client.session().getSnapshot()).toMatchObject({
-			state: "unavailable",
-			code: "STORAGE_UNAVAILABLE",
-		});
-		expect(core.openCalls).toBe(failing === "replica" ? 1 : 0);
-		unsubscribe();
+				new AbortController().signal,
+				() => {},
+			);
+		await send({ type });
+		expect(broken.requests).toHaveLength(1);
+		expect(broken.closeCalls).toBe(1);
+		await send({ type: "runtimeStatus" });
+		expect(fresh.openCalls).toBe(1);
 		await service.close();
 	});
 }
@@ -2100,9 +2108,9 @@ test("the databases close only after the Runtime has drained", async () => {
 	const service = createRuntimeWorkerService(
 		workerDeps({
 			storage: {
-				open: async () => {
-					events.push("open");
-				},
+				open: async () => {},
+				claim: async () => {},
+				recreate: async () => {},
 				close: async () => {
 					events.push("databases");
 				},
@@ -2120,7 +2128,7 @@ test("the databases close only after the Runtime has drained", async () => {
 		() => {},
 	);
 	await service.close();
-	expect(events).toEqual(["open", "runtime", "databases"]);
+	expect(events).toEqual(["runtime", "databases"]);
 });
 
 test("a failed close retains control delivery until the same owner completes cleanup", async () => {

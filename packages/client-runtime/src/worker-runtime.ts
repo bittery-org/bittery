@@ -17,7 +17,15 @@ export interface HttpExecutor {
 	cancel(dispatchId: string): void;
 }
 
+/** Core decides when these run. See `LocalDatabases` in the Core. */
+export interface LocalDatabases {
+	open(): Promise<void>;
+	claim(): Promise<void>;
+	recreate(): Promise<void>;
+}
+
 interface WebClientRuntimeLike {
+	installLocalDatabases?(databases: LocalDatabases): void;
 	cancel(requestId: string): void;
 	close(): Promise<void>;
 	open(): Promise<void>;
@@ -161,10 +169,7 @@ export interface RuntimeWorkerService {
 
 export interface RuntimeWorkerServiceDeps {
 	/** The browser databases behind the executors. They close after the Runtime has drained. */
-	storage?: {
-		open(signal?: AbortSignal): Promise<void>;
-		close(): Promise<void>;
-	};
+	storage?: LocalDatabases & { close(): Promise<void> };
 	executor: ReplicaExecutor;
 	platformStorageExecutor: PlatformStorageExecutor;
 	httpExecutor: HttpExecutor;
@@ -271,13 +276,15 @@ function hasExactKeys(
 	);
 }
 
+const WITHOUT_OPENING = ["wipe", "inspectLocalData", "resetLocalData"];
+
 /**
- * Whether this command is the whole-Device wipe, and nothing wider.
+ * Whether the Runtime answers this command although it could not open.
  *
  * The Runtime denies unknown fields, so `{"type":"wipe","accountId":"x"}` is not a wipe. Matching
  * loosely here would hand a Runtime that never opened to a request the Runtime itself refuses.
  */
-function isDeviceWipe(command: RuntimeCommand): boolean {
+function worksWithoutOpening(command: RuntimeCommand): boolean {
 	if (command.type !== "request") return false;
 	let parsed: unknown;
 	try {
@@ -287,7 +294,10 @@ function isDeviceWipe(command: RuntimeCommand): boolean {
 	}
 	if (typeof parsed !== "object" || parsed === null) return false;
 	const request = parsed as Record<string, unknown>;
-	return request.type === "wipe" && hasExactKeys(request, ["type"]);
+	return (
+		WITHOUT_OPENING.includes(String(request.type)) &&
+		hasExactKeys(request, ["type"])
+	);
 }
 
 function parseCommand(value: unknown): RuntimeCommand {
@@ -550,7 +560,8 @@ export function createRuntimeWorkerService(
 			runtimeClosers.set(created, closeCreated);
 			if (lifecycleFailed) return await rejectLifecycleFailure();
 			try {
-				await deps.storage?.open(startup.signal);
+				if (deps.storage !== undefined)
+					created.installLocalDatabases?.(deps.storage);
 				await created.open();
 			} catch (error) {
 				if (lifecycleFailed) {
@@ -677,7 +688,7 @@ export function createRuntimeWorkerService(
 			}
 			// A wipe can only hold the Runtime after `runtime()` resumes it. Claim its interest here,
 			// before the first `await`, where no other request's continuation can run.
-			let counted = isDeviceWipe(command);
+			let counted = worksWithoutOpening(command);
 			if (counted) wipesPending += 1;
 			const uncount = () => {
 				if (!counted) return;
@@ -688,7 +699,7 @@ export function createRuntimeWorkerService(
 				const incarnation = await runtime();
 				if (incarnation.failed) return await rejectLifecycleFailure();
 				const wedged = incarnation.wedged;
-				// `counted` still carries `isDeviceWipe(command)` here: nothing has called `uncount`
+				// `counted` still carries `worksWithoutOpening(command)` here: nothing has called `uncount`
 				// yet, and the command cannot change. Reuse it rather than parse the request again.
 				if (wedged !== undefined && !counted) {
 					await wedged.retire();

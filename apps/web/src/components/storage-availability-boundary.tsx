@@ -2,6 +2,8 @@ import { useRuntimeSession } from "@bittery/client-runtime/react";
 import { Button } from "@bittery/ui";
 import type { ReactNode } from "react";
 import { useI18n } from "@/providers/i18n-provider";
+import { LostChangesNotice } from "./lost-changes-notice";
+import { ResetLocalData } from "./reset-local-data";
 
 function retryStorage(): void {
 	// Explicit host restart retries opening storage; accepted work remains in the Replica.
@@ -21,7 +23,12 @@ export function StorageAvailabilityBoundary({
 		session.state !== "unavailable" ||
 		session.code !== "STORAGE_UNAVAILABLE"
 	) {
-		return children;
+		return (
+			<>
+				{children}
+				<LostChangesNotice />
+			</>
+		);
 	}
 	return (
 		<main className="flex min-h-dvh items-center justify-center bg-background p-6">
@@ -39,6 +46,7 @@ export function StorageAvailabilityBoundary({
 					<Button onClick={retry}>
 						{m.runtime_storage_unavailable_retry()}
 					</Button>
+					<ResetLocalData onReset={retry} />
 				</div>
 			</section>
 		</main>

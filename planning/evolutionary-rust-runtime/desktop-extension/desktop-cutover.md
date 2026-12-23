@@ -49,8 +49,7 @@ stays visibly blocked, with its existing recovery/Wipe route available. It must 
 an apparently fresh Sign-in screen. Core's existing native startup then owns the sole catalog,
 Replica, key access, dispatch and Sync lifetime. Ordinary renderer requests and native source
 disclosures wait for their startup gates. A renderer may still attach to the same failed-open owner
-for its existing maintenance-only status, Inspect/Export/Repair/Rebootstrap/Wipe controls; attachment
-does not grant ordinary access. No legacy socket owner starts alongside it.
+to offer "Reset local data" and Wipe; attachment does not grant ordinary access. No legacy socket owner starts alongside it.
 
 In the same production cutover, replace main/router/provider ownership and the complete reachable
 caller closure above. A renderer's selected Account remains UI state validated against current

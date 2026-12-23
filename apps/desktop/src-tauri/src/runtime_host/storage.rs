@@ -247,18 +247,6 @@ impl SerializedPlatformStorageExecutor for NativePlatformStorage {
 pub(super) struct OpenedStorage<T>(pub(super) Result<T, RuntimeError>);
 
 #[async_trait]
-impl bittery_client_core::SerializedReplicaExecutor
-    for OpenedStorage<bittery_client_core::SqliteReplica>
-{
-    async fn invoke(&self, request_json: String) -> Result<String, RuntimeError> {
-        self.0
-            .as_ref()
-            .map_err(Clone::clone)?
-            .invoke(request_json)
-            .await
-    }
-}
-#[async_trait]
 impl SerializedPlatformStorageExecutor for OpenedStorage<NativePlatformStorage> {
     async fn invoke(
         &self,

@@ -24,6 +24,8 @@ mod protocol;
 mod replica;
 mod runtime;
 #[cfg(not(target_arch = "wasm32"))]
+mod sqlite_file;
+#[cfg(not(target_arch = "wasm32"))]
 mod sqlite_schema;
 #[cfg(not(target_arch = "wasm32"))]
 #[doc(hidden)]
@@ -95,8 +97,8 @@ pub use protocol::{
     InvitationAdminAction, InvitationCandidate, InvitationComposerData, InvitationComposerVault,
     InvitationSeatPreview, InvitationSeatPreviewLine, InvitationToken, InvitationUncertainPhase,
     ItemCategory, ItemDraft, ItemDuplicateGuard, ItemEditGuard, ItemProjection,
-    ItemProjectionStatus, ItemsProjection, LoginItemData, MyInvitationAction, MyTeamInvitation,
-    ObservationControl, ObservationRequest, ObservationSink, OperationProjection,
+    ItemProjectionStatus, ItemsProjection, LocalDataAccount, LoginItemData, MyInvitationAction,
+    MyTeamInvitation, ObservationControl, ObservationRequest, ObservationSink, OperationProjection,
     OperationProjectionKind, OperationResolution, OperationsProjection, Passkey, PasskeyStatus,
     PasskeyStatusReason, PasswordHistoryEntry, PendingShareResult, PendingShareResultsProjection,
     PhoneNumber, PublicItemDraft, PublicLoginItemData, PublicPasskey, RequestCancellation,
@@ -131,7 +133,7 @@ pub use runtime::{
     AttachmentMoveTransferError, AttachmentMoveTransferPort, AttachmentMoveUpload,
     AttachmentMoveUploadGrant, AttachmentUploadBinary, AttachmentUploadBinaryOutcome,
     AttachmentUploadFacade, AttachmentUploadSource, AttachmentUploadSourceError,
-    AttachmentUploadSourcePort, AttachmentUploadTransferPort, TeardownHostCleanup,
+    AttachmentUploadSourcePort, AttachmentUploadTransferPort, LocalDatabases, TeardownHostCleanup,
     TeardownHostCleanupRequest, TeardownHostCleanupResponse,
 };
 pub use runtime::{ObservationHandle, Runtime};

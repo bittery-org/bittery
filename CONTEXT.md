@@ -161,6 +161,10 @@ _Avoid_: delete account, forget, unlink
 Remove every account on this device, plus the device-scoped material behind them.
 _Avoid_: reset, clear data, factory reset
 
+**Reset local data**:
+Replace local databases that cannot be read with empty ones and sync everything again after the next unlock. Unlike a Wipe it keeps every account, its Secret Key and its quick unlock; only unsent changes are lost, and the person sees whose.
+_Avoid_: repair, recovery, clear cache
+
 **Delete account**:
 Destroy the account on the server, then remove it locally. The only one of these operations that cannot be undone from another device.
 _Avoid_: close account, deactivate

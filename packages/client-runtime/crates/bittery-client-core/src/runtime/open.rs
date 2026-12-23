@@ -8,6 +8,7 @@ impl Runtime {
             return Ok(());
         }
 
+        self.open_local_databases().await?;
         let Some(catalog) = self.finish_interrupted_removals().await? else {
             let _publication = self.publication.lock().expect("publication lock poisoned");
             self.ensure_not_closed()?;
@@ -27,6 +28,7 @@ impl Runtime {
 
         for account in &catalog.accounts {
             self.ensure_not_closed()?;
+            self.restore_missing_head(account).await?;
             let snapshot = self.replica.load_uncached(&account.account_id).await?;
             let (active, orphaned) = reconcile_catalog_account(account, snapshot.as_ref())?;
             corrected |= active != account.active_incarnation || account.pending_install.is_some();
@@ -36,8 +38,7 @@ impl Runtime {
             let Some(active) = active else {
                 continue;
             };
-            let snapshot = snapshot
-                .ok_or_else(|| startup_invariant("active Account has no durable Replica"))?;
+            let snapshot = snapshot.ok_or_else(crate::replica::unreadable_local_data)?;
             let metadata = self
                 .platform_storage
                 .load_account_metadata(&account.account_id, &active)
@@ -47,9 +48,7 @@ impl Runtime {
                 || snapshot.incarnation != active
                 || snapshot.user_id != metadata.user_id
             {
-                return Err(startup_invariant(
-                    "active Account Replica and generation metadata disagree",
-                ));
+                return Err(crate::replica::unreadable_local_data());
             }
             let access = if metadata.native_only {
                 AccountAccessState::Locked
@@ -172,6 +171,27 @@ impl Runtime {
         Ok(())
     }
 
+    /// One unreadable head must not stop the Account. The catalog and its metadata still say whose
+    /// rows these are.
+    async fn restore_missing_head(
+        &self,
+        account: &DeviceCatalogAccount,
+    ) -> Result<(), RuntimeError> {
+        let Some(active) = &account.active_incarnation else {
+            return Ok(());
+        };
+        let Some(metadata) = self
+            .platform_storage
+            .load_account_metadata(&account.account_id, active)
+            .await?
+        else {
+            return Ok(());
+        };
+        self.replica
+            .restore_missing_head(&account.account_id, &metadata.user_id, active)
+            .await
+    }
+
     /// Finishes every removal that stopped in its last stage. An Account that still has its Replica
     /// stays listed, and the person can repeat the removal.
     async fn finish_interrupted_removals(
@@ -186,6 +206,7 @@ impl Runtime {
             .filter(|account| account.removal_pending())
         {
             self.ensure_not_closed()?;
+            self.restore_missing_head(account).await?;
             // The Replica goes first in the last stage, so one that is there means nothing of the
             // last stage has happened.
             let replica = self.replica.load_uncached(&account.account_id).await?;

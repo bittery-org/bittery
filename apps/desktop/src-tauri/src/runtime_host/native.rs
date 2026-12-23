@@ -8,13 +8,13 @@ use super::{
     files::NativeFiles,
     http::NativeHttpExecutor,
     lease::NativeAccountLeases,
+    local_databases::NativeLocalDatabases,
     storage::{NativePlatformStorage, OpenedStorage},
     vault_image_source::NativeVaultImageSources,
 };
 use bittery_client_core::{
     AttachmentDownloadFacade, AttachmentMovePreparationFacade, AttachmentUploadFacade,
-    AuthClientConfig, Runtime, RuntimeError, RuntimeErrorCode, SqliteAttachmentArtifactStore,
-    SqliteReplica, SqliteVaultImageArtifactStore, VaultImageIngressFacade,
+    AuthClientConfig, Runtime, RuntimeError, RuntimeErrorCode, VaultImageIngressFacade,
 };
 use std::{path::Path, sync::Arc};
 use tokio::{sync::watch, task::JoinHandle};
@@ -31,7 +31,7 @@ pub(super) struct NativeRuntime {
     file_capabilities: Arc<NativeFileCapabilities>,
     image_sources: Option<Arc<NativeVaultImageSources>>,
     startup_error: Option<RuntimeError>,
-    device_gate: Arc<std::sync::Mutex<Option<NativeDeviceLease>>>,
+    databases: Arc<NativeLocalDatabases>,
 }
 
 impl NativeRuntime {
@@ -41,30 +41,22 @@ impl NativeRuntime {
     ) -> Result<Self, RuntimeError> {
         let directory = directory.as_ref().to_path_buf();
         let storage_directory = directory.clone();
-        let (replica, platform, artifacts, images, files, leases, device_lease) =
-            tokio::task::spawn_blocking(move || {
-                let directory = storage_directory;
-                std::fs::create_dir_all(&directory).map_err(|_| storage_unavailable())?;
-                let device_lease =
-                    NativeDeviceLease::try_acquire(&directory, DeviceLeaseMode::Shared)?
-                        .ok_or_else(storage_unavailable)?;
-                Ok::<_, RuntimeError>((
-                    SqliteReplica::open(directory.join("replica.sqlite")),
-                    NativePlatformStorage::open(directory.join("platform.sqlite")),
-                    SqliteAttachmentArtifactStore::open(directory.join("attachments.sqlite")),
-                    SqliteVaultImageArtifactStore::open(directory.join("vault-images.sqlite")),
-                    NativeFiles::open(directory.join("host-files")),
-                    NativeAccountLeases::open(directory.join("account-leases")),
-                    device_lease,
-                ))
-            })
-            .await
-            .map_err(|_| storage_unavailable())??;
+        let (platform, files, leases, device_lease) = tokio::task::spawn_blocking(move || {
+            let directory = storage_directory;
+            std::fs::create_dir_all(&directory).map_err(|_| storage_unavailable())?;
+            let device_lease = NativeDeviceLease::try_acquire(&directory, DeviceLeaseMode::Shared)?
+                .ok_or_else(storage_unavailable)?;
+            Ok::<_, RuntimeError>((
+                NativePlatformStorage::open(directory.join("platform.sqlite")),
+                NativeFiles::open(directory.join("host-files")),
+                NativeAccountLeases::open(directory.join("account-leases")),
+                device_lease,
+            ))
+        })
+        .await
+        .map_err(|_| storage_unavailable())??;
         let mut startup_error = [
-            replica.as_ref().err(),
             platform.as_ref().err(),
-            artifacts.as_ref().err(),
-            images.as_ref().err(),
             files.as_ref().err(),
             leases.as_ref().err(),
         ]
@@ -72,7 +64,7 @@ impl NativeRuntime {
         .flatten()
         .next()
         .cloned();
-        let replica = Arc::new(OpenedStorage(replica));
+        let databases = Arc::new(NativeLocalDatabases::new(&directory, device_lease));
         let platform = Arc::new(OpenedStorage(platform));
         let files = files.ok().map(Arc::new);
         let leases = leases.ok().map(Arc::new);
@@ -83,21 +75,20 @@ impl NativeRuntime {
         let http = Arc::new(NativeHttpExecutor::new()?);
         let file_capabilities = Arc::new(NativeFileCapabilities::default());
         let mut image_sources = None;
-        let core = if startup_error.is_none() {
-            let artifacts = Arc::new(artifacts.expect("Successful native storage admission"));
+        let core = if let (Some(transfer), Some(leases)) = (&transfer, &leases) {
             let preparation = AttachmentMovePreparationFacade::new(
-                artifacts.clone(),
-                artifacts,
-                transfer.as_ref().expect("Native transfer admitted").clone(),
+                databases.artifacts.clone(),
+                databases.artifacts.clone(),
+                transfer.clone(),
             );
             let core =
                 Runtime::with_configured_serialized_executors_and_attachment_move_preparation(
-                    replica,
+                    databases.replica.clone(),
                     platform,
                     http,
                     config,
                     preparation,
-                    leases.as_ref().expect("Native lease admitted").clone(),
+                    leases.clone(),
                 );
             let incarnation = bittery_crypto_core::generate_uuid();
             let sources = Arc::new(
@@ -107,13 +98,19 @@ impl NativeRuntime {
             core.install_vault_image_ingress(VaultImageIngressFacade::new(
                 incarnation,
                 sources.clone(),
-                Arc::new(images.expect("Native image store admitted")),
+                databases.images.clone(),
             )?);
             image_sources = Some(sources);
             core
         } else {
-            Runtime::with_configured_serialized_executors(replica, platform, http, config)
+            Runtime::with_configured_serialized_executors(
+                databases.replica.clone(),
+                platform,
+                http,
+                config,
+            )
         };
+        core.install_local_databases(databases.clone());
         if let Some(transfer) = transfer {
             core.install_attachment_upload(AttachmentUploadFacade::new(
                 file_capabilities.clone(),
@@ -127,7 +124,6 @@ impl NativeRuntime {
         if let Some(files) = files {
             core.install_teardown_host_cleanup(files);
         }
-        let device_gate = Arc::new(std::sync::Mutex::new(Some(device_lease)));
         if startup_error.is_none() {
             startup_error = core.open().await.err();
         }
@@ -153,7 +149,7 @@ impl NativeRuntime {
             file_capabilities,
             image_sources,
             startup_error,
-            device_gate,
+            databases,
         })
     }
 
@@ -196,7 +192,7 @@ impl NativeRuntime {
         };
         let core = self.core.clone();
         let leases = self.leases.clone();
-        let device_gate = self.device_gate.clone();
+        let databases = self.databases.clone();
         let completion = self.shutdown_result.clone();
         // A single owned job outlives a dropped shutdown waiter and the original Tokio executor.
         // Keep all capability guards until Core retires its work; never abort accepted work here.
@@ -227,10 +223,7 @@ impl NativeRuntime {
                     if let Some(leases) = leases {
                         leases.close();
                     }
-                    device_gate
-                        .lock()
-                        .map_err(|_| storage_unavailable())?
-                        .take();
+                    databases.release()?;
                     failure.map_or(Ok(()), Err)
                 })
             }))
@@ -1695,28 +1688,61 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn unreadable_replica_is_reported_and_left_unchanged() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("replica.sqlite");
-        let original = b"not a database";
-        std::fs::write(&path, original).unwrap();
-        let native = NativeRuntime::open(directory.path(), config())
-            .await
-            .expect("a failed open still answers the renderer");
-        let connection = native.connection();
-        assert_eq!(
-            connection
-                .observe(
-                    "normal".into(),
-                    r#"{"type":"runtimeStatus","accountId":null}"#,
-                    Arc::new(Projections::default())
-                )
-                .unwrap_err()
-                .code,
-            RuntimeErrorCode::StorageUnavailable
-        );
-        assert_eq!(std::fs::read(path).unwrap(), original);
-        native.shutdown().await.unwrap();
+    async fn an_unreadable_database_is_reported_and_only_a_reset_replaces_it() {
+        for name in [
+            "replica.sqlite",
+            "attachments.sqlite",
+            "vault-images.sqlite",
+        ] {
+            let directory = tempfile::tempdir().unwrap();
+            let path = directory.path().join(name);
+            std::fs::write(&path, b"not a database").unwrap();
+            let native = NativeRuntime::open(directory.path(), config())
+                .await
+                .expect("a failed open still answers the renderer");
+            let connection = native.connection();
+            assert_eq!(
+                connection
+                    .observe(
+                        "normal".into(),
+                        r#"{"type":"runtimeStatus","accountId":null}"#,
+                        Arc::new(Projections::default())
+                    )
+                    .unwrap_err()
+                    .code,
+                RuntimeErrorCode::StorageUnavailable
+            );
+            let request = |request: &'static str| {
+                let answer = connection.request(request.into(), request);
+                async move {
+                    serde_json::from_str::<bittery_client_core::RuntimeOutcome>(
+                        &answer.await.unwrap(),
+                    )
+                    .unwrap()
+                }
+            };
+            // Another process may still accept work, so nothing is touched.
+            let other = NativeDeviceLease::try_acquire(directory.path(), DeviceLeaseMode::Shared)
+                .unwrap()
+                .unwrap();
+            assert!(matches!(
+                request(r#"{"type":"resetLocalData"}"#).await,
+                bittery_client_core::RuntimeOutcome::Failed(_)
+            ));
+            assert_eq!(std::fs::read(&path).unwrap(), b"not a database");
+            drop(other);
+            assert!(matches!(
+                request(r#"{"type":"resetLocalData"}"#).await,
+                bittery_client_core::RuntimeOutcome::Succeeded(RuntimeResponse::LocalDataReset)
+            ));
+            native.shutdown().await.unwrap();
+
+            let reopened = NativeRuntime::open(directory.path(), config())
+                .await
+                .unwrap();
+            assert!(reopened.startup_error.is_none(), "{name}");
+            reopened.shutdown().await.unwrap();
+        }
     }
 
     #[tokio::test]

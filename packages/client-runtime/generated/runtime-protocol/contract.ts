@@ -247,6 +247,14 @@ type: "biometricUnlock"
 periodMs: string
 type: "masterPasswordReentryPeriod"
 } | {
+accounts: LocalDataAccount[]
+type: "localData"
+} | {
+type: "localDataReset"
+} | {
+accountId: string
+type: "lostChangesAcknowledged"
+} | {
 accountId: string
 type: "signedIn"
 userId: string
@@ -672,6 +680,13 @@ type: "setTravelModeHiddenVaults"
 } | {
 accountId: string
 type: "refreshTravelMode"
+} | {
+type: "inspectLocalData"
+} | {
+type: "resetLocalData"
+} | {
+accountId: string
+type: "acknowledgeLostChanges"
 } | {
 email: string
 insecureTransportConfirmed: boolean
@@ -1254,6 +1269,28 @@ accountId: string
  */
 failure: (BiometricFailure | null)
 }
+/**
+ * One Account as "Reset local data" names it.
+ */
+export interface LocalDataAccount {
+accountId: string
+displayIdentity: (AccountDisplayIdentity | null)
+/**
+ * Absent when the stored changes cannot be counted.
+ */
+unsentChanges: (number | null)
+}
+/**
+ * The non-secret identity a host may render for one installed Account.
+ */
+export interface AccountDisplayIdentity {
+email: string
+name: string
+secretKeyHint: string
+serverUrl: string
+teamAvatarUrl: (string | null)
+teamName: (string | null)
+}
 export interface ShareLinkSummary {
 accessCount: number
 accessMode: ShareAccessMode
@@ -1631,20 +1668,13 @@ access: AccountAccessState
 accountId: string
 displayIdentity?: (AccountDisplayIdentity | null)
 failure: (RuntimeErrorCode | null)
+/**
+ * Unsent changes that could not be read any more, until the person has seen the notice.
+ */
+lostChanges?: number
 replicaRevision: string
 unlockCapabilities: AccountUnlockCapabilities
 waitingReason?: (AccountWaitingReason | null)
-}
-/**
- * The non-secret identity a host may render for one installed Account.
- */
-export interface AccountDisplayIdentity {
-email: string
-name: string
-secretKeyHint: string
-serverUrl: string
-teamAvatarUrl: (string | null)
-teamName: (string | null)
 }
 /**
  * Core-supported Account unlock actions. Biometric eligibility retains its dedicated projection.

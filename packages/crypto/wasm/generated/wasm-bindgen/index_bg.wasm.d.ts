@@ -911,6 +911,10 @@ export const webclientruntime_finish_vault_export_output: (
   d: number,
   e: number,
 ) => [number, number];
+export const webclientruntime_installLocalDatabases: (
+  a: number,
+  b: any,
+) => void;
 export const webclientruntime_normalizeAccountEmail: (
   a: number,
   b: number,
@@ -948,11 +952,6 @@ export const webclientruntime_request_json: (
   d: number,
   e: number,
 ) => any;
-export const webclientruntime_setRecoveryExecutor: (
-  a: number,
-  b: any,
-  c: any,
-) => [number, number];
 export const webclientruntime_unobserve: (
   a: number,
   b: number,
