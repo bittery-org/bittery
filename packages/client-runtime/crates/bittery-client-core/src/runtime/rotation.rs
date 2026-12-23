@@ -1,22 +1,93 @@
-//! Team-leave Rotation through the retained Replica Operation and Sync owners.
-use super::team_page::{TeamPageListKind, TeamReadLifetime};
+//! Ending a membership, and replacing the key of one Vault.
+//!
+//! Both are online commands a person waits for; nothing is queued. Losing access never depends on
+//! keys. After a removal Core replaces the key of every affected Vault this Account manages. A
+//! Vault where that fails stays due, which its owners and admins see.
+use super::foreground_server::{
+    AttemptFuture, ForegroundServerErrors, ForegroundServerFlow, ServerCommandAttempt,
+};
+use super::team_admin::{invalid_answer, invalid_input, require_identifier};
 use super::*;
 use crate::{
-    auth_http::{AuthenticatedOutcome, TeamPageHttpRoute},
-    platform_storage::CurrentSessionDocument,
-    protocol::{
-        RotationCandidate, RotationFinalizeRejectionCode as PublicFinalizeCode,
-        RotationIntent as PublicIntent, RotationPlanSelection, RotationSelection,
-        RotationStartRejectionCode as PublicStartCode, RotationTerminalOutcome, TeamLeaveAttempt,
+    auth_http::RotationRoute,
+    platform_storage::AccountMetadataDocument,
+    protocol::UnverifiedVaultMember,
+    replica::{AuthorityVaultRecord, AuthorityVaultRole},
+    server_contract::{
+        PreparationPage, PreparationRecord, RemoveTeamMemberResponse, RotationPlan, RotationResult,
+        StageRequest, StagedOutput, SuccessResponse,
     },
-    replica::{
-        team_leave_finalize_operation, team_leave_start_operation, GuardedCommitPlan,
-        OperationOutcomeResult, PlanMutation, PlanResult, RotationAttemptPhase,
-        RotationFinalizeRejectionCode, RotationIntent, RotationMemberRecord,
-        RotationStartRejectionCode,
-    },
-    server_contract,
 };
+use bittery_crypto_core::{
+    encrypt_vault_key_for_member, encrypt_vault_key_with_muk, key_rotation::generate_new_vault_key,
+    re_encrypt_item, rewrap_attachment_key, AadContext, EncryptedData, ItemData,
+    VaultKeyWrapContext,
+};
+use serde::{de::DeserializeOwned, Deserialize};
+use std::marker::PhantomData;
+
+const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
+    cancelled,
+    authentication_required,
+};
+/// Somebody else's write makes a plan stale. Constant writes must not keep a person waiting.
+const MAX_PLANS: usize = 3;
+const PAGE_RECORDS: usize = 100;
+
+enum Replacement {
+    Replaced,
+    Unverified(Vec<UnverifiedVaultMember>),
+    /// The Vault changed while its content was sealed again.
+    Stale,
+}
+
+struct RotationCommand<'a, T> {
+    route: RotationRoute<'a>,
+    output: PhantomData<fn() -> T>,
+}
+
+impl<T: DeserializeOwned + Send> ServerCommandAttempt for RotationCommand<'_, T> {
+    type Output = T;
+    fn attempt<'s>(
+        &'s self,
+        http: &'s AuthHttpClient<'s>,
+        token: &'s str,
+        cancellation: RequestCancellation,
+    ) -> AttemptFuture<'s, T> {
+        Box::pin(http.rotation_request(token, self.route, cancellation))
+    }
+}
+
+async fn send<T: DeserializeOwned + Send>(
+    flow: &mut ForegroundServerFlow<'_>,
+    route: RotationRoute<'_>,
+) -> Result<Option<T>, RuntimeError> {
+    // A large Vault may outlive more than one Session token.
+    flow.lifetime.renewed = false;
+    flow.send_with_one_renewal(&RotationCommand {
+        route,
+        output: PhantomData,
+    })
+    .await
+}
+
+/// Every step of a plan may be repeated, so one lost answer does not cost the whole plan.
+async fn plan_step<T: DeserializeOwned + Send>(
+    flow: &mut ForegroundServerFlow<'_>,
+    route: RotationRoute<'_>,
+) -> Result<Option<T>, RuntimeError> {
+    match send(flow, route).await {
+        Err(error)
+            if matches!(
+                error.code,
+                RuntimeErrorCode::ConnectionRequired | RuntimeErrorCode::RetryableTransport
+            ) =>
+        {
+            send(flow, route).await
+        }
+        answer => answer,
+    }
+}
 
 impl Runtime {
     pub(super) async fn request_rotation(
@@ -24,1585 +95,548 @@ impl Runtime {
         request: RuntimeRequest,
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
+        let account_id = request
+            .account_id()
+            .expect("membership requests are Account scoped")
+            .clone();
+        let mut flow = ForegroundServerFlow::open(self, &account_id, &cancellation, ERRORS).await?;
+        let user_id = flow.expected.user_id.clone();
         match request {
-            RuntimeRequest::PrepareRotation {
-                account_id,
-                intent,
-                start_operation_id,
-            } => {
-                Box::pin(self.prepare_rotation(
-                    account_id,
-                    intent,
-                    start_operation_id,
-                    cancellation,
-                ))
-                .await
-            }
-            RuntimeRequest::CompleteRotation {
-                account_id,
-                selection,
-            } => Box::pin(self.complete_rotation(account_id, selection, cancellation)).await,
-            RuntimeRequest::InspectRotation {
-                account_id,
-                start_operation_id,
-            } => {
-                Box::pin(self.inspect_rotation(&account_id, &start_operation_id, cancellation))
-                    .await
-            }
-            RuntimeRequest::ListTeamLeaveAttempts { account_id } => {
-                let snapshot = self.require_snapshot(&account_id)?;
-                self.require_rotation_unlocked_scope(&snapshot, &cancellation)?;
-                let attempts = snapshot
-                    .rotation_attempts
-                    .iter()
-                    .filter_map(|attempt| {
-                        let RotationIntent::TeamLeave { team_id } = &attempt.intent else {
-                            return None;
-                        };
-                        if attempt.presentation_acknowledged {
-                            return None;
-                        }
-                        Some(TeamLeaveAttempt {
-                            team_id: team_id.clone(),
-                            start_operation_id: attempt.start_operation_id.clone(),
-                        })
-                    })
-                    .collect();
-                Ok(RuntimeResponse::TeamLeaveAttempts { attempts })
-            }
-            RuntimeRequest::AcknowledgeTeamLeaveAttempt {
-                account_id,
-                start_operation_id,
-            } => {
-                let execution = self.account_execution_lock(&account_id)?;
-                let _guard = tokio::select! {
-                    biased;
-                    () = cancellation.cancelled() => return Err(rotation_cancelled()),
-                    guard = execution.lock() => guard,
-                };
-                let snapshot = self.require_snapshot(&account_id)?;
-                self.require_rotation_unlocked_scope(&snapshot, &cancellation)?;
-                self.commit_rotation(
-                    &snapshot,
-                    PlanMutation::AcknowledgeRotationAttempt { start_operation_id },
+            RuntimeRequest::LeaveTeam { team_id, .. } => {
+                require_identifier(&team_id)?;
+                // This ends the Session too. A repeated request is answered with 401, which means
+                // "sign in again" and not that the person is still in the Team.
+                send::<RemoveTeamMemberResponse>(
+                    &mut flow,
+                    RotationRoute::RemoveTeamMember {
+                        team_id: &team_id,
+                        user_id: &user_id,
+                    },
                 )
                 .await?;
-                Ok(RuntimeResponse::TeamLeaveAttemptAcknowledged)
+                let response = flow
+                    .publish(RuntimeResponse::TeamLeft { team_id }, true)
+                    .await?;
+                // The Session is over. Core drops the keys as for any other refused Session; should
+                // that fail, the next refused request does it.
+                let (session, lock_epoch) = (flow.session.clone(), flow.expected.lock_epoch);
+                drop(flow);
+                let _ = self.retire_refused_session(&session, lock_epoch).await;
+                Ok(response)
             }
-            _ => unreachable!("only Rotation requests enter this module"),
+            RuntimeRequest::RemoveTeamMember {
+                team_id,
+                user_id: member_id,
+                ..
+            } => {
+                require_identifier(&team_id)?;
+                require_identifier(&member_id)?;
+                if member_id == user_id {
+                    return Err(invalid_input("Leaving a Team is a request of its own"));
+                }
+                let affected = send::<RemoveTeamMemberResponse>(
+                    &mut flow,
+                    RotationRoute::RemoveTeamMember {
+                        team_id: &team_id,
+                        user_id: &member_id,
+                    },
+                )
+                .await?
+                .map_or_else(Vec::new, |answer| answer.shared_vault_ids);
+                self.finish_removal(&mut flow, affected).await
+            }
+            RuntimeRequest::RemoveVaultMember {
+                vault_id,
+                user_id: member_id,
+                ..
+            } => {
+                require_identifier(&vault_id)?;
+                require_identifier(&member_id)?;
+                send::<SuccessResponse>(
+                    &mut flow,
+                    RotationRoute::RemoveVaultMember {
+                        vault_id: &vault_id,
+                        user_id: &member_id,
+                    },
+                )
+                .await?;
+                self.finish_removal(&mut flow, vec![vault_id]).await
+            }
+            RuntimeRequest::ReplaceVaultKey { vault_id, .. } => {
+                require_identifier(&vault_id)?;
+                let response = match self.replace_vault_key(&mut flow, &vault_id).await? {
+                    Replacement::Replaced => {
+                        flow.refresh_authority().await;
+                        RuntimeResponse::VaultKeyReplaced { vault_id }
+                    }
+                    Replacement::Unverified(members) => {
+                        RuntimeResponse::VaultKeyNeedsVerification { vault_id, members }
+                    }
+                    Replacement::Stale => {
+                        return Err(RuntimeError::new(
+                            RuntimeErrorCode::RetryableTransport,
+                            "The Vault kept changing while its key was replaced",
+                        ));
+                    }
+                };
+                flow.publish(response, true).await
+            }
+            _ => unreachable!("only membership and key requests enter this module"),
         }
     }
 
-    async fn prepare_rotation(
+    /// The removal is done. Whatever happens to the keys from here on is not its failure.
+    async fn finish_removal(
         &self,
-        account_id: AccountId,
-        intent: PublicIntent,
-        resume: Option<String>,
-        cancellation: RequestCancellation,
+        flow: &mut ForegroundServerFlow<'_>,
+        affected: Vec<String>,
     ) -> Result<RuntimeResponse, RuntimeError> {
-        let PublicIntent::TeamLeave { team_id } = &intent else {
-            return Err(rotation_unsupported());
-        };
-        if team_id.is_empty() || team_id.len() > 128 {
-            return Err(rotation_changed());
+        let mut vault_ids_due = Vec::new();
+        for vault_id in affected {
+            if self.managed_vault(&flow.expected, &vault_id).is_none() {
+                continue;
+            }
+            if !matches!(
+                self.replace_vault_key(flow, &vault_id).await,
+                Ok(Replacement::Replaced)
+            ) {
+                vault_ids_due.push(vault_id);
+            }
         }
-        let execution = self.account_execution_lock(&account_id)?;
-        let guard = tokio::select! {
-            biased;
-            () = cancellation.cancelled() => return Err(rotation_cancelled()),
-            guard = execution.lock() => guard,
-        };
-        let expected = self.require_snapshot(&account_id)?;
-        self.require_rotation_unlocked_scope(&expected, &cancellation)?;
-        let _foreground = self.foreground_attachments.register(
-            &account_id,
-            &expected.incarnation,
-            cancellation.clone(),
-        )?;
-        let (http, mut session) = self.rotation_http(&expected).await?;
-        let start_operation_id = if let Some(id) = resume {
-            let current = self.require_snapshot(&account_id)?;
-            let matching_attempt = current.rotation_attempts.iter().any(|attempt| {
-                attempt.start_operation_id == id
-                    && attempt.intent
-                        == RotationIntent::TeamLeave {
-                            team_id: team_id.clone(),
-                        }
-            });
-            let matching_operation = current.operations.iter().any(|operation| {
-                operation.operation_id == id
-                    && operation.kind == crate::replica::OperationKind::CreateTeamLeaveRotationPlans
-                    && operation.target
-                        == crate::replica::ResourceRef::Team {
-                            team_id: team_id.clone(),
-                        }
-            });
-            let matching_rejection = current.receipts.iter().any(|receipt| {
-                receipt.operation_id == id
-                    && receipt.target
-                        == crate::replica::ResourceRef::Team {
-                            team_id: team_id.clone(),
-                        }
-                    && matches!(
-                        receipt.result,
-                        OperationOutcomeResult::RotationStartRejected { .. }
-                    )
-            });
-            if !matching_attempt && !matching_operation && !matching_rejection {
-                return Err(rotation_changed());
-            }
-            id
-        } else {
-            let proved = Box::pin(self.preflight_rotation_authority(
-                &account_id,
-                &http,
-                session.clone(),
-                cancellation.clone(),
-            ))
-            .await?;
-            session = self
-                .effective_session(&account_id, &proved.incarnation)
-                .await?
-                .ok_or_else(rotation_authentication_required)?;
-            let current_team = self
-                .rotation_current_team(&proved, &http, &mut session, &cancellation)
-                .await?;
-            if current_team.id != *team_id {
-                return Err(rotation_changed());
-            }
-            self.require_team_page_scope(&expected, &cancellation)?;
-            let current = self.require_snapshot(&account_id)?;
-            if current.incarnation != expected.incarnation
-                || current.lock_epoch != expected.lock_epoch
-                || current.user_id != expected.user_id
-                || current.revision != proved.revision
-            {
-                return Err(rotation_changed());
-            }
-            let operation = team_leave_start_operation(team_id);
-            let id = operation.operation_id.clone();
-            let authority_generation_id = proved
-                .bootstrap
-                .active_generation
-                .as_ref()
-                .ok_or_else(rotation_changed)?
-                .0
-                .clone();
-            self.commit_rotation_plan(
-                &current,
-                vec![
-                    PlanMutation::AcceptOperation(operation),
-                    PlanMutation::BindRotationStart {
-                        start_operation_id: id.clone(),
-                        intent: RotationIntent::TeamLeave {
-                            team_id: team_id.clone(),
-                        },
-                        authority_generation_id,
-                        team_role: current_team.role,
-                    },
-                ],
-            )
-            .await?;
-            id
-        };
-        drop(guard);
-        self.dispatch_rotation_once(&account_id, &start_operation_id)
-            .await;
-        let _guard = execution.lock().await;
-        self.require_rotation_unlocked_scope(&expected, &cancellation)?;
-        self.rotation_start_result(&account_id, &intent, &start_operation_id, &cancellation)
+        flow.refresh_authority().await;
+        flow.publish(RuntimeResponse::MemberRemoved { vault_ids_due }, true)
             .await
     }
 
-    async fn complete_rotation(
-        &self,
-        account_id: AccountId,
-        selection: RotationSelection,
-        cancellation: RequestCancellation,
-    ) -> Result<RuntimeResponse, RuntimeError> {
-        let execution = self.account_execution_lock(&account_id)?;
-        let guard = tokio::select! {
-            biased;
-            () = cancellation.cancelled() => return Err(rotation_cancelled()),
-            guard = execution.lock() => guard,
-        };
-        let expected = self.require_snapshot(&account_id)?;
-        self.require_rotation_unlocked_scope(&expected, &cancellation)?;
-        let cleanup_cancellation = RequestCancellation::new();
-        let retire_cleanup = cleanup_cancellation.clone();
-        let foreground = self.foreground_attachments.register_with_retirement(
-            &account_id,
-            &expected.incarnation,
-            cancellation.clone(),
-            std::sync::Arc::new(move || retire_cleanup.cancel()),
-        )?;
-        let PublicIntent::TeamLeave { team_id } = &selection.intent else {
-            return Err(rotation_unsupported());
-        };
-        let attempt = expected
-            .rotation_attempts
-            .iter()
-            .find(|attempt| attempt.start_operation_id == selection.start_operation_id)
-            .ok_or_else(rotation_changed)?;
-        if selection.account_id != account_id
-            || selection.incarnation_id != expected.incarnation
-            || selection.lock_epoch != expected.lock_epoch.to_string()
-            || attempt.authority_generation_id.as_deref()
-                != Some(selection.authority_generation_id.as_str())
-            || expected
-                .bootstrap
-                .active_generation
-                .as_ref()
-                .map(|generation| generation.0.as_str())
-                != Some(selection.authority_generation_id.as_str())
-            || attempt.intent
-                != (RotationIntent::TeamLeave {
-                    team_id: team_id.clone(),
-                })
-            || !matches!(attempt.phase, RotationAttemptPhase::Prepared)
-            || selection.plans
-                != attempt
-                    .plans
-                    .iter()
-                    .map(|plan| RotationPlanSelection {
-                        plan_id: plan.plan_id.clone(),
-                        vault_id: plan.vault_id.clone(),
-                        expected_key_version: plan.expected_key_version,
-                    })
-                    .collect::<Vec<_>>()
-        {
-            return Err(rotation_changed());
-        }
-        if attempt.plans.is_empty() && !selection.candidates.is_empty() {
-            return Err(rotation_changed());
-        }
-        let (http, mut session) = self.rotation_http(&expected).await?;
-        let current_team = self
-            .rotation_current_team(&expected, &http, &mut session, &cancellation)
-            .await?;
-        if current_team.id != *team_id || attempt.team_role.as_ref() != Some(&current_team.role) {
-            return Err(rotation_changed());
-        }
-        if !attempt.plans.is_empty() {
-            let bound_members = attempt
-                .member_manifest
-                .as_ref()
-                .ok_or_else(rotation_changed)?;
-            let mut renewed = false;
-            let mut current_members = Vec::new();
-            for plan in &attempt.plans {
-                let vault = expected
-                    .bootstrap
-                    .snapshot()
-                    .visible_vaults
-                    .into_iter()
-                    .find(|vault| {
-                        vault.id == plan.vault_id && vault.key_version == plan.expected_key_version
-                    })
-                    .ok_or_else(rotation_changed)?;
-                if vault.encrypted_vault_key.is_empty() {
-                    return Err(rotation_changed());
-                }
-                for record in self
-                    .read_rotation_pages(
-                        &expected,
-                        &http,
-                        &mut session,
-                        &plan.plan_id,
-                        "member",
-                        &cancellation,
-                        &mut renewed,
-                    )
-                    .await?
-                {
-                    let payload: RotationMemberPayload =
-                        serde_json::from_str(&record.payload).map_err(|_| rotation_changed())?;
-                    current_members.push(RotationMemberRecord {
-                        plan_id: plan.plan_id.clone(),
-                        record_id: record.id,
-                        expected_version: record.expected_version,
-                        user_id: payload.user_id,
-                        public_key: payload.public_key,
-                        role: Some(payload.role),
-                    });
-                }
-            }
-            if &current_members != bound_members {
-                return Err(rotation_changed());
-            }
-            let expected_candidates = rotation_candidates(bound_members, &expected.user_id)?;
-            if selection.candidates != expected_candidates {
-                return Err(rotation_changed());
-            }
-            let metadata = self
-                .platform_storage
-                .load_account_metadata(&account_id, &expected.incarnation)
-                .await?
-                .ok_or_else(rotation_authentication_required)?;
-            let verified = self
-                .platform_storage
-                .load_verified_recipient_keys(&metadata)
-                .await?;
-            for candidate in &expected_candidates {
-                if verified.approved_key(&candidate.user_id, candidate.public_key.clone())?
-                    != candidate.public_key
-                {
-                    return Err(rotation_changed());
-                }
-            }
-        }
-        self.require_rotation_unlocked_scope(&expected, &cancellation)?;
-        let current = self.require_snapshot(&account_id)?;
-        if current.incarnation != expected.incarnation
-            || current.lock_epoch != expected.lock_epoch
-            || current.user_id != expected.user_id
-            || current.bootstrap.active_generation != expected.bootstrap.active_generation
-        {
-            return Err(rotation_changed());
-        }
-        let attempt_id = bittery_crypto_core::generate_uuid();
-        self.commit_rotation(
-            &current,
-            PlanMutation::ConsumeRotationAttempt {
-                start_operation_id: selection.start_operation_id.clone(),
-                attempt_id: attempt_id.clone(),
-            },
-        )
-        .await?;
-        let consumed = self.require_snapshot(&account_id)?;
-        let pre_admission = async {
-            if !attempt.plans.is_empty() {
-                self.stage_private_rotation(&consumed, attempt, &http, &mut session, &cancellation)
-                    .await?;
-                self.require_rotation_manifest(
-                    &consumed,
-                    attempt,
-                    &http,
-                    &mut session,
-                    &cancellation,
-                )
-                .await?;
-            }
-            let current = self.require_snapshot(&account_id)?;
-            if current.revision != consumed.revision
-                || current.incarnation != consumed.incarnation
-                || current.lock_epoch != consumed.lock_epoch
-                || current.user_id != consumed.user_id
-                || current.bootstrap.active_generation != consumed.bootstrap.active_generation
-            {
-                return Err(rotation_changed());
-            }
-            #[cfg(test)]
-            self.foreground_attachments.before_finalization_admission();
-            {
-                let _publication = self.publication.lock().expect("publication lock poisoned");
-                self.require_rotation_unlocked_scope(&consumed, &cancellation)?;
-                // A queued Lock registers its intent before fencing foreground work. Hold that
-                // intent's mutex through admission so either it wins and this existing foreground
-                // guard makes Lock drain acceptance.
-                let intent = self.account_access_retirement_intent(&account_id);
-                let pending = intent
-                    .lock()
-                    .expect("pending Account access retirement lock poisoned");
-                if *pending != 0
-                    || !self
-                        .foreground_attachments
-                        .admit_finalization(&foreground, &cancellation)
-                {
-                    return Err(rotation_cancelled());
-                }
-            }
-            team_leave_finalize_operation(team_id, &attempt.plans)
-        }
-        .await;
-        let operation = match pre_admission {
-            Ok(operation) => operation,
-            Err(error) => {
-                self.abandon_rotation_attempt_if_authorized(
-                    &consumed,
-                    attempt,
-                    &http,
-                    &session,
-                    &cleanup_cancellation,
-                )
-                .await;
-                return Err(error);
-            }
-        };
-        let finalize_operation_id = operation.operation_id.clone();
-        // Once this commit is attempted, its result may be uncertain. The journal owns
-        // finalization and the selective fence if it landed; never abandon these plans.
-        self.commit_rotation(
-            &consumed,
-            PlanMutation::AcceptRotationFinalize {
-                start_operation_id: selection.start_operation_id.clone(),
-                attempt_id,
-                operation,
-            },
-        )
-        .await?;
-        drop(guard);
-        self.dispatch_rotation_once(&account_id, &finalize_operation_id)
-            .await;
-        Box::pin(self.inspect_rotation(
-            &account_id,
-            &selection.start_operation_id,
-            RequestCancellation::new(),
-        ))
-        .await
-    }
-
-    async fn abandon_rotation_attempt_if_authorized(
+    /// A Vault hidden by Travel mode is not visible, so its key stays as it is.
+    fn managed_vault(
         &self,
         expected: &ReplicaSnapshot,
-        attempt: &crate::replica::RotationAttemptRecord,
-        http: &AuthHttpClient<'_>,
-        staged_session: &CurrentSessionDocument,
-        cleanup_cancellation: &RequestCancellation,
-    ) {
-        // Caller loss may still permit cleanup; the foreground registration cancels this
-        // separate request when Account or Runtime retirement needs to drain external work.
-        for plan in &attempt.plans {
-            if self
-                .require_rotation_unlocked_scope(expected, cleanup_cancellation)
-                .is_err()
-            {
-                break;
-            }
-            let current_session = match self
-                .effective_session(&expected.account_id, &expected.incarnation)
-                .await
-            {
-                Ok(Some(current))
-                    if current.token.as_ref() == staged_session.token.as_ref()
-                        && current.session_id == staged_session.session_id =>
-                {
-                    current
-                }
-                _ => break,
-            };
-            if self
-                .require_rotation_unlocked_scope(expected, cleanup_cancellation)
-                .is_err()
-            {
-                break;
-            }
-            http.abandon_rotation_plan(
-                current_session.token.as_ref(),
-                &plan.plan_id,
-                cleanup_cancellation.clone(),
-            )
-            .await;
-        }
+        vault_id: &str,
+    ) -> Option<AuthorityVaultRecord> {
+        self.replica
+            .snapshot(&expected.account_id)?
+            .bootstrap
+            .snapshot()
+            .visible_vaults
+            .into_iter()
+            .find(|vault| {
+                vault.id == vault_id
+                    && matches!(
+                        vault.role,
+                        AuthorityVaultRole::Owner | AuthorityVaultRole::Admin
+                    )
+            })
     }
 
-    async fn inspect_rotation(
+    async fn replace_vault_key(
         &self,
-        account_id: &AccountId,
-        start_operation_id: &str,
-        cancellation: RequestCancellation,
-    ) -> Result<RuntimeResponse, RuntimeError> {
-        let execution = self.account_execution_lock(account_id)?;
-        let guard = tokio::select! {
-            biased;
-            () = cancellation.cancelled() => return Err(rotation_cancelled()),
-            guard = execution.lock() => guard,
-        };
-        let expected = self.require_snapshot(account_id)?;
-        self.require_rotation_unlocked_scope(&expected, &cancellation)?;
-        let attempt = expected
-            .rotation_attempts
-            .iter()
-            .find(|attempt| attempt.start_operation_id == start_operation_id);
-        let Some(attempt) = attempt else {
-            if let Some(receipt) = expected
-                .receipts
-                .iter()
-                .find(|receipt| receipt.operation_id == start_operation_id)
-            {
-                if let OperationOutcomeResult::RotationStartRejected { code } = receipt.result {
-                    return Ok(RuntimeResponse::RotationStartRejected {
-                        code: public_start_code(code),
-                    });
-                }
-            }
-            if expected.operations.iter().any(|operation| {
-                operation.operation_id == start_operation_id
-                    && operation.kind == crate::replica::OperationKind::CreateTeamLeaveRotationPlans
-            }) {
-                drop(guard);
-                self.dispatch_rotation_once(account_id, start_operation_id)
-                    .await;
-                return Ok(RuntimeResponse::RotationStartPending {
-                    start_operation_id: start_operation_id.to_owned(),
-                });
-            }
-            return Err(rotation_changed());
-        };
-        match &attempt.phase {
-            RotationAttemptPhase::Starting => {
-                drop(guard);
-                self.dispatch_rotation_once(account_id, start_operation_id)
-                    .await;
-                Ok(RuntimeResponse::RotationStartPending {
-                    start_operation_id: start_operation_id.to_owned(),
-                })
-            }
-            RotationAttemptPhase::Prepared => {
-                let intent = match &attempt.intent {
-                    RotationIntent::TeamLeave { team_id } => PublicIntent::TeamLeave {
-                        team_id: team_id.clone(),
-                    },
-                    _ => return Err(rotation_unsupported()),
-                };
-                self.rotation_start_result(account_id, &intent, start_operation_id, &cancellation)
-                    .await
-            }
-            RotationAttemptPhase::Consumed { .. } => Ok(RuntimeResponse::RotationAttemptConsumed {
-                start_operation_id: start_operation_id.to_owned(),
-            }),
-            RotationAttemptPhase::Finalizing {
-                finalize_operation_id,
-                ..
-            } => {
-                let id = finalize_operation_id.clone();
-                drop(guard);
-                self.dispatch_rotation_once(account_id, &id).await;
-                Ok(RuntimeResponse::RotationFinalizePending {
-                    finalize_operation_id: id,
-                })
-            }
-            RotationAttemptPhase::Completed {
-                personal_team_id, ..
-            } => Ok(RuntimeResponse::RotationCompleted {
-                personal_team_id: personal_team_id.clone(),
-            }),
-            RotationAttemptPhase::Rejected { code, .. } => Ok(RuntimeResponse::RotationRejected {
-                code: public_finalize_code(*code),
-            }),
-            RotationAttemptPhase::AppliedAwaitingRefresh {
-                finalize_operation_id,
-                ..
-            }
-            | RotationAttemptPhase::RejectedAwaitingRefresh {
-                finalize_operation_id,
-                ..
-            } => {
-                let id = finalize_operation_id.clone();
-                let outcome = match &attempt.phase {
-                    RotationAttemptPhase::AppliedAwaitingRefresh {
-                        personal_team_id, ..
-                    } => RotationTerminalOutcome::Applied {
-                        personal_team_id: personal_team_id.clone(),
-                    },
-                    RotationAttemptPhase::RejectedAwaitingRefresh { code, .. } => {
-                        RotationTerminalOutcome::Rejected {
-                            code: public_finalize_code(*code),
-                        }
-                    }
-                    _ => unreachable!(),
-                };
-                let (http, session) = match self.rotation_http(&expected).await {
-                    Ok(connection) => connection,
-                    Err(_) => {
-                        return Ok(RuntimeResponse::RotationRefreshRequired {
-                            finalize_operation_id: id,
-                            outcome,
-                        })
-                    }
-                };
-                let fresh = Box::pin(self.preflight_rotation_authority(
-                    account_id,
-                    &http,
-                    session,
-                    cancellation.clone(),
-                ))
-                .await;
-                let Ok(fresh) = fresh else {
-                    return Ok(RuntimeResponse::RotationRefreshRequired {
-                        finalize_operation_id: id,
-                        outcome,
-                    });
-                };
-                let Some(mut session) = self
-                    .effective_session(account_id, &fresh.incarnation)
-                    .await?
-                else {
-                    return Ok(RuntimeResponse::RotationRefreshRequired {
-                        finalize_operation_id: id,
-                        outcome,
-                    });
-                };
-                let current_team = self
-                    .rotation_current_team(&fresh, &http, &mut session, &cancellation)
-                    .await;
-                let Ok(current_team) = current_team else {
-                    return Ok(RuntimeResponse::RotationRefreshRequired {
-                        finalize_operation_id: id,
-                        outcome,
-                    });
-                };
-                if matches!(&outcome, RotationTerminalOutcome::Applied { personal_team_id } if personal_team_id != &current_team.id)
-                {
-                    return Ok(RuntimeResponse::RotationRefreshRequired {
-                        finalize_operation_id: id,
-                        outcome,
-                    });
-                }
-                let visible = fresh.bootstrap.snapshot().visible_vaults;
-                let authority_proved = match &outcome {
-                    RotationTerminalOutcome::Applied { .. } => attempt
-                        .plans
-                        .iter()
-                        .all(|plan| visible.iter().all(|vault| vault.id != plan.vault_id)),
-                    RotationTerminalOutcome::Rejected { .. } => {
-                        let old_team = match &attempt.intent {
-                            RotationIntent::TeamLeave { team_id } => team_id,
-                            _ => return Err(rotation_unsupported()),
-                        };
-                        if &current_team.id != old_team {
-                            attempt
-                                .plans
-                                .iter()
-                                .all(|plan| visible.iter().all(|vault| vault.id != plan.vault_id))
-                        } else {
-                            attempt.plans.iter().all(|plan| {
-                                visible.iter().any(|vault| {
-                                    vault.id == plan.vault_id
-                                        && vault.key_version >= plan.expected_key_version
-                                        && !vault.encrypted_vault_key.is_empty()
-                                })
-                            })
-                        }
-                    }
-                };
-                if !authority_proved {
-                    return Ok(RuntimeResponse::RotationRefreshRequired {
-                        finalize_operation_id: id,
-                        outcome,
-                    });
-                }
-                let current = self.require_snapshot(account_id)?;
-                if current.incarnation != expected.incarnation
-                    || current.lock_epoch != expected.lock_epoch
-                    || current.user_id != expected.user_id
-                    || current.revision != fresh.revision
-                {
-                    return Err(rotation_changed());
-                }
-                self.commit_rotation(
-                    &current,
-                    PlanMutation::CompleteRotationRefresh {
-                        start_operation_id: start_operation_id.to_owned(),
-                        finalize_operation_id: id.clone(),
-                    },
+        flow: &mut ForegroundServerFlow<'_>,
+        vault_id: &str,
+    ) -> Result<Replacement, RuntimeError> {
+        let vault = self
+            .managed_vault(&flow.expected, vault_id)
+            .ok_or_else(|| {
+                RuntimeError::new(
+                    RuntimeErrorCode::AccessDenied,
+                    "Only the Vault owner or an admin can replace its key",
                 )
-                .await?;
-                match outcome {
-                    RotationTerminalOutcome::Applied { personal_team_id } => {
-                        Ok(RuntimeResponse::RotationCompleted { personal_team_id })
-                    }
-                    RotationTerminalOutcome::Rejected { code } => {
-                        Ok(RuntimeResponse::RotationRejected { code })
-                    }
-                }
+            })?;
+        // Accepted work is sealed under the current key. Nobody could open it after the rotation.
+        let pending = [vault_id.to_owned()];
+        for operation in &self.require_snapshot(&flow.expected.account_id)?.operations {
+            if operation.touches_vaults(&pending)? {
+                return Err(RuntimeError::new(
+                    RuntimeErrorCode::RetryableTransport,
+                    "Changes to this Vault have to reach the Server first",
+                ));
             }
         }
-    }
-
-    async fn rotation_start_result(
-        &self,
-        account_id: &AccountId,
-        intent: &PublicIntent,
-        start_operation_id: &str,
-        cancellation: &RequestCancellation,
-    ) -> Result<RuntimeResponse, RuntimeError> {
-        let snapshot = self.require_snapshot(account_id)?;
-        if let Some(attempt) = snapshot
-            .rotation_attempts
-            .iter()
-            .find(|attempt| attempt.start_operation_id == start_operation_id)
-        {
-            if matches!(attempt.phase, RotationAttemptPhase::Starting) {
-                return Ok(RuntimeResponse::RotationStartPending {
-                    start_operation_id: start_operation_id.to_owned(),
-                });
-            }
-            if !matches!(attempt.phase, RotationAttemptPhase::Prepared) {
-                return Err(rotation_changed());
-            }
-            let Some(authority_generation_id) = &attempt.authority_generation_id else {
-                return Err(rotation_changed());
-            };
-            let PublicIntent::TeamLeave { team_id } = intent else {
-                return Err(rotation_unsupported());
-            };
-            if attempt.intent
-                != (RotationIntent::TeamLeave {
-                    team_id: team_id.clone(),
-                })
-            {
-                return Err(rotation_changed());
-            }
-            let plans: Vec<_> = attempt
-                .plans
-                .iter()
-                .map(|plan| RotationPlanSelection {
-                    plan_id: plan.plan_id.clone(),
-                    vault_id: plan.vault_id.clone(),
-                    expected_key_version: plan.expected_key_version,
-                })
-                .collect();
-            self.require_rotation_unlocked_scope(&snapshot, cancellation)?;
-            if snapshot
-                .bootstrap
-                .active_generation
-                .as_ref()
-                .map(|generation| generation.0.as_str())
-                != Some(authority_generation_id.as_str())
-            {
-                return Err(rotation_changed());
-            }
-            let (http, mut session) = self.rotation_http(&snapshot).await?;
-            let current_team = self
-                .rotation_current_team(&snapshot, &http, &mut session, cancellation)
-                .await?;
-            if current_team.id != *team_id || attempt.team_role.as_ref() != Some(&current_team.role)
-            {
-                return Err(rotation_changed());
-            }
-            let current_authority = snapshot.bootstrap.snapshot();
-            if plans.iter().any(|plan| {
-                current_authority
-                    .visible_vaults
-                    .iter()
-                    .find(|vault| vault.id == plan.vault_id)
-                    .is_none_or(|vault| vault.key_version != plan.expected_key_version)
-            }) {
-                return Err(rotation_changed());
-            }
-            let members = if plans.is_empty() {
-                Vec::new()
-            } else {
-                let (http, mut session) = self.rotation_http(&snapshot).await?;
-                let mut renewed = false;
-                let mut members = Vec::new();
-                for plan in &attempt.plans {
-                    for record in self
-                        .read_rotation_pages(
-                            &snapshot,
-                            &http,
-                            &mut session,
-                            &plan.plan_id,
-                            "member",
-                            cancellation,
-                            &mut renewed,
-                        )
-                        .await?
-                    {
-                        let payload: RotationMemberPayload = serde_json::from_str(&record.payload)
-                            .map_err(|_| rotation_changed())?;
-                        if record.id != payload.user_id
-                            || record.expected_version != plan.expected_key_version
-                        {
-                            return Err(rotation_changed());
-                        }
-                        members.push(RotationMemberRecord {
-                            plan_id: plan.plan_id.clone(),
-                            record_id: record.id,
-                            expected_version: record.expected_version,
-                            user_id: payload.user_id,
-                            public_key: payload.public_key,
-                            role: Some(payload.role),
-                        });
-                    }
-                }
-                members
-            };
-            if !plans.is_empty() {
-                self.commit_rotation(
-                    &snapshot,
-                    PlanMutation::BindRotationManifest {
-                        start_operation_id: start_operation_id.to_owned(),
-                        members: members.clone(),
-                    },
-                )
-                .await?;
-            }
-            let candidates = rotation_candidates(&members, &snapshot.user_id)?;
-            self.require_rotation_unlocked_scope(&snapshot, cancellation)?;
-            return Ok(RuntimeResponse::RotationPrepared {
-                selection: RotationSelection {
-                    account_id: account_id.clone(),
-                    incarnation_id: snapshot.incarnation,
-                    lock_epoch: snapshot.lock_epoch.to_string(),
-                    authority_generation_id: authority_generation_id.clone(),
-                    intent: intent.clone(),
-                    start_operation_id: start_operation_id.to_owned(),
-                    plans,
-                    candidates,
-                },
-            });
-        }
-        if let Some(receipt) = snapshot
-            .receipts
-            .iter()
-            .find(|receipt| receipt.operation_id == start_operation_id)
-        {
-            if let OperationOutcomeResult::RotationStartRejected { code } = receipt.result {
-                return Ok(RuntimeResponse::RotationStartRejected {
-                    code: public_start_code(code),
-                });
-            }
-        }
-        if snapshot
-            .operations
-            .iter()
-            .any(|operation| operation.operation_id == start_operation_id)
-        {
-            return Ok(RuntimeResponse::RotationStartPending {
-                start_operation_id: start_operation_id.to_owned(),
-            });
-        }
-        Err(rotation_changed())
-    }
-
-    async fn commit_rotation(
-        &self,
-        snapshot: &ReplicaSnapshot,
-        mutation: PlanMutation,
-    ) -> Result<(), RuntimeError> {
-        self.commit_rotation_plan(snapshot, vec![mutation]).await
-    }
-
-    async fn commit_rotation_plan(
-        &self,
-        snapshot: &ReplicaSnapshot,
-        mutations: Vec<PlanMutation>,
-    ) -> Result<(), RuntimeError> {
-        let admits_finalize = mutations
-            .iter()
-            .any(|mutation| matches!(mutation, PlanMutation::AcceptRotationFinalize { .. }));
-        let result = self
-            .replica
-            .execute(GuardedCommitPlan::new(
-                snapshot.account_id.clone(),
-                snapshot.incarnation.clone(),
-                snapshot.revision,
-                snapshot.lock_epoch,
-                mutations,
-            ))
-            .await?;
-        match result {
-            PlanResult::Applied { .. } => {
-                if admits_finalize {
-                    // The journal now owns the selective fence. Retire old captured delivery
-                    // before publishing the filtered projection to mounted observers, while
-                    // finalize HTTP is still behind this admission boundary.
-                    let invalidated = {
-                        let _publication =
-                            self.publication.lock().expect("publication lock poisoned");
-                        self.invalidate_delivery(&snapshot.account_id)
-                    };
-                    finish_generation_fence(invalidated);
-                    self.publish_all_unless_closed();
-                }
-                self.wake_dispatch();
-                Ok(())
-            }
-            PlanResult::Stale { .. } => Err(rotation_changed()),
-            PlanResult::Missing => Err(RuntimeError::new(
-                RuntimeErrorCode::AccountMissing,
-                "Rotation Account is missing",
-            )),
-        }
-    }
-
-    async fn rotation_http(
-        &self,
-        snapshot: &ReplicaSnapshot,
-    ) -> Result<(AuthHttpClient<'_>, CurrentSessionDocument), RuntimeError> {
         let metadata = self
             .platform_storage
-            .load_account_metadata(&snapshot.account_id, &snapshot.incarnation)
+            .load_account_metadata(&flow.expected.account_id, &flow.expected.incarnation)
             .await?
-            .ok_or_else(rotation_authentication_required)?;
-        let session = self
-            .effective_session(&snapshot.account_id, &snapshot.incarnation)
-            .await?
-            .ok_or_else(rotation_authentication_required)?;
-        let config = self
-            .auth_client_config
-            .clone()
-            .ok_or_else(rotation_authentication_required)?;
-        let http = AuthHttpClient::new(
-            &self.http_transport,
-            &metadata.normalized_server_url,
-            metadata.insecure_transport_confirmed,
-            config,
-        )?;
-        Ok((http, session))
+            .ok_or_else(authentication_required)?;
+        for _ in 0..MAX_PLANS {
+            match self.run_plan(flow, &vault, &metadata).await? {
+                Replacement::Stale => {}
+                settled => return Ok(settled),
+            }
+        }
+        Ok(Replacement::Stale)
     }
 
-    fn require_rotation_unlocked_scope(
+    async fn run_plan(
         &self,
-        expected: &ReplicaSnapshot,
-        cancellation: &RequestCancellation,
-    ) -> Result<(), RuntimeError> {
-        self.ensure_open()?;
-        if cancellation.is_cancelled()
-            || self.account_access_retirement_is_pending(&expected.account_id)
-            || self.account_teardown_is_pending(&expected.account_id)
-        {
-            return Err(rotation_cancelled());
-        }
-        let current = self.require_snapshot(&expected.account_id)?;
-        if current.incarnation != expected.incarnation
-            || current.lock_epoch != expected.lock_epoch
-            || current.user_id != expected.user_id
-            || current.failure.is_some()
-            || self
-                .lock_epoch_pending
-                .lock()
-                .expect("pending lock epoch lock poisoned")
-                .contains_key(&expected.account_id)
-            || self
-                .account_access
-                .lock()
-                .expect("Account access lock poisoned")
-                .get(&expected.account_id)
-                != Some(&AccountAccessState::Unlocked)
-        {
-            return Err(rotation_changed());
-        }
-        Ok(())
-    }
-
-    async fn rotation_current_team(
-        &self,
-        expected: &ReplicaSnapshot,
-        http: &AuthHttpClient<'_>,
-        session: &mut CurrentSessionDocument,
-        cancellation: &RequestCancellation,
-    ) -> Result<server_contract::TeamSummaryResponse, RuntimeError> {
-        let mut lifetime = TeamReadLifetime {
-            cancellation,
-            renewed: false,
-        };
-        let user: server_contract::MeResponse = self
-            .team_read(
-                http,
-                expected,
-                session,
-                TeamPageHttpRoute::User,
-                &mut lifetime,
-            )
-            .await?
-            .ok_or_else(rotation_changed)?;
-        if user.id != expected.user_id {
-            return Err(rotation_changed());
-        }
-        let team: server_contract::TeamSummaryResponse = self
-            .team_read(
-                http,
-                expected,
-                session,
-                TeamPageHttpRoute::CurrentTeam,
-                &mut lifetime,
-            )
-            .await?
-            .ok_or_else(rotation_changed)?;
-        if team.id.is_empty() {
-            return Err(rotation_changed());
-        }
-        Ok(team)
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    async fn read_rotation_pages(
-        &self,
-        expected: &ReplicaSnapshot,
-        http: &AuthHttpClient<'_>,
-        session: &mut CurrentSessionDocument,
-        plan_id: &str,
-        kind: &str,
-        cancellation: &RequestCancellation,
-        renewed: &mut bool,
-    ) -> Result<Vec<server_contract::PreparationRecord>, RuntimeError> {
-        const MAX_PAGES: usize = 256;
-        const MAX_RECORDS: usize = 21_000;
-        let mut records = Vec::new();
-        let mut cursor: Option<String> = None;
-        let mut seen = std::collections::HashSet::new();
-        for _ in 0..MAX_PAGES {
-            self.require_rotation_unlocked_scope(expected, cancellation)?;
-            self.require_team_page_session(expected, session, cancellation)
-                .await?;
-            let page = match http
-                .rotation_preparation_page(
-                    session.token.as_ref(),
-                    plan_id,
-                    kind,
-                    cursor.as_deref(),
-                    cancellation.clone(),
-                )
-                .await?
-            {
-                AuthenticatedOutcome::Ok(page) => page,
-                AuthenticatedOutcome::ReauthenticationRequired if !*renewed => {
-                    let refresh = self
-                        .request_session_refresh(session, http, cancellation.clone())
-                        .await?;
-                    *session = self
-                        .publish_session_refresh(&expected.account_id, session, refresh)
-                        .await?;
-                    *renewed = true;
-                    continue;
-                }
-                AuthenticatedOutcome::ReauthenticationRequired => {
-                    return Err(rotation_authentication_required())
-                }
-                AuthenticatedOutcome::Transient => {
-                    return Err(RuntimeError::new(
-                        RuntimeErrorCode::RetryableTransport,
-                        "Rotation preparation is unavailable",
-                    ))
-                }
-            };
-            self.require_rotation_unlocked_scope(expected, cancellation)?;
-            if page.records.len() > 100
-                || records.len().saturating_add(page.records.len()) > MAX_RECORDS
-            {
-                return Err(rotation_changed());
-            }
-            for record in &page.records {
-                if record.id.is_empty()
-                    || record.id.len() > 128
-                    || record.expected_version < 1
-                    || record.payload.len() > 512 * 1024
-                    || cursor.as_ref().is_some_and(|old| &record.id <= old)
-                    || records
-                        .last()
-                        .is_some_and(|last: &server_contract::PreparationRecord| {
-                            last.id >= record.id
-                        })
-                {
-                    return Err(rotation_changed());
-                }
-            }
-            records.extend(page.records);
-            match page.next_cursor {
-                Some(next) => {
-                    if next.len() > 128
-                        || records.last().is_none_or(|last| last.id != next)
-                        || !seen.insert(next.clone())
-                    {
-                        return Err(rotation_changed());
-                    }
-                    cursor = Some(next);
-                }
-                None => return Ok(records),
-            }
-        }
-        Err(rotation_changed())
-    }
-
-    async fn stage_private_rotation(
-        &self,
-        expected: &ReplicaSnapshot,
-        attempt: &crate::replica::RotationAttemptRecord,
-        http: &AuthHttpClient<'_>,
-        session: &mut CurrentSessionDocument,
-        cancellation: &RequestCancellation,
-    ) -> Result<(), RuntimeError> {
-        self.require_rotation_manifest(expected, attempt, http, session, cancellation)
-            .await?;
-        let material = self
-            .copy_live_vault_key_material(&expected.account_id, &expected.incarnation)
-            .ok_or_else(rotation_authentication_required)?;
-        let authority = expected.bootstrap.snapshot();
-        let mut renewed = false;
-        let members = attempt
-            .member_manifest
-            .as_ref()
-            .ok_or_else(rotation_changed)?;
-        for plan in &attempt.plans {
-            self.require_rotation_unlocked_scope(expected, cancellation)?;
-            let vault = authority
-                .visible_vaults
-                .iter()
-                .find(|vault| {
-                    vault.id == plan.vault_id && vault.key_version == plan.expected_key_version
-                })
-                .ok_or_else(rotation_changed)?;
-            let old_key = Zeroizing::new(super::vault_key::unwrap_vault_key(
-                vault,
-                &expected.user_id,
-                &material,
-            )?);
-            if old_key.len() != 32 {
-                return Err(rotation_changed());
-            }
-            let new_key =
-                Zeroizing::new(bittery_crypto_core::key_rotation::generate_new_vault_key());
-            for member in members
-                .iter()
-                .filter(|member| member.plan_id == plan.plan_id)
-            {
-                self.require_rotation_unlocked_scope(expected, cancellation)?;
-                let encrypted = if member.user_id == expected.user_id {
-                    bittery_crypto_core::encrypt_vault_key_with_muk(
-                        &*new_key,
-                        &*material,
-                        &bittery_crypto_core::VaultKeyWrapContext::new(
-                            &plan.vault_id,
-                            &expected.user_id,
-                            (plan.expected_key_version + 1) as u64,
-                        ),
-                    )
-                } else {
-                    bittery_crypto_core::encrypt_vault_key_for_member(&*new_key, &member.public_key)
-                }
-                .map_err(|_| rotation_changed())?;
-                self.stage_private_record(
-                    expected,
-                    attempt,
-                    http,
-                    session,
-                    &plan.plan_id,
-                    "member",
-                    &member.record_id,
-                    serde_json::json!({"userId":member.user_id,"encryptedVaultKey":encrypted})
-                        .to_string(),
-                    cancellation,
-                )
-                .await?;
-            }
-            for record in self
-                .read_rotation_pages(
-                    expected,
-                    http,
-                    session,
-                    &plan.plan_id,
-                    "item",
-                    cancellation,
-                    &mut renewed,
-                )
-                .await?
-            {
-                self.require_rotation_unlocked_scope(expected, cancellation)?;
-                let item: RotationItemPayload =
-                    serde_json::from_str(&record.payload).map_err(|_| rotation_changed())?;
-                if item.id != record.id
-                    || item.vault_id != plan.vault_id
-                    || item.encryption_version < 1
-                    || record.expected_version < 1
-                    || item.encrypted_by_user_id.is_empty()
-                {
-                    return Err(rotation_changed());
-                }
-                let reencrypted = bittery_crypto_core::re_encrypt_item(
-                    &bittery_crypto_core::ItemData {
-                        id: item.id.clone(),
-                        encrypted_data: item.encrypted_data,
-                        encryption_iv: item.encryption_iv,
-                        encryption_algorithm: item.encryption_algorithm.clone(),
-                        context: bittery_crypto_core::AadContext {
-                            vault_id: item.vault_id,
-                            entity_id: item.id,
-                            entity_type: "item".into(),
-                            version: item.encryption_version as u64,
-                            user_id: item.encrypted_by_user_id,
-                        },
-                    },
-                    &old_key,
-                    &*new_key,
-                )
-                .map_err(|_| rotation_changed())?;
-                self.stage_private_record(
-                    expected,
-                    attempt,
-                    http,
-                    session,
-                    &plan.plan_id,
-                    "item",
-                    &record.id,
-                    serde_json::json!({
-                        "itemId":record.id,
-                        "encryptedData":reencrypted.encrypted_data,
-                        "encryptionIv":reencrypted.encryption_iv,
-                        "encryptionAlgorithm":item.encryption_algorithm,
-                    })
-                    .to_string(),
-                    cancellation,
-                )
-                .await?;
-            }
-            for record in self
-                .read_rotation_pages(
-                    expected,
-                    http,
-                    session,
-                    &plan.plan_id,
-                    "attachment",
-                    cancellation,
-                    &mut renewed,
-                )
-                .await?
-            {
-                self.require_rotation_unlocked_scope(expected, cancellation)?;
-                let attachment: RotationAttachmentPayload =
-                    serde_json::from_str(&record.payload).map_err(|_| rotation_changed())?;
-                if attachment.attachment_id != record.id
-                    || attachment.vault_id != plan.vault_id
-                    || attachment.envelope_version < 1
-                    || attachment.envelope_version != record.expected_version
-                    || attachment.uploaded_by.is_empty()
-                {
-                    return Err(rotation_changed());
-                }
-                let old_context = bittery_crypto_core::AadContext {
-                    vault_id: attachment.vault_id.clone(),
-                    entity_id: attachment.attachment_id.clone(),
-                    entity_type: "attachment_key".into(),
-                    version: attachment.envelope_version as u64,
-                    user_id: attachment.uploaded_by.clone(),
-                };
-                let new_context = bittery_crypto_core::AadContext {
-                    version: old_context.version + 1,
-                    ..old_context.clone()
-                };
-                let wrapped = bittery_crypto_core::rewrap_attachment_key(
-                    &bittery_crypto_core::EncryptedData {
-                        ciphertext: attachment.encrypted_attachment_key,
-                        iv: attachment.attachment_key_iv,
-                        algorithm: attachment.attachment_key_algorithm,
-                    },
-                    &old_key,
-                    &*new_key,
-                    &old_context,
-                    &new_context,
-                )
-                .map_err(|_| rotation_changed())?;
-                self.stage_private_record(
-                    expected,
-                    attempt,
-                    http,
-                    session,
-                    &plan.plan_id,
-                    "attachment",
-                    &record.id,
-                    serde_json::json!({
-                        "attachmentId":record.id,
-                        "encryptedAttachmentKey":wrapped.ciphertext,
-                        "attachmentKeyIv":wrapped.iv,
-                        "attachmentKeyAlgorithm":wrapped.algorithm,
-                        "vaultId":attachment.vault_id,
-                        "uploadedBy":attachment.uploaded_by,
-                        "envelopeVersion":new_context.version,
-                    })
-                    .to_string(),
-                    cancellation,
-                )
-                .await?;
-            }
-        }
-        Ok(())
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    async fn stage_private_record(
-        &self,
-        expected: &ReplicaSnapshot,
-        attempt: &crate::replica::RotationAttemptRecord,
-        http: &AuthHttpClient<'_>,
-        session: &mut CurrentSessionDocument,
-        plan_id: &str,
-        kind: &str,
-        record_id: &str,
-        payload: String,
-        cancellation: &RequestCancellation,
-    ) -> Result<(), RuntimeError> {
-        self.require_rotation_unlocked_scope(expected, cancellation)?;
-        if payload
-            .len()
-            .saturating_add(record_id.len())
-            .saturating_add(16)
-            > 512 * 1024
-            || !attempt.plans.iter().any(|plan| plan.plan_id == plan_id)
-        {
-            return Err(rotation_changed());
-        }
-        self.require_rotation_manifest(expected, attempt, http, session, cancellation)
-            .await?;
-        self.require_rotation_unlocked_scope(expected, cancellation)?;
-        http.stage_rotation_outputs(
-            session.token.as_ref(),
-            plan_id,
-            kind,
-            &server_contract::StageRequest {
-                outputs: vec![server_contract::StagedOutputRequest {
-                    id: record_id.to_owned(),
-                    payload,
-                }],
+        flow: &mut ForegroundServerFlow<'_>,
+        vault: &AuthorityVaultRecord,
+        metadata: &AccountMetadataDocument,
+    ) -> Result<Replacement, RuntimeError> {
+        let plan: RotationPlan = plan_step(
+            flow,
+            RotationRoute::CreatePlan {
+                vault_id: &vault.id,
             },
-            cancellation.clone(),
         )
-        .await?;
-        self.require_rotation_unlocked_scope(expected, cancellation)
+        .await?
+        .ok_or_else(|| invalid_answer("The Vault is missing"))?;
+        require_identifier(&plan.id)?;
+        let new_version = plan
+            .expected_key_version
+            .checked_add(1)
+            .filter(|version| *version > 1)
+            .ok_or_else(|| invalid_answer("The Vault key version is invalid"))?;
+
+        // The plan names the wrapped key of its own version, so an outdated Replica does not matter.
+        let current = AuthorityVaultRecord {
+            encrypted_vault_key: plan.encrypted_vault_key,
+            key_version: plan.expected_key_version,
+            ..vault.clone()
+        };
+        let user_id = flow.expected.user_id.clone();
+        let keys = {
+            let material = self
+                .copy_live_vault_key_material(&flow.expected.account_id, &flow.expected.incarnation)
+                .ok_or_else(authentication_required)?;
+            let old = Zeroizing::new(vault_key::unwrap_vault_key(&current, &user_id, &material)?);
+            let new = Zeroizing::new(generate_new_vault_key());
+            let own = encrypt_vault_key_with_muk(
+                &*new,
+                &*material,
+                &VaultKeyWrapContext::new(&vault.id, &user_id, new_version as u64),
+            )
+            .map_err(|_| sealing_failed())?;
+            VaultKeys { old, new, own }
+        };
+
+        let outputs = match self
+            .wrap_for_members(flow, &plan.id, &user_id, &keys, metadata)
+            .await?
+        {
+            Some(Ok(outputs)) => outputs,
+            Some(Err(unverified)) => return Ok(Replacement::Unverified(unverified)),
+            None => return Ok(Replacement::Stale),
+        };
+        for page in outputs.chunks(PAGE_RECORDS) {
+            if !stage(flow, &plan.id, "member", page.to_vec()).await? {
+                return Ok(Replacement::Stale);
+            }
+        }
+        let (mut opened, mut unreadable) = (0_usize, 0_usize);
+        for kind in ["item", "attachment"] {
+            let mut cursor = None;
+            loop {
+                let Some(page) = read_page(flow, &plan.id, kind, cursor.as_deref()).await? else {
+                    return Ok(Replacement::Stale);
+                };
+                let mut outputs = Vec::with_capacity(page.records.len());
+                for record in &page.records {
+                    let sealed = if kind == "item" {
+                        seal_item(record, &vault.id, &keys)?
+                    } else {
+                        rewrap_attachment(record, &vault.id, &keys)?
+                    };
+                    opened += usize::from(sealed.opened);
+                    unreadable += usize::from(!sealed.opened);
+                    outputs.push(output(record.id.clone(), sealed.payload));
+                }
+                if !outputs.is_empty() && !stage(flow, &plan.id, kind, outputs).await? {
+                    return Ok(Replacement::Stale);
+                }
+                cursor = page.next_cursor;
+                if cursor.is_none() {
+                    break;
+                }
+            }
+        }
+
+        // What nobody can open keeps nobody from replacing the key. If nothing opens at all, the old
+        // key is not the key of this Vault, and a new one would lock everybody out.
+        if unreadable > 0 && opened == 0 {
+            return Err(sealing_failed());
+        }
+
+        let Some(result) =
+            plan_step::<RotationResult>(flow, RotationRoute::Finalize { plan_id: &plan.id })
+                .await?
+        else {
+            return Ok(Replacement::Stale);
+        };
+        if result.vault_id != vault.id || result.key_version != new_version {
+            return Err(invalid_answer("The Server replaced another key"));
+        }
+        Ok(Replacement::Replaced)
     }
 
-    async fn require_rotation_manifest(
+    /// Wraps the new key for every Member, or names those whose key has to be verified first.
+    /// `None` means that the plan is stale.
+    #[allow(clippy::type_complexity)]
+    async fn wrap_for_members(
         &self,
-        expected: &ReplicaSnapshot,
-        attempt: &crate::replica::RotationAttemptRecord,
-        http: &AuthHttpClient<'_>,
-        session: &mut CurrentSessionDocument,
-        cancellation: &RequestCancellation,
-    ) -> Result<(), RuntimeError> {
-        let RotationIntent::TeamLeave { team_id } = &attempt.intent else {
-            return Err(rotation_unsupported());
-        };
-        let team = self
-            .rotation_current_team(expected, http, session, cancellation)
+        flow: &mut ForegroundServerFlow<'_>,
+        plan_id: &str,
+        user_id: &str,
+        keys: &VaultKeys,
+        metadata: &AccountMetadataDocument,
+    ) -> Result<Option<Result<Vec<StagedOutput>, Vec<UnverifiedVaultMember>>>, RuntimeError> {
+        let verified = self
+            .platform_storage
+            .load_verified_recipient_keys(metadata)
             .await?;
-        if &team.id != team_id || attempt.team_role.as_ref() != Some(&team.role) {
-            return Err(rotation_changed());
-        }
-        let bound = attempt
-            .member_manifest
-            .as_ref()
-            .ok_or_else(rotation_changed)?;
-        if bound.iter().any(|member| member.role.is_none()) {
-            return Err(rotation_changed());
-        }
-        let mut current = Vec::new();
-        let mut renewed = false;
-        for plan in &attempt.plans {
-            for record in self
-                .read_rotation_pages(
-                    expected,
-                    http,
-                    session,
-                    &plan.plan_id,
-                    "member",
-                    cancellation,
-                    &mut renewed,
-                )
-                .await?
-            {
-                let payload: RotationMemberPayload =
-                    serde_json::from_str(&record.payload).map_err(|_| rotation_changed())?;
-                current.push(RotationMemberRecord {
-                    plan_id: plan.plan_id.clone(),
-                    record_id: record.id,
-                    expected_version: record.expected_version,
-                    user_id: payload.user_id,
-                    public_key: payload.public_key,
-                    role: Some(payload.role),
-                });
-            }
-        }
-        if &current != bound {
-            return Err(rotation_changed());
-        }
-        // Preparation pages are snapshots. The Server can change a Vault Member's role
-        // while a plan is active, and stage accepts that plan until finalization. Read
-        // current membership before every new output rather than treating the plan as
-        // current permission authority.
-        let mut lifetime = TeamReadLifetime {
-            cancellation,
-            renewed: false,
-        };
-        let vaults = expected.bootstrap.snapshot().visible_vaults;
-        for plan in &attempt.plans {
-            let vault = vaults
-                .iter()
-                .find(|vault| {
-                    vault.id == plan.vault_id && vault.key_version == plan.expected_key_version
-                })
-                .ok_or_else(rotation_changed)?;
-            let initiator_role = match vault.role {
-                crate::replica::AuthorityVaultRole::Owner => server_contract::VaultRole::Owner,
-                crate::replica::AuthorityVaultRole::Admin => server_contract::VaultRole::Admin,
-                crate::replica::AuthorityVaultRole::Member => server_contract::VaultRole::Member,
-                crate::replica::AuthorityVaultRole::ReadOnly => {
-                    server_contract::VaultRole::ReadOnly
-                }
+        let mut outputs = Vec::new();
+        let mut unverified = Vec::new();
+        let mut own_key = false;
+        let mut cursor = None;
+        loop {
+            let Some(page) = read_page(flow, plan_id, "member", cursor.as_deref()).await? else {
+                return Ok(None);
             };
-            let live: Vec<server_contract::VaultMemberResponse> = self
-                .team_pages(
-                    http,
-                    expected,
-                    session,
-                    &plan.vault_id,
-                    TeamPageListKind::VaultMembers,
-                    &mut lifetime,
-                )
-                .await?;
-            self.require_rotation_unlocked_scope(expected, cancellation)?;
-            let mut seen = std::collections::HashSet::new();
-            let mut initiator_present = false;
-            let mut remaining = Vec::new();
-            for member in live {
-                if member.user_id.is_empty() || !seen.insert(member.user_id.clone()) {
-                    return Err(rotation_changed());
+            for record in page.records {
+                let member: MemberInput = parse(&record)?;
+                if member.user_id != record.id {
+                    return Err(invalid_answer("The rotation plan names another Member"));
                 }
-                if member.user_id == expected.user_id {
-                    if member.role != initiator_role {
-                        return Err(rotation_changed());
-                    }
-                    initiator_present = true;
+                let wrapped = if member.user_id == user_id {
+                    own_key = true;
+                    keys.own.clone()
                 } else {
-                    remaining.push((member.user_id, member.role));
-                }
-            }
-            if !initiator_present {
-                return Err(rotation_changed());
-            }
-            let mut planned = bound
-                .iter()
-                .filter(|member| member.plan_id == plan.plan_id)
-                .map(|member| {
-                    if member.user_id == expected.user_id || member.record_id != member.user_id {
-                        return Err(rotation_changed());
+                    match verified.approved_key(&member.user_id, member.public_key.clone()) {
+                        Ok(approved) => encrypt_vault_key_for_member(&*keys.new, &approved)
+                            .map_err(|_| sealing_failed())?,
+                        Err(error)
+                            if matches!(
+                                error.code,
+                                RuntimeErrorCode::RecipientKeyUnverified
+                                    | RuntimeErrorCode::RecipientKeyChanged
+                            ) =>
+                        {
+                            unverified.push(UnverifiedVaultMember {
+                                user_id: member.user_id,
+                                public_key: member.public_key,
+                            });
+                            continue;
+                        }
+                        Err(error) => return Err(error),
                     }
-                    Ok((
-                        member.user_id.clone(),
-                        member.role.clone().ok_or_else(rotation_changed)?,
-                    ))
-                })
-                .collect::<Result<Vec<_>, RuntimeError>>()?;
-            planned.sort_by(|a, b| a.0.cmp(&b.0));
-            remaining.sort_by(|a, b| a.0.cmp(&b.0));
-            if remaining != planned {
-                return Err(rotation_changed());
+                };
+                outputs.push(output(
+                    record.id,
+                    serde_json::json!({ "encryptedVaultKey": wrapped }),
+                ));
+            }
+            cursor = page.next_cursor;
+            if cursor.is_none() {
+                break;
             }
         }
-        Ok(())
+        if !own_key {
+            return Err(invalid_answer("The rotation plan leaves this User out"));
+        }
+        Ok(Some(if unverified.is_empty() {
+            Ok(outputs)
+        } else {
+            Err(unverified)
+        }))
     }
 }
 
-#[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct RotationMemberPayload {
+struct VaultKeys {
+    old: Zeroizing<Vec<u8>>,
+    new: Zeroizing<[u8; 32]>,
+    /// The new key for this User, bound to the master unlock key.
+    own: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MemberInput {
     user_id: String,
     public_key: String,
-    role: server_contract::VaultRole,
 }
 
-#[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct RotationItemPayload {
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ItemInput {
     id: String,
     vault_id: String,
     encrypted_data: String,
     encryption_iv: String,
     encryption_algorithm: String,
-    encryption_version: i32,
+    encryption_version: u32,
     encrypted_by_user_id: String,
 }
 
-#[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct RotationAttachmentPayload {
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AttachmentInput {
     attachment_id: String,
     vault_id: String,
     uploaded_by: String,
     encrypted_attachment_key: String,
     attachment_key_iv: String,
     attachment_key_algorithm: String,
-    envelope_version: i32,
+    envelope_version: u32,
 }
 
-fn public_start_code(code: RotationStartRejectionCode) -> PublicStartCode {
-    match code {
-        RotationStartRejectionCode::TeamMemberNotFound => PublicStartCode::TeamMemberNotFound,
-        RotationStartRejectionCode::PersonalTeamDepartureForbidden => {
-            PublicStartCode::PersonalTeamDepartureForbidden
+/// One page of the plan. Pages move strictly forward, so reading them always ends.
+async fn read_page(
+    flow: &mut ForegroundServerFlow<'_>,
+    plan_id: &str,
+    kind: &str,
+    cursor: Option<&str>,
+) -> Result<Option<PreparationPage>, RuntimeError> {
+    let page: Option<PreparationPage> = plan_step(
+        flow,
+        RotationRoute::ReadPage {
+            plan_id,
+            kind,
+            cursor,
+        },
+    )
+    .await?;
+    if let Some(page) = &page {
+        let mut previous = cursor;
+        for record in &page.records {
+            if previous.is_some_and(|previous| previous >= record.id.as_str()) {
+                return Err(invalid_answer("The rotation plan is out of order"));
+            }
+            previous = Some(&record.id);
         }
-        RotationStartRejectionCode::TeamOwnerLeaveForbidden => {
-            PublicStartCode::TeamOwnerLeaveForbidden
-        }
-        _ => unreachable!("only Team-leave start rejections enter the public path"),
-    }
-}
-fn public_finalize_code(code: RotationFinalizeRejectionCode) -> PublicFinalizeCode {
-    match code {
-        RotationFinalizeRejectionCode::TeamMembershipChanged => {
-            PublicFinalizeCode::TeamMembershipChanged
-        }
-        RotationFinalizeRejectionCode::PersonalTeamDepartureForbidden => {
-            PublicFinalizeCode::PersonalTeamDepartureForbidden
-        }
-        RotationFinalizeRejectionCode::TeamOwnerLeaveForbidden => {
-            PublicFinalizeCode::TeamOwnerLeaveForbidden
-        }
-        RotationFinalizeRejectionCode::RotationPlanUnavailable => {
-            PublicFinalizeCode::RotationPlanUnavailable
-        }
-        RotationFinalizeRejectionCode::RotationPlanMismatch => {
-            PublicFinalizeCode::RotationPlanMismatch
-        }
-        RotationFinalizeRejectionCode::RotationPlanIncomplete => {
-            PublicFinalizeCode::RotationPlanIncomplete
-        }
-        RotationFinalizeRejectionCode::RotationPlanStale => PublicFinalizeCode::RotationPlanStale,
-        RotationFinalizeRejectionCode::RotationPlanSetMismatch => {
-            PublicFinalizeCode::RotationPlanSetMismatch
+        if page.next_cursor.is_some()
+            && page.next_cursor.as_deref() != page.records.last().map(|record| record.id.as_str())
+        {
+            return Err(invalid_answer("The rotation plan has a broken cursor"));
         }
     }
+    Ok(page)
 }
-fn rotation_changed() -> RuntimeError {
+
+/// Whether the plan accepted the outputs. A stale one has to be created again.
+async fn stage(
+    flow: &mut ForegroundServerFlow<'_>,
+    plan_id: &str,
+    kind: &str,
+    outputs: Vec<StagedOutput>,
+) -> Result<bool, RuntimeError> {
+    let outputs = StageRequest { outputs };
+    let stored: Option<()> = plan_step(
+        flow,
+        RotationRoute::Stage {
+            plan_id,
+            kind,
+            outputs: &outputs,
+        },
+    )
+    .await?;
+    Ok(stored.is_some())
+}
+
+/// An output for one record. Content that was damaged before stays as it is.
+struct Sealed {
+    payload: serde_json::Value,
+    opened: bool,
+}
+
+fn seal_item(
+    record: &PreparationRecord,
+    vault_id: &str,
+    keys: &VaultKeys,
+) -> Result<Sealed, RuntimeError> {
+    let item: ItemInput = parse(record)?;
+    if item.id != record.id || item.vault_id != vault_id {
+        return Err(invalid_answer("The rotation plan names another Item"));
+    }
+    let data = ItemData {
+        id: item.id.clone(),
+        encrypted_data: item.encrypted_data,
+        encryption_iv: item.encryption_iv,
+        encryption_algorithm: item.encryption_algorithm,
+        context: AadContext {
+            vault_id: item.vault_id,
+            entity_id: item.id,
+            entity_type: "item".into(),
+            version: item.encryption_version.into(),
+            user_id: item.encrypted_by_user_id,
+        },
+    };
+    let sealed = re_encrypt_item(&data, &keys.old, &*keys.new).ok();
+    let opened = sealed.is_some();
+    let (encrypted_data, encryption_iv) = sealed
+        .map_or((data.encrypted_data, data.encryption_iv), |sealed| {
+            (sealed.encrypted_data, sealed.encryption_iv)
+        });
+    Ok(Sealed {
+        payload: serde_json::json!({
+            "encryptedData": encrypted_data,
+            "encryptionIv": encryption_iv,
+            "encryptionAlgorithm": data.encryption_algorithm,
+        }),
+        opened,
+    })
+}
+
+/// Only the wrapped file key changes. Its context, with the envelope version, stays the same.
+fn rewrap_attachment(
+    record: &PreparationRecord,
+    vault_id: &str,
+    keys: &VaultKeys,
+) -> Result<Sealed, RuntimeError> {
+    let attachment: AttachmentInput = parse(record)?;
+    if attachment.attachment_id != record.id || attachment.vault_id != vault_id {
+        return Err(invalid_answer("The rotation plan names another Attachment"));
+    }
+    let context = AadContext {
+        vault_id: attachment.vault_id,
+        entity_id: attachment.attachment_id,
+        entity_type: "attachment_key".into(),
+        version: attachment.envelope_version.into(),
+        user_id: attachment.uploaded_by,
+    };
+    let current = EncryptedData {
+        ciphertext: attachment.encrypted_attachment_key,
+        iv: attachment.attachment_key_iv,
+        algorithm: attachment.attachment_key_algorithm,
+    };
+    let wrapped = rewrap_attachment_key(&current, &keys.old, &*keys.new, &context, &context).ok();
+    let opened = wrapped.is_some();
+    let wrapped = wrapped.unwrap_or(current);
+    Ok(Sealed {
+        payload: serde_json::json!({
+            "encryptedAttachmentKey": wrapped.ciphertext,
+            "attachmentKeyIv": wrapped.iv,
+            "attachmentKeyAlgorithm": wrapped.algorithm,
+            "envelopeVersion": attachment.envelope_version,
+        }),
+        opened,
+    })
+}
+
+fn parse<T: DeserializeOwned>(record: &PreparationRecord) -> Result<T, RuntimeError> {
+    serde_json::from_str(&record.payload)
+        .map_err(|_| invalid_answer("The rotation plan has an invalid record"))
+}
+
+fn output(id: String, payload: serde_json::Value) -> StagedOutput {
+    StagedOutput {
+        id,
+        payload: payload.to_string(),
+    }
+}
+
+fn sealing_failed() -> RuntimeError {
     RuntimeError::new(
         RuntimeErrorCode::InvariantViolation,
-        "Rotation selection or Account authority changed",
+        "The Vault content could not be sealed under a new key",
     )
 }
-fn rotation_candidates(
-    members: &[RotationMemberRecord],
-    current_user_id: &str,
-) -> Result<Vec<RotationCandidate>, RuntimeError> {
-    let mut candidates: Vec<RotationCandidate> = Vec::new();
-    for member in members {
-        if member.user_id == current_user_id {
-            continue;
-        }
-        if let Some(prior) = candidates
-            .iter()
-            .find(|candidate| candidate.user_id == member.user_id)
-        {
-            if prior.public_key != member.public_key {
-                return Err(rotation_changed());
-            }
-            continue;
-        }
-        let fingerprint = bittery_crypto_core::rsa::rsa_public_key_fingerprint(&member.public_key)
-            .map_err(|_| rotation_changed())?;
-        candidates.push(RotationCandidate {
-            user_id: member.user_id.clone(),
-            public_key: member.public_key.clone(),
-            fingerprint,
-        });
-    }
-    candidates.sort_by(|a, b| a.user_id.cmp(&b.user_id));
-    Ok(candidates)
+
+fn cancelled() -> RuntimeError {
+    RuntimeError::new(RuntimeErrorCode::Cancelled, "The request was cancelled")
 }
-fn rotation_unsupported() -> RuntimeError {
-    RuntimeError::new(
-        RuntimeErrorCode::AuthorityMissing,
-        "Rotation private completion is not available for this plan set",
-    )
-}
-fn rotation_cancelled() -> RuntimeError {
-    RuntimeError::new(
-        RuntimeErrorCode::Cancelled,
-        "Rotation caller was cancelled before durable acceptance",
-    )
-}
-fn rotation_authentication_required() -> RuntimeError {
+
+fn authentication_required() -> RuntimeError {
     RuntimeError::new(
         RuntimeErrorCode::AuthenticationRequired,
-        "Rotation requires this Account's Session",
+        "This requires an unlocked Account and Session",
     )
 }

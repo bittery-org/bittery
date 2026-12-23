@@ -62,39 +62,18 @@ type: "vaultMemberAddUncertain"
 userId: string
 vaultId: string
 } | {
-selection: RotationSelection
-type: "rotationPrepared"
+teamId: string
+type: "teamLeft"
 } | {
-startOperationId: string
-type: "rotationStartPending"
+type: "memberRemoved"
+vaultIdsDue: string[]
 } | {
-attempts: TeamLeaveAttempt[]
-type: "teamLeaveAttempts"
+type: "vaultKeyReplaced"
+vaultId: string
 } | {
-type: "teamLeaveAttemptAcknowledged"
-} | {
-code: RotationStartRejectionCode
-type: "rotationStartRejected"
-} | {
-plans: RotationPlanSelection[]
-startOperationId: string
-type: "rotationPreparationRequiresCrypto"
-} | {
-startOperationId: string
-type: "rotationAttemptConsumed"
-} | {
-finalizeOperationId: string
-type: "rotationFinalizePending"
-} | {
-finalizeOperationId: string
-outcome: RotationTerminalOutcome
-type: "rotationRefreshRequired"
-} | {
-personalTeamId: string
-type: "rotationCompleted"
-} | {
-code: RotationFinalizeRejectionCode
-type: "rotationRejected"
+members: UnverifiedVaultMember[]
+type: "vaultKeyNeedsVerification"
+vaultId: string
 } | {
 invitations: MyTeamInvitation[]
 type: "myTeamInvitations"
@@ -342,27 +321,6 @@ status: TeardownStatus
 type: "teardown"
 })
 export type VaultRole = ("owner" | "admin" | "member" | "read-only")
-export type RotationIntent = ({
-type: "vaultMemberRemoval"
-userId: string
-vaultId: string
-} | {
-teamId: string
-type: "teamLeave"
-} | {
-teamId: string
-type: "teamMemberRemoval"
-userId: string
-})
-export type RotationStartRejectionCode = ("team_member_not_found" | "personal_team_departure_forbidden" | "team_owner_leave_forbidden")
-export type RotationTerminalOutcome = ({
-personalTeamId: string
-type: "applied"
-} | {
-code: RotationFinalizeRejectionCode
-type: "rejected"
-})
-export type RotationFinalizeRejectionCode = ("team_membership_changed" | "personal_team_departure_forbidden" | "team_owner_leave_forbidden" | "rotation_plan_unavailable" | "rotation_plan_mismatch" | "rotation_plan_incomplete" | "rotation_plan_stale" | "rotation_plan_set_mismatch")
 export type TeamRole = ("owner" | "admin" | "member")
 export type MyInvitationAction = ("accept" | "decline")
 export type InvitationUncertainPhase = ("firstSend" | "cancelOriginal" | "replacementSend")
@@ -523,7 +481,7 @@ type: "completed"
 } | {
 type: "rejected"
 })
-export type OperationProjectionKind = ("createVault" | "updateVault" | "deleteVault" | "createItem" | "updateItem" | "setItemFavorite" | "trashItem" | "restoreItem" | "moveItem" | "permanentlyDeleteItem" | "createShare" | "importItems" | "createVaultMemberRemovalRotationPlans" | "finalizeVaultMemberRemovalRotationPlans" | "createTeamLeaveRotationPlans" | "finalizeTeamLeaveRotationPlans" | "createTeamMemberRemovalRotationPlans" | "finalizeTeamMemberRemovalRotationPlans")
+export type OperationProjectionKind = ("createVault" | "updateVault" | "deleteVault" | "createItem" | "updateItem" | "setItemFavorite" | "trashItem" | "restoreItem" | "moveItem" | "permanentlyDeleteItem" | "createShare" | "importItems")
 export type OperationResolution = ("pending" | "applied" | "rejected")
 export type AccountWaitingReason = "reauthenticationRequired"
 export type RuntimeRequest = ({
@@ -542,24 +500,22 @@ userId: string
 vaultId: string
 } | {
 accountId: string
-intent: RotationIntent
-startOperationId?: (string | null)
-type: "prepareRotation"
+teamId: string
+type: "leaveTeam"
 } | {
 accountId: string
-selection: RotationSelection
-type: "completeRotation"
+teamId: string
+type: "removeTeamMember"
+userId: string
 } | {
 accountId: string
-startOperationId: string
-type: "inspectRotation"
+type: "removeVaultMember"
+userId: string
+vaultId: string
 } | {
 accountId: string
-type: "listTeamLeaveAttempts"
-} | {
-accountId: string
-startOperationId: string
-type: "acknowledgeTeamLeaveAttempt"
+type: "replaceVaultKey"
+vaultId: string
 } | {
 accountId: string
 type: "listMyTeamInvitations"
@@ -965,32 +921,13 @@ name: string
 role: VaultRole
 userId: string
 }
-export interface RotationSelection {
-accountId: string
-authorityGenerationId: string
-candidates: RotationCandidate[]
-incarnationId: string
-intent: RotationIntent
-lockEpoch: string
-plans: RotationPlanSelection[]
-startOperationId: string
-}
-export interface RotationCandidate {
-fingerprint: string
+/**
+ * A Member of the Vault whose key this Account has not verified, or whose key has changed since.
+ * The new Vault key is wrapped for nobody before every one of them is verified.
+ */
+export interface UnverifiedVaultMember {
 publicKey: string
 userId: string
-}
-export interface RotationPlanSelection {
-expectedKeyVersion: number
-planId: string
-vaultId: string
-}
-/**
- * A nonterminal Team-leave attempt already owned by this Account's Replica journal.
- */
-export interface TeamLeaveAttempt {
-startOperationId: string
-teamId: string
 }
 /**
  * Only authenticated pending Invitations addressed to this User are projected.
@@ -1512,6 +1449,10 @@ totpSecret: string
 export interface VaultProjection {
 icon?: (string | null)
 imageUrl?: (string | null)
+/**
+ * Somebody lost access since the last new key. Owners and admins can replace it.
+ */
+keyRotationDue: boolean
 name: string
 /**
  * This Account's membership in the Vault. A host derives "may I write an Item here"

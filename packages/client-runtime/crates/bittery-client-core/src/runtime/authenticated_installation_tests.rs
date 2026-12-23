@@ -3102,6 +3102,7 @@ fn sealed_login_item_with_key(
             "updatedAt": "2026-08-23T00:00:00Z",
             "vault": {
                 "keyVersion": 1,
+                "keyRotationDue": false,
                 "encryptedVaultKey": wrapped,
                 "icon": null,
                 "id": "vault-1",
@@ -3132,6 +3133,7 @@ async fn bootstrap_stages_a_standalone_empty_vault_before_the_item_phase() {
             "syncCursor": { "id": "evt-empty-vault" },
             "vaults": [{
                 "keyVersion": 1,
+                "keyRotationDue": false,
                 "encryptedVaultKey": wrapped,
                 "icon": null,
                 "id": "vault-1",

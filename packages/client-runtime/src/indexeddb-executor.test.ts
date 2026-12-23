@@ -13,7 +13,7 @@ import {
 import { IndexedDbReplicaExecutor } from "./indexeddb-executor.ts";
 
 const DB_NAME = "bittery_replica";
-const DB_VERSION = 10;
+const DB_VERSION = 11;
 let indexedDB: IDBFactory;
 
 beforeEach(() => {
@@ -63,7 +63,6 @@ async function rawDatabaseContents(): Promise<unknown[]> {
 		"share_capabilities",
 		"cross_account_moves",
 		"operation_receipts",
-		"rotation_attempts",
 		"replica_metadata",
 		"bootstrap_generations",
 		"bootstrap_pages",
@@ -202,7 +201,6 @@ describe("IndexedDbReplicaExecutor", () => {
 			"share_capabilities",
 			"cross_account_moves",
 			"operation_receipts",
-			"rotation_attempts",
 			"replica_metadata",
 			"bootstrap_generations",
 			"bootstrap_pages",
@@ -769,11 +767,6 @@ describe("IndexedDbReplicaExecutor", () => {
 				"shareCapabilities",
 				"operation-a",
 				'{"ciphertext":"opaque-account-protected-capability"}',
-			),
-			put(
-				"rotationAttempts",
-				"start-a",
-				'{"phase":{"type":"starting"},"authorityGenerationId":"proved-a"}',
 			),
 		];
 		expect(await invoke(commit(prepared(writes)))).toEqual({

@@ -1408,13 +1408,6 @@ impl Runtime {
         snapshot: &ReplicaSnapshot,
         operation: &OperationRecord,
     ) -> AttemptOutcome {
-        if operation.kind != OperationKind::FinalizeTeamLeaveRotationPlans
-            && operation
-                .touches_vaults(&snapshot.rotation_fenced_vault_ids())
-                .unwrap_or(true)
-        {
-            return AttemptOutcome::Parked;
-        }
         if operation.kind == OperationKind::ImportItems {
             return self.attempt_import_dispatch(snapshot, operation).await;
         }
@@ -1464,12 +1457,6 @@ impl Runtime {
         else {
             return AttemptOutcome::Progressed;
         };
-        let rotation_fenced = snapshot.rotation_fenced_vault_ids();
-        if operation.kind != OperationKind::FinalizeTeamLeaveRotationPlans
-            && operation.touches_vaults(&rotation_fenced).unwrap_or(true)
-        {
-            return AttemptOutcome::Parked;
-        }
         let Ok(now_ms) = self.clock.now_ms() else {
             return AttemptOutcome::Parked;
         };
@@ -1532,29 +1519,6 @@ impl Runtime {
         };
         self.send_with_session(&snapshot, &operation, &http, session)
             .await
-    }
-
-    pub(super) async fn dispatch_rotation_once(&self, account_id: &AccountId, operation_id: &str) {
-        let Some(snapshot) = self.replica.snapshot(account_id) else {
-            return;
-        };
-        let Some(operation) = snapshot
-            .operations
-            .iter()
-            .find(|record| record.operation_id == operation_id && record.kind.is_rotation())
-            .cloned()
-        else {
-            return;
-        };
-        let Ok(now_ms) = self.clock.now_ms() else {
-            return;
-        };
-        let Some(lease) = self.dispatch_leases.acquire(operation_id, now_ms) else {
-            return;
-        };
-        let _ = self.attempt_dispatch(&snapshot, &operation).await;
-        drop(lease);
-        self.wake_dispatch();
     }
 
     async fn attempt_import_dispatch(

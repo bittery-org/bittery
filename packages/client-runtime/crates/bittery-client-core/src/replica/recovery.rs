@@ -86,7 +86,6 @@ pub(crate) struct RecoveryCoverage {
     work: HashMap<String, WorkIdentity>,
     child_operation_ids: HashSet<String>,
     receipts: HashMap<String, OperationReceiptRecord>,
-    rotation_attempts: HashMap<String, RotationAttemptRecord>,
     overlays: Vec<OverlayIdentity>,
     capabilities: HashMap<String, Option<ShareAppliedResultRecord>>,
     bootstrap: BootstrapAuthority,
@@ -115,7 +114,6 @@ impl RecoveryCoverage {
             work: HashMap::new(),
             child_operation_ids: HashSet::new(),
             receipts: HashMap::new(),
-            rotation_attempts: HashMap::new(),
             overlays: Vec::new(),
             capabilities: HashMap::new(),
             bootstrap: BootstrapAuthority::default(),
@@ -174,7 +172,6 @@ impl RecoveryCoverage {
                 | ReplicaStore::OptimisticItems
                 | ReplicaStore::AttachmentMovePreparations
                 | ReplicaStore::OperationReceipts
-                | ReplicaStore::RotationAttempts
                 | ReplicaStore::ShareCapabilities
         ) || (store == ReplicaStore::ReplicaMetadata
             && record_id == VAULT_RETIREMENTS_METADATA_ID);
@@ -358,22 +355,6 @@ impl RecoveryCoverage {
                 self.reserve_summary(payload.len())?; // Receipts contain no immutable request/ciphertext body.
                 self.receipts.insert(record_id.to_owned(), receipt);
             }
-            ReplicaStore::RotationAttempts => {
-                let attempt: RotationAttemptRecord = decode(payload)?;
-                if attempt.account_id != self.head.account_id
-                    || attempt.start_operation_id != record_id
-                {
-                    return Err(invalid("Rotation attempt row identity changed"));
-                }
-                self.reserve_summary(payload.len())?;
-                if self
-                    .rotation_attempts
-                    .insert(record_id.to_owned(), attempt)
-                    .is_some()
-                {
-                    return Err(invalid("Rotation attempt row is duplicated"));
-                }
-            }
             ReplicaStore::ShareCapabilities => {
                 let capability: ProtectedShareCapabilityRecord = decode(payload)?;
                 if capability.operation_id != record_id {
@@ -509,13 +490,7 @@ impl RecoveryCoverage {
         category: Option<AuthorityItemCategory>,
     ) -> Result<(), RuntimeError> {
         self.reserve_summary(
-            operation_id.len()
-                + target.item_id().map_or(0, str::len)
-                + target.vault_id_opt().map_or(0, str::len)
-                + match &target {
-                    ResourceRef::Team { team_id } => team_id.len(),
-                    _ => 0,
-                },
+            operation_id.len() + target.item_id().map_or(0, str::len) + target.vault_id().len(),
         )?;
         if self
             .work
@@ -620,7 +595,6 @@ impl RecoveryCoverage {
             share_capabilities: HashMap::new(),
             attachment_move_preparations: HashMap::new(),
             receipts: HashMap::new(),
-            rotation_attempts: HashMap::new(),
             failure: self.head.failure,
             bootstrap: BootstrapAuthority::default(),
         }
@@ -632,10 +606,6 @@ impl RecoveryCoverage {
         if self.failed {
             return Err(invalid("Accepted-work coverage is unavailable"));
         }
-        let mut rotation_account = self.validation_account();
-        rotation_account.receipts = self.receipts.clone();
-        rotation_account.rotation_attempts = self.rotation_attempts.clone();
-        rotation_account.validate_rotation_attempts()?;
         if self
             .child_operation_ids
             .iter()
@@ -718,7 +688,7 @@ impl RecoveryCoverage {
                 });
             if !target.is_some_and(|target| {
                 target.item_id() == Some(overlay.item_id.as_str())
-                    && target.vault_id_opt() == Some(overlay.vault_id.as_str())
+                    && target.vault_id() == overlay.vault_id
             }) {
                 return Err(invalid(
                     "Optimistic Item is not bound to retained accepted work",

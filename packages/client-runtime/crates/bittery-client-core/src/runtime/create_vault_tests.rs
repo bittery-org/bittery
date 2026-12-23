@@ -1013,6 +1013,7 @@ impl super::create_vault_executor::CreateVaultExecutorPort for LostAppliedRespon
             encrypted_vault_key: intent.encrypted_vault_key.clone(),
             role: crate::replica::AuthorityVaultRole::Owner,
             key_version: 1,
+            key_rotation_due: false,
         });
         if !self.committed.swap(true, Ordering::SeqCst) {
             return Err(super::create_vault_staging::CreateVaultStagingError::Retryable);

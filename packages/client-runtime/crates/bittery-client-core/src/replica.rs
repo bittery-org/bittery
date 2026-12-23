@@ -13,8 +13,6 @@ pub(crate) mod persistence_contract;
 pub(crate) mod recovery;
 #[cfg(all(any(test, feature = "generators"), not(target_arch = "wasm32")))]
 pub(crate) mod replica_conformance;
-#[cfg(test)]
-mod rotation_start_tests;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod sqlite;
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -34,34 +32,30 @@ pub(crate) use domain::{
     attachment_move_artifact_ref, attachment_move_intent_fingerprint,
     attachment_registration_matches, canonical_create_vault_request,
     canonical_vault_image_update_request, create_item_fingerprint, cross_account_item_matches,
-    cross_account_item_metadata_matches, encode_component, import_items_fingerprint,
-    import_items_path, item_operation_fingerprint, rotation_plan_digest,
-    share_operation_fingerprint, team_leave_finalize_operation, team_leave_start_operation,
-    validate_authority_page, validate_create_vault_text_fields, validate_vault_update_fields,
-    vault_deletion_fingerprint, vault_update_fields, vault_update_fingerprint,
-    AbandonBootstrapPlan, AttachmentMoveArtifactRef, AttachmentMovePreparationRecord,
-    AttachmentMoveProgress, AttachmentMoveRecovery, AttachmentMoveUploadState,
-    AuthorityAttachmentRecord, AuthorityItemCategory, AuthorityItemRecord, AuthorityVaultRecord,
-    AuthorityVaultRole, AuthorityVaultType, BeginBootstrapPlan, BootstrapAuthority,
-    BootstrapAuthoritySnapshot, BootstrapContinuation, BootstrapGenerationId, BootstrapGuard,
-    BootstrapPageCursor, BootstrapPageIdentity, BootstrapPhase, CanonicalCreateVaultRequest,
-    CreateVaultCheckpoint, CreateVaultCleanupObligation, CreateVaultImageRecord,
-    CreateVaultOperationRecord, CreateVaultOperationRejectionCode,
-    CrossAccountMoveAttachmentCheckpoint, CrossAccountMoveAttachmentEvidence,
-    CrossAccountMoveAttachmentProgress, CrossAccountMoveAttachmentRegistration,
-    CrossAccountMoveBindingStatus, CrossAccountMoveBlockedReason, CrossAccountMoveChild,
-    CrossAccountMoveDestinationBinding, CrossAccountMoveDisposition, CrossAccountMoveEndpoint,
-    CrossAccountMoveIdentity, CrossAccountMoveItemOperation, CrossAccountMoveRecord,
-    CrossAccountMoveSourceAuthority, CrossAccountMoveStage, CrossAccountMoveStep,
-    CrossAccountMoveWaitingReason, CursorAdvance, ForegroundAttachmentCommitPlan,
-    ForegroundAttachmentCommitResult, GuardedCommitPlan, ImmutableHttpRequest,
-    ImportItemsOperationRejectionCode, MarkRefreshRequiredPlan, ObservedOutcome, OperationKind,
-    OperationOutcomeResult, OperationReceiptRecord, OperationRecord, OperationRejectionCode,
-    OperationSchedulingState, PlanMutation, PlanResult, PreparedMoveAttachment,
-    PromoteBootstrapPlan, ProtectedShareCapabilityRecord, RecomputedPlanResult, ReplicaItemRecord,
-    ReplicaSnapshot, ReplicaState, ResourceRef, RotationAttemptPhase, RotationAttemptRecord,
-    RotationFinalizeRejectionCode, RotationIntent, RotationMemberRecord, RotationPlanRecord,
-    RotationResultRecord, RotationStaleDetails, RotationStaleReason, RotationStartRejectionCode,
+    cross_account_item_metadata_matches, import_items_fingerprint, import_items_path,
+    item_operation_fingerprint, share_operation_fingerprint, validate_authority_page,
+    validate_create_vault_text_fields, validate_vault_update_fields, vault_deletion_fingerprint,
+    vault_update_fields, vault_update_fingerprint, AbandonBootstrapPlan, AttachmentMoveArtifactRef,
+    AttachmentMovePreparationRecord, AttachmentMoveProgress, AttachmentMoveRecovery,
+    AttachmentMoveUploadState, AuthorityAttachmentRecord, AuthorityItemCategory,
+    AuthorityItemRecord, AuthorityVaultRecord, AuthorityVaultRole, AuthorityVaultType,
+    BeginBootstrapPlan, BootstrapAuthority, BootstrapAuthoritySnapshot, BootstrapContinuation,
+    BootstrapGenerationId, BootstrapGuard, BootstrapPageCursor, BootstrapPageIdentity,
+    BootstrapPhase, CanonicalCreateVaultRequest, CreateVaultCheckpoint,
+    CreateVaultCleanupObligation, CreateVaultImageRecord, CreateVaultOperationRecord,
+    CreateVaultOperationRejectionCode, CrossAccountMoveAttachmentCheckpoint,
+    CrossAccountMoveAttachmentEvidence, CrossAccountMoveAttachmentProgress,
+    CrossAccountMoveAttachmentRegistration, CrossAccountMoveBindingStatus,
+    CrossAccountMoveBlockedReason, CrossAccountMoveChild, CrossAccountMoveDestinationBinding,
+    CrossAccountMoveDisposition, CrossAccountMoveEndpoint, CrossAccountMoveIdentity,
+    CrossAccountMoveItemOperation, CrossAccountMoveRecord, CrossAccountMoveSourceAuthority,
+    CrossAccountMoveStage, CrossAccountMoveStep, CrossAccountMoveWaitingReason, CursorAdvance,
+    ForegroundAttachmentCommitPlan, ForegroundAttachmentCommitResult, GuardedCommitPlan,
+    ImmutableHttpRequest, ImportItemsOperationRejectionCode, MarkRefreshRequiredPlan,
+    ObservedOutcome, OperationKind, OperationOutcomeResult, OperationReceiptRecord,
+    OperationRecord, OperationRejectionCode, OperationSchedulingState, PlanMutation, PlanResult,
+    PreparedMoveAttachment, PromoteBootstrapPlan, ProtectedShareCapabilityRecord,
+    RecomputedPlanResult, ReplicaItemRecord, ReplicaSnapshot, ReplicaState, ResourceRef,
     Sha256Fingerprint, StageBootstrapPagePlan, StageBootstrapPageResult, SyncCursor,
     UpdateVaultImageOperationRecord, VaultMutationOperationRejectionCode, MAX_IMPORT_ITEMS,
 };
@@ -139,6 +133,7 @@ mod bootstrap_authority_tests {
             encrypted_vault_key: format!("wrapped-{value}"),
             role: AuthorityVaultRole::Owner,
             key_version: 1,
+            key_rotation_due: false,
         }
     }
 
@@ -1527,6 +1522,7 @@ impl Replica {
         }
     }
 
+    #[cfg(test)]
     pub(crate) async fn execute(
         &self,
         mut plan: GuardedCommitPlan,
@@ -2183,7 +2179,6 @@ impl InMemoryReplica {
                 share_capabilities: HashMap::new(),
                 attachment_move_preparations: HashMap::new(),
                 receipts: HashMap::new(),
-                rotation_attempts: HashMap::new(),
                 failure: None,
                 bootstrap: domain::BootstrapAuthority::default(),
             },
@@ -2543,7 +2538,6 @@ impl ReplicaPersistence for InMemoryReplica {
                                 share_capabilities: HashMap::new(),
                                 attachment_move_preparations: HashMap::new(),
                                 receipts: HashMap::new(),
-                                rotation_attempts: HashMap::new(),
                                 failure: head.failure,
                                 bootstrap: domain::BootstrapAuthority::default(),
                             },
@@ -3078,7 +3072,6 @@ mod persistence_contract_tests {
                     share_capabilities: vec![],
                     attachment_move_preparations: vec![],
                     receipts: vec![],
-                    rotation_attempts: vec![],
                     failure: None,
                     bootstrap: BootstrapAuthority::default(),
                 },
@@ -3116,7 +3109,6 @@ mod persistence_contract_tests {
                 share_capabilities: vec![],
                 attachment_move_preparations: vec![],
                 receipts: vec![],
-                rotation_attempts: vec![],
                 failure: None,
                 bootstrap: BootstrapAuthority::default(),
             },
@@ -3494,7 +3486,6 @@ mod persistence_contract_tests {
                 share_capabilities: vec![],
                 attachment_move_preparations: vec![],
                 receipts: vec![],
-                rotation_attempts: vec![],
                 failure: None,
                 bootstrap: BootstrapAuthority::default(),
             },
@@ -3618,7 +3609,6 @@ mod persistence_contract_tests {
             share_capabilities: vec![],
             attachment_move_preparations: vec![],
             receipts: vec![],
-            rotation_attempts: vec![],
             failure: None,
             bootstrap: BootstrapAuthority::default(),
         };

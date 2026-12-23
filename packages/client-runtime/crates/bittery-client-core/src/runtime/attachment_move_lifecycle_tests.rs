@@ -1175,7 +1175,6 @@ fn synthetic_snapshot(
         share_capabilities: vec![],
         attachment_move_preparations: preparations,
         receipts: vec![],
-        rotation_attempts: vec![],
         failure: None,
         bootstrap: BootstrapAuthority::default(),
     }

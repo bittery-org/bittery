@@ -2842,13 +2842,7 @@
         "moveItem",
         "permanentlyDeleteItem",
         "createShare",
-        "importItems",
-        "createVaultMemberRemovalRotationPlans",
-        "finalizeVaultMemberRemovalRotationPlans",
-        "createTeamLeaveRotationPlans",
-        "finalizeTeamLeaveRotationPlans",
-        "createTeamMemberRemovalRotationPlans",
-        "finalizeTeamMemberRemovalRotationPlans"
+        "importItems"
       ]
     },
     "OperationResolution": {
@@ -3442,216 +3436,6 @@
         "unreadable"
       ]
     },
-    "RotationCandidate": {
-      "type": "object",
-      "properties": {
-        "fingerprint": {
-          "type": "string"
-        },
-        "publicKey": {
-          "type": "string"
-        },
-        "userId": {
-          "type": "string"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "userId",
-        "publicKey",
-        "fingerprint"
-      ]
-    },
-    "RotationFinalizeRejectionCode": {
-      "type": "string",
-      "enum": [
-        "team_membership_changed",
-        "personal_team_departure_forbidden",
-        "team_owner_leave_forbidden",
-        "rotation_plan_unavailable",
-        "rotation_plan_mismatch",
-        "rotation_plan_incomplete",
-        "rotation_plan_stale",
-        "rotation_plan_set_mismatch"
-      ]
-    },
-    "RotationIntent": {
-      "oneOf": [
-        {
-          "type": "object",
-          "properties": {
-            "type": {
-              "type": "string",
-              "const": "vaultMemberRemoval"
-            },
-            "userId": {
-              "type": "string"
-            },
-            "vaultId": {
-              "type": "string"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "vaultId",
-            "userId"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "teamId": {
-              "type": "string"
-            },
-            "type": {
-              "type": "string",
-              "const": "teamLeave"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "teamId"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "teamId": {
-              "type": "string"
-            },
-            "type": {
-              "type": "string",
-              "const": "teamMemberRemoval"
-            },
-            "userId": {
-              "type": "string"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "teamId",
-            "userId"
-          ]
-        }
-      ]
-    },
-    "RotationPlanSelection": {
-      "type": "object",
-      "properties": {
-        "expectedKeyVersion": {
-          "type": "integer",
-          "maximum": 2147483647,
-          "minimum": -2147483648
-        },
-        "planId": {
-          "type": "string"
-        },
-        "vaultId": {
-          "type": "string"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "planId",
-        "vaultId",
-        "expectedKeyVersion"
-      ]
-    },
-    "RotationSelection": {
-      "type": "object",
-      "properties": {
-        "accountId": {
-          "type": "string"
-        },
-        "authorityGenerationId": {
-          "type": "string"
-        },
-        "candidates": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/RotationCandidate"
-          }
-        },
-        "incarnationId": {
-          "type": "string"
-        },
-        "intent": {
-          "$ref": "#/$defs/RotationIntent"
-        },
-        "lockEpoch": {
-          "type": "string"
-        },
-        "plans": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/RotationPlanSelection"
-          }
-        },
-        "startOperationId": {
-          "type": "string"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "accountId",
-        "incarnationId",
-        "lockEpoch",
-        "authorityGenerationId",
-        "intent",
-        "startOperationId",
-        "plans",
-        "candidates"
-      ]
-    },
-    "RotationStartRejectionCode": {
-      "type": "string",
-      "enum": [
-        "team_member_not_found",
-        "personal_team_departure_forbidden",
-        "team_owner_leave_forbidden"
-      ]
-    },
-    "RotationTerminalOutcome": {
-      "oneOf": [
-        {
-          "type": "object",
-          "properties": {
-            "personalTeamId": {
-              "type": "string"
-            },
-            "type": {
-              "type": "string",
-              "const": "applied"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "personalTeamId"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "code": {
-              "$ref": "#/$defs/RotationFinalizeRejectionCode"
-            },
-            "type": {
-              "type": "string",
-              "const": "rejected"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "code"
-          ]
-        }
-      ]
-    },
     "RuntimeError": {
       "type": "object",
       "properties": {
@@ -3950,30 +3734,25 @@
           ]
         },
         {
+          "description": "Ends this User's membership and, with it, the Session.",
           "type": "object",
           "properties": {
             "accountId": {
               "type": "string"
             },
-            "intent": {
-              "$ref": "#/$defs/RotationIntent"
-            },
-            "startOperationId": {
-              "type": [
-                "string",
-                "null"
-              ]
+            "teamId": {
+              "type": "string"
             },
             "type": {
               "type": "string",
-              "const": "prepareRotation"
+              "const": "leaveTeam"
             }
           },
           "additionalProperties": false,
           "required": [
             "type",
             "accountId",
-            "intent"
+            "teamId"
           ]
         },
         {
@@ -3982,40 +3761,23 @@
             "accountId": {
               "type": "string"
             },
-            "selection": {
-              "$ref": "#/$defs/RotationSelection"
+            "teamId": {
+              "type": "string"
             },
             "type": {
               "type": "string",
-              "const": "completeRotation"
+              "const": "removeTeamMember"
+            },
+            "userId": {
+              "type": "string"
             }
           },
           "additionalProperties": false,
           "required": [
             "type",
             "accountId",
-            "selection"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "accountId": {
-              "type": "string"
-            },
-            "startOperationId": {
-              "type": "string"
-            },
-            "type": {
-              "type": "string",
-              "const": "inspectRotation"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "accountId",
-            "startOperationId"
+            "teamId",
+            "userId"
           ]
         },
         {
@@ -4026,13 +3788,21 @@
             },
             "type": {
               "type": "string",
-              "const": "listTeamLeaveAttempts"
+              "const": "removeVaultMember"
+            },
+            "userId": {
+              "type": "string"
+            },
+            "vaultId": {
+              "type": "string"
             }
           },
           "additionalProperties": false,
           "required": [
             "type",
-            "accountId"
+            "accountId",
+            "vaultId",
+            "userId"
           ]
         },
         {
@@ -4041,19 +3811,19 @@
             "accountId": {
               "type": "string"
             },
-            "startOperationId": {
-              "type": "string"
-            },
             "type": {
               "type": "string",
-              "const": "acknowledgeTeamLeaveAttempt"
+              "const": "replaceVaultKey"
+            },
+            "vaultId": {
+              "type": "string"
             }
           },
           "additionalProperties": false,
           "required": [
             "type",
             "accountId",
-            "startOperationId"
+            "vaultId"
           ]
         },
         {
@@ -5949,198 +5719,81 @@
         {
           "type": "object",
           "properties": {
-            "selection": {
-              "$ref": "#/$defs/RotationSelection"
-            },
-            "type": {
-              "type": "string",
-              "const": "rotationPrepared"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "selection"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "startOperationId": {
+            "teamId": {
               "type": "string"
             },
             "type": {
               "type": "string",
-              "const": "rotationStartPending"
+              "const": "teamLeft"
             }
           },
           "additionalProperties": false,
           "required": [
             "type",
-            "startOperationId"
+            "teamId"
+          ]
+        },
+        {
+          "description": "The Member has lost access. The named Vaults, which this Account manages, still need a new\nkey.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "memberRemoved"
+            },
+            "vaultIdsDue": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "vaultIdsDue"
           ]
         },
         {
           "type": "object",
           "properties": {
-            "attempts": {
+            "type": {
+              "type": "string",
+              "const": "vaultKeyReplaced"
+            },
+            "vaultId": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "vaultId"
+          ]
+        },
+        {
+          "description": "Nothing was replaced. These Members have to be verified first.",
+          "type": "object",
+          "properties": {
+            "members": {
               "type": "array",
               "items": {
-                "$ref": "#/$defs/TeamLeaveAttempt"
+                "$ref": "#/$defs/UnverifiedVaultMember"
               }
             },
             "type": {
               "type": "string",
-              "const": "teamLeaveAttempts"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "attempts"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "type": {
-              "type": "string",
-              "const": "teamLeaveAttemptAcknowledged"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "code": {
-              "$ref": "#/$defs/RotationStartRejectionCode"
+              "const": "vaultKeyNeedsVerification"
             },
-            "type": {
-              "type": "string",
-              "const": "rotationStartRejected"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "code"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "plans": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/RotationPlanSelection"
-              }
-            },
-            "startOperationId": {
+            "vaultId": {
               "type": "string"
-            },
-            "type": {
-              "type": "string",
-              "const": "rotationPreparationRequiresCrypto"
             }
           },
           "additionalProperties": false,
           "required": [
             "type",
-            "startOperationId",
-            "plans"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "startOperationId": {
-              "type": "string"
-            },
-            "type": {
-              "type": "string",
-              "const": "rotationAttemptConsumed"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "startOperationId"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "finalizeOperationId": {
-              "type": "string"
-            },
-            "type": {
-              "type": "string",
-              "const": "rotationFinalizePending"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "finalizeOperationId"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "finalizeOperationId": {
-              "type": "string"
-            },
-            "outcome": {
-              "$ref": "#/$defs/RotationTerminalOutcome"
-            },
-            "type": {
-              "type": "string",
-              "const": "rotationRefreshRequired"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "finalizeOperationId",
-            "outcome"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "personalTeamId": {
-              "type": "string"
-            },
-            "type": {
-              "type": "string",
-              "const": "rotationCompleted"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "personalTeamId"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "code": {
-              "$ref": "#/$defs/RotationFinalizeRejectionCode"
-            },
-            "type": {
-              "type": "string",
-              "const": "rotationRejected"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "code"
+            "vaultId",
+            "members"
           ]
         },
         {
@@ -7866,23 +7519,6 @@
         "members"
       ]
     },
-    "TeamLeaveAttempt": {
-      "description": "A nonterminal Team-leave attempt already owned by this Account's Replica journal.",
-      "type": "object",
-      "properties": {
-        "startOperationId": {
-          "type": "string"
-        },
-        "teamId": {
-          "type": "string"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "teamId",
-        "startOperationId"
-      ]
-    },
     "TeamMemberAccess": {
       "type": "object",
       "properties": {
@@ -8509,6 +8145,23 @@
         "enforcement"
       ]
     },
+    "UnverifiedVaultMember": {
+      "description": "A Member of the Vault whose key this Account has not verified, or whose key has changed since.\nThe new Vault key is wrapped for nobody before every one of them is verified.",
+      "type": "object",
+      "properties": {
+        "publicKey": {
+          "type": "string"
+        },
+        "userId": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "userId",
+        "publicKey"
+      ]
+    },
     "VaultExportItem": {
       "type": "object",
       "properties": {
@@ -8735,6 +8388,10 @@
             "null"
           ]
         },
+        "keyRotationDue": {
+          "description": "Somebody lost access since the last new key. Owners and admins can replace it.",
+          "type": "boolean"
+        },
         "name": {
           "type": "string"
         },
@@ -8753,7 +8410,8 @@
         "vaultId",
         "name",
         "vaultType",
-        "role"
+        "role",
+        "keyRotationDue"
       ]
     },
     "VaultProjectionRole": {

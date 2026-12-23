@@ -573,7 +573,6 @@ pub(crate) fn encode_store(store: ReplicaStore) -> i64 {
         ReplicaStore::AttachmentMovePreparations => 8,
         ReplicaStore::ShareCapabilities => 9,
         ReplicaStore::CrossAccountMoves => 10,
-        ReplicaStore::RotationAttempts => 11,
     }
 }
 
@@ -590,7 +589,6 @@ pub(crate) fn decode_store(store: i64) -> Result<ReplicaStore, RuntimeError> {
         8 => Ok(ReplicaStore::AttachmentMovePreparations),
         9 => Ok(ReplicaStore::ShareCapabilities),
         10 => Ok(ReplicaStore::CrossAccountMoves),
-        11 => Ok(ReplicaStore::RotationAttempts),
         _ => Err(replica_error("SQLite Replica row has an unknown store")),
     }
 }

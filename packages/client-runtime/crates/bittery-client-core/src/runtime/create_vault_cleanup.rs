@@ -45,10 +45,7 @@ impl Runtime {
                     .as_ref()
                     .is_some_and(|cleanup| {
                         cleanup.local_artifact_pending
-                            && receipt
-                                .target
-                                .vault_id_opt()
-                                .is_some_and(|id| vault_ids.iter().any(|vault| vault == id))
+                            && vault_ids.iter().any(|id| id == receipt.vault_id())
                     })
             })
             .map(|receipt| receipt.operation_id.clone())

@@ -95,14 +95,10 @@ impl Runtime {
 
     pub(super) fn vault_is_fenced(&self, snapshot: &ReplicaSnapshot, vault_id: &str) -> bool {
         snapshot
-            .rotation_attempts
+            .bootstrap
+            .pending_vault_retirements
             .iter()
-            .any(|attempt| attempt.fences_vault(vault_id))
-            || snapshot
-                .bootstrap
-                .pending_vault_retirements
-                .iter()
-                .any(|id| id == vault_id)
+            .any(|id| id == vault_id)
             || self.foreground_attachments.is_vault_fenced(
                 &snapshot.account_id,
                 &snapshot.incarnation,
@@ -119,7 +115,6 @@ impl Runtime {
             .foreground_attachments
             .fenced_vault_ids(&snapshot.account_id, &snapshot.incarnation);
         ids.extend(snapshot.bootstrap.pending_vault_retirements.iter().cloned());
-        ids.extend(snapshot.rotation_fenced_vault_ids());
         ids.sort();
         ids.dedup();
         if ids.is_empty() {
