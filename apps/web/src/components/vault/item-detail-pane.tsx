@@ -36,6 +36,7 @@ import {
 } from "@bittery/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useCallback, useState } from "react";
+import { AttachmentsNotInPlan } from "@/components/vault/attachments-not-in-plan";
 import { Favicon } from "@/components/vault/favicon";
 import { MoveItemDialog } from "@/components/vault/move-item-dialog";
 import { useCreateShare } from "@/hooks/use-create-share";
@@ -369,6 +370,9 @@ export function ItemDetailPane({
 							getUploadErrorCode={getRuntimeAttachmentUploadErrorCode}
 							canEdit={canWriteItems}
 							canUpload={itemAttachments.attachmentUploadAvailable}
+							uploadNotice={
+								itemAttachments.notInPlan ? <AttachmentsNotInPlan /> : undefined
+							}
 							handleDownloadedFile={handleDownloadedFile}
 						/>
 					</div>
