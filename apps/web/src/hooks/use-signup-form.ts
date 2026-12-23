@@ -259,6 +259,8 @@ export function useSignupForm({
 		mutationKey: SIGNUP_MUTATION_KEY,
 		// Core refuses at once without a connection. A paused request would look like a slow one.
 		networkMode: "always",
+		// The input holds the master password.
+		gcTime: 0,
 		mutationFn: (input: { value: SignupFormValues; token: string }) =>
 			register(input.value, input.token),
 	});

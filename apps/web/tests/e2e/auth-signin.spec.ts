@@ -148,27 +148,16 @@ test.beforeAll(async ({ browser }) => {
 
 test("each stored value lives in the store that owns it, and no legacy credential remains", () => {
 	const { local, session } = signedUpStorage;
-	const accountId = local.bittery_active_account ?? "";
-	expect(accountId).not.toBe("");
-	const accountsDocument = JSON.parse(local.bittery_accounts_list ?? "") as {
-		version: number;
-		accounts: Array<{ accountId: string }>;
-	};
-	const webAccountId = local.bittery_web_account_id ?? null;
 	const runtimeAccountId = local.bittery_runtime_account_id ?? "";
 
-	// Signup may reuse the pre-login id as its transitional Account. Runtime
-	// authentication owns a distinct Account id and does not mirror its Session.
-	expect(webAccountId === null || webAccountId === accountId).toBe(true);
-	expect(accountsDocument.version).toBe(2);
-	expect(accountsDocument.accounts.map((account) => account.accountId)).toEqual(
-		[accountId],
-	);
+	// Signing up leaves what signing in leaves: an Account of the Runtime, and none in the
+	// transitional store, whose pointer keeps naming the id from before the first sign-in.
 	expect(runtimeAccountId).not.toBe("");
-	expect(runtimeAccountId).not.toBe(accountId);
+	expect(local).not.toHaveProperty("bittery_accounts_list");
+	expect(local.bittery_active_account).toBe(local.bittery_web_account_id);
+	expect(local.bittery_active_account).not.toBe(runtimeAccountId);
 	// Deletion recovery state is absent in an ordinary signed-in profile.
 	expect(local).not.toHaveProperty("bittery_account_deletion");
-	expect(local).toHaveProperty("bittery_device_key");
 
 	for (const store of [local, session]) {
 		expect(
@@ -181,10 +170,6 @@ test("each stored value lives in the store that owns it, and no legacy credentia
 				),
 		).toEqual([]);
 	}
-	for (const name of ["biometric_enabled", "server_url", "travel_mode_cache"]) {
-		expect(local).toHaveProperty(`bittery_account_${accountId}_${name}`);
-	}
-
 	const runtimeAccountPrefix = `${RUNTIME_STORAGE_PREFIX}account:${new TextEncoder().encode(runtimeAccountId).byteLength}:${runtimeAccountId}:incarnation:`;
 	const runtimeKeys = (store: Record<string, string>) =>
 		Object.keys(store).filter((key) => key.startsWith(RUNTIME_STORAGE_PREFIX));

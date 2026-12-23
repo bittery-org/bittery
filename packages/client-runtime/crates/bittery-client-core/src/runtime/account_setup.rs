@@ -489,12 +489,12 @@ async fn settle_submission(
     match (signed_in, answer) {
         (Ok(Some(verified)), _) if verified.user.id == submitted.user_id => Ok(Some(verified)),
         (_, SubmissionAnswer::Accepted) => Ok(None),
-        (_, SubmissionAnswer::Refused(error)) => Err(error),
+        (Ok(None), SubmissionAnswer::Refused(error)) => Err(error),
         (Ok(None), SubmissionAnswer::Unanswered) => Err(RuntimeError::new(
             RuntimeErrorCode::NotApplied,
             "The Server does not have the submitted credentials",
         )),
-        (_, SubmissionAnswer::Unanswered) => Err(RuntimeError::new(
+        _ => Err(RuntimeError::new(
             RuntimeErrorCode::OutcomeUnknown,
             "The Server may have applied the request, and signing in did not tell",
         )),
