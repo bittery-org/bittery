@@ -15,7 +15,7 @@ import {
 	PAGE_NAMED_PICTURE,
 	PNG_PICTURE,
 } from "../fixtures/pictures";
-import { inviteMember, signUpFromInvite } from "../fixtures/team";
+import { inviteMember, openTeamPage, signUpFromInvite } from "../fixtures/team";
 import {
 	createVault,
 	openVault,
@@ -312,7 +312,7 @@ test("a shared vault with a second member cannot be made private", async ({
 	await makeShared(page);
 
 	const invitee = generateTestUser();
-	await page.goto("/team");
+	await openTeamPage(page);
 	const inviteUrl = await inviteMember(page, invitee.email);
 
 	const inviteeContext = await browser.newContext();
