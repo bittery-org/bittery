@@ -1,6 +1,5 @@
 import {
 	findRuntimeVault,
-	isConnectionRequired,
 	vaultNavEntries,
 } from "@bittery/client-runtime/presentation";
 import {
@@ -114,33 +113,21 @@ function VaultsLayout() {
 		// The picture needs the Server and may be refused. It goes first, so a refusal leaves the
 		// whole Vault as it was; name and icon are durable work and may wait for a connection.
 		if (data.imageFile || data.removeImage) {
-			try {
-				await runtime.setVaultImage({
-					accountId,
-					vaultId,
-					file: data.imageFile ?? null,
-				});
-			} catch (error) {
-				throw new Error(
-					isConnectionRequired(error)
-						? m.server_command_offline()
-						: m.vaults_edit_dialog_toast_image_failed(),
-				);
-			}
+			await runtime.setVaultImage({
+				accountId,
+				vaultId,
+				file: data.imageFile ?? null,
+			});
 		}
 		const name = data.name.trim() === vault.name ? null : data.name;
 		const icon = data.icon && data.icon !== vault.icon ? data.icon : null;
 		if (name !== null || icon !== null) {
-			try {
-				await runtime.updateVault({
-					accountId,
-					vaultId,
-					name,
-					icon: icon ? { type: "set", value: icon } : { type: "unchanged" },
-				});
-			} catch {
-				throw new Error(m.vaults_edit_dialog_toast_update_failed());
-			}
+			await runtime.updateVault({
+				accountId,
+				vaultId,
+				name,
+				icon: icon ? { type: "set", value: icon } : { type: "unchanged" },
+			});
 		}
 		setEditingVault(null);
 	};
@@ -153,11 +140,7 @@ function VaultsLayout() {
 	const handleDeleteVault = async (vaultId: string) => {
 		const accountId = findRuntimeVault(vaults, vaultId)?.accountId;
 		if (!accountId) throw new Error();
-		try {
-			await runtime.deleteVault({ vaultId, accountId });
-		} catch {
-			throw new Error(m.vaults_delete_dialog_toast_delete_failed());
-		}
+		await runtime.deleteVault({ vaultId, accountId });
 		setDeletingVault(null);
 		if (currentVaultId === vaultId) {
 			navigate({ to: "/vaults" });

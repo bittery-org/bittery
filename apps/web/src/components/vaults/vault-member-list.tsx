@@ -1,5 +1,5 @@
 import type { VaultMember } from "@bittery/api-contract";
-import { isConnectionRequired } from "@bittery/client-runtime/presentation";
+import { errorText } from "@bittery/client-runtime/presentation";
 import {
 	useRuntimeRemoveVaultMember,
 	useRuntimeUpdateVaultMemberRole,
@@ -60,11 +60,7 @@ export function VaultMemberList({
 					toast.success(m.vaults_member_list_toast_role_updated());
 				},
 				onError: (error) => {
-					toast.error(
-						isConnectionRequired(error)
-							? m.server_command_offline()
-							: m.vaults_member_list_toast_role_update_failed(),
-					);
+					toast.error(errorText(error));
 				},
 			},
 		);
@@ -84,11 +80,7 @@ export function VaultMemberList({
 					await invalidator.invalidateVaultMembers(vaultId);
 				},
 				onError: (error) => {
-					toast.error(
-						isConnectionRequired(error)
-							? m.server_command_offline()
-							: m.vaults_member_list_toast_remove_failed(),
-					);
+					toast.error(errorText(error));
 				},
 			},
 		);

@@ -1,4 +1,7 @@
-import { observeAccountDeparture } from "@bittery/client-runtime/presentation";
+import {
+	errorText,
+	observeAccountDeparture,
+} from "@bittery/client-runtime/presentation";
 import {
 	useRuntimeClient,
 	useRuntimeItems,
@@ -95,7 +98,7 @@ export function useVaultExport() {
 			await prepare(controller);
 		} catch (failure) {
 			if (attempt.current !== controller || controller.signal.aborted) return;
-			setError(failure instanceof Error ? failure.message : "Unknown error");
+			setError(errorText(failure));
 			setProgress({ ...createEmptyProgress(), stage: "error" });
 		}
 	}, [prepare, reset]);
@@ -128,7 +131,7 @@ export function useVaultExport() {
 			archive.current = null;
 			repeatable.current = false;
 			setArchiveReady(false);
-			setError(failure instanceof Error ? failure.message : "Unknown error");
+			setError(errorText(failure));
 			setProgress({ ...createEmptyProgress(), stage: "error" });
 		} finally {
 			downloading.current = false;

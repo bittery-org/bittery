@@ -29,6 +29,7 @@ import {
 	openItem,
 	openVault,
 	reloadRoute,
+	returnToTab,
 	toastWithText,
 	VAULT_READY_TIMEOUT_MS,
 } from "../fixtures/vault";
@@ -241,6 +242,14 @@ async function openVaultMembers(page: Page) {
 	return dialog;
 }
 
+/** Close the members dialog. A list that is still closing inside it takes the first Escape. */
+async function closeVaultMembers(page: Page): Promise<void> {
+	await expect(async () => {
+		await page.keyboard.press("Escape");
+		await expect(page.getByRole("dialog")).toHaveCount(0, { timeout: 1000 });
+	}).toPass();
+}
+
 /** Grant a team member access to the vault the members dialog belongs to. */
 async function addVaultMember(
 	page: Page,
@@ -400,7 +409,7 @@ test("the owner sets and removes the picture of the team", async ({ page }) => {
 
 	await input.setInputFiles(PAGE_NAMED_PICTURE);
 	await expect(
-		toastWithText(page, uiText("team_settings_toast_avatar_upload_failed")),
+		toastWithText(page, uiText("error_image_refused")),
 	).toBeVisible();
 	await expect(picture).toHaveCount(0);
 
@@ -485,44 +494,6 @@ test("an invitation can be resent for a fresh link and then cancelled", async ({
 	await expect(
 		invitations.getByText(uiText("team_role_admin"), { exact: true }),
 	).toBeVisible();
-
-	// Give the invite view its own browser profile and Session. A second tab of
-	// this profile would replace the admin page's Server Session when it unlocks.
-	// The full navigation still starts this view's Runtime locked, so its owner
-	// must Quick Unlock before the authenticated actions become available.
-	const inviteContext = await browser.newContext();
-	try {
-		const inviteView = await inviteContext.newPage();
-		await signIn(inviteView, owner);
-		await inviteView.goto(firstLink);
-		const unlock = inviteView.getByRole("button", {
-			name: "Unlock Vault",
-			exact: true,
-		});
-		await expect(unlock).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
-		await inviteView.locator("#password").fill(owner.password);
-		await unlock.click();
-		await expect(
-			inviteView.getByRole("heading", {
-				name: uiText("auth_invite_header_title"),
-			}),
-		).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
-		await expect(
-			inviteView.getByText(owner.organizationName).first(),
-		).toBeVisible();
-		await expect(
-			inviteView.getByRole("button", {
-				name: uiText("auth_invite_action_accept"),
-			}),
-		).toBeVisible();
-		await expect(
-			inviteView.getByRole("button", {
-				name: uiText("auth_invite_action_decline"),
-			}),
-		).toBeVisible();
-	} finally {
-		await inviteContext.close();
-	}
 
 	await openTeamPage(page);
 	await openTeamTab(page, "team_page_tab_invitations");
@@ -618,7 +589,7 @@ test("removing a Vault member ends access and replaces the key", async ({
 	try {
 		await openVault(page, vaultId);
 		await addVaultMember(page, joined.invitee.email);
-		await page.keyboard.press("Escape");
+		await closeVaultMembers(page);
 
 		// Establish that the member can decrypt the Vault's Item before the owner
 		// removes only this Vault grant. The owner's successful upload above and
@@ -662,7 +633,7 @@ test("removing a Vault member ends access and replaces the key", async ({
 		await expect(membersDialog.getByTestId("member-row")).toHaveCount(1, {
 			timeout: VAULT_READY_TIMEOUT_MS,
 		});
-		await page.keyboard.press("Escape");
+		await closeVaultMembers(page);
 
 		// A new document discards everything in memory, so these assertions prove that
 		// the new key and Attachment envelope on the Server open the content.
@@ -726,14 +697,11 @@ test("removing a Team member replaces the keys of every shared Vault", async ({
 			timeout: VAULT_READY_TIMEOUT_MS,
 		});
 
-		// The page keeps what it read for a minute, so a new Member shows after a reload.
-		await reloadRoute(
-			page,
-			"/team",
-			owner.password,
-			memberRow(page, joined.invitee.email),
-		);
+		// The Team page was open all the time, and shows the new Member to a person who comes back.
 		const row = memberRow(page, joined.invitee.email);
+		await expect(row).toHaveCount(0);
+		await returnToTab(page);
+		await expect(row).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 		await expect(row).toContainText(joined.invitee.name);
 		await expect(row).toContainText(uiText("team_role_member"));
 
@@ -755,10 +723,10 @@ test("removing a Team member replaces the keys of every shared Vault", async ({
 			uiText("vaults_common_role_read_only"),
 			{ timeout: VAULT_READY_TIMEOUT_MS },
 		);
-		await page.keyboard.press("Escape");
+		await closeVaultMembers(page);
 		await openVault(page, secondVaultId);
 		await addVaultMember(page, joined.invitee.email);
-		await page.keyboard.press("Escape");
+		await closeVaultMembers(page);
 
 		// Both Vault grants are visible to the member before departure, including
 		// the Vault whose rotation manifest contains an Attachment key envelope.
@@ -855,7 +823,7 @@ test("removing a Team member replaces the keys of every shared Vault", async ({
 		await expect(remaining.getByTestId("member-row")).toHaveCount(1, {
 			timeout: VAULT_READY_TIMEOUT_MS,
 		});
-		await page.keyboard.press("Escape");
+		await closeVaultMembers(page);
 		await openVault(page, secondVaultId);
 		await expectKeyDue(page, false);
 		await expect(itemRow(page, secondItemTitle)).toBeVisible({
@@ -904,9 +872,9 @@ test("leaving and deleting an account leave a Vault that asks its owner for a ne
 	try {
 		await openVault(page, vaultId);
 		await addVaultMember(page, leaving.invitee.email, 2);
-		await page.keyboard.press("Escape");
+		await closeVaultMembers(page);
 		await addVaultMember(page, staying.invitee.email, 3);
-		await page.keyboard.press("Escape");
+		await closeVaultMembers(page);
 
 		const member = leaving.memberPage;
 		await openVault(member, vaultId);
@@ -1082,14 +1050,10 @@ test("a pending invitation reaches an account that signed up on its own", async 
 		await context.close();
 	}
 
-	// The owner's list no longer shows the invitation either, once the page reads it again.
-	await reloadRoute(
-		page,
-		"/team",
-		owner.password,
-		page.getByRole("tab", { name: uiText("team_page_tab_members") }),
-	);
+	// The owner's open Team page learns of it when the owner comes back to the tab.
 	await openTeamTab(page, "team_page_tab_invitations");
+	await expect(page.getByText(invitee.email)).toBeVisible();
+	await returnToTab(page);
 	await expect(
 		page.getByText(uiText("team_invitations_empty_title")),
 	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });

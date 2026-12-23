@@ -128,13 +128,10 @@ for (const [name, outcome, text] of [
 ] as [string, RuntimeOutcome, RegExp][])
 	test(`${name} the person reads what to do`, async () => {
 		const { transport, create, close } = await mounted();
-		const problem = create(input).then(
-			() => "created",
-			(error: Error) => error.message,
-		);
+		const answering = create(input);
 		await transport.settled();
 		transport.answer(outcome);
-		expect(await problem).toMatch(text);
+		expect(await answering).toEqual({ problem: expect.stringMatching(text) });
 		await close();
 	});
 

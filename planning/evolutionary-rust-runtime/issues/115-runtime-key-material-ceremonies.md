@@ -12,6 +12,7 @@ reuse the key creation and re-wrapping in `account_keys.rs`, which signup and re
 - A change is refused while a Vault creation is still pending.
 - The Server rejects a change that does not cover every owner-wrapped Vault key.
 - Password and email changes end in a new sign-in, as today.
+- Unlock, sign-in and these changes tell a wrong password from a Server that does not answer.
 
 ## Done when
 

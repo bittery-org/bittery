@@ -1,14 +1,10 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { z } from "zod";
 import SignInForm from "@/components/sign-in-form";
-
-const searchSchema = z.object({
-	redirect: z.string().optional(),
-});
+import { returnPathSearch } from "@/lib/return-path";
 
 export const Route = createFileRoute("/_auth/login")({
 	component: RouteComponent,
-	validateSearch: searchSchema,
+	validateSearch: returnPathSearch,
 	head: () => ({
 		meta: [{ title: "Sign In - Bittery" }],
 	}),

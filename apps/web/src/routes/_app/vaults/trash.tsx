@@ -1,3 +1,4 @@
+import { errorText } from "@bittery/client-runtime/presentation";
 import {
 	useAccountPresentationState,
 	useRuntimeItemsView,
@@ -85,8 +86,8 @@ function VaultTrashPage() {
 		try {
 			await restoreItem.mutateAsync({ itemId, vaultId, accountId });
 			toast.success(m.vaults_trash_toast_restore_success());
-		} catch {
-			toast.error(m.vaults_trash_toast_restore_error());
+		} catch (error) {
+			toast.error(errorText(error));
 		}
 	};
 
@@ -101,8 +102,8 @@ function VaultTrashPage() {
 			});
 			setItemToDelete(null);
 			toast.success(m.vaults_trash_toast_permanent_delete_success());
-		} catch {
-			toast.error(m.vaults_trash_toast_permanent_delete_error());
+		} catch (error) {
+			toast.error(errorText(error));
 			setItemToDelete(null);
 		}
 	};

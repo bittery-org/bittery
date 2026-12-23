@@ -342,3 +342,74 @@ test("offline entitlements leave Attachment upload unavailable, never unlimited"
 		await runtime.close();
 	}
 });
+
+test("a new Item takes no file before the Server has the Item", async () => {
+	const transport = createFakeRuntimeTransport();
+	const runtime = createRuntimeClient({ transport });
+	const release = runtime.session().subscribe(() => {});
+	await transport.settled();
+	transport.publish({
+		type: "runtimeStatus",
+		value: {
+			accountId: null,
+			closed: false,
+			revision: "1",
+			accounts: [
+				{
+					accountId: "account",
+					access: "unlocked",
+					failure: null,
+					replicaRevision: "1",
+					unlockCapabilities: {
+						password: false,
+						desktop: false,
+						signIn: false,
+					},
+				},
+			],
+		},
+	});
+	runtime.selectAccount("account");
+	const query = new QueryClient();
+	const root = createRoot(document.createElement("div"));
+	let available: boolean | undefined;
+	function Host({ status }: { status: "pending" | "authoritative" }) {
+		available = useRuntimeItemAttachments({
+			id: "item",
+			vaultId: "vault",
+			accountId: "account",
+			runtimeStatus: status,
+		}).attachmentUploadAvailable;
+		return null;
+	}
+	const show = (status: "pending" | "authoritative") =>
+		act(async () => {
+			root.render(
+				<QueryClientProvider client={query}>
+					<RuntimeProvider client={runtime}>
+						<Host status={status} />
+					</RuntimeProvider>
+				</QueryClientProvider>,
+			);
+			await transport.settled();
+		});
+	try {
+		await show("pending");
+		await act(async () => {
+			transport.answer({
+				type: "succeeded",
+				value: { type: "billingEntitlements", entitlements },
+			});
+			await transport.settled();
+			await new Promise((resolve) => setTimeout(resolve, 0));
+		});
+		expect(available).toBe(false);
+		await show("authoritative");
+		expect(available).toBe(true);
+	} finally {
+		await act(async () => root.unmount());
+		query.clear();
+		release();
+		await runtime.close();
+	}
+});

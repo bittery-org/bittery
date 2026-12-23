@@ -1,5 +1,7 @@
 import "../../../../../packages/client-runtime/src/testing/jsdom-preload";
 import { afterEach, describe, expect, mock, test } from "bun:test";
+import { RuntimeRequestError } from "@bittery/client-runtime/client";
+import { errorText } from "@bittery/client-runtime/presentation";
 import {
 	cleanup,
 	fireEvent,
@@ -75,11 +77,10 @@ describe("Leaving a Team", () => {
 
 	test("a refused request can be tried again", async () => {
 		const view = await leave();
-		settle(new Error("refused"));
+		const refusal = new RuntimeRequestError("ACCESS_DENIED", "refused");
+		settle(refusal);
 		await waitFor(() =>
-			expect(failed).toHaveBeenCalledWith(
-				"team_leave_dialog_toast_leave_failed",
-			),
+			expect(failed).toHaveBeenCalledWith(errorText(refusal)),
 		);
 		expect(
 			view

@@ -2,7 +2,10 @@ import {
 	RuntimeRequestError,
 	type RuntimeSignupKit,
 } from "@bittery/client-runtime/client";
-import { mayHaveBeenApplied } from "@bittery/client-runtime/presentation";
+import {
+	errorText,
+	mayHaveBeenApplied,
+} from "@bittery/client-runtime/presentation";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
 import {
 	createApiClientForServer,
@@ -35,18 +38,12 @@ export type SignupStep = "plan" | "account" | "verify";
 type PendingStep = "requestingCode" | "verifyingCode" | "creatingAccount";
 export type SignupForm = ReturnType<typeof useSignupForm>;
 
-/** What the Server said about its refusal, or the caller's own words. */
-function refusalMessage(error: unknown, fallback: string): string {
-	if (error instanceof RuntimeRequestError)
-		return error.teamPageProblem?.message ?? fallback;
-	return (error instanceof Error && error.message) || fallback;
-}
-
 /**
  * The keys of the Account to be. Core creates and keeps them, and this page only shows them in the
  * Emergency Kit. A signup that ended without an Account needs new ones.
  */
-function useSignupKit(onFailed: () => void) {
+function useSignupKit() {
+	const { m } = useI18n();
 	const runtimeClient = useRuntimeClient();
 	const [attempt, setAttempt] = useState(0);
 	const [kit, setKit] = useState<RuntimeSignupKit | null>(null);
@@ -62,7 +59,7 @@ function useSignupKit(onFailed: () => void) {
 				if (!left) setKit(prepared);
 			},
 			() => {
-				if (!left) onFailed();
+				if (!left) toast.error(m.auth_signup_error_keys_unavailable());
 			},
 		);
 		return () => {
@@ -80,8 +77,8 @@ function useSignupKit(onFailed: () => void) {
 			setDownloaded(true);
 			toast.success(
 				result === "pdf-downloaded"
-					? "Emergency Kit PDF downloaded."
-					: "PDF failed. Emergency Kit downloaded as text backup.",
+					? m.auth_recover_toast_kit_pdf_downloaded()
+					: m.auth_recover_toast_kit_text_downloaded(),
 			);
 		},
 		replace: () => setAttempt((current) => current + 1),
@@ -117,9 +114,7 @@ export function useSignupForm({
 			}),
 		[insecureTransportConfirmed, serverUrl],
 	);
-	const kit = useSignupKit(() =>
-		toast.error(m.auth_signup_error_keys_unavailable()),
-	);
+	const kit = useSignupKit();
 	const [step, setStep] = useState<SignupStep>(
 		initialPlan ? "account" : "plan",
 	);
@@ -168,17 +163,17 @@ export function useSignupForm({
 	const signupEmail = (value: SignupFormValues) =>
 		(invitation?.email ?? value.email).trim().toLowerCase();
 
-	/** Runs one Server step, or tells why it failed. */
+	/** Runs one Server step, or tells why it did not work. `refused` is the text for a refusal. */
 	const attempt = async <T>(
 		current: PendingStep,
-		fallback: string,
+		refused: string,
 		action: () => Promise<T>,
 	): Promise<T | undefined> => {
 		setPending(current);
 		try {
 			return await action();
 		} catch (error) {
-			toast.error(refusalMessage(error, fallback));
+			toast.error(errorText(error, refused));
 			return undefined;
 		} finally {
 			setPending(null);
@@ -195,16 +190,14 @@ export function useSignupForm({
 				});
 				window.location.assign(url);
 			} catch {
-				toast.error(
-					"Account created, but checkout could not be started. Open billing to continue.",
-				);
+				toast.warning(m.auth_signup_toast_checkout_not_opened());
 				await navigate({ to: "/billing" });
 			}
 			return;
 		}
 		// The Server accepts the invitation during the signup.
 		await navigate({
-			to: isInvitationSignup ? "/team" : (redirectTo ?? "/home"),
+			href: isInvitationSignup ? "/team" : (redirectTo ?? "/home"),
 		});
 	};
 
@@ -232,7 +225,7 @@ export function useSignupForm({
 			const unknown = mayHaveBeenApplied(error);
 			setEnded(unknown ? "outcomeUnknown" : "notCreated");
 			if (!unknown)
-				toast.error(refusalMessage(error, m.auth_signup_error_not_created()));
+				toast.error(errorText(error, m.auth_signup_error_not_created()));
 			// The emailed code is used up. What it proved holds until the Server says otherwise.
 			setCodeSentTo("");
 			if (
@@ -267,10 +260,10 @@ export function useSignupForm({
 	const createAccount = (value: SignupFormValues, token: string) =>
 		registration.mutateAsync({ value, token });
 
-	const requestCode = async (email: string, sentMessage: string) => {
+	const requestCode = async (email: string) => {
 		const sent = await attempt(
 			"requestingCode",
-			"Failed to send verification code",
+			m.auth_signup_error_code_refused(),
 			() =>
 				publicApi.auth.requestSignupVerification({
 					email,
@@ -281,7 +274,7 @@ export function useSignupForm({
 		setCodeSentTo(email);
 		setCode("");
 		setStep("verify");
-		toast.success(sentMessage);
+		toast.success(m.auth_signup_toast_code_sent());
 	};
 
 	const form = useForm({
@@ -294,7 +287,7 @@ export function useSignupForm({
 		} as SignupFormValues,
 		onSubmit: async ({ value }) => {
 			if (!kit.downloaded) {
-				toast.error("Please download your Emergency Kit before continuing");
+				toast.error(m.auth_signup_button_download_kit_to_continue());
 				return;
 			}
 			if (
@@ -310,19 +303,18 @@ export function useSignupForm({
 			else if (verified.email === email)
 				await createAccount(value, verified.token);
 			else if (codeSentTo === email) setStep("verify");
-			else
-				await requestCode(email, "Verification code sent. Check your inbox.");
+			else await requestCode(email);
 		},
 	});
 
 	const submitCode = async () => {
 		if (code.length !== 6) {
-			toast.error("Enter the 6-digit verification code.");
+			toast.error(m.auth_recover_toast_code_length_invalid());
 			return;
 		}
 		const checked = await attempt(
 			"verifyingCode",
-			"Failed to verify code",
+			m.auth_recover_toast_code_invalid_or_expired(),
 			async () =>
 				(
 					await publicApi.auth.verifySignupVerification({
@@ -334,7 +326,7 @@ export function useSignupForm({
 		);
 		if (!checked) return;
 		if (!checked.success || !checked.signupVerificationToken) {
-			toast.error("Invalid or expired verification code.");
+			toast.error(m.auth_recover_toast_code_invalid_or_expired());
 			return;
 		}
 		setVerified({ email: codeSentTo, token: checked.signupVerificationToken });
@@ -352,8 +344,7 @@ export function useSignupForm({
 		setCode,
 		codeSentTo,
 		submitCode,
-		resendCode: () =>
-			requestCode(codeSentTo, "A new verification code has been sent."),
+		resendCode: () => requestCode(codeSentTo),
 		ended,
 		isEmailVerified: (value: SignupFormValues) =>
 			verified.email !== "" && verified.email === signupEmail(value),

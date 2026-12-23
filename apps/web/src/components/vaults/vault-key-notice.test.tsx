@@ -79,7 +79,7 @@ describe("The notice that a Vault needs a new key", () => {
 
 	test("a failure can be tried again", async () => {
 		const view = await replace();
-		settle(new Error("refused"));
+		settle(new RuntimeRequestError("AUTHENTICATION_UNAVAILABLE", "refused"));
 		await waitFor(() =>
 			expect(failed).toHaveBeenCalledWith("vault_key_notice_toast_failed"),
 		);

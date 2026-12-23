@@ -16,7 +16,10 @@ const messages = new Proxy({}, { get: (_, key) => () => String(key) });
 mock.module("@/providers/i18n-provider", () => ({
 	useI18n: () => ({ m: messages }),
 }));
-mock.module("@tanstack/react-router", () => ({ useNavigate: () => navigate }));
+mock.module("@tanstack/react-router", () => ({
+	Link: () => null,
+	useNavigate: () => navigate,
+}));
 mock.module("@/components/vault/favicon", () => ({ Favicon: () => null }));
 mock.module("@/hooks/use-runtime-item-attachments", () => ({
 	useRuntimeItemAttachments: () => ({ attachments: [], isLoading: false }),

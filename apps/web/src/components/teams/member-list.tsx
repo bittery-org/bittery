@@ -1,5 +1,5 @@
 import type { TeamMember } from "@bittery/api-contract";
-import { isConnectionRequired } from "@bittery/client-runtime/presentation";
+import { errorText } from "@bittery/client-runtime/presentation";
 import { useRuntimeRemoveTeamMember } from "@bittery/client-runtime/react";
 import { formatDate } from "@bittery/i18n/format/browser";
 import {
@@ -55,11 +55,7 @@ export function MemberList({
 					await invalidator.invalidateTeam();
 				},
 				onError: (error) => {
-					toast.error(
-						isConnectionRequired(error)
-							? m.server_command_offline()
-							: m.team_members_toast_remove_failed(),
-					);
+					toast.error(errorText(error));
 				},
 			},
 		);

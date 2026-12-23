@@ -8,7 +8,7 @@ The fixtures reference this file; keep the two in sync.
 The Runtime keeps the keys in memory only, so every page load restores the
 Account locked. `gotoRoute` therefore navigates inside the running app once a
 page is signed in, and `reloadRoute` is for the tests that are about a new
-document: it loads one, unlocks, and continues to the route.
+document: it loads one, unlocks, and expects the app to lead back to the route.
 
 For the same reason there is no shortcut past the sign-in: replaying a profile's
 stored values into a new context gives a locked Account, not a signed-in one.

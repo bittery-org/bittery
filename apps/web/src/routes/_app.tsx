@@ -8,6 +8,7 @@ import {
 } from "@tanstack/react-router";
 import { AppSidebar } from "@/components/layout/sidebar";
 import { RevealLoader } from "@/components/loader";
+import { useRefusedVaultChanges } from "@/hooks/use-refused-vault-changes";
 import { runtimeClient } from "@/lib/crypto";
 import {
 	evaluateRuntimeSessionAccess,
@@ -19,17 +20,26 @@ export const Route = createFileRoute("/_app")({
 	// The Runtime's own published session is the gate. The guard it replaces read a
 	// credential store that Sign-in had primed with the literal `"runtime-session"`, which
 	// `api-client-factory` then sent as a bearer token.
-	beforeLoad: async () => {
+	beforeLoad: async ({ location }) => {
 		// A prerender has no Worker and renders nothing account-scoped.
 		if (typeof window === "undefined") return;
 		const to = evaluateRuntimeSessionAccess(
 			await settledRuntimeSession(runtimeClient.session()),
 		);
-		if (to !== null) throw redirect({ to });
+		// Unlocking leads back to the requested page. `/home` is where it leads anyway.
+		if (to !== null)
+			throw redirect({
+				to,
+				search:
+					location.pathname === "/home"
+						? undefined
+						: { redirect: location.href },
+			});
 	},
 });
 
 function AppLayout() {
+	useRefusedVaultChanges();
 	const isLoading = useRouterState({ select: (s) => s.isLoading });
 	const isVaultsRoute = !!useMatch({
 		from: "/_app/vaults",

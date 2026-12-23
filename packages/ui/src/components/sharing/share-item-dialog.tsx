@@ -1,3 +1,4 @@
+import { errorText } from "@bittery/client-runtime/presentation";
 import { useI18n } from "@bittery/i18n/react";
 import type { PublicDecryptedItem } from "@bittery/shared/types";
 import {
@@ -65,8 +66,10 @@ export interface CreateShareRequest {
 export interface ShareItemDialogProps {
 	accountId: string;
 	item: PublicDecryptedItem;
-	/** Resolves with the link. An error carries the text that tells the person what to do. */
-	onCreateShare: (request: CreateShareRequest) => Promise<CreatedShare>;
+	/** Resolves with the link, or with the text that says why there is none. */
+	onCreateShare: (
+		request: CreateShareRequest,
+	) => Promise<CreatedShare | ShareProblem>;
 	open?: boolean;
 	onOpenChange?: (open: boolean) => void;
 }
@@ -75,6 +78,10 @@ export interface CreatedShare {
 	accountId: string;
 	itemId: string;
 	shareUrl: string;
+}
+
+export interface ShareProblem {
+	problem: string;
 }
 
 export function ShareItemDialog({
@@ -123,23 +130,22 @@ export function ShareItemDialog({
 		setIsCreating(true);
 		setProblem(null);
 		try {
-			setCreated(
-				await onCreateShare({
-					item,
-					accessMode,
-					expiresIn,
-					isOneTimeUse,
-					allowedEmails:
-						accessMode === "email-restricted" ? allowedEmails : undefined,
-				}),
-			);
+			const answer = await onCreateShare({
+				item,
+				accessMode,
+				expiresIn,
+				isOneTimeUse,
+				allowedEmails:
+					accessMode === "email-restricted" ? allowedEmails : undefined,
+			});
+			if ("problem" in answer) {
+				setProblem(answer.problem);
+				return;
+			}
+			setCreated(answer);
 			toast.success(m.sharing_item_dialog_toast_create_success());
 		} catch (error) {
-			setProblem(
-				error instanceof Error
-					? error.message
-					: m.sharing_item_dialog_toast_create_error(),
-			);
+			setProblem(errorText(error));
 		} finally {
 			setIsCreating(false);
 		}

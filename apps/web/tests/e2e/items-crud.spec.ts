@@ -464,3 +464,33 @@ test("a login can be starred, its password revealed, and its password copied to 
 		.poll(() => page.evaluate(() => navigator.clipboard.readText()))
 		.toBe(item.password);
 });
+
+test("a plan without attachments says so before anybody chooses a file", async ({
+	page,
+}) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	await signIn(page, user);
+	await createVault(page, `No files ${nanoid(6)}`);
+	await createItem(page, "login", async (sheet) => {
+		await sheet.locator("#title").fill(`No file ${nanoid(6)}`);
+	});
+	const notice = page.getByTestId("attachments-not-in-plan");
+	await expect(notice).toContainText(
+		uiText("vaults_detail_items_attachments_not_in_plan"),
+	);
+	await expect(
+		page.getByRole("button", {
+			name: uiText("vaults_detail_items_attachments_action_attach_file"),
+		}),
+	).toHaveCount(0);
+
+	// The owner of the Team may change the plan, so the way there is part of the notice.
+	await notice
+		.getByRole("link", {
+			name: uiText("vaults_detail_items_attachments_action_see_plans"),
+		})
+		.click();
+	await expect(
+		page.getByRole("heading", { name: uiText("billing_page_heading") }),
+	).toBeVisible();
+});
