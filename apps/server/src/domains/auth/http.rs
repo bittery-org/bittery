@@ -87,7 +87,6 @@ request_dto!(ResetPasswordRequest {
     kdf_params: KdfParamsRequest,
 });
 request_dto!(EmailChangeCodeRequest {
-    #[schema(max_length = 254)]
     new_email: String,
 });
 request_dto!(EmailChangeRequest {

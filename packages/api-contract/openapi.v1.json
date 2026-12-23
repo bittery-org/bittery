@@ -13440,8 +13440,7 @@
         ],
         "properties": {
           "newEmail": {
-            "type": "string",
-            "maxLength": 254
+            "type": "string"
           }
         },
         "additionalProperties": false
