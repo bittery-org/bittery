@@ -86,7 +86,8 @@ pub(crate) struct RotationResult {
     pub key_version: i32,
 }
 
-/// What the client uploads for one record. Finalization reads exactly these fields.
+/// What the client uploads for one record. Finalization reads exactly these fields, so all of them
+/// have to be there, whatever is in them.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct MemberOutput {
@@ -94,6 +95,7 @@ struct MemberOutput {
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[allow(dead_code)]
 struct ItemOutput {
     encrypted_data: String,
     encryption_iv: String,
@@ -101,6 +103,7 @@ struct ItemOutput {
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[allow(dead_code)]
 struct AttachmentOutput {
     encrypted_attachment_key: String,
     attachment_key_iv: String,
@@ -247,6 +250,7 @@ pub(crate) async fn create_plan(
     })
 }
 
+/// Pages are in byte order whatever language rules the database sorts by, because Core checks that.
 pub(crate) async fn read_preparation_page(
     pool: &PgPool,
     user_id: &str,
@@ -262,13 +266,13 @@ pub(crate) async fn read_preparation_page(
         r#"SELECT entity_id AS id, expected_version, input AS payload
            FROM (SELECT entity_id, expected_version, input,
                         octet_length(input) AS bytes,
-                        SUM(octet_length(input)) OVER (ORDER BY entity_id) AS total
+                        SUM(octet_length(input)) OVER (ORDER BY entity_id COLLATE "C") AS total
                  FROM (SELECT entity_id, expected_version, input
                        FROM vault_key_rotation_plan_record
-                       WHERE plan_id = $1 AND kind = $2::vault_key_rotation_manifest_kind AND entity_id > $3
-                       ORDER BY entity_id LIMIT $4) candidate) page
+                       WHERE plan_id = $1 AND kind = $2::vault_key_rotation_manifest_kind AND entity_id COLLATE "C" > $3
+                       ORDER BY entity_id COLLATE "C" LIMIT $4) candidate) page
            WHERE total <= $5 OR total = bytes
-           ORDER BY entity_id"#,
+           ORDER BY entity_id COLLATE "C""#,
         plan_id,
         kind as _,
         cursor.unwrap_or(""),
@@ -280,7 +284,7 @@ pub(crate) async fn read_preparation_page(
     .map_err(failed)?;
     let last = records.last().map(|record| record.id.clone());
     let more = sqlx::query_scalar!(
-        r#"SELECT EXISTS(SELECT 1 FROM vault_key_rotation_plan_record WHERE plan_id = $1 AND kind = $2::vault_key_rotation_manifest_kind AND entity_id > $3) AS "more!""#,
+        r#"SELECT EXISTS(SELECT 1 FROM vault_key_rotation_plan_record WHERE plan_id = $1 AND kind = $2::vault_key_rotation_manifest_kind AND entity_id COLLATE "C" > $3) AS "more!""#,
         plan_id,
         kind as _,
         last.as_deref(),
@@ -339,6 +343,7 @@ pub(crate) async fn stage_outputs(
     transaction.commit().await.map_err(failed)
 }
 
+/// Content that nobody can open comes back as it is stored, also when a field of it is empty.
 fn validate_output(kind: RecordKind, payload: &str, expected_version: i32) -> Result<(), AppError> {
     let invalid = || AppError::bad_request("Invalid staged output");
     let valid = match kind {
@@ -348,19 +353,13 @@ fn validate_output(kind: RecordKind, payload: &str, expected_version: i32) -> Re
         }
         RecordKind::Item => {
             let output: ItemOutput = serde_json::from_str(payload).map_err(|_| invalid())?;
-            !output.encrypted_data.is_empty()
-                && !oversized(Some(&output.encrypted_data), ITEM_CIPHERTEXT_BYTES as usize)
-                && !output.encryption_iv.is_empty()
-                && !output.encryption_algorithm.is_empty()
+            !oversized(Some(&output.encrypted_data), ITEM_CIPHERTEXT_BYTES as usize)
         }
         // The envelope version is part of the encryption context. A key wrapped for another
         // version could never be opened again.
         RecordKind::Attachment => {
             let output: AttachmentOutput = serde_json::from_str(payload).map_err(|_| invalid())?;
-            !output.encrypted_attachment_key.is_empty()
-                && !output.attachment_key_iv.is_empty()
-                && !output.attachment_key_algorithm.is_empty()
-                && output.envelope_version == expected_version
+            output.envelope_version == expected_version
         }
     };
     if valid {

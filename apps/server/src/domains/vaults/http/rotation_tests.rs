@@ -400,3 +400,117 @@ async fn outputs_must_fit_the_plan() {
     })
     .await;
 }
+
+/// A rotation sends content that nobody can open back as it is. What fits no plan is not stored.
+#[tokio::test]
+async fn content_that_would_block_a_rotation_is_not_stored() {
+    let long = "x".repeat(65);
+    for (field, value) in [
+        ("encryptedData", ""),
+        ("encryptionIv", ""),
+        ("encryptionIv", long.as_str()),
+        ("encryptionAlgorithm", ""),
+        ("encryptionAlgorithm", long.as_str()),
+    ] {
+        with_api_test_app("rotation_unfit_content", |app| async move {
+            seed(&app.pool).await;
+            let before = vault_content(&app.pool).await;
+            let mut sealed = json!({ "encryptedData": "data", "encryptionIv": "iv", "encryptionAlgorithm": "a" });
+            sealed[field] = json!(value);
+            let mut created = sealed.clone();
+            created["category"] = json!("login");
+            let mut imported = created.clone();
+            imported["itemId"] = json!("item_imported");
+            let mut moved = sealed.clone();
+            moved["mode"] = json!("prepared");
+            moved["sourceVaultId"] = json!("vault");
+            moved["targetVaultId"] = json!("vault");
+            for (method, path, body) in [
+                (Method::PUT, "/api/v1/vaults/vault/items/item_created", created),
+                (Method::PATCH, "/api/v1/items/item", sealed),
+                (
+                    Method::POST,
+                    "/api/v1/vaults/vault/item-imports",
+                    json!({ "items": [imported] }),
+                ),
+                (Method::POST, "/api/v1/items/item/moves", moved),
+            ] {
+                let session = app.issue_session("member").await;
+                let mut headers = authenticated_json_headers(&session.token);
+                headers.insert("idempotency-key", path.parse().unwrap());
+                headers.insert("if-match", "\"1\"".parse().unwrap());
+                let answer = app.api_json(method, path, Some(body), headers).await;
+                assert_eq!(
+                    answer.body["result"],
+                    json!({ "status": "rejected", "code": "invalid_ciphertext" }),
+                    "{path} with {field}: {}",
+                    answer.body
+                );
+            }
+            assert_eq!(vault_content(&app.pool).await, before);
+        })
+        .await;
+    }
+}
+
+#[tokio::test]
+async fn an_item_id_that_no_client_would_choose_is_refused() {
+    with_api_test_app("rotation_item_ids", |app| async move {
+        seed(&app.pool).await;
+        let sealed = json!({ "category": "login", "encryptedData": "data", "encryptionIv": "iv", "encryptionAlgorithm": "a" });
+        let mut imported = sealed.clone();
+        imported["itemId"] = json!("a b");
+        for (method, path, body) in [
+            (Method::PUT, "/api/v1/vaults/vault/items/a%20b", sealed),
+            (
+                Method::POST,
+                "/api/v1/vaults/vault/item-imports",
+                json!({ "items": [imported] }),
+            ),
+        ] {
+            let session = app.issue_session("member").await;
+            let mut headers = authenticated_json_headers(&session.token);
+            headers.insert("idempotency-key", "op".parse().unwrap());
+            let answer = app.api_json(method, path, Some(body), headers).await;
+            assert_eq!(answer.status, StatusCode::BAD_REQUEST, "{path}: {}", answer.body);
+        }
+    })
+    .await;
+}
+
+/// Rows from before the check still get a new key, and pages are in the byte order Core expects.
+#[tokio::test]
+async fn items_that_already_exist_pass_in_byte_order() {
+    with_api_test_app("rotation_existing_items", |app| async move {
+        seed(&app.pool).await;
+        for id in ["B", "a", "C", "_"] {
+            seed_item(&app.pool, id, "vault", "login", "", "", "member").await;
+        }
+        query("UPDATE item_attachment SET encrypted_attachment_key = '', attachment_key_iv = '', attachment_key_algorithm = ''")
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        let plan = staged_plan(&app, "alice").await;
+        let mut seen = Vec::new();
+        let mut query = String::from("item?limit=2");
+        loop {
+            let page = read(&app, "alice", &plan, &query).await;
+            for record in page.body["records"].as_array().unwrap() {
+                seen.push(record["id"].as_str().unwrap().to_owned());
+            }
+            match page.body["nextCursor"].as_str() {
+                Some(next) => query = format!("item?limit=2&cursor={next}"),
+                None => break,
+            }
+        }
+        assert_eq!(seen, ["B", "C", "_", "a", "item"]);
+        let empty = json!({ "encryptedData": "", "encryptionIv": "", "encryptionAlgorithm": "" });
+        for id in ["B", "a", "C", "_"] {
+            let stored = stage(&app, "alice", &plan, "item", output(id, empty.clone())).await;
+            assert_eq!(stored.status, StatusCode::NO_CONTENT, "{}", stored.body);
+        }
+        assert_eq!(finalize(&app, "alice", &plan).await.status, StatusCode::OK);
+    })
+    .await;
+}
+

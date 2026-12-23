@@ -9,6 +9,19 @@ pub(crate) fn validate_encrypted_vault_key(value: &str) -> Result<(), AppError> 
     Ok(())
 }
 
+/// An IV and an algorithm name are a few characters long.
+const CIPHERTEXT_LABEL_MAX_BYTES: usize = 64;
+
+/// Whether a ciphertext can be stored. A rotation sends content that nobody can open back as it is,
+/// so whatever the Server stores has to fit into a rotation again.
+pub(crate) fn is_storable_ciphertext(data: &str, limit: usize, labels: [&str; 2]) -> bool {
+    !data.is_empty()
+        && data.len() <= limit
+        && labels
+            .iter()
+            .all(|label| !label.is_empty() && label.len() <= CIPHERTEXT_LABEL_MAX_BYTES)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
