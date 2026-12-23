@@ -462,6 +462,38 @@ async fn a_vault_created_during_the_change_stays_readable() {
 }
 
 #[tokio::test]
+async fn a_change_signs_in_again_once_when_the_server_asks_for_it() {
+    for (old_sign_ins, expected) in [(1, None), (2, Some(RuntimeErrorCode::NotApplied))] {
+        for index in 0..4 {
+            let (server, device, account_id, _, person) = open_account().await;
+            let change = if index == 3 {
+                device
+                    .new_key(&account_id, AccountKeyKind::RecoveryKey)
+                    .await;
+                CredentialChange::RecoveryKey
+            } else {
+                device
+                    .replacing_changes(&account_id, &person, index)
+                    .await
+                    .0
+            };
+            let before = server.user();
+            server.state.lock().unwrap().old_sign_ins = old_sign_ins;
+
+            let result = device.change(&account_id, PASSWORD, change).await;
+
+            assert_eq!(result.err().map(|error| error.code), expected);
+            assert_eq!(server.submissions(), 2);
+            let after = server.user();
+            let changed = after.srp_verifier != before.srp_verifier
+                || after.encrypted_master_key != before.encrypted_master_key;
+            assert_eq!(changed, expected.is_none());
+            assert_eq!(items(&device.runtime, &account_id).len(), 1);
+        }
+    }
+}
+
+#[tokio::test]
 async fn a_change_gives_up_when_the_vault_keys_keep_changing() {
     let (server, device, account_id, _, person) = open_account().await;
     server.create_vaults_meanwhile(&person, 3);

@@ -77,6 +77,8 @@ struct SetupState {
     items: Vec<Value>,
     /// Another Device creates one of these right before each credential change arrives.
     vaults_created_meanwhile: Vec<(String, String)>,
+    /// How many of the next credential changes find the last sign-in too old.
+    old_sign_ins: usize,
 }
 
 struct SetupServer {
@@ -164,6 +166,10 @@ impl SetupServer {
             ));
         }
         let change = path.strip_prefix("users/me/")?;
+        if state.old_sign_ins > 0 {
+            state.old_sign_ins -= 1;
+            return Some((403, problem(403, "Sign in again")));
+        }
         let text = |name: &str| body[name].as_str().unwrap().to_owned();
         let mut user = state.users.remove(&email).unwrap();
         if change == "recovery-key" {
@@ -363,6 +369,7 @@ fn problem(status: u16, detail: &str) -> Value {
         "type": "about:blank", "title": "Refused", "status": status, "detail": detail,
         "instance": "/", "code": match status {
             401 => "UNAUTHORIZED",
+            403 => "RECENT_SIGN_IN_REQUIRED",
             409 => "CONFLICT",
             _ => "BAD_REQUEST",
         },

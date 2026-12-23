@@ -1049,6 +1049,102 @@ async fn auth_account_mutations_update_credentials_and_revoke_sessions() {
 }
 
 #[tokio::test]
+async fn a_credential_change_needs_a_recent_sign_in() {
+    with_api_test_app("credential_change_recent_sign_in", |app| async move {
+        let fixture = build_seeded_auth_account_fixture(&app.pool, "recent").await;
+        let next = build_auth_crypto_fixture("recent-next", "next-pass");
+        let credentials = |extra: serde_json::Value| {
+            let mut body = json!({
+                "srpSalt": next.srp_salt,
+                "srpVerifier": next.srp_verifier,
+                "encryptedPrivateKey": next.encrypted_private_key,
+                "encryptedVaultKeys": [{ "vaultId": fixture.vault_id, "encryptedVaultKey": "rewrapped" }],
+                "kdfParams": floor_kdf_params_json(),
+            });
+            body.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            body
+        };
+        let user = || async {
+            sqlx::query_as::<_, (String, String, Option<String>, Option<String>)>(
+                "SELECT email, srp_verifier, secret_key_hint, encrypted_master_key FROM \"user\" WHERE id = $1",
+            )
+            .bind(&fixture.user_id)
+            .fetch_one(&app.pool)
+            .await
+            .unwrap()
+        };
+        for (method, change, body) in [
+            (
+                Method::PUT,
+                "recovery-key",
+                json!({ "encryptedMasterKey": "sealed", "recoveryKeyHint": "R1-ABCDEF" }),
+            ),
+            (Method::POST, "password-changes", credentials(json!({}))),
+            (
+                Method::POST,
+                "email-changes",
+                credentials(json!({ "newEmail": "recent-new@example.com" })),
+            ),
+            (
+                Method::POST,
+                "secret-key-rotations",
+                credentials(json!({ "secretKeyHint": next.secret_key_hint })),
+            ),
+        ] {
+            let path = format!("/api/v1/users/me/{change}");
+            let send = |token: String| {
+                app.api_json(
+                    method.clone(),
+                    &path,
+                    Some(body.clone()),
+                    authenticated_json_headers(&token),
+                )
+            };
+            let before = user().await;
+            for signed_in in ["now() - interval '11 minutes'", "NULL"] {
+                let session = app.issue_session(&fixture.user_id).await;
+                query(sqlx::AssertSqlSafe(format!(
+                    "UPDATE session SET password_proved_at = {signed_in} WHERE id = $1"
+                )))
+                .bind(&session.session_id)
+                .execute(&app.pool)
+                .await
+                .unwrap();
+                let renewed = app
+                    .api_json(
+                        Method::POST,
+                        "/api/v1/sessions/current/refresh",
+                        None,
+                        authenticated_json_headers(&session.token),
+                    )
+                    .await;
+                let renewed = renewed.body["token"].as_str().unwrap().to_owned();
+
+                let refused = send(renewed).await;
+
+                refused.assert_contract_status();
+                assert_eq!(refused.status, StatusCode::FORBIDDEN, "{change}");
+                assert_eq!(refused.body["code"], "RECENT_SIGN_IN_REQUIRED", "{change}");
+                assert_eq!(user().await, before, "{change}");
+            }
+
+            let session = app.issue_session(&fixture.user_id).await;
+            query("UPDATE session SET password_proved_at = now() - interval '9 minutes' WHERE id = $1")
+                .bind(&session.session_id)
+                .execute(&app.pool)
+                .await
+                .unwrap();
+            let accepted = send(session.token).await;
+            assert_eq!(accepted.status, StatusCode::OK, "{change}: {}", accepted.body);
+            assert_ne!(user().await, before, "{change}");
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn auth_session_management_and_account_deletion_flow() {
     with_api_test_app(
         "auth_session_management_and_account_deletion_flow",

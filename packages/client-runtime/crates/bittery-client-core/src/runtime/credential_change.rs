@@ -23,8 +23,8 @@ use crate::{
     platform_storage::{AccountMetadataDocument, QuickUnlockDocument},
     replica::OperationKind,
     server_contract::{
-        AuthVaultKeyResponse, EmailChangeRequest, PasswordChangeRequest, RecoveryKeyRequest,
-        SecretKeyRotationRequest,
+        AuthVaultKeyResponse, EmailChangeRequest, ErrorCode, PasswordChangeRequest,
+        RecoveryKeyRequest, SecretKeyRotationRequest,
     },
     AccountKeyKind, CredentialChange, SecretString,
 };
@@ -265,7 +265,12 @@ impl Runtime {
             let answer = http
                 .change_credentials(&proof.token, &request, lifetime.clone())
                 .await?;
-            if submission < MAX_SUBMISSIONS && vault_keys_were_outdated(&answer) {
+            if needs_recent_sign_in(&answer) && submission > 1 {
+                return Err(not_applied());
+            }
+            if needs_recent_sign_in(&answer)
+                || (submission < MAX_SUBMISSIONS && vault_keys_were_outdated(&answer))
+            {
                 submission += 1;
                 continue;
             }
@@ -411,12 +416,10 @@ impl Runtime {
             self.prepared_account_key(&installed.snapshot.account_id, AccountKeyKind::RecoveryKey)?;
         let current = installed.credentials(current_master_password);
         let http = installed.http(self)?;
-        let Some(proof) = self
+        let mut proof = self
             .prove_current_credentials(&http, installed, &current, &lifetime)
             .await?
-        else {
-            return Err(credentials_rejected());
-        };
+            .ok_or_else(credentials_rejected)?;
         let request = CredentialChangeRequest::RecoveryKey(RecoveryKeyRequest {
             encrypted_master_key: seal_existing_for_recovery(
                 &current.email,
@@ -430,15 +433,23 @@ impl Runtime {
         require_not_cancelled(&cancellation)?;
         require_not_cancelled(&lifetime)?;
         for submission in 1..=MAX_SUBMISSIONS {
-            match http
+            let answer = http
                 .change_credentials(&proof.token, &request, lifetime.clone())
-                .await?
-            {
+                .await?;
+            if submission == 1 && needs_recent_sign_in(&answer) {
+                proof = self
+                    .prove_current_credentials(&http, installed, &current, &lifetime)
+                    .await?
+                    .ok_or_else(credentials_rejected)?;
+                continue;
+            }
+            match answer {
                 SubmissionAnswer::Accepted => {
                     self.replace_account_setup(None);
                     return Ok(RuntimeResponse::CredentialsChanged { unlocked: true });
                 }
                 SubmissionAnswer::Refused(error) if submission == 1 => return Err(error),
+                answer if needs_recent_sign_in(&answer) => return Err(not_applied()),
                 SubmissionAnswer::Refused(_) => break,
                 SubmissionAnswer::Unanswered => {}
             }
@@ -463,6 +474,14 @@ impl Installed {
             self.metadata.insecure_transport_confirmed,
         )
     }
+}
+
+/// The Server applied nothing, because it found the sign-in before the submission too old.
+fn needs_recent_sign_in(answer: &SubmissionAnswer) -> bool {
+    matches!(answer, SubmissionAnswer::Refused(error)
+    if error.team_page_problem.as_ref().is_some_and(|problem| {
+        problem.code == ErrorCode::RecentSignInRequired
+    }))
 }
 
 fn change_request(

@@ -1687,7 +1687,8 @@
         "INVALID_OPERATION_ID",
         "OPERATION_ID_REUSED",
         "OPERATION_OUTCOME_NOT_FOUND",
-        "ATTACHMENT_QUOTA_EXCEEDED"
+        "ATTACHMENT_QUOTA_EXCEEDED",
+        "RECENT_SIGN_IN_REQUIRED"
       ]
     },
     "IdentityItemData": {

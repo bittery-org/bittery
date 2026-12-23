@@ -91,6 +91,8 @@ pub enum ErrorCode {
     OperationOutcomeNotFound,
     /// 403 — the Team's Attachment storage quota cannot admit another upload.
     AttachmentQuotaExceeded,
+    /// 403 — a credential change needs a recent sign-in, and this Session's is too old.
+    RecentSignInRequired,
 }
 
 impl ErrorCode {
@@ -131,6 +133,7 @@ impl ErrorCode {
         Self::OperationIdReused,
         Self::OperationOutcomeNotFound,
         Self::AttachmentQuotaExceeded,
+        Self::RecentSignInRequired,
     ];
 
     pub(crate) const fn as_str(&self) -> &'static str {
@@ -169,6 +172,7 @@ impl ErrorCode {
             Self::OperationIdReused => "OPERATION_ID_REUSED",
             Self::OperationOutcomeNotFound => "OPERATION_OUTCOME_NOT_FOUND",
             Self::AttachmentQuotaExceeded => "ATTACHMENT_QUOTA_EXCEEDED",
+            Self::RecentSignInRequired => "RECENT_SIGN_IN_REQUIRED",
         }
     }
 

@@ -268,6 +268,13 @@ impl From<AppError> for ApiError {
                 error.message,
                 false,
             ),
+            AppErrorCode::RecentSignInRequired => (
+                StatusCode::FORBIDDEN,
+                ErrorCode::RecentSignInRequired,
+                "Recent sign-in required",
+                error.message,
+                false,
+            ),
             AppErrorCode::TooManyRequests => (
                 StatusCode::TOO_MANY_REQUESTS,
                 ErrorCode::RateLimited,
