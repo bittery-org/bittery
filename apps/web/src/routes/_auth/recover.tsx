@@ -1,5 +1,8 @@
 import { transportErrorCode } from "@bittery/client-runtime/client";
-import { mayHaveBeenApplied } from "@bittery/client-runtime/presentation";
+import {
+	errorText,
+	mayHaveBeenApplied,
+} from "@bittery/client-runtime/presentation";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { usePlatformCrypto } from "@bittery/core/hooks";
 import { m as messages } from "@bittery/i18n/paraglide/messages";
@@ -74,77 +77,65 @@ function RecoverRouteComponent() {
 		[runtimeClient],
 	);
 
-	/** One step of the form. `failed` is the text for an error the action does not explain itself. */
+	/** One step of the form. `refused` is the text for a refusal the action does not explain itself. */
 	const submit =
-		(failed: string, action: () => Promise<void>) =>
+		(action: () => Promise<void>, refused?: string) =>
 		async (event: FormEvent) => {
 			event.preventDefault();
 			setIsSubmitting(true);
 			try {
 				await action();
-			} catch {
-				toast.error(failed);
+			} catch (error) {
+				toast.error(errorText(error, refused));
 			} finally {
 				setIsSubmitting(false);
 			}
 		};
 
-	const requestCode = submit(
-		m.auth_recover_toast_request_code_failed(),
-		async () => {
-			if (!email.trim()) {
-				toast.error(m.auth_recover_toast_email_required());
-				return;
-			}
-			if (
-				requiresInsecureTransportConfirmation &&
-				!insecureTransportConfirmed
-			) {
-				toast.error(m.auth_insecure_http_confirmation_required());
-				return;
-			}
-			await createApiClientForServer(serverUrl, undefined, {
-				insecureTransportConfirmed,
-				clientPlatform: "web",
-			}).auth.requestRecoveryVerification({ email: email.trim() });
-			toast.success(m.auth_recover_toast_code_requested());
-			setEnded(null);
-			setCode("");
-			setStep("code");
-		},
-	);
+	const requestCode = submit(async () => {
+		if (!email.trim()) {
+			toast.error(m.auth_recover_toast_email_required());
+			return;
+		}
+		if (requiresInsecureTransportConfirmation && !insecureTransportConfirmed) {
+			toast.error(m.auth_insecure_http_confirmation_required());
+			return;
+		}
+		await createApiClientForServer(serverUrl, undefined, {
+			insecureTransportConfirmed,
+			clientPlatform: "web",
+		}).auth.requestRecoveryVerification({ email: email.trim() });
+		toast.success(m.auth_recover_toast_code_requested());
+		setEnded(null);
+		setCode("");
+		setStep("code");
+	}, m.auth_recover_toast_request_code_failed());
 
-	const verifyCode = submit(
-		m.auth_recover_toast_verify_code_failed(),
-		async () => {
-			if (code.length !== 6) {
-				toast.error(m.auth_recover_toast_code_length_invalid());
-				return;
-			}
-			const accepted = await runtimeClient.verifyRecovery({
-				serverUrl,
-				insecureTransportConfirmed,
-				email: email.trim(),
-				code,
-			});
-			if (!accepted) {
-				toast.error(m.auth_recover_toast_code_invalid_or_expired());
-				return;
-			}
-			setStep("recoveryKey");
-		},
-	);
+	const verifyCode = submit(async () => {
+		if (code.length !== 6) {
+			toast.error(m.auth_recover_toast_code_length_invalid());
+			return;
+		}
+		const accepted = await runtimeClient.verifyRecovery({
+			serverUrl,
+			insecureTransportConfirmed,
+			email: email.trim(),
+			code,
+		});
+		if (!accepted) {
+			toast.error(m.auth_recover_toast_code_invalid_or_expired());
+			return;
+		}
+		setStep("recoveryKey");
+	}, m.auth_recover_toast_code_invalid_or_expired());
 
-	const checkRecoveryKey = submit(
-		m.auth_recover_toast_validate_key_failed(),
-		async () => {
-			if (!(await crypto.validateRecoveryKey(recoveryKey.trim()))) {
-				toast.error(m.auth_recover_toast_recovery_key_invalid());
-				return;
-			}
-			setStep("password");
-		},
-	);
+	const checkRecoveryKey = submit(async () => {
+		if (!(await crypto.validateRecoveryKey(recoveryKey.trim()))) {
+			toast.error(m.auth_recover_toast_recovery_key_invalid());
+			return;
+		}
+		setStep("password");
+	});
 
 	const resetPassword = async () => {
 		if (newPassword.length < 8) {
@@ -311,13 +302,7 @@ function RecoverRouteComponent() {
 					)}
 
 					{step === "password" && (
-						<form
-							onSubmit={submit(
-								m.auth_recover_toast_connection_failed(),
-								resetPassword,
-							)}
-							className="space-y-3.5"
-						>
+						<form onSubmit={submit(resetPassword)} className="space-y-3.5">
 							<Field
 								id="newPassword"
 								label={m.auth_recover_form_password_new_label()}
