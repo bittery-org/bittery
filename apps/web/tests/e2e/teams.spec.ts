@@ -1052,8 +1052,13 @@ test("a pending invitation reaches an account that signed up on its own", async 
 		await context.close();
 	}
 
-	// The owner's list no longer shows the invitation either.
-	await openTeamPage(page);
+	// The owner's list no longer shows the invitation either, once the page reads it again.
+	await reloadRoute(
+		page,
+		"/team",
+		owner.password,
+		page.getByRole("tab", { name: uiText("team_page_tab_members") }),
+	);
 	await openTeamTab(page, "team_page_tab_invitations");
 	await expect(
 		page.getByText(uiText("team_invitations_empty_title")),
