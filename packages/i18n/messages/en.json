@@ -1013,6 +1013,8 @@
 	"error_recipient_key_unverified": "The key of this person is not verified yet. Verify it before you share anything.",
 	"error_recipient_key_changed": "The key of this person has changed. Verify it again before you share anything.",
 	"error_image_refused": "This image cannot be used. Choose another one.",
+	"insecure_page_title": "Open Bittery over HTTPS",
+	"insecure_page_description": "This page came over plain HTTP from another computer. On such a page, browsers turn off the functions that protect your vault, so Bittery cannot run here. Ask the person who runs this server for its HTTPS address.",
 	"server_read_offline_title": "This page needs the server",
 	"server_read_offline_description": "The server could not be reached. This page is available again once you are back online.",
 	"server_read_failed_title": "This page could not be loaded",

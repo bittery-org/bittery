@@ -1013,6 +1013,8 @@
 	"error_recipient_key_unverified": "Der Schlüssel dieser Person ist noch nicht geprüft. Prüfe ihn, bevor du etwas teilst.",
 	"error_recipient_key_changed": "Der Schlüssel dieser Person hat sich geändert. Prüfe ihn erneut, bevor du etwas teilst.",
 	"error_image_refused": "Dieses Bild kann nicht verwendet werden. Wähle ein anderes.",
+	"insecure_page_title": "Öffne Bittery über HTTPS",
+	"insecure_page_description": "Diese Seite kam über einfaches HTTP von einem anderen Computer. Auf solchen Seiten schalten Browser die Funktionen ab, die deinen Tresor schützen. Deshalb kann Bittery hier nicht laufen. Frag die Person, die diesen Server betreibt, nach der HTTPS-Adresse.",
 	"server_read_offline_title": "Diese Seite braucht den Server",
 	"server_read_offline_description": "Der Server ist nicht erreichbar. Diese Seite ist wieder verfügbar, sobald du online bist.",
 	"server_read_failed_title": "Diese Seite konnte nicht geladen werden",
