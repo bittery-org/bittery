@@ -534,6 +534,8 @@ test("a share link needs a connection, and one whose answer was lost can be revo
 		await expect(page.getByTestId("share-link-value")).toHaveCount(0);
 	};
 
+	// Only an item that the Server has confirmed can be shared.
+	await expect(page.getByTestId("item-detail-status-pending")).toHaveCount(0);
 	await context.setOffline(true);
 	await requestLink();
 	await context.setOffline(false);
