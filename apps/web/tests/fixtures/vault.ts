@@ -332,10 +332,14 @@ export async function openItem(page: Page, title: string): Promise<void> {
  * trigger has no testid and is the pane's only ellipsis button.
  */
 export async function openItemMenu(page: Page): Promise<void> {
+	// Clicked while the previous menu is still closing, the trigger leaves it closed.
+	const menu = page.getByRole("menu");
+	await expect(menu).toHaveCount(0);
 	await page
 		.getByTestId("item-detail-pane")
 		.locator("button:has(svg.lucide-ellipsis)")
 		.click();
+	await expect(menu).toBeVisible();
 }
 
 function vaultIdFromUrl(page: Page): string {
