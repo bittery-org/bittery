@@ -1347,7 +1347,8 @@ async function withVaultArchive(
 					attachmentAuthority = {
 						id: metadata.attachmentId,
 						itemId: "item-existing",
-						vaultId: "vault-1",
+						vaultId: metadata.vaultId,
+						blobVaultId: metadata.vaultId,
 						storageKey: metadata.storageKey,
 						encryptedName: metadata.encryptedName,
 						encryptionIv: metadata.encryptionIv,
@@ -1378,6 +1379,7 @@ async function withVaultArchive(
 						attachmentId: "archive-attachment",
 						itemId: attachmentAuthority?.itemId,
 						vaultId: attachmentAuthority?.vaultId,
+						blobVaultId: attachmentAuthority?.blobVaultId,
 						storageKey: attachmentAuthority?.storageKey,
 						envelopeVersion: attachmentAuthority?.envelopeVersion,
 						uploadedBy: attachmentAuthority?.uploadedBy,
