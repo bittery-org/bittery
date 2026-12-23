@@ -54,4 +54,4 @@ Finished tickets and older specifications are in Git under the tag `planning-arc
 
 Before this branch reaches `main`: [135](issues/135-self-hosted-only.md).
 
-Later and separate: [102](issues/102-authenticated-invitations.md).
+Later and separate: [102](issues/102-authenticated-invitations.md), [140](issues/140-for-developers.md) for developers.
