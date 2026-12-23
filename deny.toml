@@ -27,11 +27,10 @@ db-urls = ["https://github.com/rustsec/advisory-db"]
 # Vulnerabilities always fail — that is the point of the gate.
 #
 # `unmaintained` is limited to crates the workspaces depend on directly, because
-# the transitive graph is dominated by things we cannot act on: Tauri v2 still
-# pulls the archived gtk-rs GTK3 bindings (RUSTSEC-2024-0411..0420) plus
-# `fxhash`, `proc-macro-error` and the `unic-*` family, and none of those have a
-# fix we can apply from this repo. Failing on them would mean a permanently red
-# gate, which is how gates get switched off. A crate *we* choose to depend on
+# the transitive graph contains things we cannot act on: the desktop tree still
+# pulls `zvariant` and `zbus_names`, UniFFI pulls `basic-toml`, and none of those
+# have a fix we can apply from this repo. Failing on them would mean a permanently
+# red gate, which is how gates get switched off. A crate *we* choose to depend on
 # going unmaintained is actionable, so that still fails.
 unmaintained = "workspace"
 

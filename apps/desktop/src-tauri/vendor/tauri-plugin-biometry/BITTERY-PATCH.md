@@ -1,14 +1,13 @@
 # Bittery Desktop patch
 
-This directory contains the Rust/build/platform inputs from the published
+This directory contains the desktop inputs from the published
 `tauri-plugin-biometry` 0.2.8 crate, under its original [MIT license](LICENSE).
 Upstream: [Choochmeque/tauri-plugin-biometry](https://github.com/Choochmeque/tauri-plugin-biometry),
 commit `49848154cfb6c34390316f190f9ce0bea23ca811` from the crate's `.cargo_vcs_info.json`.
 Published crate SHA-256:
 `d1d70628154316603585a1e82e41edac5f8a3946c045fb365c38c9ccc2255122`.
-The original package manifest is retained as `Cargo.toml.orig`. JavaScript package/build files
-and the upstream package's independent lockfiles are omitted; Desktop's existing Cargo lock owns
-resolution. Upstream data-store and cryptographic methods are preserved.
+JavaScript package/build files, the Android and iOS projects, the original package manifest and the
+upstream package's independent lockfiles are omitted; Desktop's existing Cargo lock owns resolution. Upstream data-store and cryptographic methods are preserved.
 
 Ticket 67 adds `PromptCancellation`, `authenticate_cancellable`, and `Error::code` for the native
 Rust Client Runtime adapter. Existing `authenticate` callers keep their API and behavior. The
@@ -26,7 +25,7 @@ A callback received after cancellation cannot become a successful Runtime unlock
 The plugin polls the cancellation signal while waiting for the native callback; its 10 ms polling
 interval is only native notification plumbing. No prompt timeout, retry, unlock grace, password
 re-entry rule, or other application policy is added. Linux remains unsupported by the existing
-plugin. Mobile APIs are unchanged and do not expose the new Desktop primitive.
+plugin.
 
 The native adapter owns a prompt permit through actual blocking-job completion and requests
 cancellation when Core cancels or drops its awaiting future. Unit tests exercise signal/drain and

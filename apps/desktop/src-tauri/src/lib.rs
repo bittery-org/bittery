@@ -2413,8 +2413,9 @@ mod tests {
         }
     }
 
-    /// The `wry` requirement each `tauri-runtime-wry` minor declares, keyed by
-    /// that minor and taken from the published manifests.
+    /// The `tauri-runtime` minor and the `wry` requirement that each
+    /// `tauri-runtime-wry` minor declares, taken from the published manifests.
+    /// The first two are usually the same, but 2.14 belongs to runtime 2.13.
     ///
     /// Cargo.lock records *resolved* versions and bare dependency names, never
     /// requirement ranges, so the declared `wry = "^0.55.0"` genuinely cannot
@@ -2425,8 +2426,12 @@ mod tests {
     /// An unrecognised `tauri-runtime-wry` minor is a hard failure rather than
     /// a silent pass: a minor bump is precisely the moment a human should
     /// re-check this pairing and extend the table.
-    const TAURI_RUNTIME_WRY_TO_WRY: &[(&str, &str)] =
-        &[("2.9", "^0.53.4"), ("2.10", "^0.54.0"), ("2.11", "^0.55.0")];
+    const TAURI_RUNTIME_WRY_TO_WRY: &[(&str, &str, &str)] = &[
+        ("2.9", "2.9", "^0.53.4"),
+        ("2.10", "2.10", "^0.54.0"),
+        ("2.11", "2.11", "^0.55.0"),
+        ("2.14", "2.13", "^0.58.2"),
+    ];
 
     fn parse_version(version: &str) -> Option<(u64, u64, u64)> {
         // Ignore any pre-release/build suffix; the tauri family does not use
@@ -2467,33 +2472,32 @@ mod tests {
         let runtime_wry = sole_locked_version(lock, "tauri-runtime-wry")?;
         let wry = sole_locked_version(lock, "wry")?;
 
-        if major_minor(&runtime) != major_minor(&runtime_wry) {
-            return Err(format!(
-                "Cargo.lock resolved tauri-runtime {runtime} against tauri-runtime-wry \
-                 {runtime_wry}. Upstream only supports these two crates at the same minor \
-                 version; a split does not compile (E0046: `eval_script_with_callback` is \
-                 unimplemented, E0277: `NewWindowHandler` is no longer `Sync`). Do not pin \
-                 one crate back -- re-resolve the whole family together from \
-                 apps/desktop/src-tauri, e.g. `cargo update -p tauri --precise <latest 2.x>`, \
-                 then re-run `cargo check --all-targets`."
-            ));
-        }
-
         let minor = major_minor(&runtime_wry);
-        let requirement = TAURI_RUNTIME_WRY_TO_WRY
+        let (_, runtime_minor, requirement) = TAURI_RUNTIME_WRY_TO_WRY
             .iter()
-            .find(|(known, _)| *known == minor)
-            .map(|(_, requirement)| *requirement)
+            .find(|(known, _, _)| *known == minor)
             .ok_or_else(|| {
                 format!(
-                    "This guard has no recorded `wry` requirement for tauri-runtime-wry \
-                     {runtime_wry}. Look up the `wry` requirement that tauri-runtime-wry \
+                    "This guard has no recorded `tauri-runtime` and `wry` requirements for \
+                     tauri-runtime-wry {runtime_wry}. Look up what tauri-runtime-wry \
                      {minor}.x declares (`cargo tree -p tauri-runtime-wry`, or its manifest on \
                      crates.io) and add it to TAURI_RUNTIME_WRY_TO_WRY. Do not delete this \
-                     check -- a tauri-runtime-wry minor bump is exactly when the wry pairing \
+                     check -- a tauri-runtime-wry minor bump is exactly when the pairing \
                      needs verifying."
                 )
             })?;
+
+        if major_minor(&runtime) != *runtime_minor {
+            return Err(format!(
+                "Cargo.lock resolved tauri-runtime {runtime} against tauri-runtime-wry \
+                 {runtime_wry}, which belongs to tauri-runtime {runtime_minor}.x. Such a split \
+                 does not compile (E0046: `eval_script_with_callback` is unimplemented, E0277: \
+                 `NewWindowHandler` is no longer `Sync`). Do not pin one crate back -- \
+                 re-resolve the whole family together from apps/desktop/src-tauri, e.g. \
+                 `cargo update -p tauri --precise <latest 2.x>`, then re-run \
+                 `cargo check --all-targets`."
+            ));
+        }
 
         let admitted = caret_admits(requirement, &wry).ok_or_else(|| {
             format!("could not compare wry {wry} against the requirement {requirement}")
@@ -2582,6 +2586,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
     #[test]
     fn tauri_family_guard_accepts_the_committed_combination() {
         assert!(tauri_family_is_coherent(&lock_fixture("2.11.3", "2.11.4", "0.55.1")).is_ok());
+        // Tauri 2.13.1 pairs two different minors.
+        assert!(tauri_family_is_coherent(&lock_fixture("2.13.1", "2.14.0", "0.58.2")).is_ok());
+        assert!(tauri_family_is_coherent(&lock_fixture("2.14.0", "2.14.0", "0.58.2")).is_err());
+        assert!(tauri_family_is_coherent(&lock_fixture("2.13.1", "2.14.0", "0.57.0")).is_err());
         // The pairing shipped on main before this bump.
         assert!(tauri_family_is_coherent(&lock_fixture("2.9.2", "2.9.3", "0.53.5")).is_ok());
     }

@@ -206,7 +206,7 @@ fn create_manifest_json(native_host_path: &Path) -> serde_json::Value {
 
 #[cfg(not(target_os = "windows"))]
 fn install_for_chrome(native_host_path: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    let home = dirs::home_dir().ok_or("Could not get home directory")?;
+    let home = std::env::home_dir().ok_or("Could not get home directory")?;
     let manifest_dir = home.join(CHROME_MANIFEST_DIR);
 
     // Check if Chrome is installed
@@ -229,7 +229,7 @@ fn install_for_chrome(native_host_path: &Path) -> Result<(), Box<dyn std::error:
 
 #[cfg(not(target_os = "windows"))]
 fn install_for_edge(native_host_path: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    let home = dirs::home_dir().ok_or("Could not get home directory")?;
+    let home = std::env::home_dir().ok_or("Could not get home directory")?;
     let manifest_dir = home.join(EDGE_MANIFEST_DIR);
 
     // Check if Edge is installed
@@ -252,7 +252,7 @@ fn install_for_edge(native_host_path: &Path) -> Result<(), Box<dyn std::error::E
 
 #[cfg(not(target_os = "windows"))]
 fn install_for_brave(native_host_path: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    let home = dirs::home_dir().ok_or("Could not get home directory")?;
+    let home = std::env::home_dir().ok_or("Could not get home directory")?;
     let manifest_dir = home.join(BRAVE_MANIFEST_DIR);
 
     // Check if Brave is installed
@@ -354,7 +354,7 @@ fn install_for_brave(native_host_path: &Path) -> Result<(), Box<dyn std::error::
 pub fn is_installed() -> bool {
     #[cfg(not(target_os = "windows"))]
     {
-        let home = match dirs::home_dir() {
+        let home = match std::env::home_dir() {
             Some(h) => h,
             None => return false,
         };
