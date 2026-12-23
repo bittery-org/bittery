@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { IDBFactory, IDBKeyRange, IDBObjectStore } from "fake-indexeddb";
-import { cases } from "../replica-adapter-cases.json";
+import adapterCases from "../replica-adapter-cases.json";
 import {
 	IndexedDbReplicaExecutor,
 	openReplicaDatabase,
@@ -53,8 +53,13 @@ const commit = (
 	},
 });
 
+type Case = {
+	name: string;
+	steps: { request: unknown; response: { rows?: unknown[] } }[];
+};
+
 // The Rust adapters run the same cases.
-for (const { name, steps } of cases) {
+for (const { name, steps } of adapterCases.cases as Case[]) {
 	test(`IndexedDB: ${name}`, async () => {
 		for (const { request, response } of steps)
 			expect(await invoke(request)).toEqual(sorted(response));
