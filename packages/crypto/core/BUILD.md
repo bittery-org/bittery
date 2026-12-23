@@ -11,9 +11,9 @@ source for the generated WASM bindings.
 - Node.js 26 and the repository's pinned pnpm version.
 - The repository dependencies installed with `pnpm install`.
 
-The WASM script checks for `wasm-bindgen-cli` 0.2.126 and installs that exact version with
+The WASM script checks for `wasm-bindgen-cli` 0.2.130 and installs that exact version with
 Cargo when it is missing or a different version is active. The ubrn generator, its
-JavaScript runtime, Prettier, and Binaryen 131.0.0 are exact dependencies of
+JavaScript runtime, Prettier, and Binaryen 132.0.0 are exact dependencies of
 `packages/crypto/wasm`. Binaryen runs `wasm-opt -Oz` after binding generation.
 
 ```bash

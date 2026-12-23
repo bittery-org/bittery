@@ -13,7 +13,7 @@ fi
 cd "$SCRIPT_DIR/../wasm"
 WASM_BINDINGS_OUTPUT="${WASM_BINDINGS_OUTPUT:-$PWD/generated/wasm-bindgen}"
 
-WASM_BINDGEN_VERSION="0.2.126"
+WASM_BINDGEN_VERSION="0.2.130"
 if ! command -v wasm-bindgen >/dev/null 2>&1 ||
 	[[ "$(wasm-bindgen --version)" != "wasm-bindgen ${WASM_BINDGEN_VERSION}" ]]; then
 	cargo install wasm-bindgen-cli --version "$WASM_BINDGEN_VERSION" --locked
@@ -44,6 +44,9 @@ cargo_features=()
 if [[ "${BITTERY_BINDING_TEST_HARNESS:-0}" == "1" ]]; then
 	cargo_features=(--features binding-test-harness)
 fi
+# Size matters more than speed in the browser. The generator writes `opt-level = 3` into the crate and
+# cannot merge the string "z" over that number, so the level is set here.
+export CARGO_PROFILE_RELEASE_OPT_LEVEL=z
 # macOS ships bash 3.2, where `set -u` rejects expanding an empty array.
 cargo build --manifest-path crate/Cargo.toml --release --target wasm32-unknown-unknown ${cargo_features[@]+"${cargo_features[@]}"}
 WASM_TARGET_ROOT="${CARGO_TARGET_DIR:-$PWD/crate/target}"

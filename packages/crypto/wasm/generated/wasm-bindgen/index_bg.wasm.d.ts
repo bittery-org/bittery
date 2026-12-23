@@ -385,6 +385,17 @@ export const uniffi_bittery_crypto_api_fn_func_build_passkey_attestation_object:
   c: number,
   d: number,
 ) => bigint;
+export const __wbg_get_rustcallstatus_code: (a: number) => number;
+export const __wbg_rustcallstatus_free: (a: number, b: number) => void;
+export const __wbg_set_rustcallstatus_code: (a: number, b: number) => void;
+export const __wbg_webclientruntime_free: (a: number, b: number) => void;
+export const rustcallstatus_error_buf: (a: number) => [number, number];
+export const rustcallstatus_new: () => number;
+export const rustcallstatus_set_error_buf: (
+  a: number,
+  b: number,
+  c: number,
+) => void;
 export const ubrn_ffi_bittery_crypto_api_rust_future_cancel_f32: (
   a: bigint,
 ) => void;
@@ -752,6 +763,13 @@ export const ubrn_uniffi_bittery_crypto_api_fn_func_encrypt_vault_key_with_muk: 
 export const ubrn_uniffi_bittery_crypto_api_fn_func_export_key: (
   a: bigint,
 ) => bigint;
+export const ubrn_uniffi_bittery_crypto_api_fn_func_generate_client_ephemeral: () => bigint;
+export const ubrn_uniffi_bittery_crypto_api_fn_func_generate_encryption_key: () => bigint;
+export const ubrn_uniffi_bittery_crypto_api_fn_func_generate_passkey_credential_id: () => bigint;
+export const ubrn_uniffi_bittery_crypto_api_fn_func_generate_passkey_keypair: () => bigint;
+export const ubrn_uniffi_bittery_crypto_api_fn_func_generate_recovery_key: () => bigint;
+export const ubrn_uniffi_bittery_crypto_api_fn_func_generate_rsa_key_pair: () => bigint;
+export const ubrn_uniffi_bittery_crypto_api_fn_func_generate_secret_key: () => bigint;
 export const ubrn_uniffi_bittery_crypto_api_fn_func_generate_srp_registration: (
   a: number,
   b: number,
@@ -773,10 +791,12 @@ export const ubrn_uniffi_bittery_crypto_api_fn_func_generate_totp_at: (
   f: bigint,
   g: bigint,
 ) => bigint;
+export const ubrn_uniffi_bittery_crypto_api_fn_func_generate_uuid: () => bigint;
 export const ubrn_uniffi_bittery_crypto_api_fn_func_import_key: (
   a: number,
   b: number,
 ) => bigint;
+export const ubrn_uniffi_bittery_crypto_api_fn_func_initialize: () => bigint;
 export const ubrn_uniffi_bittery_crypto_api_fn_func_re_encrypt_item: (
   a: number,
   b: number,
@@ -863,26 +883,6 @@ export const ubrn_uniffi_bittery_crypto_api_fn_method_srpserver_generate_ephemer
   b: number,
   c: number,
 ) => bigint;
-export const ubrn_uniffi_bittery_crypto_api_fn_func_generate_client_ephemeral: () => bigint;
-export const ubrn_uniffi_bittery_crypto_api_fn_func_generate_encryption_key: () => bigint;
-export const ubrn_uniffi_bittery_crypto_api_fn_func_generate_passkey_credential_id: () => bigint;
-export const ubrn_uniffi_bittery_crypto_api_fn_func_generate_passkey_keypair: () => bigint;
-export const ubrn_uniffi_bittery_crypto_api_fn_func_generate_recovery_key: () => bigint;
-export const ubrn_uniffi_bittery_crypto_api_fn_func_generate_rsa_key_pair: () => bigint;
-export const ubrn_uniffi_bittery_crypto_api_fn_func_generate_secret_key: () => bigint;
-export const ubrn_uniffi_bittery_crypto_api_fn_func_generate_uuid: () => bigint;
-export const ubrn_uniffi_bittery_crypto_api_fn_func_initialize: () => bigint;
-export const __wbg_get_rustcallstatus_code: (a: number) => number;
-export const __wbg_rustcallstatus_free: (a: number, b: number) => void;
-export const __wbg_set_rustcallstatus_code: (a: number, b: number) => void;
-export const rustcallstatus_error_buf: (a: number) => [number, number];
-export const rustcallstatus_new: () => number;
-export const rustcallstatus_set_error_buf: (
-  a: number,
-  b: number,
-  c: number,
-) => void;
-export const __wbg_webclientruntime_free: (a: number, b: number) => void;
 export const ffi_bittery_client_bindings_rust_future_cancel_f32: (
   a: bigint,
 ) => void;
@@ -2412,17 +2412,17 @@ export const ffi_bittery_crypto_api_rustbuffer_reserve: (
   c: bigint,
   d: number,
 ) => void;
-export const wasm_bindgen_a147777d0233c4f2___convert__closures_____invoke___wasm_bindgen_a147777d0233c4f2___JsValue__core_6a51abefd5362b2___result__Result_____wasm_bindgen_a147777d0233c4f2___JsError___true_: (
-  a: number,
-  b: number,
-  c: any,
-) => [number, number];
-export const wasm_bindgen_a147777d0233c4f2___convert__closures_____invoke___js_sys_88b279024ded34e6___Function_fn_wasm_bindgen_a147777d0233c4f2___JsValue_____wasm_bindgen_a147777d0233c4f2___sys__Undefined___js_sys_88b279024ded34e6___Function_fn_wasm_bindgen_a147777d0233c4f2___JsValue_____wasm_bindgen_a147777d0233c4f2___sys__Undefined_______true_: (
+export const wasm_bindgen_5049909734251a57___convert__closures_____invoke___js_sys_e3907983d50e2742___Function_fn_wasm_bindgen_5049909734251a57___JsValue_____wasm_bindgen_5049909734251a57___sys__Undefined___js_sys_e3907983d50e2742___Function_fn_wasm_bindgen_5049909734251a57___JsValue_____wasm_bindgen_5049909734251a57___sys__Undefined_______true_: (
   a: number,
   b: number,
   c: any,
   d: any,
 ) => void;
+export const wasm_bindgen_5049909734251a57___convert__closures_____invoke___wasm_bindgen_5049909734251a57___JsValue__core_6a51abefd5362b2___result__Result_____wasm_bindgen_5049909734251a57___JsError___true_: (
+  a: number,
+  b: number,
+  c: any,
+) => [number, number];
 export const __wbindgen_malloc: (a: number, b: number) => number;
 export const __wbindgen_realloc: (
   a: number,
@@ -2430,10 +2430,10 @@ export const __wbindgen_realloc: (
   c: number,
   d: number,
 ) => number;
+export const __wbindgen_free: (a: number, b: number, c: number) => void;
 export const __wbindgen_exn_store: (a: number) => void;
 export const __externref_table_alloc: () => number;
 export const __wbindgen_externrefs: WebAssembly.Table;
 export const __wbindgen_destroy_closure: (a: number, b: number) => void;
-export const __wbindgen_free: (a: number, b: number, c: number) => void;
 export const __externref_table_dealloc: (a: number) => void;
 export const __wbindgen_start: () => void;

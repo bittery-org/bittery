@@ -7,7 +7,7 @@ export class RustCallStatus {
   constructor();
   code: number;
   get errorBuf(): Uint8Array | undefined;
-  set errorBuf(value: Uint8Array | null | undefined);
+  set errorBuf(value: Uint8Array | number[] | null | undefined);
 }
 
 export class WebClientRuntime {
@@ -451,9 +451,9 @@ export function ubrn_uniffi_bittery_crypto_api_fn_free_srpserver(
 ): void;
 
 export function ubrn_uniffi_bittery_crypto_api_fn_func_build_passkey_attestation_object(
-  rp_id: Uint8Array,
-  credential_id_base64: Uint8Array,
-  cose_public_key_base64: Uint8Array,
+  rp_id: Uint8Array | number[],
+  credential_id_base64: Uint8Array | number[],
+  cose_public_key_base64: Uint8Array | number[],
   sign_count: number,
 ): bigint;
 
@@ -462,51 +462,51 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_clone_key(
 ): bigint;
 
 export function ubrn_uniffi_bittery_crypto_api_fn_func_decrypt(
-  data: Uint8Array,
+  data: Uint8Array | number[],
   key: bigint,
-  context: Uint8Array,
+  context: Uint8Array | number[],
 ): bigint;
 
 export function ubrn_uniffi_bittery_crypto_api_fn_func_decrypt_many(
-  requests: Uint8Array,
+  requests: Uint8Array | number[],
 ): bigint;
 
 export function ubrn_uniffi_bittery_crypto_api_fn_func_decrypt_master_key(
-  data: Uint8Array,
-  recovery_key: Uint8Array,
-  email: Uint8Array,
+  data: Uint8Array | number[],
+  recovery_key: Uint8Array | number[],
+  email: Uint8Array | number[],
 ): bigint;
 
 export function ubrn_uniffi_bittery_crypto_api_fn_func_decrypt_rsa_wrapped_key(
-  ciphertext: Uint8Array,
-  encrypted_private_key: Uint8Array,
+  ciphertext: Uint8Array | number[],
+  encrypted_private_key: Uint8Array | number[],
   private_key_wrapping_key: bigint,
-  private_key_context: Uint8Array,
+  private_key_context: Uint8Array | number[],
 ): bigint;
 
 export function ubrn_uniffi_bittery_crypto_api_fn_func_derive_client_session(
-  client_ephemeral_secret: Uint8Array,
-  challenge: Uint8Array,
-  password: Uint8Array,
+  client_ephemeral_secret: Uint8Array | number[],
+  challenge: Uint8Array | number[],
+  password: Uint8Array | number[],
 ): bigint;
 
 export function ubrn_uniffi_bittery_crypto_api_fn_func_derive_keys(
-  account_password: Uint8Array,
-  secret_key: Uint8Array,
-  email: Uint8Array,
-  profile: Uint8Array,
+  account_password: Uint8Array | number[],
+  secret_key: Uint8Array | number[],
+  email: Uint8Array | number[],
+  profile: Uint8Array | number[],
 ): bigint;
 
 export function ubrn_uniffi_bittery_crypto_api_fn_func_derive_keys_from_master_key(
   master_key: bigint,
-  email: Uint8Array,
+  email: Uint8Array | number[],
 ): bigint;
 
 export function ubrn_uniffi_bittery_crypto_api_fn_func_derive_master_key(
-  account_password: Uint8Array,
-  secret_key: Uint8Array,
-  email: Uint8Array,
-  profile: Uint8Array,
+  account_password: Uint8Array | number[],
+  secret_key: Uint8Array | number[],
+  email: Uint8Array | number[],
+  profile: Uint8Array | number[],
 ): bigint;
 
 export function ubrn_uniffi_bittery_crypto_api_fn_func_derive_srp_password(
@@ -518,27 +518,27 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_destroy_key(
 ): bigint;
 
 export function ubrn_uniffi_bittery_crypto_api_fn_func_encrypt(
-  plaintext: Uint8Array,
+  plaintext: Uint8Array | number[],
   key: bigint,
-  context: Uint8Array,
+  context: Uint8Array | number[],
 ): bigint;
 
 export function ubrn_uniffi_bittery_crypto_api_fn_func_encrypt_master_key(
   master_key: bigint,
-  recovery_key: Uint8Array,
-  email: Uint8Array,
+  recovery_key: Uint8Array | number[],
+  email: Uint8Array | number[],
 ): bigint;
 
 export function ubrn_uniffi_bittery_crypto_api_fn_func_encrypt_vault_key_for_member(
   vault_key: bigint,
-  member_public_key_pem: Uint8Array,
+  member_public_key_pem: Uint8Array | number[],
 ): bigint;
 
 export function ubrn_uniffi_bittery_crypto_api_fn_func_encrypt_vault_key_with_muk(
   vault_key: bigint,
   master_unlock_key: bigint,
-  vault_id: Uint8Array,
-  user_id: Uint8Array,
+  vault_id: Uint8Array | number[],
+  user_id: Uint8Array | number[],
   key_version: bigint,
 ): bigint;
 
@@ -561,19 +561,19 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_generate_rsa_key_pair(): 
 export function ubrn_uniffi_bittery_crypto_api_fn_func_generate_secret_key(): bigint;
 
 export function ubrn_uniffi_bittery_crypto_api_fn_func_generate_srp_registration(
-  password: Uint8Array,
+  password: Uint8Array | number[],
 ): bigint;
 
 export function ubrn_uniffi_bittery_crypto_api_fn_func_generate_totp(
-  secret: Uint8Array,
-  algorithm: Uint8Array,
+  secret: Uint8Array | number[],
+  algorithm: Uint8Array | number[],
   digits: number,
   period: bigint,
 ): bigint;
 
 export function ubrn_uniffi_bittery_crypto_api_fn_func_generate_totp_at(
-  secret: Uint8Array,
-  algorithm: Uint8Array,
+  secret: Uint8Array | number[],
+  algorithm: Uint8Array | number[],
   digits: number,
   period: bigint,
   timestamp: bigint,
@@ -582,77 +582,77 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_generate_totp_at(
 export function ubrn_uniffi_bittery_crypto_api_fn_func_generate_uuid(): bigint;
 
 export function ubrn_uniffi_bittery_crypto_api_fn_func_import_key(
-  key: Uint8Array,
+  key: Uint8Array | number[],
 ): bigint;
 
 export function ubrn_uniffi_bittery_crypto_api_fn_func_initialize(): bigint;
 
 export function ubrn_uniffi_bittery_crypto_api_fn_func_re_encrypt_item(
-  item: Uint8Array,
+  item: Uint8Array | number[],
   old_vault_key: bigint,
   new_vault_key: bigint,
 ): bigint;
 
 export function ubrn_uniffi_bittery_crypto_api_fn_func_rewrap_attachment_key(
-  encrypted_attachment_key: Uint8Array,
+  encrypted_attachment_key: Uint8Array | number[],
   old_vault_key: bigint,
   new_vault_key: bigint,
-  old_context: Uint8Array,
-  new_context: Uint8Array,
+  old_context: Uint8Array | number[],
+  new_context: Uint8Array | number[],
 ): bigint;
 
 export function ubrn_uniffi_bittery_crypto_api_fn_func_rsa_decrypt(
-  ciphertext: Uint8Array,
-  private_key_pem: Uint8Array,
+  ciphertext: Uint8Array | number[],
+  private_key_pem: Uint8Array | number[],
 ): bigint;
 
 export function ubrn_uniffi_bittery_crypto_api_fn_func_rsa_encrypt(
-  plaintext: Uint8Array,
-  public_key_pem: Uint8Array,
+  plaintext: Uint8Array | number[],
+  public_key_pem: Uint8Array | number[],
 ): bigint;
 
 export function ubrn_uniffi_bittery_crypto_api_fn_func_sign_passkey_assertion(
-  private_key_base64: Uint8Array,
-  rp_id: Uint8Array,
-  client_data_hash_base64: Uint8Array,
+  private_key_base64: Uint8Array | number[],
+  rp_id: Uint8Array | number[],
+  client_data_hash_base64: Uint8Array | number[],
   sign_count: number,
 ): bigint;
 
 export function ubrn_uniffi_bittery_crypto_api_fn_func_unwrap_key(
-  data: Uint8Array,
+  data: Uint8Array | number[],
   wrapping_key: bigint,
-  context: Uint8Array,
+  context: Uint8Array | number[],
 ): bigint;
 
 export function ubrn_uniffi_bittery_crypto_api_fn_func_validate_recovery_key(
-  recovery_key: Uint8Array,
+  recovery_key: Uint8Array | number[],
 ): bigint;
 
 export function ubrn_uniffi_bittery_crypto_api_fn_func_validate_secret_key(
-  secret_key: Uint8Array,
+  secret_key: Uint8Array | number[],
 ): bigint;
 
 export function ubrn_uniffi_bittery_crypto_api_fn_func_verify_server_session(
-  client_public_ephemeral: Uint8Array,
-  session: Uint8Array,
-  server_session_proof: Uint8Array,
+  client_public_ephemeral: Uint8Array | number[],
+  session: Uint8Array | number[],
+  server_session_proof: Uint8Array | number[],
 ): bigint;
 
 export function ubrn_uniffi_bittery_crypto_api_fn_func_wrap_key(
   key: bigint,
   wrapping_key: bigint,
-  context: Uint8Array,
+  context: Uint8Array | number[],
 ): bigint;
 
 export function ubrn_uniffi_bittery_crypto_api_fn_method_srpclient_derive_safe_private_key(
   ptr: bigint,
-  salt: Uint8Array,
-  password: Uint8Array,
+  salt: Uint8Array | number[],
+  password: Uint8Array | number[],
 ): bigint;
 
 export function ubrn_uniffi_bittery_crypto_api_fn_method_srpclient_derive_verifier(
   ptr: bigint,
-  private_key: Uint8Array,
+  private_key: Uint8Array | number[],
 ): bigint;
 
 export function ubrn_uniffi_bittery_crypto_api_fn_method_srpclient_generate_salt(
@@ -661,7 +661,7 @@ export function ubrn_uniffi_bittery_crypto_api_fn_method_srpclient_generate_salt
 
 export function ubrn_uniffi_bittery_crypto_api_fn_method_srpserver_generate_ephemeral(
   ptr: bigint,
-  verifier: Uint8Array,
+  verifier: Uint8Array | number[],
 ): bigint;
 
 export type InitInput =
@@ -1045,6 +1045,17 @@ export interface InitOutput {
     c: number,
     d: number,
   ) => bigint;
+  readonly __wbg_get_rustcallstatus_code: (a: number) => number;
+  readonly __wbg_rustcallstatus_free: (a: number, b: number) => void;
+  readonly __wbg_set_rustcallstatus_code: (a: number, b: number) => void;
+  readonly __wbg_webclientruntime_free: (a: number, b: number) => void;
+  readonly rustcallstatus_error_buf: (a: number) => [number, number];
+  readonly rustcallstatus_new: () => number;
+  readonly rustcallstatus_set_error_buf: (
+    a: number,
+    b: number,
+    c: number,
+  ) => void;
   readonly ubrn_ffi_bittery_crypto_api_rust_future_cancel_f32: (
     a: bigint,
   ) => void;
@@ -1408,6 +1419,13 @@ export interface InitOutput {
   readonly ubrn_uniffi_bittery_crypto_api_fn_func_export_key: (
     a: bigint,
   ) => bigint;
+  readonly ubrn_uniffi_bittery_crypto_api_fn_func_generate_client_ephemeral: () => bigint;
+  readonly ubrn_uniffi_bittery_crypto_api_fn_func_generate_encryption_key: () => bigint;
+  readonly ubrn_uniffi_bittery_crypto_api_fn_func_generate_passkey_credential_id: () => bigint;
+  readonly ubrn_uniffi_bittery_crypto_api_fn_func_generate_passkey_keypair: () => bigint;
+  readonly ubrn_uniffi_bittery_crypto_api_fn_func_generate_recovery_key: () => bigint;
+  readonly ubrn_uniffi_bittery_crypto_api_fn_func_generate_rsa_key_pair: () => bigint;
+  readonly ubrn_uniffi_bittery_crypto_api_fn_func_generate_secret_key: () => bigint;
   readonly ubrn_uniffi_bittery_crypto_api_fn_func_generate_srp_registration: (
     a: number,
     b: number,
@@ -1429,10 +1447,12 @@ export interface InitOutput {
     f: bigint,
     g: bigint,
   ) => bigint;
+  readonly ubrn_uniffi_bittery_crypto_api_fn_func_generate_uuid: () => bigint;
   readonly ubrn_uniffi_bittery_crypto_api_fn_func_import_key: (
     a: number,
     b: number,
   ) => bigint;
+  readonly ubrn_uniffi_bittery_crypto_api_fn_func_initialize: () => bigint;
   readonly ubrn_uniffi_bittery_crypto_api_fn_func_re_encrypt_item: (
     a: number,
     b: number,
@@ -1519,26 +1539,6 @@ export interface InitOutput {
     b: number,
     c: number,
   ) => bigint;
-  readonly ubrn_uniffi_bittery_crypto_api_fn_func_generate_client_ephemeral: () => bigint;
-  readonly ubrn_uniffi_bittery_crypto_api_fn_func_generate_encryption_key: () => bigint;
-  readonly ubrn_uniffi_bittery_crypto_api_fn_func_generate_passkey_credential_id: () => bigint;
-  readonly ubrn_uniffi_bittery_crypto_api_fn_func_generate_passkey_keypair: () => bigint;
-  readonly ubrn_uniffi_bittery_crypto_api_fn_func_generate_recovery_key: () => bigint;
-  readonly ubrn_uniffi_bittery_crypto_api_fn_func_generate_rsa_key_pair: () => bigint;
-  readonly ubrn_uniffi_bittery_crypto_api_fn_func_generate_secret_key: () => bigint;
-  readonly ubrn_uniffi_bittery_crypto_api_fn_func_generate_uuid: () => bigint;
-  readonly ubrn_uniffi_bittery_crypto_api_fn_func_initialize: () => bigint;
-  readonly __wbg_get_rustcallstatus_code: (a: number) => number;
-  readonly __wbg_rustcallstatus_free: (a: number, b: number) => void;
-  readonly __wbg_set_rustcallstatus_code: (a: number, b: number) => void;
-  readonly rustcallstatus_error_buf: (a: number) => [number, number];
-  readonly rustcallstatus_new: () => number;
-  readonly rustcallstatus_set_error_buf: (
-    a: number,
-    b: number,
-    c: number,
-  ) => void;
-  readonly __wbg_webclientruntime_free: (a: number, b: number) => void;
   readonly ffi_bittery_client_bindings_rust_future_cancel_f32: (
     a: bigint,
   ) => void;
@@ -3064,17 +3064,17 @@ export interface InitOutput {
     c: bigint,
     d: number,
   ) => void;
-  readonly wasm_bindgen_a147777d0233c4f2___convert__closures_____invoke___wasm_bindgen_a147777d0233c4f2___JsValue__core_6a51abefd5362b2___result__Result_____wasm_bindgen_a147777d0233c4f2___JsError___true_: (
-    a: number,
-    b: number,
-    c: any,
-  ) => [number, number];
-  readonly wasm_bindgen_a147777d0233c4f2___convert__closures_____invoke___js_sys_88b279024ded34e6___Function_fn_wasm_bindgen_a147777d0233c4f2___JsValue_____wasm_bindgen_a147777d0233c4f2___sys__Undefined___js_sys_88b279024ded34e6___Function_fn_wasm_bindgen_a147777d0233c4f2___JsValue_____wasm_bindgen_a147777d0233c4f2___sys__Undefined_______true_: (
+  readonly wasm_bindgen_5049909734251a57___convert__closures_____invoke___js_sys_e3907983d50e2742___Function_fn_wasm_bindgen_5049909734251a57___JsValue_____wasm_bindgen_5049909734251a57___sys__Undefined___js_sys_e3907983d50e2742___Function_fn_wasm_bindgen_5049909734251a57___JsValue_____wasm_bindgen_5049909734251a57___sys__Undefined_______true_: (
     a: number,
     b: number,
     c: any,
     d: any,
   ) => void;
+  readonly wasm_bindgen_5049909734251a57___convert__closures_____invoke___wasm_bindgen_5049909734251a57___JsValue__core_6a51abefd5362b2___result__Result_____wasm_bindgen_5049909734251a57___JsError___true_: (
+    a: number,
+    b: number,
+    c: any,
+  ) => [number, number];
   readonly __wbindgen_malloc: (a: number, b: number) => number;
   readonly __wbindgen_realloc: (
     a: number,
@@ -3082,11 +3082,11 @@ export interface InitOutput {
     c: number,
     d: number,
   ) => number;
+  readonly __wbindgen_free: (a: number, b: number, c: number) => void;
   readonly __wbindgen_exn_store: (a: number) => void;
   readonly __externref_table_alloc: () => number;
   readonly __wbindgen_externrefs: WebAssembly.Table;
   readonly __wbindgen_destroy_closure: (a: number, b: number) => void;
-  readonly __wbindgen_free: (a: number, b: number, c: number) => void;
   readonly __externref_table_dealloc: (a: number) => void;
   readonly __wbindgen_start: () => void;
 }

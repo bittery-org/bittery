@@ -38,7 +38,7 @@ export class RustCallStatus {
     return this;
   }
   /**
-   * @param {Uint8Array | null} [bytes]
+   * @param {Uint8Array | number[] | null} [bytes]
    */
   set errorBuf(bytes) {
     var ptr0 = isLikeNone(bytes)
@@ -80,18 +80,29 @@ export class WebClientRuntime {
    * @returns {Promise<void>}
    */
   beginVaultImageAcceptance(account_id, operation_id) {
-    const ptr0 = passStringToWasm0(
-      account_id,
-      wasm.__wbindgen_malloc,
-      wasm.__wbindgen_realloc,
-    );
-    const len0 = WASM_VECTOR_LEN;
-    const ptr1 = passStringToWasm0(
-      operation_id,
-      wasm.__wbindgen_malloc,
-      wasm.__wbindgen_realloc,
-    );
-    const len1 = WASM_VECTOR_LEN;
+    let ptr0, len0, ptr1, len1;
+    try {
+      ptr0 = passStringToWasm0(
+        account_id,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc,
+      );
+      len0 = WASM_VECTOR_LEN;
+      ptr1 = passStringToWasm0(
+        operation_id,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc,
+      );
+      len1 = WASM_VECTOR_LEN;
+    } catch (e) {
+      if (ptr1) {
+        wasm.__wbindgen_free(ptr1, len1 * 1, 1);
+      }
+      if (ptr0) {
+        wasm.__wbindgen_free(ptr0, len0 * 1, 1);
+      }
+      throw e;
+    }
     const ret = wasm.webclientruntime_beginVaultImageAcceptance(
       this.__wbg_ptr,
       ptr0,
@@ -159,18 +170,29 @@ export class WebClientRuntime {
    * @returns {Promise<void>}
    */
   endVaultImageAcceptance(account_id, operation_id) {
-    const ptr0 = passStringToWasm0(
-      account_id,
-      wasm.__wbindgen_malloc,
-      wasm.__wbindgen_realloc,
-    );
-    const len0 = WASM_VECTOR_LEN;
-    const ptr1 = passStringToWasm0(
-      operation_id,
-      wasm.__wbindgen_malloc,
-      wasm.__wbindgen_realloc,
-    );
-    const len1 = WASM_VECTOR_LEN;
+    let ptr0, len0, ptr1, len1;
+    try {
+      ptr0 = passStringToWasm0(
+        account_id,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc,
+      );
+      len0 = WASM_VECTOR_LEN;
+      ptr1 = passStringToWasm0(
+        operation_id,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc,
+      );
+      len1 = WASM_VECTOR_LEN;
+    } catch (e) {
+      if (ptr1) {
+        wasm.__wbindgen_free(ptr1, len1 * 1, 1);
+      }
+      if (ptr0) {
+        wasm.__wbindgen_free(ptr0, len0 * 1, 1);
+      }
+      throw e;
+    }
     const ret = wasm.webclientruntime_endVaultImageAcceptance(
       this.__wbg_ptr,
       ptr0,
@@ -185,18 +207,29 @@ export class WebClientRuntime {
    * @param {string} output_lease_id
    */
   finish_vault_export_output(observation_id, output_lease_id) {
-    const ptr0 = passStringToWasm0(
-      observation_id,
-      wasm.__wbindgen_malloc,
-      wasm.__wbindgen_realloc,
-    );
-    const len0 = WASM_VECTOR_LEN;
-    const ptr1 = passStringToWasm0(
-      output_lease_id,
-      wasm.__wbindgen_malloc,
-      wasm.__wbindgen_realloc,
-    );
-    const len1 = WASM_VECTOR_LEN;
+    let ptr0, len0, ptr1, len1;
+    try {
+      ptr0 = passStringToWasm0(
+        observation_id,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc,
+      );
+      len0 = WASM_VECTOR_LEN;
+      ptr1 = passStringToWasm0(
+        output_lease_id,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc,
+      );
+      len1 = WASM_VECTOR_LEN;
+    } catch (e) {
+      if (ptr1) {
+        wasm.__wbindgen_free(ptr1, len1 * 1, 1);
+      }
+      if (ptr0) {
+        wasm.__wbindgen_free(ptr0, len0 * 1, 1);
+      }
+      throw e;
+    }
     const ret = wasm.webclientruntime_finish_vault_export_output(
       this.__wbg_ptr,
       ptr0,
@@ -269,18 +302,29 @@ export class WebClientRuntime {
    * @param {Function | null} [control_callback]
    */
   observe_json(observation_id, request_json, callback, control_callback) {
-    const ptr0 = passStringToWasm0(
-      observation_id,
-      wasm.__wbindgen_malloc,
-      wasm.__wbindgen_realloc,
-    );
-    const len0 = WASM_VECTOR_LEN;
-    const ptr1 = passStringToWasm0(
-      request_json,
-      wasm.__wbindgen_malloc,
-      wasm.__wbindgen_realloc,
-    );
-    const len1 = WASM_VECTOR_LEN;
+    let ptr0, len0, ptr1, len1;
+    try {
+      ptr0 = passStringToWasm0(
+        observation_id,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc,
+      );
+      len0 = WASM_VECTOR_LEN;
+      ptr1 = passStringToWasm0(
+        request_json,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc,
+      );
+      len1 = WASM_VECTOR_LEN;
+    } catch (e) {
+      if (ptr1) {
+        wasm.__wbindgen_free(ptr1, len1 * 1, 1);
+      }
+      if (ptr0) {
+        wasm.__wbindgen_free(ptr0, len0 * 1, 1);
+      }
+      throw e;
+    }
     const ret = wasm.webclientruntime_observe_json(
       this.__wbg_ptr,
       ptr0,
@@ -320,42 +364,66 @@ export class WebClientRuntime {
     content_type,
     byte_length,
   ) {
-    const ptr0 = passStringToWasm0(
-      runtime_incarnation,
-      wasm.__wbindgen_malloc,
-      wasm.__wbindgen_realloc,
-    );
-    const len0 = WASM_VECTOR_LEN;
-    const ptr1 = passStringToWasm0(
-      account_id,
-      wasm.__wbindgen_malloc,
-      wasm.__wbindgen_realloc,
-    );
-    const len1 = WASM_VECTOR_LEN;
-    const ptr2 = passStringToWasm0(
-      operation_id,
-      wasm.__wbindgen_malloc,
-      wasm.__wbindgen_realloc,
-    );
-    const len2 = WASM_VECTOR_LEN;
-    const ptr3 = passStringToWasm0(
-      vault_id,
-      wasm.__wbindgen_malloc,
-      wasm.__wbindgen_realloc,
-    );
-    const len3 = WASM_VECTOR_LEN;
-    const ptr4 = passStringToWasm0(
-      capability_id,
-      wasm.__wbindgen_malloc,
-      wasm.__wbindgen_realloc,
-    );
-    const len4 = WASM_VECTOR_LEN;
-    const ptr5 = passStringToWasm0(
-      content_type,
-      wasm.__wbindgen_malloc,
-      wasm.__wbindgen_realloc,
-    );
-    const len5 = WASM_VECTOR_LEN;
+    const val7 = BigInt.asIntN(64, byte_length);
+    let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5;
+    try {
+      ptr0 = passStringToWasm0(
+        runtime_incarnation,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc,
+      );
+      len0 = WASM_VECTOR_LEN;
+      ptr1 = passStringToWasm0(
+        account_id,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc,
+      );
+      len1 = WASM_VECTOR_LEN;
+      ptr2 = passStringToWasm0(
+        operation_id,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc,
+      );
+      len2 = WASM_VECTOR_LEN;
+      ptr3 = passStringToWasm0(
+        vault_id,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc,
+      );
+      len3 = WASM_VECTOR_LEN;
+      ptr4 = passStringToWasm0(
+        capability_id,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc,
+      );
+      len4 = WASM_VECTOR_LEN;
+      ptr5 = passStringToWasm0(
+        content_type,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc,
+      );
+      len5 = WASM_VECTOR_LEN;
+    } catch (e) {
+      if (ptr5) {
+        wasm.__wbindgen_free(ptr5, len5 * 1, 1);
+      }
+      if (ptr4) {
+        wasm.__wbindgen_free(ptr4, len4 * 1, 1);
+      }
+      if (ptr3) {
+        wasm.__wbindgen_free(ptr3, len3 * 1, 1);
+      }
+      if (ptr2) {
+        wasm.__wbindgen_free(ptr2, len2 * 1, 1);
+      }
+      if (ptr1) {
+        wasm.__wbindgen_free(ptr1, len1 * 1, 1);
+      }
+      if (ptr0) {
+        wasm.__wbindgen_free(ptr0, len0 * 1, 1);
+      }
+      throw e;
+    }
     const ret = wasm.webclientruntime_prepareVaultImageForOperation(
       this.__wbg_ptr,
       ptr0,
@@ -370,7 +438,7 @@ export class WebClientRuntime {
       len4,
       ptr5,
       len5,
-      byte_length,
+      val7,
     );
     return ret;
   }
@@ -380,18 +448,29 @@ export class WebClientRuntime {
    * @returns {Promise<string>}
    */
   request_json(request_id, request_json) {
-    const ptr0 = passStringToWasm0(
-      request_id,
-      wasm.__wbindgen_malloc,
-      wasm.__wbindgen_realloc,
-    );
-    const len0 = WASM_VECTOR_LEN;
-    const ptr1 = passStringToWasm0(
-      request_json,
-      wasm.__wbindgen_malloc,
-      wasm.__wbindgen_realloc,
-    );
-    const len1 = WASM_VECTOR_LEN;
+    let ptr0, len0, ptr1, len1;
+    try {
+      ptr0 = passStringToWasm0(
+        request_id,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc,
+      );
+      len0 = WASM_VECTOR_LEN;
+      ptr1 = passStringToWasm0(
+        request_json,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc,
+      );
+      len1 = WASM_VECTOR_LEN;
+    } catch (e) {
+      if (ptr1) {
+        wasm.__wbindgen_free(ptr1, len1 * 1, 1);
+      }
+      if (ptr0) {
+        wasm.__wbindgen_free(ptr0, len0 * 1, 1);
+      }
+      throw e;
+    }
     const ret = wasm.webclientruntime_request_json(
       this.__wbg_ptr,
       ptr0,
@@ -466,30 +545,47 @@ export class WebClientRuntime {
     vault_image_source_executor,
     runtime_incarnation,
   ) {
-    const ptr0 = passStringToWasm0(
-      client_id,
-      wasm.__wbindgen_malloc,
-      wasm.__wbindgen_realloc,
-    );
-    const len0 = WASM_VECTOR_LEN;
-    const ptr1 = passStringToWasm0(
-      platform,
-      wasm.__wbindgen_malloc,
-      wasm.__wbindgen_realloc,
-    );
-    const len1 = WASM_VECTOR_LEN;
-    const ptr2 = passStringToWasm0(
-      version,
-      wasm.__wbindgen_malloc,
-      wasm.__wbindgen_realloc,
-    );
-    const len2 = WASM_VECTOR_LEN;
-    const ptr3 = passStringToWasm0(
-      runtime_incarnation,
-      wasm.__wbindgen_malloc,
-      wasm.__wbindgen_realloc,
-    );
-    const len3 = WASM_VECTOR_LEN;
+    let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3;
+    try {
+      ptr0 = passStringToWasm0(
+        client_id,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc,
+      );
+      len0 = WASM_VECTOR_LEN;
+      ptr1 = passStringToWasm0(
+        platform,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc,
+      );
+      len1 = WASM_VECTOR_LEN;
+      ptr2 = passStringToWasm0(
+        version,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc,
+      );
+      len2 = WASM_VECTOR_LEN;
+      ptr3 = passStringToWasm0(
+        runtime_incarnation,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc,
+      );
+      len3 = WASM_VECTOR_LEN;
+    } catch (e) {
+      if (ptr3) {
+        wasm.__wbindgen_free(ptr3, len3 * 1, 1);
+      }
+      if (ptr2) {
+        wasm.__wbindgen_free(ptr2, len2 * 1, 1);
+      }
+      if (ptr1) {
+        wasm.__wbindgen_free(ptr1, len1 * 1, 1);
+      }
+      if (ptr0) {
+        wasm.__wbindgen_free(ptr0, len0 * 1, 1);
+      }
+      throw e;
+    }
     const ret = wasm.webclientruntime_withConfiguredAttachmentMovePreparation(
       replica_invoke,
       platform_storage_invoke,
@@ -537,24 +633,38 @@ export class WebClientRuntime {
     platform,
     version,
   ) {
-    const ptr0 = passStringToWasm0(
-      client_id,
-      wasm.__wbindgen_malloc,
-      wasm.__wbindgen_realloc,
-    );
-    const len0 = WASM_VECTOR_LEN;
-    const ptr1 = passStringToWasm0(
-      platform,
-      wasm.__wbindgen_malloc,
-      wasm.__wbindgen_realloc,
-    );
-    const len1 = WASM_VECTOR_LEN;
-    const ptr2 = passStringToWasm0(
-      version,
-      wasm.__wbindgen_malloc,
-      wasm.__wbindgen_realloc,
-    );
-    const len2 = WASM_VECTOR_LEN;
+    let ptr0, len0, ptr1, len1, ptr2, len2;
+    try {
+      ptr0 = passStringToWasm0(
+        client_id,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc,
+      );
+      len0 = WASM_VECTOR_LEN;
+      ptr1 = passStringToWasm0(
+        platform,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc,
+      );
+      len1 = WASM_VECTOR_LEN;
+      ptr2 = passStringToWasm0(
+        version,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc,
+      );
+      len2 = WASM_VECTOR_LEN;
+    } catch (e) {
+      if (ptr2) {
+        wasm.__wbindgen_free(ptr2, len2 * 1, 1);
+      }
+      if (ptr1) {
+        wasm.__wbindgen_free(ptr1, len1 * 1, 1);
+      }
+      if (ptr0) {
+        wasm.__wbindgen_free(ptr0, len0 * 1, 1);
+      }
+      throw e;
+    }
     const ret = wasm.webclientruntime_withConfiguredExecutors(
       replica_invoke,
       platform_storage_invoke,
@@ -1717,9 +1827,9 @@ export function ubrn_uniffi_bittery_crypto_api_fn_free_srpserver(
 }
 
 /**
- * @param {Uint8Array} rp_id
- * @param {Uint8Array} credential_id_base64
- * @param {Uint8Array} cose_public_key_base64
+ * @param {Uint8Array | number[]} rp_id
+ * @param {Uint8Array | number[]} credential_id_base64
+ * @param {Uint8Array | number[]} cose_public_key_base64
  * @param {number} sign_count
  * @returns {bigint}
  */
@@ -1729,15 +1839,27 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_build_passkey_attestation
   cose_public_key_base64,
   sign_count,
 ) {
-  const ptr0 = passArray8ToWasm0(rp_id, wasm.__wbindgen_malloc);
-  const len0 = WASM_VECTOR_LEN;
-  const ptr1 = passArray8ToWasm0(credential_id_base64, wasm.__wbindgen_malloc);
-  const len1 = WASM_VECTOR_LEN;
-  const ptr2 = passArray8ToWasm0(
-    cose_public_key_base64,
-    wasm.__wbindgen_malloc,
-  );
-  const len2 = WASM_VECTOR_LEN;
+  const val4 = +sign_count;
+  let ptr0, len0, ptr1, len1, ptr2, len2;
+  try {
+    ptr0 = passArray8ToWasm0(rp_id, wasm.__wbindgen_malloc);
+    len0 = WASM_VECTOR_LEN;
+    ptr1 = passArray8ToWasm0(credential_id_base64, wasm.__wbindgen_malloc);
+    len1 = WASM_VECTOR_LEN;
+    ptr2 = passArray8ToWasm0(cose_public_key_base64, wasm.__wbindgen_malloc);
+    len2 = WASM_VECTOR_LEN;
+  } catch (e) {
+    if (ptr2) {
+      wasm.__wbindgen_free(ptr2, len2 * 1, 1);
+    }
+    if (ptr1) {
+      wasm.__wbindgen_free(ptr1, len1 * 1, 1);
+    }
+    if (ptr0) {
+      wasm.__wbindgen_free(ptr0, len0 * 1, 1);
+    }
+    throw e;
+  }
   const ret =
     wasm.ubrn_uniffi_bittery_crypto_api_fn_func_build_passkey_attestation_object(
       ptr0,
@@ -1746,7 +1868,7 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_build_passkey_attestation
       len1,
       ptr2,
       len2,
-      sign_count,
+      val4,
     );
   return BigInt.asUintN(64, ret);
 }
@@ -1761,9 +1883,9 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_clone_key(key) {
 }
 
 /**
- * @param {Uint8Array} data
+ * @param {Uint8Array | number[]} data
  * @param {bigint} key
- * @param {Uint8Array} context
+ * @param {Uint8Array | number[]} context
  * @returns {bigint}
  */
 export function ubrn_uniffi_bittery_crypto_api_fn_func_decrypt(
@@ -1771,14 +1893,26 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_decrypt(
   key,
   context,
 ) {
-  const ptr0 = passArray8ToWasm0(data, wasm.__wbindgen_malloc);
-  const len0 = WASM_VECTOR_LEN;
-  const ptr1 = passArray8ToWasm0(context, wasm.__wbindgen_malloc);
-  const len1 = WASM_VECTOR_LEN;
+  const val3 = BigInt.asIntN(64, key);
+  let ptr0, len0, ptr1, len1;
+  try {
+    ptr0 = passArray8ToWasm0(data, wasm.__wbindgen_malloc);
+    len0 = WASM_VECTOR_LEN;
+    ptr1 = passArray8ToWasm0(context, wasm.__wbindgen_malloc);
+    len1 = WASM_VECTOR_LEN;
+  } catch (e) {
+    if (ptr1) {
+      wasm.__wbindgen_free(ptr1, len1 * 1, 1);
+    }
+    if (ptr0) {
+      wasm.__wbindgen_free(ptr0, len0 * 1, 1);
+    }
+    throw e;
+  }
   const ret = wasm.ubrn_uniffi_bittery_crypto_api_fn_func_decrypt(
     ptr0,
     len0,
-    key,
+    val3,
     ptr1,
     len1,
   );
@@ -1786,7 +1920,7 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_decrypt(
 }
 
 /**
- * @param {Uint8Array} requests
+ * @param {Uint8Array | number[]} requests
  * @returns {bigint}
  */
 export function ubrn_uniffi_bittery_crypto_api_fn_func_decrypt_many(requests) {
@@ -1800,9 +1934,9 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_decrypt_many(requests) {
 }
 
 /**
- * @param {Uint8Array} data
- * @param {Uint8Array} recovery_key
- * @param {Uint8Array} email
+ * @param {Uint8Array | number[]} data
+ * @param {Uint8Array | number[]} recovery_key
+ * @param {Uint8Array | number[]} email
  * @returns {bigint}
  */
 export function ubrn_uniffi_bittery_crypto_api_fn_func_decrypt_master_key(
@@ -1810,12 +1944,26 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_decrypt_master_key(
   recovery_key,
   email,
 ) {
-  const ptr0 = passArray8ToWasm0(data, wasm.__wbindgen_malloc);
-  const len0 = WASM_VECTOR_LEN;
-  const ptr1 = passArray8ToWasm0(recovery_key, wasm.__wbindgen_malloc);
-  const len1 = WASM_VECTOR_LEN;
-  const ptr2 = passArray8ToWasm0(email, wasm.__wbindgen_malloc);
-  const len2 = WASM_VECTOR_LEN;
+  let ptr0, len0, ptr1, len1, ptr2, len2;
+  try {
+    ptr0 = passArray8ToWasm0(data, wasm.__wbindgen_malloc);
+    len0 = WASM_VECTOR_LEN;
+    ptr1 = passArray8ToWasm0(recovery_key, wasm.__wbindgen_malloc);
+    len1 = WASM_VECTOR_LEN;
+    ptr2 = passArray8ToWasm0(email, wasm.__wbindgen_malloc);
+    len2 = WASM_VECTOR_LEN;
+  } catch (e) {
+    if (ptr2) {
+      wasm.__wbindgen_free(ptr2, len2 * 1, 1);
+    }
+    if (ptr1) {
+      wasm.__wbindgen_free(ptr1, len1 * 1, 1);
+    }
+    if (ptr0) {
+      wasm.__wbindgen_free(ptr0, len0 * 1, 1);
+    }
+    throw e;
+  }
   const ret = wasm.ubrn_uniffi_bittery_crypto_api_fn_func_decrypt_master_key(
     ptr0,
     len0,
@@ -1828,10 +1976,10 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_decrypt_master_key(
 }
 
 /**
- * @param {Uint8Array} ciphertext
- * @param {Uint8Array} encrypted_private_key
+ * @param {Uint8Array | number[]} ciphertext
+ * @param {Uint8Array | number[]} encrypted_private_key
  * @param {bigint} private_key_wrapping_key
- * @param {Uint8Array} private_key_context
+ * @param {Uint8Array | number[]} private_key_context
  * @returns {bigint}
  */
 export function ubrn_uniffi_bittery_crypto_api_fn_func_decrypt_rsa_wrapped_key(
@@ -1840,19 +1988,34 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_decrypt_rsa_wrapped_key(
   private_key_wrapping_key,
   private_key_context,
 ) {
-  const ptr0 = passArray8ToWasm0(ciphertext, wasm.__wbindgen_malloc);
-  const len0 = WASM_VECTOR_LEN;
-  const ptr1 = passArray8ToWasm0(encrypted_private_key, wasm.__wbindgen_malloc);
-  const len1 = WASM_VECTOR_LEN;
-  const ptr2 = passArray8ToWasm0(private_key_context, wasm.__wbindgen_malloc);
-  const len2 = WASM_VECTOR_LEN;
+  const val4 = BigInt.asIntN(64, private_key_wrapping_key);
+  let ptr0, len0, ptr1, len1, ptr2, len2;
+  try {
+    ptr0 = passArray8ToWasm0(ciphertext, wasm.__wbindgen_malloc);
+    len0 = WASM_VECTOR_LEN;
+    ptr1 = passArray8ToWasm0(encrypted_private_key, wasm.__wbindgen_malloc);
+    len1 = WASM_VECTOR_LEN;
+    ptr2 = passArray8ToWasm0(private_key_context, wasm.__wbindgen_malloc);
+    len2 = WASM_VECTOR_LEN;
+  } catch (e) {
+    if (ptr2) {
+      wasm.__wbindgen_free(ptr2, len2 * 1, 1);
+    }
+    if (ptr1) {
+      wasm.__wbindgen_free(ptr1, len1 * 1, 1);
+    }
+    if (ptr0) {
+      wasm.__wbindgen_free(ptr0, len0 * 1, 1);
+    }
+    throw e;
+  }
   const ret =
     wasm.ubrn_uniffi_bittery_crypto_api_fn_func_decrypt_rsa_wrapped_key(
       ptr0,
       len0,
       ptr1,
       len1,
-      private_key_wrapping_key,
+      val4,
       ptr2,
       len2,
     );
@@ -1860,9 +2023,9 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_decrypt_rsa_wrapped_key(
 }
 
 /**
- * @param {Uint8Array} client_ephemeral_secret
- * @param {Uint8Array} challenge
- * @param {Uint8Array} password
+ * @param {Uint8Array | number[]} client_ephemeral_secret
+ * @param {Uint8Array | number[]} challenge
+ * @param {Uint8Array | number[]} password
  * @returns {bigint}
  */
 export function ubrn_uniffi_bittery_crypto_api_fn_func_derive_client_session(
@@ -1870,15 +2033,26 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_derive_client_session(
   challenge,
   password,
 ) {
-  const ptr0 = passArray8ToWasm0(
-    client_ephemeral_secret,
-    wasm.__wbindgen_malloc,
-  );
-  const len0 = WASM_VECTOR_LEN;
-  const ptr1 = passArray8ToWasm0(challenge, wasm.__wbindgen_malloc);
-  const len1 = WASM_VECTOR_LEN;
-  const ptr2 = passArray8ToWasm0(password, wasm.__wbindgen_malloc);
-  const len2 = WASM_VECTOR_LEN;
+  let ptr0, len0, ptr1, len1, ptr2, len2;
+  try {
+    ptr0 = passArray8ToWasm0(client_ephemeral_secret, wasm.__wbindgen_malloc);
+    len0 = WASM_VECTOR_LEN;
+    ptr1 = passArray8ToWasm0(challenge, wasm.__wbindgen_malloc);
+    len1 = WASM_VECTOR_LEN;
+    ptr2 = passArray8ToWasm0(password, wasm.__wbindgen_malloc);
+    len2 = WASM_VECTOR_LEN;
+  } catch (e) {
+    if (ptr2) {
+      wasm.__wbindgen_free(ptr2, len2 * 1, 1);
+    }
+    if (ptr1) {
+      wasm.__wbindgen_free(ptr1, len1 * 1, 1);
+    }
+    if (ptr0) {
+      wasm.__wbindgen_free(ptr0, len0 * 1, 1);
+    }
+    throw e;
+  }
   const ret = wasm.ubrn_uniffi_bittery_crypto_api_fn_func_derive_client_session(
     ptr0,
     len0,
@@ -1891,10 +2065,10 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_derive_client_session(
 }
 
 /**
- * @param {Uint8Array} account_password
- * @param {Uint8Array} secret_key
- * @param {Uint8Array} email
- * @param {Uint8Array} profile
+ * @param {Uint8Array | number[]} account_password
+ * @param {Uint8Array | number[]} secret_key
+ * @param {Uint8Array | number[]} email
+ * @param {Uint8Array | number[]} profile
  * @returns {bigint}
  */
 export function ubrn_uniffi_bittery_crypto_api_fn_func_derive_keys(
@@ -1903,14 +2077,31 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_derive_keys(
   email,
   profile,
 ) {
-  const ptr0 = passArray8ToWasm0(account_password, wasm.__wbindgen_malloc);
-  const len0 = WASM_VECTOR_LEN;
-  const ptr1 = passArray8ToWasm0(secret_key, wasm.__wbindgen_malloc);
-  const len1 = WASM_VECTOR_LEN;
-  const ptr2 = passArray8ToWasm0(email, wasm.__wbindgen_malloc);
-  const len2 = WASM_VECTOR_LEN;
-  const ptr3 = passArray8ToWasm0(profile, wasm.__wbindgen_malloc);
-  const len3 = WASM_VECTOR_LEN;
+  let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3;
+  try {
+    ptr0 = passArray8ToWasm0(account_password, wasm.__wbindgen_malloc);
+    len0 = WASM_VECTOR_LEN;
+    ptr1 = passArray8ToWasm0(secret_key, wasm.__wbindgen_malloc);
+    len1 = WASM_VECTOR_LEN;
+    ptr2 = passArray8ToWasm0(email, wasm.__wbindgen_malloc);
+    len2 = WASM_VECTOR_LEN;
+    ptr3 = passArray8ToWasm0(profile, wasm.__wbindgen_malloc);
+    len3 = WASM_VECTOR_LEN;
+  } catch (e) {
+    if (ptr3) {
+      wasm.__wbindgen_free(ptr3, len3 * 1, 1);
+    }
+    if (ptr2) {
+      wasm.__wbindgen_free(ptr2, len2 * 1, 1);
+    }
+    if (ptr1) {
+      wasm.__wbindgen_free(ptr1, len1 * 1, 1);
+    }
+    if (ptr0) {
+      wasm.__wbindgen_free(ptr0, len0 * 1, 1);
+    }
+    throw e;
+  }
   const ret = wasm.ubrn_uniffi_bittery_crypto_api_fn_func_derive_keys(
     ptr0,
     len0,
@@ -1926,18 +2117,19 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_derive_keys(
 
 /**
  * @param {bigint} master_key
- * @param {Uint8Array} email
+ * @param {Uint8Array | number[]} email
  * @returns {bigint}
  */
 export function ubrn_uniffi_bittery_crypto_api_fn_func_derive_keys_from_master_key(
   master_key,
   email,
 ) {
+  const val2 = BigInt.asIntN(64, master_key);
   const ptr0 = passArray8ToWasm0(email, wasm.__wbindgen_malloc);
   const len0 = WASM_VECTOR_LEN;
   const ret =
     wasm.ubrn_uniffi_bittery_crypto_api_fn_func_derive_keys_from_master_key(
-      master_key,
+      val2,
       ptr0,
       len0,
     );
@@ -1945,10 +2137,10 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_derive_keys_from_master_k
 }
 
 /**
- * @param {Uint8Array} account_password
- * @param {Uint8Array} secret_key
- * @param {Uint8Array} email
- * @param {Uint8Array} profile
+ * @param {Uint8Array | number[]} account_password
+ * @param {Uint8Array | number[]} secret_key
+ * @param {Uint8Array | number[]} email
+ * @param {Uint8Array | number[]} profile
  * @returns {bigint}
  */
 export function ubrn_uniffi_bittery_crypto_api_fn_func_derive_master_key(
@@ -1957,14 +2149,31 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_derive_master_key(
   email,
   profile,
 ) {
-  const ptr0 = passArray8ToWasm0(account_password, wasm.__wbindgen_malloc);
-  const len0 = WASM_VECTOR_LEN;
-  const ptr1 = passArray8ToWasm0(secret_key, wasm.__wbindgen_malloc);
-  const len1 = WASM_VECTOR_LEN;
-  const ptr2 = passArray8ToWasm0(email, wasm.__wbindgen_malloc);
-  const len2 = WASM_VECTOR_LEN;
-  const ptr3 = passArray8ToWasm0(profile, wasm.__wbindgen_malloc);
-  const len3 = WASM_VECTOR_LEN;
+  let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3;
+  try {
+    ptr0 = passArray8ToWasm0(account_password, wasm.__wbindgen_malloc);
+    len0 = WASM_VECTOR_LEN;
+    ptr1 = passArray8ToWasm0(secret_key, wasm.__wbindgen_malloc);
+    len1 = WASM_VECTOR_LEN;
+    ptr2 = passArray8ToWasm0(email, wasm.__wbindgen_malloc);
+    len2 = WASM_VECTOR_LEN;
+    ptr3 = passArray8ToWasm0(profile, wasm.__wbindgen_malloc);
+    len3 = WASM_VECTOR_LEN;
+  } catch (e) {
+    if (ptr3) {
+      wasm.__wbindgen_free(ptr3, len3 * 1, 1);
+    }
+    if (ptr2) {
+      wasm.__wbindgen_free(ptr2, len2 * 1, 1);
+    }
+    if (ptr1) {
+      wasm.__wbindgen_free(ptr1, len1 * 1, 1);
+    }
+    if (ptr0) {
+      wasm.__wbindgen_free(ptr0, len0 * 1, 1);
+    }
+    throw e;
+  }
   const ret = wasm.ubrn_uniffi_bittery_crypto_api_fn_func_derive_master_key(
     ptr0,
     len0,
@@ -2000,9 +2209,9 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_destroy_key(key) {
 }
 
 /**
- * @param {Uint8Array} plaintext
+ * @param {Uint8Array | number[]} plaintext
  * @param {bigint} key
- * @param {Uint8Array} context
+ * @param {Uint8Array | number[]} context
  * @returns {bigint}
  */
 export function ubrn_uniffi_bittery_crypto_api_fn_func_encrypt(
@@ -2010,14 +2219,26 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_encrypt(
   key,
   context,
 ) {
-  const ptr0 = passArray8ToWasm0(plaintext, wasm.__wbindgen_malloc);
-  const len0 = WASM_VECTOR_LEN;
-  const ptr1 = passArray8ToWasm0(context, wasm.__wbindgen_malloc);
-  const len1 = WASM_VECTOR_LEN;
+  const val3 = BigInt.asIntN(64, key);
+  let ptr0, len0, ptr1, len1;
+  try {
+    ptr0 = passArray8ToWasm0(plaintext, wasm.__wbindgen_malloc);
+    len0 = WASM_VECTOR_LEN;
+    ptr1 = passArray8ToWasm0(context, wasm.__wbindgen_malloc);
+    len1 = WASM_VECTOR_LEN;
+  } catch (e) {
+    if (ptr1) {
+      wasm.__wbindgen_free(ptr1, len1 * 1, 1);
+    }
+    if (ptr0) {
+      wasm.__wbindgen_free(ptr0, len0 * 1, 1);
+    }
+    throw e;
+  }
   const ret = wasm.ubrn_uniffi_bittery_crypto_api_fn_func_encrypt(
     ptr0,
     len0,
-    key,
+    val3,
     ptr1,
     len1,
   );
@@ -2026,8 +2247,8 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_encrypt(
 
 /**
  * @param {bigint} master_key
- * @param {Uint8Array} recovery_key
- * @param {Uint8Array} email
+ * @param {Uint8Array | number[]} recovery_key
+ * @param {Uint8Array | number[]} email
  * @returns {bigint}
  */
 export function ubrn_uniffi_bittery_crypto_api_fn_func_encrypt_master_key(
@@ -2035,12 +2256,24 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_encrypt_master_key(
   recovery_key,
   email,
 ) {
-  const ptr0 = passArray8ToWasm0(recovery_key, wasm.__wbindgen_malloc);
-  const len0 = WASM_VECTOR_LEN;
-  const ptr1 = passArray8ToWasm0(email, wasm.__wbindgen_malloc);
-  const len1 = WASM_VECTOR_LEN;
+  const val3 = BigInt.asIntN(64, master_key);
+  let ptr0, len0, ptr1, len1;
+  try {
+    ptr0 = passArray8ToWasm0(recovery_key, wasm.__wbindgen_malloc);
+    len0 = WASM_VECTOR_LEN;
+    ptr1 = passArray8ToWasm0(email, wasm.__wbindgen_malloc);
+    len1 = WASM_VECTOR_LEN;
+  } catch (e) {
+    if (ptr1) {
+      wasm.__wbindgen_free(ptr1, len1 * 1, 1);
+    }
+    if (ptr0) {
+      wasm.__wbindgen_free(ptr0, len0 * 1, 1);
+    }
+    throw e;
+  }
   const ret = wasm.ubrn_uniffi_bittery_crypto_api_fn_func_encrypt_master_key(
-    master_key,
+    val3,
     ptr0,
     len0,
     ptr1,
@@ -2051,18 +2284,19 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_encrypt_master_key(
 
 /**
  * @param {bigint} vault_key
- * @param {Uint8Array} member_public_key_pem
+ * @param {Uint8Array | number[]} member_public_key_pem
  * @returns {bigint}
  */
 export function ubrn_uniffi_bittery_crypto_api_fn_func_encrypt_vault_key_for_member(
   vault_key,
   member_public_key_pem,
 ) {
+  const val2 = BigInt.asIntN(64, vault_key);
   const ptr0 = passArray8ToWasm0(member_public_key_pem, wasm.__wbindgen_malloc);
   const len0 = WASM_VECTOR_LEN;
   const ret =
     wasm.ubrn_uniffi_bittery_crypto_api_fn_func_encrypt_vault_key_for_member(
-      vault_key,
+      val2,
       ptr0,
       len0,
     );
@@ -2072,8 +2306,8 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_encrypt_vault_key_for_mem
 /**
  * @param {bigint} vault_key
  * @param {bigint} master_unlock_key
- * @param {Uint8Array} vault_id
- * @param {Uint8Array} user_id
+ * @param {Uint8Array | number[]} vault_id
+ * @param {Uint8Array | number[]} user_id
  * @param {bigint} key_version
  * @returns {bigint}
  */
@@ -2084,19 +2318,33 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_encrypt_vault_key_with_mu
   user_id,
   key_version,
 ) {
-  const ptr0 = passArray8ToWasm0(vault_id, wasm.__wbindgen_malloc);
-  const len0 = WASM_VECTOR_LEN;
-  const ptr1 = passArray8ToWasm0(user_id, wasm.__wbindgen_malloc);
-  const len1 = WASM_VECTOR_LEN;
+  const val3 = BigInt.asIntN(64, vault_key);
+  const val4 = BigInt.asIntN(64, master_unlock_key);
+  const val5 = BigInt.asIntN(64, key_version);
+  let ptr0, len0, ptr1, len1;
+  try {
+    ptr0 = passArray8ToWasm0(vault_id, wasm.__wbindgen_malloc);
+    len0 = WASM_VECTOR_LEN;
+    ptr1 = passArray8ToWasm0(user_id, wasm.__wbindgen_malloc);
+    len1 = WASM_VECTOR_LEN;
+  } catch (e) {
+    if (ptr1) {
+      wasm.__wbindgen_free(ptr1, len1 * 1, 1);
+    }
+    if (ptr0) {
+      wasm.__wbindgen_free(ptr0, len0 * 1, 1);
+    }
+    throw e;
+  }
   const ret =
     wasm.ubrn_uniffi_bittery_crypto_api_fn_func_encrypt_vault_key_with_muk(
-      vault_key,
-      master_unlock_key,
+      val3,
+      val4,
       ptr0,
       len0,
       ptr1,
       len1,
-      key_version,
+      val5,
     );
   return BigInt.asUintN(64, ret);
 }
@@ -2173,7 +2421,7 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_generate_secret_key() {
 }
 
 /**
- * @param {Uint8Array} password
+ * @param {Uint8Array | number[]} password
  * @returns {bigint}
  */
 export function ubrn_uniffi_bittery_crypto_api_fn_func_generate_srp_registration(
@@ -2190,8 +2438,8 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_generate_srp_registration
 }
 
 /**
- * @param {Uint8Array} secret
- * @param {Uint8Array} algorithm
+ * @param {Uint8Array | number[]} secret
+ * @param {Uint8Array | number[]} algorithm
  * @param {number} digits
  * @param {bigint} period
  * @returns {bigint}
@@ -2202,24 +2450,37 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_generate_totp(
   digits,
   period,
 ) {
-  const ptr0 = passArray8ToWasm0(secret, wasm.__wbindgen_malloc);
-  const len0 = WASM_VECTOR_LEN;
-  const ptr1 = passArray8ToWasm0(algorithm, wasm.__wbindgen_malloc);
-  const len1 = WASM_VECTOR_LEN;
+  const val3 = +digits;
+  const val4 = BigInt.asIntN(64, period);
+  let ptr0, len0, ptr1, len1;
+  try {
+    ptr0 = passArray8ToWasm0(secret, wasm.__wbindgen_malloc);
+    len0 = WASM_VECTOR_LEN;
+    ptr1 = passArray8ToWasm0(algorithm, wasm.__wbindgen_malloc);
+    len1 = WASM_VECTOR_LEN;
+  } catch (e) {
+    if (ptr1) {
+      wasm.__wbindgen_free(ptr1, len1 * 1, 1);
+    }
+    if (ptr0) {
+      wasm.__wbindgen_free(ptr0, len0 * 1, 1);
+    }
+    throw e;
+  }
   const ret = wasm.ubrn_uniffi_bittery_crypto_api_fn_func_generate_totp(
     ptr0,
     len0,
     ptr1,
     len1,
-    digits,
-    period,
+    val3,
+    val4,
   );
   return BigInt.asUintN(64, ret);
 }
 
 /**
- * @param {Uint8Array} secret
- * @param {Uint8Array} algorithm
+ * @param {Uint8Array | number[]} secret
+ * @param {Uint8Array | number[]} algorithm
  * @param {number} digits
  * @param {bigint} period
  * @param {bigint} timestamp
@@ -2232,18 +2493,32 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_generate_totp_at(
   period,
   timestamp,
 ) {
-  const ptr0 = passArray8ToWasm0(secret, wasm.__wbindgen_malloc);
-  const len0 = WASM_VECTOR_LEN;
-  const ptr1 = passArray8ToWasm0(algorithm, wasm.__wbindgen_malloc);
-  const len1 = WASM_VECTOR_LEN;
+  const val3 = +digits;
+  const val4 = BigInt.asIntN(64, period);
+  const val5 = BigInt.asIntN(64, timestamp);
+  let ptr0, len0, ptr1, len1;
+  try {
+    ptr0 = passArray8ToWasm0(secret, wasm.__wbindgen_malloc);
+    len0 = WASM_VECTOR_LEN;
+    ptr1 = passArray8ToWasm0(algorithm, wasm.__wbindgen_malloc);
+    len1 = WASM_VECTOR_LEN;
+  } catch (e) {
+    if (ptr1) {
+      wasm.__wbindgen_free(ptr1, len1 * 1, 1);
+    }
+    if (ptr0) {
+      wasm.__wbindgen_free(ptr0, len0 * 1, 1);
+    }
+    throw e;
+  }
   const ret = wasm.ubrn_uniffi_bittery_crypto_api_fn_func_generate_totp_at(
     ptr0,
     len0,
     ptr1,
     len1,
-    digits,
-    period,
-    timestamp,
+    val3,
+    val4,
+    val5,
   );
   return BigInt.asUintN(64, ret);
 }
@@ -2257,7 +2532,7 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_generate_uuid() {
 }
 
 /**
- * @param {Uint8Array} key
+ * @param {Uint8Array | number[]} key
  * @returns {bigint}
  */
 export function ubrn_uniffi_bittery_crypto_api_fn_func_import_key(key) {
@@ -2279,7 +2554,7 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_initialize() {
 }
 
 /**
- * @param {Uint8Array} item
+ * @param {Uint8Array | number[]} item
  * @param {bigint} old_vault_key
  * @param {bigint} new_vault_key
  * @returns {bigint}
@@ -2289,23 +2564,25 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_re_encrypt_item(
   old_vault_key,
   new_vault_key,
 ) {
+  const val2 = BigInt.asIntN(64, old_vault_key);
+  const val3 = BigInt.asIntN(64, new_vault_key);
   const ptr0 = passArray8ToWasm0(item, wasm.__wbindgen_malloc);
   const len0 = WASM_VECTOR_LEN;
   const ret = wasm.ubrn_uniffi_bittery_crypto_api_fn_func_re_encrypt_item(
     ptr0,
     len0,
-    old_vault_key,
-    new_vault_key,
+    val2,
+    val3,
   );
   return BigInt.asUintN(64, ret);
 }
 
 /**
- * @param {Uint8Array} encrypted_attachment_key
+ * @param {Uint8Array | number[]} encrypted_attachment_key
  * @param {bigint} old_vault_key
  * @param {bigint} new_vault_key
- * @param {Uint8Array} old_context
- * @param {Uint8Array} new_context
+ * @param {Uint8Array | number[]} old_context
+ * @param {Uint8Array | number[]} new_context
  * @returns {bigint}
  */
 export function ubrn_uniffi_bittery_crypto_api_fn_func_rewrap_attachment_key(
@@ -2315,20 +2592,33 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_rewrap_attachment_key(
   old_context,
   new_context,
 ) {
-  const ptr0 = passArray8ToWasm0(
-    encrypted_attachment_key,
-    wasm.__wbindgen_malloc,
-  );
-  const len0 = WASM_VECTOR_LEN;
-  const ptr1 = passArray8ToWasm0(old_context, wasm.__wbindgen_malloc);
-  const len1 = WASM_VECTOR_LEN;
-  const ptr2 = passArray8ToWasm0(new_context, wasm.__wbindgen_malloc);
-  const len2 = WASM_VECTOR_LEN;
+  const val4 = BigInt.asIntN(64, old_vault_key);
+  const val5 = BigInt.asIntN(64, new_vault_key);
+  let ptr0, len0, ptr1, len1, ptr2, len2;
+  try {
+    ptr0 = passArray8ToWasm0(encrypted_attachment_key, wasm.__wbindgen_malloc);
+    len0 = WASM_VECTOR_LEN;
+    ptr1 = passArray8ToWasm0(old_context, wasm.__wbindgen_malloc);
+    len1 = WASM_VECTOR_LEN;
+    ptr2 = passArray8ToWasm0(new_context, wasm.__wbindgen_malloc);
+    len2 = WASM_VECTOR_LEN;
+  } catch (e) {
+    if (ptr2) {
+      wasm.__wbindgen_free(ptr2, len2 * 1, 1);
+    }
+    if (ptr1) {
+      wasm.__wbindgen_free(ptr1, len1 * 1, 1);
+    }
+    if (ptr0) {
+      wasm.__wbindgen_free(ptr0, len0 * 1, 1);
+    }
+    throw e;
+  }
   const ret = wasm.ubrn_uniffi_bittery_crypto_api_fn_func_rewrap_attachment_key(
     ptr0,
     len0,
-    old_vault_key,
-    new_vault_key,
+    val4,
+    val5,
     ptr1,
     len1,
     ptr2,
@@ -2338,18 +2628,29 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_rewrap_attachment_key(
 }
 
 /**
- * @param {Uint8Array} ciphertext
- * @param {Uint8Array} private_key_pem
+ * @param {Uint8Array | number[]} ciphertext
+ * @param {Uint8Array | number[]} private_key_pem
  * @returns {bigint}
  */
 export function ubrn_uniffi_bittery_crypto_api_fn_func_rsa_decrypt(
   ciphertext,
   private_key_pem,
 ) {
-  const ptr0 = passArray8ToWasm0(ciphertext, wasm.__wbindgen_malloc);
-  const len0 = WASM_VECTOR_LEN;
-  const ptr1 = passArray8ToWasm0(private_key_pem, wasm.__wbindgen_malloc);
-  const len1 = WASM_VECTOR_LEN;
+  let ptr0, len0, ptr1, len1;
+  try {
+    ptr0 = passArray8ToWasm0(ciphertext, wasm.__wbindgen_malloc);
+    len0 = WASM_VECTOR_LEN;
+    ptr1 = passArray8ToWasm0(private_key_pem, wasm.__wbindgen_malloc);
+    len1 = WASM_VECTOR_LEN;
+  } catch (e) {
+    if (ptr1) {
+      wasm.__wbindgen_free(ptr1, len1 * 1, 1);
+    }
+    if (ptr0) {
+      wasm.__wbindgen_free(ptr0, len0 * 1, 1);
+    }
+    throw e;
+  }
   const ret = wasm.ubrn_uniffi_bittery_crypto_api_fn_func_rsa_decrypt(
     ptr0,
     len0,
@@ -2360,18 +2661,29 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_rsa_decrypt(
 }
 
 /**
- * @param {Uint8Array} plaintext
- * @param {Uint8Array} public_key_pem
+ * @param {Uint8Array | number[]} plaintext
+ * @param {Uint8Array | number[]} public_key_pem
  * @returns {bigint}
  */
 export function ubrn_uniffi_bittery_crypto_api_fn_func_rsa_encrypt(
   plaintext,
   public_key_pem,
 ) {
-  const ptr0 = passArray8ToWasm0(plaintext, wasm.__wbindgen_malloc);
-  const len0 = WASM_VECTOR_LEN;
-  const ptr1 = passArray8ToWasm0(public_key_pem, wasm.__wbindgen_malloc);
-  const len1 = WASM_VECTOR_LEN;
+  let ptr0, len0, ptr1, len1;
+  try {
+    ptr0 = passArray8ToWasm0(plaintext, wasm.__wbindgen_malloc);
+    len0 = WASM_VECTOR_LEN;
+    ptr1 = passArray8ToWasm0(public_key_pem, wasm.__wbindgen_malloc);
+    len1 = WASM_VECTOR_LEN;
+  } catch (e) {
+    if (ptr1) {
+      wasm.__wbindgen_free(ptr1, len1 * 1, 1);
+    }
+    if (ptr0) {
+      wasm.__wbindgen_free(ptr0, len0 * 1, 1);
+    }
+    throw e;
+  }
   const ret = wasm.ubrn_uniffi_bittery_crypto_api_fn_func_rsa_encrypt(
     ptr0,
     len0,
@@ -2382,9 +2694,9 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_rsa_encrypt(
 }
 
 /**
- * @param {Uint8Array} private_key_base64
- * @param {Uint8Array} rp_id
- * @param {Uint8Array} client_data_hash_base64
+ * @param {Uint8Array | number[]} private_key_base64
+ * @param {Uint8Array | number[]} rp_id
+ * @param {Uint8Array | number[]} client_data_hash_base64
  * @param {number} sign_count
  * @returns {bigint}
  */
@@ -2394,15 +2706,27 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_sign_passkey_assertion(
   client_data_hash_base64,
   sign_count,
 ) {
-  const ptr0 = passArray8ToWasm0(private_key_base64, wasm.__wbindgen_malloc);
-  const len0 = WASM_VECTOR_LEN;
-  const ptr1 = passArray8ToWasm0(rp_id, wasm.__wbindgen_malloc);
-  const len1 = WASM_VECTOR_LEN;
-  const ptr2 = passArray8ToWasm0(
-    client_data_hash_base64,
-    wasm.__wbindgen_malloc,
-  );
-  const len2 = WASM_VECTOR_LEN;
+  const val4 = +sign_count;
+  let ptr0, len0, ptr1, len1, ptr2, len2;
+  try {
+    ptr0 = passArray8ToWasm0(private_key_base64, wasm.__wbindgen_malloc);
+    len0 = WASM_VECTOR_LEN;
+    ptr1 = passArray8ToWasm0(rp_id, wasm.__wbindgen_malloc);
+    len1 = WASM_VECTOR_LEN;
+    ptr2 = passArray8ToWasm0(client_data_hash_base64, wasm.__wbindgen_malloc);
+    len2 = WASM_VECTOR_LEN;
+  } catch (e) {
+    if (ptr2) {
+      wasm.__wbindgen_free(ptr2, len2 * 1, 1);
+    }
+    if (ptr1) {
+      wasm.__wbindgen_free(ptr1, len1 * 1, 1);
+    }
+    if (ptr0) {
+      wasm.__wbindgen_free(ptr0, len0 * 1, 1);
+    }
+    throw e;
+  }
   const ret =
     wasm.ubrn_uniffi_bittery_crypto_api_fn_func_sign_passkey_assertion(
       ptr0,
@@ -2411,15 +2735,15 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_sign_passkey_assertion(
       len1,
       ptr2,
       len2,
-      sign_count,
+      val4,
     );
   return BigInt.asUintN(64, ret);
 }
 
 /**
- * @param {Uint8Array} data
+ * @param {Uint8Array | number[]} data
  * @param {bigint} wrapping_key
- * @param {Uint8Array} context
+ * @param {Uint8Array | number[]} context
  * @returns {bigint}
  */
 export function ubrn_uniffi_bittery_crypto_api_fn_func_unwrap_key(
@@ -2427,14 +2751,26 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_unwrap_key(
   wrapping_key,
   context,
 ) {
-  const ptr0 = passArray8ToWasm0(data, wasm.__wbindgen_malloc);
-  const len0 = WASM_VECTOR_LEN;
-  const ptr1 = passArray8ToWasm0(context, wasm.__wbindgen_malloc);
-  const len1 = WASM_VECTOR_LEN;
+  const val3 = BigInt.asIntN(64, wrapping_key);
+  let ptr0, len0, ptr1, len1;
+  try {
+    ptr0 = passArray8ToWasm0(data, wasm.__wbindgen_malloc);
+    len0 = WASM_VECTOR_LEN;
+    ptr1 = passArray8ToWasm0(context, wasm.__wbindgen_malloc);
+    len1 = WASM_VECTOR_LEN;
+  } catch (e) {
+    if (ptr1) {
+      wasm.__wbindgen_free(ptr1, len1 * 1, 1);
+    }
+    if (ptr0) {
+      wasm.__wbindgen_free(ptr0, len0 * 1, 1);
+    }
+    throw e;
+  }
   const ret = wasm.ubrn_uniffi_bittery_crypto_api_fn_func_unwrap_key(
     ptr0,
     len0,
-    wrapping_key,
+    val3,
     ptr1,
     len1,
   );
@@ -2442,7 +2778,7 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_unwrap_key(
 }
 
 /**
- * @param {Uint8Array} recovery_key
+ * @param {Uint8Array | number[]} recovery_key
  * @returns {bigint}
  */
 export function ubrn_uniffi_bittery_crypto_api_fn_func_validate_recovery_key(
@@ -2458,7 +2794,7 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_validate_recovery_key(
 }
 
 /**
- * @param {Uint8Array} secret_key
+ * @param {Uint8Array | number[]} secret_key
  * @returns {bigint}
  */
 export function ubrn_uniffi_bittery_crypto_api_fn_func_validate_secret_key(
@@ -2474,9 +2810,9 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_validate_secret_key(
 }
 
 /**
- * @param {Uint8Array} client_public_ephemeral
- * @param {Uint8Array} session
- * @param {Uint8Array} server_session_proof
+ * @param {Uint8Array | number[]} client_public_ephemeral
+ * @param {Uint8Array | number[]} session
+ * @param {Uint8Array | number[]} server_session_proof
  * @returns {bigint}
  */
 export function ubrn_uniffi_bittery_crypto_api_fn_func_verify_server_session(
@@ -2484,15 +2820,26 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_verify_server_session(
   session,
   server_session_proof,
 ) {
-  const ptr0 = passArray8ToWasm0(
-    client_public_ephemeral,
-    wasm.__wbindgen_malloc,
-  );
-  const len0 = WASM_VECTOR_LEN;
-  const ptr1 = passArray8ToWasm0(session, wasm.__wbindgen_malloc);
-  const len1 = WASM_VECTOR_LEN;
-  const ptr2 = passArray8ToWasm0(server_session_proof, wasm.__wbindgen_malloc);
-  const len2 = WASM_VECTOR_LEN;
+  let ptr0, len0, ptr1, len1, ptr2, len2;
+  try {
+    ptr0 = passArray8ToWasm0(client_public_ephemeral, wasm.__wbindgen_malloc);
+    len0 = WASM_VECTOR_LEN;
+    ptr1 = passArray8ToWasm0(session, wasm.__wbindgen_malloc);
+    len1 = WASM_VECTOR_LEN;
+    ptr2 = passArray8ToWasm0(server_session_proof, wasm.__wbindgen_malloc);
+    len2 = WASM_VECTOR_LEN;
+  } catch (e) {
+    if (ptr2) {
+      wasm.__wbindgen_free(ptr2, len2 * 1, 1);
+    }
+    if (ptr1) {
+      wasm.__wbindgen_free(ptr1, len1 * 1, 1);
+    }
+    if (ptr0) {
+      wasm.__wbindgen_free(ptr0, len0 * 1, 1);
+    }
+    throw e;
+  }
   const ret = wasm.ubrn_uniffi_bittery_crypto_api_fn_func_verify_server_session(
     ptr0,
     len0,
@@ -2507,7 +2854,7 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_verify_server_session(
 /**
  * @param {bigint} key
  * @param {bigint} wrapping_key
- * @param {Uint8Array} context
+ * @param {Uint8Array | number[]} context
  * @returns {bigint}
  */
 export function ubrn_uniffi_bittery_crypto_api_fn_func_wrap_key(
@@ -2515,11 +2862,13 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_wrap_key(
   wrapping_key,
   context,
 ) {
+  const val2 = BigInt.asIntN(64, key);
+  const val3 = BigInt.asIntN(64, wrapping_key);
   const ptr0 = passArray8ToWasm0(context, wasm.__wbindgen_malloc);
   const len0 = WASM_VECTOR_LEN;
   const ret = wasm.ubrn_uniffi_bittery_crypto_api_fn_func_wrap_key(
-    key,
-    wrapping_key,
+    val2,
+    val3,
     ptr0,
     len0,
   );
@@ -2528,8 +2877,8 @@ export function ubrn_uniffi_bittery_crypto_api_fn_func_wrap_key(
 
 /**
  * @param {bigint} ptr
- * @param {Uint8Array} salt
- * @param {Uint8Array} password
+ * @param {Uint8Array | number[]} salt
+ * @param {Uint8Array | number[]} password
  * @returns {bigint}
  */
 export function ubrn_uniffi_bittery_crypto_api_fn_method_srpclient_derive_safe_private_key(
@@ -2537,13 +2886,25 @@ export function ubrn_uniffi_bittery_crypto_api_fn_method_srpclient_derive_safe_p
   salt,
   password,
 ) {
-  const ptr0 = passArray8ToWasm0(salt, wasm.__wbindgen_malloc);
-  const len0 = WASM_VECTOR_LEN;
-  const ptr1 = passArray8ToWasm0(password, wasm.__wbindgen_malloc);
-  const len1 = WASM_VECTOR_LEN;
+  const val3 = BigInt.asIntN(64, ptr);
+  let ptr0, len0, ptr1, len1;
+  try {
+    ptr0 = passArray8ToWasm0(salt, wasm.__wbindgen_malloc);
+    len0 = WASM_VECTOR_LEN;
+    ptr1 = passArray8ToWasm0(password, wasm.__wbindgen_malloc);
+    len1 = WASM_VECTOR_LEN;
+  } catch (e) {
+    if (ptr1) {
+      wasm.__wbindgen_free(ptr1, len1 * 1, 1);
+    }
+    if (ptr0) {
+      wasm.__wbindgen_free(ptr0, len0 * 1, 1);
+    }
+    throw e;
+  }
   const ret =
     wasm.ubrn_uniffi_bittery_crypto_api_fn_method_srpclient_derive_safe_private_key(
-      ptr,
+      val3,
       ptr0,
       len0,
       ptr1,
@@ -2554,18 +2915,19 @@ export function ubrn_uniffi_bittery_crypto_api_fn_method_srpclient_derive_safe_p
 
 /**
  * @param {bigint} ptr
- * @param {Uint8Array} private_key
+ * @param {Uint8Array | number[]} private_key
  * @returns {bigint}
  */
 export function ubrn_uniffi_bittery_crypto_api_fn_method_srpclient_derive_verifier(
   ptr,
   private_key,
 ) {
+  const val2 = BigInt.asIntN(64, ptr);
   const ptr0 = passArray8ToWasm0(private_key, wasm.__wbindgen_malloc);
   const len0 = WASM_VECTOR_LEN;
   const ret =
     wasm.ubrn_uniffi_bittery_crypto_api_fn_method_srpclient_derive_verifier(
-      ptr,
+      val2,
       ptr0,
       len0,
     );
@@ -2586,18 +2948,19 @@ export function ubrn_uniffi_bittery_crypto_api_fn_method_srpclient_generate_salt
 
 /**
  * @param {bigint} ptr
- * @param {Uint8Array} verifier
+ * @param {Uint8Array | number[]} verifier
  * @returns {bigint}
  */
 export function ubrn_uniffi_bittery_crypto_api_fn_method_srpserver_generate_ephemeral(
   ptr,
   verifier,
 ) {
+  const val2 = BigInt.asIntN(64, ptr);
   const ptr0 = passArray8ToWasm0(verifier, wasm.__wbindgen_malloc);
   const len0 = WASM_VECTOR_LEN;
   const ret =
     wasm.ubrn_uniffi_bittery_crypto_api_fn_method_srpserver_generate_ephemeral(
-      ptr,
+      val2,
       ptr0,
       len0,
     );
@@ -2606,43 +2969,51 @@ export function ubrn_uniffi_bittery_crypto_api_fn_method_srpserver_generate_ephe
 function __wbg_get_imports() {
   const import0 = {
     __proto__: null,
-    __wbg___wbindgen_boolean_get_fa956cfa2d1bd751: function (arg0) {
+    __wbg_Error_208446807d0d1e30: function (arg0, arg1) {
+      const ret = Error(getStringFromWasm0(arg0, arg1));
+      return ret;
+    },
+    __wbg___wbindgen_boolean_get_4f1baf9a00be3c74: function (arg0) {
       const v = arg0;
       const ret = typeof v === "boolean" ? v : undefined;
       return isLikeNone(ret) ? 0xffffff : ret ? 1 : 0;
     },
-    __wbg___wbindgen_is_function_1ff95bcc5517c252: function (arg0) {
+    __wbg___wbindgen_is_function_741ff2bb612836f5: function (arg0) {
       const ret = typeof arg0 === "function";
       return ret;
     },
-    __wbg___wbindgen_is_null_ea9085d691f535d3: function (arg0) {
+    __wbg___wbindgen_is_null_c22311b1cc228e3a: function (arg0) {
       const ret = arg0 === null;
       return ret;
     },
-    __wbg___wbindgen_is_object_a27215656b807791: function (arg0) {
+    __wbg___wbindgen_is_object_8b968c3ab8e96595: function (arg0) {
       const val = arg0;
       const ret = typeof val === "object" && val !== null;
       return ret;
     },
-    __wbg___wbindgen_is_string_ea5e6cc2e4141dfe: function (arg0) {
+    __wbg___wbindgen_is_string_fc456fee5d3317de: function (arg0) {
       const ret = typeof arg0 === "string";
       return ret;
     },
-    __wbg___wbindgen_is_undefined_c05833b95a3cf397: function (arg0) {
+    __wbg___wbindgen_is_undefined_be5b34249ff1fc15: function (arg0) {
       const ret = arg0 === undefined;
       return ret;
     },
-    __wbg___wbindgen_number_get_394265ed1e1b84ee: function (arg0, arg1) {
+    __wbg___wbindgen_number_get_934b640d0889af78: function (arg0, arg1) {
       const obj = arg1;
       const ret = typeof obj === "number" ? obj : undefined;
       getDataViewMemory0().setFloat64(
-        arg0 + 8 * 1,
+        (arg0 >>> 0) + 8 * 1,
         isLikeNone(ret) ? 0 : ret,
         true,
       );
-      getDataViewMemory0().setInt32(arg0 + 4 * 0, !isLikeNone(ret), true);
+      getDataViewMemory0().setInt32(
+        (arg0 >>> 0) + 4 * 0,
+        !isLikeNone(ret),
+        true,
+      );
     },
-    __wbg___wbindgen_string_get_b0ca35b86a603356: function (arg0, arg1) {
+    __wbg___wbindgen_string_get_7ce8eee7fd327545: function (arg0, arg1) {
       const obj = arg1;
       const ret = typeof obj === "string" ? obj : undefined;
       var ptr1 = isLikeNone(ret)
@@ -2653,81 +3024,81 @@ function __wbg_get_imports() {
             wasm.__wbindgen_realloc,
           );
       var len1 = WASM_VECTOR_LEN;
-      getDataViewMemory0().setInt32(arg0 + 4 * 1, len1, true);
-      getDataViewMemory0().setInt32(arg0 + 4 * 0, ptr1, true);
+      getDataViewMemory0().setInt32((arg0 >>> 0) + 4 * 1, len1, true);
+      getDataViewMemory0().setInt32((arg0 >>> 0) + 4 * 0, ptr1, true);
     },
-    __wbg___wbindgen_throw_344f42d3211c4765: function (arg0, arg1) {
+    __wbg___wbindgen_throw_4c88d8bf264fd984: function (arg0, arg1) {
       throw new Error(getStringFromWasm0(arg0, arg1));
     },
-    __wbg__wbg_cb_unref_fffb441def202758: function (arg0) {
+    __wbg__wbg_cb_unref_09736879a3f67559: function (arg0) {
       arg0._wbg_cb_unref();
     },
-    __wbg_apply_3ac86a26fdb56c05: function () {
+    __wbg_apply_bfe2b07b146427e2: function () {
       return handleError(function (arg0, arg1, arg2) {
         const ret = arg0.apply(arg1, arg2);
+        return ret;
+      }, arguments);
+    },
+    __wbg_call_23089ef18de8d8c3: function () {
+      return handleError(function (arg0, arg1, arg2, arg3, arg4, arg5) {
+        const ret = arg0.call(arg1, arg2, arg3, arg4, arg5);
+        return ret;
+      }, arguments);
+    },
+    __wbg_call_40b008ba32f73991: function () {
+      return handleError(function (arg0, arg1) {
+        const ret = arg0.call(arg1);
         return ret;
       }, arguments);
     },
     __wbg_call_4a841e042b37beb3: function (arg0, arg1, arg2, arg3) {
       arg0.call(arg1, BigInt.asUintN(64, arg2), arg3);
     },
-    __wbg_call_8a2dd23819f8a60a: function () {
-      return handleError(function (arg0, arg1) {
-        const ret = arg0.call(arg1);
-        return ret;
-      }, arguments);
-    },
-    __wbg_call_a6e5c5dce5018821: function () {
+    __wbg_call_a410eb4b59ed5965: function () {
       return handleError(function (arg0, arg1, arg2) {
         const ret = arg0.call(arg1, arg2);
         return ret;
       }, arguments);
     },
-    __wbg_call_d118afd8bd2557eb: function () {
-      return handleError(function (arg0, arg1, arg2, arg3, arg4, arg5) {
-        const ret = arg0.call(arg1, arg2, arg3, arg4, arg5);
-        return ret;
-      }, arguments);
-    },
-    __wbg_call_e3b662382210db98: function () {
+    __wbg_call_fc92fee6137d452d: function () {
       return handleError(function (arg0, arg1, arg2, arg3) {
         const ret = arg0.call(arg1, arg2, arg3);
         return ret;
       }, arguments);
     },
-    __wbg_crypto_38df2bab126b63dc: function (arg0) {
+    __wbg_crypto_23f565a907d30078: function (arg0) {
       const ret = arg0.crypto;
       return ret;
     },
-    __wbg_fill_5663f5c647107cce: function (arg0, arg1, arg2, arg3) {
+    __wbg_fill_6ab2ffab47cad7ab: function (arg0, arg1, arg2, arg3) {
       const ret = arg0.fill(arg1, arg2 >>> 0, arg3 >>> 0);
       return ret;
     },
-    __wbg_getRandomValues_b81c480a856fcd34: function () {
+    __wbg_getRandomValues_2dd18d196cda08aa: function () {
       return handleError(function (arg0, arg1) {
         globalThis.crypto.getRandomValues(getArrayU8FromWasm0(arg0, arg1));
       }, arguments);
     },
-    __wbg_getRandomValues_c44a50d8cfdaebeb: function () {
+    __wbg_getRandomValues_d2908e0b99612b91: function () {
       return handleError(function (arg0, arg1) {
         arg0.getRandomValues(arg1);
       }, arguments);
     },
-    __wbg_get_507a50627bffa49b: function (arg0, arg1) {
-      const ret = arg0[arg1 >>> 0];
-      return ret;
-    },
-    __wbg_get_78f252d074a84d0b: function () {
+    __wbg_get_2080c49015e35254: function () {
       return handleError(function (arg0, arg1) {
         const ret = Reflect.get(arg0, arg1);
         return ret;
       }, arguments);
     },
-    __wbg_get_unchecked_6e0ad6d2a41b06f6: function (arg0, arg1) {
+    __wbg_get_d7176cfb76d71114: function (arg0, arg1) {
       const ret = arg0[arg1 >>> 0];
       return ret;
     },
-    __wbg_instanceof_ArrayBuffer_4480b9e0068a8adb: function (arg0) {
+    __wbg_get_unchecked_e6325ad374eff861: function (arg0, arg1) {
+      const ret = arg0[arg1 >>> 0];
+      return ret;
+    },
+    __wbg_instanceof_ArrayBuffer_12cdaa4161423e6b: function (arg0) {
       let result;
       try {
         result = arg0 instanceof ArrayBuffer;
@@ -2737,7 +3108,7 @@ function __wbg_get_imports() {
       const ret = result;
       return ret;
     },
-    __wbg_instanceof_Object_33f20e6f12439f3e: function (arg0) {
+    __wbg_instanceof_Object_97e16a01fd368661: function (arg0) {
       let result;
       try {
         result = arg0 instanceof Object;
@@ -2747,7 +3118,7 @@ function __wbg_get_imports() {
       const ret = result;
       return ret;
     },
-    __wbg_instanceof_Promise_4cb210c0b8f8c959: function (arg0) {
+    __wbg_instanceof_Promise_59148c6049d0e3a0: function (arg0) {
       let result;
       try {
         result = arg0 instanceof Promise;
@@ -2757,7 +3128,7 @@ function __wbg_get_imports() {
       const ret = result;
       return ret;
     },
-    __wbg_instanceof_Uint8Array_309b927aaf7a3fc7: function (arg0) {
+    __wbg_instanceof_Uint8Array_d7aeb0dcb3108fea: function (arg0) {
       let result;
       try {
         result = arg0 instanceof Uint8Array;
@@ -2767,69 +3138,42 @@ function __wbg_get_imports() {
       const ret = result;
       return ret;
     },
-    __wbg_keys_58421f8f96795607: function (arg0) {
+    __wbg_keys_105f5c0857898f84: function (arg0) {
       const ret = Object.keys(arg0);
       return ret;
     },
-    __wbg_length_1f0964f4a5e2c6d8: function (arg0) {
+    __wbg_length_186163212ffe79c3: function (arg0) {
       const ret = arg0.length;
       return ret;
     },
-    __wbg_length_370319915dc99107: function (arg0) {
+    __wbg_length_b03a0fabb109b1e9: function (arg0) {
       const ret = arg0.length;
       return ret;
     },
-    __wbg_msCrypto_bd5a034af96bcba6: function (arg0) {
+    __wbg_msCrypto_d5f06fad6bf1409b: function (arg0) {
       const ret = arg0.msCrypto;
       return ret;
     },
-    __wbg_new_32b398fb48b6d94a: function () {
-      const ret = new Array();
-      return ret;
-    },
-    __wbg_new_aec3e25493d729fe: function (arg0, arg1) {
-      try {
-        var state0 = { a: arg0, b: arg1 };
-        var cb0 = (arg0, arg1) => {
-          const a = state0.a;
-          state0.a = 0;
-          try {
-            return wasm_bindgen_a147777d0233c4f2___convert__closures_____invoke___js_sys_88b279024ded34e6___Function_fn_wasm_bindgen_a147777d0233c4f2___JsValue_____wasm_bindgen_a147777d0233c4f2___sys__Undefined___js_sys_88b279024ded34e6___Function_fn_wasm_bindgen_a147777d0233c4f2___JsValue_____wasm_bindgen_a147777d0233c4f2___sys__Undefined_______true_(
-              a,
-              state0.b,
-              arg0,
-              arg1,
-            );
-          } finally {
-            state0.a = a;
-          }
-        };
-        const ret = new Promise(cb0);
-        return ret;
-      } finally {
-        state0.a = 0;
-      }
-    },
-    __wbg_new_b667d279fd5aa943: function (arg0, arg1) {
-      const ret = new Error(getStringFromWasm0(arg0, arg1));
-      return ret;
-    },
-    __wbg_new_cd45aabdf6073e84: function (arg0) {
+    __wbg_new_13de428334042d26: function (arg0) {
       const ret = new Uint8Array(arg0);
       return ret;
     },
-    __wbg_new_from_slice_77cdfb7977362f3c: function (arg0, arg1) {
-      const ret = new Uint8Array(getArrayU8FromWasm0(arg0, arg1));
+    __wbg_new_37eb45aaf5eeb820: function () {
+      const ret = new Array();
       return ret;
     },
-    __wbg_new_typed_1824d93f294193e5: function (arg0, arg1) {
+    __wbg_new_787b9fb330d55d78: function (arg0, arg1) {
+      const ret = new Error(getStringFromWasm0(arg0, arg1));
+      return ret;
+    },
+    __wbg_new_ba40181b3f24ac80: function (arg0, arg1) {
       try {
         var state0 = { a: arg0, b: arg1 };
         var cb0 = (arg0, arg1) => {
           const a = state0.a;
           state0.a = 0;
           try {
-            return wasm_bindgen_a147777d0233c4f2___convert__closures_____invoke___js_sys_88b279024ded34e6___Function_fn_wasm_bindgen_a147777d0233c4f2___JsValue_____wasm_bindgen_a147777d0233c4f2___sys__Undefined___js_sys_88b279024ded34e6___Function_fn_wasm_bindgen_a147777d0233c4f2___JsValue_____wasm_bindgen_a147777d0233c4f2___sys__Undefined_______true_(
+            return wasm_bindgen_5049909734251a57___convert__closures_____invoke___js_sys_e3907983d50e2742___Function_fn_wasm_bindgen_5049909734251a57___JsValue_____wasm_bindgen_5049909734251a57___sys__Undefined___js_sys_e3907983d50e2742___Function_fn_wasm_bindgen_5049909734251a57___JsValue_____wasm_bindgen_5049909734251a57___sys__Undefined_______true_(
               a,
               state0.b,
               arg0,
@@ -2845,127 +3189,153 @@ function __wbg_get_imports() {
         state0.a = 0;
       }
     },
-    __wbg_new_with_length_e6785c33c8e4cce8: function (arg0) {
+    __wbg_new_from_slice_b8daf545a41c6aa0: function (arg0, arg1) {
+      const ret = new Uint8Array(getArrayU8FromWasm0(arg0, arg1));
+      return ret;
+    },
+    __wbg_new_typed_e09da9dae6ee5935: function (arg0, arg1) {
+      try {
+        var state0 = { a: arg0, b: arg1 };
+        var cb0 = (arg0, arg1) => {
+          const a = state0.a;
+          state0.a = 0;
+          try {
+            return wasm_bindgen_5049909734251a57___convert__closures_____invoke___js_sys_e3907983d50e2742___Function_fn_wasm_bindgen_5049909734251a57___JsValue_____wasm_bindgen_5049909734251a57___sys__Undefined___js_sys_e3907983d50e2742___Function_fn_wasm_bindgen_5049909734251a57___JsValue_____wasm_bindgen_5049909734251a57___sys__Undefined_______true_(
+              a,
+              state0.b,
+              arg0,
+              arg1,
+            );
+          } finally {
+            state0.a = a;
+          }
+        };
+        const ret = new Promise(cb0);
+        return ret;
+      } finally {
+        state0.a = 0;
+      }
+    },
+    __wbg_new_with_length_01b143a7e5dd5a3e: function (arg0) {
       const ret = new Uint8Array(arg0 >>> 0);
       return ret;
     },
-    __wbg_node_84ea875411254db1: function (arg0) {
+    __wbg_node_86166ff8ce1f2002: function (arg0) {
       const ret = arg0.node;
       return ret;
     },
-    __wbg_now_86c0d4ba3fa605b8: function () {
+    __wbg_now_463ac581d2fc7ea3: function () {
       const ret = Date.now();
       return ret;
     },
-    __wbg_ownKeys_a2745e10effd5d46: function () {
+    __wbg_ownKeys_c9890d5405932253: function () {
       return handleError(function (arg0) {
         const ret = Reflect.ownKeys(arg0);
         return ret;
       }, arguments);
     },
-    __wbg_process_44c7a14e11e9f69e: function (arg0) {
+    __wbg_process_91f425a63f58e399: function (arg0) {
       const ret = arg0.process;
       return ret;
     },
-    __wbg_prototypesetcall_4770620bbe4688a0: function (arg0, arg1, arg2) {
+    __wbg_prototypesetcall_13162965d1fe7aa3: function (arg0, arg1, arg2) {
       Uint8Array.prototype.set.call(getArrayU8FromWasm0(arg0, arg1), arg2);
     },
-    __wbg_push_d2ae3af0c1217ae6: function (arg0, arg1) {
+    __wbg_push_c9f4893fc209f768: function (arg0, arg1) {
       const ret = arg0.push(arg1);
       return ret;
     },
-    __wbg_queueMicrotask_0ab5b2d2393e99b9: function (arg0) {
+    __wbg_queueMicrotask_1e8503a8a690f0a3: function (arg0) {
       const ret = arg0.queueMicrotask;
       return ret;
     },
-    __wbg_queueMicrotask_6a09b7bc46549209: function (arg0) {
+    __wbg_queueMicrotask_4a1a4d8dd332373b: function (arg0) {
       queueMicrotask(arg0);
     },
-    __wbg_randomFillSync_6c25eac9869eb53c: function () {
+    __wbg_randomFillSync_34b023059e3363de: function () {
       return handleError(function (arg0, arg1) {
         arg0.randomFillSync(arg1);
       }, arguments);
     },
-    __wbg_require_b4edbdcf3e2a1ef0: function () {
+    __wbg_require_9a7d8cc2e1d275c0: function () {
       return handleError(function () {
         const ret = module.require;
         return ret;
       }, arguments);
     },
-    __wbg_resolve_2191a4dfe481c25b: function (arg0) {
+    __wbg_resolve_dbf78ab4942478b0: function (arg0) {
       const ret = Promise.resolve(arg0);
       return ret;
     },
-    __wbg_set_8535240470bf2500: function () {
+    __wbg_set_2793479888329cb6: function () {
       return handleError(function (arg0, arg1, arg2) {
         const ret = Reflect.set(arg0, arg1, arg2);
         return ret;
       }, arguments);
     },
-    __wbg_static_accessor_GLOBAL_4ef717fb391d88b7: function () {
-      const ret = typeof global === "undefined" ? null : global;
+    __wbg_static_accessor_GLOBAL_THIS_003ee833af9699fc: function () {
+      const ret = typeof globalThis === "undefined" ? undefined : globalThis;
       return isLikeNone(ret) ? 0 : addToExternrefTable0(ret);
     },
-    __wbg_static_accessor_GLOBAL_THIS_8d1badc68b5a74f4: function () {
-      const ret = typeof globalThis === "undefined" ? null : globalThis;
+    __wbg_static_accessor_GLOBAL_e4293fb22cbe77da: function () {
+      const ret = typeof global === "undefined" ? undefined : global;
       return isLikeNone(ret) ? 0 : addToExternrefTable0(ret);
     },
-    __wbg_static_accessor_SELF_146583524fe1469b: function () {
-      const ret = typeof self === "undefined" ? null : self;
+    __wbg_static_accessor_SELF_53bb20457401453d: function () {
+      const ret = typeof self === "undefined" ? undefined : self;
       return isLikeNone(ret) ? 0 : addToExternrefTable0(ret);
     },
-    __wbg_static_accessor_WINDOW_f2829a2234d7819e: function () {
-      const ret = typeof window === "undefined" ? null : window;
+    __wbg_static_accessor_WINDOW_b5e0810bfecb7feb: function () {
+      const ret = typeof window === "undefined" ? undefined : window;
       return isLikeNone(ret) ? 0 : addToExternrefTable0(ret);
     },
-    __wbg_subarray_3ed232c8a6baee09: function (arg0, arg1, arg2) {
+    __wbg_subarray_58f388a9247ac0bb: function (arg0, arg1, arg2) {
       const ret = arg0.subarray(arg1 >>> 0, arg2 >>> 0);
       return ret;
     },
-    __wbg_then_16d107c451e9905d: function (arg0, arg1, arg2) {
+    __wbg_then_656f253a5dd7d8ea: function (arg0, arg1, arg2) {
       const ret = arg0.then(arg1, arg2);
       return ret;
     },
-    __wbg_then_6ec10ae38b3e92f7: function (arg0, arg1) {
+    __wbg_then_e3f7f2d365708be8: function (arg0, arg1) {
       const ret = arg0.then(arg1);
       return ret;
     },
-    __wbg_versions_276b2795b1c6a219: function (arg0) {
+    __wbg_versions_6e128a981b0df859: function (arg0) {
       const ret = arg0.versions;
       return ret;
     },
-    __wbindgen_cast_0000000000000001: function (arg0, arg1) {
-      // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 1743, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
+    __wbindgen_generic_0000000000000001: function (arg0, arg1) {
+      // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 339, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
       const ret = makeMutClosure(
         arg0,
         arg1,
-        wasm_bindgen_a147777d0233c4f2___convert__closures_____invoke___wasm_bindgen_a147777d0233c4f2___JsValue__core_6a51abefd5362b2___result__Result_____wasm_bindgen_a147777d0233c4f2___JsError___true_,
+        wasm_bindgen_5049909734251a57___convert__closures_____invoke___wasm_bindgen_5049909734251a57___JsValue__core_6a51abefd5362b2___result__Result_____wasm_bindgen_5049909734251a57___JsError___true_,
       );
       return ret;
     },
-    __wbindgen_cast_0000000000000002: function (arg0) {
+    __wbindgen_generic_0000000000000002: function (arg0) {
       // Cast intrinsic for `F64 -> Externref`.
       const ret = arg0;
       return ret;
     },
-    __wbindgen_cast_0000000000000003: function (arg0, arg1) {
+    __wbindgen_generic_0000000000000003: function (arg0, arg1) {
       // Cast intrinsic for `Ref(Slice(U8)) -> NamedExternref("Uint8Array")`.
       const ret = getArrayU8FromWasm0(arg0, arg1);
       return ret;
     },
-    __wbindgen_cast_0000000000000004: function (arg0, arg1) {
+    __wbindgen_generic_0000000000000004: function (arg0, arg1) {
       // Cast intrinsic for `Ref(String) -> Externref`.
       const ret = getStringFromWasm0(arg0, arg1);
       return ret;
     },
     __wbindgen_init_externref_table: function () {
       const table = wasm.__wbindgen_externrefs;
-      const offset = table.grow(4);
       table.set(0, undefined);
-      table.set(offset + 0, undefined);
-      table.set(offset + 1, null);
-      table.set(offset + 2, true);
-      table.set(offset + 3, false);
+      table.set(1024, undefined);
+      table.set(1025, null);
+      table.set(1026, true);
+      table.set(1027, false);
     },
   };
   return {
@@ -2974,13 +3344,13 @@ function __wbg_get_imports() {
   };
 }
 
-function wasm_bindgen_a147777d0233c4f2___convert__closures_____invoke___wasm_bindgen_a147777d0233c4f2___JsValue__core_6a51abefd5362b2___result__Result_____wasm_bindgen_a147777d0233c4f2___JsError___true_(
+function wasm_bindgen_5049909734251a57___convert__closures_____invoke___wasm_bindgen_5049909734251a57___JsValue__core_6a51abefd5362b2___result__Result_____wasm_bindgen_5049909734251a57___JsError___true_(
   arg0,
   arg1,
   arg2,
 ) {
   const ret =
-    wasm.wasm_bindgen_a147777d0233c4f2___convert__closures_____invoke___wasm_bindgen_a147777d0233c4f2___JsValue__core_6a51abefd5362b2___result__Result_____wasm_bindgen_a147777d0233c4f2___JsError___true_(
+    wasm.wasm_bindgen_5049909734251a57___convert__closures_____invoke___wasm_bindgen_5049909734251a57___JsValue__core_6a51abefd5362b2___result__Result_____wasm_bindgen_5049909734251a57___JsError___true_(
       arg0,
       arg1,
       arg2,
@@ -2990,13 +3360,13 @@ function wasm_bindgen_a147777d0233c4f2___convert__closures_____invoke___wasm_bin
   }
 }
 
-function wasm_bindgen_a147777d0233c4f2___convert__closures_____invoke___js_sys_88b279024ded34e6___Function_fn_wasm_bindgen_a147777d0233c4f2___JsValue_____wasm_bindgen_a147777d0233c4f2___sys__Undefined___js_sys_88b279024ded34e6___Function_fn_wasm_bindgen_a147777d0233c4f2___JsValue_____wasm_bindgen_a147777d0233c4f2___sys__Undefined_______true_(
+function wasm_bindgen_5049909734251a57___convert__closures_____invoke___js_sys_e3907983d50e2742___Function_fn_wasm_bindgen_5049909734251a57___JsValue_____wasm_bindgen_5049909734251a57___sys__Undefined___js_sys_e3907983d50e2742___Function_fn_wasm_bindgen_5049909734251a57___JsValue_____wasm_bindgen_5049909734251a57___sys__Undefined_______true_(
   arg0,
   arg1,
   arg2,
   arg3,
 ) {
-  wasm.wasm_bindgen_a147777d0233c4f2___convert__closures_____invoke___js_sys_88b279024ded34e6___Function_fn_wasm_bindgen_a147777d0233c4f2___JsValue_____wasm_bindgen_a147777d0233c4f2___sys__Undefined___js_sys_88b279024ded34e6___Function_fn_wasm_bindgen_a147777d0233c4f2___JsValue_____wasm_bindgen_a147777d0233c4f2___sys__Undefined_______true_(
+  wasm.wasm_bindgen_5049909734251a57___convert__closures_____invoke___js_sys_e3907983d50e2742___Function_fn_wasm_bindgen_5049909734251a57___JsValue_____wasm_bindgen_5049909734251a57___sys__Undefined___js_sys_e3907983d50e2742___Function_fn_wasm_bindgen_5049909734251a57___JsValue_____wasm_bindgen_5049909734251a57___sys__Undefined_______true_(
     arg0,
     arg1,
     arg2,
@@ -3053,7 +3423,8 @@ function getDataViewMemory0() {
 }
 
 function getStringFromWasm0(ptr, len) {
-  return decodeText(ptr >>> 0, len);
+  ptr = ptr >>> 0;
+  return decodeText(getUint8ArrayMemory0().subarray(ptr, ptr + len));
 }
 
 let cachedUint8ArrayMemory0 = null;
@@ -3159,26 +3530,18 @@ function takeFromExternrefTable0(idx) {
   return value;
 }
 
-let cachedTextDecoder = new TextDecoder("utf-8", {
-  ignoreBOM: true,
-  fatal: true,
-});
+let cachedTextDecoder = new TextDecoder("utf-8", { ignoreBOM: true });
 cachedTextDecoder.decode();
 const MAX_SAFARI_DECODE_BYTES = 2146435072;
 let numBytesDecoded = 0;
-function decodeText(ptr, len) {
-  numBytesDecoded += len;
+function decodeText(bytes) {
+  numBytesDecoded += bytes.length;
   if (numBytesDecoded >= MAX_SAFARI_DECODE_BYTES) {
-    cachedTextDecoder = new TextDecoder("utf-8", {
-      ignoreBOM: true,
-      fatal: true,
-    });
+    cachedTextDecoder = new TextDecoder("utf-8", { ignoreBOM: true });
     cachedTextDecoder.decode();
-    numBytesDecoded = len;
+    numBytesDecoded = bytes.length;
   }
-  return cachedTextDecoder.decode(
-    getUint8ArrayMemory0().subarray(ptr, ptr + len),
-  );
+  return cachedTextDecoder.decode(bytes);
 }
 
 const cachedTextEncoder = new TextEncoder();
@@ -3209,11 +3572,17 @@ function __wbg_finalize_init(instance, module) {
 
 async function __wbg_load(module, imports) {
   if (typeof Response === "function" && module instanceof Response) {
+    if (!module.ok) {
+      throw new Error(
+        `failed to fetch Wasm: ${module.status} ${module.statusText} fetching '${module.url}'`,
+      );
+    }
+
     if (typeof WebAssembly.instantiateStreaming === "function") {
       try {
         return await WebAssembly.instantiateStreaming(module, imports);
       } catch (e) {
-        const validResponse = module.ok && expectedResponseType(module.type);
+        const validResponse = expectedResponseType(module.type);
 
         if (
           validResponse &&
@@ -3273,9 +3642,19 @@ function initSync(module) {
   return __wbg_finalize_init(instance, module);
 }
 
+let __wbg_init_promise;
 async function __wbg_init(module_or_path) {
   if (wasm !== undefined) return wasm;
+  if (__wbg_init_promise === undefined) {
+    __wbg_init_promise = __wbg_init_once(module_or_path);
+    __wbg_init_promise.catch(() => {
+      __wbg_init_promise = undefined;
+    });
+  }
+  return __wbg_init_promise;
+}
 
+async function __wbg_init_once(module_or_path) {
   if (module_or_path !== undefined) {
     if (Object.getPrototypeOf(module_or_path) === Object.prototype) {
       ({ module_or_path } = module_or_path);

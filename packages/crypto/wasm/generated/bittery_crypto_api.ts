@@ -10,6 +10,7 @@ import {
   type UniffiForeignFutureDroppedCallbackStruct,
 } from "./bittery_crypto_api-ffi";
 import {
+  type Cursor as UniffiCursor,
   type FfiConverter,
   type UniffiByteArray,
   type UniffiGcObject,
@@ -20,7 +21,6 @@ import {
   FfiConverterArrayBuffer,
   FfiConverterBool,
   FfiConverterFloat64,
-  FfiConverterInt32,
   FfiConverterObject,
   FfiConverterOptional,
   FfiConverterUInt32,
@@ -93,13 +93,18 @@ export async function buildPasskeyAttestationObject(
     /*freeFunc:*/ nativeModule()
       .ubrn_ffi_bittery_crypto_api_rust_future_free_rust_buffer,
     // Async returns always go through the JS-side converter: the
-    // FFI symbol returns the future handle (u64), and the user-level
-    // RustBuffer comes back via the shared `rust_future_complete_*`
-    // export. The bytes the runtime hands back must be deserialized
-    // here using the per-callable return-type converter.
-    /*liftFunc:*/ FfiConverterTypePasskeyAttestation.lift.bind(
-      FfiConverterTypePasskeyAttestation,
-    ),
+    // completed future's value is deserialized here by the
+    // per-callable return-type converter.
+    // Borrowed view over foreign memory: the call site owns the free,
+    // as on the sync paths. Unconditional — a no-op where buffers are
+    // already JS-owned.
+    /*liftFunc:*/ (__rb) => {
+      try {
+        return FfiConverterTypePasskeyAttestation.lift(__rb);
+      } finally {
+        nativeModule().rustbuffer_free(__rb);
+      }
+    },
     /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     /*asyncOpts:*/ asyncOpts_,
     /*errorHandler:*/ FfiConverterTypeCryptoError.lift.bind(
@@ -128,10 +133,8 @@ export async function cloneKey(
     /*freeFunc:*/ nativeModule()
       .ubrn_ffi_bittery_crypto_api_rust_future_free_u64,
     // Async returns always go through the JS-side converter: the
-    // FFI symbol returns the future handle (u64), and the user-level
-    // RustBuffer comes back via the shared `rust_future_complete_*`
-    // export. The bytes the runtime hands back must be deserialized
-    // here using the per-callable return-type converter.
+    // completed future's value is deserialized here by the
+    // per-callable return-type converter.
     /*liftFunc:*/ FfiConverterTypeKeyHandle.lift.bind(
       FfiConverterTypeKeyHandle,
     ),
@@ -173,11 +176,18 @@ export async function decrypt(
     /*freeFunc:*/ nativeModule()
       .ubrn_ffi_bittery_crypto_api_rust_future_free_rust_buffer,
     // Async returns always go through the JS-side converter: the
-    // FFI symbol returns the future handle (u64), and the user-level
-    // RustBuffer comes back via the shared `rust_future_complete_*`
-    // export. The bytes the runtime hands back must be deserialized
-    // here using the per-callable return-type converter.
-    /*liftFunc:*/ FfiConverterString.lift.bind(FfiConverterString),
+    // completed future's value is deserialized here by the
+    // per-callable return-type converter.
+    // Borrowed view over foreign memory: the call site owns the free,
+    // as on the sync paths. Unconditional — a no-op where buffers are
+    // already JS-owned.
+    /*liftFunc:*/ (__rb) => {
+      try {
+        return FfiConverterString.lift(__rb);
+      } finally {
+        nativeModule().rustbuffer_free(__rb);
+      }
+    },
     /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     /*asyncOpts:*/ asyncOpts_,
     /*errorHandler:*/ FfiConverterTypeCryptoError.lift.bind(
@@ -209,13 +219,18 @@ export async function decryptMany(
     /*freeFunc:*/ nativeModule()
       .ubrn_ffi_bittery_crypto_api_rust_future_free_rust_buffer,
     // Async returns always go through the JS-side converter: the
-    // FFI symbol returns the future handle (u64), and the user-level
-    // RustBuffer comes back via the shared `rust_future_complete_*`
-    // export. The bytes the runtime hands back must be deserialized
-    // here using the per-callable return-type converter.
-    /*liftFunc:*/ FfiConverterSequenceTypeDecryptManyResult.lift.bind(
-      FfiConverterSequenceTypeDecryptManyResult,
-    ),
+    // completed future's value is deserialized here by the
+    // per-callable return-type converter.
+    // Borrowed view over foreign memory: the call site owns the free,
+    // as on the sync paths. Unconditional — a no-op where buffers are
+    // already JS-owned.
+    /*liftFunc:*/ (__rb) => {
+      try {
+        return FfiConverterSequenceTypeDecryptManyResult.lift(__rb);
+      } finally {
+        nativeModule().rustbuffer_free(__rb);
+      }
+    },
     /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     /*asyncOpts:*/ asyncOpts_,
     /*errorHandler:*/ FfiConverterTypeCryptoError.lift.bind(
@@ -251,10 +266,8 @@ export async function decryptMasterKey(
     /*freeFunc:*/ nativeModule()
       .ubrn_ffi_bittery_crypto_api_rust_future_free_u64,
     // Async returns always go through the JS-side converter: the
-    // FFI symbol returns the future handle (u64), and the user-level
-    // RustBuffer comes back via the shared `rust_future_complete_*`
-    // export. The bytes the runtime hands back must be deserialized
-    // here using the per-callable return-type converter.
+    // completed future's value is deserialized here by the
+    // per-callable return-type converter.
     /*liftFunc:*/ FfiConverterTypeKeyHandle.lift.bind(
       FfiConverterTypeKeyHandle,
     ),
@@ -301,10 +314,8 @@ export async function decryptRsaWrappedKey(
     /*freeFunc:*/ nativeModule()
       .ubrn_ffi_bittery_crypto_api_rust_future_free_u64,
     // Async returns always go through the JS-side converter: the
-    // FFI symbol returns the future handle (u64), and the user-level
-    // RustBuffer comes back via the shared `rust_future_complete_*`
-    // export. The bytes the runtime hands back must be deserialized
-    // here using the per-callable return-type converter.
+    // completed future's value is deserialized here by the
+    // per-callable return-type converter.
     /*liftFunc:*/ FfiConverterTypeKeyHandle.lift.bind(
       FfiConverterTypeKeyHandle,
     ),
@@ -346,13 +357,18 @@ export async function deriveClientSession(
     /*freeFunc:*/ nativeModule()
       .ubrn_ffi_bittery_crypto_api_rust_future_free_rust_buffer,
     // Async returns always go through the JS-side converter: the
-    // FFI symbol returns the future handle (u64), and the user-level
-    // RustBuffer comes back via the shared `rust_future_complete_*`
-    // export. The bytes the runtime hands back must be deserialized
-    // here using the per-callable return-type converter.
-    /*liftFunc:*/ FfiConverterTypeSrpClientSession.lift.bind(
-      FfiConverterTypeSrpClientSession,
-    ),
+    // completed future's value is deserialized here by the
+    // per-callable return-type converter.
+    // Borrowed view over foreign memory: the call site owns the free,
+    // as on the sync paths. Unconditional — a no-op where buffers are
+    // already JS-owned.
+    /*liftFunc:*/ (__rb) => {
+      try {
+        return FfiConverterTypeSrpClientSession.lift(__rb);
+      } finally {
+        nativeModule().rustbuffer_free(__rb);
+      }
+    },
     /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     /*asyncOpts:*/ asyncOpts_,
     /*errorHandler:*/ FfiConverterTypeCryptoError.lift.bind(
@@ -393,13 +409,18 @@ export async function deriveKeys(
     /*freeFunc:*/ nativeModule()
       .ubrn_ffi_bittery_crypto_api_rust_future_free_rust_buffer,
     // Async returns always go through the JS-side converter: the
-    // FFI symbol returns the future handle (u64), and the user-level
-    // RustBuffer comes back via the shared `rust_future_complete_*`
-    // export. The bytes the runtime hands back must be deserialized
-    // here using the per-callable return-type converter.
-    /*liftFunc:*/ FfiConverterTypeDerivedKeyHandles.lift.bind(
-      FfiConverterTypeDerivedKeyHandles,
-    ),
+    // completed future's value is deserialized here by the
+    // per-callable return-type converter.
+    // Borrowed view over foreign memory: the call site owns the free,
+    // as on the sync paths. Unconditional — a no-op where buffers are
+    // already JS-owned.
+    /*liftFunc:*/ (__rb) => {
+      try {
+        return FfiConverterTypeDerivedKeyHandles.lift(__rb);
+      } finally {
+        nativeModule().rustbuffer_free(__rb);
+      }
+    },
     /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     /*asyncOpts:*/ asyncOpts_,
     /*errorHandler:*/ FfiConverterTypeCryptoError.lift.bind(
@@ -433,13 +454,18 @@ export async function deriveKeysFromMasterKey(
     /*freeFunc:*/ nativeModule()
       .ubrn_ffi_bittery_crypto_api_rust_future_free_rust_buffer,
     // Async returns always go through the JS-side converter: the
-    // FFI symbol returns the future handle (u64), and the user-level
-    // RustBuffer comes back via the shared `rust_future_complete_*`
-    // export. The bytes the runtime hands back must be deserialized
-    // here using the per-callable return-type converter.
-    /*liftFunc:*/ FfiConverterTypeDerivedKeyHandles.lift.bind(
-      FfiConverterTypeDerivedKeyHandles,
-    ),
+    // completed future's value is deserialized here by the
+    // per-callable return-type converter.
+    // Borrowed view over foreign memory: the call site owns the free,
+    // as on the sync paths. Unconditional — a no-op where buffers are
+    // already JS-owned.
+    /*liftFunc:*/ (__rb) => {
+      try {
+        return FfiConverterTypeDerivedKeyHandles.lift(__rb);
+      } finally {
+        nativeModule().rustbuffer_free(__rb);
+      }
+    },
     /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     /*asyncOpts:*/ asyncOpts_,
     /*errorHandler:*/ FfiConverterTypeCryptoError.lift.bind(
@@ -480,10 +506,8 @@ export async function deriveMasterKey(
     /*freeFunc:*/ nativeModule()
       .ubrn_ffi_bittery_crypto_api_rust_future_free_u64,
     // Async returns always go through the JS-side converter: the
-    // FFI symbol returns the future handle (u64), and the user-level
-    // RustBuffer comes back via the shared `rust_future_complete_*`
-    // export. The bytes the runtime hands back must be deserialized
-    // here using the per-callable return-type converter.
+    // completed future's value is deserialized here by the
+    // per-callable return-type converter.
     /*liftFunc:*/ FfiConverterTypeKeyHandle.lift.bind(
       FfiConverterTypeKeyHandle,
     ),
@@ -518,11 +542,18 @@ export async function deriveSrpPassword(
     /*freeFunc:*/ nativeModule()
       .ubrn_ffi_bittery_crypto_api_rust_future_free_rust_buffer,
     // Async returns always go through the JS-side converter: the
-    // FFI symbol returns the future handle (u64), and the user-level
-    // RustBuffer comes back via the shared `rust_future_complete_*`
-    // export. The bytes the runtime hands back must be deserialized
-    // here using the per-callable return-type converter.
-    /*liftFunc:*/ FfiConverterString.lift.bind(FfiConverterString),
+    // completed future's value is deserialized here by the
+    // per-callable return-type converter.
+    // Borrowed view over foreign memory: the call site owns the free,
+    // as on the sync paths. Unconditional — a no-op where buffers are
+    // already JS-owned.
+    /*liftFunc:*/ (__rb) => {
+      try {
+        return FfiConverterString.lift(__rb);
+      } finally {
+        nativeModule().rustbuffer_free(__rb);
+      }
+    },
     /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     /*asyncOpts:*/ asyncOpts_,
     /*errorHandler:*/ FfiConverterTypeCryptoError.lift.bind(
@@ -586,13 +617,18 @@ export async function encrypt(
     /*freeFunc:*/ nativeModule()
       .ubrn_ffi_bittery_crypto_api_rust_future_free_rust_buffer,
     // Async returns always go through the JS-side converter: the
-    // FFI symbol returns the future handle (u64), and the user-level
-    // RustBuffer comes back via the shared `rust_future_complete_*`
-    // export. The bytes the runtime hands back must be deserialized
-    // here using the per-callable return-type converter.
-    /*liftFunc:*/ FfiConverterTypeEncryptedData.lift.bind(
-      FfiConverterTypeEncryptedData,
-    ),
+    // completed future's value is deserialized here by the
+    // per-callable return-type converter.
+    // Borrowed view over foreign memory: the call site owns the free,
+    // as on the sync paths. Unconditional — a no-op where buffers are
+    // already JS-owned.
+    /*liftFunc:*/ (__rb) => {
+      try {
+        return FfiConverterTypeEncryptedData.lift(__rb);
+      } finally {
+        nativeModule().rustbuffer_free(__rb);
+      }
+    },
     /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     /*asyncOpts:*/ asyncOpts_,
     /*errorHandler:*/ FfiConverterTypeCryptoError.lift.bind(
@@ -628,13 +664,18 @@ export async function encryptMasterKey(
     /*freeFunc:*/ nativeModule()
       .ubrn_ffi_bittery_crypto_api_rust_future_free_rust_buffer,
     // Async returns always go through the JS-side converter: the
-    // FFI symbol returns the future handle (u64), and the user-level
-    // RustBuffer comes back via the shared `rust_future_complete_*`
-    // export. The bytes the runtime hands back must be deserialized
-    // here using the per-callable return-type converter.
-    /*liftFunc:*/ FfiConverterTypeEncryptedData.lift.bind(
-      FfiConverterTypeEncryptedData,
-    ),
+    // completed future's value is deserialized here by the
+    // per-callable return-type converter.
+    // Borrowed view over foreign memory: the call site owns the free,
+    // as on the sync paths. Unconditional — a no-op where buffers are
+    // already JS-owned.
+    /*liftFunc:*/ (__rb) => {
+      try {
+        return FfiConverterTypeEncryptedData.lift(__rb);
+      } finally {
+        nativeModule().rustbuffer_free(__rb);
+      }
+    },
     /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     /*asyncOpts:*/ asyncOpts_,
     /*errorHandler:*/ FfiConverterTypeCryptoError.lift.bind(
@@ -671,11 +712,18 @@ export async function encryptVaultKeyForMember(
     /*freeFunc:*/ nativeModule()
       .ubrn_ffi_bittery_crypto_api_rust_future_free_rust_buffer,
     // Async returns always go through the JS-side converter: the
-    // FFI symbol returns the future handle (u64), and the user-level
-    // RustBuffer comes back via the shared `rust_future_complete_*`
-    // export. The bytes the runtime hands back must be deserialized
-    // here using the per-callable return-type converter.
-    /*liftFunc:*/ FfiConverterString.lift.bind(FfiConverterString),
+    // completed future's value is deserialized here by the
+    // per-callable return-type converter.
+    // Borrowed view over foreign memory: the call site owns the free,
+    // as on the sync paths. Unconditional — a no-op where buffers are
+    // already JS-owned.
+    /*liftFunc:*/ (__rb) => {
+      try {
+        return FfiConverterString.lift(__rb);
+      } finally {
+        nativeModule().rustbuffer_free(__rb);
+      }
+    },
     /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     /*asyncOpts:*/ asyncOpts_,
     /*errorHandler:*/ FfiConverterTypeCryptoError.lift.bind(
@@ -718,11 +766,18 @@ export async function encryptVaultKeyWithMuk(
     /*freeFunc:*/ nativeModule()
       .ubrn_ffi_bittery_crypto_api_rust_future_free_rust_buffer,
     // Async returns always go through the JS-side converter: the
-    // FFI symbol returns the future handle (u64), and the user-level
-    // RustBuffer comes back via the shared `rust_future_complete_*`
-    // export. The bytes the runtime hands back must be deserialized
-    // here using the per-callable return-type converter.
-    /*liftFunc:*/ FfiConverterString.lift.bind(FfiConverterString),
+    // completed future's value is deserialized here by the
+    // per-callable return-type converter.
+    // Borrowed view over foreign memory: the call site owns the free,
+    // as on the sync paths. Unconditional — a no-op where buffers are
+    // already JS-owned.
+    /*liftFunc:*/ (__rb) => {
+      try {
+        return FfiConverterString.lift(__rb);
+      } finally {
+        nativeModule().rustbuffer_free(__rb);
+      }
+    },
     /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     /*asyncOpts:*/ asyncOpts_,
     /*errorHandler:*/ FfiConverterTypeCryptoError.lift.bind(
@@ -751,11 +806,18 @@ export async function exportKey(
     /*freeFunc:*/ nativeModule()
       .ubrn_ffi_bittery_crypto_api_rust_future_free_rust_buffer,
     // Async returns always go through the JS-side converter: the
-    // FFI symbol returns the future handle (u64), and the user-level
-    // RustBuffer comes back via the shared `rust_future_complete_*`
-    // export. The bytes the runtime hands back must be deserialized
-    // here using the per-callable return-type converter.
-    /*liftFunc:*/ FfiConverterArrayBuffer.lift.bind(FfiConverterArrayBuffer),
+    // completed future's value is deserialized here by the
+    // per-callable return-type converter.
+    // Borrowed view over foreign memory: the call site owns the free,
+    // as on the sync paths. Unconditional — a no-op where buffers are
+    // already JS-owned.
+    /*liftFunc:*/ (__rb) => {
+      try {
+        return FfiConverterArrayBuffer.lift(__rb);
+      } finally {
+        nativeModule().rustbuffer_free(__rb);
+      }
+    },
     /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     /*asyncOpts:*/ asyncOpts_,
     /*errorHandler:*/ FfiConverterTypeCryptoError.lift.bind(
@@ -781,13 +843,18 @@ export async function generateClientEphemeral(asyncOpts_?: {
     /*freeFunc:*/ nativeModule()
       .ubrn_ffi_bittery_crypto_api_rust_future_free_rust_buffer,
     // Async returns always go through the JS-side converter: the
-    // FFI symbol returns the future handle (u64), and the user-level
-    // RustBuffer comes back via the shared `rust_future_complete_*`
-    // export. The bytes the runtime hands back must be deserialized
-    // here using the per-callable return-type converter.
-    /*liftFunc:*/ FfiConverterTypeSrpClientEphemeral.lift.bind(
-      FfiConverterTypeSrpClientEphemeral,
-    ),
+    // completed future's value is deserialized here by the
+    // per-callable return-type converter.
+    // Borrowed view over foreign memory: the call site owns the free,
+    // as on the sync paths. Unconditional — a no-op where buffers are
+    // already JS-owned.
+    /*liftFunc:*/ (__rb) => {
+      try {
+        return FfiConverterTypeSrpClientEphemeral.lift(__rb);
+      } finally {
+        nativeModule().rustbuffer_free(__rb);
+      }
+    },
     /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     /*asyncOpts:*/ asyncOpts_,
     /*errorHandler:*/ FfiConverterTypeCryptoError.lift.bind(
@@ -813,10 +880,8 @@ export async function generateEncryptionKey(asyncOpts_?: {
     /*freeFunc:*/ nativeModule()
       .ubrn_ffi_bittery_crypto_api_rust_future_free_u64,
     // Async returns always go through the JS-side converter: the
-    // FFI symbol returns the future handle (u64), and the user-level
-    // RustBuffer comes back via the shared `rust_future_complete_*`
-    // export. The bytes the runtime hands back must be deserialized
-    // here using the per-callable return-type converter.
+    // completed future's value is deserialized here by the
+    // per-callable return-type converter.
     /*liftFunc:*/ FfiConverterTypeKeyHandle.lift.bind(
       FfiConverterTypeKeyHandle,
     ),
@@ -845,11 +910,18 @@ export async function generatePasskeyCredentialId(asyncOpts_?: {
     /*freeFunc:*/ nativeModule()
       .ubrn_ffi_bittery_crypto_api_rust_future_free_rust_buffer,
     // Async returns always go through the JS-side converter: the
-    // FFI symbol returns the future handle (u64), and the user-level
-    // RustBuffer comes back via the shared `rust_future_complete_*`
-    // export. The bytes the runtime hands back must be deserialized
-    // here using the per-callable return-type converter.
-    /*liftFunc:*/ FfiConverterString.lift.bind(FfiConverterString),
+    // completed future's value is deserialized here by the
+    // per-callable return-type converter.
+    // Borrowed view over foreign memory: the call site owns the free,
+    // as on the sync paths. Unconditional — a no-op where buffers are
+    // already JS-owned.
+    /*liftFunc:*/ (__rb) => {
+      try {
+        return FfiConverterString.lift(__rb);
+      } finally {
+        nativeModule().rustbuffer_free(__rb);
+      }
+    },
     /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     /*asyncOpts:*/ asyncOpts_,
     /*errorHandler:*/ FfiConverterTypeCryptoError.lift.bind(
@@ -875,13 +947,18 @@ export async function generatePasskeyKeypair(asyncOpts_?: {
     /*freeFunc:*/ nativeModule()
       .ubrn_ffi_bittery_crypto_api_rust_future_free_rust_buffer,
     // Async returns always go through the JS-side converter: the
-    // FFI symbol returns the future handle (u64), and the user-level
-    // RustBuffer comes back via the shared `rust_future_complete_*`
-    // export. The bytes the runtime hands back must be deserialized
-    // here using the per-callable return-type converter.
-    /*liftFunc:*/ FfiConverterTypePasskeyKeypair.lift.bind(
-      FfiConverterTypePasskeyKeypair,
-    ),
+    // completed future's value is deserialized here by the
+    // per-callable return-type converter.
+    // Borrowed view over foreign memory: the call site owns the free,
+    // as on the sync paths. Unconditional — a no-op where buffers are
+    // already JS-owned.
+    /*liftFunc:*/ (__rb) => {
+      try {
+        return FfiConverterTypePasskeyKeypair.lift(__rb);
+      } finally {
+        nativeModule().rustbuffer_free(__rb);
+      }
+    },
     /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     /*asyncOpts:*/ asyncOpts_,
     /*errorHandler:*/ FfiConverterTypeCryptoError.lift.bind(
@@ -907,11 +984,18 @@ export async function generateRecoveryKey(asyncOpts_?: {
     /*freeFunc:*/ nativeModule()
       .ubrn_ffi_bittery_crypto_api_rust_future_free_rust_buffer,
     // Async returns always go through the JS-side converter: the
-    // FFI symbol returns the future handle (u64), and the user-level
-    // RustBuffer comes back via the shared `rust_future_complete_*`
-    // export. The bytes the runtime hands back must be deserialized
-    // here using the per-callable return-type converter.
-    /*liftFunc:*/ FfiConverterString.lift.bind(FfiConverterString),
+    // completed future's value is deserialized here by the
+    // per-callable return-type converter.
+    // Borrowed view over foreign memory: the call site owns the free,
+    // as on the sync paths. Unconditional — a no-op where buffers are
+    // already JS-owned.
+    /*liftFunc:*/ (__rb) => {
+      try {
+        return FfiConverterString.lift(__rb);
+      } finally {
+        nativeModule().rustbuffer_free(__rb);
+      }
+    },
     /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     /*asyncOpts:*/ asyncOpts_,
     /*errorHandler:*/ FfiConverterTypeCryptoError.lift.bind(
@@ -937,13 +1021,18 @@ export async function generateRsaKeyPair(asyncOpts_?: {
     /*freeFunc:*/ nativeModule()
       .ubrn_ffi_bittery_crypto_api_rust_future_free_rust_buffer,
     // Async returns always go through the JS-side converter: the
-    // FFI symbol returns the future handle (u64), and the user-level
-    // RustBuffer comes back via the shared `rust_future_complete_*`
-    // export. The bytes the runtime hands back must be deserialized
-    // here using the per-callable return-type converter.
-    /*liftFunc:*/ FfiConverterTypeRsaKeyPair.lift.bind(
-      FfiConverterTypeRsaKeyPair,
-    ),
+    // completed future's value is deserialized here by the
+    // per-callable return-type converter.
+    // Borrowed view over foreign memory: the call site owns the free,
+    // as on the sync paths. Unconditional — a no-op where buffers are
+    // already JS-owned.
+    /*liftFunc:*/ (__rb) => {
+      try {
+        return FfiConverterTypeRsaKeyPair.lift(__rb);
+      } finally {
+        nativeModule().rustbuffer_free(__rb);
+      }
+    },
     /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     /*asyncOpts:*/ asyncOpts_,
     /*errorHandler:*/ FfiConverterTypeCryptoError.lift.bind(
@@ -969,11 +1058,18 @@ export async function generateSecretKey(asyncOpts_?: {
     /*freeFunc:*/ nativeModule()
       .ubrn_ffi_bittery_crypto_api_rust_future_free_rust_buffer,
     // Async returns always go through the JS-side converter: the
-    // FFI symbol returns the future handle (u64), and the user-level
-    // RustBuffer comes back via the shared `rust_future_complete_*`
-    // export. The bytes the runtime hands back must be deserialized
-    // here using the per-callable return-type converter.
-    /*liftFunc:*/ FfiConverterString.lift.bind(FfiConverterString),
+    // completed future's value is deserialized here by the
+    // per-callable return-type converter.
+    // Borrowed view over foreign memory: the call site owns the free,
+    // as on the sync paths. Unconditional — a no-op where buffers are
+    // already JS-owned.
+    /*liftFunc:*/ (__rb) => {
+      try {
+        return FfiConverterString.lift(__rb);
+      } finally {
+        nativeModule().rustbuffer_free(__rb);
+      }
+    },
     /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     /*asyncOpts:*/ asyncOpts_,
     /*errorHandler:*/ FfiConverterTypeCryptoError.lift.bind(
@@ -1002,13 +1098,18 @@ export async function generateSrpRegistration(
     /*freeFunc:*/ nativeModule()
       .ubrn_ffi_bittery_crypto_api_rust_future_free_rust_buffer,
     // Async returns always go through the JS-side converter: the
-    // FFI symbol returns the future handle (u64), and the user-level
-    // RustBuffer comes back via the shared `rust_future_complete_*`
-    // export. The bytes the runtime hands back must be deserialized
-    // here using the per-callable return-type converter.
-    /*liftFunc:*/ FfiConverterTypeSrpRegistration.lift.bind(
-      FfiConverterTypeSrpRegistration,
-    ),
+    // completed future's value is deserialized here by the
+    // per-callable return-type converter.
+    // Borrowed view over foreign memory: the call site owns the free,
+    // as on the sync paths. Unconditional — a no-op where buffers are
+    // already JS-owned.
+    /*liftFunc:*/ (__rb) => {
+      try {
+        return FfiConverterTypeSrpRegistration.lift(__rb);
+      } finally {
+        nativeModule().rustbuffer_free(__rb);
+      }
+    },
     /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     /*asyncOpts:*/ asyncOpts_,
     /*errorHandler:*/ FfiConverterTypeCryptoError.lift.bind(
@@ -1043,13 +1144,18 @@ export async function generateTotp(
     /*freeFunc:*/ nativeModule()
       .ubrn_ffi_bittery_crypto_api_rust_future_free_rust_buffer,
     // Async returns always go through the JS-side converter: the
-    // FFI symbol returns the future handle (u64), and the user-level
-    // RustBuffer comes back via the shared `rust_future_complete_*`
-    // export. The bytes the runtime hands back must be deserialized
-    // here using the per-callable return-type converter.
-    /*liftFunc:*/ FfiConverterTypeTotpResult.lift.bind(
-      FfiConverterTypeTotpResult,
-    ),
+    // completed future's value is deserialized here by the
+    // per-callable return-type converter.
+    // Borrowed view over foreign memory: the call site owns the free,
+    // as on the sync paths. Unconditional — a no-op where buffers are
+    // already JS-owned.
+    /*liftFunc:*/ (__rb) => {
+      try {
+        return FfiConverterTypeTotpResult.lift(__rb);
+      } finally {
+        nativeModule().rustbuffer_free(__rb);
+      }
+    },
     /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     /*asyncOpts:*/ asyncOpts_,
     /*errorHandler:*/ FfiConverterTypeCryptoError.lift.bind(
@@ -1086,11 +1192,18 @@ export async function generateTotpAt(
     /*freeFunc:*/ nativeModule()
       .ubrn_ffi_bittery_crypto_api_rust_future_free_rust_buffer,
     // Async returns always go through the JS-side converter: the
-    // FFI symbol returns the future handle (u64), and the user-level
-    // RustBuffer comes back via the shared `rust_future_complete_*`
-    // export. The bytes the runtime hands back must be deserialized
-    // here using the per-callable return-type converter.
-    /*liftFunc:*/ FfiConverterString.lift.bind(FfiConverterString),
+    // completed future's value is deserialized here by the
+    // per-callable return-type converter.
+    // Borrowed view over foreign memory: the call site owns the free,
+    // as on the sync paths. Unconditional — a no-op where buffers are
+    // already JS-owned.
+    /*liftFunc:*/ (__rb) => {
+      try {
+        return FfiConverterString.lift(__rb);
+      } finally {
+        nativeModule().rustbuffer_free(__rb);
+      }
+    },
     /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     /*asyncOpts:*/ asyncOpts_,
     /*errorHandler:*/ FfiConverterTypeCryptoError.lift.bind(
@@ -1116,11 +1229,18 @@ export async function generateUuid(asyncOpts_?: {
     /*freeFunc:*/ nativeModule()
       .ubrn_ffi_bittery_crypto_api_rust_future_free_rust_buffer,
     // Async returns always go through the JS-side converter: the
-    // FFI symbol returns the future handle (u64), and the user-level
-    // RustBuffer comes back via the shared `rust_future_complete_*`
-    // export. The bytes the runtime hands back must be deserialized
-    // here using the per-callable return-type converter.
-    /*liftFunc:*/ FfiConverterString.lift.bind(FfiConverterString),
+    // completed future's value is deserialized here by the
+    // per-callable return-type converter.
+    // Borrowed view over foreign memory: the call site owns the free,
+    // as on the sync paths. Unconditional — a no-op where buffers are
+    // already JS-owned.
+    /*liftFunc:*/ (__rb) => {
+      try {
+        return FfiConverterString.lift(__rb);
+      } finally {
+        nativeModule().rustbuffer_free(__rb);
+      }
+    },
     /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     /*asyncOpts:*/ asyncOpts_,
     /*errorHandler:*/ FfiConverterTypeCryptoError.lift.bind(
@@ -1149,10 +1269,8 @@ export async function importKey(
     /*freeFunc:*/ nativeModule()
       .ubrn_ffi_bittery_crypto_api_rust_future_free_u64,
     // Async returns always go through the JS-side converter: the
-    // FFI symbol returns the future handle (u64), and the user-level
-    // RustBuffer comes back via the shared `rust_future_complete_*`
-    // export. The bytes the runtime hands back must be deserialized
-    // here using the per-callable return-type converter.
+    // completed future's value is deserialized here by the
+    // per-callable return-type converter.
     /*liftFunc:*/ FfiConverterTypeKeyHandle.lift.bind(
       FfiConverterTypeKeyHandle,
     ),
@@ -1219,13 +1337,18 @@ export async function reEncryptItem(
     /*freeFunc:*/ nativeModule()
       .ubrn_ffi_bittery_crypto_api_rust_future_free_rust_buffer,
     // Async returns always go through the JS-side converter: the
-    // FFI symbol returns the future handle (u64), and the user-level
-    // RustBuffer comes back via the shared `rust_future_complete_*`
-    // export. The bytes the runtime hands back must be deserialized
-    // here using the per-callable return-type converter.
-    /*liftFunc:*/ FfiConverterTypeReEncryptedItem.lift.bind(
-      FfiConverterTypeReEncryptedItem,
-    ),
+    // completed future's value is deserialized here by the
+    // per-callable return-type converter.
+    // Borrowed view over foreign memory: the call site owns the free,
+    // as on the sync paths. Unconditional — a no-op where buffers are
+    // already JS-owned.
+    /*liftFunc:*/ (__rb) => {
+      try {
+        return FfiConverterTypeReEncryptedItem.lift(__rb);
+      } finally {
+        nativeModule().rustbuffer_free(__rb);
+      }
+    },
     /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     /*asyncOpts:*/ asyncOpts_,
     /*errorHandler:*/ FfiConverterTypeCryptoError.lift.bind(
@@ -1282,13 +1405,18 @@ export async function rewrapAttachmentKey(
     /*freeFunc:*/ nativeModule()
       .ubrn_ffi_bittery_crypto_api_rust_future_free_rust_buffer,
     // Async returns always go through the JS-side converter: the
-    // FFI symbol returns the future handle (u64), and the user-level
-    // RustBuffer comes back via the shared `rust_future_complete_*`
-    // export. The bytes the runtime hands back must be deserialized
-    // here using the per-callable return-type converter.
-    /*liftFunc:*/ FfiConverterTypeEncryptedData.lift.bind(
-      FfiConverterTypeEncryptedData,
-    ),
+    // completed future's value is deserialized here by the
+    // per-callable return-type converter.
+    // Borrowed view over foreign memory: the call site owns the free,
+    // as on the sync paths. Unconditional — a no-op where buffers are
+    // already JS-owned.
+    /*liftFunc:*/ (__rb) => {
+      try {
+        return FfiConverterTypeEncryptedData.lift(__rb);
+      } finally {
+        nativeModule().rustbuffer_free(__rb);
+      }
+    },
     /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     /*asyncOpts:*/ asyncOpts_,
     /*errorHandler:*/ FfiConverterTypeCryptoError.lift.bind(
@@ -1322,11 +1450,18 @@ export async function rsaDecrypt(
     /*freeFunc:*/ nativeModule()
       .ubrn_ffi_bittery_crypto_api_rust_future_free_rust_buffer,
     // Async returns always go through the JS-side converter: the
-    // FFI symbol returns the future handle (u64), and the user-level
-    // RustBuffer comes back via the shared `rust_future_complete_*`
-    // export. The bytes the runtime hands back must be deserialized
-    // here using the per-callable return-type converter.
-    /*liftFunc:*/ FfiConverterString.lift.bind(FfiConverterString),
+    // completed future's value is deserialized here by the
+    // per-callable return-type converter.
+    // Borrowed view over foreign memory: the call site owns the free,
+    // as on the sync paths. Unconditional — a no-op where buffers are
+    // already JS-owned.
+    /*liftFunc:*/ (__rb) => {
+      try {
+        return FfiConverterString.lift(__rb);
+      } finally {
+        nativeModule().rustbuffer_free(__rb);
+      }
+    },
     /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     /*asyncOpts:*/ asyncOpts_,
     /*errorHandler:*/ FfiConverterTypeCryptoError.lift.bind(
@@ -1357,11 +1492,18 @@ export async function rsaEncrypt(
     /*freeFunc:*/ nativeModule()
       .ubrn_ffi_bittery_crypto_api_rust_future_free_rust_buffer,
     // Async returns always go through the JS-side converter: the
-    // FFI symbol returns the future handle (u64), and the user-level
-    // RustBuffer comes back via the shared `rust_future_complete_*`
-    // export. The bytes the runtime hands back must be deserialized
-    // here using the per-callable return-type converter.
-    /*liftFunc:*/ FfiConverterString.lift.bind(FfiConverterString),
+    // completed future's value is deserialized here by the
+    // per-callable return-type converter.
+    // Borrowed view over foreign memory: the call site owns the free,
+    // as on the sync paths. Unconditional — a no-op where buffers are
+    // already JS-owned.
+    /*liftFunc:*/ (__rb) => {
+      try {
+        return FfiConverterString.lift(__rb);
+      } finally {
+        nativeModule().rustbuffer_free(__rb);
+      }
+    },
     /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     /*asyncOpts:*/ asyncOpts_,
     /*errorHandler:*/ FfiConverterTypeCryptoError.lift.bind(
@@ -1402,13 +1544,18 @@ export async function signPasskeyAssertion(
     /*freeFunc:*/ nativeModule()
       .ubrn_ffi_bittery_crypto_api_rust_future_free_rust_buffer,
     // Async returns always go through the JS-side converter: the
-    // FFI symbol returns the future handle (u64), and the user-level
-    // RustBuffer comes back via the shared `rust_future_complete_*`
-    // export. The bytes the runtime hands back must be deserialized
-    // here using the per-callable return-type converter.
-    /*liftFunc:*/ FfiConverterTypePasskeyAssertion.lift.bind(
-      FfiConverterTypePasskeyAssertion,
-    ),
+    // completed future's value is deserialized here by the
+    // per-callable return-type converter.
+    // Borrowed view over foreign memory: the call site owns the free,
+    // as on the sync paths. Unconditional — a no-op where buffers are
+    // already JS-owned.
+    /*liftFunc:*/ (__rb) => {
+      try {
+        return FfiConverterTypePasskeyAssertion.lift(__rb);
+      } finally {
+        nativeModule().rustbuffer_free(__rb);
+      }
+    },
     /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     /*asyncOpts:*/ asyncOpts_,
     /*errorHandler:*/ FfiConverterTypeCryptoError.lift.bind(
@@ -1450,10 +1597,8 @@ export async function unwrapKey(
     /*freeFunc:*/ nativeModule()
       .ubrn_ffi_bittery_crypto_api_rust_future_free_u64,
     // Async returns always go through the JS-side converter: the
-    // FFI symbol returns the future handle (u64), and the user-level
-    // RustBuffer comes back via the shared `rust_future_complete_*`
-    // export. The bytes the runtime hands back must be deserialized
-    // here using the per-callable return-type converter.
+    // completed future's value is deserialized here by the
+    // per-callable return-type converter.
     /*liftFunc:*/ FfiConverterTypeKeyHandle.lift.bind(
       FfiConverterTypeKeyHandle,
     ),
@@ -1485,10 +1630,8 @@ export async function validateRecoveryKey(
     /*freeFunc:*/ nativeModule()
       .ubrn_ffi_bittery_crypto_api_rust_future_free_i8,
     // Async returns always go through the JS-side converter: the
-    // FFI symbol returns the future handle (u64), and the user-level
-    // RustBuffer comes back via the shared `rust_future_complete_*`
-    // export. The bytes the runtime hands back must be deserialized
-    // here using the per-callable return-type converter.
+    // completed future's value is deserialized here by the
+    // per-callable return-type converter.
     /*liftFunc:*/ FfiConverterBool.lift.bind(FfiConverterBool),
     /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     /*asyncOpts:*/ asyncOpts_,
@@ -1518,10 +1661,8 @@ export async function validateSecretKey(
     /*freeFunc:*/ nativeModule()
       .ubrn_ffi_bittery_crypto_api_rust_future_free_i8,
     // Async returns always go through the JS-side converter: the
-    // FFI symbol returns the future handle (u64), and the user-level
-    // RustBuffer comes back via the shared `rust_future_complete_*`
-    // export. The bytes the runtime hands back must be deserialized
-    // here using the per-callable return-type converter.
+    // completed future's value is deserialized here by the
+    // per-callable return-type converter.
     /*liftFunc:*/ FfiConverterBool.lift.bind(FfiConverterBool),
     /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     /*asyncOpts:*/ asyncOpts_,
@@ -1602,13 +1743,18 @@ export async function wrapKey(
     /*freeFunc:*/ nativeModule()
       .ubrn_ffi_bittery_crypto_api_rust_future_free_rust_buffer,
     // Async returns always go through the JS-side converter: the
-    // FFI symbol returns the future handle (u64), and the user-level
-    // RustBuffer comes back via the shared `rust_future_complete_*`
-    // export. The bytes the runtime hands back must be deserialized
-    // here using the per-callable return-type converter.
-    /*liftFunc:*/ FfiConverterTypeEncryptedData.lift.bind(
-      FfiConverterTypeEncryptedData,
-    ),
+    // completed future's value is deserialized here by the
+    // per-callable return-type converter.
+    // Borrowed view over foreign memory: the call site owns the free,
+    // as on the sync paths. Unconditional — a no-op where buffers are
+    // already JS-owned.
+    /*liftFunc:*/ (__rb) => {
+      try {
+        return FfiConverterTypeEncryptedData.lift(__rb);
+      } finally {
+        nativeModule().rustbuffer_free(__rb);
+      }
+    },
     /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     /*asyncOpts:*/ asyncOpts_,
     /*errorHandler:*/ FfiConverterTypeCryptoError.lift.bind(
@@ -1618,22 +1764,27 @@ export async function wrapKey(
 }
 
 const stringConverter = (() => {
-  const encoder = new TextEncoder();
-  const decoder = new TextDecoder();
+  // Lazily construct the codecs on first use. A module may be imported on a
+  // runtime that lacks `TextDecoder` (e.g. Hermes) yet never marshal a
+  // string, so constructing eagerly at module load would crash needlessly.
+  let _encoder: InstanceType<typeof TextEncoder> | undefined;
+  let _decoder: InstanceType<typeof TextDecoder> | undefined;
+  const encoder = () => (_encoder ??= new TextEncoder());
+  const decoder = () => (_decoder ??= new TextDecoder());
   return {
-    stringToBytes: (s: string) => encoder.encode(s),
-    bytesToString: (ab: UniffiByteArray) => decoder.decode(ab),
-    stringByteLength: (s: string) => encoder.encode(s).byteLength,
+    stringToBytes: (s: string) => encoder().encode(s),
+    bytesToString: (ab: UniffiByteArray) => decoder().decode(ab),
+    stringByteLength: (s: string) => encoder().encode(s).byteLength,
     writeStringIntoBuffer: (s: string, buf: any, offset: number): number => {
       const view = new Uint8Array(
         buf.arrayBuffer,
         offset,
         buf.arrayBuffer.byteLength - offset,
       );
-      return encoder.encodeInto(s, view).written;
+      return encoder().encodeInto(s, view).written;
     },
     readStringFromBuffer: (buf: any, offset: number, length: number): string =>
-      decoder.decode(new Uint8Array(buf.arrayBuffer, offset, length)),
+      decoder().decode(new Uint8Array(buf.arrayBuffer, offset, length)),
   };
 })();
 const FfiConverterString = uniffiCreateFfiConverterString(stringConverter);
@@ -1664,17 +1815,17 @@ export const DecryptManyResult = (() => {
 const FfiConverterTypeDecryptManyResult = (() => {
   type TypeName = DecryptManyResult;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    read(from: RustBuffer): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       return {
-        id: FfiConverterString.read(from),
-        plaintext: FfiConverterOptionalString.read(from),
-        error: FfiConverterOptionalString.read(from),
+        id: FfiConverterString.readFromCursor(c),
+        plaintext: FfiConverterOptionalString.readFromCursor(c),
+        error: FfiConverterOptionalString.readFromCursor(c),
       };
     }
-    write(value: TypeName, into: RustBuffer): void {
-      FfiConverterString.write(value.id, into);
-      FfiConverterOptionalString.write(value.plaintext, into);
-      FfiConverterOptionalString.write(value.error, into);
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+      FfiConverterString.writeIntoCursor(value.id, c);
+      FfiConverterOptionalString.writeIntoCursor(value.plaintext, c);
+      FfiConverterOptionalString.writeIntoCursor(value.error, c);
     }
     allocationSize(value: TypeName): number {
       return (
@@ -1713,17 +1864,17 @@ export const EncryptedData = (() => {
 const FfiConverterTypeEncryptedData = (() => {
   type TypeName = EncryptedData;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    read(from: RustBuffer): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       return {
-        ciphertext: FfiConverterString.read(from),
-        iv: FfiConverterString.read(from),
-        algorithm: FfiConverterString.read(from),
+        ciphertext: FfiConverterString.readFromCursor(c),
+        iv: FfiConverterString.readFromCursor(c),
+        algorithm: FfiConverterString.readFromCursor(c),
       };
     }
-    write(value: TypeName, into: RustBuffer): void {
-      FfiConverterString.write(value.ciphertext, into);
-      FfiConverterString.write(value.iv, into);
-      FfiConverterString.write(value.algorithm, into);
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+      FfiConverterString.writeIntoCursor(value.ciphertext, c);
+      FfiConverterString.writeIntoCursor(value.iv, c);
+      FfiConverterString.writeIntoCursor(value.algorithm, c);
     }
     allocationSize(value: TypeName): number {
       return (
@@ -1875,21 +2026,21 @@ export const EncryptionContext = (() => {
 const FfiConverterTypeEncryptionContext = (() => {
   type TypeName = EncryptionContext;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    read(from: RustBuffer): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       return {
-        vaultId: FfiConverterString.read(from),
-        entityId: FfiConverterString.read(from),
-        entityType: FfiConverterString.read(from),
-        version: FfiConverterUInt64.read(from),
-        userId: FfiConverterString.read(from),
+        vaultId: FfiConverterString.readFromCursor(c),
+        entityId: FfiConverterString.readFromCursor(c),
+        entityType: FfiConverterString.readFromCursor(c),
+        version: FfiConverterUInt64.readFromCursor(c),
+        userId: FfiConverterString.readFromCursor(c),
       };
     }
-    write(value: TypeName, into: RustBuffer): void {
-      FfiConverterString.write(value.vaultId, into);
-      FfiConverterString.write(value.entityId, into);
-      FfiConverterString.write(value.entityType, into);
-      FfiConverterUInt64.write(value.version, into);
-      FfiConverterString.write(value.userId, into);
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+      FfiConverterString.writeIntoCursor(value.vaultId, c);
+      FfiConverterString.writeIntoCursor(value.entityId, c);
+      FfiConverterString.writeIntoCursor(value.entityType, c);
+      FfiConverterUInt64.writeIntoCursor(value.version, c);
+      FfiConverterString.writeIntoCursor(value.userId, c);
     }
     allocationSize(value: TypeName): number {
       return (
@@ -1931,19 +2082,22 @@ export const DecryptRequest = (() => {
 const FfiConverterTypeDecryptRequest = (() => {
   type TypeName = DecryptRequest;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    read(from: RustBuffer): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       return {
-        id: FfiConverterString.read(from),
-        data: FfiConverterTypeEncryptedData.read(from),
-        key: FfiConverterTypeKeyHandle.read(from),
-        context: FfiConverterOptionalTypeEncryptionContext.read(from),
+        id: FfiConverterString.readFromCursor(c),
+        data: FfiConverterTypeEncryptedData.readFromCursor(c),
+        key: FfiConverterTypeKeyHandle.readFromCursor(c),
+        context: FfiConverterOptionalTypeEncryptionContext.readFromCursor(c),
       };
     }
-    write(value: TypeName, into: RustBuffer): void {
-      FfiConverterString.write(value.id, into);
-      FfiConverterTypeEncryptedData.write(value.data, into);
-      FfiConverterTypeKeyHandle.write(value.key, into);
-      FfiConverterOptionalTypeEncryptionContext.write(value.context, into);
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+      FfiConverterString.writeIntoCursor(value.id, c);
+      FfiConverterTypeEncryptedData.writeIntoCursor(value.data, c);
+      FfiConverterTypeKeyHandle.writeIntoCursor(value.key, c);
+      FfiConverterOptionalTypeEncryptionContext.writeIntoCursor(
+        value.context,
+        c,
+      );
     }
     allocationSize(value: TypeName): number {
       return (
@@ -1982,15 +2136,15 @@ export const DerivedKeyHandles = (() => {
 const FfiConverterTypeDerivedKeyHandles = (() => {
   type TypeName = DerivedKeyHandles;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    read(from: RustBuffer): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       return {
-        authKey: FfiConverterTypeKeyHandle.read(from),
-        masterUnlockKey: FfiConverterTypeKeyHandle.read(from),
+        authKey: FfiConverterTypeKeyHandle.readFromCursor(c),
+        masterUnlockKey: FfiConverterTypeKeyHandle.readFromCursor(c),
       };
     }
-    write(value: TypeName, into: RustBuffer): void {
-      FfiConverterTypeKeyHandle.write(value.authKey, into);
-      FfiConverterTypeKeyHandle.write(value.masterUnlockKey, into);
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+      FfiConverterTypeKeyHandle.writeIntoCursor(value.authKey, c);
+      FfiConverterTypeKeyHandle.writeIntoCursor(value.masterUnlockKey, c);
     }
     allocationSize(value: TypeName): number {
       return (
@@ -2028,21 +2182,21 @@ export const ItemData = (() => {
 const FfiConverterTypeItemData = (() => {
   type TypeName = ItemData;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    read(from: RustBuffer): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       return {
-        id: FfiConverterString.read(from),
-        encryptedData: FfiConverterString.read(from),
-        encryptionIv: FfiConverterString.read(from),
-        encryptionAlgorithm: FfiConverterString.read(from),
-        context: FfiConverterTypeEncryptionContext.read(from),
+        id: FfiConverterString.readFromCursor(c),
+        encryptedData: FfiConverterString.readFromCursor(c),
+        encryptionIv: FfiConverterString.readFromCursor(c),
+        encryptionAlgorithm: FfiConverterString.readFromCursor(c),
+        context: FfiConverterTypeEncryptionContext.readFromCursor(c),
       };
     }
-    write(value: TypeName, into: RustBuffer): void {
-      FfiConverterString.write(value.id, into);
-      FfiConverterString.write(value.encryptedData, into);
-      FfiConverterString.write(value.encryptionIv, into);
-      FfiConverterString.write(value.encryptionAlgorithm, into);
-      FfiConverterTypeEncryptionContext.write(value.context, into);
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+      FfiConverterString.writeIntoCursor(value.id, c);
+      FfiConverterString.writeIntoCursor(value.encryptedData, c);
+      FfiConverterString.writeIntoCursor(value.encryptionIv, c);
+      FfiConverterString.writeIntoCursor(value.encryptionAlgorithm, c);
+      FfiConverterTypeEncryptionContext.writeIntoCursor(value.context, c);
     }
     allocationSize(value: TypeName): number {
       return (
@@ -2083,17 +2237,17 @@ export const KdfProfile = (() => {
 const FfiConverterTypeKdfProfile = (() => {
   type TypeName = KdfProfile;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    read(from: RustBuffer): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       return {
-        schemaVersion: FfiConverterUInt32.read(from),
-        algorithm: FfiConverterString.read(from),
-        iterations: FfiConverterUInt32.read(from),
+        schemaVersion: FfiConverterUInt32.readFromCursor(c),
+        algorithm: FfiConverterString.readFromCursor(c),
+        iterations: FfiConverterUInt32.readFromCursor(c),
       };
     }
-    write(value: TypeName, into: RustBuffer): void {
-      FfiConverterUInt32.write(value.schemaVersion, into);
-      FfiConverterString.write(value.algorithm, into);
-      FfiConverterUInt32.write(value.iterations, into);
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+      FfiConverterUInt32.writeIntoCursor(value.schemaVersion, c);
+      FfiConverterString.writeIntoCursor(value.algorithm, c);
+      FfiConverterUInt32.writeIntoCursor(value.iterations, c);
     }
     allocationSize(value: TypeName): number {
       return (
@@ -2131,15 +2285,15 @@ export const MemberKeyData = (() => {
 const FfiConverterTypeMemberKeyData = (() => {
   type TypeName = MemberKeyData;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    read(from: RustBuffer): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       return {
-        userId: FfiConverterString.read(from),
-        publicKey: FfiConverterString.read(from),
+        userId: FfiConverterString.readFromCursor(c),
+        publicKey: FfiConverterString.readFromCursor(c),
       };
     }
-    write(value: TypeName, into: RustBuffer): void {
-      FfiConverterString.write(value.userId, into);
-      FfiConverterString.write(value.publicKey, into);
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+      FfiConverterString.writeIntoCursor(value.userId, c);
+      FfiConverterString.writeIntoCursor(value.publicKey, c);
     }
     allocationSize(value: TypeName): number {
       return (
@@ -2176,15 +2330,15 @@ export const PasskeyAssertion = (() => {
 const FfiConverterTypePasskeyAssertion = (() => {
   type TypeName = PasskeyAssertion;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    read(from: RustBuffer): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       return {
-        authenticatorData: FfiConverterArrayBuffer.read(from),
-        signatureDer: FfiConverterArrayBuffer.read(from),
+        authenticatorData: FfiConverterArrayBuffer.readFromCursor(c),
+        signatureDer: FfiConverterArrayBuffer.readFromCursor(c),
       };
     }
-    write(value: TypeName, into: RustBuffer): void {
-      FfiConverterArrayBuffer.write(value.authenticatorData, into);
-      FfiConverterArrayBuffer.write(value.signatureDer, into);
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+      FfiConverterArrayBuffer.writeIntoCursor(value.authenticatorData, c);
+      FfiConverterArrayBuffer.writeIntoCursor(value.signatureDer, c);
     }
     allocationSize(value: TypeName): number {
       return (
@@ -2221,15 +2375,15 @@ export const PasskeyAttestation = (() => {
 const FfiConverterTypePasskeyAttestation = (() => {
   type TypeName = PasskeyAttestation;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    read(from: RustBuffer): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       return {
-        authenticatorData: FfiConverterArrayBuffer.read(from),
-        attestationObject: FfiConverterArrayBuffer.read(from),
+        authenticatorData: FfiConverterArrayBuffer.readFromCursor(c),
+        attestationObject: FfiConverterArrayBuffer.readFromCursor(c),
       };
     }
-    write(value: TypeName, into: RustBuffer): void {
-      FfiConverterArrayBuffer.write(value.authenticatorData, into);
-      FfiConverterArrayBuffer.write(value.attestationObject, into);
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+      FfiConverterArrayBuffer.writeIntoCursor(value.authenticatorData, c);
+      FfiConverterArrayBuffer.writeIntoCursor(value.attestationObject, c);
     }
     allocationSize(value: TypeName): number {
       return (
@@ -2267,17 +2421,17 @@ export const PasskeyKeypair = (() => {
 const FfiConverterTypePasskeyKeypair = (() => {
   type TypeName = PasskeyKeypair;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    read(from: RustBuffer): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       return {
-        privateKey: FfiConverterString.read(from),
-        publicKeyCose: FfiConverterString.read(from),
-        publicKeySpki: FfiConverterString.read(from),
+        privateKey: FfiConverterString.readFromCursor(c),
+        publicKeyCose: FfiConverterString.readFromCursor(c),
+        publicKeySpki: FfiConverterString.readFromCursor(c),
       };
     }
-    write(value: TypeName, into: RustBuffer): void {
-      FfiConverterString.write(value.privateKey, into);
-      FfiConverterString.write(value.publicKeyCose, into);
-      FfiConverterString.write(value.publicKeySpki, into);
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+      FfiConverterString.writeIntoCursor(value.privateKey, c);
+      FfiConverterString.writeIntoCursor(value.publicKeyCose, c);
+      FfiConverterString.writeIntoCursor(value.publicKeySpki, c);
     }
     allocationSize(value: TypeName): number {
       return (
@@ -2316,17 +2470,17 @@ export const ReEncryptedItem = (() => {
 const FfiConverterTypeReEncryptedItem = (() => {
   type TypeName = ReEncryptedItem;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    read(from: RustBuffer): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       return {
-        itemId: FfiConverterString.read(from),
-        encryptedData: FfiConverterString.read(from),
-        encryptionIv: FfiConverterString.read(from),
+        itemId: FfiConverterString.readFromCursor(c),
+        encryptedData: FfiConverterString.readFromCursor(c),
+        encryptionIv: FfiConverterString.readFromCursor(c),
       };
     }
-    write(value: TypeName, into: RustBuffer): void {
-      FfiConverterString.write(value.itemId, into);
-      FfiConverterString.write(value.encryptedData, into);
-      FfiConverterString.write(value.encryptionIv, into);
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+      FfiConverterString.writeIntoCursor(value.itemId, c);
+      FfiConverterString.writeIntoCursor(value.encryptedData, c);
+      FfiConverterString.writeIntoCursor(value.encryptionIv, c);
     }
     allocationSize(value: TypeName): number {
       return (
@@ -2364,15 +2518,15 @@ export const RsaKeyPair = (() => {
 const FfiConverterTypeRsaKeyPair = (() => {
   type TypeName = RsaKeyPair;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    read(from: RustBuffer): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       return {
-        publicKey: FfiConverterString.read(from),
-        privateKey: FfiConverterString.read(from),
+        publicKey: FfiConverterString.readFromCursor(c),
+        privateKey: FfiConverterString.readFromCursor(c),
       };
     }
-    write(value: TypeName, into: RustBuffer): void {
-      FfiConverterString.write(value.publicKey, into);
-      FfiConverterString.write(value.privateKey, into);
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+      FfiConverterString.writeIntoCursor(value.publicKey, c);
+      FfiConverterString.writeIntoCursor(value.privateKey, c);
     }
     allocationSize(value: TypeName): number {
       return (
@@ -2409,15 +2563,15 @@ export const SrpClientEphemeral = (() => {
 const FfiConverterTypeSrpClientEphemeral = (() => {
   type TypeName = SrpClientEphemeral;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    read(from: RustBuffer): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       return {
-        publicKey: FfiConverterString.read(from),
-        secret: FfiConverterString.read(from),
+        publicKey: FfiConverterString.readFromCursor(c),
+        secret: FfiConverterString.readFromCursor(c),
       };
     }
-    write(value: TypeName, into: RustBuffer): void {
-      FfiConverterString.write(value.publicKey, into);
-      FfiConverterString.write(value.secret, into);
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+      FfiConverterString.writeIntoCursor(value.publicKey, c);
+      FfiConverterString.writeIntoCursor(value.secret, c);
     }
     allocationSize(value: TypeName): number {
       return (
@@ -2454,15 +2608,15 @@ export const SrpClientSession = (() => {
 const FfiConverterTypeSrpClientSession = (() => {
   type TypeName = SrpClientSession;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    read(from: RustBuffer): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       return {
-        key: FfiConverterString.read(from),
-        proof: FfiConverterString.read(from),
+        key: FfiConverterString.readFromCursor(c),
+        proof: FfiConverterString.readFromCursor(c),
       };
     }
-    write(value: TypeName, into: RustBuffer): void {
-      FfiConverterString.write(value.key, into);
-      FfiConverterString.write(value.proof, into);
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+      FfiConverterString.writeIntoCursor(value.key, c);
+      FfiConverterString.writeIntoCursor(value.proof, c);
     }
     allocationSize(value: TypeName): number {
       return (
@@ -2499,15 +2653,15 @@ export const SrpRegistration = (() => {
 const FfiConverterTypeSrpRegistration = (() => {
   type TypeName = SrpRegistration;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    read(from: RustBuffer): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       return {
-        salt: FfiConverterString.read(from),
-        verifier: FfiConverterString.read(from),
+        salt: FfiConverterString.readFromCursor(c),
+        verifier: FfiConverterString.readFromCursor(c),
       };
     }
-    write(value: TypeName, into: RustBuffer): void {
-      FfiConverterString.write(value.salt, into);
-      FfiConverterString.write(value.verifier, into);
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+      FfiConverterString.writeIntoCursor(value.salt, c);
+      FfiConverterString.writeIntoCursor(value.verifier, c);
     }
     allocationSize(value: TypeName): number {
       return (
@@ -2544,15 +2698,15 @@ export const SrpServerChallenge = (() => {
 const FfiConverterTypeSrpServerChallenge = (() => {
   type TypeName = SrpServerChallenge;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    read(from: RustBuffer): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       return {
-        salt: FfiConverterString.read(from),
-        serverPublicKey: FfiConverterString.read(from),
+        salt: FfiConverterString.readFromCursor(c),
+        serverPublicKey: FfiConverterString.readFromCursor(c),
       };
     }
-    write(value: TypeName, into: RustBuffer): void {
-      FfiConverterString.write(value.salt, into);
-      FfiConverterString.write(value.serverPublicKey, into);
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+      FfiConverterString.writeIntoCursor(value.salt, c);
+      FfiConverterString.writeIntoCursor(value.serverPublicKey, c);
     }
     allocationSize(value: TypeName): number {
       return (
@@ -2591,19 +2745,19 @@ export const TotpResult = (() => {
 const FfiConverterTypeTotpResult = (() => {
   type TypeName = TotpResult;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    read(from: RustBuffer): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       return {
-        code: FfiConverterString.read(from),
-        remainingSeconds: FfiConverterUInt64.read(from),
-        period: FfiConverterUInt64.read(from),
-        progress: FfiConverterFloat64.read(from),
+        code: FfiConverterString.readFromCursor(c),
+        remainingSeconds: FfiConverterUInt64.readFromCursor(c),
+        period: FfiConverterUInt64.readFromCursor(c),
+        progress: FfiConverterFloat64.readFromCursor(c),
       };
     }
-    write(value: TypeName, into: RustBuffer): void {
-      FfiConverterString.write(value.code, into);
-      FfiConverterUInt64.write(value.remainingSeconds, into);
-      FfiConverterUInt64.write(value.period, into);
-      FfiConverterFloat64.write(value.progress, into);
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+      FfiConverterString.writeIntoCursor(value.code, c);
+      FfiConverterUInt64.writeIntoCursor(value.remainingSeconds, c);
+      FfiConverterUInt64.writeIntoCursor(value.period, c);
+      FfiConverterFloat64.writeIntoCursor(value.progress, c);
     }
     allocationSize(value: TypeName): number {
       return (
@@ -3266,47 +3420,60 @@ export type CryptoError = InstanceType<
 
 // FfiConverter for enum CryptoError
 const FfiConverterTypeCryptoError = (() => {
-  const ordinalConverter = FfiConverterInt32;
   type TypeName = CryptoError;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    read(from: RustBuffer): TypeName {
-      switch (ordinalConverter.read(from)) {
+    readFromCursor(c: UniffiCursor): TypeName {
+      switch (c.readI32()) {
         case 1:
-          return new CryptoError.KeyDerivation(FfiConverterString.read(from));
+          return new CryptoError.KeyDerivation(
+            FfiConverterString.readFromCursor(c),
+          );
         case 2:
-          return new CryptoError.Encryption(FfiConverterString.read(from));
+          return new CryptoError.Encryption(
+            FfiConverterString.readFromCursor(c),
+          );
         case 3:
-          return new CryptoError.Decryption(FfiConverterString.read(from));
+          return new CryptoError.Decryption(
+            FfiConverterString.readFromCursor(c),
+          );
         case 4:
           return new CryptoError.InvalidKeyLength({
-            expected: FfiConverterUInt64.read(from),
-            actual: FfiConverterUInt64.read(from),
+            expected: FfiConverterUInt64.readFromCursor(c),
+            actual: FfiConverterUInt64.readFromCursor(c),
           });
         case 5:
           return new CryptoError.InvalidIvLength({
-            expected: FfiConverterUInt64.read(from),
-            actual: FfiConverterUInt64.read(from),
+            expected: FfiConverterUInt64.readFromCursor(c),
+            actual: FfiConverterUInt64.readFromCursor(c),
           });
         case 6:
-          return new CryptoError.Rsa(FfiConverterString.read(from));
+          return new CryptoError.Rsa(FfiConverterString.readFromCursor(c));
         case 7:
-          return new CryptoError.InvalidPem(FfiConverterString.read(from));
+          return new CryptoError.InvalidPem(
+            FfiConverterString.readFromCursor(c),
+          );
         case 8:
           return new CryptoError.InvalidSecretKey();
         case 9:
-          return new CryptoError.Base64Decode(FfiConverterString.read(from));
+          return new CryptoError.Base64Decode(
+            FfiConverterString.readFromCursor(c),
+          );
         case 10:
-          return new CryptoError.HexDecode(FfiConverterString.read(from));
+          return new CryptoError.HexDecode(
+            FfiConverterString.readFromCursor(c),
+          );
         case 11:
-          return new CryptoError.Srp(FfiConverterString.read(from));
+          return new CryptoError.Srp(FfiConverterString.readFromCursor(c));
         case 12:
           return new CryptoError.InvalidPublicEphemeral();
         case 13:
           return new CryptoError.InvalidSessionProof();
         case 14:
-          return new CryptoError.Utf8(FfiConverterString.read(from));
+          return new CryptoError.Utf8(FfiConverterString.readFromCursor(c));
         case 15:
-          return new CryptoError.InvalidInput(FfiConverterString.read(from));
+          return new CryptoError.InvalidInput(
+            FfiConverterString.readFromCursor(c),
+          );
         case 16:
           return new CryptoError.KeyDestroyed();
         case 17:
@@ -3317,104 +3484,104 @@ const FfiConverterTypeCryptoError = (() => {
           throw new UniffiInternalError.UnexpectedEnumCase();
       }
     }
-    write(value: TypeName, into: RustBuffer): void {
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
       switch (value.tag) {
         case CryptoError_Tags.KeyDerivation: {
-          ordinalConverter.write(1, into);
+          c.writeI32(1);
           const inner = value.inner;
-          FfiConverterString.write(inner[0], into);
+          FfiConverterString.writeIntoCursor(inner[0], c);
           return;
         }
         case CryptoError_Tags.Encryption: {
-          ordinalConverter.write(2, into);
+          c.writeI32(2);
           const inner = value.inner;
-          FfiConverterString.write(inner[0], into);
+          FfiConverterString.writeIntoCursor(inner[0], c);
           return;
         }
         case CryptoError_Tags.Decryption: {
-          ordinalConverter.write(3, into);
+          c.writeI32(3);
           const inner = value.inner;
-          FfiConverterString.write(inner[0], into);
+          FfiConverterString.writeIntoCursor(inner[0], c);
           return;
         }
         case CryptoError_Tags.InvalidKeyLength: {
-          ordinalConverter.write(4, into);
+          c.writeI32(4);
           const inner = value.inner;
-          FfiConverterUInt64.write(inner.expected, into);
-          FfiConverterUInt64.write(inner.actual, into);
+          FfiConverterUInt64.writeIntoCursor(inner.expected, c);
+          FfiConverterUInt64.writeIntoCursor(inner.actual, c);
           return;
         }
         case CryptoError_Tags.InvalidIvLength: {
-          ordinalConverter.write(5, into);
+          c.writeI32(5);
           const inner = value.inner;
-          FfiConverterUInt64.write(inner.expected, into);
-          FfiConverterUInt64.write(inner.actual, into);
+          FfiConverterUInt64.writeIntoCursor(inner.expected, c);
+          FfiConverterUInt64.writeIntoCursor(inner.actual, c);
           return;
         }
         case CryptoError_Tags.Rsa: {
-          ordinalConverter.write(6, into);
+          c.writeI32(6);
           const inner = value.inner;
-          FfiConverterString.write(inner[0], into);
+          FfiConverterString.writeIntoCursor(inner[0], c);
           return;
         }
         case CryptoError_Tags.InvalidPem: {
-          ordinalConverter.write(7, into);
+          c.writeI32(7);
           const inner = value.inner;
-          FfiConverterString.write(inner[0], into);
+          FfiConverterString.writeIntoCursor(inner[0], c);
           return;
         }
         case CryptoError_Tags.InvalidSecretKey: {
-          ordinalConverter.write(8, into);
+          c.writeI32(8);
           return;
         }
         case CryptoError_Tags.Base64Decode: {
-          ordinalConverter.write(9, into);
+          c.writeI32(9);
           const inner = value.inner;
-          FfiConverterString.write(inner[0], into);
+          FfiConverterString.writeIntoCursor(inner[0], c);
           return;
         }
         case CryptoError_Tags.HexDecode: {
-          ordinalConverter.write(10, into);
+          c.writeI32(10);
           const inner = value.inner;
-          FfiConverterString.write(inner[0], into);
+          FfiConverterString.writeIntoCursor(inner[0], c);
           return;
         }
         case CryptoError_Tags.Srp: {
-          ordinalConverter.write(11, into);
+          c.writeI32(11);
           const inner = value.inner;
-          FfiConverterString.write(inner[0], into);
+          FfiConverterString.writeIntoCursor(inner[0], c);
           return;
         }
         case CryptoError_Tags.InvalidPublicEphemeral: {
-          ordinalConverter.write(12, into);
+          c.writeI32(12);
           return;
         }
         case CryptoError_Tags.InvalidSessionProof: {
-          ordinalConverter.write(13, into);
+          c.writeI32(13);
           return;
         }
         case CryptoError_Tags.Utf8: {
-          ordinalConverter.write(14, into);
+          c.writeI32(14);
           const inner = value.inner;
-          FfiConverterString.write(inner[0], into);
+          FfiConverterString.writeIntoCursor(inner[0], c);
           return;
         }
         case CryptoError_Tags.InvalidInput: {
-          ordinalConverter.write(15, into);
+          c.writeI32(15);
           const inner = value.inner;
-          FfiConverterString.write(inner[0], into);
+          FfiConverterString.writeIntoCursor(inner[0], c);
           return;
         }
         case CryptoError_Tags.KeyDestroyed: {
-          ordinalConverter.write(16, into);
+          c.writeI32(16);
           return;
         }
         case CryptoError_Tags.KeyHandleUnavailable: {
-          ordinalConverter.write(17, into);
+          c.writeI32(17);
           return;
         }
         case CryptoError_Tags.BackgroundTaskFailed: {
-          ordinalConverter.write(18, into);
+          c.writeI32(18);
           return;
         }
         default:
@@ -3426,95 +3593,95 @@ const FfiConverterTypeCryptoError = (() => {
       switch (value.tag) {
         case CryptoError_Tags.KeyDerivation: {
           const inner = value.inner;
-          let size = ordinalConverter.allocationSize(1);
+          let size = 4;
           size += FfiConverterString.allocationSize(inner[0]);
           return size;
         }
         case CryptoError_Tags.Encryption: {
           const inner = value.inner;
-          let size = ordinalConverter.allocationSize(2);
+          let size = 4;
           size += FfiConverterString.allocationSize(inner[0]);
           return size;
         }
         case CryptoError_Tags.Decryption: {
           const inner = value.inner;
-          let size = ordinalConverter.allocationSize(3);
+          let size = 4;
           size += FfiConverterString.allocationSize(inner[0]);
           return size;
         }
         case CryptoError_Tags.InvalidKeyLength: {
           const inner = value.inner;
-          let size = ordinalConverter.allocationSize(4);
+          let size = 4;
           size += FfiConverterUInt64.allocationSize(inner.expected);
           size += FfiConverterUInt64.allocationSize(inner.actual);
           return size;
         }
         case CryptoError_Tags.InvalidIvLength: {
           const inner = value.inner;
-          let size = ordinalConverter.allocationSize(5);
+          let size = 4;
           size += FfiConverterUInt64.allocationSize(inner.expected);
           size += FfiConverterUInt64.allocationSize(inner.actual);
           return size;
         }
         case CryptoError_Tags.Rsa: {
           const inner = value.inner;
-          let size = ordinalConverter.allocationSize(6);
+          let size = 4;
           size += FfiConverterString.allocationSize(inner[0]);
           return size;
         }
         case CryptoError_Tags.InvalidPem: {
           const inner = value.inner;
-          let size = ordinalConverter.allocationSize(7);
+          let size = 4;
           size += FfiConverterString.allocationSize(inner[0]);
           return size;
         }
         case CryptoError_Tags.InvalidSecretKey: {
-          return ordinalConverter.allocationSize(8);
+          return 4;
         }
         case CryptoError_Tags.Base64Decode: {
           const inner = value.inner;
-          let size = ordinalConverter.allocationSize(9);
+          let size = 4;
           size += FfiConverterString.allocationSize(inner[0]);
           return size;
         }
         case CryptoError_Tags.HexDecode: {
           const inner = value.inner;
-          let size = ordinalConverter.allocationSize(10);
+          let size = 4;
           size += FfiConverterString.allocationSize(inner[0]);
           return size;
         }
         case CryptoError_Tags.Srp: {
           const inner = value.inner;
-          let size = ordinalConverter.allocationSize(11);
+          let size = 4;
           size += FfiConverterString.allocationSize(inner[0]);
           return size;
         }
         case CryptoError_Tags.InvalidPublicEphemeral: {
-          return ordinalConverter.allocationSize(12);
+          return 4;
         }
         case CryptoError_Tags.InvalidSessionProof: {
-          return ordinalConverter.allocationSize(13);
+          return 4;
         }
         case CryptoError_Tags.Utf8: {
           const inner = value.inner;
-          let size = ordinalConverter.allocationSize(14);
+          let size = 4;
           size += FfiConverterString.allocationSize(inner[0]);
           return size;
         }
         case CryptoError_Tags.InvalidInput: {
           const inner = value.inner;
-          let size = ordinalConverter.allocationSize(15);
+          let size = 4;
           size += FfiConverterString.allocationSize(inner[0]);
           return size;
         }
         case CryptoError_Tags.KeyDestroyed: {
-          return ordinalConverter.allocationSize(16);
+          return 4;
         }
         case CryptoError_Tags.KeyHandleUnavailable: {
-          return ordinalConverter.allocationSize(17);
+          return 4;
         }
         case CryptoError_Tags.BackgroundTaskFailed: {
-          return ordinalConverter.allocationSize(18);
+          return 4;
         }
         default:
           throw new UniffiInternalError.UnexpectedEnumCase();
@@ -3585,11 +3752,18 @@ export class SrpClient extends UniffiAbstractObject implements SrpClientLike {
       /*freeFunc:*/ nativeModule()
         .ubrn_ffi_bittery_crypto_api_rust_future_free_rust_buffer,
       // Async returns always go through the JS-side converter: the
-      // FFI symbol returns the future handle (u64), and the user-level
-      // RustBuffer comes back via the shared `rust_future_complete_*`
-      // export. The bytes the runtime hands back must be deserialized
-      // here using the per-callable return-type converter.
-      /*liftFunc:*/ FfiConverterString.lift.bind(FfiConverterString),
+      // completed future's value is deserialized here by the
+      // per-callable return-type converter.
+      // Borrowed view over foreign memory: the call site owns the free,
+      // as on the sync paths. Unconditional — a no-op where buffers are
+      // already JS-owned.
+      /*liftFunc:*/ (__rb) => {
+        try {
+          return FfiConverterString.lift(__rb);
+        } finally {
+          nativeModule().rustbuffer_free(__rb);
+        }
+      },
       /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
       /*asyncOpts:*/ asyncOpts_,
       /*errorHandler:*/ FfiConverterTypeCryptoError.lift.bind(
@@ -3619,11 +3793,18 @@ export class SrpClient extends UniffiAbstractObject implements SrpClientLike {
       /*freeFunc:*/ nativeModule()
         .ubrn_ffi_bittery_crypto_api_rust_future_free_rust_buffer,
       // Async returns always go through the JS-side converter: the
-      // FFI symbol returns the future handle (u64), and the user-level
-      // RustBuffer comes back via the shared `rust_future_complete_*`
-      // export. The bytes the runtime hands back must be deserialized
-      // here using the per-callable return-type converter.
-      /*liftFunc:*/ FfiConverterString.lift.bind(FfiConverterString),
+      // completed future's value is deserialized here by the
+      // per-callable return-type converter.
+      // Borrowed view over foreign memory: the call site owns the free,
+      // as on the sync paths. Unconditional — a no-op where buffers are
+      // already JS-owned.
+      /*liftFunc:*/ (__rb) => {
+        try {
+          return FfiConverterString.lift(__rb);
+        } finally {
+          nativeModule().rustbuffer_free(__rb);
+        }
+      },
       /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
       /*asyncOpts:*/ asyncOpts_,
       /*errorHandler:*/ FfiConverterTypeCryptoError.lift.bind(
@@ -3651,11 +3832,18 @@ export class SrpClient extends UniffiAbstractObject implements SrpClientLike {
       /*freeFunc:*/ nativeModule()
         .ubrn_ffi_bittery_crypto_api_rust_future_free_rust_buffer,
       // Async returns always go through the JS-side converter: the
-      // FFI symbol returns the future handle (u64), and the user-level
-      // RustBuffer comes back via the shared `rust_future_complete_*`
-      // export. The bytes the runtime hands back must be deserialized
-      // here using the per-callable return-type converter.
-      /*liftFunc:*/ FfiConverterString.lift.bind(FfiConverterString),
+      // completed future's value is deserialized here by the
+      // per-callable return-type converter.
+      // Borrowed view over foreign memory: the call site owns the free,
+      // as on the sync paths. Unconditional — a no-op where buffers are
+      // already JS-owned.
+      /*liftFunc:*/ (__rb) => {
+        try {
+          return FfiConverterString.lift(__rb);
+        } finally {
+          nativeModule().rustbuffer_free(__rb);
+        }
+      },
       /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
       /*asyncOpts:*/ asyncOpts_,
       /*errorHandler:*/ FfiConverterTypeCryptoError.lift.bind(
@@ -3808,13 +3996,18 @@ export class SrpServer extends UniffiAbstractObject implements SrpServerLike {
       /*freeFunc:*/ nativeModule()
         .ubrn_ffi_bittery_crypto_api_rust_future_free_rust_buffer,
       // Async returns always go through the JS-side converter: the
-      // FFI symbol returns the future handle (u64), and the user-level
-      // RustBuffer comes back via the shared `rust_future_complete_*`
-      // export. The bytes the runtime hands back must be deserialized
-      // here using the per-callable return-type converter.
-      /*liftFunc:*/ FfiConverterTypeSrpClientEphemeral.lift.bind(
-        FfiConverterTypeSrpClientEphemeral,
-      ),
+      // completed future's value is deserialized here by the
+      // per-callable return-type converter.
+      // Borrowed view over foreign memory: the call site owns the free,
+      // as on the sync paths. Unconditional — a no-op where buffers are
+      // already JS-owned.
+      /*liftFunc:*/ (__rb) => {
+        try {
+          return FfiConverterTypeSrpClientEphemeral.lift(__rb);
+        } finally {
+          nativeModule().rustbuffer_free(__rb);
+        }
+      },
       /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
       /*asyncOpts:*/ asyncOpts_,
       /*errorHandler:*/ FfiConverterTypeCryptoError.lift.bind(

@@ -19,7 +19,6 @@ RUN rustup toolchain install
 
 # Copy the generator's locked dependency graph and Rust workspace.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY patches patches
 COPY packages/crypto/wasm/package.json packages/crypto/wasm/package.json
 COPY packages/crypto/core packages/crypto/core
 COPY packages/client-runtime packages/client-runtime

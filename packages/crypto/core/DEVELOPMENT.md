@@ -53,12 +53,11 @@ regenerate, and review the resulting diff.
 ## Binding and generator changes
 
 WASM generator configuration lives in `ubrn.config.yaml`. Generator and runtime versions are
-pinned in the workspace manifests and `patches/uniffi-bindgen-react-native@0.31.0-3.patch`;
-update them together to avoid UniFFI metadata version skew. The patch also makes the generated WASM
-entrypoint use a standard asset URL because Vite does not support raw WASM ES module imports.
-Remove that part once ubrn emits a bundler-compatible URL itself.
+pinned in the workspace manifests; update them together to avoid UniFFI metadata version skew.
+`build-wasm.sh` replaces the generated package entrypoint with `wasm-index.combined.ts`, which loads
+the WASM file through a standard asset URL because Vite does not support raw WASM ES module imports.
 
-Regenerate after changing generator configuration, pins, scaffolding, or the patch.
+Regenerate after changing generator configuration, pins, or scaffolding.
 
 ## Generated files
 

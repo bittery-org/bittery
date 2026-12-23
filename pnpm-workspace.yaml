@@ -46,9 +46,6 @@ overrides:
   react-dom: "catalog:"
   "@tauri-apps/api": "catalog:"
 
-patchedDependencies:
-  uniffi-bindgen-react-native@0.31.0-3: patches/uniffi-bindgen-react-native@0.31.0-3.patch
-
 # pnpm fails when a package with an install script is missing here.
 allowBuilds:
   esbuild: false
