@@ -33,10 +33,10 @@
 	},
 	"devDependencies": {
 		"@bittery/config": "workspace:*",
-		"@bittery/crypto-wasm": "workspace:*"
+		"@bittery/crypto-wasm": "workspace:*",
+		"typescript": "catalog:"
 	},
 	"peerDependencies": {
-		"typescript": "^5",
 		"@bittery/crypto-wasm": "workspace:*"
 	},
 	"peerDependenciesMeta": {

@@ -22,6 +22,6 @@
 	"devDependencies": {
 		"@bittery/config": "workspace:*",
 		"openapi-typescript": "7.13.0",
-		"typescript": "catalog:"
+		"typescript": "^5.9.3"
 	}
 }

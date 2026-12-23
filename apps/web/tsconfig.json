@@ -12,7 +12,6 @@
 		"types": ["vite/client", "bun"],
 		"noEmit": true,
 		"noUncheckedSideEffectImports": true,
-		"baseUrl": ".",
 		"paths": {
 			"@/*": ["./src/*"]
 		}

@@ -34,10 +34,10 @@
 	"devDependencies": {
 		"@bittery/config": "workspace:*",
 		"@tauri-apps/api": "catalog:",
-		"@types/chrome": "catalog:"
+		"@types/chrome": "catalog:",
+		"typescript": "catalog:"
 	},
 	"peerDependencies": {
-		"typescript": "^5",
 		"@tauri-apps/api": "^2.0.0",
 		"@tauri-apps/plugin-store": "^2.0.0",
 		"@choochmeque/tauri-plugin-biometry-api": "^0.2.0"

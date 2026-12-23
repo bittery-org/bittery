@@ -111,10 +111,10 @@
 		"json-schema-to-typescript": "16.0.0",
 		"playwright": "^1.66.0",
 		"react": "catalog:",
-		"react-dom": "catalog:"
+		"react-dom": "catalog:",
+		"typescript": "catalog:"
 	},
 	"peerDependencies": {
-		"typescript": "^5",
 		"react": "^19",
 		"@tanstack/react-query": "^5"
 	},
