@@ -122,8 +122,10 @@ test.beforeAll(async ({ browser }) => {
 	await signIn(page, user);
 });
 
-// Every test comes to the Vault page from another one.
+// Every test comes to the Vault page from another one, without the toast of the test before.
 test.beforeEach(async () => {
+	await page.mouse.move(0, 0);
+	await expect(errorToast(page)).toHaveCount(0);
 	await gotoRoute(page, "/home", page.getByTestId("stat-vaults"));
 });
 
