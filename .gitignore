@@ -58,3 +58,4 @@ apps/desktop/.env.production
 packages/i18n/project.inlang/cache/
 # Design prototypes in progress, with snapshots of every round
 docs/design-explorations/web-2027/
+docs/design-explorations/extension-2027/
