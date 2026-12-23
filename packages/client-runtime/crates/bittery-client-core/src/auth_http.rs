@@ -522,7 +522,7 @@ impl<'transport> AuthHttpClient<'transport> {
         cancellation: RequestCancellation,
     ) -> Result<AuthenticatedOutcome<crate::server_contract::MeResponse>, RuntimeError> {
         self.get_authenticated_json(
-            self.endpoint(&["api", "v1", "auth", "me"])?,
+            self.endpoint(&["api", "v1", "users", "me"])?,
             SMALL_AUTH_RESPONSE_BYTES,
             token,
             cancellation,

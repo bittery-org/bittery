@@ -60,7 +60,7 @@ impl SerializedHttpExecutor for OfflineTravel {
             assert!(
                 url.ends_with("/travel-mode")
                     || (self.allow_account_refresh.load(Ordering::SeqCst)
-                        && url.ends_with("/auth/me"))
+                        && url.ends_with("/users/me"))
             );
         }
         Ok(self
