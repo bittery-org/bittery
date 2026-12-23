@@ -24,9 +24,9 @@ Each step leaves the tree green and goes through Core, bindings, TypeScript, hos
    (with 123): the Server compares the Vault and the key version, and Core seals refused work again.
 3. Done: "Reset local data" replaced recovery export and repair.
 4. Done: the durable cross-Account Move is gone. Desktop keeps its TypeScript one until step 12 and 66.
-5. Move Items without uploading their files again.
+5. Done: a Move is one request and keeps the stored files.
 6. Done: a Vault or Team picture is one request.
-7. Share links online only.
+7. Done: share links are created online.
 8. Done: replacing a Vault key is one online command.
 9. The new store.
 10. The worker, the error rule and request deadlines.
