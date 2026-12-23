@@ -38,10 +38,11 @@ impl Runtime {
                 gone.push(held);
                 continue;
             };
-            if stored.lock_epoch > held.lock_epoch {
-                if self.is_unlocked(account_id) {
-                    self.lock_like_another_tab(&held, stored.lock_epoch).await?;
-                }
+            // Not the number in `held`: this tab may have raised it since.
+            if stored.lock_epoch > self.known_lock_number(&held) && self.is_unlocked(account_id) {
+                self.lock_like_another_tab(&held, stored.lock_epoch).await?;
+            }
+            if self.is_locked(account_id) {
                 let access = self.restored_access_state(account_id, &held.incarnation);
                 if access.await? == AccountAccessState::SignedOut {
                     gone.push(held);
@@ -187,7 +188,8 @@ impl Runtime {
             .await?
             .ok_or_else(ended_in_another_tab)?;
         self.take_over(stored).await?;
-        self.replica
+        let raised = self
+            .replica
             .update(&held.account_id, |state| {
                 // That lock includes this open tab.
                 if state.incarnation != held.incarnation
@@ -199,15 +201,40 @@ impl Runtime {
                     state.lock_epoch = state.lock_epoch.saturating_add(1);
                 }
                 take_newly_wrapped_keys(state, keys_on_server, material);
+                // This tab may look at the stored number before it hears that it is stored.
+                self.know_lock_number(state);
                 Ok(())
             })
-            .await?;
+            .await;
+        // The old one again if nothing was stored.
         let stored = self.require_snapshot(&held.account_id)?;
+        self.know_lock_number(&stored);
+        raised.map(|()| stored)
+    }
+
+    fn know_lock_number(&self, state: &AccountState) {
         self.account_lock_epochs
             .lock()
             .expect("Account lock epoch lock poisoned")
-            .insert(held.account_id.clone(), stored.lock_epoch);
-        Ok(stored)
+            .insert(state.account_id.clone(), state.lock_epoch);
+    }
+
+    /// The last number that this tab saw or raised.
+    fn known_lock_number(&self, held: &AccountState) -> u64 {
+        *self
+            .account_lock_epochs
+            .lock()
+            .expect("Account lock epoch lock poisoned")
+            .get(&held.account_id)
+            .unwrap_or(&held.lock_epoch)
+    }
+
+    fn is_locked(&self, account_id: &AccountId) -> bool {
+        self.account_access
+            .lock()
+            .expect("Account access lock poisoned")
+            .get(account_id)
+            == Some(&AccountAccessState::Locked)
     }
 
     /// Only a browser runs several Runtimes over the same stored data.
@@ -238,10 +265,7 @@ impl Runtime {
                     .expect("Account display identity lock poisoned")
                     .insert(account_id.clone(), account_presentation(metadata));
             }
-            self.account_lock_epochs
-                .lock()
-                .expect("Account lock epoch lock poisoned")
-                .insert(account_id.clone(), stored.lock_epoch);
+            self.know_lock_number(&stored);
             let mut pending = self
                 .lock_epoch_pending
                 .lock()

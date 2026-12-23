@@ -329,6 +329,8 @@ struct InstallationReplica {
     fault: Mutex<Option<ReplicaFault>>,
     fail_next_load: AtomicBool,
     fail_next_commit: AtomicBool,
+    /// Others see what is stored before the one that stored it has the answer.
+    answers_commits_late: AtomicBool,
 }
 
 impl InstallationReplica {
@@ -339,6 +341,7 @@ impl InstallationReplica {
             fault: Mutex::new(None),
             fail_next_load: AtomicBool::new(false),
             fail_next_commit: AtomicBool::new(false),
+            answers_commits_late: AtomicBool::new(false),
         }
     }
 
@@ -393,7 +396,14 @@ impl SerializedReplicaExecutor for InstallationReplica {
                 None => {}
             }
         }
-        serde_json::to_string(&self.state.invoke(request).await?)
+        let is_commit = matches!(request, ReplicaPersistenceRequest::Commit { .. });
+        let response = self.state.invoke(request).await?;
+        if is_commit && self.answers_commits_late.load(Ordering::SeqCst) {
+            for _ in 0..20 {
+                tokio::task::yield_now().await;
+            }
+        }
+        serde_json::to_string(&response)
             .map_err(|_| startup_invariant("test Replica response could not serialize"))
     }
 }

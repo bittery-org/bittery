@@ -720,6 +720,48 @@ async fn new_credentials_open_every_tab_before_a_refresh() {
     }
 }
 
+/// The other tab reports what it does all the time, and each message makes this one look.
+#[tokio::test]
+async fn a_tab_that_looks_around_during_its_own_change_stays_open() {
+    let (server, _, _, _, before) = open_account().await;
+    let replica = Arc::new(InstallationReplica::new(Arc::default()));
+    let storage = Arc::new(InstallationPlatform::default());
+    let tab = Device::tab(&server, &replica, &storage).await;
+    let signed_in = tab.sign_in(&before.password, &before.secret_key).await;
+    let RuntimeResponse::SignedIn { account_id, .. } = signed_in.unwrap() else {
+        panic!("a sign-in must answer with the Account")
+    };
+
+    let (change, _) = tab.replacing_changes(&account_id, &before, 0).await;
+    replica.answers_commits_late.store(true, Ordering::SeqCst);
+    let is_changed = AtomicBool::new(false);
+    let changing = async {
+        let changed = tab.change(&account_id, PASSWORD, change).await;
+        is_changed.store(true, Ordering::SeqCst);
+        changed
+    };
+    let looking = async {
+        while !is_changed.load(Ordering::SeqCst) {
+            tab.recheck().await;
+            tokio::task::yield_now().await;
+        }
+    };
+    let (changed, ()) = tokio::join!(changing, looking);
+
+    assert_eq!(changed.unwrap(), CHANGED);
+    assert_eq!(tab.access(), [AccountAccessState::Unlocked]);
+    let created = tab
+        .request(RuntimeRequest::CreateVault {
+            account_id: account_id.clone(),
+            name: "Afterwards".into(),
+            vault_type: crate::CreateVaultType::Personal,
+            icon: "lock".into(),
+        })
+        .await;
+    assert!(created.is_ok(), "{created:?}");
+    assert_eq!(items(&tab.runtime, &account_id).len(), 1);
+}
+
 #[tokio::test]
 async fn no_secret_of_a_change_leaves_core_except_the_new_key() {
     let (server, device, account_id, kit, person) = open_account().await;

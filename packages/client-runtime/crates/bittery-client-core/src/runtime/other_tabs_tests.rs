@@ -76,6 +76,21 @@ async fn a_sign_out_a_removal_and_a_wipe_take_the_access_of_every_tab() {
     }
 }
 
+/// The change finds the lock number first. The look that follows still has to find the sign-out.
+#[tokio::test]
+async fn a_tab_that_finds_a_sign_out_with_a_change_starts_again() {
+    let (first, second) = two_tabs().await;
+    let account_id = account();
+    first
+        .request(RuntimeRequest::SignOut { account_id })
+        .await
+        .unwrap();
+
+    assert!(second.request(create(VAULT, "Late")).await.is_err());
+    assert_eq!(access(&second), AccountAccessState::Locked);
+    assert!(second.recheck().await);
+}
+
 #[tokio::test]
 async fn both_tabs_edit_and_every_change_is_sent_once() {
     let (first, second) = two_tabs().await;
