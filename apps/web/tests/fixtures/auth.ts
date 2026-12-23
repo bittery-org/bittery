@@ -157,6 +157,7 @@ export async function saveEmergencyKit(
 		page.waitForEvent("download"),
 		button.click(),
 	]);
+	await page.unroute(/pdf-lib/);
 	return readEmergencyKit(download);
 }
 

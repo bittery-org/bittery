@@ -762,28 +762,6 @@ impl ForegroundAttachmentRegistry {
         incarnation: &Incarnation,
         cancellation: RequestCancellation,
     ) -> Result<ForegroundAttachmentGuard, RuntimeError> {
-        self.register_untargeted(account_id, incarnation, cancellation, None)
-    }
-
-    /// A cleanup request may outlive its caller, but must still drain with this registration
-    /// when Account or Device retirement cancels its foreground loan.
-    pub(super) fn register_with_retirement(
-        &self,
-        account_id: &AccountId,
-        incarnation: &Incarnation,
-        cancellation: RequestCancellation,
-        retirement: RetirementCallback,
-    ) -> Result<ForegroundAttachmentGuard, RuntimeError> {
-        self.register_untargeted(account_id, incarnation, cancellation, Some(retirement))
-    }
-
-    fn register_untargeted(
-        &self,
-        account_id: &AccountId,
-        incarnation: &Incarnation,
-        cancellation: RequestCancellation,
-        retirement: Option<RetirementCallback>,
-    ) -> Result<ForegroundAttachmentGuard, RuntimeError> {
         let mut registry = self
             .state
             .lock()
@@ -796,7 +774,7 @@ impl ForegroundAttachmentRegistry {
             incarnation.clone(),
             None,
             cancellation,
-            retirement,
+            None,
             &mut registry,
         )
     }

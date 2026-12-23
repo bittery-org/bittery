@@ -1103,7 +1103,7 @@
                       "accountId": "account-vault-operation",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-vault-operation\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-vault-operation\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   }
                 }
               ]
@@ -1160,7 +1160,7 @@
                       "accountId": "account-vault-operation",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-vault-operation\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-vault-operation\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   }
                 ]
               }
@@ -1283,7 +1283,7 @@
                       "accountId": "account-vault-operation",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-vault-operation\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-vault-operation\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -1392,7 +1392,7 @@
                       "accountId": "account-vault-operation",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-vault-operation\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-vault-operation\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -1509,7 +1509,7 @@
                       "accountId": "account-vault-operation",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-vault-operation\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-vault-operation\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -1645,7 +1645,7 @@
                       "accountId": "account-vault-operation",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-vault-operation\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-vault-operation\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -1854,7 +1854,7 @@
                       "accountId": "account-import-operation",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-import-operation\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-import-operation\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   }
                 }
               ]
@@ -1911,7 +1911,7 @@
                       "accountId": "account-import-operation",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-import-operation\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-import-operation\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   }
                 ]
               }
@@ -2034,7 +2034,7 @@
                       "accountId": "account-import-operation",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-import-operation\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-import-operation\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -2143,7 +2143,7 @@
                       "accountId": "account-import-operation",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-import-operation\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-import-operation\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -2260,7 +2260,7 @@
                       "accountId": "account-import-operation",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-import-operation\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-import-operation\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -2396,7 +2396,7 @@
                       "accountId": "account-import-operation",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-import-operation\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-import-operation\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -2956,7 +2956,7 @@
                       "accountId": "account-bootstrap",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-bootstrap\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-bootstrap\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   }
                 }
               ]
@@ -3013,7 +3013,7 @@
                       "accountId": "account-bootstrap",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-bootstrap\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-bootstrap\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   }
                 ]
               }
@@ -3071,7 +3071,7 @@
                       "accountId": "account-bootstrap",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-bootstrap\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-bootstrap\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   }
                 }
               ]
@@ -3128,7 +3128,7 @@
                       "accountId": "account-bootstrap",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-bootstrap\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-bootstrap\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   }
                 ]
               }
@@ -3251,7 +3251,7 @@
                       "accountId": "account-bootstrap",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-bootstrap\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-bootstrap\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -3390,7 +3390,7 @@
                       "accountId": "account-bootstrap",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-bootstrap\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-bootstrap\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -3515,7 +3515,7 @@
                       "accountId": "account-bootstrap",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-bootstrap\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-bootstrap\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -3731,7 +3731,7 @@
                       "accountId": "account-categories",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-categories\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-categories\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   }
                 }
               ]
@@ -3788,7 +3788,7 @@
                       "accountId": "account-categories",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-categories\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-categories\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   }
                 ]
               }
@@ -3955,7 +3955,7 @@
                       "accountId": "account-categories",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-categories\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-categories\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -4096,7 +4096,7 @@
                       "accountId": "account-categories",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-categories\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-categories\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -4339,7 +4339,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   }
                 }
               ]
@@ -4396,7 +4396,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   }
                 ]
               }
@@ -4519,7 +4519,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -4628,7 +4628,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -4764,7 +4764,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -4889,7 +4889,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -5014,7 +5014,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -5158,7 +5158,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -5310,7 +5310,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -5459,7 +5459,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -5619,7 +5619,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -5776,7 +5776,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -5933,7 +5933,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -6106,7 +6106,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -6263,7 +6263,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -6420,7 +6420,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -6593,7 +6593,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -6750,7 +6750,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -6907,7 +6907,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -7131,7 +7131,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   }
                 }
               ]
@@ -7188,7 +7188,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   }
                 ]
               }
@@ -7311,7 +7311,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -7420,7 +7420,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -7556,7 +7556,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -7700,7 +7700,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -7852,7 +7852,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -8009,7 +8009,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -8134,7 +8134,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -8427,7 +8427,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   }
                 }
               ]
@@ -8484,7 +8484,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   }
                 ]
               }
@@ -8622,7 +8622,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -8746,7 +8746,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -8878,7 +8878,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -9029,7 +9029,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -9976,7 +9976,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   }
                 }
               ]
@@ -10033,7 +10033,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   }
                 ]
               }
@@ -10156,7 +10156,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -10265,7 +10265,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -10401,7 +10401,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -10545,7 +10545,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -10697,7 +10697,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -10849,7 +10849,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -10935,7 +10935,7 @@
                   "accountId": "account-operations",
                   "recordId": "generation-1/vault-1"
                 },
-                "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
               },
               {
                 "store": "authorityItems",
@@ -11015,7 +11015,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -11148,7 +11148,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -11281,7 +11281,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",
@@ -11367,7 +11367,7 @@
                   "accountId": "account-operations",
                   "recordId": "generation-1/vault-1"
                 },
-                "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
               },
               {
                 "store": "authorityItems",
@@ -11447,7 +11447,7 @@
                       "accountId": "account-operations",
                       "recordId": "generation-1/vault-1"
                     },
-                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1}"
+                    "payloadJson": "{\"id\":\"vault-1\",\"name\":\"Personal\",\"vaultType\":\"personal\",\"icon\":null,\"imageUrl\":null,\"encryptedVaultKey\":\"opaque-wrapped-vault-key-account-operations\",\"role\":\"owner\",\"keyVersion\":1,\"keyRotationDue\":false}"
                   },
                   {
                     "store": "authorityItems",

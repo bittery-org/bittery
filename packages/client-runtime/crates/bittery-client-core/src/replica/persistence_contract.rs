@@ -3,7 +3,7 @@ use super::domain::{
     AuthorityVaultRecord, BootstrapAuthority, BootstrapGenerationId, BootstrapGenerationRecord,
     BootstrapPageReceipt, GuardedCommitPlan, ObservedOutcome, OperationReceiptRecord,
     OperationRecord, PlanMutation, PlanResult, ProtectedShareCapabilityRecord, ReplicaItemRecord,
-    ReplicaSnapshot, ReplicaState, RotationAttemptRecord, SyncCursor,
+    ReplicaSnapshot, ReplicaState, SyncCursor,
 };
 use crate::wire::decimal_u64;
 use crate::{protocol::Incarnation, AccountId, RuntimeError, RuntimeErrorCode};
@@ -44,7 +44,6 @@ pub enum ReplicaStore {
     AttachmentMovePreparations,
     ShareCapabilities,
     OperationReceipts,
-    RotationAttempts,
     ReplicaMetadata,
     BootstrapGenerations,
     BootstrapPages,
@@ -394,14 +393,6 @@ pub(super) fn prepare_commit(
                 | PlanMutation::CompleteVaultRetirements { .. }
                 | PlanMutation::ReplaceVaultCreation { .. }
                 | PlanMutation::CommitAttachmentAuthority { .. }
-                | PlanMutation::BindRotationStart { .. }
-                | PlanMutation::ReconcileRotationStart { .. }
-                | PlanMutation::BindRotationManifest { .. }
-                | PlanMutation::AcknowledgeRotationAttempt { .. }
-                | PlanMutation::ConsumeRotationAttempt { .. }
-                | PlanMutation::AcceptRotationFinalize { .. }
-                | PlanMutation::ReconcileRotationFinalize { .. }
-                | PlanMutation::CompleteRotationRefresh { .. }
         )
     });
     let mut writes = if needs_work_diff {
@@ -606,14 +597,6 @@ pub(super) fn prepare_commit(
             | PlanMutation::ReconcileShareOutcome { .. }
             | PlanMutation::ReconcileVaultMutation { .. }
             | PlanMutation::ReconcileRetainedResult { .. }
-            | PlanMutation::BindRotationStart { .. }
-            | PlanMutation::ReconcileRotationStart { .. }
-            | PlanMutation::BindRotationManifest { .. }
-            | PlanMutation::AcknowledgeRotationAttempt { .. }
-            | PlanMutation::ConsumeRotationAttempt { .. }
-            | PlanMutation::AcceptRotationFinalize { .. }
-            | PlanMutation::ReconcileRotationFinalize { .. }
-            | PlanMutation::CompleteRotationRefresh { .. }
             | PlanMutation::AdvanceSyncPageCursor { .. }
             | PlanMutation::FailAccount { .. }
             | PlanMutation::AcknowledgeLostChanges
@@ -763,7 +746,6 @@ pub(crate) fn snapshot_rows(
             + snapshot.share_capabilities.len()
             + snapshot.attachment_move_preparations.len()
             + snapshot.receipts.len()
-            + snapshot.rotation_attempts.len()
             + snapshot.bootstrap.row_count(),
     );
     for item in snapshot.items {
@@ -804,14 +786,6 @@ pub(crate) fn snapshot_rows(
             &snapshot.account_id,
             &receipt.operation_id,
             &receipt,
-        )?);
-    }
-    for attempt in snapshot.rotation_attempts {
-        rows.push(stored_row(
-            ReplicaStore::RotationAttempts,
-            &snapshot.account_id,
-            &attempt.start_operation_id,
-            &attempt,
         )?);
     }
     if snapshot.lost_changes > 0 {
@@ -903,7 +877,6 @@ impl StoredAccount {
                 share_capabilities: HashMap::new(),
                 attachment_move_preparations: HashMap::new(),
                 receipts: HashMap::new(),
-                rotation_attempts: HashMap::new(),
                 lost_changes: 0,
                 failure: head.failure,
                 bootstrap: BootstrapAuthority::default(),
@@ -1006,21 +979,6 @@ impl StoredAccount {
                     .is_some()
                 {
                     return Err(replica_invariant("Replica receipt row key is duplicated"));
-                }
-            }
-            ReplicaStore::RotationAttempts => {
-                let attempt: RotationAttemptRecord = serde_json::from_str(&row.payload_json)
-                    .map_err(|_| replica_invariant("Replica Rotation attempt row is invalid"))?;
-                if attempt.account_id != account.account_id
-                    || attempt.start_operation_id != row.key.record_id
-                    || account
-                        .rotation_attempts
-                        .insert(attempt.start_operation_id.clone(), attempt)
-                        .is_some()
-                {
-                    return Err(replica_invariant(
-                        "Replica Rotation attempt row key is invalid",
-                    ));
                 }
             }
             ReplicaStore::ReplicaMetadata => {
@@ -1362,7 +1320,6 @@ pub(super) fn prepare_bootstrap_commit(
         || current.incarnation != next.incarnation
         || current.lock_epoch != next.lock_epoch
         || current.receipts != next.receipts
-        || current.rotation_attempts != next.rotation_attempts
         || current.failure != next.failure
     {
         return Err(replica_invariant(
@@ -1438,7 +1395,6 @@ fn accepted_work_diff(
                 | ReplicaStore::AttachmentMovePreparations
                 | ReplicaStore::ShareCapabilities
                 | ReplicaStore::OperationReceipts
-                | ReplicaStore::RotationAttempts
         )
     };
     let before: Vec<_> = snapshot_rows(current.clone())?

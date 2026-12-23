@@ -677,6 +677,7 @@ pub(crate) fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(attachments::delete_attachment))
         .routes(routes!(members::add_member))
         .routes(routes!(members::update_member_role))
+        .routes(routes!(members::remove_member))
         .route_layer(DefaultBodyLimit::max(ORDINARY_API_BODY_LIMIT_BYTES));
     let item_writes = OpenApiRouter::new()
         .routes(routes!(items::create_item))
@@ -881,20 +882,12 @@ mod tests {
     }
 
     #[test]
-    fn rotation_and_item_routes_use_retained_outcomes() {
-        for source in [include_str!("items.rs"), include_str!("rotation.rs")] {
-            assert!(!source.contains("idempotency::execute"));
-            assert!(source.contains("OperationOutcome"));
-        }
-    }
-
-    #[test]
     fn router_registers_all_used_vault_operations_only() {
         let openapi = serde_json::to_value(router().split_for_parts().1).unwrap();
         let rendered = openapi["paths"].to_string();
         // Counted over `paths` alone: the retained Operation outcome schema carries an
         // `operationId` property of its own, and that is a field name, not a route.
-        assert_eq!(rendered.matches("operationId").count(), 33);
+        assert_eq!(rendered.matches("operationId").count(), 34);
         assert!(!rendered.contains("lookupUser"));
         assert!(rendered.contains("If-Match"));
         assert!(rendered.contains("428"));

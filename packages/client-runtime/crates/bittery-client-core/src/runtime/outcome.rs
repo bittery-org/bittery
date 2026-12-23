@@ -294,7 +294,7 @@ impl Runtime {
             return if receipt.kind == operation.kind
                 && receipt.target == operation.target
                 && receipt.request_fingerprint == outcome.request_fingerprint
-                && outcome_matches_receipt(&receipt.result, &outcome.result)
+                && receipt.result == outcome.result
             {
                 CompletionResult::Completed
             } else {
@@ -321,57 +321,6 @@ impl Runtime {
                     .map(|item| item.category.clone())
             });
         let mutation = match &outcome.result {
-            OperationOutcomeResult::RotationStartApplied { plans } => {
-                let intent = match &operation.target {
-                    crate::replica::ResourceRef::Team { team_id }
-                        if operation.kind == OperationKind::CreateTeamLeaveRotationPlans =>
-                    {
-                        crate::replica::RotationIntent::TeamLeave {
-                            team_id: team_id.clone(),
-                        }
-                    }
-                    _ => return self.fail_account_module_at_snapshot(&captured).await,
-                };
-                PlanMutation::ReconcileRotationStart {
-                    outcome: outcome.clone(),
-                    intent,
-                    validated_plans: plans.clone(),
-                }
-            }
-            OperationOutcomeResult::RotationStartRejected { .. } => {
-                let intent = match &operation.target {
-                    crate::replica::ResourceRef::Team { team_id }
-                        if operation.kind == OperationKind::CreateTeamLeaveRotationPlans =>
-                    {
-                        crate::replica::RotationIntent::TeamLeave {
-                            team_id: team_id.clone(),
-                        }
-                    }
-                    _ => return self.fail_account_module_at_snapshot(&captured).await,
-                };
-                PlanMutation::ReconcileRotationStart {
-                    outcome: outcome.clone(),
-                    intent,
-                    validated_plans: Vec::new(),
-                }
-            }
-            OperationOutcomeResult::RotationStartAppliedReceipt { .. } => {
-                return self.fail_account_module_at_snapshot(&captured).await;
-            }
-            OperationOutcomeResult::RotationFinalizeApplied { .. }
-            | OperationOutcomeResult::RotationFinalizeRejected { .. } => {
-                let Some(attempt) = captured.rotation_attempts.iter().find(|attempt| {
-                    matches!(&attempt.phase,
-                        crate::replica::RotationAttemptPhase::Finalizing { finalize_operation_id, .. }
-                            if finalize_operation_id == &operation.operation_id)
-                }) else {
-                    return self.fail_account_module_at_snapshot(&captured).await;
-                };
-                PlanMutation::ReconcileRotationFinalize {
-                    start_operation_id: attempt.start_operation_id.clone(),
-                    outcome,
-                }
-            }
             OperationOutcomeResult::Applied { entity_id, version } => {
                 let item = match self
                     .fetch_authoritative_item(account_id, entity_id, http, session, auth_budget)
@@ -895,17 +844,6 @@ fn outcome_matches_operation_shape(
 ) -> bool {
     let item_target = operation.target.item_id().is_some();
     match result {
-        OperationOutcomeResult::RotationStartApplied { .. }
-        | OperationOutcomeResult::RotationStartRejected { .. } => {
-            matches!(operation.target, crate::replica::ResourceRef::Team { .. })
-                && operation.kind == OperationKind::CreateTeamLeaveRotationPlans
-        }
-        OperationOutcomeResult::RotationStartAppliedReceipt { .. } => false,
-        OperationOutcomeResult::RotationFinalizeApplied { .. }
-        | OperationOutcomeResult::RotationFinalizeRejected { .. } => {
-            matches!(operation.target, crate::replica::ResourceRef::Team { .. })
-                && operation.kind == OperationKind::FinalizeTeamLeaveRotationPlans
-        }
         OperationOutcomeResult::Applied { .. } => {
             item_target
                 && matches!(
@@ -972,26 +910,6 @@ fn outcome_matches_operation_shape(
     }
 }
 
-fn outcome_matches_receipt(
-    receipt: &OperationOutcomeResult,
-    observed: &OperationOutcomeResult,
-) -> bool {
-    match (receipt, observed) {
-        (
-            OperationOutcomeResult::RotationStartAppliedReceipt {
-                plan_set_fingerprint,
-                plan_count,
-            },
-            OperationOutcomeResult::RotationStartApplied { plans },
-        ) => {
-            usize::from(*plan_count) == plans.len()
-                && crate::replica::rotation_plan_digest(plans)
-                    .is_ok_and(|digest| digest == *plan_set_fingerprint)
-        }
-        _ => receipt == observed,
-    }
-}
-
 /// Reads one wire outcome as this Operation's outcome, or refuses it.
 ///
 /// The lookup route answers one union tagged on `kind`, so the first thing that happens here is
@@ -1008,119 +926,6 @@ fn observed_outcome(operation: &OperationRecord, outcome: WireOperationOutcome) 
         };
     }
     let (operation_id, expected_kind, result) = match outcome {
-        // Unsupported Rotation kinds still cannot resolve a durable Operation.
-        WireOperationOutcome::CreateVaultMemberRemovalRotationPlans { .. }
-        | WireOperationOutcome::FinalizeVaultMemberRemovalRotationPlans { .. }
-        | WireOperationOutcome::CreateTeamMemberRemovalRotationPlans { .. }
-        | WireOperationOutcome::FinalizeTeamMemberRemovalRotationPlans { .. } => {
-            return SemanticAnswer::IdentityReused;
-        }
-        WireOperationOutcome::CreateTeamLeaveRotationPlans {
-            operation_id,
-            result,
-        } => {
-            if operation.kind != OperationKind::CreateTeamLeaveRotationPlans
-                || !matches!(operation.target, crate::replica::ResourceRef::Team { .. })
-            {
-                return SemanticAnswer::IdentityReused;
-            }
-            let result = match result {
-                crate::server_contract::CreateTeamLeaveRotationPlansResult::Applied { plans } => {
-                    let Some(plans) = parse_rotation_start_plans(plans) else {
-                        return SemanticAnswer::IdentityReused;
-                    };
-                    OperationOutcomeResult::RotationStartApplied { plans }
-                }
-                crate::server_contract::CreateTeamLeaveRotationPlansResult::Rejected { code } => {
-                    use crate::replica::RotationStartRejectionCode as Local;
-                    let code = match code {
-                        crate::server_contract::CreateTeamLeaveRotationPlansRejectionCode::TeamMemberNotFound => Local::TeamMemberNotFound,
-                        crate::server_contract::CreateTeamLeaveRotationPlansRejectionCode::PersonalTeamDepartureForbidden => Local::PersonalTeamDepartureForbidden,
-                        crate::server_contract::CreateTeamLeaveRotationPlansRejectionCode::TeamOwnerLeaveForbidden => Local::TeamOwnerLeaveForbidden,
-                    };
-                    OperationOutcomeResult::RotationStartRejected { code }
-                }
-            };
-            (
-                operation_id,
-                OperationKind::CreateTeamLeaveRotationPlans,
-                result,
-            )
-        }
-        WireOperationOutcome::FinalizeTeamLeaveRotationPlans {
-            operation_id,
-            result,
-        } => {
-            if operation.kind != OperationKind::FinalizeTeamLeaveRotationPlans
-                || !matches!(operation.target, crate::replica::ResourceRef::Team { .. })
-            {
-                return SemanticAnswer::IdentityReused;
-            }
-            let result = match result {
-                crate::server_contract::FinalizeTeamLeaveRotationPlansResult::Applied {
-                    rotations,
-                    personal_team_id,
-                } => {
-                    if personal_team_id.is_empty() || personal_team_id.len() > 128 {
-                        return SemanticAnswer::IdentityReused;
-                    }
-                    OperationOutcomeResult::RotationFinalizeApplied {
-                        personal_team_id,
-                        rotations: rotations
-                            .into_iter()
-                            .map(|rotation| crate::replica::RotationResultRecord {
-                                plan_id: rotation.plan_id,
-                                vault_id: rotation.vault_id,
-                                key_version: rotation.key_version,
-                                rotation_id: rotation.rotation_id,
-                            })
-                            .collect(),
-                    }
-                }
-                crate::server_contract::FinalizeTeamLeaveRotationPlansResult::Rejected {
-                    code,
-                    details,
-                } => {
-                    use crate::replica::RotationFinalizeRejectionCode as Local;
-                    let code = match code {
-                        crate::server_contract::FinalizeTeamLeaveRotationPlansRejectionCode::TeamMembershipChanged => Local::TeamMembershipChanged,
-                        crate::server_contract::FinalizeTeamLeaveRotationPlansRejectionCode::PersonalTeamDepartureForbidden => Local::PersonalTeamDepartureForbidden,
-                        crate::server_contract::FinalizeTeamLeaveRotationPlansRejectionCode::TeamOwnerLeaveForbidden => Local::TeamOwnerLeaveForbidden,
-                        crate::server_contract::FinalizeTeamLeaveRotationPlansRejectionCode::RotationPlanUnavailable => Local::RotationPlanUnavailable,
-                        crate::server_contract::FinalizeTeamLeaveRotationPlansRejectionCode::RotationPlanMismatch => Local::RotationPlanMismatch,
-                        crate::server_contract::FinalizeTeamLeaveRotationPlansRejectionCode::RotationPlanIncomplete => Local::RotationPlanIncomplete,
-                        crate::server_contract::FinalizeTeamLeaveRotationPlansRejectionCode::RotationPlanStale => Local::RotationPlanStale,
-                        crate::server_contract::FinalizeTeamLeaveRotationPlansRejectionCode::RotationPlanSetMismatch => Local::RotationPlanSetMismatch,
-                    };
-                    let details = match details {
-                        Some(details) if code == Local::RotationPlanStale => {
-                            let reason = match details.reason {
-                                crate::server_contract::VaultKeyRotationStaleReason::VaultVersion => crate::replica::RotationStaleReason::VaultVersion,
-                                crate::server_contract::VaultKeyRotationStaleReason::MemberSet => crate::replica::RotationStaleReason::MemberSet,
-                                crate::server_contract::VaultKeyRotationStaleReason::ItemState => crate::replica::RotationStaleReason::ItemState,
-                                crate::server_contract::VaultKeyRotationStaleReason::AttachmentState => crate::replica::RotationStaleReason::AttachmentState,
-                            };
-                            Some(crate::replica::RotationStaleDetails {
-                                plan_id: details.plan_id,
-                                reason,
-                            })
-                        }
-                        None => None,
-                        Some(_) => return SemanticAnswer::IdentityReused,
-                    };
-                    if details.is_some() {
-                        return SemanticAnswer::IdentityReused;
-                    }
-                    OperationOutcomeResult::RotationFinalizeRejected { code, details }
-                }
-            };
-            (
-                operation_id,
-                OperationKind::FinalizeTeamLeaveRotationPlans,
-                result,
-            )
-        }
-
         WireOperationOutcome::CreateItem {
             operation_id,
             result,
@@ -1313,48 +1118,6 @@ fn observed_outcome(operation: &OperationRecord, outcome: WireOperationOutcome) 
     })
 }
 
-fn parse_rotation_start_plans(
-    plans: Vec<crate::server_contract::RotationPlanSnapshot>,
-) -> Option<Vec<crate::replica::RotationPlanRecord>> {
-    if plans.len() > 21_000 {
-        return None;
-    }
-    let mut plan_ids = std::collections::HashSet::new();
-    let mut vault_ids = std::collections::HashSet::new();
-    plans
-        .into_iter()
-        .map(|plan| {
-            if !matches!(
-                plan.state,
-                crate::server_contract::InitialRotationPlanState::Preparing
-            ) || plan.id.is_empty()
-                || plan.id.len() > 128
-                || plan.vault_id.is_empty()
-                || plan.vault_id.len() > 128
-                || plan.initiator_user_id.is_empty()
-                || plan.initiator_user_id.len() > 128
-                || plan.expected_key_version < 1
-                || plan.idle_expires_at.is_empty()
-                || plan.idle_expires_at.len() > 64
-                || plan.absolute_expires_at.is_empty()
-                || plan.absolute_expires_at.len() > 64
-                || !plan_ids.insert(plan.id.clone())
-                || !vault_ids.insert(plan.vault_id.clone())
-            {
-                return None;
-            }
-            Some(crate::replica::RotationPlanRecord {
-                plan_id: plan.id,
-                vault_id: plan.vault_id,
-                initiator_user_id: plan.initiator_user_id,
-                expected_key_version: plan.expected_key_version,
-                idle_expires_at: plan.idle_expires_at,
-                absolute_expires_at: plan.absolute_expires_at,
-            })
-        })
-        .collect()
-}
-
 fn vault_rejection_code(
     code: WireVaultRejectionCode,
 ) -> crate::replica::CreateVaultOperationRejectionCode {
@@ -1457,13 +1220,7 @@ fn rejection_allowed(kind: OperationKind, code: OperationRejectionCode) -> bool 
         | OperationKind::DeleteVault
         | OperationKind::CreateItem
         | OperationKind::CreateShare
-        | OperationKind::ImportItems
-        | OperationKind::CreateVaultMemberRemovalRotationPlans
-        | OperationKind::FinalizeVaultMemberRemovalRotationPlans
-        | OperationKind::CreateTeamLeaveRotationPlans
-        | OperationKind::FinalizeTeamLeaveRotationPlans
-        | OperationKind::CreateTeamMemberRemovalRotationPlans
-        | OperationKind::FinalizeTeamMemberRemovalRotationPlans => false,
+        | OperationKind::ImportItems => false,
     }
 }
 

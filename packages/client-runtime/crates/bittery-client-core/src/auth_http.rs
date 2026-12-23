@@ -29,6 +29,7 @@ pub(crate) use billing::{billing_redirect_url, BillingRedirectRoute};
 pub(crate) use device_sessions::DeviceSessionMutation;
 pub(crate) use invitations::InvitationMutationAnswer;
 pub(crate) use my_invitations::MyInvitationMutationAnswer;
+pub(crate) use rotation::RotationRoute;
 pub(crate) use team_admin::{AuditEventsFilter, TeamAdminMutationRoute};
 pub(crate) use team_page::{TeamPageHttpAnswer, TeamPageHttpPage, TeamPageHttpRoute};
 
@@ -2445,7 +2446,6 @@ fn is_raw_transport_failure(error: &RuntimeError) -> bool {
 mod tests {
     use super::*;
     use crate::http_transport::SerializedHttpExecutor;
-    use crate::server_contract;
     use crate::server_contract::{VaultRole, VaultType};
     use async_trait::async_trait;
     use serde_json::{json, Value};
@@ -2504,52 +2504,6 @@ mod tests {
 
     fn metadata() -> AuthClientConfig {
         AuthClientConfig::new("client-7".into(), ClientPlatform::Web, "0.5.2".into()).unwrap()
-    }
-
-    #[tokio::test]
-    async fn rotation_stage_accepts_only_empty_success_responses_from_the_server() {
-        let stage = server_contract::StageRequest {
-            outputs: vec![server_contract::StagedOutputRequest {
-                id: "member-7".into(),
-                payload: "nonsecret-staged-output".into(),
-            }],
-        };
-        for (status, body, accepted) in [
-            (200, Vec::new(), true),
-            (204, Vec::new(), true),
-            (200, b"unexpected".to_vec(), false),
-            (204, b"unexpected".to_vec(), false),
-            (202, Vec::new(), false),
-        ] {
-            let response = serde_json::to_string(&json!({
-                "type": "completed",
-                "status": status,
-                "headers": [],
-                "body": body,
-            }))
-            .unwrap();
-            let executor = Arc::new(ScriptedExecutor::new(vec![response]));
-            let transport = HttpTransport::new(executor.clone());
-            let client =
-                AuthHttpClient::new(&transport, "https://server.test", false, metadata()).unwrap();
-            let actual = client
-                .stage_rotation_outputs(
-                    "session-7",
-                    "plan-7",
-                    "member",
-                    &stage,
-                    RequestCancellation::new(),
-                )
-                .await;
-            assert_eq!(actual.is_ok(), accepted, "stage response status {status}");
-            let requests = executor.requests();
-            assert_eq!(requests.len(), 1);
-            assert_eq!(requests[0]["method"], "PUT");
-            assert!(requests[0]["url"]
-                .as_str()
-                .unwrap()
-                .ends_with("/api/v1/vault-key-rotation-plans/plan-7/staged/member"));
-        }
     }
 
     #[tokio::test]

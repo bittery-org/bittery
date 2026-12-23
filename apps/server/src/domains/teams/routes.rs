@@ -8,6 +8,7 @@ use utoipa::{IntoResponses, ToSchema};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
+    app::NotifySyncExt,
     db::enums::{InvitationStatus, TeamRole, TeamType},
     AppState,
 };
@@ -385,6 +386,35 @@ async fn delete_team(
     ))
 }
 
+/// The Vaults that others still use. Each of them is due for a new key.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+struct RemoveTeamMemberResponse {
+    shared_vault_ids: Vec<String>,
+}
+
+#[utoipa::path(delete, path = "/teams/{teamId}/members/{userId}", operation_id = "removeTeamMember", description = "Ends a Team membership and the member's Sessions. Removing yourself is leaving the Team.", tag = "teams", params(("teamId" = String, Path), ("userId" = String, Path)), responses((status = 200, body = RemoveTeamMemberResponse), TeamErrorResponses))]
+async fn remove_member(
+    State(state): State<AppState>,
+    request: AuthenticatedRequest,
+    Path((team_id, user_id)): Path<(String, String)>,
+) -> Result<Json<RemoveTeamMemberResponse>, ApiError> {
+    let shared_vault_ids = team::remove_team_member(
+        &state.db_pool,
+        state.config.server.mode,
+        state.billing_gateway.as_deref(),
+        &request.session.user_id,
+        team::RemoveTeamMemberInput {
+            team_id,
+            user_id,
+            client_id: request.effective_client_id(),
+        },
+    )
+    .await
+    .notify_sync(&state)?;
+    Ok(Json(RemoveTeamMemberResponse { shared_vault_ids }))
+}
+
 #[utoipa::path(get, path = "/public/team-invitations/{token}", operation_id = "getTeamInvitation", tag = "team-invitations", params(("token" = String, Path)), responses((status = 200, body = InvitationDetailsResponse), TeamErrorResponses))]
 async fn invitation_by_token(
     State(state): State<AppState>,
@@ -657,6 +687,7 @@ pub(crate) fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(update_team))
         .routes(routes!(set_image, remove_image))
         .routes(routes!(delete_team))
+        .routes(routes!(remove_member))
         .routes(routes!(invitation_by_token))
         .routes(routes!(pending_invitations))
         .routes(routes!(list_invitations))
@@ -688,7 +719,7 @@ mod tests {
             .values()
             .map(|path| path.as_object().unwrap().len())
             .sum::<usize>();
-        assert_eq!(operation_count, 20);
+        assert_eq!(operation_count, 21);
         let serialized = document.to_string();
         assert!(!serialized.contains("deleteTeamAccount"));
         assert!(!serialized.contains("delete-account"));

@@ -54,6 +54,7 @@ import { ItemDetailPane } from "@/components/vault/item-detail-pane";
 import { ItemList } from "@/components/vault/item-list";
 import { ItemListState } from "@/components/vault/item-list-state";
 import { AddMemberDialog } from "@/components/vaults/add-member-dialog";
+import { VaultKeyNotice } from "@/components/vaults/vault-key-notice";
 import { VaultMemberList } from "@/components/vaults/vault-member-list";
 import { useAcceptItem } from "@/hooks/use-accept-item";
 import {
@@ -125,6 +126,12 @@ function VaultDetailPage() {
 		},
 		enabled: accountId !== null,
 	});
+
+	// Somebody may have left since the last answer, so the dialog always asks again.
+	const openMembersDialog = () => {
+		setIsMembersDialogOpen(true);
+		void membersQuery.refetch();
+	};
 
 	const availableTags = useAvailableTags(decryptedItems);
 
@@ -329,9 +336,7 @@ function VaultDetailPage() {
 								</DropdownMenuTrigger>
 								<DropdownMenuContent align="end">
 									{canManageMembers && (
-										<DropdownMenuItem
-											onClick={() => setIsMembersDialogOpen(true)}
-										>
+										<DropdownMenuItem onClick={openMembersDialog}>
 											<Users className="h-4 w-4" />
 											{m.vaults_detail_tab_members()}
 										</DropdownMenuItem>
@@ -380,6 +385,10 @@ function VaultDetailPage() {
 						)}
 					</div>
 				</div>
+
+				{vault.needsNewKey && (
+					<VaultKeyNotice vaultId={vaultId} members={membersQuery.data ?? []} />
+				)}
 
 				{/* Item list */}
 				<div className="flex min-h-0 flex-1 flex-col overflow-hidden py-1">

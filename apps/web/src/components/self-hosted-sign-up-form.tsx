@@ -274,7 +274,7 @@ export default function SelfHostedSignUpForm({
 				</div>
 			</div>
 			<SignupVerificationDialog
-				open={signup.step === "verify"}
+				open={signup.step === "verify" && pending !== "creatingAccount"}
 				email={signup.codeSentTo}
 				code={signup.code}
 				onCodeChange={signup.setCode}

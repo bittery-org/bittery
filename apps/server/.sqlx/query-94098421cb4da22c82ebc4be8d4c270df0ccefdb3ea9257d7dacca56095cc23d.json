@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE vault_key_rotation_plan SET idle_expires_at = LEAST($2, absolute_expires_at) WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "94098421cb4da22c82ebc4be8d4c270df0ccefdb3ea9257d7dacca56095cc23d"
+}

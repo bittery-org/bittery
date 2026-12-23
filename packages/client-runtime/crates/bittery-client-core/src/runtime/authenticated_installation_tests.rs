@@ -3130,6 +3130,7 @@ fn sealed_login_item_with_key(
             "updatedAt": "2026-08-23T00:00:00Z",
             "vault": {
                 "keyVersion": 1,
+                "keyRotationDue": false,
                 "encryptedVaultKey": wrapped,
                 "icon": null,
                 "id": "vault-1",
@@ -3160,6 +3161,7 @@ async fn bootstrap_stages_a_standalone_empty_vault_before_the_item_phase() {
             "syncCursor": { "id": "evt-empty-vault" },
             "vaults": [{
                 "keyVersion": 1,
+                "keyRotationDue": false,
                 "encryptedVaultKey": wrapped,
                 "icon": null,
                 "id": "vault-1",
@@ -3933,6 +3935,18 @@ async fn lock_during_bootstrap_publishes_no_plaintext() {
     );
 }
 
+/// Waits for a point another thread or task has to pass. If that one ends first, the point never
+/// comes, and the test fails instead of waiting forever.
+async fn wait_while_running(reached: impl Fn() -> bool, ended: impl Fn() -> bool) {
+    while !reached() {
+        if ended() {
+            assert!(reached(), "it ended before the point this test waits for");
+            return;
+        }
+        tokio::task::yield_now().await;
+    }
+}
+
 #[tokio::test]
 async fn lock_at_the_final_bootstrap_boundary_publishes_no_plaintext() {
     let http = Arc::new(RoutingAuthHttp::new(
@@ -3974,7 +3988,11 @@ async fn lock_at_the_final_bootstrap_boundary_publishes_no_plaintext() {
                 ))
         }
     });
-    bootstrap_pause.wait_until_reached().await;
+    wait_while_running(
+        || bootstrap_pause.reached.load(Ordering::SeqCst),
+        || signing_in.is_finished(),
+    )
+    .await;
     let account_id = runtime.replica.snapshots()[0].account_id.clone();
     let sink = Arc::new(Sink::default());
     let _items = runtime
@@ -3986,17 +4004,21 @@ async fn lock_at_the_final_bootstrap_boundary_publishes_no_plaintext() {
         )
         .unwrap();
     bootstrap_pause.release();
-    while !reached_plaintext_commit.load(Ordering::SeqCst) {
-        tokio::task::yield_now().await;
-    }
+    wait_while_running(
+        || reached_plaintext_commit.load(Ordering::SeqCst),
+        || signing_in.is_finished(),
+    )
+    .await;
     let locking = tokio::spawn({
         let runtime = runtime.clone();
         let account_id = account_id.clone();
         async move { runtime.mark_account_locked(&account_id).await }
     });
-    while !runtime.account_access_retirement_is_pending(&account_id) {
-        tokio::task::yield_now().await;
-    }
+    wait_while_running(
+        || runtime.account_access_retirement_is_pending(&account_id),
+        || locking.is_finished(),
+    )
+    .await;
 
     release_plaintext_commit.store(true, Ordering::SeqCst);
     signing_in.join().unwrap().unwrap();
@@ -4040,16 +4062,22 @@ async fn cancelled_lock_waiter_does_not_fence_bootstrap_decryption() {
                 .await
         }
     });
-    pause.wait_until_reached().await;
+    wait_while_running(
+        || pause.reached.load(Ordering::SeqCst),
+        || signing_in.is_finished(),
+    )
+    .await;
     let account_id = runtime.replica.snapshots()[0].account_id.clone();
     let locking = tokio::spawn({
         let runtime = runtime.clone();
         let account_id = account_id.clone();
         async move { runtime.mark_account_locked(&account_id).await }
     });
-    while !runtime.account_access_retirement_is_pending(&account_id) {
-        tokio::task::yield_now().await;
-    }
+    wait_while_running(
+        || runtime.account_access_retirement_is_pending(&account_id),
+        || locking.is_finished(),
+    )
+    .await;
 
     locking.abort();
     assert!(locking.await.unwrap_err().is_cancelled());

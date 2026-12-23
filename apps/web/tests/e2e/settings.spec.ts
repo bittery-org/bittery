@@ -943,7 +943,10 @@ test("a deletion marker gates RemoveAccount and SignOut by its dispatch phase", 
 			JSON.stringify({ ...marker, phase: "prepared" }),
 		);
 	});
+	// A completed sign-out reloads the page. Reading from it before that would race the reload.
+	const reloaded = page.waitForEvent("load");
 	await page.getByTestId("use-different-account").click();
+	await reloaded;
 	await expect(page.getByTestId("signin-form").locator("#email")).toBeEnabled();
 	await expect
 		.poll(() =>

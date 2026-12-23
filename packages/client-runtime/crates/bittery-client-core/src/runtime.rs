@@ -91,7 +91,7 @@ mod private_item_commands;
 mod recipient_keys;
 mod rotation;
 #[cfg(test)]
-mod rotation_start_tests;
+mod rotation_tests;
 mod server_account_deletion;
 mod share_management;
 #[cfg(test)]
@@ -1660,11 +1660,10 @@ impl Runtime {
         let _admission = self.teardown_admission.read().await;
         self.reject_request_during_pending_teardown(&request)?;
         match request {
-            request @ (RuntimeRequest::PrepareRotation { .. }
-            | RuntimeRequest::CompleteRotation { .. }
-            | RuntimeRequest::InspectRotation { .. }
-            | RuntimeRequest::ListTeamLeaveAttempts { .. }
-            | RuntimeRequest::AcknowledgeTeamLeaveAttempt { .. }) => {
+            request @ (RuntimeRequest::LeaveTeam { .. }
+            | RuntimeRequest::RemoveTeamMember { .. }
+            | RuntimeRequest::RemoveVaultMember { .. }
+            | RuntimeRequest::ReplaceVaultKey { .. }) => {
                 Box::pin(self.request_rotation(request, cancellation)).await
             }
             request @ (RuntimeRequest::ListMyTeamInvitations { .. }
@@ -3042,24 +3041,7 @@ impl Runtime {
                                 .ok()
                                 .and_then(|v| v.as_str().map(str::to_owned)),
                         ),
-                        OperationOutcomeResult::RotationStartRejected { code } => (
-                            crate::OperationResolution::Rejected,
-                            None,
-                            serde_json::to_value(code)
-                                .ok()
-                                .and_then(|v| v.as_str().map(str::to_owned)),
-                        ),
-                        OperationOutcomeResult::RotationFinalizeRejected { code, .. } => (
-                            crate::OperationResolution::Rejected,
-                            None,
-                            serde_json::to_value(code)
-                                .ok()
-                                .and_then(|v| v.as_str().map(str::to_owned)),
-                        ),
                         OperationOutcomeResult::Applied { .. }
-                        | OperationOutcomeResult::RotationStartApplied { .. }
-                        | OperationOutcomeResult::RotationStartAppliedReceipt { .. }
-                        | OperationOutcomeResult::RotationFinalizeApplied { .. }
                         | OperationOutcomeResult::ShareApplied { .. }
                         | OperationOutcomeResult::VaultApplied { .. } => {
                             (crate::OperationResolution::Applied, None, None)
@@ -3555,6 +3537,7 @@ fn visible_vaults(snapshot: &ReplicaSnapshot) -> Vec<VaultProjection> {
             },
             icon: vault.icon.clone(),
             image_url: vault.image_url.clone(),
+            key_rotation_due: vault.key_rotation_due,
             role: match vault.role {
                 AuthorityVaultRole::Owner => VaultProjectionRole::Owner,
                 AuthorityVaultRole::Admin => VaultProjectionRole::Admin,

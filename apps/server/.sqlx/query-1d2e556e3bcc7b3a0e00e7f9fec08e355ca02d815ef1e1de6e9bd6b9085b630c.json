@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM vault_key_rotation_plan_record WHERE plan_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1d2e556e3bcc7b3a0e00e7f9fec08e355ca02d815ef1e1de6e9bd6b9085b630c"
+}

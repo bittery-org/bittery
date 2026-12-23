@@ -3206,14 +3206,29 @@ async fn vault_handlers_require_authentication() {
                 Some(json!({})),
             ),
             (
-                Method::POST,
-                "/api/v1/vaults/vault_test/members/user_test/removal-rotation-plans",
+                Method::DELETE,
+                "/api/v1/vaults/vault_test/members/user_test",
                 None,
             ),
             (
                 Method::POST,
-                "/api/v1/vaults/vault_test/members/user_test/removal-rotation-plans/finalize",
-                Some(json!({ "planIds": [] })),
+                "/api/v1/vaults/vault_test/key-rotation-plans",
+                None,
+            ),
+            (
+                Method::GET,
+                "/api/v1/vault-key-rotation-plans/plan_test/preparation/item",
+                None,
+            ),
+            (
+                Method::PUT,
+                "/api/v1/vault-key-rotation-plans/plan_test/staged/item",
+                Some(json!({ "outputs": [] })),
+            ),
+            (
+                Method::POST,
+                "/api/v1/vault-key-rotation-plans/plan_test/finalize",
+                None,
             ),
         ];
 
@@ -3259,13 +3274,6 @@ async fn vault_handlers_reject_malformed_request_input() {
                     format!(
                         "/api/v1/vaults/{}/items/malformed-item!",
                         fixture.main_vault_id
-                    ),
-                ),
-                (
-                    Method::POST,
-                    format!(
-                        "/api/v1/vaults/{}/members/{}/removal-rotation-plans/finalize",
-                        fixture.main_vault_id, fixture.member_user_id
                     ),
                 ),
             ] {
@@ -5969,16 +5977,12 @@ async fn create_vault_operation_rolls_back_effect_outcome_audit_and_events_toget
 }
 
 #[tokio::test]
-async fn create_vault_team_authority_is_read_after_the_user_lock() {
+async fn create_vault_team_authority_is_read_at_its_turn() {
     with_api_test_app("create_vault_locked_team_authority", |app| async move {
         let fixture = build_vault_router_fixture(&app.pool).await;
-		let mut blocker = app.pool.begin().await.unwrap();
-        query("SELECT id FROM \"user\" WHERE id = $1 FOR UPDATE")
-            .bind(&fixture.owner_user_id)
-            .execute(&mut *blocker)
-            .await
-            .unwrap();
-
+		let mut blocker = crate::db::events::begin_sync_event_transaction(&app.pool)
+			.await
+			.unwrap();
 		let request_pool = app.pool.clone();
 		let request_user_id = fixture.owner_user_id.clone();
 		let request = tokio::spawn(async move {
@@ -6015,7 +6019,7 @@ async fn create_vault_team_authority_is_read_after_the_user_lock() {
 			}
 			tokio::time::sleep(std::time::Duration::from_millis(10)).await;
 		}
-		assert!(observed_lock_wait, "create-Vault request never waited on locked User authority");
+		assert!(observed_lock_wait, "create-Vault request never waited for its turn");
         query("UPDATE \"user\" SET team_id = NULL WHERE id = $1")
             .bind(&fixture.owner_user_id)
             .execute(&mut *blocker)
@@ -6426,14 +6430,9 @@ async fn concurrent_cross_user_shared_vault_admission_serializes_at_the_inclusiv
 				.unwrap();
 		}
 
-		let mut barrier = app.pool.begin().await.unwrap();
-		crate::shared::transaction::acquire_team_authority_lock(
-			&mut *barrier,
-			&fixture.paid_team_id,
-			"test barrier",
-		)
-		.await
-		.unwrap();
+		let mut barrier = crate::db::events::begin_sync_event_transaction(&app.pool)
+			.await
+			.unwrap();
 		let concurrency_pool = PgPoolOptions::new()
 			.max_connections(3)
 			.connect_with(app.pool.connect_options().as_ref().clone())
@@ -6467,7 +6466,7 @@ async fn concurrent_cross_user_shared_vault_admission_serializes_at_the_inclusiv
 			"concurrent-owner-operation",
 			"concurrent-owner-vault",
 		);
-		let mut first_reached_team_barrier = false;
+		let mut first_reached_barrier = false;
 		for _ in 0..200 {
 			query("SELECT pg_stat_clear_snapshot()")
 				.execute(&mut *barrier)
@@ -6480,14 +6479,14 @@ async fn concurrent_cross_user_shared_vault_admission_serializes_at_the_inclusiv
 			.await
 			.unwrap();
 			if waiting >= 1 {
-				first_reached_team_barrier = true;
+				first_reached_barrier = true;
 				break;
 			}
 			tokio::time::sleep(std::time::Duration::from_millis(10)).await;
 		}
 		assert!(
-			first_reached_team_barrier,
-			"first admission did not reach the held Team authority lock"
+			first_reached_barrier,
+			"first admission did not wait for its turn"
 		);
 		let second = spawn(
 			fixture.admin_user_id.clone(),
@@ -8049,7 +8048,7 @@ async fn vault_member_handlers_reject_invalid_and_forbidden_requests() {
             assert_handler_error(
                 &owner_role_response.body,
                 "FORBIDDEN",
-                "Cannot change vault owner's role",
+                "The vault owner cannot be changed or removed",
             );
 
             let missing_member_response = app

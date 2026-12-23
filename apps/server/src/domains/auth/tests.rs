@@ -1552,19 +1552,179 @@ async fn item_ids(pool: &PgPool) -> Vec<String> {
         .unwrap()
 }
 
-/// Leaving first is what rotates the Vault keys, so a deletion must not skip it.
+/// A Member need not leave the Team first. The others keep the shared Vault, which needs a new key.
 #[tokio::test]
-async fn a_team_member_has_to_leave_the_team_before_deleting_the_account() {
+async fn deleting_a_members_account_hands_the_shared_vault_over() {
     with_api_test_app("account_deletion_team_member", |app| async move {
         seed_shared_vault_created_by_bob(&app.pool).await;
 
         let status = delete_account(&app, "bob", "018f05c4-7b6a-4a89-9237-2e612fa96d11").await;
 
-        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(item_ids(&app.pool).await, ["item-bob", "item-carol"]);
+        let vaults: Vec<(String, bool, String)> = sqlx::query_as("SELECT v.id, v.key_rotation_due, string_agg(vk.user_id || ':' || vk.role, ' ' ORDER BY vk.user_id) FROM vault v JOIN vault_key vk ON vk.vault_id = v.id GROUP BY v.id")
+            .fetch_all(&app.pool)
+            .await
+            .unwrap();
         assert_eq!(
-            item_ids(&app.pool).await,
-            ["item-bob", "item-carol", "item-private"]
+            vaults,
+            [("shared".to_owned(), true, "alice:owner carol:read-only".to_owned())]
         );
+        let told: i64 = query_scalar("SELECT COUNT(*) FROM sync_event WHERE vault_id = 'shared' AND event_type = 'vault_member_removed'")
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
+        assert_eq!(told, 1);
+    })
+    .await;
+}
+
+/// The Team would disappear with its owner, and others or shared Vaults still need it.
+#[tokio::test]
+async fn a_team_owner_cannot_delete_the_account_while_the_team_is_in_use() {
+    with_api_test_app("account_deletion_team_owner", |app| async move {
+        seed_shared_vault_created_by_bob(&app.pool).await;
+
+        let with_members =
+            delete_account(&app, "alice", "018f05c4-7b6a-4a89-9237-2e612fa96d14").await;
+        query("DELETE FROM \"user\" WHERE id IN ('bob', 'carol')")
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        let with_vault =
+            delete_account(&app, "alice", "018f05c4-7b6a-4a89-9237-2e612fa96d15").await;
+        query("DELETE FROM vault WHERE id = 'shared'")
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        let alone = delete_account(&app, "alice", "018f05c4-7b6a-4a89-9237-2e612fa96d16").await;
+
+        assert_eq!(with_members, StatusCode::CONFLICT);
+        assert_eq!(with_vault, StatusCode::CONFLICT);
+        assert_eq!(alone, StatusCode::OK);
+    })
+    .await;
+}
+
+/// Somebody joins the Team or shares a Vault while the deletion waits for its turn.
+#[tokio::test]
+async fn an_account_deletion_decides_at_its_turn() {
+    with_api_test_app("account_deletion_order", |app| async move {
+        for user in ["alice", "bob"] {
+            seed_user(&app.pool, user, user, &format!("{user}@example.com")).await;
+        }
+        seed_team(
+            &app.pool, "team", "Team", "alice", "family", "family", "active",
+        )
+        .await;
+        assign_user_to_team(&app.pool, "alice", "team", "owner").await;
+
+        let status = crate::test_support::overtaken_by(
+            &app.pool,
+            "UPDATE \"user\" SET team_id = 'team' WHERE id = 'bob'",
+            delete_account(&app, "alice", "018f05c4-7b6a-4a89-9237-2e612fa96d17"),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::CONFLICT);
+    })
+    .await;
+}
+
+/// Without a Session nobody may hold up the writes of everybody else.
+#[tokio::test]
+async fn an_account_deletion_without_a_session_does_not_wait_for_its_turn() {
+    with_api_test_app("account_deletion_unauthenticated", |app| async move {
+        let ahead = crate::db::events::begin_sync_event_transaction(&app.pool)
+            .await
+            .unwrap();
+        let request = app.api_json(
+            Method::DELETE,
+            "/api/v1/users/me",
+            Some(json!({ "confirmEmail": "nobody@example.com" })),
+            account_deletion_headers("unknown", "018f05c4-7b6a-4a89-9237-2e612fa96d18"),
+        );
+
+        let answer = tokio::time::timeout(std::time::Duration::from_secs(5), request)
+            .await
+            .expect("the refusal should not wait");
+
+        assert_eq!(answer.status, StatusCode::UNAUTHORIZED);
+        drop(ahead);
+    })
+    .await;
+}
+
+/// The ID still names the author of what the deleted User left in shared Vaults.
+#[tokio::test]
+async fn nobody_can_sign_up_with_the_id_of_a_deleted_user() {
+    with_default_cloud_auth_config(async {
+        with_api_test_app("signup_deleted_user_id", |app| async move {
+            seed_user(
+                &app.pool,
+                "former_user_id_1",
+                "Former",
+                "former_user_id_1@example.com",
+            )
+            .await;
+            delete_account(
+                &app,
+                "former_user_id_1",
+                "018f05c4-7b6a-4a89-9237-2e612fa96d19",
+            )
+            .await;
+            let fixture = build_auth_invitation_fixture(&app.pool, "former").await;
+            for (email, invitation) in [
+                (
+                    fixture.invited_email.as_str(),
+                    Some(fixture.invitation_token.as_str()),
+                ),
+                ("public@example.com", None),
+            ] {
+                let token = issue_signup_verification_token(&app, email, invitation).await;
+                let crypto = build_auth_crypto_fixture("former-id", "former-id-pass");
+                let mut body = json!({
+                    "userId": "former_user_id_1",
+                    "email": email,
+                    "signupVerificationToken": token,
+                    "name": "Impostor",
+                    "secretKeyHint": crypto.secret_key_hint,
+                    "srpSalt": crypto.srp_salt,
+                    "srpVerifier": crypto.srp_verifier,
+                    "publicKey": crypto.public_key,
+                    "encryptedPrivateKey": crypto.encrypted_private_key,
+                    "encryptedMasterKey": crypto.encrypted_master_key,
+                    "recoveryKeyHint": crypto.recovery_key_hint,
+                    "encryptedVaultKey": crypto.encrypted_vault_key,
+                    "kdfParams": floor_kdf_params_json(),
+                });
+                if let Some(invitation) = invitation {
+                    body["invitationToken"] = json!(invitation);
+                }
+
+                let refused = app
+                    .api_json(
+                        Method::POST,
+                        "/api/v1/auth/signups",
+                        Some(body.clone()),
+                        unauthenticated_json_headers(),
+                    )
+                    .await;
+
+                assert_handler_error(&refused.body, "BAD_REQUEST", "Unable to create account");
+                body["userId"] = json!(format!("fresh_user_id_{}", invitation.is_some()));
+                let accepted = app
+                    .api_json(
+                        Method::POST,
+                        "/api/v1/auth/signups",
+                        Some(body),
+                        unauthenticated_json_headers(),
+                    )
+                    .await;
+                assert_eq!(accepted.status, StatusCode::CREATED, "{}", accepted.body);
+            }
+        })
+        .await;
     })
     .await;
 }
@@ -1939,7 +2099,7 @@ async fn concurrent_conflicting_body_rereads_retained_outcome_after_request_lock
 }
 
 #[tokio::test]
-async fn concurrent_different_uuid_waits_for_live_user_authority_and_retains_no_loser() {
+async fn concurrent_different_uuid_waits_for_its_turn_and_retains_no_loser() {
     with_api_test_app(
         "account_deletion_concurrent_different_uuid",
         |app| async move {
@@ -1985,7 +2145,7 @@ async fn concurrent_different_uuid_waits_for_live_user_authority_and_retains_no_
                 tokio::time::timeout(std::time::Duration::from_millis(50), &mut second)
                     .await
                     .is_err(),
-                "a different UUID must wait for the same locked User authority"
+                "a different UUID must wait for its turn in the Sync order"
             );
 
             control.release();
@@ -4281,6 +4441,91 @@ async fn verifier_mutations_reject_every_noncurrent_kdf_profile() {
         }
     })
     .await;
+}
+
+/// A plan holds its owner's own key under the master unlock key of that time. Finalizing it after
+/// the change would lock the owner out of the Vault. Each plan is created while the change waits.
+#[tokio::test]
+async fn a_new_master_unlock_key_ends_the_open_rotation_plans() {
+    const PLANS: &str = "INSERT INTO vault_key_rotation_plan (id, vault_id, initiator_user_id, expected_key_version, idle_expires_at, absolute_expires_at, completed_at) SELECT kind || vk.user_id, vk.vault_id, vk.user_id, 1, now() + interval '1 hour', now() + interval '1 day', CASE kind WHEN 'done-' THEN now() END FROM vault_key vk, (VALUES ('open-'), ('done-')) kinds(kind)";
+    for change in [
+        "email-changes",
+        "password-changes",
+        "secret-key-rotations",
+        "recovery",
+    ] {
+        with_default_cloud_auth_config(async {
+            with_api_test_app("credential_change_plans", |app| async move {
+                let fixture = build_seeded_auth_account_fixture(&app.pool, "plans").await;
+                seed_user(&app.pool, "other", "Other", "other@example.com").await;
+                seed_vault_key(&app.pool, "other-key", &fixture.vault_id, "other", "k", "admin")
+                    .await;
+                let next = build_auth_crypto_fixture("plans-next", "next-pass");
+                let mut body = json!({
+                    "srpSalt": next.srp_salt,
+                    "srpVerifier": next.srp_verifier,
+                    "encryptedPrivateKey": next.encrypted_private_key,
+                    "encryptedVaultKeys": [{ "vaultId": fixture.vault_id, "encryptedVaultKey": "rewrapped" }],
+                    "kdfParams": floor_kdf_params_json(),
+                });
+                let (path, headers) = if change == "recovery" {
+                    app.api_json(
+                        Method::POST,
+                        "/api/v1/auth/recovery-verifications",
+                        Some(json!({ "email": fixture.email })),
+                        unauthenticated_json_headers(),
+                    )
+                    .await;
+                    let code = latest_recovery_code(&app.pool, &fixture.email).await;
+                    let verified = app
+                        .api_json(
+                            Method::POST,
+                            "/api/v1/auth/recovery-verifications/verify",
+                            Some(json!({ "email": fixture.email, "code": code })),
+                            unauthenticated_json_headers(),
+                        )
+                        .await;
+                    body["recoveryToken"] = verified.body["recoveryToken"].clone();
+                    body["encryptedMasterKey"] = json!(next.encrypted_master_key);
+                    body["recoveryKeyHint"] = json!(next.recovery_key_hint);
+                    (
+                        "/api/v1/auth/recovery-sessions/reset-password".to_owned(),
+                        unauthenticated_json_headers(),
+                    )
+                } else {
+                    if change == "email-changes" {
+                        body["newEmail"] = json!("plans-new@example.com");
+                    }
+                    if change == "secret-key-rotations" {
+                        body["secretKeyHint"] = json!(next.secret_key_hint);
+                    }
+                    let session = app.issue_session(&fixture.user_id).await;
+                    (
+                        format!("/api/v1/users/me/{change}"),
+                        authenticated_json_headers(&session.token),
+                    )
+                };
+
+                let answer = crate::test_support::overtaken_by(
+                    &app.pool,
+                    PLANS,
+                    app.api_json(Method::POST, &path, Some(body), headers),
+                )
+                .await;
+
+                assert_eq!(answer.status, StatusCode::OK, "{change}: {}", answer.body);
+                let mut left: Vec<String> =
+                    query_scalar("SELECT id FROM vault_key_rotation_plan ORDER BY id")
+                        .fetch_all(&app.pool)
+                        .await
+                        .unwrap();
+                left.retain(|id| !id.ends_with("other"));
+                assert_eq!(left, [format!("done-{}", fixture.user_id)], "{change}");
+            })
+            .await;
+        })
+        .await;
+    }
 }
 
 #[tokio::test]

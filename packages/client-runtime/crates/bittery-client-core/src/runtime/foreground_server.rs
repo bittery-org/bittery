@@ -163,6 +163,27 @@ impl<'a> ForegroundServerFlow<'a> {
         }
     }
 
+    /// Installs what a command changed. If that fails, the Sync event of the change does it later.
+    pub(super) async fn refresh_authority(&mut self) {
+        let _ = self
+            .runtime
+            .run_bootstrap(
+                &self.expected.account_id,
+                &self.http,
+                self.session.clone(),
+                self.lifetime.cancellation.clone(),
+            )
+            .await;
+        // The refresh may have renewed the Session.
+        if let Ok(Some(current)) = self
+            .runtime
+            .effective_session(&self.expected.account_id, &self.expected.incarnation)
+            .await
+        {
+            self.session = current;
+        }
+    }
+
     pub(super) async fn require_current(&self) -> Result<(), RuntimeError> {
         self.runtime
             .require_team_page_session(&self.expected, &self.session, self.lifetime.cancellation)

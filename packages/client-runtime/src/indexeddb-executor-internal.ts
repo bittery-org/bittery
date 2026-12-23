@@ -28,7 +28,6 @@ export const REPLICA_STORE_MAP = {
 	attachmentMovePreparations: "attachment_move_preparations",
 	shareCapabilities: "share_capabilities",
 	operationReceipts: "operation_receipts",
-	rotationAttempts: "rotation_attempts",
 	replicaMetadata: "replica_metadata",
 	bootstrapGenerations: "bootstrap_generations",
 	bootstrapPages: "bootstrap_pages",

@@ -99,6 +99,13 @@ async function downloadEmergencyKit(page: Page): Promise<void> {
 	);
 }
 
+/** The address bar and everything that this origin stores as text. */
+function visibleToScripts(page: Page): Promise<string> {
+	return page.evaluate(() =>
+		JSON.stringify([location.href, { ...localStorage }, { ...sessionStorage }]),
+	);
+}
+
 /** The address the first test registers, reused by the duplicate-email test. */
 let registeredUser: TestUser;
 /** The page the first signup ended on, for the last test to pick up. */
@@ -178,6 +185,9 @@ test("free plan: comparison dialog, Emergency Kit gate, wrong code, resend, corr
 		page,
 		page.getByTestId("emergency-kit-download-button"),
 	);
+	const visible = await visibleToScripts(page);
+	expect(visible).not.toContain(kit.secretKey);
+	expect(visible).not.toContain(kit.recoveryKey);
 	await expect(submit).toBeEnabled();
 	await expect(submit).toContainText(
 		uiText("auth_signup_button_continue_to_verification"),
@@ -311,11 +321,10 @@ test("signing up ends in an unlocked Account", async () => {
 	await expect(
 		page.getByText(registeredUser.secretKey.split("-").slice(0, 2).join("-")),
 	).toBeVisible();
-	// No secret of the signup is left where a script or a person could find it.
-	const stored = await page.evaluate(() =>
-		JSON.stringify([location.href, { ...localStorage }, { ...sessionStorage }]),
-	);
-	expect(stored).not.toContain(registeredUser.secretKey);
-	expect(stored).not.toContain(registeredUser.recoveryKey);
+	// Quick Unlock keeps the Secret Key on the Device. Nothing keeps the other two.
+	const visible = await visibleToScripts(page);
+	expect(visible).not.toContain(registeredUser.recoveryKey);
+	expect(visible).not.toContain(registeredUser.password);
+	// Desktop and the Extension open what Core sealed.
 	expect(await vaultsOpenedByTypeScript(page, registeredUser)).toBe(1);
 });

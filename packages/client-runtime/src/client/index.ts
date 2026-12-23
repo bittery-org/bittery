@@ -380,44 +380,13 @@ export type RuntimeInvitationResend = Extract<
 	RuntimeResponse,
 	{ type: "teamInvitationResent" | "teamInvitationAdminUncertain" }
 >;
-export type RuntimeRotationPreparation = Extract<
+export type RuntimeMemberRemoval = Extract<
 	RuntimeResponse,
-	{
-		type:
-			| "rotationPrepared"
-			| "rotationStartPending"
-			| "rotationStartRejected"
-			| "rotationPreparationRequiresCrypto";
-	}
+	{ type: "memberRemoved" }
 >;
-export type RuntimeRotationInspection = Extract<
+export type RuntimeVaultKeyReplacement = Extract<
 	RuntimeResponse,
-	{
-		type:
-			| "rotationPrepared"
-			| "rotationStartPending"
-			| "rotationStartRejected"
-			| "rotationPreparationRequiresCrypto"
-			| "rotationAttemptConsumed"
-			| "rotationFinalizePending"
-			| "rotationRefreshRequired"
-			| "rotationCompleted"
-			| "rotationRejected";
-	}
->;
-export type RuntimeRotationCompletion = Extract<
-	RuntimeRotationInspection,
-	{
-		type:
-			| "rotationFinalizePending"
-			| "rotationRefreshRequired"
-			| "rotationCompleted"
-			| "rotationRejected";
-	}
->;
-export type RuntimeTeamLeaveAttempts = Extract<
-	RuntimeResponse,
-	{ type: "teamLeaveAttempts" }
+	{ type: "vaultKeyReplaced" | "vaultKeyNeedsVerification" }
 >;
 export type RuntimeItemShareLinks = Omit<
 	Extract<RuntimeResponse, { type: "itemShareLinks" }>,
@@ -522,32 +491,22 @@ export interface RuntimeClient {
 		input: Omit<Extract<RuntimeRequest, { type: "addVaultMember" }>, "type">,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeVaultMemberAdd>;
-	prepareRotation(
-		input: Omit<Extract<RuntimeRequest, { type: "prepareRotation" }>, "type">,
-		options?: RuntimeCallOptions,
-	): Promise<RuntimeRotationPreparation>;
-	completeRotation(
-		input: Omit<Extract<RuntimeRequest, { type: "completeRotation" }>, "type">,
-		options?: RuntimeCallOptions,
-	): Promise<RuntimeRotationCompletion>;
-	inspectRotation(
-		input: Omit<Extract<RuntimeRequest, { type: "inspectRotation" }>, "type">,
-		options?: RuntimeCallOptions,
-	): Promise<RuntimeRotationInspection>;
-	listTeamLeaveAttempts(
-		input: Omit<
-			Extract<RuntimeRequest, { type: "listTeamLeaveAttempts" }>,
-			"type"
-		>,
-		options?: RuntimeCallOptions,
-	): Promise<RuntimeTeamLeaveAttempts["attempts"]>;
-	acknowledgeTeamLeaveAttempt(
-		input: Omit<
-			Extract<RuntimeRequest, { type: "acknowledgeTeamLeaveAttempt" }>,
-			"type"
-		>,
+	leaveTeam(
+		input: Omit<Extract<RuntimeRequest, { type: "leaveTeam" }>, "type">,
 		options?: RuntimeCallOptions,
 	): Promise<void>;
+	removeTeamMember(
+		input: Omit<Extract<RuntimeRequest, { type: "removeTeamMember" }>, "type">,
+		options?: RuntimeCallOptions,
+	): Promise<RuntimeMemberRemoval>;
+	removeVaultMember(
+		input: Omit<Extract<RuntimeRequest, { type: "removeVaultMember" }>, "type">,
+		options?: RuntimeCallOptions,
+	): Promise<RuntimeMemberRemoval>;
+	replaceVaultKey(
+		input: Omit<Extract<RuntimeRequest, { type: "replaceVaultKey" }>, "type">,
+		options?: RuntimeCallOptions,
+	): Promise<RuntimeVaultKeyReplacement>;
 	listMyTeamInvitations(
 		input: Omit<
 			Extract<RuntimeRequest, { type: "listMyTeamInvitations" }>,
@@ -1015,57 +974,19 @@ export function createRuntimeClient(
 				["vaultMemberAdded", "vaultMemberAddUncertain"] as const,
 				options,
 			),
-		prepareRotation: (input, options) =>
-			call(
-				{ type: "prepareRotation", ...input },
-				[
-					"rotationPrepared",
-					"rotationStartPending",
-					"rotationStartRejected",
-					"rotationPreparationRequiresCrypto",
-				] as const,
-				options,
-			),
-		completeRotation: (input, options) =>
-			call(
-				{ type: "completeRotation", ...input },
-				[
-					"rotationFinalizePending",
-					"rotationRefreshRequired",
-					"rotationCompleted",
-					"rotationRejected",
-				] as const,
-				options,
-			),
-		inspectRotation: (input, options) =>
-			call(
-				{ type: "inspectRotation", ...input },
-				[
-					"rotationPrepared",
-					"rotationStartPending",
-					"rotationStartRejected",
-					"rotationPreparationRequiresCrypto",
-					"rotationAttemptConsumed",
-					"rotationFinalizePending",
-					"rotationRefreshRequired",
-					"rotationCompleted",
-					"rotationRejected",
-				] as const,
-				options,
-			),
-		listTeamLeaveAttempts: (input, options) =>
-			call(
-				{ type: "listTeamLeaveAttempts", ...input },
-				"teamLeaveAttempts",
-				options,
-			).then((answer) => answer.attempts),
-		acknowledgeTeamLeaveAttempt: async (input, options) => {
-			await call(
-				{ type: "acknowledgeTeamLeaveAttempt", ...input },
-				"teamLeaveAttemptAcknowledged",
-				options,
-			);
+		leaveTeam: async (input, options) => {
+			await call({ type: "leaveTeam", ...input }, "teamLeft", options);
 		},
+		removeTeamMember: (input, options) =>
+			call({ type: "removeTeamMember", ...input }, "memberRemoved", options),
+		removeVaultMember: (input, options) =>
+			call({ type: "removeVaultMember", ...input }, "memberRemoved", options),
+		replaceVaultKey: (input, options) =>
+			call(
+				{ type: "replaceVaultKey", ...input },
+				["vaultKeyReplaced", "vaultKeyNeedsVerification"] as const,
+				options,
+			),
 		listMyTeamInvitations: async (input, options) =>
 			(
 				await call(

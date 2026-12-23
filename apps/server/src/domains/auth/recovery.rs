@@ -18,7 +18,7 @@ const RECOVERY_VERIFICATION_TTL_MINUTES: i64 = 15;
 
 use crate::{
     config::AuthConfig,
-    db::events::{generate_resource_id, insert_audit_event},
+    db::events::{begin_sync_event_transaction, generate_resource_id, insert_audit_event},
     db::models::DbRecoveryVerificationRow,
     domains::{
         auth::verification_code::{
@@ -28,7 +28,6 @@ use crate::{
             control::record_session_revocations,
             service::{format_rfc3339, now_utc, RequestMetadata},
         },
-        vaults::key::validate_encrypted_vault_key,
     },
     error::AppError,
     shared::{
@@ -246,8 +245,7 @@ pub(crate) async fn reset_password(
         &app_state.config.auth,
         &app_state.config.rate_limit,
     )
-    .await
-    .map_err(|_| unauthorized_handler_error("Invalid recovery session"))?;
+    .await?;
     record_session_revocations(
         pool,
         &user_id,
@@ -329,8 +327,7 @@ async fn reset_user_password_with_recovery(
     rate_limit_config: &crate::config::RateLimitConfig,
 ) -> Result<(String, Vec<String>), AppError> {
     let now = OffsetDateTime::now_utc();
-    let mut transaction = pool
-        .begin()
+    let mut transaction = begin_sync_event_transaction(pool)
         .await
         .map_err(|error| database_error(error, "Failed to start recovery reset transaction"))?;
 
@@ -377,16 +374,12 @@ async fn reset_user_password_with_recovery(
     .await
     .map_err(|error| database_error(error, "Failed to update recovery credentials"))?;
 
-    for vault_key in &input.encrypted_vault_keys {
-        validate_encrypted_vault_key(&vault_key.encrypted_vault_key)?;
-        query("UPDATE vault_key SET encrypted_vault_key = $1 WHERE vault_id = $2 AND user_id = $3")
-            .bind(&vault_key.encrypted_vault_key)
-            .bind(&vault_key.vault_id)
-            .bind(&user_id)
-            .execute(transaction.as_mut())
-            .await
-            .map_err(|error| database_error(error, "Failed to update recovery vault keys"))?;
-    }
+    super::credentials::apply_encrypted_vault_key_updates(
+        &mut transaction,
+        &user_id,
+        &input.encrypted_vault_keys,
+    )
+    .await?;
 
     query("DELETE FROM session WHERE user_id = $1")
         .bind(&user_id)

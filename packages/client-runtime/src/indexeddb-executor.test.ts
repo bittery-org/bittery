@@ -62,7 +62,6 @@ async function rawDatabaseContents(): Promise<unknown[]> {
 		"attachment_move_preparations",
 		"share_capabilities",
 		"operation_receipts",
-		"rotation_attempts",
 		"replica_metadata",
 		"bootstrap_generations",
 		"bootstrap_pages",
@@ -200,7 +199,6 @@ describe("IndexedDbReplicaExecutor", () => {
 			"attachment_move_preparations",
 			"share_capabilities",
 			"operation_receipts",
-			"rotation_attempts",
 			"replica_metadata",
 			"bootstrap_generations",
 			"bootstrap_pages",
@@ -776,11 +774,6 @@ describe("IndexedDbReplicaExecutor", () => {
 				"shareCapabilities",
 				"operation-a",
 				'{"ciphertext":"opaque-account-protected-capability"}',
-			),
-			put(
-				"rotationAttempts",
-				"start-a",
-				'{"phase":{"type":"starting"},"authorityGenerationId":"proved-a"}',
 			),
 		];
 		expect(await invoke(commit(prepared(writes)))).toEqual({

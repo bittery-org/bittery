@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE item_attachment a\n           SET encrypted_attachment_key = r.output::jsonb->>'encryptedAttachmentKey',\n               attachment_key_iv = r.output::jsonb->>'attachmentKeyIv',\n               attachment_key_algorithm = r.output::jsonb->>'attachmentKeyAlgorithm'\n           FROM vault_key_rotation_plan_record r\n           WHERE r.plan_id = $1 AND r.kind = 'attachment' AND a.vault_id = $2 AND a.id = r.entity_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9f0da4404d1147ccd32e98b5784b0453511deb43e13c25d648802ba259d0af87"
+}

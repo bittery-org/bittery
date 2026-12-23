@@ -1,148 +1,166 @@
-//! The closed preparation and exact-byte stage transport for a live Rotation attempt.
+//! The fixed routes that end a membership and replace the key of a Vault.
+use super::team_page::{refused_server_answer, server_problem};
 use super::*;
-use crate::server_contract::{PreparationPage, StageRequest};
+use crate::server_contract::StageRequest;
 
-const ROTATION_PAGE_BYTES: u32 = 2 * 1024 * 1024;
-const ROTATION_STAGE_RESPONSE_BYTES: u32 = 64 * 1024;
+/// One Item of the largest allowed size is a page of its own. Its ciphertext is text the Server
+/// never checked, and quoting that twice can make it seven times as long.
+const ROTATION_RESPONSE_BYTES: u32 = 8 * 1024 * 1024;
+
+#[derive(Clone, Copy)]
+pub(crate) enum RotationRoute<'a> {
+    RemoveTeamMember {
+        team_id: &'a str,
+        user_id: &'a str,
+    },
+    RemoveVaultMember {
+        vault_id: &'a str,
+        user_id: &'a str,
+    },
+    CreatePlan {
+        vault_id: &'a str,
+    },
+    ReadPage {
+        plan_id: &'a str,
+        kind: &'a str,
+        cursor: Option<&'a str>,
+    },
+    Stage {
+        plan_id: &'a str,
+        kind: &'a str,
+        outputs: &'a StageRequest,
+    },
+    Finalize {
+        plan_id: &'a str,
+    },
+}
 
 impl AuthHttpClient<'_> {
-    pub(crate) async fn rotation_preparation_page(
+    /// `Absent` means that the thing the request names is gone: the Member is not in the Team or
+    /// Vault any more, or the plan can no longer be used and has to be created again.
+    pub(crate) async fn rotation_request<T: DeserializeOwned>(
         &self,
         token: &str,
-        plan_id: &str,
-        kind: &str,
-        cursor: Option<&str>,
+        route: RotationRoute<'_>,
         cancellation: RequestCancellation,
-    ) -> Result<AuthenticatedOutcome<PreparationPage>, RuntimeError> {
-        let mut url = self.endpoint(&[
-            "api",
-            "v1",
-            "vault-key-rotation-plans",
-            plan_id,
-            "preparation",
-            kind,
-        ])?;
-        {
-            let mut query = url.query_pairs_mut();
-            query.append_pair("limit", "100");
-            if let Some(cursor) = cursor {
-                query.append_pair("cursor", cursor);
+    ) -> Result<TeamPageHttpAnswer<T>, RuntimeError> {
+        const PLANS: &str = "vault-key-rotation-plans";
+        let mut body = Vec::new();
+        let (method, url) = match route {
+            RotationRoute::RemoveTeamMember { team_id, user_id } => (
+                HttpMethod::Delete,
+                self.endpoint(&["api", "v1", "teams", team_id, "members", user_id])?,
+            ),
+            RotationRoute::RemoveVaultMember { vault_id, user_id } => (
+                HttpMethod::Delete,
+                self.endpoint(&["api", "v1", "vaults", vault_id, "members", user_id])?,
+            ),
+            RotationRoute::CreatePlan { vault_id } => (
+                HttpMethod::Post,
+                self.endpoint(&["api", "v1", "vaults", vault_id, "key-rotation-plans"])?,
+            ),
+            RotationRoute::ReadPage {
+                plan_id,
+                kind,
+                cursor,
+            } => {
+                let mut url = self.endpoint(&["api", "v1", PLANS, plan_id, "preparation", kind])?;
+                if let Some(cursor) = cursor {
+                    url.query_pairs_mut().append_pair("cursor", cursor);
+                }
+                (HttpMethod::Get, url)
             }
-        }
-        self.get_authenticated_json(url, ROTATION_PAGE_BYTES, token, cancellation)
-            .await
-            .map(|answer| answer.map(|page| page.value))
-    }
-
-    /// A stage response can be lost after the Server stores it. Keep one serialized body and
-    /// resend only those identical bytes while this foreground attempt still owns them.
-    pub(crate) async fn stage_rotation_outputs(
-        &self,
-        token: &str,
-        plan_id: &str,
-        kind: &str,
-        stage: &StageRequest,
-        cancellation: RequestCancellation,
-    ) -> Result<(), RuntimeError> {
-        let url = self.endpoint(&[
-            "api",
-            "v1",
-            "vault-key-rotation-plans",
-            plan_id,
-            "staged",
-            kind,
-        ])?;
-        let body =
-            serde_json::to_vec(stage).map_err(|_| invariant("Rotation stage body is invalid"))?;
-        let mut headers = self.headers(Some(token))?;
-        headers.push(HttpHeader {
-            name: "Content-Type".into(),
-            value: "application/json".into(),
-        });
-        for _ in 0..2 {
-            if cancellation.is_cancelled() {
-                return Err(RuntimeError::new(
-                    RuntimeErrorCode::Cancelled,
-                    "Rotation stage was cancelled",
-                ));
-            }
-            let response = self
-                .transport
-                .execute(
-                    HttpDispatch::new(
-                        HttpMethod::Put,
-                        url.as_str().into(),
-                        headers.clone(),
-                        body.clone(),
-                        ROTATION_STAGE_RESPONSE_BYTES,
-                    ),
-                    cancellation.clone(),
+            RotationRoute::Stage {
+                plan_id,
+                kind,
+                outputs,
+            } => {
+                body = serde_json::to_vec(outputs).map_err(|_| {
+                    RuntimeError::new(
+                        RuntimeErrorCode::InvariantViolation,
+                        "Key rotation outputs are invalid",
+                    )
+                })?;
+                (
+                    HttpMethod::Put,
+                    self.endpoint(&["api", "v1", PLANS, plan_id, "staged", kind])?,
                 )
-                .await?;
-            match response {
-                // Axum currently sends 200 for the Server's empty `Ok(())` stage
-                // response; its OpenAPI contract advertises 204. Both are final
-                // successes only when the response has no body.
-                HttpResponse::Completed {
-                    status: 200 | 204,
-                    body,
-                    ..
-                } if body.is_empty() => return Ok(()),
-                HttpResponse::Completed { status: 401, .. } => {
-                    return Err(RuntimeError::new(
-                        RuntimeErrorCode::AuthenticationRequired,
-                        "Rotation Session expired",
-                    ))
-                }
-                HttpResponse::Completed {
-                    status: 408 | 425 | 429 | 500..=599,
-                    ..
-                }
-                | HttpResponse::NetworkFailure => continue,
-                HttpResponse::Cancelled => {
-                    return Err(RuntimeError::new(
-                        RuntimeErrorCode::Cancelled,
-                        "Rotation stage was cancelled",
-                    ))
-                }
-                _ => {
-                    return Err(RuntimeError::new(
-                        RuntimeErrorCode::AuthorityMissing,
-                        "Rotation stage was refused",
-                    ))
-                }
             }
+            RotationRoute::Finalize { plan_id } => (
+                HttpMethod::Post,
+                self.endpoint(&["api", "v1", PLANS, plan_id, "finalize"])?,
+            ),
+        };
+        let mut headers = self.headers(Some(token))?;
+        if !body.is_empty() {
+            headers.push(HttpHeader {
+                name: "Content-Type".into(),
+                value: "application/json".into(),
+            });
         }
-        Err(RuntimeError::new(
-            RuntimeErrorCode::RetryableTransport,
-            "Rotation stage reply is uncertain",
-        ))
-    }
-
-    pub(crate) async fn abandon_rotation_plan(
-        &self,
-        token: &str,
-        plan_id: &str,
-        cancellation: RequestCancellation,
-    ) {
-        let Ok(url) = self.endpoint(&["api", "v1", "vault-key-rotation-plans", plan_id]) else {
-            return;
-        };
-        let Ok(headers) = self.headers(Some(token)) else {
-            return;
-        };
-        let _ = self
+        let answer = self
             .transport
             .execute(
-                HttpDispatch::new(
-                    HttpMethod::Delete,
-                    url.as_str().into(),
-                    headers,
-                    Vec::new(),
-                    0,
-                ),
+                HttpDispatch::new(method, url.into(), headers, body, ROTATION_RESPONSE_BYTES),
                 cancellation,
             )
-            .await;
+            .await?;
+        let plan_step = matches!(
+            route,
+            RotationRoute::ReadPage { .. }
+                | RotationRoute::Stage { .. }
+                | RotationRoute::Finalize { .. }
+        );
+        match answer {
+            HttpResponse::Completed {
+                status: 200 | 204,
+                headers,
+                body,
+            } => {
+                let value = if body.is_empty() {
+                    serde_json::from_slice(b"null")
+                } else {
+                    require_json_content_type(&headers)?;
+                    serde_json::from_slice(&body)
+                };
+                value.map(TeamPageHttpAnswer::Present).map_err(|_| {
+                    RuntimeError::new(
+                        RuntimeErrorCode::AuthenticationUnavailable,
+                        "Key rotation response is invalid",
+                    )
+                })
+            }
+            HttpResponse::Completed { status: 404, .. } => Ok(TeamPageHttpAnswer::Absent),
+            HttpResponse::Completed { status: 409, .. } if plan_step => {
+                Ok(TeamPageHttpAnswer::Absent)
+            }
+            HttpResponse::Completed {
+                status,
+                headers,
+                body,
+            } => {
+                let problem = server_problem(&headers, &body);
+                if status == 401 {
+                    return Ok(TeamPageHttpAnswer::ReauthenticationRequired(problem));
+                }
+                Err(refused_server_answer(
+                    status,
+                    problem,
+                    "The Server refused the request",
+                ))
+            }
+            HttpResponse::Cancelled => Err(RuntimeError::new(
+                RuntimeErrorCode::Cancelled,
+                "The request was cancelled",
+            )),
+            HttpResponse::NetworkFailure => Err(RuntimeError::new(
+                RuntimeErrorCode::ConnectionRequired,
+                "This needs a connection to the Server",
+            )),
+            HttpResponse::ResponseTooLarge => Err(RuntimeError::new(
+                RuntimeErrorCode::RetryableTransport,
+                "The Server answer was too large",
+            )),
+        }
     }
 }

@@ -46,6 +46,12 @@ server sets from `@bittery/api-contract`, never from `@bittery/shared`. `shared`
 `crypto-port`, which depends on this package, so a `shared` import would close a cycle that turbo
 rejects. `@bittery/shared/types` re-exports the same payload types unchanged.
 
+Signup and Account recovery run in `runtime/account_setup.rs`. Core creates every key; a host sees only
+the Secret Key and the Recovery Key, once, for the Emergency Kit. What has to wait between two requests
+lives in one slot in memory. After a submission Core always signs in with the new credentials, so an
+answered and a lost reply take the same installation path as Sign-in. `account_keys.rs` creates keys and
+seals existing ones for new credentials.
+
 Generated Server types are a recursively closed allowlist sourced from the checked-in OpenAPI
 document. The generator is deterministic, committed output is compiled into the Core, and `--check`
 fails on either OpenAPI drift or generator drift. Expanding the allowlist is an explicit Runtime

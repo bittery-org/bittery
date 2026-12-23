@@ -211,14 +211,18 @@ Releases up to and including 0.5.2 have no independent recipient-key verificatio
 
 ### Key Rotation
 
-When a member is removed from a shared vault, key rotation occurs automatically:
+Losing access and replacing the key are two steps.
 
-1. A new random vault key is generated
+Someone who leaves a team, is removed from a team or vault, or deletes their account loses access at once: the server deletes their wrapped vault keys in a single transaction, and leaving or being removed from a team also ends their sessions. Nothing about keys can delay this.
+
+Each vault that others still use is then due for a new key, because the person may have kept a copy of the old one. Only an owner or admin of that vault can replace it, never the person who lost access. The app of whoever removed the member does it right away for the vaults they manage; every other vault asks its owners and admins to do it.
+
+1. A new random vault key is generated on the device of the owner or admin
 2. Recipient keys are checked against local verification; unknown or changed keys require independent verification before the new key is encrypted for those members (RSA-OAEP for shared members, `AES-GCM-AAD-V1` for the initiating user's own copy)
-3. All items in the vault are re-encrypted with the new key (each with a fresh random IV)
-4. The old vault key entries for the removed member are deleted
+3. All items in the vault are re-encrypted with the new key (each with a fresh random IV), and the attachment keys are wrapped again
+4. The server applies everything in one transaction, or nothing if the vault changed in the meantime
 
-This ensures the removed member cannot decrypt any data added after their removal, even if they retained a copy of the old vault key.
+Data written under the new key cannot be decrypted with a copy of the old one.
 
 ## Secure Sharing (Share Links)
 

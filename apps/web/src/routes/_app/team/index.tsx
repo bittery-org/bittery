@@ -26,7 +26,6 @@ import { createFileRoute } from "@tanstack/react-router";
 import { InviteDialog } from "@/components/teams/invite-dialog";
 import { MemberList } from "@/components/teams/member-list";
 import { PendingInvitationsList } from "@/components/teams/pending-invitations-list";
-import { TeamLeaveRecovery } from "@/components/teams/team-leave-recovery";
 import { TeamSettings } from "@/components/teams/team-settings";
 import { getTeamPageAccess } from "@/lib/team-access";
 import { useI18n } from "@/providers/i18n-provider";
@@ -87,7 +86,6 @@ function TeamPage() {
 	if (teamPageQuery.isError) {
 		return (
 			<div className="mx-auto w-full max-w-6xl space-y-4 py-8">
-				<TeamLeaveRecovery key={accountId} accountId={accountId} />
 				<p className="text-center" role="alert">
 					{m.team_page_error_load_failed()}
 				</p>
@@ -98,7 +96,6 @@ function TeamPage() {
 	if (!team) {
 		return (
 			<div className="mx-auto w-full max-w-6xl space-y-4 py-8">
-				<TeamLeaveRecovery key={accountId} accountId={accountId} />
 				<p className="text-center text-muted-foreground">
 					{m.team_page_empty_no_team()}
 				</p>
@@ -186,7 +183,6 @@ function TeamPage() {
 			) : null}
 
 			{/* Tabs Area */}
-			<TeamLeaveRecovery key={accountId} accountId={accountId} />
 			<Tabs defaultValue="members">
 				<TabsList className="w-full sm:w-fit">
 					<TabsTrigger value="members" className="flex-1 sm:flex-none">

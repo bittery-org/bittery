@@ -22,9 +22,6 @@ impl OperationRecord {
 
     /// The accepted request owns its immutable Vault scope, including both sides of a Move.
     pub(crate) fn accepted_vault_ids(&self) -> Result<Vec<String>, RuntimeError> {
-        if matches!(self.target, ResourceRef::Team { .. }) {
-            return Ok(Vec::new());
-        }
         if self.kind != OperationKind::MoveItem {
             return Ok(vec![self.vault_id().to_owned()]);
         }

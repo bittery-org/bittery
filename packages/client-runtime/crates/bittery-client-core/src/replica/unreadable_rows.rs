@@ -83,7 +83,7 @@ fn readable_rows(
                 }
             }
             ReplicaStore::OptimisticItems => lost_overlays.push(record_id),
-            ReplicaStore::OperationReceipts | ReplicaStore::RotationAttempts => {}
+            ReplicaStore::OperationReceipts => {}
             ReplicaStore::AuthorityVaults | ReplicaStore::AuthorityItems => lost_items = true,
             // The notice itself. How many it counted is gone, but not that something was lost.
             ReplicaStore::ReplicaMetadata if record_id == LOST_CHANGES_METADATA_ID => {
@@ -174,18 +174,6 @@ fn drop_inconsistent_work(account: &mut AccountReplica, lost: &mut BTreeSet<Stri
     account
         .receipts
         .retain(|_, receipt| reader.check_receipt(receipt).is_ok());
-    if account.validate_rotation_attempts().is_err() {
-        account.rotation_attempts.clear();
-        account
-            .receipts
-            .retain(|_, receipt| !receipt.kind.is_rotation());
-        account.operations.retain(|id, operation| {
-            if operation.kind.is_rotation() {
-                lost.insert(id.clone());
-            }
-            !operation.kind.is_rotation()
-        });
-    }
     let (operations, receipts) = (&account.operations, &account.receipts);
     account.share_capabilities.retain(|id, capability| {
         validate_share_capability_fields(capability, &reader.account_id).is_ok()

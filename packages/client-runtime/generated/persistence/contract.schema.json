@@ -617,7 +617,6 @@
         "attachmentMovePreparations",
         "shareCapabilities",
         "operationReceipts",
-        "rotationAttempts",
         "replicaMetadata",
         "bootstrapGenerations",
         "bootstrapPages",

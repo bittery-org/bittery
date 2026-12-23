@@ -102,27 +102,6 @@ impl Runtime {
         session: CurrentSessionDocument,
         cancellation: RequestCancellation,
     ) -> Result<bool, RuntimeError> {
-        let mut last_owned_generation = None;
-        let (caught_up, _) = self
-            .run_bootstrap_tracked(
-                account_id,
-                http,
-                session,
-                cancellation,
-                &mut last_owned_generation,
-            )
-            .await?;
-        Ok(caught_up)
-    }
-
-    async fn run_bootstrap_tracked(
-        &self,
-        account_id: &AccountId,
-        http: &AuthHttpClient<'_>,
-        session: CurrentSessionDocument,
-        cancellation: RequestCancellation,
-        last_owned_generation: &mut Option<BootstrapGenerationId>,
-    ) -> Result<(bool, Option<BootstrapGenerationId>), RuntimeError> {
         let mut auth_budget = OutcomeResolutionAuthBudget::default();
         let snapshot = self.require_snapshot(account_id)?;
         let mut session = session;
@@ -154,7 +133,7 @@ impl Runtime {
         // A newer episode must be verified before ordinary authority publication. Keep the
         // existing stream/control owner available for that duty.
         if self.travel_policy_verification_pending(&self.require_snapshot(account_id)?) {
-            return Ok((true, None));
+            return Ok(true);
         }
         let session = self
             .hydrate_bootstrap_generation(
@@ -163,120 +142,21 @@ impl Runtime {
                 session,
                 cancellation.clone(),
                 &mut auth_budget,
-                last_owned_generation,
             )
             .await?;
         let (_, caught_up) = self
-            .catch_up_changes(
-                account_id,
-                http,
-                session,
-                cancellation,
-                &mut auth_budget,
-                last_owned_generation,
-            )
+            .catch_up_changes(account_id, http, session, cancellation, &mut auth_budget)
             .await?;
         // The live runner owns connection lifetime; this bounded pass only installs authority.
         self.decrypt_visible_items(account_id)?;
-        let completed_generation = if caught_up {
-            self.require_snapshot(account_id)?
-                .bootstrap
-                .active_generation
-        } else {
-            None
-        };
-        Ok((caught_up, completed_generation))
+        Ok(caught_up)
     }
 
-    pub(super) async fn preflight_rotation_authority(
-        &self,
-        account_id: &AccountId,
-        http: &AuthHttpClient<'_>,
-        session: CurrentSessionDocument,
-        cancellation: RequestCancellation,
-    ) -> Result<ReplicaSnapshot, RuntimeError> {
-        let initial = self.require_snapshot(account_id)?;
-        let mut session = session;
-        if initial.bootstrap.staging_generation.is_some() {
-            // A generation begun by ordinary Sync cannot be reused as this preflight's proof.
-            if !self
-                .run_bootstrap(account_id, http, session, cancellation.clone())
-                .await?
-            {
-                return Err(version_evidence_unavailable());
-            }
-            session = self
-                .effective_session(account_id, &initial.incarnation)
-                .await?
-                .ok_or_else(replica_busy)?;
-        }
-        let snapshot = self.require_snapshot(account_id)?;
-        if snapshot.incarnation != initial.incarnation
-            || snapshot.lock_epoch != initial.lock_epoch
-            || snapshot.user_id != initial.user_id
-            || snapshot.bootstrap.staging_generation.is_some()
-        {
-            return Err(replica_busy());
-        }
-        let mut last_owned_generation = None;
-        if snapshot.bootstrap.state == ReplicaState::Ready {
-            let generation_id = BootstrapGenerationId(bittery_crypto_core::generate_uuid());
-            match self
-                .replica
-                .begin_bootstrap(BeginBootstrapPlan {
-                    guard: guard_from(&snapshot),
-                    generation_id: generation_id.clone(),
-                })
-                .await?
-            {
-                PlanResult::Applied { .. } => last_owned_generation = Some(generation_id),
-                PlanResult::Stale { .. } => return Err(replica_busy()),
-                PlanResult::Missing => {
-                    return Err(RuntimeError::new(
-                        RuntimeErrorCode::AccountMissing,
-                        "account is not installed",
-                    ));
-                }
-            }
-        }
-        let result = async {
-            let (caught_up, completed_generation) = self
-                .run_bootstrap_tracked(
-                    account_id,
-                    http,
-                    session,
-                    cancellation,
-                    &mut last_owned_generation,
-                )
-                .await?;
-            if !caught_up {
-                return Err(version_evidence_unavailable());
-            }
-            let snapshot = self.require_snapshot(account_id)?;
-            if snapshot.incarnation != initial.incarnation
-                || snapshot.lock_epoch != initial.lock_epoch
-                || snapshot.user_id != initial.user_id
-                || completed_generation != last_owned_generation
-                || snapshot.bootstrap.active_generation != completed_generation
-            {
-                return Err(replica_busy());
-            }
-            Ok(snapshot)
-        }
-        .await;
-        if result.is_err() {
-            self.abandon_owned_rotation_stage(&initial, last_owned_generation.as_ref())
-                .await?;
-        }
-        result
-    }
-
-    async fn abandon_owned_rotation_stage(
+    async fn abandon_owned_stage(
         &self,
         expected: &ReplicaSnapshot,
-        owned: Option<&BootstrapGenerationId>,
+        owned: &BootstrapGenerationId,
     ) -> Result<(), RuntimeError> {
-        let Some(owned) = owned else { return Ok(()) };
         let snapshot = self.require_snapshot(&expected.account_id)?;
         if snapshot.incarnation != expected.incarnation
             || snapshot.user_id != expected.user_id
@@ -302,7 +182,6 @@ impl Runtime {
         mut session: CurrentSessionDocument,
         cancellation: RequestCancellation,
         auth_budget: &mut OutcomeResolutionAuthBudget,
-        last_owned_generation: &mut Option<BootstrapGenerationId>,
     ) -> Result<CurrentSessionDocument, RuntimeError> {
         let mut snapshot = self.require_snapshot(account_id)?;
         if snapshot.bootstrap.state != ReplicaState::Ready
@@ -333,11 +212,11 @@ impl Runtime {
                 .replica
                 .begin_bootstrap(BeginBootstrapPlan {
                     guard: guard_from(&snapshot),
-                    generation_id: generation_id.clone(),
+                    generation_id,
                 })
                 .await?
             {
-                PlanResult::Applied { .. } => *last_owned_generation = Some(generation_id),
+                PlanResult::Applied { .. } => {}
                 PlanResult::Stale { .. } => {
                     return Err(replica_busy());
                 }
@@ -414,8 +293,7 @@ impl Runtime {
             let page = match page {
                 AuthenticatedOutcome::Ok(page) => page,
                 AuthenticatedOutcome::Transient => {
-                    self.abandon_owned_rotation_stage(&snapshot, Some(&staging))
-                        .await?;
+                    self.abandon_owned_stage(&snapshot, &staging).await?;
                     return Err(sync_failure("Sync Server request failed"));
                 }
                 AuthenticatedOutcome::ReauthenticationRequired => {
@@ -434,13 +312,11 @@ impl Runtime {
                 mut items,
             } = authority_from_bootstrap_page(&page.value)?;
             if response_phase != phase {
-                self.abandon_owned_rotation_stage(&snapshot, Some(&staging))
-                    .await?;
+                self.abandon_owned_stage(&snapshot, &staging).await?;
                 return Err(sync_failure("Bootstrap Server returned the wrong phase"));
             }
             if captured && watermark != generation.pinned_watermark {
-                self.abandon_owned_rotation_stage(&snapshot, Some(&staging))
-                    .await?;
+                self.abandon_owned_stage(&snapshot, &staging).await?;
                 return Err(sync_failure("Bootstrap watermark changed between pages"));
             }
             let continuation = if has_more {
@@ -486,7 +362,7 @@ impl Runtime {
             {
                 StageBootstrapPageResult::Applied | StageBootstrapPageResult::Replayed => {}
                 StageBootstrapPageResult::ReplayMismatch => {
-                    self.abandon_owned_rotation_stage(&snapshot, Some(&current_staging))
+                    self.abandon_owned_stage(&snapshot, &current_staging)
                         .await?;
                     return Err(sync_failure("Bootstrap page fingerprint did not match"));
                 }
@@ -550,7 +426,6 @@ impl Runtime {
         mut session: CurrentSessionDocument,
         cancellation: RequestCancellation,
         auth_budget: &mut OutcomeResolutionAuthBudget,
-        last_owned_generation: &mut Option<BootstrapGenerationId>,
     ) -> Result<(CurrentSessionDocument, bool), RuntimeError> {
         let mut passes = 0usize;
         'catch_up: loop {
@@ -694,7 +569,6 @@ impl Runtime {
                         session,
                         cancellation.clone(),
                         auth_budget,
-                        last_owned_generation,
                     )
                     .await?;
                 continue;
@@ -743,7 +617,6 @@ impl Runtime {
                                         session,
                                         cancellation.clone(),
                                         auth_budget,
-                                        last_owned_generation,
                                     )
                                     .await?;
                                 continue 'catch_up;
@@ -1466,6 +1339,7 @@ fn authority_vault(vault: &BootstrapVaultSummary) -> Result<AuthorityVaultRecord
         image_url: vault.image_url.clone(),
         encrypted_vault_key: vault.encrypted_vault_key.clone(),
         key_version: vault.key_version,
+        key_rotation_due: vault.key_rotation_due,
         role: match vault.role {
             VaultRole::Owner => AuthorityVaultRole::Owner,
             VaultRole::Admin => AuthorityVaultRole::Admin,
