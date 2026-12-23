@@ -1522,7 +1522,7 @@ impl Replica {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "binding-test-harness"))]
     pub(crate) async fn execute(
         &self,
         mut plan: GuardedCommitPlan,
