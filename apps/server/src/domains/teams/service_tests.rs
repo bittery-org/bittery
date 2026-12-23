@@ -408,13 +408,11 @@ async fn team_protected_handlers_require_authentication() {
                 Some(json!({ "name": "Updated Team" })),
             ),
             (
-                Method::POST,
-                "/api/v1/teams/team_test/image-uploads",
-                Some(json!({
-                    "fileName": "logo.png",
-                    "contentType": "image/png"
-                })),
+                Method::PUT,
+                "/api/v1/teams/team_test/image",
+                Some(json!({})),
             ),
+            (Method::DELETE, "/api/v1/teams/team_test/image", None),
             (Method::DELETE, "/api/v1/teams/team_test", None),
             (Method::GET, "/api/v1/teams/team_test/members", None),
             (Method::GET, "/api/v1/teams/team_test/invitations", None),
@@ -711,7 +709,7 @@ async fn team_invitation_lookup_send_list_pending_cancel_and_resend_paths() {
 }
 
 #[tokio::test]
-async fn team_list_get_create_update_and_image_upload_paths() {
+async fn team_list_get_create_and_update_paths() {
     with_team_storage_test_app("team_core_mutations", |app| async move {
         let fixture = build_team_router_fixture(&app.pool).await;
         let owner_session = app.issue_session(&fixture.owner_user_id).await;
@@ -812,8 +810,7 @@ async fn team_list_get_create_update_and_image_upload_paths() {
                 &format!("/api/v1/teams/{}", fixture.team_id),
                 Some(json!({
 
-                    "name": "Renamed Router Team",
-                    "imageKey": "teams/team_router_main/custom-logo.png"
+                    "name": "Renamed Router Team"
                 })),
                 owner_headers.clone(),
             )
@@ -825,102 +822,7 @@ async fn team_list_get_create_update_and_image_upload_paths() {
             .fetch_one(&app.pool)
             .await
             .expect("team name should load");
-        let updated_image_key =
-            query_scalar::<_, Option<String>>("SELECT image_key FROM team WHERE id = $1")
-                .bind(&fixture.team_id)
-                .fetch_one(&app.pool)
-                .await
-                .expect("team image key should load");
         assert_eq!(updated_name, "Renamed Router Team");
-        assert_eq!(
-            updated_image_key,
-            Some("teams/team_router_main/custom-logo.png".to_string())
-        );
-
-        let team_after_update = app
-            .api_json(
-                Method::GET,
-                &format!("/api/v1/teams/{}", fixture.team_id),
-                None,
-                owner_headers.clone(),
-            )
-            .await;
-        team_after_update.assert_contract_status();
-        assert_eq!(
-            team_after_update.body["imageUrl"],
-            json!("https://cdn.example.invalid/assets/teams/team_router_main/custom-logo.png")
-        );
-
-        let forbidden_upload = app
-            .api_json(
-                Method::POST,
-                &format!("/api/v1/teams/{}/image-uploads", fixture.team_id),
-                Some(json!({
-
-                    "fileName": "logo.png",
-                    "contentType": "image/png"
-                })),
-                authenticated_json_headers(&member_session.token),
-            )
-            .await;
-        forbidden_upload.assert_contract_status();
-        assert_handler_error(
-            &forbidden_upload.body,
-            "FORBIDDEN",
-            "Insufficient permissions",
-        );
-
-        let invalid_upload = app
-            .api_json(
-                Method::POST,
-                &format!("/api/v1/teams/{}/image-uploads", fixture.team_id),
-                Some(json!({
-
-                    "fileName": "logo.txt",
-                    "contentType": "text/plain"
-                })),
-                owner_headers.clone(),
-            )
-            .await;
-        invalid_upload.assert_contract_status();
-        assert_handler_error(
-            &invalid_upload.body,
-            "BAD_REQUEST",
-            "Only image files are allowed",
-        );
-
-        let upload_response = app
-            .api_json(
-                Method::POST,
-                &format!("/api/v1/teams/{}/image-uploads", fixture.team_id),
-                Some(json!({
-
-                    "fileName": "logo.png",
-                    "contentType": "image/png"
-                })),
-                owner_headers,
-            )
-            .await;
-        upload_response.assert_contract_status();
-        let key = upload_response.body["key"]
-            .as_str()
-            .expect("upload key should exist");
-        assert!(
-            key.starts_with("teams/team_router_main/"),
-            "unexpected key: {key}"
-        );
-        assert_eq!(
-            upload_response.body["uploadUrl"],
-            json!(format!("https://upload.invalid/{key}"))
-        );
-        assert!(
-            upload_response.body["publicUrl"]
-                .as_str()
-                .expect("public url should exist")
-                .starts_with("https://cdn.example.invalid/assets/teams/team_router_main/"),
-            "unexpected upload response: {}",
-            upload_response.body
-        );
     })
     .await;
 }

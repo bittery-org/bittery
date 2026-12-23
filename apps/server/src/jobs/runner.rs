@@ -11,12 +11,12 @@ use tracing::{error, info};
 
 use super::sql::{
     cleanup_attachment_move_staging, cleanup_expired_sessions, cleanup_pending_attachment_uploads,
-    cleanup_tombstones, cleanup_vault_image_staging, prune_rate_limit_state, prune_sync_events,
+    cleanup_tombstones, prune_rate_limit_state, prune_sync_events,
 };
+use crate::domains::stored_objects::delete_unused;
 use crate::domains::vaults::{
     fetch_and_store_favicon, list_domains_to_refresh,
     rotation::plans::{cleanup_rotation_plans, MAX_CLEANUP_BATCH},
-    stored_object_cleanup::cleanup_pending,
 };
 use crate::integrations::{favicon::RemoteDocumentFetcher, storage::ObjectStorage};
 
@@ -103,6 +103,13 @@ impl JobRunner {
                 EVERY_15_MINUTES,
                 context.clone(),
                 run_pending_attachment_cleanup,
+                shutdown_tx.subscribe(),
+            ),
+            spawn_job(
+                "unused-file-deletion",
+                EVERY_15_MINUTES,
+                context.clone(),
+                run_unused_file_deletion,
                 shutdown_tx.subscribe(),
             ),
             spawn_job(
@@ -303,8 +310,13 @@ fn run_pending_attachment_cleanup(context: JobContext) -> JobFuture {
     Box::pin(async move {
         cleanup_pending_attachment_uploads(&context.pool, context.storage.as_ref()).await?;
         cleanup_attachment_move_staging(&context.pool, context.storage.as_ref()).await?;
-        cleanup_vault_image_staging(&context.pool, context.storage.as_ref()).await?;
-        cleanup_pending(&context.pool, context.storage.as_ref()).await?;
+        Ok(())
+    })
+}
+
+fn run_unused_file_deletion(context: JobContext) -> JobFuture {
+    Box::pin(async move {
+        delete_unused(&context.pool, context.storage.as_ref()).await?;
         Ok(())
     })
 }

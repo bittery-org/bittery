@@ -40,6 +40,7 @@ pub(crate) async fn cleanup_durable_attachment_uploads(
 // Invocation-local evidence only. The existing row owns the durable token and cleanup duty.
 struct CleanupAttempt {
     token: String,
+    storage_key: String,
     was_unfenced: bool,
 }
 
@@ -96,6 +97,7 @@ async fn prepare_cleanup(
     let attempt = CleanupAttempt {
         token: uuid::Uuid::new_v4().to_string(),
         was_unfenced: row.cleanup_attempt_id.is_none(),
+        storage_key: row.storage_key,
     };
     // Persist before any external DELETE. A lost commit answer stops this invocation before I/O.
     // Rotating an inherited token also prevents a paused old actor from rehabilitating this row.
@@ -115,26 +117,26 @@ async fn prepare_cleanup(
     Ok(Some(attempt))
 }
 
+/// The committed fence keeps every grant and registration away from this file, so nothing is locked
+/// while the storage service works. A fence that a later attempt took over ends this one.
 async fn finish_cleanup(
     pool: &PgPool,
     object_storage: &dyn storage::ObjectStorage,
     attachment_id: &str,
     attempt: CleanupAttempt,
 ) -> Result<bool, AppError> {
-    let mut transaction = begin_cleanup(pool).await?;
-    lock_identity(&mut transaction, attachment_id).await?;
-    let Some(row) = load(&mut transaction, attachment_id).await? else {
-        return Ok(false);
-    };
-    if row.cleanup_attempt_id.as_deref() != Some(attempt.token.as_str())
-        || !reclaimable(&row, OffsetDateTime::now_utc())
-        || referenced(&mut transaction, &row.storage_key).await?
-    {
+    let current = query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM pending_attachment_upload WHERE attachment_id=$1 AND cleanup_attempt_id=$2)")
+        .bind(attachment_id)
+        .bind(&attempt.token)
+        .fetch_one(pool)
+        .await
+        .map_err(|e| database_error(e, "Failed to check durable Attachment cleanup fence"))?;
+    if !current {
         return Ok(false);
     }
     let deletion = tokio::time::timeout(
         std::time::Duration::from_secs(30),
-        object_storage.delete(&row.storage_key),
+        object_storage.delete(&attempt.storage_key),
     )
     .await;
     let succeeded = matches!(deletion, Ok(Ok(())));
@@ -145,22 +147,18 @@ async fn finish_cleanup(
     };
     // Only this originally unfenced invocation can prove its sole DELETE completed. A successful
     // retry cannot prove any older ambiguous DELETE drained, so inherited fences never clear.
-    query("UPDATE pending_attachment_upload SET next_cleanup_at=$1,cleanup_attempt_id=CASE WHEN $2 THEN NULL ELSE cleanup_attempt_id END WHERE id=$3 AND cleanup_attempt_id=$4")
+    let finished = query("UPDATE pending_attachment_upload SET next_cleanup_at=$1,cleanup_attempt_id=CASE WHEN $2 THEN NULL ELSE cleanup_attempt_id END WHERE attachment_id=$3 AND cleanup_attempt_id=$4")
         .bind(OffsetDateTime::now_utc() + interval)
         .bind(succeeded && attempt.was_unfenced)
-        .bind(&row.id)
+        .bind(attachment_id)
         .bind(&attempt.token)
-        .execute(&mut *transaction)
+        .execute(pool)
         .await
         .map_err(|e| database_error(e, "Failed to reschedule durable Attachment cleanup"))?;
-    transaction
-        .commit()
-        .await
-        .map_err(|e| database_error(e, "Failed to commit durable Attachment cleanup completion"))?;
     if !succeeded {
         return Err(AppError::retryable_conflict(
             "Durable Attachment object cleanup failed; identity remains fenced and retry is scheduled",
         ));
     }
-    Ok(true)
+    Ok(finished.rows_affected() == 1)
 }

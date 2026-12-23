@@ -7,13 +7,7 @@ use axum::{
     response::{IntoResponse, Response},
     Json, Router,
 };
-use utoipa::{
-    openapi::{
-        schema::{AdditionalProperties, Discriminator, Schema},
-        RefOr,
-    },
-    OpenApi,
-};
+use utoipa::{openapi::RefOr, OpenApi};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
@@ -94,7 +88,6 @@ pub(crate) fn openapi_router() -> OpenApiRouter<AppState> {
         ),
     );
     security::apply_security_contract(router.get_openapi_mut());
-    close_vault_image_staging_status_contract(router.get_openapi_mut());
     describe_responses(router.get_openapi_mut());
     router
 }
@@ -115,28 +108,6 @@ fn describe_responses(document: &mut utoipa::openapi::OpenApi) {
                     .to_owned();
             }
         }
-    }
-}
-
-fn close_vault_image_staging_status_contract(document: &mut utoipa::openapi::OpenApi) {
-    let status = document
-        .components
-        .as_mut()
-        .and_then(|components| {
-            components
-                .schemas
-                .get_mut("VaultImageStagingStatusResponse")
-        })
-        .expect("Vault image staging status schema must be registered");
-    let RefOr::T(Schema::OneOf(one_of)) = status else {
-        panic!("Vault image staging status schema must remain a oneOf");
-    };
-    one_of.discriminator = Some(Discriminator::new("state"));
-    for variant in &mut one_of.items {
-        let RefOr::T(Schema::Object(object)) = variant else {
-            panic!("Vault image staging status variants must remain inline objects");
-        };
-        object.additional_properties = Some(Box::new(AdditionalProperties::FreeForm(false)));
     }
 }
 
@@ -224,8 +195,8 @@ mod tests {
             })
             .sum::<usize>();
 
-        assert_eq!(paths.len(), 95);
-        assert_eq!(operation_count, 109);
+        assert_eq!(paths.len(), 91);
+        assert_eq!(operation_count, 107);
     }
 
     #[test]
@@ -250,19 +221,6 @@ mod tests {
             }
         }
         assert!(responses > 0);
-    }
-
-    #[test]
-    fn vault_image_staging_schema_forbids_cross_state_fields() {
-        let (_, document) = super::openapi_router().split_for_parts();
-        let value = serde_json::to_value(document).expect("OpenAPI should serialize");
-        let status = &value["components"]["schemas"]["VaultImageStagingStatusResponse"];
-        assert_eq!(status["discriminator"]["propertyName"], "state");
-        let variants = status["oneOf"].as_array().expect("status should be oneOf");
-        assert_eq!(variants.len(), 4);
-        assert!(variants
-            .iter()
-            .all(|variant| variant["additionalProperties"] == false));
     }
 
     /// Every `ToSchema` type reaches the document under its short Rust name, so two types that
@@ -349,7 +307,7 @@ mod tests {
         }
 
         assert!(
-            declarations.contains_key("PresignedUploadResponse"),
+            declarations.contains_key("SuccessResponse"),
             "the scan stopped recognising schema declarations; it found {} names",
             declarations.len()
         );
@@ -495,7 +453,7 @@ mod tests {
             .count();
 
         assert_eq!(public, 17);
-        assert_eq!(bearer, 92);
+        assert_eq!(bearer, 90);
         assert_eq!(public + bearer, operations.len());
 
         for operation_id in [

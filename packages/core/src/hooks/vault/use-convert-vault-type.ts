@@ -14,7 +14,6 @@ import { useRefreshAfterVaultMutation } from "./mutation-utils";
 export interface ConvertVaultTypeInput {
 	vaultId: string;
 	targetType: "personal" | "team";
-	personalEncryptedVaultKey?: string;
 	accountId: string;
 }
 

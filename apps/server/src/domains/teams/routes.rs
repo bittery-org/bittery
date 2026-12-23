@@ -25,15 +25,17 @@ use crate::domains::teams::{
 use crate::http::{
     dto::{
         request_dto, response_dto, CursorPage, DecimalString, PageRequest, PatchField,
-        PresignedUploadResponse, ProblemDetails, SuccessResponse,
+        ProblemDetails, SuccessResponse,
     },
     error::ApiError,
     error_code::ErrorCode,
-    extractors::{ApiJson, ApiMergePatch, AuthenticatedRequest},
+    extractors::{ApiJson, ApiMergePatch, ApiPicture, AuthenticatedRequest},
     one_time_secret,
     openapi::ORDINARY_API_BODY_LIMIT_BYTES,
     pagination::{page_values, ApiPageQuery, CursorContext},
 };
+
+const TEAM_IMAGE_LIMIT_BYTES: usize = 5 * 1024 * 1024;
 
 request_dto!(CreateTeamRequest {
     name: String,
@@ -43,13 +45,6 @@ request_dto!(UpdateTeamRequest {
     #[serde(default)]
     #[schema(value_type = Option<String>)]
     name: PatchField<String>,
-    #[serde(default)]
-    #[schema(value_type = Option<String>)]
-    image_key: PatchField<String>,
-});
-request_dto!(ImageUploadRequest {
-    file_name: String,
-    content_type: String,
 });
 request_dto!(PendingVaultKeyRequest {
     vault_id: String,
@@ -328,46 +323,47 @@ async fn update_team(
             ))
         }
     };
-    let image_key = match body.image_key {
-        PatchField::Missing => None,
-        PatchField::Null => Some(None),
-        PatchField::Value(value) => Some(Some(value)),
-    };
     Ok(Json(
         team::update_team(
             &state.db_pool,
             &request.session.user_id,
-            team::UpdateTeamInput {
-                team_id,
-                name,
-                image_key,
-            },
+            team::UpdateTeamInput { team_id, name },
         )
         .await?
         .into(),
     ))
 }
 
-#[utoipa::path(post, path = "/teams/{teamId}/image-uploads", operation_id = "createTeamImageUpload", tag = "teams", params(("teamId" = String, Path)), request_body = ImageUploadRequest, responses((status = 200, body = PresignedUploadResponse), TeamErrorResponses))]
-async fn create_image_upload(
+#[utoipa::path(put, path = "/teams/{teamId}/image", operation_id = "setTeamImage", tag = "teams", params(("teamId" = String, Path)), request_body(description = "A JPEG, PNG, WebP, GIF or AVIF picture of at most 5 MiB", content(("application/octet-stream"))), responses((status = 200, body = SuccessResponse), (status = 413, description = "Picture too large", body = ProblemDetails, content_type = "application/problem+json"), TeamErrorResponses))]
+async fn set_image(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
     Path(team_id): Path<String>,
-    ApiJson(body): ApiJson<ImageUploadRequest>,
-) -> Result<Json<PresignedUploadResponse>, ApiError> {
+    ApiPicture(picture): ApiPicture<TEAM_IMAGE_LIMIT_BYTES>,
+) -> Result<Json<SuccessResponse>, ApiError> {
     Ok(Json(
-        team::create_team_image_upload(
+        team::set_team_image(
             &state.db_pool,
             state.object_storage.as_ref(),
             &request.session.user_id,
-            team::CreateImageUploadInput {
-                team_id,
-                file_name: body.file_name,
-                content_type: body.content_type,
-            },
+            &team_id,
+            picture,
         )
         .await?
         .into(),
+    ))
+}
+
+#[utoipa::path(delete, path = "/teams/{teamId}/image", operation_id = "removeTeamImage", tag = "teams", params(("teamId" = String, Path)), responses((status = 200, body = SuccessResponse), TeamErrorResponses))]
+async fn remove_image(
+    State(state): State<AppState>,
+    request: AuthenticatedRequest,
+    Path(team_id): Path<String>,
+) -> Result<Json<SuccessResponse>, ApiError> {
+    Ok(Json(
+        team::remove_team_image(&state.db_pool, &request.session.user_id, &team_id)
+            .await?
+            .into(),
     ))
 }
 
@@ -659,7 +655,7 @@ pub(crate) fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(list_team_vaults))
         .routes(routes!(create_team))
         .routes(routes!(update_team))
-        .routes(routes!(create_image_upload))
+        .routes(routes!(set_image, remove_image))
         .routes(routes!(delete_team))
         .routes(routes!(invitation_by_token))
         .routes(routes!(pending_invitations))
@@ -692,7 +688,7 @@ mod tests {
             .values()
             .map(|path| path.as_object().unwrap().len())
             .sum::<usize>();
-        assert_eq!(operation_count, 19);
+        assert_eq!(operation_count, 20);
         let serialized = document.to_string();
         assert!(!serialized.contains("deleteTeamAccount"));
         assert!(!serialized.contains("delete-account"));
@@ -701,12 +697,11 @@ mod tests {
     #[test]
     fn update_team_preserves_patch_tristate_and_rejects_unknown_fields() {
         let missing: UpdateTeamRequest = serde_json::from_value(json!({})).unwrap();
-        assert!(matches!(missing.image_key, PatchField::Missing));
-        let null: UpdateTeamRequest = serde_json::from_value(json!({ "imageKey": null })).unwrap();
-        assert!(matches!(null.image_key, PatchField::Null));
-        let value: UpdateTeamRequest =
-            serde_json::from_value(json!({ "imageKey": "team/key" })).unwrap();
-        assert_eq!(value.image_key, PatchField::Value("team/key".to_string()));
+        assert!(matches!(missing.name, PatchField::Missing));
+        let null: UpdateTeamRequest = serde_json::from_value(json!({ "name": null })).unwrap();
+        assert!(matches!(null.name, PatchField::Null));
+        let value: UpdateTeamRequest = serde_json::from_value(json!({ "name": "Team" })).unwrap();
+        assert_eq!(value.name, PatchField::Value("Team".to_string()));
         assert!(serde_json::from_value::<UpdateTeamRequest>(json!({ "unknown": true })).is_err());
     }
 }

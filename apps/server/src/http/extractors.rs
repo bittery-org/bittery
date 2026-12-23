@@ -1,5 +1,5 @@
 use axum::{
-    body::to_bytes,
+    body::{to_bytes, Bytes},
     extract::{
         rejection::{JsonRejection, QueryRejection},
         FromRequest, FromRequestParts, Query, Request,
@@ -9,7 +9,10 @@ use axum::{
 };
 use serde::{de::DeserializeOwned, Deserialize};
 
-use crate::domains::sessions::service::{RequestMetadata, VerifiedSession};
+use crate::domains::{
+    sessions::service::{RequestMetadata, VerifiedSession},
+    stored_objects::Picture,
+};
 
 use super::{error::ApiError, error_code::ErrorCode};
 
@@ -110,6 +113,30 @@ where
     }
 }
 
+/// A picture as the raw request body. Its bytes decide the type, not the `Content-Type` header.
+#[derive(Debug)]
+pub(crate) struct ApiPicture<const MAX_BYTES: usize>(pub(crate) Picture);
+
+impl<S, const MAX_BYTES: usize> FromRequest<S> for ApiPicture<MAX_BYTES>
+where
+    S: Send + Sync,
+{
+    type Rejection = ApiError;
+
+    async fn from_request(request: Request, _state: &S) -> Result<Self, Self::Rejection> {
+        let bytes = read_body(request, MAX_BYTES).await?;
+        Picture::from_bytes(bytes).map(Self).ok_or_else(|| {
+            ApiError::unsupported_media_type("Expected a JPEG, PNG, WebP, GIF or AVIF picture.")
+        })
+    }
+}
+
+async fn read_body(request: Request, max_bytes: usize) -> Result<Bytes, ApiError> {
+    to_bytes(request.into_body(), max_bytes).await.map_err(|_| {
+        ApiError::payload_too_large("The request body exceeds this route's byte limit.")
+    })
+}
+
 fn json_rejection_error(error: JsonRejection) -> ApiError {
     match error.status() {
         StatusCode::UNSUPPORTED_MEDIA_TYPE => ApiError::unsupported_media_type(error.body_text()),
@@ -155,11 +182,7 @@ async fn parse_json_bytes<T>(request: Request, max_bytes: usize) -> Result<(T, V
 where
     T: DeserializeOwned,
 {
-    let bytes = to_bytes(request.into_body(), max_bytes)
-        .await
-        .map_err(|_| {
-            ApiError::payload_too_large("The request body exceeds this route's byte limit.")
-        })?;
+    let bytes = read_body(request, max_bytes).await?;
     let Json(value) = Json::<T>::from_bytes(&bytes).map_err(json_rejection_error)?;
     Ok((value, bytes.to_vec()))
 }

@@ -3,8 +3,8 @@ use time::{Duration, OffsetDateTime};
 use tracing::{error, info};
 
 use crate::{
-    db::events::begin_sync_event_transaction, db::models::DbPendingAttachmentUploadRow,
-    integrations::storage, shared::transaction::acquire_operation_lock,
+    db::events::begin_sync_event_transaction, integrations::storage,
+    shared::transaction::acquire_operation_lock,
 };
 
 const EXPIRED_SESSION_BATCH_SIZE: i64 = 1000;
@@ -95,65 +95,28 @@ pub async fn prune_rate_limit_state(pool: &PgPool) -> Result<u64, sqlx::Error> {
     Ok(deleted)
 }
 
+/// An expired ordinary reservation goes at once. A trigger lists its file for deletion.
 pub async fn cleanup_pending_attachment_uploads(
     pool: &PgPool,
     object_storage: &dyn storage::ObjectStorage,
 ) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
-    let mut total_deleted = 0;
+    let expired = query("DELETE FROM pending_attachment_upload WHERE durable_request_fingerprint IS NULL AND consumed_at IS NULL AND expires_at < now()")
+        .execute(pool)
+        .await?
+        .rows_affected();
+    let deleted = expired
+        + crate::domains::vaults::cleanup_durable_attachment_uploads(
+            pool,
+            object_storage,
+            PENDING_ATTACHMENT_UPLOAD_BATCH_SIZE,
+        )
+        .await?;
 
-    loop {
-        let now = OffsetDateTime::now_utc();
-        let expired_reservations = query_as::<_, DbPendingAttachmentUploadRow>(
-			"SELECT id, storage_key FROM pending_attachment_upload WHERE durable_request_fingerprint IS NULL AND consumed_at IS NULL AND expires_at < $1 LIMIT $2",
-		)
-		.bind(now)
-		.bind(PENDING_ATTACHMENT_UPLOAD_BATCH_SIZE)
-		.fetch_all(pool)
-		.await?;
-
-        if expired_reservations.is_empty() {
-            break;
-        }
-
-        for reservation in &expired_reservations {
-            if let Err(error) = object_storage.delete(&reservation.storage_key).await {
-                error!(
-                    storage_key = %reservation.storage_key,
-                    error = %error,
-                    "pending-attachment-upload-cleanup failed to delete object"
-                );
-            }
-        }
-
-        let expired_ids: Vec<String> = expired_reservations.iter().map(|r| r.id.clone()).collect();
-
-        query("DELETE FROM pending_attachment_upload WHERE id = ANY($1)")
-            .bind(&expired_ids)
-            .execute(pool)
-            .await?;
-
-        total_deleted += expired_reservations.len() as u64;
-
-        if expired_reservations.len() < PENDING_ATTACHMENT_UPLOAD_BATCH_SIZE as usize {
-            break;
-        }
+    if deleted > 0 {
+        info!(deleted, "pending-attachment-upload-cleanup completed");
     }
 
-    total_deleted += crate::domains::vaults::cleanup_durable_attachment_uploads(
-        pool,
-        object_storage,
-        PENDING_ATTACHMENT_UPLOAD_BATCH_SIZE,
-    )
-    .await?;
-
-    if total_deleted > 0 {
-        info!(
-            deleted = total_deleted,
-            "pending-attachment-upload-cleanup completed"
-        );
-    }
-
-    Ok(total_deleted)
+    Ok(deleted)
 }
 
 pub async fn cleanup_attachment_move_staging(
@@ -304,108 +267,6 @@ pub async fn cleanup_attachment_move_staging(
                 return Err(error.into());
             }
         }
-    }
-    Ok(deleted)
-}
-
-/// Deletes expired unconfirmed or explicitly abandoned Vault-image staging objects.
-///
-/// The Operation advisory lock remains held across the idempotent object delete. The stable object
-/// key can therefore never be rebound to a later generation while an old delete is in flight.
-pub async fn cleanup_vault_image_staging(
-    pool: &PgPool,
-    object_storage: &dyn storage::ObjectStorage,
-) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
-    #[cfg(test)]
-    {
-        let expired = query_scalar::<_, String>("UPDATE vault_image_staging SET state = 'cleanup_pending', updated_at = NOW() WHERE state = 'unconfirmed' AND lease_expires_at <= NOW() RETURNING operation_id")
-            .fetch_all(pool)
-            .await?;
-        for operation_id in &expired {
-            crate::test_support::fail_vault_image_database_boundary(
-                operation_id,
-                crate::test_support::VaultImageDatabaseBoundary::ExpiryMark,
-            )?;
-        }
-    }
-    #[cfg(not(test))]
-    query("UPDATE vault_image_staging SET state = 'cleanup_pending', updated_at = NOW() WHERE state = 'unconfirmed' AND lease_expires_at <= NOW()")
-        .execute(pool)
-        .await?;
-    let candidates = query_as::<_, (String, String, i64)>(
-        "SELECT user_id, operation_id, generation FROM vault_image_staging WHERE state = 'cleanup_pending' ORDER BY updated_at, user_id, operation_id LIMIT 100",
-    )
-    .fetch_all(pool)
-    .await?;
-    #[cfg(test)]
-    for (_, operation_id, _) in &candidates {
-        crate::test_support::fail_vault_image_database_boundary(
-            operation_id,
-            crate::test_support::VaultImageDatabaseBoundary::CandidateSelection,
-        )?;
-    }
-    let mut deleted = 0;
-    for (user_id, operation_id, selected_generation) in candidates {
-        let mut transaction = pool.begin().await?;
-        acquire_operation_lock(
-            &mut *transaction,
-            &user_id,
-            &operation_id,
-            "Failed to lock Vault image staging cleanup",
-        )
-        .await?;
-        let row = query_as::<_, (String, i64)>(
-            "SELECT object_key, generation FROM vault_image_staging WHERE user_id = $1 AND operation_id = $2 AND state = 'cleanup_pending' AND generation = $3 FOR UPDATE",
-        )
-        .bind(&user_id)
-        .bind(&operation_id)
-        .bind(selected_generation)
-        .fetch_optional(&mut *transaction)
-        .await?;
-        let Some((object_key, generation)) = row else {
-            transaction.rollback().await?;
-            continue;
-        };
-        crate::domains::vaults::stored_object_cleanup::lock_objects(
-            &mut transaction,
-            &[&object_key],
-        )
-        .await?;
-        #[cfg(test)]
-        crate::test_support::fail_vault_image_database_boundary(
-            &operation_id,
-            crate::test_support::VaultImageDatabaseBoundary::RowSelection,
-        )?;
-        if !crate::domains::vaults::stored_object_cleanup::is_referenced(
-            &mut transaction,
-            &object_key,
-        )
-        .await?
-        {
-            if let Err(error) = object_storage.delete(&object_key).await {
-                transaction.rollback().await?;
-                error!(%error, %object_key, "vault-image-staging cleanup will retry object deletion");
-                continue;
-            }
-        }
-        let result = query("DELETE FROM vault_image_staging WHERE user_id = $1 AND operation_id = $2 AND generation = $3 AND state = 'cleanup_pending'")
-            .bind(&user_id)
-            .bind(&operation_id)
-            .bind(generation)
-            .execute(&mut *transaction)
-            .await?;
-        #[cfg(test)]
-        crate::test_support::fail_vault_image_database_boundary(
-            &operation_id,
-            crate::test_support::VaultImageDatabaseBoundary::FinalDelete,
-        )?;
-        #[cfg(test)]
-        crate::test_support::fail_vault_image_database_boundary(
-            &operation_id,
-            crate::test_support::VaultImageDatabaseBoundary::CleanupCommit,
-        )?;
-        transaction.commit().await?;
-        deleted += result.rows_affected();
     }
     Ok(deleted)
 }

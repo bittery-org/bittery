@@ -1,4 +1,3 @@
-pub(crate) mod stored_object_cleanup;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -27,7 +26,6 @@ mod pagination;
 pub(crate) mod rotation;
 pub(crate) mod shapes;
 pub(crate) mod travel_mode;
-mod vault_image_staging;
 
 pub(crate) use attachments::{
     cleanup_durable_attachment_uploads, create_attachment_move_manifest, create_vault_attachment,
@@ -36,9 +34,10 @@ pub(crate) use attachments::{
     AttachmentMoveFinalizeIntent, AttachmentMoveStagingStatus,
 };
 pub(crate) use catalog::{
-    convert_vault_type, create_vault_image_upload, delete_vault, execute_create_vault_operation,
+    convert_vault_type, delete_vault, execute_create_vault_operation,
     execute_delete_vault_operation, execute_update_vault_operation, get_vault, list_vaults_page,
-    update_vault, CreateVaultOperationInput, DeleteVaultOperationInput, UpdateVaultOperationInput,
+    remove_vault_image, set_vault_image, update_vault, CreateVaultOperationInput,
+    DeleteVaultOperationInput, UpdateVaultOperationInput,
 };
 pub(crate) use favicon::{fetch_and_store_favicon, get_fetched_favicon, list_domains_to_refresh};
 pub(crate) use items::{
@@ -50,11 +49,6 @@ pub(crate) use members::{
     add_vault_member, available_team_members, list_vault_members, update_vault_member_role,
 };
 pub(crate) use pagination::ByteBoundedPage;
-pub(crate) use vault_image_staging::{
-    confirm_vault_image_staging, grant_vault_image_staging, request_vault_image_staging_cleanup,
-    status_vault_image_staging, VaultImageStagingBinding, VaultImageStagingState,
-    VaultImageStagingStatus,
-};
 
 #[cfg(test)]
 use access::assert_item_write_access;
@@ -69,7 +63,7 @@ use items::oversized;
 #[cfg(test)]
 mod authority_order_tests;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 #[cfg(test)]
 mod vault_mutation_tests;
 
@@ -78,15 +72,6 @@ mod vault_mutation_tests;
 #[serde(deny_unknown_fields)]
 pub struct VaultIdInput {
     pub vault_id: String,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-#[serde(deny_unknown_fields)]
-pub struct CreateVaultImageUploadInput {
-    pub vault_id: String,
-    pub file_name: String,
-    pub content_type: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -336,7 +321,6 @@ pub struct CreateVaultInput {
     pub vault_type: VaultType,
     pub encrypted_vault_key: String,
     pub icon: Option<String>,
-    pub image_key: Option<String>,
     pub client_id: Option<String>,
 }
 
@@ -365,7 +349,6 @@ pub struct UpdateVaultInput {
     pub vault_id: String,
     pub name: Option<String>,
     pub icon: Option<Option<String>>,
-    pub image_key: Option<Option<String>>,
     pub client_id: Option<String>,
 }
 
@@ -381,7 +364,6 @@ update_vault_shape!(service_struct {
 pub struct ConvertVaultTypeInput {
     pub vault_id: String,
     pub target_type: VaultType,
-    pub personal_encrypted_vault_key: Option<String>,
     pub client_id: Option<String>,
 }
 
@@ -427,6 +409,3 @@ attachment_download_shape!(service_struct {
     #[serde(rename_all = "camelCase")]
     pub struct AttachmentDownloadResponse
 });
-
-#[cfg(test)]
-mod stored_object_cleanup_tests;

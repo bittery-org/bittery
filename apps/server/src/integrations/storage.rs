@@ -1,9 +1,9 @@
 use std::time::Duration;
 
+use axum::body::Bytes;
 use hmac::{Hmac, KeyInit, Mac};
-use rand::random;
 use reqwest::{
-    header::{CONTENT_LENGTH, CONTENT_TYPE, HOST},
+    header::{CONTENT_LENGTH, CONTENT_TYPE},
     Method,
 };
 use serde::Serialize;
@@ -52,6 +52,8 @@ pub trait ObjectStorage: Send + Sync {
         key: &str,
         expires_in_seconds: Option<u64>,
     ) -> Result<String, StorageError>;
+    /// Stores a file that the Server already holds. The service serves it as `content_type`.
+    async fn put(&self, key: &str, content_type: &str, bytes: Bytes) -> Result<(), StorageError>;
     async fn head(&self, key: &str) -> Result<Option<StorageObjectHead>, StorageError>;
     /// Success proves this invocation's physical deletion completed. Accepted asynchronous work,
     /// lost responses and cancellation are not completion; callers must conserve that uncertainty.
@@ -152,25 +154,6 @@ pub struct StorageObjectHead {
     pub payload_sha256: Option<String>,
 }
 
-pub fn create_team_image_key(team_id: &str, file_name: &str) -> String {
-    let safe_name = sanitize_file_name(file_name);
-    format!("teams/{team_id}/{:016x}-{safe_name}", random::<u64>())
-}
-
-/// Where one User uploads images for one Vault. No other key becomes that Vault's image.
-pub fn vault_image_prefix(user_id: &str, vault_id: &str) -> String {
-    format!("vaults/{user_id}/{vault_id}/")
-}
-
-pub fn create_vault_image_key(user_id: &str, vault_id: &str, file_name: &str) -> String {
-    let safe_name = sanitize_file_name(file_name);
-    format!(
-        "{}{:016x}-{safe_name}",
-        vault_image_prefix(user_id, vault_id),
-        random::<u64>()
-    )
-}
-
 async fn create_presigned_upload(
     storage: &S3CompatibleStorage,
     key: &str,
@@ -219,12 +202,46 @@ fn checksum_header_value(sha256: &str) -> Result<String, StorageError> {
     Ok(base64::engine::general_purpose::STANDARD.encode(digest))
 }
 
+async fn put_object(
+    storage: &S3CompatibleStorage,
+    key: &str,
+    content_type: &str,
+    bytes: Bytes,
+) -> Result<(), StorageError> {
+    let header = Some(("content-type", content_type));
+    let response = signed_request(
+        &storage.client,
+        &storage.config,
+        Method::PUT,
+        key,
+        header,
+        bytes,
+    )?
+    .send()
+    .await
+    .map_err(|error| StorageError::PutObject(error.to_string()))?;
+    if !response.status().is_success() {
+        return Err(StorageError::PutObject(format!(
+            "storage returned {}",
+            response.status()
+        )));
+    }
+    Ok(())
+}
+
 async fn delete_object(storage: &S3CompatibleStorage, key: &str) -> Result<(), StorageError> {
     let config = &storage.config;
-    let response = signed_request(&storage.client, config, Method::DELETE, key, false)?
-        .send()
-        .await
-        .map_err(|error| StorageError::DeleteObject(error.to_string()))?;
+    let response = signed_request(
+        &storage.client,
+        config,
+        Method::DELETE,
+        key,
+        None,
+        Bytes::new(),
+    )?
+    .send()
+    .await
+    .map_err(|error| StorageError::DeleteObject(error.to_string()))?;
     if response.status() != reqwest::StatusCode::NO_CONTENT {
         return Err(StorageError::DeleteObject(format!(
             "storage returned {}",
@@ -255,10 +272,18 @@ async fn head_object(
     key: &str,
 ) -> Result<Option<StorageObjectHead>, StorageError> {
     let config = &storage.config;
-    let response = signed_request(&storage.client, config, Method::HEAD, key, true)?
-        .send()
-        .await
-        .map_err(|error| StorageError::HeadObject(error.to_string()))?;
+    let checksum = Some(("x-amz-checksum-mode", "ENABLED"));
+    let response = signed_request(
+        &storage.client,
+        config,
+        Method::HEAD,
+        key,
+        checksum,
+        Bytes::new(),
+    )?
+    .send()
+    .await
+    .map_err(|error| StorageError::HeadObject(error.to_string()))?;
     if response.status() == reqwest::StatusCode::NOT_FOUND {
         return Ok(None);
     }
@@ -394,22 +419,21 @@ fn signed_request(
     config: &S3StorageConfig,
     method: Method,
     key: &str,
-    checksum_mode: bool,
+    header: Option<(&'static str, &str)>,
+    body: Bytes,
 ) -> Result<reqwest::RequestBuilder, StorageError> {
     let url = object_url(config, key)?;
     let amz_date = amz_date(OffsetDateTime::now_utc());
     let date = amz_date[..8].to_owned();
     let scope = credential_scope(&date, &config.region);
-    let payload_hash = hex::encode(Sha256::digest([]));
+    let payload_hash = hex::encode(Sha256::digest(&body));
     let mut headers = vec![
         ("host".to_string(), host_header(&url)?),
         ("x-amz-content-sha256".to_string(), payload_hash.clone()),
         ("x-amz-date".to_string(), amz_date.clone()),
     ];
-    if checksum_mode {
-        headers.push(("x-amz-checksum-mode".to_owned(), "ENABLED".to_owned()));
-        headers.sort_by(|left, right| left.0.cmp(&right.0));
-    }
+    headers.extend(header.map(|(name, value)| (name.to_owned(), value.to_owned())));
+    headers.sort_by(|left, right| left.0.cmp(&right.0));
     let signed_headers = headers
         .iter()
         .map(|(name, _)| name.as_str())
@@ -434,17 +458,11 @@ fn signed_request(
         config.access_key_id,
     );
 
-    let request = client
-        .request(method, url)
-        .header(HOST, host_header(&object_url(config, key)?)?)
-        .header("x-amz-content-sha256", payload_hash)
-        .header("x-amz-date", amz_date)
-        .header("Authorization", authorization);
-    Ok(if checksum_mode {
-        request.header("x-amz-checksum-mode", "ENABLED")
-    } else {
-        request
-    })
+    let mut request = client.request(method, url).body(body);
+    for (name, value) in headers {
+        request = request.header(name, value);
+    }
+    Ok(request.header("Authorization", authorization))
 }
 
 #[async_trait::async_trait]
@@ -474,6 +492,9 @@ impl ObjectStorage for S3CompatibleStorage {
     ) -> Result<String, StorageError> {
         create_presigned_download(self, key, expires_in_seconds).await
     }
+    async fn put(&self, key: &str, content_type: &str, bytes: Bytes) -> Result<(), StorageError> {
+        put_object(self, key, content_type, bytes).await
+    }
     async fn head(&self, key: &str) -> Result<Option<StorageObjectHead>, StorageError> {
         head_object(self, key).await
     }
@@ -502,6 +523,14 @@ impl ObjectStorage for UnavailableObjectStorage {
         _key: &str,
         _expires_in_seconds: Option<u64>,
     ) -> Result<String, StorageError> {
+        Err(StorageError::MissingConfig)
+    }
+    async fn put(
+        &self,
+        _key: &str,
+        _content_type: &str,
+        _bytes: Bytes,
+    ) -> Result<(), StorageError> {
         Err(StorageError::MissingConfig)
     }
     async fn head(&self, _key: &str) -> Result<Option<StorageObjectHead>, StorageError> {
@@ -623,6 +652,7 @@ pub enum StorageError {
     MissingConfig,
     MissingAttachmentUploadSecret,
     InvalidConfig(String),
+    PutObject(String),
     DeleteObject(String),
     HeadObject(String),
 }
@@ -639,6 +669,7 @@ impl std::fmt::Display for StorageError {
 				"Missing attachment upload signing secret. Set BITTERY_ATTACHMENT_UPLOAD_SECRET or JWT_SECRET.",
 			),
             Self::InvalidConfig(error) => write!(f, "invalid storage config: {error}"),
+            Self::PutObject(error) => write!(f, "failed to store storage object: {error}"),
             Self::DeleteObject(error) => write!(f, "failed to delete storage object: {error}"),
             Self::HeadObject(error) => write!(f, "failed to inspect storage object: {error}"),
         }
@@ -659,8 +690,7 @@ mod tests {
     };
 
     use super::{
-        amz_date, create_team_image_key, create_vault_image_key, object_storage_from_config,
-        ObjectStorage, StorageError, UnavailableObjectStorage,
+        amz_date, object_storage_from_config, ObjectStorage, StorageError, UnavailableObjectStorage,
     };
     use crate::config::{S3Config, StorageConfig};
 
@@ -706,20 +736,6 @@ mod tests {
             Some("https://cdn.example.invalid/assets/vaults/user/avatar.png")
         );
         assert_eq!(storage.public_url("attachments/user/item/file.enc"), None);
-    }
-
-    #[test]
-    fn create_vault_image_key_keeps_vault_prefix() {
-        let key = create_vault_image_key("user_123", "vault_456", "avatar.png");
-        assert!(key.starts_with("vaults/user_123/vault_456/"));
-        assert!(key.ends_with("avatar.png"));
-    }
-
-    #[test]
-    fn create_team_image_key_keeps_team_prefix() {
-        let key = create_team_image_key("team_123", "avatar file.png");
-        assert!(key.starts_with("teams/team_123/"));
-        assert!(key.ends_with("avatar_file.png"));
     }
 
     #[tokio::test]
@@ -895,6 +911,22 @@ mod tests {
             .expect("not found should not be an error");
 
         assert!(head.is_none());
+    }
+
+    #[tokio::test]
+    async fn put_object_sends_the_signed_type_and_content() {
+        let (endpoint, request) = spawn_storage_response("HTTP/1.1 200 OK\r\n\r\n");
+
+        storage(&endpoint)
+            .put("vaults/vault/picture", "image/png", "picture bytes".into())
+            .await
+            .expect("put request should succeed");
+
+        let request = request.join().expect("mock server should finish");
+        assert!(request.starts_with("PUT /bittery-test/vaults/vault/picture "));
+        assert!(request.contains("content-type: image/png\r\n"));
+        assert!(request.contains("SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date"));
+        assert!(request.ends_with("picture bytes"));
     }
 
     #[tokio::test]

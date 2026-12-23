@@ -824,7 +824,6 @@ pub(crate) async fn update_vault_attachment(
 
 pub(crate) async fn delete_vault_attachment(
     pool: &PgPool,
-    object_storage: &dyn storage::ObjectStorage,
     deployment_mode: DeploymentMode,
     user_id: &str,
     request_client_id: Option<&str>,
@@ -870,10 +869,6 @@ pub(crate) async fn delete_vault_attachment(
         .commit()
         .await
         .map_err(|error| database_error(error, "Failed to commit attachment delete"))?;
-    // The deletion has queued the file. If this first attempt fails, the cleanup job repeats it.
-    let _ =
-        super::stored_object_cleanup::cleanup_key(pool, object_storage, &attachment.storage_key)
-            .await;
     Ok(SuccessResponse { success: true })
 }
 

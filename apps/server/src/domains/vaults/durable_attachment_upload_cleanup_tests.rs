@@ -228,7 +228,7 @@ async fn wait_for_advisory_waiters(pool: &PgPool, minimum: i64) -> bool {
 }
 
 #[tokio::test]
-async fn held_durable_cleanup_finishes_before_exact_renewal_can_issue_a_new_grant() {
+async fn a_renewal_during_the_file_deletion_is_refused_and_works_afterwards() {
     let storage = Arc::new(RecordingObjectStorage::succeeding(None));
     let observed = storage.clone();
     with_api_test_app_state(
@@ -262,31 +262,29 @@ async fn held_durable_cleanup_finishes_before_exact_renewal_can_issue_a_new_gran
             });
             let entered =
                 tokio::time::timeout(std::time::Duration::from_secs(5), started.notified()).await;
-            let request_app = app.clone();
-            let renewed = tokio::spawn(async move {
-                request_app
-                    .api_json(Method::POST, &path, Some(grant_body(id)), headers)
-                    .await
-            });
-            let waiting = wait_for_advisory_waiters(&app.pool, 1).await;
-            let presigns_during_delete = observed.upload_requests().len();
+            entered.expect("cleanup must reach held object deletion");
+            let refused = tokio::time::timeout(
+                std::time::Duration::from_secs(3),
+                app.api_json(Method::POST, &path, Some(grant_body(id)), headers.clone()),
+            )
+            .await
+            .expect("a renewal must not wait for the storage service");
+            assert_eq!(refused.status, StatusCode::CONFLICT, "{}", refused.body);
+            assert_eq!(
+                observed.upload_requests().len(),
+                1,
+                "a new grant cannot race ahead of old object deletion"
+            );
             release.notify_one();
             let cleanup_result = tokio::time::timeout(std::time::Duration::from_secs(5), cleanup)
                 .await
                 .unwrap()
                 .unwrap()
                 .unwrap();
-            let renewed = tokio::time::timeout(std::time::Duration::from_secs(5), renewed)
-                .await
-                .unwrap()
-                .unwrap();
-            entered.expect("cleanup must reach held object deletion");
-            assert!(waiting, "renewal must wait for the same reservation lock");
-            assert_eq!(
-                presigns_during_delete, 1,
-                "a new grant cannot race ahead of old object deletion"
-            );
             assert_eq!(cleanup_result, 1);
+            let renewed = app
+                .api_json(Method::POST, &path, Some(grant_body(id)), headers)
+                .await;
             assert_eq!(renewed.status, StatusCode::OK, "{}", renewed.body);
             assert_eq!(renewed.body["key"], grant.body["key"]);
             assert_eq!(immutable_claim(&app.pool, id).await, claim);

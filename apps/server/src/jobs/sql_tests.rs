@@ -10,7 +10,9 @@ use super::{
     cleanup_attachment_move_staging, cleanup_expired_sessions, cleanup_pending_attachment_uploads,
     cleanup_tombstones, prune_rate_limit_state, prune_sync_events,
 };
-use crate::domains::vaults::rotation::plans::cleanup_rotation_plans;
+use crate::domains::{
+    stored_objects::delete_unused, vaults::rotation::plans::cleanup_rotation_plans,
+};
 use crate::integrations::storage::{
     ObjectStorage, PresignedUploadResult, StorageError, StorageObjectHead,
 };
@@ -42,6 +44,15 @@ impl ObjectStorage for ClaimObservingStorage {
         _key: &str,
         _expires_in_seconds: Option<u64>,
     ) -> Result<String, StorageError> {
+        Err(StorageError::MissingConfig)
+    }
+
+    async fn put(
+        &self,
+        _key: &str,
+        _content_type: &str,
+        _bytes: axum::body::Bytes,
+    ) -> Result<(), StorageError> {
         Err(StorageError::MissingConfig)
     }
 
@@ -608,6 +619,7 @@ async fn pending_attachment_cleanup_deletes_expired_reservations_and_storage_obj
                 .unwrap(),
             1
         );
+        delete_unused(&app.pool, storage.as_ref()).await.unwrap();
         assert_eq!(
             storage.calls(),
             ["delete:attachments/jobs/expired".to_string()]
