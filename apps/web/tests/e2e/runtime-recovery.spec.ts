@@ -32,7 +32,6 @@ const REPLICA_STORES = [
 	"attachment_move_preparations",
 	"share_capabilities",
 	"operation_receipts",
-	"rotation_attempts",
 	"replica_metadata",
 	"bootstrap_generations",
 	"bootstrap_pages",

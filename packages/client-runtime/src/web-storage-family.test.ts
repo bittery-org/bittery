@@ -62,7 +62,7 @@ test("normal shared lifetime covers all three version barriers and delayed store
 		[
 			["bittery-vault-image-artifacts", 3],
 			["bittery_attachment_artifacts", 3],
-			["bittery_replica", 10],
+			["bittery_replica", 11],
 		].sort(),
 	);
 	const pending = family.close();
@@ -80,7 +80,7 @@ test("maintenance excludes peer owners and releases the retired owner on explici
 	await expect(a.enterMaintenance()).rejects.toMatchObject({ reason: "busy" });
 	await b.close();
 	expect(await a.enterMaintenance()).toEqual({
-		replicaVersion: 10,
+		replicaVersion: 11,
 		attachmentArtifactsVersion: 3,
 		vaultImagesVersion: 3,
 	});
@@ -114,7 +114,7 @@ test("partial family upgrade keeps earlier bytes but never grants maintenance", 
 	expect(
 		(await indexedDB.databases()).find((x) => x.name === "bittery_replica")
 			?.version,
-	).toBe(10);
+	).toBe(11);
 });
 test("close fences new executor calls and retains the lease until pending callbacks drain", async () => {
 	const callback = deferred();
