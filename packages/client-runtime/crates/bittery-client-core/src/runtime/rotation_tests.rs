@@ -465,23 +465,24 @@ async fn replacing_the_key_seals_the_whole_vault_for_exactly_its_members() {
     )
     .unwrap();
     assert_ne!(new_key, TEST_VAULT_KEY);
-    let state = setup.server.state.lock().unwrap();
-    assert_eq!(state.wrapped.len(), 2);
-    assert_eq!(
-        open_with_private_key(&state.wrapped["member-3"], other_rsa_identity()),
-        new_key
-    );
-    let second = context("second", "item", 1);
-    assert_eq!(
-        open(&state.items[1], ITEM, &new_key, &second).unwrap(),
-        "second"
-    );
-    assert!(open(&state.items[1], ITEM, &TEST_VAULT_KEY, &second).is_none());
-    // The envelope keeps its version, and with it the context it was wrapped under.
-    let file = context("file", "attachment_key", 3);
-    assert_eq!(state.attachments[0].input["envelopeVersion"], 3);
-    assert!(open(&state.attachments[0], FILE, &new_key, &file).is_some());
-    drop(state);
+    {
+        let state = setup.server.state.lock().unwrap();
+        assert_eq!(state.wrapped.len(), 2);
+        assert_eq!(
+            open_with_private_key(&state.wrapped["member-3"], other_rsa_identity()),
+            new_key
+        );
+        let second = context("second", "item", 1);
+        assert_eq!(
+            open(&state.items[1], ITEM, &new_key, &second).unwrap(),
+            "second"
+        );
+        assert!(open(&state.items[1], ITEM, &TEST_VAULT_KEY, &second).is_none());
+        // The envelope keeps its version, and with it the context it was wrapped under.
+        let file = context("file", "attachment_key", 3);
+        assert_eq!(state.attachments[0].input["envelopeVersion"], 3);
+        assert!(open(&state.attachments[0], FILE, &new_key, &file).is_some());
+    }
     // What the Account already held opens under the new key without another sign-in.
     let items = setup.runtime.unlocked_items.lock().unwrap()[&setup.account_id].clone();
     assert_eq!(items.len(), 1);
@@ -705,9 +706,10 @@ async fn damaged_content_does_not_stop_a_rotation_but_a_wrong_key_does() {
 
         assert_eq!(answer.is_ok(), expected);
         assert_eq!(setup.server_version(), if expected { 2 } else { 1 });
-        let state = setup.server.state.lock().unwrap();
-        assert_eq!(state.items[1].input["encryptedData"], "ZGFtYWdlZA==");
-        drop(state);
+        {
+            let state = setup.server.state.lock().unwrap();
+            assert_eq!(state.items[1].input["encryptedData"], "ZGFtYWdlZA==");
+        }
         setup.runtime.close().await;
     }
 }
