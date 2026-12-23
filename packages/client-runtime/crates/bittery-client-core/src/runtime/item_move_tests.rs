@@ -95,10 +95,10 @@ impl Harness {
     }
 
     async fn send_until_done(&self) {
-        let dispatcher = tokio::spawn(Arc::clone(&self.runtime).run_background_work());
+        let work = tokio::spawn(Arc::clone(&self.runtime).run_background_work());
         until("the Move is finished", || self.pending().is_empty()).await;
         self.runtime.close().await;
-        dispatcher.await.unwrap();
+        work.await.unwrap();
     }
 
     fn pending(&self) -> Vec<OperationRecord> {

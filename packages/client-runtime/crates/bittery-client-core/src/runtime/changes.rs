@@ -51,7 +51,7 @@ pub(super) struct AcceptedWork<T> {
 }
 
 impl Runtime {
-    /// Stores a change and shows it. The caller holds Account execution.
+    /// Stores a change and shows it.
     pub(super) async fn change_account<T>(
         &self,
         scope: &AccountScope,

@@ -61,7 +61,7 @@ impl Clock for TestClock {
     }
 }
 
-/// Records every delay the dispatcher asks for. Either time passes at once, or it never passes,
+/// Records every delay the Runtime asks for. Either time passes at once, or it never passes,
 /// which is how a test freezes the Runtime between two durable states.
 pub(super) struct TestTimer {
     pub(super) clock: Arc<TestClock>,

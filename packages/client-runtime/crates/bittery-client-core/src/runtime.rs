@@ -731,8 +731,7 @@ impl Runtime {
         )
     }
 
-    /// Builds a Runtime whose wall clock and delay are the test's, so dispatch scheduling can be
-    /// asserted exactly instead of waited on.
+    /// Builds a Runtime for a test that decides itself when time passes.
     #[cfg(test)]
     pub(crate) fn with_test_dispatch_environment(
         replica: Arc<dyn SerializedReplicaExecutor>,
