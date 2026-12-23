@@ -6,12 +6,24 @@
       {
         "ordinal": 0,
         "name": "vault_id",
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "vault_key_rotation_plan",
+            "name": "vault_id"
+          }
+        }
       },
       {
         "ordinal": 1,
         "name": "expected_key_version",
-        "type_info": "Int4"
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "vault_key_rotation_plan",
+            "name": "expected_key_version"
+          }
+        }
       },
       {
         "ordinal": 2,
@@ -31,17 +43,35 @@
               ]
             }
           }
+        },
+        "origin": {
+          "Table": {
+            "table": "vault_key_rotation_plan",
+            "name": "state"
+          }
         }
       },
       {
         "ordinal": 3,
         "name": "idle_expires_at",
-        "type_info": "Timestamptz"
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "vault_key_rotation_plan",
+            "name": "idle_expires_at"
+          }
+        }
       },
       {
         "ordinal": 4,
         "name": "absolute_expires_at",
-        "type_info": "Timestamptz"
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "vault_key_rotation_plan",
+            "name": "absolute_expires_at"
+          }
+        }
       }
     ],
     "parameters": {

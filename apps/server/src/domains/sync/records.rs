@@ -1,4 +1,4 @@
-use sqlx::{query_as, FromRow, PgPool};
+use sqlx::{query_as, AssertSqlSafe, FromRow, PgPool};
 
 use crate::{
     db::{
@@ -266,8 +266,7 @@ async fn fetch_scoped_bootstrap_items(
     } else {
         "$5::text IS NULL"
     };
-    let weights = query_as::<_, BootstrapPageWeight>(
-        &format!(r#"WITH candidates AS (
+    let weights = query_as::<_, BootstrapPageWeight>(AssertSqlSafe(format!(r#"WITH candidates AS (
             SELECT i.id, ROW_NUMBER() OVER (ORDER BY i.id ASC)::bigint AS position,
                    (20480 + octet_length(i.id) + octet_length(i.vault_id) + octet_length(i.category::text)
                     + octet_length(i.encrypted_data) + octet_length(i.encryption_iv)
@@ -294,7 +293,7 @@ async fn fetch_scoped_bootstrap_items(
             FROM candidates
         )
         SELECT id, position, candidate_count, cumulative_bytes FROM weighted
-        WHERE cumulative_bytes <= $4 OR position = 1 ORDER BY position"#),
+        WHERE cumulative_bytes <= $4 OR position = 1 ORDER BY position"#)),
     )
     .bind(user_id)
     .bind(cursor)
@@ -319,9 +318,9 @@ async fn fetch_scoped_bootstrap_items(
         .last()
         .is_some_and(|last| last.position < last.candidate_count);
     let item_ids: Vec<String> = weights.into_iter().map(|weight| weight.id).collect();
-    let rows = query_as::<_, DbBootstrapItemRow>(&format!(
+    let rows = query_as::<_, DbBootstrapItemRow>(AssertSqlSafe(format!(
         "SELECT {BOOTSTRAP_ITEM_COLUMNS} FROM item WHERE id = ANY($1) ORDER BY array_position($1::text[], id)"
-    ))
+    )))
     .bind(&item_ids)
     .fetch_all(pool)
     .await

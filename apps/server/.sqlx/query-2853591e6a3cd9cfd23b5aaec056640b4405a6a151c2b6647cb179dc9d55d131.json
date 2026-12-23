@@ -6,27 +6,52 @@
       {
         "ordinal": 0,
         "name": "vault_id",
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "vault_key_rotation_plan",
+            "name": "vault_id"
+          }
+        }
       },
       {
         "ordinal": 1,
         "name": "initiator_user_id",
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "vault_key_rotation_plan",
+            "name": "initiator_user_id"
+          }
+        }
       },
       {
         "ordinal": 2,
         "name": "reason!",
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": "Expression"
       },
       {
         "ordinal": 3,
         "name": "authorization_context",
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "vault_key_rotation_plan",
+            "name": "authorization_context"
+          }
+        }
       },
       {
         "ordinal": 4,
         "name": "excluded_user_id",
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "vault_key_rotation_plan",
+            "name": "excluded_user_id"
+          }
+        }
       }
     ],
     "parameters": {

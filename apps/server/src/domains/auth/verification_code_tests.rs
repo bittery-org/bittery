@@ -1,4 +1,4 @@
-use sqlx::{query, query_scalar};
+use sqlx::{query, query_scalar, AssertSqlSafe};
 use std::sync::Arc;
 use time::OffsetDateTime;
 
@@ -233,9 +233,9 @@ async fn assert_exhausts_after_five_wrong_attempts(
         );
     }
 
-    let used = query_scalar::<_, bool>(&format!(
+    let used = query_scalar::<_, bool>(AssertSqlSafe(format!(
         "SELECT used_at IS NOT NULL FROM {table} WHERE email = $1 ORDER BY created_at DESC LIMIT 1"
-    ))
+    )))
     .bind(EMAIL)
     .fetch_one(codes.pool)
     .await

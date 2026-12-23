@@ -6,7 +6,8 @@
       {
         "ordinal": 0,
         "name": "item_stale!",
-        "type_info": "Bool"
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {

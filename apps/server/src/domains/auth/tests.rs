@@ -7,7 +7,7 @@ use axum::{
 };
 use bittery_crypto_core::srp6a::SrpClient;
 use serde_json::json;
-use sqlx::{query, query_scalar, PgPool};
+use sqlx::{query, query_scalar, AssertSqlSafe, PgPool};
 use std::future::Future;
 
 use super::account_deletion::{
@@ -1389,11 +1389,12 @@ async fn account_deletion_removes_populated_personal_ownership_and_replays() {
             ("item_attachment", 0),
             ("session", 1),
         ] {
-            let count =
-                query_scalar::<_, i64>(&format!("SELECT COUNT(*)::bigint FROM \"{table}\""))
-                    .fetch_one(&app.pool)
-                    .await
-                    .unwrap();
+            let count = query_scalar::<_, i64>(AssertSqlSafe(format!(
+                "SELECT COUNT(*)::bigint FROM \"{table}\""
+            )))
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
             assert_eq!(
                 count, expected,
                 "unexpected Account ownership count in {table}"
@@ -4437,7 +4438,7 @@ async fn populated_legacy_database_kdf_migration_requires_reset() {
             .version;
 
         let mut conn = pool.acquire().await.expect("connection should acquire");
-        conn.ensure_migrations_table()
+        conn.ensure_migrations_table("_sqlx_migrations")
             .await
             .expect("migrations table should initialize");
 
@@ -4445,7 +4446,7 @@ async fn populated_legacy_database_kdf_migration_requires_reset() {
         // its legacy (pre-KDF-columns) shape.
         for migration in migrator.iter() {
             if migration.version < migration_version {
-                conn.apply(migration)
+                conn.apply("_sqlx_migrations", migration)
                     .await
                     .expect("legacy migration should apply");
             }
@@ -4471,7 +4472,7 @@ async fn populated_legacy_database_kdf_migration_requires_reset() {
             .find(|migration| migration.version == migration_version)
             .expect("KDF migration should exist");
         let error = conn
-            .apply(migration)
+            .apply("_sqlx_migrations", migration)
             .await
             .expect_err("populated legacy database must be reset first");
         assert!(error.to_string().contains("reset the database before applying the KDF migration"));

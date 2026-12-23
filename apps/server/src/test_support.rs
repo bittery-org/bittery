@@ -23,7 +23,7 @@ use axum::{
 use futures_util::FutureExt;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use sqlx::{query, query_scalar, Connection, PgConnection, PgPool};
+use sqlx::{query, query_scalar, AssertSqlSafe, Connection, PgConnection, PgPool};
 use tower::util::ServiceExt;
 use url::Url;
 
@@ -1438,10 +1438,10 @@ async fn build_migrated_template() -> String {
             .await
             .expect("test database migrations should run");
         pool.close().await;
-        query(&format!(
+        query(AssertSqlSafe(format!(
             "ALTER DATABASE {} RENAME TO {template}",
             database.name
-        ))
+        )))
         .execute(&mut admin)
         .await
         .expect("template database should be published");
@@ -1470,10 +1470,12 @@ impl TestDatabase {
             .await
             .expect("admin database should connect");
 
-        query(&format!("CREATE DATABASE {name} TEMPLATE {template}"))
-            .execute(&admin_pool)
-            .await
-            .expect("test database should be created");
+        query(AssertSqlSafe(format!(
+            "CREATE DATABASE {name} TEMPLATE {template}"
+        )))
+        .execute(&admin_pool)
+        .await
+        .expect("test database should be created");
 
         Self {
             admin_database_url,
@@ -1495,10 +1497,13 @@ impl TestDatabase {
 		.await
 		.expect("test database connections should terminate");
 
-        query(&format!("DROP DATABASE IF EXISTS {}", self.name))
-            .execute(&admin_pool)
-            .await
-            .expect("test database should drop");
+        query(AssertSqlSafe(format!(
+            "DROP DATABASE IF EXISTS {}",
+            self.name
+        )))
+        .execute(&admin_pool)
+        .await
+        .expect("test database should drop");
     }
 }
 

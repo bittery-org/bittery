@@ -40,7 +40,7 @@ use crate::{
 };
 use axum::http::HeaderMap;
 use serde_json::Value;
-use sqlx::{query, query_as, query_scalar, PgPool};
+use sqlx::{query, query_as, query_scalar, AssertSqlSafe, PgPool};
 
 #[derive(Clone, Copy, Debug)]
 enum Ceremony {
@@ -624,7 +624,10 @@ async fn domain_snapshot(pool: &PgPool) -> Value {
         "operation_outcome",
     ] {
         let sql=format!("SELECT COALESCE(jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text),'[]'::jsonb) FROM \"{table}\" t");
-        let value: Value = query_scalar(&sql).fetch_one(pool).await.unwrap();
+        let value: Value = query_scalar(AssertSqlSafe(sql))
+            .fetch_one(pool)
+            .await
+            .unwrap();
         state.insert(table.into(), value);
     }
     Value::Object(state)
@@ -678,14 +681,14 @@ async fn rotation_effect_audit_sync_outcome_and_commit_faults_roll_back_for_ever
                 let baseline=if finalize && matches!(ceremony,Ceremony::Remove) {domain_snapshot(&app.pool).await} else {baseline};
                 for (case,table,event,predicate,deferred) in faults {
                     let sql=if deferred {format!("CREATE CONSTRAINT TRIGGER rotation_fault AFTER {event} ON \"{table}\" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ({predicate}) EXECUTE FUNCTION fail_rotation_write()")} else {format!("CREATE TRIGGER rotation_fault AFTER {event} ON \"{table}\" FOR EACH ROW WHEN ({predicate}) EXECUTE FUNCTION fail_rotation_write()")};
-                    query(&sql).execute(&app.pool).await.unwrap();
+                    query(AssertSqlSafe(sql)).execute(&app.pool).await.unwrap();
                     let before: i64=query_scalar("SELECT CASE WHEN is_called THEN last_value ELSE 0 END FROM rotation_fault_hit").fetch_one(&app.pool).await.unwrap();
                     let input=RotationOperationInput {operation_id:"rotation-fault".into(),user_id:ceremony.actor().into(),effect:ceremony.effect(finalize,&ids),raw_body:if finalize {serde_json::to_vec(&json!({"planIds":ids})).unwrap()} else {vec![]},deployment_mode:DeploymentMode::Cloud};
                     let result=operations::rotation::execute(&app.pool,None,input).await;
                     assert!(result.is_err(),"{ceremony:?}/{finalize}/{case} must fail");
                     let after:i64=query_scalar("SELECT last_value FROM rotation_fault_hit").fetch_one(&app.pool).await.unwrap();
                     assert!(after>before,"{ceremony:?}/{finalize}/{case} boundary must fire");
-                    query(&format!("DROP TRIGGER rotation_fault ON \"{table}\"")).execute(&app.pool).await.unwrap();
+                    query(AssertSqlSafe(format!("DROP TRIGGER rotation_fault ON \"{table}\""))).execute(&app.pool).await.unwrap();
                     assert_eq!(domain_snapshot(&app.pool).await,baseline,"{ceremony:?}/{finalize}/{case} left partial effects");
                 }
             }).await;
@@ -712,13 +715,13 @@ async fn rotation_stale_savepoint_retains_only_diagnostic_and_rejection_atomical
         ] {
             let sql=if deferred {format!("CREATE CONSTRAINT TRIGGER rotation_rejection_fault AFTER {event} ON \"{table}\" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ({predicate}) EXECUTE FUNCTION fail_rotation_rejection()")} else {format!("CREATE TRIGGER rotation_rejection_fault AFTER {event} ON \"{table}\" FOR EACH ROW WHEN ({predicate}) EXECUTE FUNCTION fail_rotation_rejection()")};
             let sql = if table == "vault_key_rotation_plan" { sql.replace("fail_rotation_rejection()", "fail_retained_stale_marker()") } else { sql };
-            query(&sql).execute(&app.pool).await.unwrap();
+            query(AssertSqlSafe(sql)).execute(&app.pool).await.unwrap();
             let before: i64 = query_scalar("SELECT CASE WHEN is_called THEN last_value ELSE 0 END FROM rotation_rejection_fault_hit").fetch_one(&app.pool).await.unwrap();
             let input=RotationOperationInput{operation_id:"stale-operation".into(),user_id:"rotation-owner".into(),effect:Ceremony::Remove.effect(true,&ids),raw_body:serde_json::to_vec(&json!({"planIds":ids})).unwrap(),deployment_mode:DeploymentMode::Cloud};
             assert!(operations::rotation::execute(&app.pool,None,input).await.is_err());
             let after:i64=query_scalar("SELECT last_value FROM rotation_rejection_fault_hit").fetch_one(&app.pool).await.unwrap();
             assert_eq!(after-before, if table == "vault_key_rotation_plan" {2} else {1}, "selected retained rejection boundary must fire");
-            query(&format!("DROP TRIGGER rotation_rejection_fault ON \"{table}\"")).execute(&app.pool).await.unwrap();
+            query(AssertSqlSafe(format!("DROP TRIGGER rotation_rejection_fault ON \"{table}\""))).execute(&app.pool).await.unwrap();
             assert_eq!(domain_snapshot(&app.pool).await,baseline,"failed {table} rejection write retained partial state");
         }
         let session=app.issue_session("rotation-owner").await;

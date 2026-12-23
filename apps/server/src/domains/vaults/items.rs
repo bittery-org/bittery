@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use serde_json::json;
-use sqlx::{query, query_as, query_scalar, PgPool, Postgres, Transaction};
+use sqlx::{query, query_as, query_scalar, AssertSqlSafe, PgPool, Postgres, Transaction};
 use time::OffsetDateTime;
 
 use super::{
@@ -94,9 +94,9 @@ pub(crate) async fn list_vault_items_page(
             has_more: false,
         });
     }
-    let item_rows = query_as::<_, DbBootstrapItemRow>(&format!(
+    let item_rows = query_as::<_, DbBootstrapItemRow>(AssertSqlSafe(format!(
         "SELECT {BOOTSTRAP_ITEM_COLUMNS} FROM item WHERE id = ANY($1) ORDER BY array_position($1::text[], id)"
-    ))
+    )))
     .bind(&item_ids)
     .fetch_all(pool)
     .await
@@ -185,9 +185,9 @@ pub(crate) async fn list_all_vault_items_page(
             has_more: false,
         });
     }
-    let item_rows = query_as::<_, DbBootstrapItemRow>(&format!(
+    let item_rows = query_as::<_, DbBootstrapItemRow>(AssertSqlSafe(format!(
         "SELECT {BOOTSTRAP_ITEM_COLUMNS} FROM item WHERE id = ANY($1) ORDER BY array_position($1::text[], id)"
-    ))
+    )))
     .bind(&item_ids)
     .fetch_all(pool)
     .await
@@ -275,9 +275,9 @@ pub(crate) async fn list_all_deleted_vault_items_page(
             has_more: false,
         });
     }
-    let item_rows = query_as::<_, DbBootstrapItemRow>(&format!(
+    let item_rows = query_as::<_, DbBootstrapItemRow>(AssertSqlSafe(format!(
         "SELECT {BOOTSTRAP_ITEM_COLUMNS} FROM item WHERE id = ANY($1) ORDER BY array_position($1::text[], id)"
-    ))
+    )))
     .bind(&item_ids)
     .fetch_all(pool)
     .await
@@ -307,9 +307,9 @@ pub(crate) async fn get_vault_item(
     user_id: &str,
     input: ItemIdInput,
 ) -> Result<VaultItemDetailsResponse, AppError> {
-    let item_row = query_as::<_, DbBootstrapItemRow>(&format!(
+    let item_row = query_as::<_, DbBootstrapItemRow>(AssertSqlSafe(format!(
         "SELECT {BOOTSTRAP_ITEM_COLUMNS} FROM item WHERE id = $1 LIMIT 1"
-    ))
+    )))
     .bind(&input.item_id)
     .fetch_optional(pool)
     .await
@@ -643,9 +643,9 @@ pub(crate) async fn list_vault_item_authority_page(
     limit: i64,
 ) -> Result<Vec<VaultItemResponse>, AppError> {
     assert_item_read_access(pool, vault_id, user_id).await?;
-    let rows = query_as::<_, DbBootstrapItemRow>(&format!(
+    let rows = query_as::<_, DbBootstrapItemRow>(AssertSqlSafe(format!(
         "SELECT {BOOTSTRAP_ITEM_COLUMNS} FROM item WHERE vault_id = $1 AND id = ANY($2) AND ($3::text IS NULL OR id > $3) ORDER BY id LIMIT $4"
-    ))
+    )))
     .bind(vault_id)
     .bind(item_ids)
     .bind(after_id)
@@ -1007,9 +1007,9 @@ pub(crate) async fn list_deleted_vault_items_page(
             has_more: false,
         });
     }
-    let item_rows = query_as::<_, DbBootstrapItemRow>(&format!(
+    let item_rows = query_as::<_, DbBootstrapItemRow>(AssertSqlSafe(format!(
         "SELECT {BOOTSTRAP_ITEM_COLUMNS} FROM item WHERE id = ANY($1) ORDER BY array_position($1::text[], id)"
-    ))
+    )))
     .bind(&item_ids)
     .fetch_all(pool)
     .await

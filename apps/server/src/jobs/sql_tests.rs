@@ -3,7 +3,7 @@ use std::sync::{
     Arc,
 };
 
-use sqlx::{query, query_scalar, PgPool};
+use sqlx::{query, query_scalar, AssertSqlSafe, PgPool};
 use time::{Duration, OffsetDateTime};
 
 use super::{
@@ -377,7 +377,7 @@ async fn attachment_move_cleanup_claim_boundaries_keep_work_durable() {
                 .execute(&app.pool)
                 .await
                 .unwrap();
-                query(&format!("CREATE TRIGGER reject_attachment_move_claim_boundary BEFORE UPDATE ON attachment_move_cleanup FOR EACH ROW WHEN ({when_clause}) EXECUTE FUNCTION reject_attachment_move_claim_boundary()"))
+                query(AssertSqlSafe(format!("CREATE TRIGGER reject_attachment_move_claim_boundary BEFORE UPDATE ON attachment_move_cleanup FOR EACH ROW WHEN ({when_clause}) EXECUTE FUNCTION reject_attachment_move_claim_boundary()")))
                     .execute(&app.pool)
                     .await
                     .unwrap();
@@ -458,7 +458,7 @@ async fn attachment_move_expiry_conversion_boundaries_are_atomic() {
                 .execute(&app.pool)
                 .await
                 .unwrap();
-                query(&format!("CREATE TRIGGER reject_attachment_move_expiry_step BEFORE {event} ON {table} FOR EACH ROW EXECUTE FUNCTION reject_attachment_move_expiry_step()"))
+                query(AssertSqlSafe(format!("CREATE TRIGGER reject_attachment_move_expiry_step BEFORE {event} ON {table} FOR EACH ROW EXECUTE FUNCTION reject_attachment_move_expiry_step()")))
                     .execute(&app.pool)
                     .await
                     .unwrap();

@@ -1,5 +1,5 @@
 use bittery_server::db;
-use sqlx::query;
+use sqlx::{query, AssertSqlSafe};
 use url::Url;
 
 /// `--fresh` drops the database it is pointed at, so it is restricted to the
@@ -55,10 +55,10 @@ async fn recreate_database(
     .execute(&admin_pool)
     .await?;
 
-    query(&format!("DROP DATABASE IF EXISTS \"{name}\""))
+    query(AssertSqlSafe(format!("DROP DATABASE IF EXISTS \"{name}\"")))
         .execute(&admin_pool)
         .await?;
-    query(&format!("CREATE DATABASE \"{name}\""))
+    query(AssertSqlSafe(format!("CREATE DATABASE \"{name}\"")))
         .execute(&admin_pool)
         .await?;
 

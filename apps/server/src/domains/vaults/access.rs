@@ -1,4 +1,4 @@
-use sqlx::{query_as, Postgres};
+use sqlx::{query_as, AssertSqlSafe, Postgres};
 
 use crate::{
     db::events::insert_sync_event,
@@ -87,9 +87,9 @@ pub(super) async fn find_item_row<'e>(
     executor: impl sqlx::Executor<'e, Database = Postgres>,
     item_id: &str,
 ) -> Result<Option<DbBootstrapItemRow>, AppError> {
-    query_as::<_, DbBootstrapItemRow>(&format!(
+    query_as::<_, DbBootstrapItemRow>(AssertSqlSafe(format!(
         "SELECT {BOOTSTRAP_ITEM_COLUMNS} FROM item WHERE id = $1 LIMIT 1"
-    ))
+    )))
     .bind(item_id)
     .fetch_optional(executor)
     .await

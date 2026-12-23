@@ -5,7 +5,7 @@ use crate::test_support::{
 };
 use axum::http::{Method, StatusCode};
 use serde_json::json;
-use sqlx::query_scalar;
+use sqlx::{query_scalar, AssertSqlSafe};
 
 #[tokio::test]
 async fn retained_rename_replays_one_effect_and_does_not_roll_back_newer_legacy_metadata() {
@@ -150,7 +150,7 @@ async fn retained_delete_replays_after_vault_removal_and_new_id_is_denied() {
         assert_eq!(first.body, json!({"kind":"delete_vault","operationId":operation,"result":{"status":"applied","vaultId":vault}}));
         for table in ["vault", "vault_key"] {
             let column = if table == "vault" { "id" } else { "vault_id" };
-            assert_eq!(query_scalar::<_,i64>(&format!("SELECT COUNT(*) FROM {table} WHERE {column}=$1")).bind(vault).fetch_one(&app.pool).await.unwrap(),0);
+            assert_eq!(query_scalar::<_,i64>(AssertSqlSafe(format!("SELECT COUNT(*) FROM {table} WHERE {column}=$1"))).bind(vault).fetch_one(&app.pool).await.unwrap(),0);
         }
         let replay = app.api_json(Method::POST, &path, Some(json!({})), headers(operation)).await;
         assert_eq!(replay.status, StatusCode::OK);

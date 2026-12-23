@@ -16,7 +16,7 @@ use axum::http::{
     HeaderMap, HeaderValue, Method, StatusCode,
 };
 use serde_json::{json, Value};
-use sqlx::{postgres::PgPoolOptions, query, query_as, query_scalar, PgPool};
+use sqlx::{postgres::PgPoolOptions, query, query_as, query_scalar, AssertSqlSafe, PgPool};
 use time::{Duration, OffsetDateTime};
 
 use std::sync::Arc;
@@ -2254,9 +2254,9 @@ async fn install_required_audit_failure_trigger(pool: &PgPool, action: &str) {
     .execute(pool)
     .await
     .expect("audit failure function should install");
-    query(&format!(
+    query(AssertSqlSafe(format!(
         "CREATE TRIGGER reject_required_audit_insert BEFORE INSERT ON audit_log FOR EACH ROW WHEN (NEW.action = '{action}') EXECUTE FUNCTION reject_required_audit_insert()"
-    ))
+    )))
     .execute(pool)
     .await
     .expect("audit failure trigger should install");
@@ -2273,9 +2273,9 @@ async fn install_operation_step_failure_trigger(pool: &PgPool, table: &str, when
     .execute(pool)
     .await
     .expect("Operation failure function should install");
-    query(&format!(
+    query(AssertSqlSafe(format!(
         "CREATE TRIGGER reject_operation_step_insert BEFORE INSERT ON {table} FOR EACH ROW {when_clause} EXECUTE FUNCTION reject_operation_step_insert()"
-    ))
+    )))
     .execute(pool)
     .await
     .expect("Operation failure trigger should install");
@@ -2297,9 +2297,9 @@ async fn install_attachment_move_failure_trigger(
     .execute(pool)
     .await
     .expect("Attachment Move failure function should install");
-    query(&format!(
+    query(AssertSqlSafe(format!(
         "CREATE TRIGGER reject_attachment_move_step BEFORE {event} ON {table} FOR EACH ROW {when_clause} EXECUTE FUNCTION reject_attachment_move_step()"
-    ))
+    )))
     .execute(pool)
     .await
     .expect("Attachment Move failure trigger should install");
@@ -10801,7 +10801,7 @@ async fn import_executor_rolls_back_every_applied_write_and_commit_boundary() {
                 .execute(&app.pool).await.unwrap();
             let kind = if deferred { "CONSTRAINT TRIGGER" } else { "TRIGGER" };
             let deferral = if deferred { "DEFERRABLE INITIALLY DEFERRED" } else { "" };
-            query(&format!("CREATE {kind} fail_import_write AFTER INSERT ON {table} {deferral} FOR EACH ROW WHEN ({predicate}) EXECUTE FUNCTION fail_import_write()"))
+            query(AssertSqlSafe(format!("CREATE {kind} fail_import_write AFTER INSERT ON {table} {deferral} FOR EACH ROW WHEN ({predicate}) EXECUTE FUNCTION fail_import_write()")))
                 .execute(&app.pool).await.unwrap();
             let result = super::execute_import_items_operation(
                 &app.pool, &fixture.owner_user_id, import_executor_input(&operation_id, vault_id, &items),
@@ -10816,7 +10816,7 @@ async fn import_executor_rolls_back_every_applied_write_and_commit_boundary() {
                 .bind(&operation_id).fetch_one(&app.pool).await.unwrap(), 0, "failed transport must not leave a rejection audit");
             assert!(crate::domains::operations::get_operation_outcome(&app.pool, &fixture.owner_user_id, &operation_id)
                 .await.unwrap().is_none(), "{case} left a false terminal answer");
-            query(&format!("DROP TRIGGER fail_import_write ON {table}"))
+            query(AssertSqlSafe(format!("DROP TRIGGER fail_import_write ON {table}")))
                 .execute(&app.pool).await.unwrap();
             let (outcome, newly_committed) = import_resolution_value(super::execute_import_items_operation(
                 &app.pool, &fixture.owner_user_id, import_executor_input(&operation_id, vault_id, &items),
@@ -10863,7 +10863,7 @@ async fn import_executor_empty_and_rejected_decisions_roll_back_at_every_write_b
                 query("SELECT setval('import_fault_hit', 1, false)").execute(&app.pool).await.unwrap();
                 let kind = if deferred { "CONSTRAINT TRIGGER" } else { "TRIGGER" };
                 let deferral = if deferred { "DEFERRABLE INITIALLY DEFERRED" } else { "" };
-                query(&format!("CREATE {kind} fail_import_terminal AFTER INSERT ON {table} {deferral} FOR EACH ROW WHEN ({predicate}) EXECUTE FUNCTION fail_import_terminal()"))
+                query(AssertSqlSafe(format!("CREATE {kind} fail_import_terminal AFTER INSERT ON {table} {deferral} FOR EACH ROW WHEN ({predicate}) EXECUTE FUNCTION fail_import_terminal()")))
                     .execute(&app.pool).await.unwrap();
                 assert!(super::execute_import_items_operation(&app.pool, &fixture.owner_user_id,
                     import_executor_input(&operation_id, vault_id, &items)).await.is_err());
@@ -10871,7 +10871,7 @@ async fn import_executor_empty_and_rejected_decisions_roll_back_at_every_write_b
                 assert_eq!(import_footprint(&app.pool, &fixture.owner_user_id, vault_id, &operation_id).await, before);
                 assert_eq!(query_scalar::<_, i64>("SELECT COUNT(*)::bigint FROM audit_log WHERE entity_id = $1")
                     .bind(&operation_id).fetch_one(&app.pool).await.unwrap(), 0);
-                query(&format!("DROP TRIGGER fail_import_terminal ON {table}"))
+                query(AssertSqlSafe(format!("DROP TRIGGER fail_import_terminal ON {table}")))
                     .execute(&app.pool).await.unwrap();
                 let (outcome, newly_committed) = import_resolution_value(super::execute_import_items_operation(
                     &app.pool, &fixture.owner_user_id, import_executor_input(&operation_id, vault_id, &items)).await.unwrap());

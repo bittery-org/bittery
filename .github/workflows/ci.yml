@@ -500,7 +500,7 @@ jobs:
       # must be migrated in CI.
       - name: Install SQLx CLI
         run: >-
-          cargo install sqlx-cli --version 0.8.6 --locked --no-default-features
+          cargo install sqlx-cli --version 0.9.1 --locked --no-default-features
           --features rustls,postgres
 
       - name: SQLx metadata matches migrations
