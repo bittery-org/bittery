@@ -10,7 +10,11 @@ import {
 import { activateCloudPlan } from "../fixtures/billing";
 import { runE2eSql, sqlString } from "../fixtures/e2e-database";
 import { uiText } from "../fixtures/messages";
-import { gotoRoute, VAULT_READY_TIMEOUT_MS } from "../fixtures/vault";
+import {
+	gotoRoute,
+	reloadRoute,
+	VAULT_READY_TIMEOUT_MS,
+} from "../fixtures/vault";
 
 /**
  * `/home` and the navigation around it: which sidebar entries a plan and a role
@@ -85,14 +89,23 @@ function statValue(strip: Locator, label: string): Locator {
 		.locator("xpath=following-sibling::p[1]");
 }
 
+function homeGreeting(page: Page): Locator {
+	return page.getByRole("heading", {
+		name: uiText("dashboard_home_greeting_named", { name: user.name }),
+	});
+}
+
 async function openHome(page: Page): Promise<void> {
-	await gotoRoute(
-		page,
-		"/home",
-		page.getByRole("heading", {
-			name: uiText("dashboard_home_greeting_named", { name: user.name }),
-		}),
-	);
+	await gotoRoute(page, "/home", homeGreeting(page));
+}
+
+/** Change the plan behind the app's back, then load it anew as the next visit would. */
+async function switchPlan(
+	page: Page,
+	plan: "personal" | "team",
+): Promise<void> {
+	activateCloudPlan(user.email, plan);
+	await reloadRoute(page, "/home", user.password, homeGreeting(page));
 }
 
 test("/home renders every card a fresh account has, and none it does not", async ({
@@ -209,8 +222,7 @@ test("the sidebar and the guards both follow the plan, from Free up to Team", as
 	await expect(page).toHaveURL(/\/billing$/);
 
 	// --- Personal: sentinel, but no team management ---
-	activateCloudPlan(user.email, "personal");
-	await openHome(page);
+	await switchPlan(page, "personal");
 	await expect(navLinks(page)).toHaveText([
 		uiText("nav_item_dashboard"),
 		uiText("nav_item_sentinel"),
@@ -230,8 +242,7 @@ test("the sidebar and the guards both follow the plan, from Free up to Team", as
 	await expect(page).toHaveURL(/\/billing$/);
 
 	// --- Team: the only plan the Admin entry is listed for ---
-	activateCloudPlan(user.email, "team");
-	await openHome(page);
+	await switchPlan(page, "team");
 	await expect(navLinks(page)).toHaveText([
 		uiText("nav_item_dashboard"),
 		uiText("nav_item_sentinel"),
