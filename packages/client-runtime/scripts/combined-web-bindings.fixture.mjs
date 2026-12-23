@@ -28,7 +28,7 @@ export const unavailableUploadSource = () => ({
 export const webRuntime = (
 	bindings,
 	{
-		replica = async () => '{"type":"deviceState","accounts":[]}',
+		replica = async () => '{"type":"loaded","head":null,"rows":[]}',
 		platform = async (requestJson) =>
 			JSON.parse(requestJson).type === "get"
 				? '{"type":"value","value":null}'
