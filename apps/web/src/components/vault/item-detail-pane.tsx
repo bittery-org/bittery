@@ -325,6 +325,7 @@ export function ItemDetailPane({
 					</div>
 					<div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
 						<ItemDetail
+							key={`${shareAccountId}:${selectedItem.id}`}
 							category={selectedItem.category}
 							data={selectedItem}
 							icon={
@@ -406,6 +407,7 @@ export function ItemDetailPane({
 					/>
 					{selectedItem.category === "login" && (
 						<PasswordHistoryDialog
+							key={`${shareAccountId}:${selectedItem.id}:passwords`}
 							open={isPasswordHistoryOpen}
 							onOpenChange={setIsPasswordHistoryOpen}
 							passwordHistory={selectedItem.passwordHistory}

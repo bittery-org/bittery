@@ -391,6 +391,7 @@ export function ItemDetailPage({
 				{/* Content area */}
 				<div className="min-w-0 flex-1 overflow-y-auto px-6 py-5">
 					<ItemDetail
+						key={itemId}
 						category={rawItem?.category ?? "login"}
 						data={decryptedData}
 						icon={
@@ -545,6 +546,7 @@ export function ItemDetailPage({
 			{/* Password History Dialog */}
 			{rawItem?.category === "login" && decryptedData && (
 				<PasswordHistoryDialog
+					key={itemId}
 					open={isPasswordHistoryOpen}
 					onOpenChange={setIsPasswordHistoryOpen}
 					passwordHistory={decryptedData.passwordHistory}
