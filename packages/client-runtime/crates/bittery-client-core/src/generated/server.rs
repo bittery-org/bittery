@@ -557,6 +557,15 @@ pub struct DisableTravelModeRequest {
 
 #[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
+pub struct EncryptedVaultKeyRequest {
+    #[serde(rename = "encryptedVaultKey")]
+    pub encrypted_vault_key: String,
+    #[serde(rename = "vaultId")]
+    pub vault_id: String,
+}
+
+#[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct EntitlementLimits {
     #[serde(rename = "attachmentMaxFileSizeBytes")]
     pub attachment_max_file_size_bytes: Option<DecimalString>,
@@ -933,6 +942,15 @@ pub struct ItemResponseDto {
     #[serde(rename = "vaultId")]
     pub vault_id: String,
     pub version: i32,
+}
+
+#[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct KdfParamsRequest {
+    pub algorithm: String,
+    pub iterations: i32,
+    #[serde(rename = "schemaVersion")]
+    pub schema_version: i32,
 }
 
 #[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
@@ -1347,6 +1365,41 @@ pub struct ProblemFieldError {
 
 #[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
+pub struct RecoveryDataResponse {
+    #[serde(rename = "encryptedMasterKey")]
+    pub encrypted_master_key: String,
+    #[serde(rename = "encryptedPrivateKey")]
+    pub encrypted_private_key: String,
+    #[serde(rename = "recoveryKeyHint")]
+    pub recovery_key_hint: Option<String>,
+    #[serde(rename = "secretKeyHint")]
+    pub secret_key_hint: Option<String>,
+    #[serde(rename = "userId")]
+    pub user_id: String,
+    #[serde(rename = "vaultKeys")]
+    pub vault_keys: Vec<RecoveryVaultKeyResponse>,
+}
+
+#[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecoverySessionRequest {
+    #[serde(rename = "recoveryToken")]
+    pub recovery_token: String,
+}
+
+#[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecoveryVaultKeyResponse {
+    #[serde(rename = "createdById")]
+    pub created_by_id: String,
+    #[serde(rename = "encryptedVaultKey")]
+    pub encrypted_vault_key: String,
+    #[serde(rename = "vaultId")]
+    pub vault_id: String,
+}
+
+#[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct RefreshSessionResponse {
     #[serde(rename = "expiresAt")]
     pub expires_at: String,
@@ -1368,6 +1421,29 @@ pub struct ResendInvitationResponse {
     #[serde(rename = "invitationId")]
     pub invitation_id: String,
     pub token: String,
+}
+
+#[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ResetPasswordRequest {
+    #[serde(rename = "encryptedMasterKey")]
+    pub encrypted_master_key: String,
+    #[serde(rename = "encryptedPrivateKey")]
+    pub encrypted_private_key: String,
+    #[serde(rename = "encryptedVaultKeys")]
+    pub encrypted_vault_keys: Vec<EncryptedVaultKeyRequest>,
+    #[serde(rename = "kdfParams")]
+    pub kdf_params: KdfParamsRequest,
+    #[serde(rename = "recoveryKeyHint")]
+    pub recovery_key_hint: String,
+    #[serde(rename = "recoveryToken")]
+    pub recovery_token: String,
+    #[serde(rename = "secretKeyHint")]
+    pub secret_key_hint: Option<String>,
+    #[serde(rename = "srpSalt")]
+    pub srp_salt: String,
+    #[serde(rename = "srpVerifier")]
+    pub srp_verifier: String,
 }
 
 #[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
@@ -1520,6 +1596,42 @@ pub enum ShareLinkStatus {
     Exhausted,
     #[serde(rename = "revoked")]
     Revoked,
+}
+
+#[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SignupRequest {
+    pub email: String,
+    #[serde(rename = "encryptedMasterKey")]
+    pub encrypted_master_key: String,
+    #[serde(rename = "encryptedPrivateKey")]
+    pub encrypted_private_key: String,
+    #[serde(rename = "encryptedVaultKey")]
+    pub encrypted_vault_key: String,
+    #[serde(rename = "invitationToken")]
+    pub invitation_token: Option<String>,
+    #[serde(rename = "kdfParams")]
+    pub kdf_params: KdfParamsRequest,
+    pub name: String,
+    #[serde(rename = "organizationName")]
+    pub organization_name: Option<String>,
+    pub plan: Option<String>,
+    #[serde(rename = "publicKey")]
+    pub public_key: String,
+    #[serde(rename = "recoveryKeyHint")]
+    pub recovery_key_hint: String,
+    #[serde(rename = "secretKeyHint")]
+    pub secret_key_hint: String,
+    #[serde(rename = "signupVerificationToken")]
+    pub signup_verification_token: String,
+    #[serde(rename = "srpSalt")]
+    pub srp_salt: String,
+    #[serde(rename = "srpVerifier")]
+    pub srp_verifier: String,
+    #[serde(rename = "userId")]
+    pub user_id: Option<String>,
+    #[serde(rename = "vaultId")]
+    pub vault_id: Option<String>,
 }
 
 #[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
@@ -1979,4 +2091,19 @@ pub enum VaultType {
     Personal,
     #[serde(rename = "team")]
     Team,
+}
+
+#[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct VerifyRecoveryRequest {
+    pub code: String,
+    pub email: String,
+}
+
+#[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct VerifyRecoveryResponse {
+    #[serde(rename = "recoveryToken")]
+    pub recovery_token: Option<String>,
+    pub success: bool,
 }

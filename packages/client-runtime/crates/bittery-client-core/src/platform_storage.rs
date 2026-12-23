@@ -106,6 +106,12 @@ impl From<&str> for SecretString {
     }
 }
 
+impl std::fmt::Debug for SecretString {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("[redacted]")
+    }
+}
+
 impl ZeroizeOnDrop for SecretString {}
 
 impl Drop for SecretString {

@@ -392,6 +392,7 @@ pub(super) fn prepare_commit(
             mutation,
             PlanMutation::RetireVaults { .. }
                 | PlanMutation::CompleteVaultRetirements { .. }
+                | PlanMutation::ReplaceVaultCreation { .. }
                 | PlanMutation::CommitAttachmentAuthority { .. }
                 | PlanMutation::BindRotationStart { .. }
                 | PlanMutation::ReconcileRotationStart { .. }
@@ -597,6 +598,7 @@ pub(super) fn prepare_commit(
             },
             PlanMutation::RetireVaults { .. }
             | PlanMutation::CompleteVaultRetirements { .. }
+            | PlanMutation::ReplaceVaultCreation { .. }
             | PlanMutation::ReconcileAppliedCreate { .. }
             | PlanMutation::ReconcileItemMutation { .. }
             | PlanMutation::CommitAttachmentAuthority { .. }

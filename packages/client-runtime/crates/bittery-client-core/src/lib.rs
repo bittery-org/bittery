@@ -7,6 +7,7 @@ mod http_transport;
 mod platform_storage;
 // Ticket 19 keeps Server authentication policy behind one typed Rust-owned HTTP seam.
 mod account_email;
+mod account_keys;
 mod binary_transfer_integrity;
 pub use binary_transfer_integrity::AttachmentUploadIntegrity;
 mod auth_http;
@@ -103,8 +104,8 @@ pub use protocol::{
     RotationStartRejectionCode, RotationTerminalOutcome, RuntimeError, RuntimeErrorCode,
     RuntimeOutcome, RuntimeProjection, RuntimeRequest, RuntimeResponse, RuntimeStatusProjection,
     SecureNoteItemData, ServerAccountDeletionOutcome, ShareAccessLog, ShareAccessMode,
-    ShareAllowedEmail, ShareExpiration, ShareLinkStatus, ShareLinkSummary, TeamLeaveAttempt,
-    TeardownPhase, TeardownScope, TeardownStatus, TotpAlgorithm, TotpDigits,
+    ShareAllowedEmail, ShareExpiration, ShareLinkStatus, ShareLinkSummary, SignupPlan,
+    TeamLeaveAttempt, TeardownPhase, TeardownScope, TeardownStatus, TotpAlgorithm, TotpDigits,
     TravelModeCommandResult, TravelModeEnforcement, TravelModePolicy, TravelModeProjection,
     VaultExportItem, VaultExportProjection, VaultExportRetirementReason, VaultIconPatch,
     VaultProjection, VaultProjectionRole, VaultProjectionType, WritableVaultCatalogProjection,

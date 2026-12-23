@@ -33,7 +33,7 @@ use domain::AccountReplica;
 pub(crate) use domain::{
     attachment_move_artifact_ref, attachment_move_intent_fingerprint, create_item_fingerprint,
     create_vault_fingerprint, create_vault_request, encode_component, import_items_fingerprint,
-    import_items_path, item_operation_fingerprint, rotation_plan_digest,
+    import_items_path, item_operation_fingerprint, resealed_vault_creation, rotation_plan_digest,
     share_operation_fingerprint, team_leave_finalize_operation, team_leave_start_operation,
     validate_authority_page, validate_create_vault_text_fields, validate_vault_update_fields,
     vault_deletion_fingerprint, vault_update_fields, vault_update_fingerprint,

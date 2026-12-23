@@ -1,4 +1,6 @@
 use super::*;
+#[path = "account_setup_tests.rs"]
+mod account_setup;
 #[path = "biometric_tests.rs"]
 mod biometric;
 #[cfg(not(target_arch = "wasm32"))]

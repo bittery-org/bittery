@@ -13,6 +13,7 @@ pub use attachment::{
 mod account_refresh;
 #[cfg(test)]
 mod account_refresh_tests;
+mod account_setup;
 #[cfg(test)]
 mod attachment_move_lifecycle_tests;
 mod attachment_move_preparation;
@@ -736,6 +737,7 @@ pub struct Runtime {
     teardown_host_cleanup: Mutex<Arc<dyn TeardownHostCleanup>>,
     local_databases: Mutex<Option<Arc<dyn LocalDatabases>>>,
     pending_teardown: Mutex<teardown::PendingTeardown>,
+    account_setup: Mutex<account_setup::AccountSetupSlot>,
 }
 
 struct AttachmentMoveLifecycleLease {
@@ -1147,6 +1149,7 @@ impl Runtime {
             teardown_host_cleanup: Mutex::new(Arc::new(teardown::UnavailableTeardownHostCleanup)),
             local_databases: Mutex::new(None),
             pending_teardown: Mutex::new(teardown::PendingTeardown::default()),
+            account_setup: Mutex::new(account_setup::AccountSetupSlot::default()),
         });
         if let Some((facade, lease_port)) = attachment_move_preparation {
             runtime.install_attachment_move_preparation_with_lease(facade, lease_port);
@@ -1490,6 +1493,16 @@ impl Runtime {
             return Box::pin(self.sign_in(request, cancellation, before_acceptance, accepted))
                 .await;
         }
+        if matches!(
+            &request,
+            RuntimeRequest::PrepareSignup
+                | RuntimeRequest::CompleteSignup { .. }
+                | RuntimeRequest::VerifyRecovery { .. }
+                | RuntimeRequest::RecoverAccount { .. }
+                | RuntimeRequest::DiscardAccountSetup
+        ) {
+            return Box::pin(self.request_account_setup(request, cancellation)).await;
+        }
         self.request_in_local_scope(request, cancellation, before_acceptance, accepted)
             .await
     }
@@ -1709,8 +1722,13 @@ impl Runtime {
             | RuntimeRequest::VerifiedRecipientKey { .. }) => {
                 self.request_recipient_key(request, cancellation).await
             }
-            RuntimeRequest::SignIn { .. } => {
-                unreachable!("Sign-in is handled before ordinary admission")
+            RuntimeRequest::SignIn { .. }
+            | RuntimeRequest::PrepareSignup
+            | RuntimeRequest::CompleteSignup { .. }
+            | RuntimeRequest::VerifyRecovery { .. }
+            | RuntimeRequest::RecoverAccount { .. }
+            | RuntimeRequest::DiscardAccountSetup => {
+                unreachable!("Signing in and up is handled before ordinary admission")
             }
             RuntimeRequest::LocalSecuritySettings { .. }
             | RuntimeRequest::SetInactivityTimeout { .. }
@@ -2160,6 +2178,7 @@ impl Runtime {
         let already_closed = self.closed.swap(true, Ordering::SeqCst);
         self.biometric.retire_all();
         self.native_authority.retire_all();
+        self.discard_account_setup();
         if already_closed {
             self.wake_dispatch();
             let reentrant_delivery = ActiveRuntimeDelivery::is_active(self.identity());

@@ -166,6 +166,12 @@ pub(crate) enum PlanMutation {
     /// The whole record travels so the Replica can prove the immutable half did not move. No
     /// mutation exists that can change an accepted Operation's identity, bytes, or fingerprint.
     RescheduleOperation(OperationRecord),
+    /// Replaces a Vault creation whose key had to be sealed again. The new bytes are new work with an
+    /// Operation ID of their own.
+    ReplaceVaultCreation {
+        operation_id: String,
+        replacement: OperationRecord,
+    },
     /// Completes one applied create in the single transaction the outcome slice owes.
     ///
     /// Authority, receipt, Operation removal, and overlay removal are one mutation because they
@@ -615,6 +621,26 @@ pub(crate) fn create_vault_request(
             value: "application/json".into(),
         }],
         body,
+    })
+}
+
+/// The same Vault creation with its key sealed again, as new work that was never sent.
+pub(crate) fn resealed_vault_creation(
+    operation: &OperationRecord,
+    reseal: impl FnOnce(&str) -> Result<String, RuntimeError>,
+) -> Result<OperationRecord, RuntimeError> {
+    let mut body: CreateVaultBody = serde_json::from_slice(&operation.request.body)
+        .map_err(|_| replica_invariant("create-Vault request body is malformed"))?;
+    body.encrypted_vault_key = reseal(&body.encrypted_vault_key)?;
+    let mut request = operation.request.clone();
+    request.body = serde_json::to_vec(&body)
+        .map_err(|_| replica_invariant("create-Vault request could not be encoded"))?;
+    Ok(OperationRecord {
+        operation_id: bittery_crypto_core::generate_uuid(),
+        request_fingerprint: create_vault_fingerprint(&request.path, &request.body),
+        request,
+        scheduling: OperationSchedulingState::default(),
+        ..operation.clone()
     })
 }
 
@@ -2320,6 +2346,28 @@ impl AccountReplica {
                 }
                 self.operations
                     .insert(operation.operation_id.clone(), operation);
+            }
+            PlanMutation::ReplaceVaultCreation {
+                operation_id,
+                replacement,
+            } => {
+                let replaceable = self.operations.get(&operation_id).is_some_and(|existing| {
+                    existing.kind == OperationKind::CreateVault
+                        && existing.kind == replacement.kind
+                        && existing.target == replacement.target
+                });
+                if !replaceable
+                    || self.operations.contains_key(&replacement.operation_id)
+                    || self.receipts.contains_key(&replacement.operation_id)
+                {
+                    return Err(replica_invariant(
+                        "only an unsent Vault creation can be sealed again",
+                    ));
+                }
+                check_immutable_request(&replacement)?;
+                self.operations.remove(&operation_id);
+                self.operations
+                    .insert(replacement.operation_id.clone(), replacement);
             }
             PlanMutation::ReconcileAppliedCreate { outcome, item } => {
                 let operation = self.operation_for(&outcome)?;

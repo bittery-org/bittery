@@ -23,6 +23,8 @@ const DEFAULT_SESSION_EXPIRY_MS: u64 = 14 * 24 * 60 * 60 * 1_000;
 pub(crate) struct AuthenticationInstallationEvidence {
     pub(crate) secret_key: Zeroizing<String>,
     pub(crate) insecure_transport_confirmed: bool,
+    /// The master unlock key that a recovery replaced. Unsent work may still be sealed under it.
+    pub(crate) replaced_master_unlock_key: Option<Zeroizing<[u8; MASTER_UNLOCK_KEY_BYTES]>>,
 }
 
 impl AuthenticationInstallationEvidence {
@@ -30,6 +32,7 @@ impl AuthenticationInstallationEvidence {
         Self {
             secret_key: Zeroizing::new(secret_key),
             insecure_transport_confirmed,
+            replaced_master_unlock_key: None,
         }
     }
 }

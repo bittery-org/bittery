@@ -14,6 +14,7 @@ use crate::{
 use serde::{de::DeserializeOwned, Serialize};
 use std::collections::HashSet;
 use url::{Host, Url};
+mod account_setup;
 mod billing;
 mod device_sessions;
 mod invitations;
@@ -23,6 +24,7 @@ mod success_command;
 mod team_admin;
 mod team_page;
 mod vault_members;
+pub(crate) use account_setup::SubmissionAnswer;
 pub(crate) use billing::{billing_redirect_url, BillingRedirectRoute};
 pub(crate) use device_sessions::DeviceSessionMutation;
 pub(crate) use invitations::InvitationMutationAnswer;
@@ -301,13 +303,14 @@ impl<'transport> AuthHttpClient<'transport> {
         .await
     }
 
+    /// `None` means that the Server refused the proof, so these are not the User's credentials.
     pub(crate) async fn finish_login(
         &self,
         attempt_id: &str,
         request: &FinishLoginRequest,
         cancellation: RequestCancellation,
-    ) -> Result<FinishLoginResponse, RuntimeError> {
-        self.post_json(
+    ) -> Result<Option<FinishLoginResponse>, RuntimeError> {
+        self.post_json_unless_refused(
             &["api", "v1", "auth", "login-attempts", attempt_id, "finish"],
             request,
             200,
@@ -1833,6 +1836,33 @@ impl<'transport> AuthHttpClient<'transport> {
         Request: Serialize,
         Response: DeserializeOwned,
     {
+        self.post_json_unless_refused(
+            path,
+            request,
+            expected_status,
+            max_response_bytes,
+            bearer,
+            cancellation,
+        )
+        .await?
+        .ok_or_else(unexpected_authentication_status)
+    }
+
+    /// `None` is a 401.
+    #[allow(clippy::too_many_arguments)]
+    async fn post_json_unless_refused<Request, Response>(
+        &self,
+        path: &[&str],
+        request: &Request,
+        expected_status: u16,
+        max_response_bytes: u32,
+        bearer: Option<&str>,
+        cancellation: RequestCancellation,
+    ) -> Result<Option<Response>, RuntimeError>
+    where
+        Request: Serialize,
+        Response: DeserializeOwned,
+    {
         let body = serde_json::to_vec(request)
             .map_err(|_| invariant("Authentication request could not be serialized"))?;
         let mut headers = self.headers(bearer)?;
@@ -1872,7 +1902,8 @@ impl<'transport> AuthHttpClient<'transport> {
             max_response_bytes,
             cancellation,
         )
-        .await
+        .await?
+        .ok_or_else(unexpected_authentication_status)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1885,7 +1916,7 @@ impl<'transport> AuthHttpClient<'transport> {
         expected_status: u16,
         max_response_bytes: u32,
         cancellation: RequestCancellation,
-    ) -> Result<Response, RuntimeError> {
+    ) -> Result<Option<Response>, RuntimeError> {
         let response = self
             .transport
             .execute(
@@ -1910,13 +1941,15 @@ impl<'transport> AuthHttpClient<'transport> {
                 HttpResponse::Completed { .. } => unreachable!(),
             });
         };
+        if status == 401 {
+            return Ok(None);
+        }
         if status != expected_status {
-            return Err(authentication_failure(
-                "Authentication Server returned an unexpected status",
-            ));
+            return Err(unexpected_authentication_status());
         }
         require_json_content_type(&headers)?;
         serde_json::from_slice(&body)
+            .map(Some)
             .map_err(|_| authentication_failure("Authentication Server returned invalid JSON"))
     }
 
@@ -2393,6 +2426,10 @@ fn next_cursor(
 
 fn invariant(message: &'static str) -> RuntimeError {
     RuntimeError::new(RuntimeErrorCode::InvariantViolation, message)
+}
+
+fn unexpected_authentication_status() -> RuntimeError {
+    authentication_failure("Authentication Server returned an unexpected status")
 }
 
 fn authentication_failure(message: &'static str) -> RuntimeError {
@@ -3561,6 +3598,7 @@ mod tests {
                 RequestCancellation::new(),
             )
             .await
+            .unwrap()
             .unwrap();
         let vault_keys = client
             .drain_vault_keys(&finish.token, finish.vault_keys, RequestCancellation::new())

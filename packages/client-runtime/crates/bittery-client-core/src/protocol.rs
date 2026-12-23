@@ -347,6 +347,44 @@ pub enum RuntimeRequest {
         secret_key: String,
         insecure_transport_confirmed: bool,
     },
+    /// Creates the two keys for the Emergency Kit. Core keeps them until the signup ends, and answers
+    /// with them only here.
+    PrepareSignup,
+    /// Registers the prepared Account and opens it. Every error but `OutcomeUnknown` means that no
+    /// Account was created, and every error ends the prepared signup.
+    CompleteSignup {
+        server_url: String,
+        email: String,
+        name: String,
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        master_password: crate::SecretString,
+        /// Empty on a Server that does not verify the email address.
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        signup_verification_token: crate::SecretString,
+        #[cfg_attr(feature = "generators", schemars(with = "Option<String>"))]
+        invitation_token: Option<InvitationToken>,
+        plan: Option<SignupPlan>,
+        organization_name: Option<String>,
+        insecure_transport_confirmed: bool,
+    },
+    /// Proves the email address of a recovery with the emailed code.
+    VerifyRecovery {
+        server_url: String,
+        email: String,
+        code: String,
+        insecure_transport_confirmed: bool,
+    },
+    /// Opens the Account with its Recovery Key and gives it a new master password and Secret Key. Every
+    /// error but `OutcomeUnknown` means that the old credentials stay. After `ConnectionRequired` and
+    /// `RetryableTransport` the host may ask again; every other error ends the recovery.
+    RecoverAccount {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        recovery_key: crate::SecretString,
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        new_master_password: crate::SecretString,
+    },
+    /// Forgets a prepared signup or recovery. The Server keeps what it already applied.
+    DiscardAccountSetup,
     BiometricAvailability {
         #[cfg_attr(feature = "generators", schemars(with = "Vec<String>"))]
         account_ids: Vec<AccountId>,
@@ -759,6 +797,11 @@ impl fmt::Debug for RuntimeRequest {
                 .field("email", email)
                 .field("credentials", &"[redacted]")
                 .finish(),
+            Self::PrepareSignup => formatter.write_str("PrepareSignup"),
+            Self::CompleteSignup { .. } => formatter.write_str("CompleteSignup([redacted])"),
+            Self::VerifyRecovery { .. } => formatter.write_str("VerifyRecovery([redacted])"),
+            Self::RecoverAccount { .. } => formatter.write_str("RecoverAccount([redacted])"),
+            Self::DiscardAccountSetup => formatter.write_str("DiscardAccountSetup"),
             Self::BiometricAvailability { .. } => {
                 formatter.write_str("BiometricAvailability([redacted scope])")
             }
@@ -1069,6 +1112,11 @@ impl RuntimeRequest {
             | Self::RecordActivity { account_id, .. } => Some(account_id),
             Self::AcknowledgeLostChanges { account_id } => Some(account_id),
             Self::SignIn { .. }
+            | Self::PrepareSignup
+            | Self::CompleteSignup { .. }
+            | Self::VerifyRecovery { .. }
+            | Self::RecoverAccount { .. }
+            | Self::DiscardAccountSetup
             | Self::InspectLocalData
             | Self::ResetLocalData
             | Self::QuickUnlockAccounts { .. }
@@ -1116,6 +1164,28 @@ impl RuntimeRequest {
 pub enum CreateVaultType {
     Personal,
     Shared,
+}
+
+/// The plan a cloud signup starts with. The checkout of a paid one follows the signup.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum SignupPlan {
+    Free,
+    Personal,
+    Family,
+    Team,
+}
+
+impl SignupPlan {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Free => "free",
+            Self::Personal => "personal",
+            Self::Family => "family",
+            Self::Team => "team",
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -2171,6 +2241,31 @@ pub enum RuntimeResponse {
         account_id: AccountId,
         user_id: String,
     },
+    SignupPrepared {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        secret_key: crate::SecretString,
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        recovery_key: crate::SecretString,
+    },
+    /// The Account exists. Without an `account_id` this Device could not open it, and the person has
+    /// to sign in.
+    SignupCompleted {
+        #[cfg_attr(feature = "generators", schemars(with = "Option<String>"))]
+        account_id: Option<AccountId>,
+    },
+    RecoveryCodeChecked {
+        accepted: bool,
+    },
+    /// This Recovery Key does not open the Account. The recovery goes on with another one.
+    RecoveryKeyRejected,
+    /// The Account has the new credentials. `account_id` as in `SignupCompleted`.
+    AccountRecovered {
+        #[cfg_attr(feature = "generators", schemars(with = "Option<String>"))]
+        account_id: Option<AccountId>,
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        secret_key: crate::SecretString,
+    },
+    AccountSetupDiscarded,
     /// The Account access state this Device holds after a `Lock` or `SignOut`. An Account this
     /// Device does not have answers `SignedOut`, because that is what it is.
     AccessChanged {
@@ -3090,6 +3185,10 @@ pub enum RuntimeErrorCode {
     AccountFailed,
     AuthenticationRequired,
     AuthenticationUnavailable,
+    /// The answer to a request was lost, and the Server then proved that it did not apply it.
+    NotApplied,
+    /// The answer to a request was lost, and Core could not find out whether the Server applied it.
+    OutcomeUnknown,
     CredentialUnavailable,
     StorageUnavailable,
     RetryableTransport,

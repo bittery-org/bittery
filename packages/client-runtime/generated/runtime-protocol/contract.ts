@@ -259,6 +259,24 @@ accountId: string
 type: "signedIn"
 userId: string
 } | {
+recoveryKey: string
+secretKey: string
+type: "signupPrepared"
+} | {
+accountId: (string | null)
+type: "signupCompleted"
+} | {
+accepted: boolean
+type: "recoveryCodeChecked"
+} | {
+type: "recoveryKeyRejected"
+} | {
+accountId: (string | null)
+secretKey: string
+type: "accountRecovered"
+} | {
+type: "accountSetupDiscarded"
+} | {
 access: AccountAccessState
 accountId: string
 type: "accessChanged"
@@ -384,7 +402,7 @@ lastVerifiedPolicy: (TravelModePolicy | null)
 type: "uncertain"
 })
 export type TravelModeEnforcement = ("unverified" | "retiring" | "ready" | "refreshing")
-export type RuntimeErrorCode = (("RECIPIENT_KEY_UNVERIFIED" | "RECIPIENT_KEY_CHANGED" | "RECIPIENT_FINGERPRINT_MISMATCH" | "RUNTIME_CLOSED" | "CANCELLED" | "ACCOUNT_MISSING" | "ACCOUNT_ALREADY_INSTALLED" | "ACCOUNT_FAILED" | "AUTHENTICATION_REQUIRED" | "AUTHENTICATION_UNAVAILABLE" | "CREDENTIAL_UNAVAILABLE" | "STORAGE_UNAVAILABLE" | "RETRYABLE_TRANSPORT" | "VERSION_EVIDENCE_UNAVAILABLE" | "AUTHORITY_MISSING" | "ACCESS_DENIED" | "READ_ONLY" | "QUOTA_EXCEEDED" | "SIZE_REJECTED" | "SOURCE_FAILURE" | "SINK_FAILURE" | "INVARIANT_VIOLATION") | "CONNECTION_REQUIRED")
+export type RuntimeErrorCode = (("RECIPIENT_KEY_UNVERIFIED" | "RECIPIENT_KEY_CHANGED" | "RECIPIENT_FINGERPRINT_MISMATCH" | "RUNTIME_CLOSED" | "CANCELLED" | "ACCOUNT_MISSING" | "ACCOUNT_ALREADY_INSTALLED" | "ACCOUNT_FAILED" | "AUTHENTICATION_REQUIRED" | "AUTHENTICATION_UNAVAILABLE" | "CREDENTIAL_UNAVAILABLE" | "STORAGE_UNAVAILABLE" | "RETRYABLE_TRANSPORT" | "VERSION_EVIDENCE_UNAVAILABLE" | "AUTHORITY_MISSING" | "ACCESS_DENIED" | "READ_ONLY" | "QUOTA_EXCEEDED" | "SIZE_REJECTED" | "SOURCE_FAILURE" | "SINK_FAILURE" | "INVARIANT_VIOLATION") | "NOT_APPLIED" | "OUTCOME_UNKNOWN" | "CONNECTION_REQUIRED")
 export type BiometricFailure = ("unavailable" | "notEnrolled" | "notEnabled" | "passwordRequired" | "cancelled" | "failed" | "lockedOut" | "accountChanged" | "travelUnverified" | "storageUnavailable")
 export type BiometricKind = ("touchId" | "faceId" | "windowsHello" | "fingerprint" | "face" | "other")
 export type AccountAccessState = ("signedOut" | "locked" | "unlocked")
@@ -690,6 +708,34 @@ secretKey: string
 serverUrl: string
 type: "signIn"
 } | {
+type: "prepareSignup"
+} | {
+email: string
+insecureTransportConfirmed: boolean
+invitationToken: (string | null)
+masterPassword: string
+name: string
+organizationName: (string | null)
+plan: (SignupPlan | null)
+serverUrl: string
+/**
+ * Empty on a Server that does not verify the email address.
+ */
+signupVerificationToken: string
+type: "completeSignup"
+} | {
+code: string
+email: string
+insecureTransportConfirmed: boolean
+serverUrl: string
+type: "verifyRecovery"
+} | {
+newMasterPassword: string
+recoveryKey: string
+type: "recoverAccount"
+} | {
+type: "discardAccountSetup"
+} | {
 accountIds: string[]
 type: "biometricAvailability"
 } | {
@@ -869,6 +915,10 @@ export type BillingCheckoutPlan = ("personal" | "family" | "team")
 export type AuditActionGroupFilter = ("all" | "auth" | "team" | "vault" | "item" | "share" | "other")
 export type AuditResultFilter = ("all" | "success" | "failure")
 export type CreateVaultType = ("personal" | "shared")
+/**
+ * The plan a cloud signup starts with. The checkout of a paid one follows the signup.
+ */
+export type SignupPlan = ("free" | "personal" | "family" | "team")
 export type ActivityKind = ("interaction" | "focus" | "blur")
 export type VaultIconPatch = ({
 type: "unchanged"
