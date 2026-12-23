@@ -426,12 +426,14 @@ async fn content_that_would_block_a_rotation_is_not_stored() {
             let mut imported = created.clone();
             imported["itemId"] = json!("item_imported");
             let mut moved = sealed.clone();
-            moved["mode"] = json!("prepared");
             moved["sourceVaultId"] = json!("vault");
             moved["targetVaultId"] = json!("vault");
+            moved["attachments"] = json!([]);
+            let mut updated = sealed;
+            updated["vaultId"] = json!("vault");
             for (method, path, body) in [
                 (Method::PUT, "/api/v1/vaults/vault/items/item_created", created),
-                (Method::PATCH, "/api/v1/items/item", sealed),
+                (Method::PATCH, "/api/v1/items/item", updated),
                 (
                     Method::POST,
                     "/api/v1/vaults/vault/item-imports",
