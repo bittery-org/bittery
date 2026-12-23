@@ -8,7 +8,6 @@ use crate::{
 };
 
 const EXPIRED_SESSION_BATCH_SIZE: i64 = 1000;
-const PENDING_ATTACHMENT_UPLOAD_BATCH_SIZE: i64 = 100;
 const SYNC_EVENT_RETENTION_DAYS: i64 = 30;
 /// Comfortably longer than the longest limiter window (the 24h share-link
 /// counter) and the 24h Redis attempt retention it mirrors, so pruning can never
@@ -95,27 +94,17 @@ pub async fn prune_rate_limit_state(pool: &PgPool) -> Result<u64, sqlx::Error> {
     Ok(deleted)
 }
 
-/// An expired ordinary reservation goes at once. A trigger lists its file for deletion.
-pub async fn cleanup_pending_attachment_uploads(
-    pool: &PgPool,
-    object_storage: &dyn storage::ObjectStorage,
-) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
-    let expired = query("DELETE FROM pending_attachment_upload WHERE durable_request_fingerprint IS NULL AND consumed_at IS NULL AND expires_at < now()")
-        .execute(pool)
-        .await?
-        .rows_affected();
-    let deleted = expired
-        + crate::domains::vaults::cleanup_durable_attachment_uploads(
-            pool,
-            object_storage,
-            PENDING_ATTACHMENT_UPLOAD_BATCH_SIZE,
-        )
-        .await?;
-
+/// An expired reservation goes at once. A trigger lists its file for deletion.
+pub async fn cleanup_pending_attachment_uploads(pool: &PgPool) -> Result<u64, sqlx::Error> {
+    let deleted = query(
+        "DELETE FROM pending_attachment_upload WHERE consumed_at IS NULL AND expires_at < now()",
+    )
+    .execute(pool)
+    .await?
+    .rows_affected();
     if deleted > 0 {
         info!(deleted, "pending-attachment-upload-cleanup completed");
     }
-
     Ok(deleted)
 }
 

@@ -144,7 +144,7 @@ async fn refused_retained_session_locks_without_forgetting_quick_unlock_or_accep
             &DeviceCatalogDocument::new(vec![DeviceCatalogAccount {
                 account_id: harness.account_id.clone(),
                 active_incarnation: Some(INCARNATION.into()),
-                pending_retirement: None,
+                removal_pending: false,
                 pending_install: None,
             }])
             .unwrap(),

@@ -2,9 +2,8 @@ use super::*;
 use crate::attachment_artifact_store::{
     AttachmentArtifactStoreRequest, AttachmentArtifactStoreResponse,
 };
-use crate::platform_storage::AccountRetirementPurpose;
 use async_trait::async_trait;
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TeardownHostCleanupRequest {
@@ -44,44 +43,20 @@ pub(super) struct UnavailableTeardownHostCleanup;
 #[derive(Default)]
 pub(super) struct PendingTeardown {
     device: bool,
-    accounts: BTreeMap<AccountId, AccountRetirementPurpose>,
+    accounts: BTreeSet<AccountId>,
 }
 
 impl PendingTeardown {
-    fn insert_account(
-        &mut self,
-        account_id: &AccountId,
-        purpose: AccountRetirementPurpose,
-    ) -> bool {
-        match self.accounts.get_mut(account_id) {
-            Some(current)
-                if *current == purpose || *current == AccountRetirementPurpose::Remove =>
-            {
-                false
-            }
-            Some(current) => {
-                *current = purpose;
-                true
-            }
-            None => {
-                self.accounts.insert(account_id.clone(), purpose);
-                true
-            }
-        }
-    }
-
-    fn insert(&mut self, scope: &TeardownScope) -> bool {
+    pub(super) fn insert(&mut self, scope: &TeardownScope) -> bool {
         match scope {
-            TeardownScope::Account { account_id } => {
-                self.insert_account(account_id, AccountRetirementPurpose::Remove)
-            }
+            TeardownScope::Account { account_id } => self.accounts.insert(account_id.clone()),
             TeardownScope::Device => !std::mem::replace(&mut self.device, true),
         }
     }
 
     fn remove(&mut self, scope: &TeardownScope) -> bool {
         match scope {
-            TeardownScope::Account { account_id } => self.accounts.remove(account_id).is_some(),
+            TeardownScope::Account { account_id } => self.accounts.remove(account_id),
             // A converged Wipe destroyed every Account, so it also clears their narrower scopes.
             TeardownScope::Device => {
                 let changed = self.device || !self.accounts.is_empty();
@@ -98,7 +73,7 @@ impl PendingTeardown {
 
     /// Device scope fences everything, including a request that names no Account.
     fn rejects(&self, account_id: Option<&AccountId>) -> bool {
-        self.device || account_id.is_some_and(|account_id| self.accounts.contains_key(account_id))
+        self.device || account_id.is_some_and(|account_id| self.accounts.contains(account_id))
     }
 }
 
@@ -207,7 +182,6 @@ impl Runtime {
                 self.device_revision.fetch_add(1, Ordering::SeqCst);
             }
         }
-        // An Account removal owns every referring source binding before deleting its target.
         // Wipe remains namespace-wide and does not require a readable catalog.
         let retirement_catalog = match &scope {
             TeardownScope::Account { .. } => {
@@ -227,18 +201,7 @@ impl Runtime {
         };
         account_ids.sort_by(|left, right| left.as_str().cmp(right.as_str()));
         account_ids.dedup();
-        let mut execution_account_ids = account_ids.clone();
-        if let Some(catalog) = &retirement_catalog {
-            execution_account_ids.extend(
-                catalog
-                    .accounts
-                    .iter()
-                    .map(|entry| entry.account_id.clone()),
-            );
-            execution_account_ids.sort();
-            execution_account_ids.dedup();
-        }
-        let execution_locks: Vec<_> = execution_account_ids
+        let execution_locks: Vec<_> = account_ids
             .iter()
             .map(|account_id| {
                 let mut locks = self
@@ -264,26 +227,18 @@ impl Runtime {
                 .find(|entry| &entry.account_id == account_id)
                 .and_then(|entry| entry.active_incarnation.clone())
             {
-                let marked = match self
-                    .mark_catalog_account_retirement(
-                        &catalog,
-                        account_id,
-                        crate::platform_storage::AccountRetirementPurpose::Remove,
-                    )
-                    .await
-                {
-                    Ok(marked) => marked,
-                    Err(_) => {
-                        return self
-                            .incomplete_catalog_retirement(scope, TeardownPhase::PlatformStorage);
-                    }
+                let mut accounts = catalog.accounts.clone();
+                for account in &mut accounts {
+                    account.removal_pending |= &account.account_id == account_id;
+                }
+                let marked = async {
+                    self.platform_storage
+                        .store_device_catalog(&catalog.with_accounts(accounts)?)
+                        .await
                 };
-                if self
-                    .retire_cross_account_destination_bindings(&marked, account_id, &active)
-                    .await
-                    .is_err()
-                {
-                    return self.incomplete_catalog_retirement(scope, TeardownPhase::Replica);
+                if marked.await.is_err() {
+                    return self
+                        .incomplete_catalog_retirement(scope, TeardownPhase::PlatformStorage);
                 }
                 removed_incarnation = Some(active);
             }
@@ -402,53 +357,17 @@ impl Runtime {
         })
     }
 
-    /// Close ordinary work before intent I/O, or restore its gate during startup.
-    /// Remove dominates Replace; only verified installation may retry a pending replacement.
-    pub(super) fn gate_catalog_account_retirement(
-        &self,
-        account_id: &AccountId,
-        purpose: AccountRetirementPurpose,
-    ) {
-        let _publication = self.publication.lock().expect("publication lock poisoned");
-        if self
-            .pending_teardown
-            .lock()
-            .expect("pending teardown lock poisoned")
-            .insert_account(account_id, purpose)
-        {
-            self.device_revision.fetch_add(1, Ordering::SeqCst);
-        }
-    }
-
     pub(super) fn reject_installation_during_account_removal(
         &self,
         account_id: &AccountId,
     ) -> Result<(), RuntimeError> {
-        let pending = self
-            .pending_teardown
-            .lock()
-            .expect("pending teardown lock poisoned");
-        if pending.device
-            || pending.accounts.get(account_id) == Some(&AccountRetirementPurpose::Remove)
-        {
+        if self.account_teardown_is_pending(account_id) {
             return Err(RuntimeError::new(
                 RuntimeErrorCode::AccountMissing,
                 "Account teardown is pending",
             ));
         }
         Ok(())
-    }
-
-    pub(super) fn complete_catalog_account_replacement(&self, account_id: &AccountId) {
-        let _publication = self.publication.lock().expect("publication lock poisoned");
-        let mut pending = self
-            .pending_teardown
-            .lock()
-            .expect("pending teardown lock poisoned");
-        if pending.accounts.get(account_id) == Some(&AccountRetirementPurpose::Replace) {
-            pending.accounts.remove(account_id);
-            self.device_revision.fetch_add(1, Ordering::SeqCst);
-        }
     }
 
     pub(super) fn account_teardown_is_pending(&self, account_id: &AccountId) -> bool {

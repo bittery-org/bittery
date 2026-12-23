@@ -346,7 +346,6 @@ async fn pending_deletion_refuses_existing_item_and_share_work_only_in_its_vault
             account_id: account_id.clone(),
             item_id: item_id.clone(),
             target_vault_id: "vault-2".into(),
-            target_account_id: None,
         },
         RuntimeRequest::CreateShare {
             account_id: account_id.clone(),
@@ -413,7 +412,6 @@ async fn pending_destination_deletion_refuses_move_and_preserves_source_writes()
                 account_id: h.account_id.clone(),
                 item_id: "item-existing".into(),
                 target_vault_id: "vault-2".into(),
-                target_account_id: None,
             },
             RequestCancellation::new(),
         )

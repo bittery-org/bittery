@@ -366,7 +366,7 @@ fn seed_restartable_catalog(harness: &Harness) {
     let catalog = DeviceCatalogDocument::new(vec![DeviceCatalogAccount {
         account_id: account_id.clone(),
         active_incarnation: Some(incarnation.clone()),
-        pending_retirement: None,
+        removal_pending: false,
         pending_install: None,
     }])
     .unwrap();
@@ -1256,6 +1256,21 @@ async fn an_unrelated_account_removal_is_not_refused_while_another_removal_is_pe
 }
 
 #[tokio::test]
+async fn removing_one_account_does_not_wait_for_another_one_that_is_busy() {
+    let harness = teardown_harness(Fault::None);
+    let busy = harness
+        .runtime
+        .account_execution_lock(&AccountId::from("account-2"))
+        .unwrap();
+    let _busy = busy.lock().await;
+    let removal = teardown_status(&harness.runtime, remove_account_1());
+    let status = tokio::time::timeout(std::time::Duration::from_secs(5), removal)
+        .await
+        .expect("the other Account may be waiting for its Server");
+    assert_eq!(status, TeardownStatus::Complete);
+}
+
+#[tokio::test]
 async fn pending_device_wipe_rejects_every_request_including_sign_in() {
     // A Device-scope platform failure forbids the Replica phase, so one injected fault is enough.
     let harness = teardown_harness(Fault::Platform);
@@ -1331,7 +1346,7 @@ async fn a_wedged_device_is_still_wipeable_after_open_fails() {
     let catalog = DeviceCatalogDocument::new(vec![DeviceCatalogAccount {
         account_id: AccountId::from("account-3"),
         active_incarnation: Some(crate::protocol::Incarnation::from("incarnation-3")),
-        pending_retirement: None,
+        removal_pending: false,
         pending_install: None,
     }])
     .unwrap();

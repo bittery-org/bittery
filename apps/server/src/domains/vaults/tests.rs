@@ -20,8 +20,8 @@ use time::{Duration, OffsetDateTime};
 
 use std::sync::Arc;
 
-#[path = "durable_attachment_upload_tests.rs"]
-mod durable_attachment_upload;
+#[path = "attachment_upload_tests.rs"]
+mod attachment_upload;
 
 fn with_if_match(mut headers: HeaderMap, version: impl std::fmt::Display) -> HeaderMap {
     headers.insert(

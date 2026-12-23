@@ -36,9 +36,6 @@ use super::{BootstrapAuthority, InMemoryReplica, ReplicaPersistence, SqliteRepli
 #[cfg(test)]
 use std::sync::Arc;
 
-#[path = "cross_account_move_conformance.rs"]
-mod cross_account_move_conformance;
-
 const FORMAT_VERSION: u32 = 1;
 const KNOWN_PLAINTEXT_MARKER: &str = "KNOWN-PLAINTEXT-LOGIN-PASSWORD-DO-NOT-PERSIST";
 
@@ -453,7 +450,6 @@ fn store_order(store: ReplicaStore) -> u8 {
         ReplicaStore::AuthorityItems => 7,
         ReplicaStore::AttachmentMovePreparations => 8,
         ReplicaStore::ShareCapabilities => 9,
-        ReplicaStore::CrossAccountMoves => 10,
         ReplicaStore::RotationAttempts => 11,
     }
 }
@@ -1865,8 +1861,6 @@ fn build_corpus() -> Result<Corpus, RuntimeError> {
             ordinary_item_reconciliation_history()?,
             vault_retirement_history()?,
             retained_result_history()?,
-            cross_account_move_conformance::history()?,
-            cross_account_move_conformance::attachment_history::history()?,
         ],
     })
 }
@@ -1956,7 +1950,6 @@ fn known_plaintext_marker_is_encrypted_before_the_create_plan_reaches_durable_ro
         lock_epoch: 0,
         items: Vec::new(),
         operations: Vec::new(),
-        cross_account_moves: Vec::new(),
         share_capabilities: Vec::new(),
         attachment_move_preparations: Vec::new(),
         receipts: Vec::new(),

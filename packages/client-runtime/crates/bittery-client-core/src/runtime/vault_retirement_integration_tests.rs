@@ -370,7 +370,7 @@ async fn reopening_sqlite_finishes_retirement_before_access_and_prunes_session_o
                 &DeviceCatalogDocument::new(vec![DeviceCatalogAccount {
                     account_id: seed.account_id.clone(),
                     active_incarnation: Some(incarnation.clone()),
-                    pending_retirement: None,
+                    removal_pending: false,
                     pending_install: None,
                 }])
                 .unwrap(),

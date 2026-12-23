@@ -336,6 +336,42 @@ async fn an_interrupted_reset_is_never_reported_as_done_and_the_next_start_finis
 }
 
 #[tokio::test]
+async fn a_reset_also_finishes_the_removal_of_an_account() {
+    let device = Device::new(&["kept", "removed"]);
+    let mut catalog = device.platform.catalog().unwrap();
+    catalog.accounts[1].removal_pending = true;
+    device.platform.put("devicePlain", catalog_key(), &catalog);
+    std::fs::write(device.database(), b"not a database").unwrap();
+    let broken = device.start(Fault::None);
+    assert!(broken.open().await.is_err());
+    assert_eq!(unsent_changes(&broken).await, [("kept".to_owned(), None)]);
+    request(&broken, RuntimeRequest::ResetLocalData)
+        .await
+        .unwrap();
+    broken.close().await;
+    let runtime = device.start(Fault::None);
+    runtime.open().await.unwrap();
+    assert_eq!(status(&runtime, "kept").access, AccountAccessState::Locked);
+    assert_eq!(device.platform.catalog().unwrap().accounts.len(), 1);
+}
+
+#[tokio::test]
+async fn an_unreadable_notice_still_says_that_something_was_lost() {
+    let device = Device::new(&["account"]);
+    device.store("account", &["lost"]);
+    device.damage("account", ReplicaStore::Operations, "operation-lost");
+    let runtime = device.start(Fault::None);
+    runtime.open().await.unwrap();
+    runtime.close().await;
+    device.damage("account", ReplicaStore::ReplicaMetadata, "lost-changes");
+    let runtime = device.start(Fault::None);
+    runtime.open().await.unwrap();
+    assert_eq!(status(&runtime, "account").lost_changes, 1);
+    let snapshot = runtime.replica.snapshot(&account("account")).unwrap();
+    assert_eq!(snapshot.bootstrap.state, ReplicaState::Ready);
+}
+
+#[tokio::test]
 async fn a_reset_touches_nothing_while_another_tab_uses_the_data() {
     let device = Device::new(&["account", "missing"]);
     device.store("account", &["kept"]);

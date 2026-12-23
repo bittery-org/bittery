@@ -25,7 +25,6 @@ const MAX_U64 = 18_446_744_073_709_551_615n;
 export const REPLICA_STORE_MAP = {
 	optimisticItems: "optimistic_items",
 	operations: "operations",
-	crossAccountMoves: "cross_account_moves",
 	attachmentMovePreparations: "attachment_move_preparations",
 	shareCapabilities: "share_capabilities",
 	operationReceipts: "operation_receipts",

@@ -36,5 +36,5 @@ CREATE TRIGGER queue_replaced_image_cleanup AFTER UPDATE OF image_key ON team
     EXECUTE FUNCTION queue_stored_object_cleanup('image_key');
 -- An upload that was never registered. Its URL may still be used until the reservation expires.
 CREATE TRIGGER queue_stored_object_cleanup AFTER DELETE ON pending_attachment_upload
-    FOR EACH ROW WHEN (OLD.durable_request_fingerprint IS NULL AND OLD.consumed_at IS NULL)
+    FOR EACH ROW WHEN (OLD.consumed_at IS NULL)
     EXECUTE FUNCTION queue_stored_object_cleanup('storage_key', 'expires_at');

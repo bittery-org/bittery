@@ -28,8 +28,7 @@ impl Runtime {
 
         for account in &catalog.accounts {
             self.ensure_not_closed()?;
-            self.restore_missing_head(account).await?;
-            let snapshot = self.replica.load_uncached(&account.account_id).await?;
+            let snapshot = self.load_installed_replica(account).await?;
             let (active, orphaned) = reconcile_catalog_account(account, snapshot.as_ref())?;
             corrected |= active != account.active_incarnation || account.pending_install.is_some();
             if let Some(orphaned) = orphaned {
@@ -56,50 +55,25 @@ impl Runtime {
                 self.restored_access_state(&account.account_id, &active)
                     .await?
             };
-            // Staging atomically consumed Replace into pending_install. If a lost owner
-            // never reached the Replica replacement, rolling back must restore that intent
-            // instead of admitting the retired old authority through Quick Unlock.
-            let pending_retirement = match &account.pending_install {
-                Some(pending) if pending.expected_active_incarnation.as_ref() == Some(&active) => {
-                    Some(crate::platform_storage::PendingAccountRetirementIntent {
-                        incarnation: active.clone(),
-                        purpose: crate::platform_storage::AccountRetirementPurpose::Replace,
-                    })
-                }
-                _ => account.pending_retirement.clone(),
-            };
             reconciled_accounts.push(DeviceCatalogAccount {
                 account_id: account.account_id.clone(),
                 active_incarnation: Some(active),
-                pending_retirement,
+                removal_pending: account.removal_pending,
                 pending_install: None,
             });
             restored.push((snapshot, access, account_presentation(&metadata)));
         }
 
         let reconciled_catalog = catalog.with_accounts(reconciled_accounts)?;
-        if self
-            .resume_catalog_account_retirements(&reconciled_catalog)
-            .await?
-        {
-            // Fanout changes source Replica revisions. Carry the durable post-retirement rows
-            // into the later private cache instead of republishing the earlier loaded snapshots.
-            for (snapshot, _, _) in &mut restored {
-                let current = self
-                    .replica
-                    .load_uncached(&snapshot.account_id)
-                    .await?
-                    .ok_or_else(|| {
-                        startup_invariant("retirement lost a restored Account Replica")
-                    })?;
-                if current.incarnation != snapshot.incarnation
-                    || current.user_id != snapshot.user_id
-                {
-                    return Err(startup_invariant(
-                        "Account changed during startup retirement",
-                    ));
-                }
-                *snapshot = current;
+        for account in &reconciled_catalog.accounts {
+            // An interrupted removal keeps its Account listed, but only to be removed again.
+            if account.removal_pending {
+                self.pending_teardown
+                    .lock()
+                    .expect("pending teardown lock poisoned")
+                    .insert(&TeardownScope::Account {
+                        account_id: account.account_id.clone(),
+                    });
             }
         }
 
@@ -170,23 +144,26 @@ impl Runtime {
 
     /// One unreadable head must not stop the Account. The catalog and its metadata still say whose
     /// rows these are.
-    async fn restore_missing_head(
+    async fn load_installed_replica(
         &self,
         account: &DeviceCatalogAccount,
-    ) -> Result<(), RuntimeError> {
-        let Some(active) = &account.active_incarnation else {
-            return Ok(());
+    ) -> Result<Option<crate::replica::ReplicaSnapshot>, RuntimeError> {
+        let account_id = &account.account_id;
+        let loaded = self.replica.load_uncached(account_id).await;
+        let (Err(_), Some(active)) = (&loaded, &account.active_incarnation) else {
+            return loaded;
         };
-        let Some(metadata) = self
+        let metadata = self
             .platform_storage
-            .load_account_metadata(&account.account_id, active)
-            .await?
-        else {
-            return Ok(());
+            .load_account_metadata(account_id, active)
+            .await;
+        let Ok(Some(metadata)) = metadata else {
+            return loaded;
         };
         self.replica
-            .restore_missing_head(&account.account_id, &metadata.user_id, active)
-            .await
+            .restore_missing_head(account_id, &metadata.user_id, active)
+            .await?;
+        self.replica.load_uncached(account_id).await
     }
 
     /// Finishes every removal that stopped in its last stage. An Account that still has its Replica
@@ -200,13 +177,12 @@ impl Runtime {
         for account in catalog
             .accounts
             .iter()
-            .filter(|account| account.removal_pending())
+            .filter(|account| account.removal_pending)
         {
             self.ensure_not_closed()?;
-            self.restore_missing_head(account).await?;
             // The Replica goes first in the last stage, so one that is there means nothing of the
             // last stage has happened.
-            let replica = self.replica.load_uncached(&account.account_id).await?;
+            let replica = self.load_installed_replica(account).await?;
             if replica.is_none() && self.forget_account(&account.account_id).await.is_err() {
                 return Err(RuntimeError::new(
                     RuntimeErrorCode::StorageUnavailable,

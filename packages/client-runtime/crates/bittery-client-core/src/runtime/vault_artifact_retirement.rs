@@ -66,17 +66,6 @@ impl Runtime {
             }
             operation_ids.push(preparation.operation_id.clone());
         }
-        // The destination Vault belongs to another Account. Only source Vault identity can
-        // select this Account's workflow, even when both Servers happen to use the same ID.
-        operation_ids.extend(
-            snapshot
-                .cross_account_moves
-                .iter()
-                .filter(|record| {
-                    !record.attachments.is_empty() && vault_ids.contains(&record.source.vault_id)
-                })
-                .map(|record| record.operation_id.clone()),
-        );
         operation_ids.sort();
         operation_ids.dedup();
         if operation_ids.is_empty() {

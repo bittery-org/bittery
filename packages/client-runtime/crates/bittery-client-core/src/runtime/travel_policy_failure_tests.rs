@@ -1322,7 +1322,7 @@ async fn assert_reopened_complete_stage_duty(
             &DeviceCatalogDocument::new(vec![DeviceCatalogAccount {
                 account_id: setup.account.clone(),
                 active_incarnation: Some(expected.incarnation.clone()),
-                pending_retirement: None,
+                removal_pending: false,
                 pending_install: None,
             }])
             .unwrap(),
@@ -1535,7 +1535,7 @@ async fn fresh_owner_keeps_pending_complete_stage_when_no_scope_is_omitted() {
             &DeviceCatalogDocument::new(vec![DeviceCatalogAccount {
                 account_id: setup.account.clone(),
                 active_incarnation: Some(expected.incarnation.clone()),
-                pending_retirement: None,
+                removal_pending: false,
                 pending_install: None,
             }])
             .unwrap(),

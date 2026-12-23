@@ -614,9 +614,7 @@ async fn pending_attachment_cleanup_deletes_expired_reservations_and_storage_obj
 
         let storage = Arc::new(RecordingObjectStorage::succeeding(None));
         assert_eq!(
-            cleanup_pending_attachment_uploads(&app.pool, storage.as_ref())
-                .await
-                .unwrap(),
+            cleanup_pending_attachment_uploads(&app.pool).await.unwrap(),
             1
         );
         delete_unused(&app.pool, storage.as_ref()).await.unwrap();

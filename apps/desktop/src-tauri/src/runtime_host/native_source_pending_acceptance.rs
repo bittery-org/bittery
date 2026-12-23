@@ -63,7 +63,6 @@ impl PendingMove {
                 account_id: account.clone(),
                 item_id: item.item_id.clone(),
                 target_vault_id: target.clone(),
-                target_account_id: None,
             },
         )
         .await?

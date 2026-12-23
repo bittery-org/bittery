@@ -308,7 +308,7 @@ fn run_sync_event_pruning(context: JobContext) -> JobFuture {
 
 fn run_pending_attachment_cleanup(context: JobContext) -> JobFuture {
     Box::pin(async move {
-        cleanup_pending_attachment_uploads(&context.pool, context.storage.as_ref()).await?;
+        cleanup_pending_attachment_uploads(&context.pool).await?;
         cleanup_attachment_move_staging(&context.pool, context.storage.as_ref()).await?;
         Ok(())
     })

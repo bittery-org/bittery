@@ -315,17 +315,14 @@ async fn object_storage_is_asked_outside_the_write_order() {
                 Method::POST,
                 "/api/v1/items/vault_active_item/attachment-uploads",
                 Some(json!({
-                    "fileName": "file", "contentType": "application/octet-stream", "fileSize": 4,
-                    "durableUpload": {
-                        "attachmentId": "attachment_upload", "ciphertextSha256": "a".repeat(64)
-                    }
+                    "fileName": "file", "contentType": "application/octet-stream", "fileSize": 4
                 })),
                 headers.clone(),
             )
             .await;
         assert_eq!(grant.status, StatusCode::OK, "{}", grant.body);
         let register = json!({
-            "attachmentId": "attachment_upload", "storageKey": grant.body["key"], "fileSize": 4,
+            "attachmentId": grant.body["attachmentId"], "storageKey": grant.body["key"], "fileSize": 4,
             "encryptedAttachmentKey": "key", "attachmentKeyIv": "iv",
             "attachmentKeyAlgorithm": "AES-GCM-AAD-V1", "envelopeVersion": 1,
             "encryptedName": "name", "encryptionIv": "iv",
@@ -538,7 +535,7 @@ async fn an_upload_that_was_never_registered_leaves_no_file_behind() {
 
 /// Runs the scheduled jobs after every waiting period.
 async fn run_cleanup(pool: &sqlx::PgPool, storage: &RecordingObjectStorage) {
-    crate::jobs::sql::cleanup_pending_attachment_uploads(pool, storage)
+    crate::jobs::sql::cleanup_pending_attachment_uploads(pool)
         .await
         .unwrap();
     query("UPDATE stored_object_cleanup SET due_at = now()")
@@ -574,57 +571,6 @@ async fn a_deleted_team_takes_its_picture_along() {
             run_cleanup(&app.pool, &storage).await;
 
             assert_eq!(deletions(&storage), ["teams/team/picture"]);
-        },
-    )
-    .await;
-}
-
-/// The job waits for the storage service while somebody deletes the Item of that upload.
-#[tokio::test]
-async fn the_upload_cleanup_holds_no_lock_while_the_storage_service_is_silent() {
-    with_api_test_app_state(
-        "silent_upload_cleanup",
-        |state| state.with_object_storage(Arc::new(RecordingObjectStorage::succeeding(None))),
-        |app| async move {
-            build_vault_router_fixture(&app.pool).await;
-            let session = app.issue_session("vault_owner_user").await;
-            let grant = app
-                .api_json(
-                    Method::POST,
-                    "/api/v1/items/vault_active_item/attachment-uploads",
-                    Some(json!({
-                        "fileName": "file", "contentType": "application/octet-stream", "fileSize": 4,
-                        "durableUpload": {
-                            "attachmentId": "attachment_upload", "ciphertextSha256": "a".repeat(64)
-                        }
-                    })),
-                    authenticated_json_headers(&session.token),
-                )
-                .await;
-            assert_eq!(grant.status, StatusCode::OK, "{}", grant.body);
-            query("UPDATE pending_attachment_upload SET expires_at = now(), next_cleanup_at = now()")
-                .execute(&app.pool)
-                .await
-                .unwrap();
-            let storage = Arc::new(RecordingObjectStorage::silent());
-            let (pool, silent) = (app.pool.clone(), storage.clone());
-            let job = tokio::spawn(async move {
-                crate::jobs::sql::cleanup_pending_attachment_uploads(&pool, silent.as_ref())
-                    .await
-                    .map_err(|error| error.to_string())
-            });
-            while storage.calls().is_empty() {
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-
-            let deleted = tokio::time::timeout(
-                Duration::from_secs(3),
-                query("DELETE FROM item WHERE id = 'vault_active_item'").execute(&app.pool),
-            )
-            .await;
-
-            job.abort();
-            deleted.expect("the deletion should not wait").unwrap();
         },
     )
     .await;

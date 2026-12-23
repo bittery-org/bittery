@@ -11,6 +11,7 @@ use super::{
     persistence_contract::{
         snapshot_rows, ExpectedReplicaHead, PreparedReplicaCommit, PreparedReplicaInstall,
         PreparedReplicaWrite, ReplicaHead, ReplicaStore, StoredAccount, StoredReplicaRow,
+        LOST_CHANGES_METADATA_ID,
     },
 };
 use crate::{replica::persistence_contract::ExpectedReplicaInstall, AccountId, RuntimeError};
@@ -72,9 +73,7 @@ fn readable_rows(
         }
         let record_id = row.key.record_id.clone();
         match row.store {
-            ReplicaStore::Operations
-            | ReplicaStore::CrossAccountMoves
-            | ReplicaStore::AttachmentMovePreparations => {
+            ReplicaStore::Operations | ReplicaStore::AttachmentMovePreparations => {
                 lost.insert(record_id);
             }
             // Without its key the link of an unsent share can never be shown.
@@ -86,6 +85,10 @@ fn readable_rows(
             ReplicaStore::OptimisticItems => lost_overlays.push(record_id),
             ReplicaStore::OperationReceipts | ReplicaStore::RotationAttempts => {}
             ReplicaStore::AuthorityVaults | ReplicaStore::AuthorityItems => lost_items = true,
+            // The notice itself. How many it counted is gone, but not that something was lost.
+            ReplicaStore::ReplicaMetadata if record_id == LOST_CHANGES_METADATA_ID => {
+                lost.insert(record_id);
+            }
             ReplicaStore::ReplicaMetadata
             | ReplicaStore::BootstrapGenerations
             | ReplicaStore::BootstrapPages => lost_control = true,

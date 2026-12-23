@@ -1,10 +1,9 @@
 use super::domain::{
     apply_plan, AccountReplica, AttachmentMovePreparationRecord, AuthorityItemRecord,
     AuthorityVaultRecord, BootstrapAuthority, BootstrapGenerationId, BootstrapGenerationRecord,
-    BootstrapPageReceipt, CrossAccountMoveRecord, GuardedCommitPlan, ObservedOutcome,
-    OperationReceiptRecord, OperationRecord, PlanMutation, PlanResult,
-    ProtectedShareCapabilityRecord, ReplicaItemRecord, ReplicaSnapshot, ReplicaState,
-    RotationAttemptRecord, SyncCursor,
+    BootstrapPageReceipt, GuardedCommitPlan, ObservedOutcome, OperationReceiptRecord,
+    OperationRecord, PlanMutation, PlanResult, ProtectedShareCapabilityRecord, ReplicaItemRecord,
+    ReplicaSnapshot, ReplicaState, RotationAttemptRecord, SyncCursor,
 };
 use crate::wire::decimal_u64;
 use crate::{protocol::Incarnation, AccountId, RuntimeError, RuntimeErrorCode};
@@ -42,7 +41,6 @@ where
 pub enum ReplicaStore {
     OptimisticItems,
     Operations,
-    CrossAccountMoves,
     AttachmentMovePreparations,
     ShareCapabilities,
     OperationReceipts,
@@ -394,10 +392,6 @@ pub(super) fn prepare_commit(
             mutation,
             PlanMutation::RetireVaults { .. }
                 | PlanMutation::CompleteVaultRetirements { .. }
-                | PlanMutation::AdmitCrossAccountMove { .. }
-                | PlanMutation::AdvanceCrossAccountMove { .. }
-                | PlanMutation::RetireCrossAccountMoveDestination { .. }
-                | PlanMutation::ReauthorizeCrossAccountMoveDestination { .. }
                 | PlanMutation::CommitAttachmentAuthority { .. }
                 | PlanMutation::BindRotationStart { .. }
                 | PlanMutation::ReconcileRotationStart { .. }
@@ -601,11 +595,7 @@ pub(super) fn prepare_commit(
                     record_id: operation_id.clone(),
                 },
             },
-            PlanMutation::AdmitCrossAccountMove { .. }
-            | PlanMutation::AdvanceCrossAccountMove { .. }
-            | PlanMutation::RetireCrossAccountMoveDestination { .. }
-            | PlanMutation::ReauthorizeCrossAccountMoveDestination { .. }
-            | PlanMutation::RetireVaults { .. }
+            PlanMutation::RetireVaults { .. }
             | PlanMutation::CompleteVaultRetirements { .. }
             | PlanMutation::ReconcileAppliedCreate { .. }
             | PlanMutation::ReconcileItemMutation { .. }
@@ -768,7 +758,6 @@ pub(crate) fn snapshot_rows(
     let mut rows = Vec::with_capacity(
         snapshot.items.len()
             + snapshot.operations.len()
-            + snapshot.cross_account_moves.len()
             + snapshot.share_capabilities.len()
             + snapshot.attachment_move_preparations.len()
             + snapshot.receipts.len()
@@ -789,14 +778,6 @@ pub(crate) fn snapshot_rows(
             &snapshot.account_id,
             &operation.operation_id,
             &operation,
-        )?);
-    }
-    for record in snapshot.cross_account_moves {
-        rows.push(stored_row(
-            ReplicaStore::CrossAccountMoves,
-            &snapshot.account_id,
-            &record.operation_id,
-            &record,
         )?);
     }
     for capability in snapshot.share_capabilities {
@@ -917,7 +898,6 @@ impl StoredAccount {
                 lock_epoch: head.lock_epoch,
                 items: HashMap::new(),
                 operations: HashMap::new(),
-                cross_account_moves: HashMap::new(),
                 share_capabilities: HashMap::new(),
                 attachment_move_preparations: HashMap::new(),
                 receipts: HashMap::new(),
@@ -964,22 +944,6 @@ impl StoredAccount {
                     .is_some()
                 {
                     return Err(replica_invariant("Replica operation row key is duplicated"));
-                }
-            }
-            ReplicaStore::CrossAccountMoves => {
-                let record: CrossAccountMoveRecord = serde_json::from_str(&row.payload_json)
-                    .map_err(|_| {
-                        replica_invariant("Replica Cross-Account Move payload is invalid")
-                    })?;
-                if record.operation_id != row.key.record_id
-                    || account
-                        .cross_account_moves
-                        .insert(record.operation_id.clone(), record)
-                        .is_some()
-                {
-                    return Err(replica_invariant(
-                        "Replica Cross-Account Move key differs or is duplicated",
-                    ));
                 }
             }
             ReplicaStore::AttachmentMovePreparations => {
@@ -1212,7 +1176,7 @@ pub(super) fn replica_invariant(message: impl Into<String>) -> RuntimeError {
 
 pub(super) const BOOTSTRAP_METADATA_ID: &str = "bootstrap";
 pub(super) const VAULT_RETIREMENTS_METADATA_ID: &str = "vault-retirements";
-const LOST_CHANGES_METADATA_ID: &str = "lost-changes";
+pub(super) const LOST_CHANGES_METADATA_ID: &str = "lost-changes";
 
 /// Unsent changes whose rows could not be read. It stays until the person has seen it.
 #[derive(Serialize, Deserialize)]
@@ -1416,21 +1380,12 @@ pub(super) fn prepare_bootstrap_commit(
             "Bootstrap commit revision does not match the prepared transition",
         ));
     }
-    // Recompute authority-driven work changes against the captured snapshot. Rejected Move
-    // overlays can reconcile to present authority while every workflow proof remains immutable.
+    // Only Vault retirement may change accepted work here, so compute that change again.
     let mut expected = AccountReplica::from_snapshot(current.clone());
     expected.retire_vault_authority(&next.bootstrap.pending_vault_retirements)?;
-    for ((generation, item_id), item) in &next.bootstrap.items {
-        if Some(generation) == next.bootstrap.active_generation.as_ref()
-            && !next.items.iter().any(|overlay| overlay.item_id == *item_id)
-        {
-            expected.reconcile_rejected_move_source(item_id, item.version);
-        }
-    }
     let expected = expected.snapshot();
     if expected.items != next.items
         || expected.operations != next.operations
-        || expected.cross_account_moves != next.cross_account_moves
         || expected.attachment_move_preparations != next.attachment_move_preparations
         || expected.share_capabilities != next.share_capabilities
     {
@@ -1478,7 +1433,6 @@ fn accepted_work_diff(
             row.store,
             ReplicaStore::OptimisticItems
                 | ReplicaStore::Operations
-                | ReplicaStore::CrossAccountMoves
                 | ReplicaStore::AttachmentMovePreparations
                 | ReplicaStore::ShareCapabilities
                 | ReplicaStore::OperationReceipts

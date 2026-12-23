@@ -765,10 +765,6 @@ fn independent_identity_allowed(state: &AuthorityState, server_url: &str, user_i
 }
 
 impl NativeAuthorityState {
-    pub(super) fn owner_incarnation(&self) -> &str {
-        &self.owner
-    }
-
     #[cfg(test)]
     pub(super) fn retirement_is_running(&self, account: &AccountId) -> bool {
         self.state

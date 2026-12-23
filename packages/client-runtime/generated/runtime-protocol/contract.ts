@@ -203,9 +203,6 @@ type: "vaultMemberRoleUpdated"
 userId: string
 vaultId: string
 } | {
-guard: CrossAccountMoveResumeGuard
-type: "crossAccountMoveResumePrepared"
-} | {
 scope: string
 type: "recipientKeyScope"
 } | {
@@ -484,34 +481,6 @@ type: "authoritative"
 } | {
 operationId: string
 type: "acceptedOverlay"
-})
-export type CrossAccountMoveDisposition = ({
-type: "ready"
-} | {
-reason: CrossAccountMoveWaitingReason
-type: "waiting"
-} | {
-reason: CrossAccountMoveBlockedReason
-type: "blocked"
-} | {
-code: string
-type: "rejected"
-})
-export type CrossAccountMoveWaitingReason = ("accountLocked" | "offline" | "policyVerificationPending" | "accessUnavailable" | "attachmentAccessDenied" | "attachmentQuotaExceeded" | "attachmentSizeRejected")
-export type CrossAccountMoveBlockedReason = ("destinationRetired" | "sourceChanged" | "targetChanged" | "missingProof" | "missingArtifact")
-export type CrossAccountMovePhase = ({
-type: "targetCreate"
-} | {
-nextIndex: number
-type: "attachments"
-} | {
-type: "sourceTrash"
-} | {
-type: "sourceDelete"
-} | {
-type: "completed"
-} | {
-type: "rejected"
 })
 export type OperationProjectionKind = ("createVault" | "updateVault" | "deleteVault" | "createItem" | "updateItem" | "setItemFavorite" | "trashItem" | "restoreItem" | "moveItem" | "permanentlyDeleteItem" | "createShare" | "importItems" | "createVaultMemberRemovalRotationPlans" | "finalizeVaultMemberRemovalRotationPlans" | "createTeamLeaveRotationPlans" | "finalizeTeamLeaveRotationPlans" | "createTeamMemberRemovalRotationPlans" | "finalizeTeamMemberRemovalRotationPlans")
 export type OperationResolution = ("pending" | "applied" | "rejected")
@@ -841,18 +810,8 @@ type: "restoreItem"
 } | {
 accountId: string
 itemId: string
-targetAccountId?: (string | null)
 targetVaultId: string
 type: "moveItem"
-} | {
-accountId: string
-expectedBindingRevision: string
-operationId: string
-targetAccountId: string
-type: "prepareCrossAccountMoveResume"
-} | {
-guard: CrossAccountMoveResumeGuard
-type: "resumeCrossAccountMove"
 } | {
 accountId: string
 itemId: string
@@ -1226,21 +1185,6 @@ fullIp: (string | null)
 fullUserAgent: (string | null)
 maskedIp: (string | null)
 maskedUserAgent: (string | null)
-}
-/**
- * Stateless stale-input evidence. Both Accounts and current Server authority are still checked.
- */
-export interface CrossAccountMoveResumeGuard {
-accountId: string
-bindingRevision: string
-operationId: string
-ownerIncarnation: string
-sourceIncarnation: string
-sourceLockEpoch: string
-sourceReplicaRevision: string
-targetAccountId: string
-targetIncarnation: string
-targetLockEpoch: string
 }
 /**
  * Presentation of verified durable metadata; timestamps retain decimal millisecond wire values.
@@ -1645,21 +1589,12 @@ export interface OperationProjection {
  * Terminal receipts do not retain historical scheduling diagnostics.
  */
 attemptCount: (string | null)
-crossAccountMove?: (CrossAccountMoveProjection | null)
 importedCount: (number | null)
 kind: OperationProjectionKind
 nextAttemptAtMs: (string | null)
 operationId: string
 rejectionCode: (string | null)
 resolution: OperationResolution
-}
-export interface CrossAccountMoveProjection {
-destinationServerUrl: string
-destinationUserId: string
-destinationVaultId: string
-disposition: CrossAccountMoveDisposition
-phase: CrossAccountMovePhase
-sourceVisible: boolean
 }
 export interface PendingShareResultsProjection {
 accountId: string

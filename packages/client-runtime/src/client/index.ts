@@ -200,14 +200,6 @@ export type MoveItemInput = Omit<
 	Extract<RuntimeRequest, { type: "moveItem" }>,
 	"type"
 >;
-export type PrepareCrossAccountMoveResumeInput = Omit<
-	Extract<RuntimeRequest, { type: "prepareCrossAccountMoveResume" }>,
-	"type"
->;
-export type CrossAccountMoveResumeGuard = Extract<
-	RuntimeResponse,
-	{ type: "crossAccountMoveResumePrepared" }
->["guard"];
 export type PermanentlyDeleteItemInput = Omit<
 	Extract<RuntimeRequest, { type: "permanentlyDeleteItem" }>,
 	"type"
@@ -809,14 +801,6 @@ export interface RuntimeClient {
 		input: MoveItemInput,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeAccepted>;
-	prepareCrossAccountMoveResume(
-		input: PrepareCrossAccountMoveResumeInput,
-		options?: RuntimeCallOptions,
-	): Promise<CrossAccountMoveResumeGuard>;
-	resumeCrossAccountMove(
-		guard: CrossAccountMoveResumeGuard,
-		options?: RuntimeCallOptions,
-	): Promise<RuntimeAccepted>;
 	permanentlyDeleteItem(
 		input: PermanentlyDeleteItemInput,
 		options?: RuntimeCallOptions,
@@ -1413,23 +1397,6 @@ export function createRuntimeClient(
 		async moveItem(input, callOptions) {
 			return accepted(
 				await call({ type: "moveItem", ...input }, "accepted", callOptions),
-			);
-		},
-		async prepareCrossAccountMoveResume(input, callOptions) {
-			const { guard } = await call(
-				{ type: "prepareCrossAccountMoveResume", ...input },
-				"crossAccountMoveResumePrepared",
-				callOptions,
-			);
-			return guard;
-		},
-		async resumeCrossAccountMove(guard, callOptions) {
-			return accepted(
-				await call(
-					{ type: "resumeCrossAccountMove", guard },
-					"accepted",
-					callOptions,
-				),
 			);
 		},
 		async permanentlyDeleteItem(input, callOptions) {

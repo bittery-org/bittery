@@ -1,9 +1,6 @@
 use super::installation_commit::{InstallationCommitFailure, InstallationDocuments};
 use super::*;
 
-#[path = "catalog_retirement.rs"]
-mod catalog_retirement;
-
 impl Runtime {
     /// Guarded public Sign-in, polled without the ordinary request dispatcher's frame.
     pub(super) async fn sign_in(
@@ -240,7 +237,7 @@ impl Runtime {
             &verified.normalized_server_url,
             &verified.user.id,
         )?;
-        let mut original_catalog = self.platform_storage.load_device_catalog().await?;
+        let original_catalog = self.platform_storage.load_device_catalog().await?;
         let catalog = original_catalog
             .clone()
             .unwrap_or(DeviceCatalogDocument::new(Vec::new())?);
@@ -295,8 +292,7 @@ impl Runtime {
                 "generated Account identity collides with the Device catalog",
             ));
         }
-        // Only this already-verified path may retry Replace. Remove and Device Wipe still
-        // refuse installation before any write, while ordinary work sees both purposes as gated.
+        // A pending removal or Device Wipe refuses installation before any write.
         self.reject_installation_during_account_removal(&account_id)?;
         let previous_metadata = active_metadata.get(&account_id);
         let existing_catalog_account = catalog
@@ -320,25 +316,8 @@ impl Runtime {
             ));
         }
 
-        let mut execution_accounts = if is_replacement {
-            catalog
-                .accounts
-                .iter()
-                .map(|account| account.account_id.clone())
-                .collect::<Vec<_>>()
-        } else {
-            vec![account_id.clone()]
-        };
-        execution_accounts.sort();
-        execution_accounts.dedup();
-        let execution_locks = execution_accounts
-            .iter()
-            .map(|account| self.account_execution_lock(account))
-            .collect::<Result<Vec<_>, _>>()?;
-        let mut execution_guards = Vec::with_capacity(execution_locks.len());
-        for lock in &execution_locks {
-            execution_guards.push(lock.lock().await);
-        }
+        let execution_lock = self.account_execution_lock(&account_id)?;
+        let execution_guard = execution_lock.lock().await;
         self.ensure_open()?;
         let previous_snapshot = self.replica.snapshot(&account_id);
         match (&expected_active_incarnation, &previous_snapshot) {
@@ -367,31 +346,8 @@ impl Runtime {
             clock,
         )?;
 
-        let installed = async {
-            if let Some(retired_incarnation) = &expected_active_incarnation {
-                self.gate_catalog_account_retirement(
-                    &account_id,
-                    crate::platform_storage::AccountRetirementPurpose::Replace,
-                );
-                let marked = self
-                    .mark_catalog_account_retirement(
-                        &catalog,
-                        &account_id,
-                        crate::platform_storage::AccountRetirementPurpose::Replace,
-                    )
-                    .await
-                    .map_err(InstallationCommitFailure::BeforeReplica)?;
-                self.retire_cross_account_destination_bindings(
-                    &marked,
-                    &account_id,
-                    retired_incarnation,
-                )
-                .await
-                .map_err(InstallationCommitFailure::BeforeReplica)?;
-                // A pre-Replica rollback must preserve the already committed retirement intent.
-                original_catalog = Some(marked);
-            }
-            self.persist_account_installation(
+        let installed = self
+            .persist_account_installation(
                 original_catalog.as_ref(),
                 previous_snapshot.as_ref(),
                 InstallationDocuments {
@@ -400,13 +356,11 @@ impl Runtime {
                     current_session: Some(&prepared.current_session),
                 },
             )
-            .await
-        }
-        .await;
+            .await;
         let installed_snapshot = match installed {
             Ok(snapshot) => snapshot,
             Err(InstallationCommitFailure::BeforeReplica(error)) => {
-                drop(execution_guards);
+                drop(execution_guard);
                 drop(catalog_guard);
                 self.publish_all_unless_closed();
                 return Err(error);
@@ -416,7 +370,7 @@ impl Runtime {
                     snapshot.map(|snapshot| *snapshot),
                     &account_id,
                 );
-                drop(execution_guards);
+                drop(execution_guard);
                 drop(catalog_guard);
                 finish_generation_fence(invalidated);
                 self.publish_all_unless_closed();
@@ -436,7 +390,7 @@ impl Runtime {
             Ok((first_invalidated, _)) => {
                 let invalidated =
                     self.fence_authenticated_installation(Some(installed_snapshot), &account_id);
-                drop(execution_guards);
+                drop(execution_guard);
                 drop(catalog_guard);
                 finish_generation_fence(first_invalidated);
                 finish_generation_fence(invalidated);
@@ -449,15 +403,14 @@ impl Runtime {
             Err(error) => {
                 let invalidated =
                     self.fence_authenticated_installation(Some(installed_snapshot), &account_id);
-                drop(execution_guards);
+                drop(execution_guard);
                 drop(catalog_guard);
                 finish_generation_fence(invalidated);
                 self.publish_all_unless_closed();
                 return Err(error);
             }
         };
-        self.complete_catalog_account_replacement(&account_id);
-        drop(execution_guards);
+        drop(execution_guard);
         drop(catalog_guard);
         finish_generation_fence(invalidated);
         self.publish_all_unless_closed();

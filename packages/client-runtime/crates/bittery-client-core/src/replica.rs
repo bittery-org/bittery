@@ -31,36 +31,29 @@ use domain::AccountReplica;
     reason = "closed Replica types are re-exported for Runtime"
 )]
 pub(crate) use domain::{
-    attachment_move_artifact_ref, attachment_move_intent_fingerprint,
-    attachment_registration_matches, create_item_fingerprint, create_vault_fingerprint,
-    create_vault_request, cross_account_item_matches, cross_account_item_metadata_matches,
-    encode_component, import_items_fingerprint, import_items_path, item_operation_fingerprint,
-    rotation_plan_digest, share_operation_fingerprint, team_leave_finalize_operation,
-    team_leave_start_operation, validate_authority_page, validate_create_vault_text_fields,
-    validate_vault_update_fields, vault_deletion_fingerprint, vault_update_fields,
-    vault_update_fingerprint, AbandonBootstrapPlan, AttachmentMoveArtifactRef,
-    AttachmentMovePreparationRecord, AttachmentMoveProgress, AttachmentMoveRecovery,
-    AttachmentMoveUploadState, AuthorityAttachmentRecord, AuthorityItemCategory,
-    AuthorityItemRecord, AuthorityVaultRecord, AuthorityVaultRole, AuthorityVaultType,
-    BeginBootstrapPlan, BootstrapAuthority, BootstrapAuthoritySnapshot, BootstrapContinuation,
-    BootstrapGenerationId, BootstrapGuard, BootstrapPageCursor, BootstrapPageIdentity,
-    BootstrapPhase, CreateVaultOperationRejectionCode, CrossAccountMoveAttachmentCheckpoint,
-    CrossAccountMoveAttachmentEvidence, CrossAccountMoveAttachmentProgress,
-    CrossAccountMoveAttachmentRegistration, CrossAccountMoveBindingStatus,
-    CrossAccountMoveBlockedReason, CrossAccountMoveChild, CrossAccountMoveDestinationBinding,
-    CrossAccountMoveDisposition, CrossAccountMoveEndpoint, CrossAccountMoveIdentity,
-    CrossAccountMoveItemOperation, CrossAccountMoveRecord, CrossAccountMoveSourceAuthority,
-    CrossAccountMoveStage, CrossAccountMoveStep, CrossAccountMoveWaitingReason, CursorAdvance,
-    ForegroundAttachmentCommitPlan, ForegroundAttachmentCommitResult, GuardedCommitPlan,
-    ImmutableHttpRequest, ImportItemsOperationRejectionCode, MarkRefreshRequiredPlan,
-    ObservedOutcome, OperationKind, OperationOutcomeResult, OperationReceiptRecord,
-    OperationRecord, OperationRejectionCode, OperationSchedulingState, PlanMutation, PlanResult,
-    PreparedMoveAttachment, PromoteBootstrapPlan, ProtectedShareCapabilityRecord,
-    RecomputedPlanResult, ReplicaItemRecord, ReplicaSnapshot, ReplicaState, ResourceRef,
-    RotationAttemptPhase, RotationAttemptRecord, RotationFinalizeRejectionCode, RotationIntent,
-    RotationMemberRecord, RotationPlanRecord, RotationResultRecord, RotationStaleDetails,
-    RotationStaleReason, RotationStartRejectionCode, Sha256Fingerprint, StageBootstrapPagePlan,
-    StageBootstrapPageResult, SyncCursor, VaultMutationOperationRejectionCode, MAX_IMPORT_ITEMS,
+    attachment_move_artifact_ref, attachment_move_intent_fingerprint, create_item_fingerprint,
+    create_vault_fingerprint, create_vault_request, encode_component, import_items_fingerprint,
+    import_items_path, item_operation_fingerprint, rotation_plan_digest,
+    share_operation_fingerprint, team_leave_finalize_operation, team_leave_start_operation,
+    validate_authority_page, validate_create_vault_text_fields, validate_vault_update_fields,
+    vault_deletion_fingerprint, vault_update_fields, vault_update_fingerprint,
+    AbandonBootstrapPlan, AttachmentMoveArtifactRef, AttachmentMovePreparationRecord,
+    AttachmentMoveProgress, AttachmentMoveRecovery, AttachmentMoveUploadState,
+    AuthorityAttachmentRecord, AuthorityItemCategory, AuthorityItemRecord, AuthorityVaultRecord,
+    AuthorityVaultRole, AuthorityVaultType, BeginBootstrapPlan, BootstrapAuthority,
+    BootstrapAuthoritySnapshot, BootstrapContinuation, BootstrapGenerationId, BootstrapGuard,
+    BootstrapPageCursor, BootstrapPageIdentity, BootstrapPhase, CreateVaultOperationRejectionCode,
+    CursorAdvance, ForegroundAttachmentCommitPlan, ForegroundAttachmentCommitResult,
+    GuardedCommitPlan, ImmutableHttpRequest, ImportItemsOperationRejectionCode,
+    MarkRefreshRequiredPlan, ObservedOutcome, OperationKind, OperationOutcomeResult,
+    OperationReceiptRecord, OperationRecord, OperationRejectionCode, OperationSchedulingState,
+    PlanMutation, PlanResult, PreparedMoveAttachment, PromoteBootstrapPlan,
+    ProtectedShareCapabilityRecord, RecomputedPlanResult, ReplicaItemRecord, ReplicaSnapshot,
+    ReplicaState, ResourceRef, RotationAttemptPhase, RotationAttemptRecord,
+    RotationFinalizeRejectionCode, RotationIntent, RotationMemberRecord, RotationPlanRecord,
+    RotationResultRecord, RotationStaleDetails, RotationStaleReason, RotationStartRejectionCode,
+    Sha256Fingerprint, StageBootstrapPagePlan, StageBootstrapPageResult, SyncCursor,
+    VaultMutationOperationRejectionCode, MAX_IMPORT_ITEMS,
 };
 
 #[cfg(feature = "generators")]
@@ -1361,9 +1354,7 @@ impl Replica {
             .filter(|row| {
                 matches!(
                     row.store,
-                    ReplicaStore::Operations
-                        | ReplicaStore::CrossAccountMoves
-                        | ReplicaStore::AttachmentMovePreparations
+                    ReplicaStore::Operations | ReplicaStore::AttachmentMovePreparations
                 )
             })
             .map(|row| row.key.record_id.clone())
@@ -2136,7 +2127,6 @@ fn same_replica_rows(current: Option<&ReplicaSnapshot>, next: &ReplicaSnapshot) 
     let Some(current) = current else {
         return next.items.is_empty()
             && next.operations.is_empty()
-            && next.cross_account_moves.is_empty()
             && next.share_capabilities.is_empty()
             && next.attachment_move_preparations.is_empty()
             && next.receipts.is_empty()
@@ -2192,19 +2182,7 @@ fn same_replica_rows(current: Option<&ReplicaSnapshot>, next: &ReplicaSnapshot) 
         .iter()
         .map(|receipt| (&receipt.operation_id, receipt))
         .collect();
-    let current_cross_moves: HashMap<_, _> = current
-        .cross_account_moves
-        .iter()
-        .map(|record| (&record.operation_id, record))
-        .collect();
-    let next_cross_moves: HashMap<_, _> = next
-        .cross_account_moves
-        .iter()
-        .map(|record| (&record.operation_id, record))
-        .collect();
-    current_cross_moves == next_cross_moves
-        && current.bootstrap.policy_verification_pending
-            == next.bootstrap.policy_verification_pending
+    current.bootstrap.policy_verification_pending == next.bootstrap.policy_verification_pending
         && current.bootstrap.pending_vault_retirements == next.bootstrap.pending_vault_retirements
         && current_items == next_items
         && current_operations == next_operations
@@ -2256,7 +2234,6 @@ impl InMemoryReplica {
                 lock_epoch: 0,
                 items: HashMap::new(),
                 operations: HashMap::new(),
-                cross_account_moves: HashMap::new(),
                 share_capabilities: HashMap::new(),
                 attachment_move_preparations: HashMap::new(),
                 receipts: HashMap::new(),
@@ -2617,7 +2594,6 @@ impl ReplicaPersistence for InMemoryReplica {
                                 lock_epoch: head.lock_epoch,
                                 items: HashMap::new(),
                                 operations: HashMap::new(),
-                                cross_account_moves: HashMap::new(),
                                 share_capabilities: HashMap::new(),
                                 attachment_move_preparations: HashMap::new(),
                                 receipts: HashMap::new(),
@@ -3153,7 +3129,6 @@ mod persistence_contract_tests {
                     lock_epoch: 0,
                     items: vec![item("account-1", "item-1", "operation-1")],
                     operations: vec![operation("operation-1", "item-1")],
-                    cross_account_moves: Vec::new(),
                     share_capabilities: vec![],
                     attachment_move_preparations: vec![],
                     receipts: vec![],
@@ -3192,7 +3167,6 @@ mod persistence_contract_tests {
                 lock_epoch: 0,
                 items: vec![item("account-1", "item-1", "operation-1")],
                 operations: vec![operation("operation-1", "item-1")],
-                cross_account_moves: Vec::new(),
                 share_capabilities: vec![],
                 attachment_move_preparations: vec![],
                 receipts: vec![],
@@ -3571,7 +3545,6 @@ mod persistence_contract_tests {
                 lock_epoch: 0,
                 items: vec![],
                 operations: vec![operation("operation-1", "item-1")],
-                cross_account_moves: Vec::new(),
                 share_capabilities: vec![],
                 attachment_move_preparations: vec![],
                 receipts: vec![],
@@ -3696,7 +3669,6 @@ mod persistence_contract_tests {
             lock_epoch: 0,
             items: vec![],
             operations: vec![operation("operation-old", "item-old")],
-            cross_account_moves: Vec::new(),
             share_capabilities: vec![],
             attachment_move_preparations: vec![],
             receipts: vec![],
