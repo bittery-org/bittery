@@ -28,7 +28,6 @@ import { storage } from "@/lib/storage";
 import { useI18n } from "@/providers/i18n-provider";
 import { useQueryInvalidator } from "@/providers/sync-provider";
 import { AddAccountDialog } from "./add-account-dialog";
-import { DeviceSetupDialog } from "./device-setup-dialog";
 import { RemoveAccountDialog } from "./remove-account-dialog";
 import { SettingsDialog } from "./settings-dialog";
 
@@ -47,7 +46,6 @@ export function AccountSwitcher() {
 	const [accountToRemove, setAccountToRemove] = useState<string | null>(null);
 	const [showSettings, setShowSettings] = useState(false);
 	const [showAddAccount, setShowAddAccount] = useState(false);
-	const [showDeviceSetup, setShowDeviceSetup] = useState(false);
 	const [showManageAccounts, setShowManageAccounts] = useState(false);
 
 	const accountsData = accounts;
@@ -123,10 +121,6 @@ export function AccountSwitcher() {
 
 	const handleSettings = () => {
 		setShowSettings(true);
-	};
-
-	const handleSetupAnotherDevice = () => {
-		setShowDeviceSetup(true);
 	};
 
 	const handleManageAccounts = () => {
@@ -227,8 +221,6 @@ export function AccountSwitcher() {
 					noAccountsAdded:
 						m.vaults_sidebar_account_switcher_menu_no_accounts_added(),
 					addAccountLabel: m.vaults_sidebar_account_switcher_menu_add_account(),
-					setupAnotherDeviceLabel:
-						m.vaults_sidebar_account_switcher_menu_setup_another_device(),
 					settingsLabel: m.nav_menu_settings(),
 					lockAllAccountsLabel:
 						m.vaults_sidebar_account_switcher_menu_lock_all_accounts(),
@@ -243,8 +235,6 @@ export function AccountSwitcher() {
 				showAddAccount={true}
 				showSettings={true}
 				onSettings={handleSettings}
-				showSetupAnotherDevice={true}
-				onSetupAnotherDevice={handleSetupAnotherDevice}
 				trigger={trigger}
 				align="start"
 			/>
@@ -315,13 +305,6 @@ export function AccountSwitcher() {
 			<AddAccountDialog
 				open={showAddAccount}
 				onOpenChange={setShowAddAccount}
-			/>
-
-			<DeviceSetupDialog
-				open={showDeviceSetup}
-				onOpenChange={setShowDeviceSetup}
-				accounts={accountsData}
-				initialAccountId={activeAccountId}
 			/>
 		</>
 	);

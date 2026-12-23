@@ -167,7 +167,6 @@ export function ExtensionAccountSwitcher() {
 			showAddAccount={!desktopStatus.data?.available}
 			onLockAll={handleLockAll}
 			showLockAll={showLockAll}
-			showSetupAnotherDevice={!desktopStatus.data?.available}
 			isLoading={switchAccount.isPending || isLockingAll}
 			trigger={trigger}
 		/>
