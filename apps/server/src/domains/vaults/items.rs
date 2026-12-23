@@ -21,19 +21,18 @@ use crate::{
     config::DeploymentMode,
     db::events::{
         begin_sync_event_transaction, generate_resource_id, insert_audit_event, insert_sync_event,
-        insert_user_sync_event,
     },
     db::{
-        enums::{OperationRejectionCode, SyncEntityType, SyncEventType},
+        enums::{OperationKind, OperationRejectionCode, SyncEntityType, SyncEventType},
         models::{DbBootstrapItemRow, BOOTSTRAP_ITEM_COLUMNS},
     },
     domains::billing::entitlements::attachments_enabled_for_user,
     domains::operations::{
-        import_items_operation_fingerprint, import_items_rejection_code, ImportItemsAppliedPayload,
-        ImportItemsOperationResult, OperationResolution,
+        begin_operation, finish_operation, operation_fingerprint, Decision, Operation,
+        OperationResolution,
     },
     error::AppError,
-    shared::transaction::{acquire_operation_lock, database_error},
+    shared::transaction::database_error,
 };
 
 pub(crate) async fn list_vault_items_page(
@@ -239,70 +238,31 @@ pub(crate) async fn execute_import_items_operation(
     user_id: &str,
     input: ImportItemsOperationInput,
 ) -> Result<OperationResolution, AppError> {
-    let fingerprint = import_items_operation_fingerprint(&input.vault_id, &input.raw_body);
-    let mut transaction = begin_sync_event_transaction(pool)
+    let transaction = begin_sync_event_transaction(pool)
         .await
         .map_err(|error| database_error(error, "Failed to start Import Operation"))?;
-    acquire_operation_lock(
-        &mut *transaction,
+    let operation = Operation {
+        id: &input.operation_id,
         user_id,
-        &input.operation_id,
-        "Failed to serialize Import Operation",
-    )
-    .await?;
-    if let Some(existing) = query_as::<_, (Vec<u8>,)>(
-        "SELECT request_fingerprint FROM operation_outcome WHERE user_id = $1 AND operation_id = $2",
-    )
-    .bind(user_id)
-    .bind(&input.operation_id)
-    .fetch_optional(&mut *transaction)
-    .await
-    .map_err(|error| database_error(error, "Failed to load Import outcome"))?
-    {
-        if existing.0 != fingerprint {
-            transaction.rollback().await.ok();
-            return Ok(OperationResolution::IdReused);
-        }
-        transaction
-            .commit()
-            .await
-            .map_err(|error| database_error(error, "Failed to replay Import outcome"))?;
-        let outcome =
-            crate::domains::operations::get_operation_outcome(pool, user_id, &input.operation_id)
-                .await?
-                .ok_or_else(|| AppError::internal("Retained Import outcome disappeared"))?;
-        return Ok(OperationResolution::Outcome {
-            outcome,
-            newly_committed: false,
-        });
-    }
-
-    let result = apply_import_items(&mut transaction, user_id, &input, &fingerprint).await?;
-    insert_user_sync_event(
-        &mut transaction,
-        SyncEventType::OperationResolved,
-        &input.operation_id,
-        SyncEntityType::Operation,
-        user_id,
-        1,
-        input.client_id.as_deref(),
-        None,
-    )
-    .await?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| database_error(error, "Failed to commit Import Operation"))?;
-    Ok(OperationResolution::Outcome {
-        outcome: crate::domains::operations::OperationOutcome::new_import_items(
-            input.operation_id,
-            result,
+        kind: OperationKind::ImportItems,
+        fingerprint: operation_fingerprint(
+            OperationKind::ImportItems,
+            "POST /api/v1/vaults/{vaultId}/item-imports",
+            &[&input.vault_id],
+            &input.raw_body,
+            None,
         ),
-        newly_committed: true,
-    })
+        client_id: input.client_id.as_deref(),
+    };
+    let mut transaction = match begin_operation(transaction, &operation).await? {
+        Ok(transaction) => transaction,
+        Err(decided) => return Ok(decided),
+    };
+    let decision = apply_import_items(&mut transaction, user_id, &input).await?;
+    finish_operation(transaction, &operation, decision).await
 }
 
-/// Decides one Import batch inside the caller's Operation transaction and retains the answer.
+/// Decides one Import batch inside the caller's Operation transaction.
 ///
 /// Every refusal here is a terminal semantic rejection, never a transport error: the request was
 /// well formed and authenticated, and the Server decided. Only a database failure leaves through
@@ -311,8 +271,7 @@ async fn apply_import_items(
     transaction: &mut Transaction<'_, Postgres>,
     user_id: &str,
     input: &ImportItemsOperationInput,
-    fingerprint: &[u8; 32],
-) -> Result<ImportItemsOperationResult, AppError> {
+) -> Result<Decision, AppError> {
     let mut rejection = if input
         .items
         .iter()
@@ -391,19 +350,7 @@ async fn apply_import_items(
             Some(json!({ "vaultId": input.vault_id, "code": code.as_str() })),
         )
         .await?;
-        query(
-            "INSERT INTO operation_outcome (user_id, operation_id, operation_kind, request_fingerprint, result_status, rejection_code) VALUES ($1, $2, 'import_items', $3, 'rejected', $4::operation_rejection_code)",
-        )
-        .bind(user_id)
-        .bind(&input.operation_id)
-        .bind(fingerprint.as_slice())
-        .bind(code)
-        .execute(&mut **transaction)
-        .await
-        .map_err(|error| database_error(error, "Failed to retain rejected Import outcome"))?;
-        return Ok(ImportItemsOperationResult::Rejected {
-            code: import_items_rejection_code(code)?,
-        });
+        return Ok(Decision::rejected(code));
     }
 
     let imported_count = input.items.len();
@@ -428,27 +375,10 @@ async fn apply_import_items(
         )
         .await?;
     }
-    let imported_count = i32::try_from(imported_count)
-        .map_err(|_| AppError::internal("Import batch size is out of range"))?;
-    let payload = serde_json::to_value(ImportItemsAppliedPayload {
-        vault_id: input.vault_id.clone(),
-        imported_count,
-    })
-    .map_err(|_| AppError::internal("Failed to encode Import outcome"))?;
-    query(
-        "INSERT INTO operation_outcome (user_id, operation_id, operation_kind, request_fingerprint, result_status, applied_payload) VALUES ($1, $2, 'import_items', $3, 'applied', $4)",
-    )
-    .bind(user_id)
-    .bind(&input.operation_id)
-    .bind(fingerprint.as_slice())
-    .bind(payload)
-    .execute(&mut **transaction)
-    .await
-    .map_err(|error| database_error(error, "Failed to retain applied Import outcome"))?;
-    Ok(ImportItemsOperationResult::Applied {
-        vault_id: input.vault_id.clone(),
-        imported_count,
-    })
+    Ok(Decision::Applied(json!({
+        "vaultId": input.vault_id,
+        "importedCount": imported_count,
+    })))
 }
 
 /// Applies one Item update inside the caller's Operation transaction, or proves why it cannot.

@@ -7739,7 +7739,7 @@
             }
           },
           "409": {
-            "description": "Operation ID reused or concurrent update requires retry",
+            "description": "A concurrent update requires a retry",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7769,7 +7769,7 @@
             }
           },
           "422": {
-            "description": "JSON body does not match the request schema",
+            "description": "Operation ID reused, or JSON body does not match the request schema",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7882,7 +7882,7 @@
             }
           },
           "409": {
-            "description": "Operation ID reused or concurrent update requires retry",
+            "description": "A concurrent update requires a retry",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7912,7 +7912,7 @@
             }
           },
           "422": {
-            "description": "JSON body does not match the request schema",
+            "description": "Operation ID reused, or JSON body does not match the request schema",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -8295,7 +8295,7 @@
             }
           },
           "409": {
-            "description": "Operation ID reused or concurrent update requires retry",
+            "description": "A concurrent update requires a retry",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -8325,7 +8325,7 @@
             }
           },
           "422": {
-            "description": "JSON body does not match the request schema",
+            "description": "Operation ID reused, or JSON body does not match the request schema",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -8446,7 +8446,7 @@
             }
           },
           "409": {
-            "description": "Operation ID reused or concurrent update requires retry",
+            "description": "A concurrent update requires a retry",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -8476,7 +8476,7 @@
             }
           },
           "422": {
-            "description": "JSON body does not match the request schema",
+            "description": "Operation ID reused, or JSON body does not match the request schema",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -9930,7 +9930,7 @@
             }
           },
           "409": {
-            "description": "Operation ID reused or concurrent update requires retry",
+            "description": "A concurrent update requires a retry",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -9960,7 +9960,7 @@
             }
           },
           "422": {
-            "description": "JSON body does not match the request schema",
+            "description": "Operation ID reused, or JSON body does not match the request schema",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10080,7 +10080,7 @@
             }
           },
           "409": {
-            "description": "Operation ID reused or concurrent update requires retry",
+            "description": "A concurrent update requires a retry",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10110,7 +10110,7 @@
             }
           },
           "422": {
-            "description": "JSON body does not match the request schema",
+            "description": "Operation ID reused, or JSON body does not match the request schema",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10216,7 +10216,7 @@
             }
           },
           "409": {
-            "description": "Operation ID reused or concurrent update requires retry",
+            "description": "A concurrent update requires a retry",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10246,7 +10246,7 @@
             }
           },
           "422": {
-            "description": "JSON body does not match the request schema",
+            "description": "Operation ID reused, or JSON body does not match the request schema",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -12709,7 +12709,7 @@
             }
           },
           "409": {
-            "description": "Operation ID reused or concurrent update requires retry",
+            "description": "A concurrent update requires a retry",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -12739,7 +12739,7 @@
             }
           },
           "422": {
-            "description": "JSON body does not match the request schema",
+            "description": "Operation ID reused, or JSON body does not match the request schema",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -12860,7 +12860,7 @@
             }
           },
           "409": {
-            "description": "Operation ID reused or concurrent update requires retry",
+            "description": "A concurrent update requires a retry",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -12890,7 +12890,7 @@
             }
           },
           "422": {
-            "description": "JSON body does not match the request schema",
+            "description": "Operation ID reused, or JSON body does not match the request schema",
             "content": {
               "application/problem+json": {
                 "schema": {

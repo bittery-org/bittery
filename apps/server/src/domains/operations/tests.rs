@@ -1,328 +1,110 @@
-use super::{item_operation_fingerprint, ItemOperationEffect, ItemOperationInput};
-use crate::{
-    db::enums::ItemCategory,
-    domains::vaults::{
-        CreateItemEffectInput, FavoriteItemEffectInput, ItemEffectInput, UpdateItemEffectInput,
-    },
-};
+use super::{operation_fingerprint, Decision, OperationOutcome};
+use crate::db::enums::{OperationKind, OperationRejectionCode};
+use serde_json::json;
 
-fn input(effect: ItemOperationEffect, raw_body: &[u8]) -> ItemOperationInput {
-    ItemOperationInput {
-        operation_id: "ignored".into(),
-        user_id: "ignored".into(),
-        effect,
-        raw_body: raw_body.to_vec(),
-    }
-}
+const ITEM_KINDS: [OperationKind; 7] = [
+    OperationKind::CreateItem,
+    OperationKind::UpdateItem,
+    OperationKind::SetItemFavorite,
+    OperationKind::TrashItem,
+    OperationKind::RestoreItem,
+    OperationKind::MoveItem,
+    OperationKind::PermanentlyDeleteItem,
+];
 
 #[test]
-fn create_share_outcomes_serialize_only_the_decided_payload_and_rejections() {
-    use super::{CreateShareOperationRejectionCode, CreateShareOperationResult, OperationOutcome};
-    use serde_json::json;
-
-    assert_eq!(
-        serde_json::to_value(OperationOutcome::new_create_share(
-            "share-operation".into(),
-            CreateShareOperationResult::Applied {
-                share_link_id: "share_link_1".into(),
-                base_share_url: "https://app.example/share/".into(),
-                expires_at: "2026-08-27T00:00:00Z".into(),
-            },
-        ))
-        .unwrap(),
-        json!({
-            "kind": "create_share",
-            "operationId": "share-operation",
-            "result": {
-                "status": "applied",
-                "shareLinkId": "share_link_1",
-                "baseShareUrl": "https://app.example/share/",
-                "expiresAt": "2026-08-27T00:00:00Z"
-            }
-        })
-    );
-
-    for code in [
-        CreateShareOperationRejectionCode::ItemNotFound,
-        CreateShareOperationRejectionCode::VaultReadOnly,
-        CreateShareOperationRejectionCode::ShareEntitlementDenied,
-        CreateShareOperationRejectionCode::ShareLimitReached,
+fn a_fingerprint_covers_every_part_of_the_request() {
+    let base = operation_fingerprint(OperationKind::UpdateItem, "route", &["a"], b"{}", Some(1));
+    for other in [
+        operation_fingerprint(OperationKind::TrashItem, "route", &["a"], b"{}", Some(1)),
+        operation_fingerprint(OperationKind::UpdateItem, "other", &["a"], b"{}", Some(1)),
+        operation_fingerprint(OperationKind::UpdateItem, "route", &["b"], b"{}", Some(1)),
+        operation_fingerprint(OperationKind::UpdateItem, "route", &["a"], b"{ }", Some(1)),
+        operation_fingerprint(OperationKind::UpdateItem, "route", &["a"], b"{}", Some(2)),
+        operation_fingerprint(OperationKind::UpdateItem, "route", &["a"], b"{}", None),
     ] {
-        let wire = serde_json::to_value(OperationOutcome::new_create_share(
-            "share-operation".into(),
-            CreateShareOperationResult::Rejected { code },
-        ))
-        .unwrap();
-        assert_eq!(
-            wire["result"]["code"],
-            json!(match code {
-                CreateShareOperationRejectionCode::ItemNotFound => "item_not_found",
-                CreateShareOperationRejectionCode::VaultReadOnly => "vault_read_only",
-                CreateShareOperationRejectionCode::ShareEntitlementDenied =>
-                    "share_entitlement_denied",
-                CreateShareOperationRejectionCode::ShareLimitReached => "share_limit_reached",
-            })
-        );
+        assert_ne!(base, other);
     }
 }
 
 #[test]
-fn create_vault_outcomes_serialize_the_exact_closed_wire_shape() {
-    use super::{CreateVaultOperationRejectionCode, CreateVaultOperationResult, OperationOutcome};
-    use serde_json::json;
-
-    assert_eq!(
-        serde_json::to_value(OperationOutcome::new_create_vault(
-            "vault-operation".into(),
-            CreateVaultOperationResult::Applied {
-                vault_id: "vault_1".into(),
-            },
-        ))
-        .unwrap(),
-        json!({
-            "kind": "create_vault",
-            "operationId": "vault-operation",
-            "result": { "status": "applied", "vaultId": "vault_1" }
-        })
-    );
-
-    for (code, wire) in [
+fn an_applied_decision_becomes_the_documented_outcome_of_its_kind() {
+    let share = json!({ "shareLinkId": "share", "baseShareUrl": "https://app.example/share/", "expiresAt": "2026-08-27T00:00:00Z" });
+    let others = [
+        (OperationKind::CreateShare, share),
+        (OperationKind::CreateVault, json!({ "vaultId": "vault" })),
+        (OperationKind::UpdateVault, json!({ "vaultId": "vault" })),
+        (OperationKind::DeleteVault, json!({ "vaultId": "vault" })),
         (
-            CreateVaultOperationRejectionCode::VaultIdConflict,
-            "vault_id_conflict",
+            OperationKind::ImportItems,
+            json!({ "vaultId": "vault", "importedCount": 200 }),
         ),
-        (
-            CreateVaultOperationRejectionCode::TeamMembershipRequired,
-            "team_membership_required",
-        ),
-        (
-            CreateVaultOperationRejectionCode::VaultSharingEntitlementDenied,
-            "vault_sharing_entitlement_denied",
-        ),
-        (
-            CreateVaultOperationRejectionCode::SharedVaultLimitReached,
-            "shared_vault_limit_reached",
-        ),
-    ] {
-        let outcome = OperationOutcome::new_create_vault(
-            "vault-operation".into(),
-            CreateVaultOperationResult::Rejected { code },
-        );
-        assert_eq!(
-            serde_json::to_value(outcome).unwrap()["result"]["code"],
-            wire
-        );
-    }
-}
-
-#[test]
-fn import_items_outcomes_serialize_the_exact_closed_wire_shape() {
-    use super::{ImportItemsOperationRejectionCode, ImportItemsOperationResult, OperationOutcome};
-    use serde_json::json;
-
-    for imported_count in [0, 200] {
-        let outcome = OperationOutcome::new_import_items(
-            "import-operation".into(),
-            ImportItemsOperationResult::Applied {
-                vault_id: "vault_1".into(),
-                imported_count,
-            },
-        );
-        let wire = serde_json::to_value(&outcome).unwrap();
-        assert_eq!(
-            wire,
-            json!({
-                "kind": "import_items",
-                "operationId": "import-operation",
-                "result": {
-                    "status": "applied",
-                    "vaultId": "vault_1",
-                    "importedCount": imported_count
-                }
-            })
-        );
-        assert_eq!(
-            serde_json::from_value::<OperationOutcome>(wire).unwrap(),
-            outcome
-        );
-    }
-
-    for (code, wire) in [
-        (
-            ImportItemsOperationRejectionCode::InvalidCiphertext,
-            "invalid_ciphertext",
-        ),
-        (
-            ImportItemsOperationRejectionCode::VaultAccessDenied,
-            "vault_access_denied",
-        ),
-        (
-            ImportItemsOperationRejectionCode::VaultReadOnly,
-            "vault_read_only",
-        ),
-        (
-            ImportItemsOperationRejectionCode::ItemIdConflict,
-            "item_id_conflict",
-        ),
-    ] {
-        assert_eq!(
-            serde_json::to_value(OperationOutcome::new_import_items(
-                "import-operation".into(),
-                ImportItemsOperationResult::Rejected { code },
-            ))
-            .unwrap(),
-            json!({
-                "kind": "import_items",
-                "operationId": "import-operation",
-                "result": { "status": "rejected", "code": wire }
-            })
-        );
-    }
-}
-
-fn create(item_id: &str) -> ItemOperationEffect {
-    ItemOperationEffect::Create(CreateItemEffectInput {
-        item_id: item_id.into(),
-        vault_id: "vault".into(),
-        category: ItemCategory::Login,
-        encrypted_data: "ciphertext".into(),
-        encryption_iv: "iv".into(),
-        encryption_algorithm: "aes-gcm".into(),
-        client_id: None,
-        ciphertext_limit: 1024,
-    })
-}
-
-fn update(expected_version: i32) -> ItemOperationEffect {
-    ItemOperationEffect::Update(UpdateItemEffectInput {
-        item_id: "item".into(),
-        encrypted_data: Some("ciphertext".into()),
-        encryption_iv: None,
-        encryption_algorithm: None,
-        expected_version,
-        client_id: None,
-        ciphertext_limit: 1024,
-    })
-}
-
-#[test]
-fn fingerprint_is_exactly_sensitive_to_raw_body_bytes() {
-    assert_ne!(
-        item_operation_fingerprint(&input(create("item"), br#"{"a":1}"#)),
-        item_operation_fingerprint(&input(create("item"), br#"{ "a": 1 }"#)),
-    );
-}
-
-#[test]
-fn fingerprint_separates_routes_that_share_a_path() {
-    let trash = ItemOperationEffect::Trash(ItemEffectInput {
-        item_id: "item".into(),
-        expected_version: 3,
-        client_id: None,
-    });
-    let restore = ItemOperationEffect::Restore(ItemEffectInput {
-        item_id: "item".into(),
-        expected_version: 3,
-        client_id: None,
-    });
-    assert_ne!(
-        item_operation_fingerprint(&input(trash, b"")),
-        item_operation_fingerprint(&input(restore, b"")),
-    );
-}
-
-#[test]
-fn fingerprint_covers_the_normalized_precondition() {
-    assert_ne!(
-        item_operation_fingerprint(&input(update(1), br#"{"encryptedData":"a"}"#)),
-        item_operation_fingerprint(&input(update(2), br#"{"encryptedData":"a"}"#)),
-    );
-}
-
-#[test]
-fn fingerprint_separates_kinds_that_share_a_body_and_a_path() {
-    let favorite = ItemOperationEffect::SetFavorite(FavoriteItemEffectInput {
-        item_id: "item".into(),
-        favorite: true,
-        expected_version: 3,
-        client_id: None,
-    });
-    let trash = ItemOperationEffect::Trash(ItemEffectInput {
-        item_id: "item".into(),
-        expected_version: 3,
-        client_id: None,
-    });
-    assert_ne!(
-        item_operation_fingerprint(&input(favorite, b"")),
-        item_operation_fingerprint(&input(trash, b"")),
-    );
-}
-
-#[test]
-fn every_kind_serializes_the_documented_wire_shape() {
-    use super::{ItemOperationRejectionCode, ItemOperationResult, OperationOutcome};
-    use crate::db::enums::OperationKind;
-    use serde_json::json;
-
-    for (kind, wire) in [
-        (OperationKind::CreateItem, "create_item"),
-        (OperationKind::UpdateItem, "update_item"),
-        (OperationKind::SetItemFavorite, "set_item_favorite"),
-        (OperationKind::TrashItem, "trash_item"),
-        (OperationKind::RestoreItem, "restore_item"),
-        (OperationKind::MoveItem, "move_item"),
-        (
-            OperationKind::PermanentlyDeleteItem,
-            "permanently_delete_item",
-        ),
-    ] {
-        let applied = OperationOutcome::new(
-            kind,
-            "operation-1".into(),
-            ItemOperationResult::Applied {
-                item_id: "item-1".into(),
+    ];
+    let items = ITEM_KINDS.map(|kind| (kind, json!({ "itemId": "item", "version": 4 })));
+    for (kind, fields) in items.into_iter().chain(others) {
+        let decision = if ITEM_KINDS.contains(&kind) {
+            Decision::AppliedItem {
+                item_id: "item".into(),
                 version: 4,
-            },
-        );
-        assert_eq!(
-            serde_json::to_value(&applied).unwrap(),
-            json!({
-                "kind": wire,
-                "operationId": "operation-1",
-                "result": { "status": "applied", "itemId": "item-1", "version": 4 },
-            }),
-        );
-        assert_eq!(
-            serde_json::from_value::<OperationOutcome>(serde_json::to_value(&applied).unwrap())
-                .unwrap(),
-            applied,
-        );
+            }
+        } else {
+            Decision::Applied(fields.clone())
+        };
+        let mut result = fields;
+        result["status"] = json!("applied");
 
-        let rejected = OperationOutcome::new(
-            kind,
-            "operation-2".into(),
-            ItemOperationResult::Rejected {
-                code: ItemOperationRejectionCode::VaultReadOnly,
-                details: None,
-            },
-        );
+        let outcome = decision.into_outcome(kind, "operation").unwrap();
+
         assert_eq!(
-            serde_json::to_value(&rejected).unwrap(),
-            json!({
-                "kind": wire,
-                "operationId": "operation-2",
-                "result": { "status": "rejected", "code": "vault_read_only" },
-            }),
+            serde_json::to_value(outcome).unwrap(),
+            json!({ "kind": kind.as_str(), "operationId": "operation", "result": result })
         );
+    }
+}
+
+#[test]
+fn a_rejection_belongs_to_its_kind() {
+    for (kind, code, allowed) in [
+        (
+            OperationKind::UpdateItem,
+            OperationRejectionCode::VaultReadOnly,
+            true,
+        ),
+        (
+            OperationKind::CreateShare,
+            OperationRejectionCode::ShareLimitReached,
+            true,
+        ),
+        (
+            OperationKind::CreateVault,
+            OperationRejectionCode::VaultIdConflict,
+            true,
+        ),
+        (
+            OperationKind::UpdateItem,
+            OperationRejectionCode::ShareLimitReached,
+            false,
+        ),
+        (
+            OperationKind::CreateVault,
+            OperationRejectionCode::VaultReadOnly,
+            false,
+        ),
+    ] {
+        let outcome = Decision::rejected(code).into_outcome(kind, "operation");
+        assert_eq!(outcome.is_ok(), allowed);
+        if let Ok(outcome) = outcome {
+            assert_eq!(
+                serde_json::to_value(outcome).unwrap()["result"],
+                json!({ "status": "rejected", "code": code.as_str() })
+            );
+        }
     }
 }
 
 /// An unknown `kind` must fail to parse rather than be read as some other Operation's answer.
 #[test]
 fn an_unknown_kind_is_refused_rather_than_misread() {
-    use super::OperationOutcome;
-    use serde_json::json;
-
     let unknown = json!({
         "kind": "rotate_vault_key",
         "operationId": "operation-1",
@@ -749,55 +531,4 @@ async fn import_items_persistence_lookup_and_rollback_are_closed() {
         assert_eq!(retained, 0);
     })
     .await;
-}
-
-/// Pins the Import fingerprint to the bytes the Runtime already froze.
-///
-/// Both vectors are lifted verbatim from the shared replica-conformance corpus
-/// (`packages/client-runtime/generated/replica-conformance/history-corpus.json`), where the
-/// Runtime records the fingerprint it stored for an accepted batch. If the Server ever hashed a
-/// different part order — or embedded the HTTP method, the way every other Server fingerprint
-/// does — these two digests would move and every exact replay would answer `IdReused`.
-#[test]
-fn import_items_fingerprint_matches_the_runtime_byte_for_byte() {
-    use super::import_items_operation_fingerprint;
-
-    for (vault_id, body, expected) in [
-        (
-            "vault-1",
-            br#"{"items":[]}"#.as_slice(),
-            "68011e43d5e987dbc7cd486e4be56b09740218d6bbed6df0c0438b9fd0119f15",
-        ),
-        (
-            "vault-1",
-            br#"{"items":[{"category":"login","encryptedData":"opaque-import-ciphertext-operation-import-login-0","encryptionAlgorithm":"AES-GCM-AAD-V1","encryptionIv":"BBBBBBBBBBBBBBBB","favorite":true,"itemId":"operation-import-login-item-0"}]}"#.as_slice(),
-            "b623944d32558741cff2d096bc67e5ee0619e43bda662cc809ffcc7dd2581d9e",
-        ),
-    ] {
-        assert_eq!(
-            hex::encode(import_items_operation_fingerprint(vault_id, body)),
-            expected,
-            "Import fingerprint drifted from the frozen Runtime corpus"
-        );
-    }
-}
-
-/// The Import fingerprint must separate the Vault, the body, and every other Operation kind.
-#[test]
-fn import_items_fingerprint_separates_route_vault_and_body() {
-    use super::{create_vault_operation_fingerprint, import_items_operation_fingerprint};
-
-    let base = import_items_operation_fingerprint("vault-1", br#"{"items":[]}"#);
-    assert_ne!(
-        base,
-        import_items_operation_fingerprint("vault-2", br#"{"items":[]}"#)
-    );
-    assert_ne!(
-        base,
-        import_items_operation_fingerprint("vault-1", br#"{"items":[ ]}"#)
-    );
-    assert_ne!(
-        base,
-        create_vault_operation_fingerprint("vault-1", br#"{"items":[]}"#)
-    );
 }

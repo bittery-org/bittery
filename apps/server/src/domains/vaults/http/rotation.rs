@@ -47,7 +47,7 @@ enum RotationErrorResponses {
     NotFound(ProblemDetails),
     #[response(
         status = 409,
-        description = "Operation ID reused or concurrent update requires retry",
+        description = "A concurrent update requires a retry",
         content_type = "application/problem+json"
     )]
     Conflict(ProblemDetails),
@@ -65,7 +65,7 @@ enum RotationErrorResponses {
     UnsupportedMediaType(ProblemDetails),
     #[response(
         status = 422,
-        description = "JSON body does not match the request schema",
+        description = "Operation ID reused, or JSON body does not match the request schema",
         content_type = "application/problem+json"
     )]
     Unprocessable(ProblemDetails),
@@ -118,7 +118,7 @@ struct FinalizePlanSetRequest {
 use crate::domains::operations::{
     self,
     rotation::{RotationEffect, RotationOperationInput},
-    OperationOutcome, OperationResolution,
+    OperationOutcome,
 };
 fn empty_body(
     body: Result<Bytes, axum::extract::rejection::BytesRejection>,
@@ -162,23 +162,10 @@ async fn run_operation(
         raw_body,
         deployment_mode: state.config.server.mode,
     };
-    match operations::rotation::execute(&state.db_pool, state.billing_gateway.as_deref(), input)
-        .await?
-    {
-        OperationResolution::Outcome {
-            outcome,
-            newly_committed,
-        } => {
-            if newly_committed {
-                state.notify_sync();
-            }
-            Ok(Json(outcome))
-        }
-        OperationResolution::IdReused => Err(ApiError::conflict(
-            ErrorCode::OperationIdReused,
-            "The Operation ID is already bound to another request",
-        )),
-    }
+    let resolution =
+        operations::rotation::execute(&state.db_pool, state.billing_gateway.as_deref(), input)
+            .await?;
+    operations::http::answer(state, resolution)
 }
 
 fn kind(value: &str) -> Result<VaultKeyRotationManifestKind, ApiError> {

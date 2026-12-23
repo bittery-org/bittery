@@ -15,9 +15,9 @@ pub(crate) mod http;
 pub(crate) mod rotation;
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use sqlx::{query, query_as, query_scalar, FromRow, PgPool};
+use sqlx::{query, query_as, query_scalar, FromRow, PgPool, Postgres, Transaction};
 use utoipa::ToSchema;
 
 use crate::{
@@ -32,7 +32,7 @@ use crate::{
             insert_sync_event, insert_user_sync_event,
         },
     },
-    domains::billing::entitlements::resolve_share_links_policy,
+    domains::billing::entitlements::{load_team_billing_entitlement, resolve_share_links_policy},
     domains::vaults::{
         self, CreateItemEffectInput, FavoriteItemEffectInput, ItemEffect, ItemEffectInput,
         MoveItemEffectInput, UpdateItemEffectInput,
@@ -40,27 +40,6 @@ use crate::{
     error::AppError,
     shared::transaction::{acquire_advisory_lock, acquire_operation_lock, database_error},
 };
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct CreateShareAppliedPayload {
-    pub(crate) share_link_id: String,
-    pub(crate) base_share_url: String,
-    pub(crate) expires_at: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct CreateVaultAppliedPayload {
-    pub(crate) vault_id: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct ImportItemsAppliedPayload {
-    pub(crate) vault_id: String,
-    pub(crate) imported_count: i32,
-}
 
 /// Pins every fingerprint to this protocol, so bytes hashed under a later one can never collide.
 const OPERATION_DISCRIMINATOR: &[u8] = b"bittery.operation.v1";
@@ -185,40 +164,6 @@ pub(crate) enum ItemOperationRejectionCode {
     AttachmentStateConflict,
 }
 
-fn item_rejection_code(
-    code: OperationRejectionCode,
-) -> Result<ItemOperationRejectionCode, AppError> {
-    Ok(match code {
-        OperationRejectionCode::InvalidCiphertext => ItemOperationRejectionCode::InvalidCiphertext,
-        OperationRejectionCode::VaultAccessDenied => ItemOperationRejectionCode::VaultAccessDenied,
-        OperationRejectionCode::VaultReadOnly => ItemOperationRejectionCode::VaultReadOnly,
-        OperationRejectionCode::ItemIdConflict => ItemOperationRejectionCode::ItemIdConflict,
-        OperationRejectionCode::ItemNotFound => ItemOperationRejectionCode::ItemNotFound,
-        OperationRejectionCode::ItemVersionConflict => {
-            ItemOperationRejectionCode::ItemVersionConflict
-        }
-        OperationRejectionCode::ItemTrashed => ItemOperationRejectionCode::ItemTrashed,
-        OperationRejectionCode::ItemNotTrashed => ItemOperationRejectionCode::ItemNotTrashed,
-        OperationRejectionCode::SourceVaultMismatch => {
-            ItemOperationRejectionCode::SourceVaultMismatch
-        }
-        OperationRejectionCode::TargetVaultAccessDenied => {
-            ItemOperationRejectionCode::TargetVaultAccessDenied
-        }
-        OperationRejectionCode::TargetVaultReadOnly => {
-            ItemOperationRejectionCode::TargetVaultReadOnly
-        }
-        OperationRejectionCode::AttachmentStateConflict => {
-            ItemOperationRejectionCode::AttachmentStateConflict
-        }
-        _ => {
-            return Err(AppError::internal(
-                "Stored Item Operation has a non-Item rejection",
-            ));
-        }
-    })
-}
-
 /// The non-secret answer retained for Share creation. The raw token and Share key exist only in
 /// the Account-protected Client Replica and can never be reconstructed from this value.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
@@ -244,50 +189,6 @@ pub(crate) enum CreateShareOperationRejectionCode {
     VaultReadOnly,
     ShareEntitlementDenied,
     ShareLimitReached,
-}
-
-fn create_share_rejection_code(
-    code: OperationRejectionCode,
-) -> Result<CreateShareOperationRejectionCode, AppError> {
-    Ok(match code {
-        OperationRejectionCode::ItemNotFound => CreateShareOperationRejectionCode::ItemNotFound,
-        OperationRejectionCode::VaultReadOnly => CreateShareOperationRejectionCode::VaultReadOnly,
-        OperationRejectionCode::ShareEntitlementDenied => {
-            CreateShareOperationRejectionCode::ShareEntitlementDenied
-        }
-        OperationRejectionCode::ShareLimitReached => {
-            CreateShareOperationRejectionCode::ShareLimitReached
-        }
-        _ => {
-            return Err(AppError::internal(
-                "Stored Share Operation has an Item-only rejection",
-            ))
-        }
-    })
-}
-
-fn create_vault_rejection_code(
-    code: OperationRejectionCode,
-) -> Result<CreateVaultOperationRejectionCode, AppError> {
-    Ok(match code {
-        OperationRejectionCode::VaultIdConflict => {
-            CreateVaultOperationRejectionCode::VaultIdConflict
-        }
-        OperationRejectionCode::TeamMembershipRequired => {
-            CreateVaultOperationRejectionCode::TeamMembershipRequired
-        }
-        OperationRejectionCode::VaultSharingEntitlementDenied => {
-            CreateVaultOperationRejectionCode::VaultSharingEntitlementDenied
-        }
-        OperationRejectionCode::SharedVaultLimitReached => {
-            CreateVaultOperationRejectionCode::SharedVaultLimitReached
-        }
-        _ => {
-            return Err(AppError::internal(
-                "Stored create-Vault Operation has a foreign rejection",
-            ))
-        }
-    })
 }
 
 /// The closed, non-secret answer retained for Vault creation.
@@ -353,26 +254,6 @@ pub(crate) enum ImportItemsOperationRejectionCode {
     VaultAccessDenied,
     VaultReadOnly,
     ItemIdConflict,
-}
-
-pub(crate) fn import_items_rejection_code(
-    code: OperationRejectionCode,
-) -> Result<ImportItemsOperationRejectionCode, AppError> {
-    Ok(match code {
-        OperationRejectionCode::InvalidCiphertext => {
-            ImportItemsOperationRejectionCode::InvalidCiphertext
-        }
-        OperationRejectionCode::VaultAccessDenied => {
-            ImportItemsOperationRejectionCode::VaultAccessDenied
-        }
-        OperationRejectionCode::VaultReadOnly => ImportItemsOperationRejectionCode::VaultReadOnly,
-        OperationRejectionCode::ItemIdConflict => ImportItemsOperationRejectionCode::ItemIdConflict,
-        _ => {
-            return Err(AppError::internal(
-                "Stored Import Operation has a foreign rejection",
-            ))
-        }
-    })
 }
 
 /// The one retained outcome shape, discriminated by Operation kind.
@@ -473,105 +354,58 @@ pub(crate) enum OperationOutcome {
     },
 }
 
-impl OperationOutcome {
-    fn new(kind: OperationKind, operation_id: String, result: ItemOperationResult) -> Self {
-        match kind {
-            OperationKind::CreateItem => Self::CreateItem {
-                operation_id,
-                result,
-            },
-            OperationKind::UpdateItem => Self::UpdateItem {
-                operation_id,
-                result,
-            },
-            OperationKind::SetItemFavorite => Self::SetItemFavorite {
-                operation_id,
-                result,
-            },
-            OperationKind::TrashItem => Self::TrashItem {
-                operation_id,
-                result,
-            },
-            OperationKind::RestoreItem => Self::RestoreItem {
-                operation_id,
-                result,
-            },
-            OperationKind::MoveItem => Self::MoveItem {
-                operation_id,
-                result,
-            },
-            OperationKind::PermanentlyDeleteItem => Self::PermanentlyDeleteItem {
-                operation_id,
-                result,
-            },
-            OperationKind::CreateShare => {
-                unreachable!("Share outcomes use their non-secret applied payload")
-            }
-            OperationKind::CreateVault
-            | OperationKind::UpdateVault
-            | OperationKind::DeleteVault => {
-                unreachable!("create-Vault outcomes use their Vault applied payload")
-            }
-            OperationKind::ImportItems => {
-                unreachable!("Import outcomes use their batch applied payload")
-            }
-            OperationKind::CreateVaultMemberRemovalRotationPlans
-            | OperationKind::FinalizeVaultMemberRemovalRotationPlans
-            | OperationKind::CreateTeamLeaveRotationPlans
-            | OperationKind::FinalizeTeamLeaveRotationPlans
-            | OperationKind::CreateTeamMemberRemovalRotationPlans
-            | OperationKind::FinalizeTeamMemberRemovalRotationPlans => {
-                unreachable!("Rotation outcomes use their closed semantic payload")
-            }
+/// What the Server decided about one Operation.
+pub(crate) enum Decision {
+    AppliedItem {
+        item_id: String,
+        version: i32,
+    },
+    /// The fields that the outcome's applied result adds to its status.
+    Applied(Value),
+    Rejected {
+        code: OperationRejectionCode,
+        details: Option<Value>,
+    },
+}
+
+impl Decision {
+    pub(crate) fn rejected(code: OperationRejectionCode) -> Self {
+        Self::Rejected {
+            code,
+            details: None,
         }
     }
 
-    pub(crate) fn new_create_share(
-        operation_id: String,
-        result: CreateShareOperationResult,
-    ) -> Self {
-        Self::CreateShare {
-            operation_id,
-            result,
-        }
+    pub(crate) fn is_applied(&self) -> bool {
+        !matches!(self, Self::Rejected { .. })
     }
 
-    pub(crate) fn new_create_vault(
-        operation_id: String,
-        result: CreateVaultOperationResult,
-    ) -> Self {
-        Self::CreateVault {
-            operation_id,
-            result,
-        }
-    }
-
-    pub(crate) fn new_vault_mutation(
+    /// The closed result type of the kind refuses a payload or a rejection of another kind.
+    fn into_outcome(
+        self,
         kind: OperationKind,
-        operation_id: String,
-        result: VaultMutationOperationResult,
-    ) -> Self {
-        match kind {
-            OperationKind::UpdateVault => Self::UpdateVault {
-                operation_id,
-                result,
-            },
-            OperationKind::DeleteVault => Self::DeleteVault {
-                operation_id,
-                result,
-            },
-            _ => unreachable!("Vault mutation outcomes require a Vault mutation kind"),
-        }
-    }
-
-    pub(crate) fn new_import_items(
-        operation_id: String,
-        result: ImportItemsOperationResult,
-    ) -> Self {
-        Self::ImportItems {
-            operation_id,
-            result,
-        }
+        operation_id: &str,
+    ) -> Result<OperationOutcome, AppError> {
+        let result = match self {
+            Self::AppliedItem { item_id, version } => {
+                json!({ "status": "applied", "itemId": item_id, "version": version })
+            }
+            Self::Applied(mut fields) => {
+                fields["status"] = json!("applied");
+                fields
+            }
+            Self::Rejected {
+                code,
+                details: None,
+            } => json!({ "status": "rejected", "code": code }),
+            Self::Rejected { code, details } => {
+                json!({ "status": "rejected", "code": code, "details": details })
+            }
+        };
+        serde_json::from_value(
+            json!({ "kind": kind, "operationId": operation_id, "result": result }),
+        )
+        .map_err(|_| AppError::internal("Operation outcome violates the contract of its kind"))
     }
 }
 
@@ -609,21 +443,6 @@ struct ShareItemAccessRow {
     version: i32,
 }
 
-fn create_share_operation_fingerprint(input: &CreateShareOperationInput) -> [u8; 32] {
-    let mut hasher = Sha256::new();
-    for part in [
-        OPERATION_DISCRIMINATOR,
-        b"create_share".as_slice(),
-        b"POST /api/v1/items/{itemId}/share-links".as_slice(),
-        input.item_id.as_bytes(),
-        input.raw_body.as_slice(),
-        b"".as_slice(),
-    ] {
-        fingerprint_part(&mut hasher, part);
-    }
-    hasher.finalize().into()
-}
-
 #[derive(FromRow)]
 struct StoredOutcomeRow {
     operation_kind: OperationKind,
@@ -632,8 +451,8 @@ struct StoredOutcomeRow {
     entity_id: Option<String>,
     entity_version: Option<i32>,
     rejection_code: Option<OperationRejectionCode>,
-    rejection_details: Option<String>,
-    applied_payload: Option<String>,
+    rejection_details: Option<Value>,
+    applied_payload: Option<Value>,
 }
 
 pub(crate) enum OperationResolution {
@@ -644,237 +463,53 @@ pub(crate) enum OperationResolution {
     IdReused,
 }
 
-fn fingerprint_part(hasher: &mut Sha256, value: &[u8]) {
-    hasher.update((value.len() as u64).to_be_bytes());
-    hasher.update(value);
-}
-
-pub(crate) fn create_vault_operation_fingerprint(vault_id: &str, raw_body: &[u8]) -> [u8; 32] {
-    let mut hasher = Sha256::new();
-    for part in [
-        OPERATION_DISCRIMINATOR,
-        b"create_vault".as_slice(),
-        b"PUT /api/v1/vaults/{vaultId}".as_slice(),
-        vault_id.as_bytes(),
-        raw_body,
-        b"".as_slice(),
-    ] {
-        fingerprint_part(&mut hasher, part);
-    }
-    hasher.finalize().into()
-}
-
-pub(crate) fn vault_mutation_operation_fingerprint(
+/// Hashes the immutable request: protocol, kind, route, path values, exact body bytes, and the
+/// concurrency precondition. Bearer token, Session, client ID and tracing headers are excluded,
+/// because the same work sent from a renewed Session is the same work.
+pub(crate) fn operation_fingerprint(
     kind: OperationKind,
-    vault_id: &str,
-    raw_body: &[u8],
+    route: &str,
+    path_values: &[&str],
+    body: &[u8],
+    precondition: Option<i32>,
 ) -> [u8; 32] {
-    let route = match kind {
-        OperationKind::UpdateVault => "POST /api/v1/vaults/{vaultId}/metadata-updates",
-        OperationKind::DeleteVault => "POST /api/v1/vaults/{vaultId}/deletions",
-        _ => unreachable!("Vault mutation fingerprint requires a Vault mutation kind"),
-    };
+    let precondition = precondition.map(|version| version.to_string());
     let mut hasher = Sha256::new();
-    for part in [
-        OPERATION_DISCRIMINATOR,
-        kind.as_str().as_bytes(),
-        route.as_bytes(),
-        vault_id.as_bytes(),
-        raw_body,
-        b"".as_slice(),
-    ] {
-        fingerprint_part(&mut hasher, part);
+    let mut part = |value: &[u8]| {
+        hasher.update((value.len() as u64).to_be_bytes());
+        hasher.update(value);
+    };
+    part(OPERATION_DISCRIMINATOR);
+    part(kind.as_str().as_bytes());
+    part(route.as_bytes());
+    for value in path_values {
+        part(value.as_bytes());
     }
+    part(body);
+    part(precondition.unwrap_or_default().as_bytes());
     hasher.finalize().into()
 }
 
 /// Hashes one Import batch: protocol, kind, the concrete route, and the exact ordered body bytes.
 ///
-/// This is the one Server fingerprint whose route part carries no HTTP method. The Runtime froze
-/// the same four parts in `replica::import_items_fingerprint` before this handler existed, and an
-/// accepted batch's fingerprint is already durable on every Device that holds one. The trust
-/// boundary therefore re-derives the Runtime's definition rather than the Server's house style;
-/// `import_items_fingerprint_matches_the_runtime_byte_for_byte` pins it to the shared corpus.
-pub(crate) fn import_items_operation_fingerprint(vault_id: &str, raw_body: &[u8]) -> [u8; 32] {
-    let mut hasher = Sha256::new();
-    for part in [
-        OPERATION_DISCRIMINATOR,
-        b"import_items".as_slice(),
-        format!("/api/v1/vaults/{vault_id}/item-imports").as_bytes(),
-        raw_body,
-    ] {
-        fingerprint_part(&mut hasher, part);
-    }
-    hasher.finalize().into()
-}
-
-/// Hashes the immutable request: protocol, kind, route, path values, exact body bytes, and the
-/// normalized precondition. Bearer token, Session, client ID and tracing headers are excluded,
-/// because the same work sent from a renewed Session is the same work.
-fn item_operation_fingerprint(input: &ItemOperationInput) -> [u8; 32] {
-    let mut hasher = Sha256::new();
-    let kind = input.effect.kind();
-    let precondition = input
-        .effect
-        .precondition()
-        .map(|version| version.to_string())
-        .unwrap_or_default();
-    fingerprint_part(&mut hasher, OPERATION_DISCRIMINATOR);
-    fingerprint_part(&mut hasher, kind.as_str().as_bytes());
-    fingerprint_part(&mut hasher, input.effect.route().as_bytes());
-    for value in input.effect.path_values() {
-        fingerprint_part(&mut hasher, value.as_bytes());
-    }
-    fingerprint_part(&mut hasher, input.raw_body.as_slice());
-    fingerprint_part(&mut hasher, precondition.as_bytes());
-    hasher.finalize().into()
-}
-
-fn outcome_from_row(
-    operation_id: &str,
-    row: StoredOutcomeRow,
-) -> Result<OperationOutcome, AppError> {
-    if rotation::is_rotation_kind(row.operation_kind) {
-        return rotation::outcome_from_row(operation_id, row);
-    }
-    if row.operation_kind == OperationKind::ImportItems {
-        let result =
-            match row.result_status {
-                OperationOutcomeStatus::Applied => {
-                    let payload = row.applied_payload.ok_or_else(|| {
-                        AppError::internal("Stored applied Import Operation has no payload")
-                    })?;
-                    let payload: ImportItemsAppliedPayload = serde_json::from_str(&payload)
-                        .map_err(|_| {
-                            AppError::internal("Stored Import Operation payload is invalid")
-                        })?;
-                    ImportItemsOperationResult::Applied {
-                        vault_id: payload.vault_id,
-                        imported_count: payload.imported_count,
-                    }
-                }
-                OperationOutcomeStatus::Rejected => ImportItemsOperationResult::Rejected {
-                    code: import_items_rejection_code(row.rejection_code.ok_or_else(|| {
-                        AppError::internal("Stored rejected Operation has no code")
-                    })?)?,
-                },
-            };
-        return Ok(OperationOutcome::new_import_items(
-            operation_id.to_owned(),
-            result,
-        ));
-    }
-    if matches!(
-        row.operation_kind,
-        OperationKind::UpdateVault | OperationKind::DeleteVault
-    ) {
-        let result = match row.result_status {
-            OperationOutcomeStatus::Applied => {
-                let payload: CreateVaultAppliedPayload =
-                    serde_json::from_str(&row.applied_payload.ok_or_else(|| {
-                        AppError::internal("Stored Vault mutation has no applied payload")
-                    })?)
-                    .map_err(|_| AppError::internal("Stored Vault mutation payload is invalid"))?;
-                VaultMutationOperationResult::Applied {
-                    vault_id: payload.vault_id,
-                }
+impl StoredOutcomeRow {
+    fn into_outcome(self, operation_id: &str) -> Result<OperationOutcome, AppError> {
+        let decision = match (self.result_status, self.entity_id, self.entity_version) {
+            (OperationOutcomeStatus::Applied, Some(item_id), Some(version)) => {
+                Decision::AppliedItem { item_id, version }
             }
-            OperationOutcomeStatus::Rejected => {
-                if row.rejection_code != Some(OperationRejectionCode::VaultAccessDenied) {
-                    return Err(AppError::internal(
-                        "Stored Vault mutation has a foreign rejection",
-                    ));
-                }
-                VaultMutationOperationResult::Rejected {
-                    code: VaultMutationOperationRejectionCode::VaultAccessDenied,
-                }
+            (OperationOutcomeStatus::Applied, ..) => {
+                Decision::Applied(self.applied_payload.unwrap_or_else(|| json!({})))
             }
-        };
-        return Ok(OperationOutcome::new_vault_mutation(
-            row.operation_kind,
-            operation_id.into(),
-            result,
-        ));
-    }
-    if row.operation_kind == OperationKind::CreateVault {
-        let result =
-            match row.result_status {
-                OperationOutcomeStatus::Applied => {
-                    let payload = row.applied_payload.ok_or_else(|| {
-                        AppError::internal("Stored applied create-Vault Operation has no payload")
-                    })?;
-                    let payload: CreateVaultAppliedPayload = serde_json::from_str(&payload)
-                        .map_err(|_| {
-                            AppError::internal("Stored create-Vault Operation payload is invalid")
-                        })?;
-                    CreateVaultOperationResult::Applied {
-                        vault_id: payload.vault_id,
-                    }
-                }
-                OperationOutcomeStatus::Rejected => CreateVaultOperationResult::Rejected {
-                    code: create_vault_rejection_code(row.rejection_code.ok_or_else(|| {
-                        AppError::internal("Stored rejected Operation has no code")
-                    })?)?,
-                },
-            };
-        return Ok(OperationOutcome::new_create_vault(
-            operation_id.to_owned(),
-            result,
-        ));
-    }
-    if row.operation_kind == OperationKind::CreateShare {
-        let result = match row.result_status {
-            OperationOutcomeStatus::Applied => {
-                let payload = row.applied_payload.ok_or_else(|| {
-                    AppError::internal("Stored applied Share Operation has no payload")
-                })?;
-                let payload: CreateShareAppliedPayload = serde_json::from_str(&payload)
-                    .map_err(|_| AppError::internal("Stored Share Operation payload is invalid"))?;
-                CreateShareOperationResult::Applied {
-                    share_link_id: payload.share_link_id,
-                    base_share_url: payload.base_share_url,
-                    expires_at: payload.expires_at,
-                }
-            }
-            OperationOutcomeStatus::Rejected => {
-                CreateShareOperationResult::Rejected {
-                    code: create_share_rejection_code(row.rejection_code.ok_or_else(|| {
-                        AppError::internal("Stored rejected Operation has no code")
-                    })?)?,
-                }
-            }
-        };
-        return Ok(OperationOutcome::new_create_share(
-            operation_id.to_owned(),
-            result,
-        ));
-    }
-    let result = match row.result_status {
-        OperationOutcomeStatus::Applied => ItemOperationResult::Applied {
-            item_id: row
-                .entity_id
-                .ok_or_else(|| AppError::internal("Stored applied Operation has no entity"))?,
-            version: row
-                .entity_version
-                .ok_or_else(|| AppError::internal("Stored applied Operation has no version"))?,
-        },
-        OperationOutcomeStatus::Rejected => ItemOperationResult::Rejected {
-            code: item_rejection_code(
-                row.rejection_code
+            (OperationOutcomeStatus::Rejected, ..) => Decision::Rejected {
+                code: self
+                    .rejection_code
                     .ok_or_else(|| AppError::internal("Stored rejected Operation has no code"))?,
-            )?,
-            details: row
-                .rejection_details
-                .map(|details| serde_json::from_str(&details))
-                .transpose()
-                .map_err(|_| AppError::internal("Stored Operation details are invalid"))?,
-        },
-    };
-    Ok(OperationOutcome::new(
-        row.operation_kind,
-        operation_id.to_owned(),
-        result,
-    ))
+                details: self.rejection_details,
+            },
+        };
+        decision.into_outcome(self.operation_kind, operation_id)
+    }
 }
 
 async fn load_outcome<'e>(
@@ -883,7 +518,7 @@ async fn load_outcome<'e>(
     operation_id: &str,
 ) -> Result<Option<StoredOutcomeRow>, AppError> {
     query_as::<_, StoredOutcomeRow>(
-        "SELECT operation_kind::text AS operation_kind, request_fingerprint, result_status::text AS result_status, entity_id, entity_version, rejection_code::text AS rejection_code, rejection_details::text AS rejection_details, applied_payload::text AS applied_payload FROM operation_outcome WHERE user_id = $1 AND operation_id = $2",
+        "SELECT operation_kind::text AS operation_kind, request_fingerprint, result_status::text AS result_status, entity_id, entity_version, rejection_code::text AS rejection_code, rejection_details, applied_payload FROM operation_outcome WHERE user_id = $1 AND operation_id = $2",
     )
     .bind(user_id)
     .bind(operation_id)
@@ -899,405 +534,375 @@ pub(crate) async fn get_operation_outcome(
 ) -> Result<Option<OperationOutcome>, AppError> {
     load_outcome(pool, user_id, operation_id)
         .await?
-        .map(|row| outcome_from_row(operation_id, row))
+        .map(|row| row.into_outcome(operation_id))
         .transpose()
 }
 
-/// Runs one Item Operation to a terminal answer, exactly once per `(User, Operation ID)`.
-pub(crate) async fn execute_item_operation(
-    pool: &PgPool,
-    input: ItemOperationInput,
-) -> Result<OperationResolution, AppError> {
-    let fingerprint = item_operation_fingerprint(&input);
-    let kind = input.effect.kind();
-    let client_id = input.effect.client_id().map(str::to_owned);
-    let mut transaction = begin_sync_event_transaction(pool)
-        .await
-        .map_err(|error| database_error(error, "Failed to start Operation transaction"))?;
+/// Who asks, under which ID, and for exactly what.
+pub(crate) struct Operation<'a> {
+    pub(crate) id: &'a str,
+    pub(crate) user_id: &'a str,
+    pub(crate) kind: OperationKind,
+    pub(crate) fingerprint: [u8; 32],
+    pub(crate) client_id: Option<&'a str>,
+}
+
+/// Opens an Operation that has no decision yet, or answers with the one it has.
+///
+/// The given transaction already holds the Sync order. Whoever gets it back applies the effect and
+/// calls [`finish_operation`]. Dropping it instead undoes everything, so the same request may be
+/// sent again: the effect happens at most once per `(User, Operation ID)`.
+pub(crate) async fn begin_operation<'t>(
+    mut transaction: Transaction<'t, Postgres>,
+    operation: &Operation<'_>,
+) -> Result<Result<Transaction<'t, Postgres>, OperationResolution>, AppError> {
     acquire_operation_lock(
         &mut *transaction,
-        &input.user_id,
-        &input.operation_id,
+        operation.user_id,
+        operation.id,
         "Failed to serialize Operation",
     )
     .await?;
-
-    if let Some(row) = load_outcome(&mut *transaction, &input.user_id, &input.operation_id).await? {
-        if row.request_fingerprint != fingerprint {
-            transaction.rollback().await.map_err(|error| {
-                database_error(error, "Failed to close reused Operation transaction")
-            })?;
-            return Ok(OperationResolution::IdReused);
-        }
-        let outcome = outcome_from_row(&input.operation_id, row)?;
-        transaction
-            .commit()
-            .await
-            .map_err(|error| database_error(error, "Failed to replay Operation outcome"))?;
-        return Ok(OperationResolution::Outcome {
-            outcome,
+    let Some(row) = load_outcome(&mut *transaction, operation.user_id, operation.id).await? else {
+        return Ok(Ok(transaction));
+    };
+    // Nothing was written. Ending the transaction here releases the Sync order at once.
+    transaction
+        .commit()
+        .await
+        .map_err(|error| database_error(error, "Failed to replay Operation outcome"))?;
+    Ok(Err(if row.request_fingerprint != operation.fingerprint {
+        OperationResolution::IdReused
+    } else {
+        OperationResolution::Outcome {
+            outcome: row.into_outcome(operation.id)?,
             newly_committed: false,
-        });
-    }
+        }
+    }))
+}
 
-    let effect = match input.effect {
-        ItemOperationEffect::Create(effect) => {
-            vaults::apply_create_item(&mut transaction, &input.user_id, effect).await?
-        }
-        ItemOperationEffect::Update(effect) => {
-            vaults::apply_update_item(&mut transaction, &input.user_id, effect).await?
-        }
-        ItemOperationEffect::SetFavorite(effect) => {
-            vaults::apply_set_item_favorite(&mut transaction, &input.user_id, effect).await?
-        }
-        ItemOperationEffect::Trash(effect) => {
-            vaults::apply_trash_item(&mut transaction, &input.user_id, effect).await?
-        }
-        ItemOperationEffect::Restore(effect) => {
-            vaults::apply_restore_item(&mut transaction, &input.user_id, effect).await?
-        }
-        ItemOperationEffect::Move(effect) => {
-            vaults::apply_move_item(&mut transaction, &input.user_id, effect).await?
-        }
-        ItemOperationEffect::PermanentlyDelete(effect) => {
-            vaults::apply_permanently_delete_item(&mut transaction, &input.user_id, effect).await?
-        }
-    };
-
-    let result = match effect {
-        ItemEffect::Rejected(code) => {
-            query(
-                "INSERT INTO operation_outcome (user_id, operation_id, operation_kind, request_fingerprint, result_status, rejection_code) VALUES ($1, $2, $3::operation_kind, $4, $5::operation_outcome_status, $6::operation_rejection_code)",
-            )
-            .bind(&input.user_id)
-            .bind(&input.operation_id)
-            .bind(kind)
-            .bind(fingerprint.as_slice())
-            .bind(OperationOutcomeStatus::Rejected)
-            .bind(code)
-            .execute(&mut *transaction)
-            .await
-            .map_err(|error| {
-                database_error(error, "Failed to retain rejected Operation outcome")
-            })?;
-            ItemOperationResult::Rejected {
-                code: item_rejection_code(code)?,
-                details: None,
-            }
-        }
-        ItemEffect::Applied { item_id, version } => {
-            query(
-                "INSERT INTO operation_outcome (user_id, operation_id, operation_kind, request_fingerprint, result_status, entity_id, entity_version) VALUES ($1, $2, $3::operation_kind, $4, $5::operation_outcome_status, $6, $7)",
-            )
-            .bind(&input.user_id)
-            .bind(&input.operation_id)
-            .bind(kind)
-            .bind(fingerprint.as_slice())
-            .bind(OperationOutcomeStatus::Applied)
-            .bind(&item_id)
-            .bind(version)
-            .execute(&mut *transaction)
-            .await
-            .map_err(|error| {
-                database_error(error, "Failed to retain applied Operation outcome")
-            })?;
-            ItemOperationResult::Applied { item_id, version }
-        }
-    };
-
+/// Commits the effect together with the retained decision and the event about it.
+pub(crate) async fn finish_operation(
+    mut transaction: Transaction<'_, Postgres>,
+    operation: &Operation<'_>,
+    decision: Decision,
+) -> Result<OperationResolution, AppError> {
+    retain_decision(&mut transaction, operation, &decision).await?;
     insert_user_sync_event(
         &mut transaction,
         SyncEventType::OperationResolved,
-        &input.operation_id,
+        operation.id,
         SyncEntityType::Operation,
-        &input.user_id,
+        operation.user_id,
         1,
-        client_id.as_deref(),
+        operation.client_id,
         None,
     )
     .await?;
+    let outcome = decision.into_outcome(operation.kind, operation.id)?;
     transaction
         .commit()
         .await
         .map_err(|error| database_error(error, "Failed to commit Operation outcome"))?;
     Ok(OperationResolution::Outcome {
-        outcome: OperationOutcome::new(kind, input.operation_id, result),
+        outcome,
         newly_committed: true,
     })
 }
 
-async fn retain_share_rejection(
-    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    input: &CreateShareOperationInput,
-    fingerprint: &[u8; 32],
+async fn retain_decision(
+    transaction: &mut Transaction<'_, Postgres>,
+    operation: &Operation<'_>,
+    decision: &Decision,
+) -> Result<(), AppError> {
+    let mut row = StoredOutcomeRow {
+        operation_kind: operation.kind,
+        request_fingerprint: operation.fingerprint.to_vec(),
+        result_status: OperationOutcomeStatus::Applied,
+        entity_id: None,
+        entity_version: None,
+        rejection_code: None,
+        rejection_details: None,
+        applied_payload: None,
+    };
+    match decision {
+        Decision::AppliedItem { item_id, version } => {
+            row.entity_id = Some(item_id.clone());
+            row.entity_version = Some(*version);
+        }
+        Decision::Applied(fields) => row.applied_payload = Some(fields.clone()),
+        Decision::Rejected { code, details } => {
+            row.result_status = OperationOutcomeStatus::Rejected;
+            row.rejection_code = Some(*code);
+            row.rejection_details = details.clone();
+        }
+    }
+    query("INSERT INTO operation_outcome (user_id, operation_id, operation_kind, request_fingerprint, result_status, entity_id, entity_version, rejection_code, rejection_details, applied_payload) VALUES ($1, $2, $3::operation_kind, $4, $5::operation_outcome_status, $6, $7, $8::operation_rejection_code, $9, $10)")
+        .bind(operation.user_id)
+        .bind(operation.id)
+        .bind(row.operation_kind)
+        .bind(row.request_fingerprint)
+        .bind(row.result_status)
+        .bind(row.entity_id)
+        .bind(row.entity_version)
+        .bind(row.rejection_code)
+        .bind(row.rejection_details)
+        .bind(row.applied_payload)
+        .execute(&mut **transaction)
+        .await
+        .map_err(|error| database_error(error, "Failed to retain Operation outcome"))?;
+    Ok(())
+}
+
+/// Audits a refusal that has no other row to hang on than the Operation itself.
+pub(crate) async fn reject_operation(
+    transaction: &mut Transaction<'_, Postgres>,
+    user_id: &str,
+    operation_id: &str,
+    audit_action: &str,
     code: OperationRejectionCode,
-) -> Result<CreateShareOperationResult, AppError> {
+) -> Result<Decision, AppError> {
     insert_audit_event(
         &mut **transaction,
         &generate_resource_id("audit"),
-        &input.user_id,
-        "share_create_rejected",
+        user_id,
+        audit_action,
         "operation",
-        &input.operation_id,
-        Some(serde_json::json!({ "code": code.as_str() })),
+        operation_id,
+        Some(json!({ "code": code })),
     )
     .await?;
-    query(
-        "INSERT INTO operation_outcome (user_id, operation_id, operation_kind, request_fingerprint, result_status, rejection_code) VALUES ($1, $2, 'create_share'::operation_kind, $3, 'rejected'::operation_outcome_status, $4::operation_rejection_code)",
-    )
-    .bind(&input.user_id)
-    .bind(&input.operation_id)
-    .bind(fingerprint.as_slice())
-    .bind(code)
-    .execute(&mut **transaction)
-    .await
-    .map_err(|error| database_error(error, "Failed to retain rejected Share Operation"))?;
-    insert_user_sync_event(
-        transaction,
-        SyncEventType::OperationResolved,
-        &input.operation_id,
-        SyncEntityType::Operation,
-        &input.user_id,
-        1,
-        input.client_id.as_deref(),
-        None,
-    )
-    .await?;
-    Ok(CreateShareOperationResult::Rejected {
-        code: create_share_rejection_code(code)?,
-    })
+    Ok(Decision::rejected(code))
 }
 
-/// Runs hash-only Share creation exactly once and retains only its non-secret semantic answer.
+pub(crate) async fn execute_item_operation(
+    pool: &PgPool,
+    input: ItemOperationInput,
+) -> Result<OperationResolution, AppError> {
+    let ItemOperationInput {
+        operation_id,
+        user_id,
+        effect,
+        raw_body,
+    } = input;
+    let transaction = begin_sync_event_transaction(pool)
+        .await
+        .map_err(|error| database_error(error, "Failed to start Item Operation"))?;
+    let client_id = effect.client_id().map(str::to_owned);
+    let operation = Operation {
+        id: &operation_id,
+        user_id: &user_id,
+        kind: effect.kind(),
+        fingerprint: operation_fingerprint(
+            effect.kind(),
+            effect.route(),
+            &effect.path_values(),
+            &raw_body,
+            effect.precondition(),
+        ),
+        client_id: client_id.as_deref(),
+    };
+    let mut transaction = match begin_operation(transaction, &operation).await? {
+        Ok(transaction) => transaction,
+        Err(decided) => return Ok(decided),
+    };
+    let effect = match effect {
+        ItemOperationEffect::Create(input) => {
+            vaults::apply_create_item(&mut transaction, &user_id, input).await?
+        }
+        ItemOperationEffect::Update(input) => {
+            vaults::apply_update_item(&mut transaction, &user_id, input).await?
+        }
+        ItemOperationEffect::SetFavorite(input) => {
+            vaults::apply_set_item_favorite(&mut transaction, &user_id, input).await?
+        }
+        ItemOperationEffect::Trash(input) => {
+            vaults::apply_trash_item(&mut transaction, &user_id, input).await?
+        }
+        ItemOperationEffect::Restore(input) => {
+            vaults::apply_restore_item(&mut transaction, &user_id, input).await?
+        }
+        ItemOperationEffect::Move(input) => {
+            vaults::apply_move_item(&mut transaction, &user_id, input).await?
+        }
+        ItemOperationEffect::PermanentlyDelete(input) => {
+            vaults::apply_permanently_delete_item(&mut transaction, &user_id, input).await?
+        }
+    };
+    let decision = match effect {
+        ItemEffect::Applied { item_id, version } => Decision::AppliedItem { item_id, version },
+        ItemEffect::Rejected(code) => Decision::rejected(code),
+    };
+    finish_operation(transaction, &operation, decision).await
+}
+
+/// Creates a Share from hashes and ciphertext. The retained answer holds no secret.
 pub(crate) async fn execute_create_share_operation(
     pool: &PgPool,
     input: CreateShareOperationInput,
 ) -> Result<OperationResolution, AppError> {
-    let fingerprint = create_share_operation_fingerprint(&input);
-    let mut transaction = begin_sync_event_transaction(pool)
+    let transaction = begin_sync_event_transaction(pool)
         .await
-        .map_err(|error| database_error(error, "Failed to start Share Operation transaction"))?;
-    acquire_operation_lock(
-        &mut *transaction,
+        .map_err(|error| database_error(error, "Failed to start Share Operation"))?;
+    let operation = Operation {
+        id: &input.operation_id,
+        user_id: &input.user_id,
+        kind: OperationKind::CreateShare,
+        fingerprint: operation_fingerprint(
+            OperationKind::CreateShare,
+            "POST /api/v1/items/{itemId}/share-links",
+            &[&input.item_id],
+            &input.raw_body,
+            None,
+        ),
+        client_id: input.client_id.as_deref(),
+    };
+    let mut transaction = match begin_operation(transaction, &operation).await? {
+        Ok(transaction) => transaction,
+        Err(decided) => return Ok(decided),
+    };
+    let decision = apply_create_share(&mut transaction, &input).await?;
+    finish_operation(transaction, &operation, decision).await
+}
+
+async fn reject_share(
+    transaction: &mut Transaction<'_, Postgres>,
+    input: &CreateShareOperationInput,
+    code: OperationRejectionCode,
+) -> Result<Decision, AppError> {
+    reject_operation(
+        transaction,
         &input.user_id,
         &input.operation_id,
-        "Failed to serialize Share Operation",
+        "share_create_rejected",
+        code,
     )
-    .await?;
+    .await
+}
 
-    if let Some(row) = load_outcome(&mut *transaction, &input.user_id, &input.operation_id).await? {
-        if row.request_fingerprint != fingerprint {
-            transaction.rollback().await.map_err(|error| {
-                database_error(error, "Failed to close reused Share Operation transaction")
-            })?;
-            return Ok(OperationResolution::IdReused);
-        }
-        let outcome = outcome_from_row(&input.operation_id, row)?;
-        transaction
-            .commit()
-            .await
-            .map_err(|error| database_error(error, "Failed to replay Share Operation outcome"))?;
-        return Ok(OperationResolution::Outcome {
-            outcome,
-            newly_committed: false,
-        });
-    }
-
+async fn apply_create_share(
+    transaction: &mut Transaction<'_, Postgres>,
+    input: &CreateShareOperationInput,
+) -> Result<Decision, AppError> {
     let access = query_as::<_, ShareItemAccessRow>(
         "SELECT i.id AS item_id, i.vault_id, vk.role::text AS role, i.version FROM item i INNER JOIN vault_key vk ON vk.vault_id = i.vault_id AND vk.user_id = $1 WHERE i.id = $2 LIMIT 1",
     )
     .bind(&input.user_id)
     .bind(&input.item_id)
-    .fetch_optional(&mut *transaction)
+    .fetch_optional(&mut **transaction)
     .await
     .map_err(|error| database_error(error, "Failed to load Share Item access"))?;
-
-    let result = match access {
-        None => {
-            retain_share_rejection(
-                &mut transaction,
-                &input,
-                &fingerprint,
-                OperationRejectionCode::ItemNotFound,
+    let Some(access) = access else {
+        return reject_share(transaction, input, OperationRejectionCode::ItemNotFound).await;
+    };
+    if !access.role.can_write() {
+        return reject_share(transaction, input, OperationRejectionCode::VaultReadOnly).await;
+    }
+    if !input.deployment_mode.is_self_hosted() {
+        let actor = load_team_billing_entitlement(
+            &mut **transaction,
+            &input.user_id,
+            "Failed to load Share entitlements",
+        )
+        .await?;
+        let Some((team_id, policy)) = actor.and_then(|actor| {
+            let policy = resolve_share_links_policy(
+                input.deployment_mode.as_str(),
+                actor.billing_plan,
+                actor.billing_status,
+            );
+            Some((actor.team_id?, policy)).filter(|(_, policy)| policy.enabled)
+        }) else {
+            return reject_share(
+                transaction,
+                input,
+                OperationRejectionCode::ShareEntitlementDenied,
             )
-            .await?
-        }
-        Some(access) if !access.role.can_write() => {
-            retain_share_rejection(
-                &mut transaction,
-                &input,
-                &fingerprint,
-                OperationRejectionCode::VaultReadOnly,
+            .await;
+        };
+        if let Some(limit) = policy.max_active_links {
+            acquire_advisory_lock(
+                &mut **transaction,
+                &format!("share-links:{team_id}"),
+                "Failed to lock Share link scope",
             )
-            .await?
-        }
-        Some(access) => {
-            let (entitled, max_active_links, team_id) = if input.deployment_mode.is_self_hosted() {
-                (true, None, None)
-            } else {
-                let actor = query_as::<_, crate::db::models::DbTeamBillingEntitlementRow>(
-                "SELECT u.team_id, t.billing_plan::text AS billing_plan, t.billing_status::text AS billing_status FROM \"user\" u LEFT JOIN team t ON u.team_id = t.id WHERE u.id = $1 LIMIT 1",
+            .await?;
+            let active = query_scalar::<_, i64>(
+                "SELECT COUNT(*)::bigint FROM share_link sl INNER JOIN \"user\" u ON sl.created_by_id = u.id WHERE u.team_id = $1 AND sl.status = 'active' AND sl.expires_at > $2 AND (sl.max_access_count IS NULL OR sl.access_count < sl.max_access_count)",
             )
-            .bind(&input.user_id)
-            .fetch_optional(&mut *transaction)
+            .bind(&team_id)
+            .bind(time::OffsetDateTime::now_utc())
+            .fetch_one(&mut **transaction)
             .await
-            .map_err(|error| database_error(error, "Failed to load Share entitlements"))?;
-                match actor {
-                    Some(actor) if actor.team_id.is_some() => {
-                        let policy = resolve_share_links_policy(
-                            input.deployment_mode.as_str(),
-                            actor.billing_plan,
-                            actor.billing_status,
-                        );
-                        (policy.enabled, policy.max_active_links, actor.team_id)
-                    }
-                    _ => (false, Some(0), None),
-                }
-            };
-
-            if !entitled {
-                retain_share_rejection(
-                    &mut transaction,
-                    &input,
-                    &fingerprint,
-                    OperationRejectionCode::ShareEntitlementDenied,
+            .map_err(|error| database_error(error, "Failed to count active Share links"))?;
+            if active >= limit {
+                return reject_share(
+                    transaction,
+                    input,
+                    OperationRejectionCode::ShareLimitReached,
                 )
-                .await?
-            } else {
-                let mut limit_reached = false;
-                if let Some(limit) = max_active_links {
-                    let lock_scope = team_id.as_deref().unwrap_or(&input.user_id);
-                    acquire_advisory_lock(
-                        &mut *transaction,
-                        &format!("share-links:{lock_scope}"),
-                        "Failed to lock Share link scope",
-                    )
-                    .await?;
-                    let active = match team_id.as_deref() {
-                    Some(team_id) => query_scalar::<_, i64>(
-                        "SELECT COUNT(*)::bigint FROM share_link sl INNER JOIN \"user\" u ON sl.created_by_id = u.id WHERE u.team_id = $1 AND sl.status = 'active' AND sl.expires_at > $2 AND (sl.max_access_count IS NULL OR sl.access_count < sl.max_access_count)",
-                    )
-                    .bind(team_id)
-                    .bind(time::OffsetDateTime::now_utc())
-                    .fetch_one(&mut *transaction)
-                    .await,
-                    None => query_scalar::<_, i64>(
-                        "SELECT COUNT(*)::bigint FROM share_link WHERE created_by_id = $1 AND status = 'active' AND expires_at > $2 AND (max_access_count IS NULL OR access_count < max_access_count)",
-                    )
-                    .bind(&input.user_id)
-                    .bind(time::OffsetDateTime::now_utc())
-                    .fetch_one(&mut *transaction)
-                    .await,
-                }
-                .map_err(|error| database_error(error, "Failed to count active Share links"))?;
-                    limit_reached = active >= limit;
-                }
-
-                if limit_reached {
-                    retain_share_rejection(
-                        &mut transaction,
-                        &input,
-                        &fingerprint,
-                        OperationRejectionCode::ShareLimitReached,
-                    )
-                    .await?
-                } else {
-                    let share_link_id = generate_resource_id("share_link");
-                    query(
-                    "INSERT INTO share_link (id, item_id, created_by_id, token_hash, access_mode, is_one_time_use, encrypted_item_data, encryption_iv, encrypted_share_key, share_key_iv, max_access_count, expires_at) VALUES ($1, $2, $3, $4, $5::share_link_access_mode, $6, $7, $8, $9, $10, $11, $12)",
-                )
-                .bind(&share_link_id)
-                .bind(&access.item_id)
-                .bind(&input.user_id)
-                .bind(&input.token_hash)
-                .bind(input.access_mode)
-                .bind(input.is_one_time_use)
-                .bind(&input.encrypted_item_data)
-                .bind(&input.encryption_iv)
-                .bind(&input.encrypted_share_key)
-                .bind(&input.share_key_iv)
-                .bind(if input.is_one_time_use { Some(1_i32) } else { None })
-                .bind(input.expires_at)
-                .execute(&mut *transaction)
-                .await
-                .map_err(|error| database_error(error, "Failed to insert Share link"))?;
-                    if input.access_mode == crate::db::enums::ShareLinkAccessMode::EmailRestricted {
-                        for email in input.allowed_emails.as_ref().into_iter().flatten() {
-                            query("INSERT INTO share_link_allowed_email (id, share_link_id, email) VALUES ($1, $2, $3)")
-                            .bind(generate_resource_id("share_email"))
-                            .bind(&share_link_id)
-                            .bind(email.to_ascii_lowercase())
-                            .execute(&mut *transaction)
-                            .await
-                            .map_err(|error| database_error(error, "Failed to insert Share allowed email"))?;
-                        }
-                    }
-                    insert_audit_event(
-                        &mut *transaction,
-                        &generate_resource_id("audit"),
-                        &input.user_id,
-                        "share_created",
-                        "share_link",
-                        &share_link_id,
-                        None,
-                    )
-                    .await?;
-                    insert_sync_event(
-                        &mut transaction,
-                        SyncEventType::ItemUpdated,
-                        &access.item_id,
-                        SyncEntityType::Item,
-                        &access.vault_id,
-                        &input.user_id,
-                        access.version,
-                        input.client_id.as_deref(),
-                        None,
-                    )
-                    .await?;
-                    let payload = CreateShareAppliedPayload {
-                        share_link_id: share_link_id.clone(),
-                        base_share_url: input.base_share_url.clone(),
-                        expires_at: crate::config::format_timestamp(input.expires_at),
-                    };
-                    query(
-                    "INSERT INTO operation_outcome (user_id, operation_id, operation_kind, request_fingerprint, result_status, applied_payload) VALUES ($1, $2, 'create_share'::operation_kind, $3, 'applied'::operation_outcome_status, $4)",
-                )
-                .bind(&input.user_id)
-                .bind(&input.operation_id)
-                .bind(fingerprint.as_slice())
-                .bind(serde_json::to_value(&payload).map_err(|_| AppError::internal("Failed to encode Share Operation payload"))?)
-                .execute(&mut *transaction)
-                .await
-                .map_err(|error| database_error(error, "Failed to retain applied Share Operation"))?;
-                    insert_user_sync_event(
-                        &mut transaction,
-                        SyncEventType::OperationResolved,
-                        &input.operation_id,
-                        SyncEntityType::Operation,
-                        &input.user_id,
-                        1,
-                        input.client_id.as_deref(),
-                        None,
-                    )
-                    .await?;
-                    CreateShareOperationResult::Applied {
-                        share_link_id,
-                        base_share_url: payload.base_share_url,
-                        expires_at: payload.expires_at,
-                    }
-                }
+                .await;
             }
         }
-    };
+    }
 
-    transaction
-        .commit()
-        .await
-        .map_err(|error| database_error(error, "Failed to commit Share Operation"))?;
-    Ok(OperationResolution::Outcome {
-        outcome: OperationOutcome::new_create_share(input.operation_id, result),
-        newly_committed: true,
-    })
+    let share_link_id = generate_resource_id("share_link");
+    query(
+        "INSERT INTO share_link (id, item_id, created_by_id, token_hash, access_mode, is_one_time_use, encrypted_item_data, encryption_iv, encrypted_share_key, share_key_iv, max_access_count, expires_at) VALUES ($1, $2, $3, $4, $5::share_link_access_mode, $6, $7, $8, $9, $10, $11, $12)",
+    )
+    .bind(&share_link_id)
+    .bind(&access.item_id)
+    .bind(&input.user_id)
+    .bind(&input.token_hash)
+    .bind(input.access_mode)
+    .bind(input.is_one_time_use)
+    .bind(&input.encrypted_item_data)
+    .bind(&input.encryption_iv)
+    .bind(&input.encrypted_share_key)
+    .bind(&input.share_key_iv)
+    .bind(if input.is_one_time_use { Some(1_i32) } else { None })
+    .bind(input.expires_at)
+    .execute(&mut **transaction)
+    .await
+    .map_err(|error| database_error(error, "Failed to insert Share link"))?;
+    if input.access_mode == crate::db::enums::ShareLinkAccessMode::EmailRestricted {
+        for email in input.allowed_emails.as_ref().into_iter().flatten() {
+            query("INSERT INTO share_link_allowed_email (id, share_link_id, email) VALUES ($1, $2, $3)")
+                .bind(generate_resource_id("share_email"))
+                .bind(&share_link_id)
+                .bind(email.to_ascii_lowercase())
+                .execute(&mut **transaction)
+                .await
+                .map_err(|error| database_error(error, "Failed to insert Share allowed email"))?;
+        }
+    }
+    insert_audit_event(
+        &mut **transaction,
+        &generate_resource_id("audit"),
+        &input.user_id,
+        "share_created",
+        "share_link",
+        &share_link_id,
+        None,
+    )
+    .await?;
+    insert_sync_event(
+        transaction,
+        SyncEventType::ItemUpdated,
+        &access.item_id,
+        SyncEntityType::Item,
+        &access.vault_id,
+        &input.user_id,
+        access.version,
+        input.client_id.as_deref(),
+        None,
+    )
+    .await?;
+    Ok(Decision::Applied(json!({
+        "shareLinkId": share_link_id,
+        "baseShareUrl": input.base_share_url,
+        "expiresAt": crate::config::format_timestamp(input.expires_at),
+    })))
 }
 
 #[cfg(test)]

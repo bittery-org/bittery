@@ -12,9 +12,7 @@ use crate::{
     app::NotifySyncExt,
     db::enums::{ItemCategory, VaultRole, VaultType},
     domains::{
-        operations::{
-            ItemOperationEffect, ItemOperationInput, OperationOutcome, OperationResolution,
-        },
+        operations::{ItemOperationEffect, ItemOperationInput, OperationOutcome},
         vaults as vault,
     },
     http::{

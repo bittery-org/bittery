@@ -560,7 +560,7 @@ async fn rotation_incomplete_is_terminal_and_voluntary_administrative_identities
                 headers(&member.token, "incomplete-operation"),
             )
             .await;
-        assert_eq!(administrative.status, 409);
+        assert_eq!(administrative.status, 422);
         assert_eq!(administrative.body["code"], "OPERATION_ID_REUSED");
         let owner = app.issue_session("rotation-owner").await;
         // A foreign actor cannot learn whether these plans bind to voluntary departure.

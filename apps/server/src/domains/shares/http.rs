@@ -303,21 +303,7 @@ async fn create_share_link(
         },
     )
     .await?;
-    match resolution {
-        crate::domains::operations::OperationResolution::Outcome {
-            outcome,
-            newly_committed,
-        } => {
-            if newly_committed {
-                state.notify_sync();
-            }
-            Ok(Json(outcome))
-        }
-        crate::domains::operations::OperationResolution::IdReused => Err(ApiError::unprocessable(
-            ErrorCode::OperationIdReused,
-            "The Operation ID was already used for different immutable request bytes.",
-        )),
-    }
+    crate::domains::operations::http::answer(&state, resolution)
 }
 
 #[utoipa::path(get, path = "/items/{itemId}/share-links", operation_id = "listItemShareLinks", tag = "share-links", params(("itemId" = String, Path)), responses((status = 200, body = ShareLinkListResponse), ShareErrorResponses))]

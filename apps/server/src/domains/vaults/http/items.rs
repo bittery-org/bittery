@@ -118,21 +118,7 @@ async fn run_item_operation(
         },
     )
     .await?;
-    match resolution {
-        OperationResolution::Outcome {
-            outcome,
-            newly_committed,
-        } => {
-            if newly_committed {
-                state.notify_sync();
-            }
-            Ok(Json(outcome))
-        }
-        OperationResolution::IdReused => Err(ApiError::unprocessable(
-            ErrorCode::OperationIdReused,
-            "The Operation ID was already used for different immutable request bytes.",
-        )),
-    }
+    crate::domains::operations::http::answer(state, resolution)
 }
 
 // Import is one Operation now. The route keeps its path and its 16 MiB body limit; everything
@@ -161,21 +147,7 @@ pub(super) async fn bulk_import_items(
         },
     )
     .await?;
-    match resolution {
-        OperationResolution::Outcome {
-            outcome,
-            newly_committed,
-        } => {
-            if newly_committed {
-                state.notify_sync();
-            }
-            Ok(Json(outcome))
-        }
-        OperationResolution::IdReused => Err(ApiError::unprocessable(
-            ErrorCode::OperationIdReused,
-            "The Operation ID was already used for different immutable request bytes.",
-        )),
-    }
+    crate::domains::operations::http::answer(&state, resolution)
 }
 
 #[utoipa::path(patch, path = "/items/{itemId}", operation_id = "updateItem", tag = "items", params(("itemId" = String, Path), ("If-Match" = String, Header, description = "Strong item version ETag"), ("Idempotency-Key" = String, Header, description = "Required stable Operation ID")), request_body(content = UpdateItemBody, content_type = "application/merge-patch+json"), responses((status = 200, description = "Retained semantic outcome", body = crate::domains::operations::OperationOutcome), ItemMutationOperationErrorResponses))]

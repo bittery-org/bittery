@@ -13,7 +13,7 @@ use crate::{
     AppState,
 };
 
-use super::OperationOutcome;
+use super::{OperationOutcome, OperationResolution};
 
 fn operation_id(headers: &HeaderMap) -> Result<String, ApiError> {
     let value = headers.get("idempotency-key").ok_or_else(|| {
@@ -50,6 +50,29 @@ pub(crate) fn validate_operation_id_str(value: &str) -> Result<String, ApiError>
 
 pub(crate) fn required_operation_id(headers: &HeaderMap) -> Result<String, ApiError> {
     operation_id(headers)
+}
+
+/// The two answers of every Operation route: the retained outcome, or that this ID already belongs
+/// to another request.
+pub(crate) fn answer(
+    state: &AppState,
+    resolution: OperationResolution,
+) -> Result<Json<OperationOutcome>, ApiError> {
+    match resolution {
+        OperationResolution::Outcome {
+            outcome,
+            newly_committed,
+        } => {
+            if newly_committed {
+                state.notify_sync();
+            }
+            Ok(Json(outcome))
+        }
+        OperationResolution::IdReused => Err(ApiError::unprocessable(
+            ErrorCode::OperationIdReused,
+            "The Operation ID was already used for different immutable request bytes.",
+        )),
+    }
 }
 
 #[utoipa::path(

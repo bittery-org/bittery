@@ -8991,7 +8991,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Operation ID reused or concurrent update requires retry */
+            /** @description A concurrent update requires a retry */
             readonly 409: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -9018,7 +9018,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description JSON body does not match the request schema */
+            /** @description Operation ID reused, or JSON body does not match the request schema */
             readonly 422: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -9100,7 +9100,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Operation ID reused or concurrent update requires retry */
+            /** @description A concurrent update requires a retry */
             readonly 409: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -9127,7 +9127,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description JSON body does not match the request schema */
+            /** @description Operation ID reused, or JSON body does not match the request schema */
             readonly 422: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -9402,7 +9402,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Operation ID reused or concurrent update requires retry */
+            /** @description A concurrent update requires a retry */
             readonly 409: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -9429,7 +9429,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description JSON body does not match the request schema */
+            /** @description Operation ID reused, or JSON body does not match the request schema */
             readonly 422: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -9512,7 +9512,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Operation ID reused or concurrent update requires retry */
+            /** @description A concurrent update requires a retry */
             readonly 409: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -9539,7 +9539,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description JSON body does not match the request schema */
+            /** @description Operation ID reused, or JSON body does not match the request schema */
             readonly 422: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -10665,7 +10665,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Operation ID reused or concurrent update requires retry */
+            /** @description A concurrent update requires a retry */
             readonly 409: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -10692,7 +10692,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description JSON body does not match the request schema */
+            /** @description Operation ID reused, or JSON body does not match the request schema */
             readonly 422: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -10772,7 +10772,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Operation ID reused or concurrent update requires retry */
+            /** @description A concurrent update requires a retry */
             readonly 409: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -10799,7 +10799,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description JSON body does not match the request schema */
+            /** @description Operation ID reused, or JSON body does not match the request schema */
             readonly 422: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -10878,7 +10878,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Operation ID reused or concurrent update requires retry */
+            /** @description A concurrent update requires a retry */
             readonly 409: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -10905,7 +10905,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description JSON body does not match the request schema */
+            /** @description Operation ID reused, or JSON body does not match the request schema */
             readonly 422: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -12786,7 +12786,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Operation ID reused or concurrent update requires retry */
+            /** @description A concurrent update requires a retry */
             readonly 409: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -12813,7 +12813,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description JSON body does not match the request schema */
+            /** @description Operation ID reused, or JSON body does not match the request schema */
             readonly 422: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -12896,7 +12896,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Operation ID reused or concurrent update requires retry */
+            /** @description A concurrent update requires a retry */
             readonly 409: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -12923,7 +12923,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description JSON body does not match the request schema */
+            /** @description Operation ID reused, or JSON body does not match the request schema */
             readonly 422: {
                 headers: {
                     readonly [name: string]: unknown;

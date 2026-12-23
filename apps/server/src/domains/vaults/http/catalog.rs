@@ -91,21 +91,7 @@ pub(super) async fn create_vault(
         },
     )
     .await?;
-    match result {
-        crate::domains::operations::OperationResolution::Outcome {
-            outcome,
-            newly_committed,
-        } => {
-            if newly_committed {
-                state.notify_sync();
-            }
-            Ok(Json(outcome))
-        }
-        crate::domains::operations::OperationResolution::IdReused => Err(ApiError::unprocessable(
-            ErrorCode::OperationIdReused,
-            "The Operation ID was already used for different immutable request bytes.",
-        )),
-    }
+    crate::domains::operations::http::answer(&state, result)
 }
 
 #[utoipa::path(patch, path = "/vaults/{vaultId}", operation_id = "updateVault", tag = "vaults", params(("vaultId" = String, Path)), request_body(content = UpdateVaultBody, content_type = "application/merge-patch+json"), responses((status = 200, description = "Success", body = UpdateVaultResponse), VaultErrorResponses))]
@@ -166,21 +152,7 @@ pub(super) async fn update_vault_metadata(
         },
     )
     .await?;
-    match result {
-        crate::domains::operations::OperationResolution::Outcome {
-            outcome,
-            newly_committed,
-        } => {
-            if newly_committed {
-                state.notify_sync();
-            }
-            Ok(Json(outcome))
-        }
-        crate::domains::operations::OperationResolution::IdReused => Err(ApiError::unprocessable(
-            ErrorCode::OperationIdReused,
-            "The Operation ID was already used for different immutable request bytes.",
-        )),
-    }
+    crate::domains::operations::http::answer(&state, result)
 }
 
 #[utoipa::path(post, path = "/vaults/{vaultId}/deletions", operation_id = "deleteVaultOperation", tag = "vaults", params(("vaultId" = String, Path), ("Idempotency-Key" = String, Header, description = "Required stable Operation ID")), request_body = VaultDeletionBody, responses((status = 200, description = "Retained semantic outcome", body = crate::domains::operations::OperationOutcome), (status = 409, description = "Staging incomplete or current authority changed; retry the same Operation", body = ProblemDetails, content_type = "application/problem+json"), ItemOperationErrorResponses))]
@@ -207,21 +179,7 @@ pub(super) async fn delete_vault_operation(
         },
     )
     .await?;
-    match result {
-        crate::domains::operations::OperationResolution::Outcome {
-            outcome,
-            newly_committed,
-        } => {
-            if newly_committed {
-                state.notify_sync();
-            }
-            Ok(Json(outcome))
-        }
-        crate::domains::operations::OperationResolution::IdReused => Err(ApiError::unprocessable(
-            ErrorCode::OperationIdReused,
-            "The Operation ID was already used for different immutable request bytes.",
-        )),
-    }
+    crate::domains::operations::http::answer(&state, result)
 }
 
 #[utoipa::path(post, path = "/vaults/{vaultId}/type-conversions", operation_id = "convertVaultType", tag = "vaults", params(("vaultId" = String, Path)), request_body = ConvertVaultBody, responses((status = 200, description = "Success", body = ConvertVaultTypeResponse), VaultErrorResponses))]

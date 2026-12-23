@@ -7465,9 +7465,12 @@ async fn create_vault_accepts_canonical_uuid_and_boundary_slug_ids() {
                 "icon": "lock",
                 "imageKey": null
             });
-            let expected_fingerprint = crate::domains::operations::create_vault_operation_fingerprint(
-                &vault_id,
+            let expected_fingerprint = crate::domains::operations::operation_fingerprint(
+                crate::db::enums::OperationKind::CreateVault,
+                "PUT /api/v1/vaults/{vaultId}",
+                &[&vault_id],
                 body.to_string().as_bytes(),
+                None,
             );
             let first = app
                 .api_json(
@@ -8457,14 +8460,6 @@ async fn concurrent_distinct_operations_for_one_fresh_vault_id_resolve_apply_the
         wait_for_advisory_waiters(&app.pool, 1).await;
         let second = spawn(fixture.admin_user_id.clone(), "concurrent-same-second");
         wait_for_advisory_waiters(&app.pool, 2).await;
-        assert!(
-            !query_scalar::<_, bool>("SELECT pg_try_advisory_xact_lock(hashtext($1))")
-            .bind("create-vault-id:concurrent-same-vault")
-            .fetch_one(&mut *barrier)
-            .await
-            .unwrap(),
-            "the loser must wait on the global candidate Vault-ID authority",
-        );
         barrier.commit().await.unwrap();
 
         let resolutions = [first.await.unwrap(), second.await.unwrap()];

@@ -1,7 +1,6 @@
 //! Closed retained Rotation answers. The Domain owns policies; this boundary owns retention.
-use super::{OperationOutcome, StoredOutcomeRow};
 use crate::{
-    db::enums::{OperationKind, OperationOutcomeStatus, VaultKeyRotationStaleReason},
+    db::enums::{OperationKind, VaultKeyRotationStaleReason},
     error::AppError,
 };
 use serde::{Deserialize, Serialize};
@@ -194,52 +193,16 @@ pub(crate) enum FinalizeTeamMemberRemovalRotationPlansRejectionCode {
     RotationPlanSetMismatch,
 }
 
-pub(super) fn is_rotation_kind(kind: OperationKind) -> bool {
-    matches!(
-        kind,
-        OperationKind::CreateVaultMemberRemovalRotationPlans
-            | OperationKind::FinalizeVaultMemberRemovalRotationPlans
-            | OperationKind::CreateTeamLeaveRotationPlans
-            | OperationKind::FinalizeTeamLeaveRotationPlans
-            | OperationKind::CreateTeamMemberRemovalRotationPlans
-            | OperationKind::FinalizeTeamMemberRemovalRotationPlans
-    )
-}
-
-pub(super) fn outcome_from_row(
-    operation_id: &str,
-    row: StoredOutcomeRow,
-) -> Result<OperationOutcome, AppError> {
-    let mut result = match row.result_status {
-        OperationOutcomeStatus::Applied => {
-            serde_json::from_str::<serde_json::Value>(&row.applied_payload.ok_or_else(|| {
-                AppError::internal("Stored Rotation outcome is missing its payload")
-            })?)
-            .map_err(|_| AppError::internal("Stored Rotation payload is invalid"))?
-        }
-        OperationOutcomeStatus::Rejected => {
-            let mut value = serde_json::json!({"code": row.rejection_code.ok_or_else(|| AppError::internal("Stored Rotation rejection is missing its code"))?});
-            if let Some(details) = row.rejection_details {
-                value["details"] = serde_json::from_str(&details).map_err(|_| {
-                    AppError::internal("Stored Rotation rejection details are invalid")
-                })?;
-            }
-            value
-        }
-    };
-    result["status"] = serde_json::to_value(row.result_status)
-        .map_err(|_| AppError::internal("Invalid Rotation status"))?;
-    serde_json::from_value(serde_json::json!({"kind": row.operation_kind, "operationId": operation_id, "result":result})).map_err(|_| AppError::internal("Stored Rotation outcome violates its kind contract"))
-}
-
-use super::{fingerprint_part, load_outcome, OperationResolution, OPERATION_DISCRIMINATOR};
+use super::{
+    begin_operation, finish_operation, operation_fingerprint, Decision, Operation,
+    OperationResolution,
+};
 use crate::{
     config::DeploymentMode,
     db::{
-        enums::{BillingPlan, SyncEntityType, SyncEventType},
+        enums::BillingPlan,
         events::{
             begin_serializable_sync_event_transaction, generate_resource_id, insert_audit_event,
-            insert_user_sync_event,
         },
     },
     domains::{
@@ -251,9 +214,8 @@ use crate::{
         },
     },
     integrations::stripe::BillingGateway,
-    shared::transaction::{acquire_operation_lock, database_error},
+    shared::transaction::database_error,
 };
-use sha2::{Digest, Sha256};
 use sqlx::{query, PgPool, Postgres, Transaction};
 
 /// Route identity is structural: a voluntary request cannot acquire an administrative fingerprint.
@@ -354,18 +316,6 @@ pub(crate) struct RotationOperationInput {
     pub effect: RotationEffect,
     pub raw_body: Vec<u8>,
     pub deployment_mode: DeploymentMode,
-}
-fn fingerprint(input: &RotationOperationInput) -> [u8; 32] {
-    let mut hash = Sha256::new();
-    fingerprint_part(&mut hash, OPERATION_DISCRIMINATOR);
-    fingerprint_part(&mut hash, input.effect.kind().as_str().as_bytes());
-    fingerprint_part(&mut hash, input.effect.route().as_bytes());
-    for value in input.effect.path_values() {
-        fingerprint_part(&mut hash, value.as_bytes());
-    }
-    fingerprint_part(&mut hash, &input.raw_body);
-    fingerprint_part(&mut hash, b"");
-    hash.finalize().into()
 }
 fn snapshot_payload(plans: Vec<plans::RotationPlanSummary>) -> serde_json::Value {
     serde_json::json!({"plans": plans.into_iter().map(RotationPlanSnapshot::from).collect::<Vec<_>>()})
@@ -469,10 +419,9 @@ pub(crate) async fn execute(
     billing_gateway: Option<&dyn BillingGateway>,
     input: RotationOperationInput,
 ) -> Result<OperationResolution, AppError> {
-    let fingerprint = fingerprint(&input);
     let mut attempt = 0;
     let (resolution, billing) = loop {
-        match execute_attempt(pool, &input, &fingerprint).await {
+        match execute_attempt(pool, &input).await {
             Err(error)
                 if error.code == crate::error::AppErrorCode::RetryableConflict && attempt < 2 =>
             {
@@ -489,114 +438,74 @@ pub(crate) async fn execute(
 async fn execute_attempt(
     pool: &PgPool,
     input: &RotationOperationInput,
-    fingerprint: &[u8; 32],
 ) -> Result<(OperationResolution, Option<BillingPlan>), AppError> {
-    let mut tx = begin_serializable_sync_event_transaction(pool)
+    let transaction = begin_serializable_sync_event_transaction(pool)
         .await
         .map_err(|error| database_error(error, "Failed to begin Rotation Operation"))?;
-    acquire_operation_lock(
-        &mut *tx,
-        &input.user_id,
-        &input.operation_id,
-        "Failed to lock Rotation Operation",
-    )
-    .await?;
-    if let Some(row) = load_outcome(&mut *tx, &input.user_id, &input.operation_id).await? {
-        if row.request_fingerprint != fingerprint {
-            return Ok((OperationResolution::IdReused, None));
-        }
-        let outcome = super::outcome_from_row(&input.operation_id, row)?;
-        tx.commit()
-            .await
-            .map_err(|error| database_error(error, "Failed to replay Rotation Operation"))?;
-        return Ok((
-            OperationResolution::Outcome {
-                outcome,
-                newly_committed: false,
-            },
+    let kind = input.effect.kind();
+    let operation = Operation {
+        id: &input.operation_id,
+        user_id: &input.user_id,
+        kind,
+        fingerprint: operation_fingerprint(
+            kind,
+            input.effect.route(),
+            &input.effect.path_values(),
+            &input.raw_body,
             None,
-        ));
-    }
+        ),
+        client_id: None,
+    };
+    let mut tx = match begin_operation(transaction, &operation).await? {
+        Ok(transaction) => transaction,
+        Err(decided) => return Ok((decided, None)),
+    };
+    let mut billing = None;
     query("SAVEPOINT rotation_effect")
         .execute(&mut *tx)
         .await
         .map_err(|error| database_error(error, "Failed to begin Rotation effects"))?;
-    let (status, payload, code, details, billing) = match apply(&mut tx, input).await {
-        Ok((payload, billing)) => (
-            OperationOutcomeStatus::Applied,
-            Some(payload),
-            None,
-            None,
-            billing,
-        ),
+    let (decision, audit_action, code) = match apply(&mut tx, input).await {
+        Ok((payload, plan)) => {
+            billing = plan;
+            (
+                Decision::Applied(payload),
+                "rotation_operation_applied",
+                None,
+            )
+        }
         Err(RotationFailure::Infrastructure(error)) => return Err(error),
         Err(RotationFailure::Rejected { code, stale }) => {
             query("ROLLBACK TO SAVEPOINT rotation_effect")
                 .execute(&mut *tx)
                 .await
                 .map_err(|error| database_error(error, "Failed to roll back Rotation effects"))?;
-            let details = if let Some((plan_id, reason)) = stale {
+            let mut details = None;
+            if let Some((plan_id, reason)) = stale {
                 plans::mark_stale(&mut tx, &plan_id, reason)
                     .await
                     .map_err(|error| {
                         database_error(error, "Failed to retain stale Rotation state")
                     })?;
-                Some(serde_json::json!({"planId":plan_id,"reason":reason}))
-            } else {
-                None
-            };
+                details = Some(serde_json::json!({ "planId": plan_id, "reason": reason }));
+            }
             (
-                OperationOutcomeStatus::Rejected,
-                None,
+                Decision::Rejected { code, details },
+                "rotation_operation_rejected",
                 Some(code),
-                details,
-                None,
             )
         }
     };
-    query("RELEASE SAVEPOINT rotation_effect")
-        .execute(&mut *tx)
-        .await
-        .map_err(|error| database_error(error, "Failed to release Rotation effects"))?;
     insert_audit_event(
         &mut *tx,
         &generate_resource_id("audit"),
         &input.user_id,
-        if status == OperationOutcomeStatus::Applied {
-            "rotation_operation_applied"
-        } else {
-            "rotation_operation_rejected"
-        },
+        audit_action,
         "operation",
         &input.operation_id,
-        Some(serde_json::json!({"kind":input.effect.kind(),"code":code})),
+        Some(serde_json::json!({ "kind": kind, "code": code })),
     )
     .await?;
-    query("INSERT INTO operation_outcome (user_id,operation_id,operation_kind,request_fingerprint,result_status,applied_payload,rejection_code,rejection_details) VALUES ($1,$2,$3::operation_kind,$4,$5::operation_outcome_status,$6::jsonb,$7::operation_rejection_code,$8::jsonb)")
-        .bind(&input.user_id).bind(&input.operation_id).bind(input.effect.kind()).bind(fingerprint.as_slice()).bind(status).bind(payload).bind(code).bind(details).execute(&mut *tx).await.map_err(|error| database_error(error, "Failed to retain Rotation outcome"))?;
-    insert_user_sync_event(
-        &mut tx,
-        SyncEventType::OperationResolved,
-        &input.operation_id,
-        SyncEntityType::Operation,
-        &input.user_id,
-        1,
-        None,
-        None,
-    )
-    .await?;
-    let row = load_outcome(&mut *tx, &input.user_id, &input.operation_id)
-        .await?
-        .ok_or_else(|| AppError::internal("New Rotation outcome is missing"))?;
-    let outcome = outcome_from_row(&input.operation_id, row)?;
-    tx.commit()
-        .await
-        .map_err(|error| database_error(error, "Failed to commit Rotation outcome"))?;
-    Ok((
-        OperationResolution::Outcome {
-            outcome,
-            newly_committed: true,
-        },
-        billing,
-    ))
+    let resolution = finish_operation(tx, &operation, decision).await?;
+    Ok((resolution, billing))
 }

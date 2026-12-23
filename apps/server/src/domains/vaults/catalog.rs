@@ -19,12 +19,11 @@ use crate::{
     config::{format_timestamp, DeploymentMode},
     db::events::{
         begin_sync_event_transaction, generate_resource_id, insert_audit_event, insert_sync_event,
-        insert_user_sync_event,
     },
     db::{
         enums::{
-            BillingPlan, BillingStatus, OperationRejectionCode, SyncEntityType, SyncEventType,
-            VaultRole, VaultType,
+            BillingPlan, BillingStatus, OperationKind, OperationRejectionCode, SyncEntityType,
+            SyncEventType, VaultRole, VaultType,
         },
         models::DbTeamBillingEntitlementRow,
     },
@@ -35,19 +34,15 @@ use crate::{
             VaultSharingEntitlement,
         },
         operations::{
-            create_vault_operation_fingerprint, CreateVaultAppliedPayload,
-            CreateVaultOperationRejectionCode, CreateVaultOperationResult, OperationOutcome,
-            OperationResolution,
+            begin_operation, finish_operation, operation_fingerprint, reject_operation, Decision,
+            Operation, OperationResolution,
         },
         vaults::key::validate_encrypted_vault_key,
     },
     error::AppError,
     integrations::storage,
     shared::{
-        transaction::{
-            acquire_advisory_lock, acquire_operation_lock, acquire_team_authority_lock,
-            acquire_user_authority_lock, database_error,
-        },
+        transaction::{acquire_team_authority_lock, acquire_user_authority_lock, database_error},
         validate_resource_id,
     },
 };
@@ -250,47 +245,26 @@ pub(crate) async fn execute_create_vault_operation(
         .as_deref()
         .ok_or_else(|| AppError::bad_request("Vault ID is required"))?;
     validate_create_vault_intent(vault_id, &input.vault)?;
-    let fingerprint = create_vault_operation_fingerprint(vault_id, &input.raw_body);
-    let mut transaction = begin_sync_event_transaction(pool)
+    let transaction = begin_sync_event_transaction(pool)
         .await
         .map_err(|error| database_error(error, "Failed to start create-Vault Operation"))?;
-    acquire_operation_lock(
-        &mut *transaction,
+    let operation = Operation {
+        id: &input.operation_id,
         user_id,
-        &input.operation_id,
-        "Failed to serialize create-Vault Operation",
-    )
-    .await?;
-    if let Some(existing) = query_as::<_, (Vec<u8>,)>(
-		"SELECT request_fingerprint FROM operation_outcome WHERE user_id = $1 AND operation_id = $2",
-	)
-	.bind(user_id)
-	.bind(&input.operation_id)
-	.fetch_optional(&mut *transaction)
-	.await
-	.map_err(|error| database_error(error, "Failed to load create-Vault outcome"))?
-	{
-		if existing.0 != fingerprint {
-			transaction.rollback().await.ok();
-			return Ok(OperationResolution::IdReused);
-		}
-		transaction
-			.commit()
-			.await
-			.map_err(|error| database_error(error, "Failed to replay create-Vault outcome"))?;
-		let outcome = crate::domains::operations::get_operation_outcome(
-			pool,
-			user_id,
-			&input.operation_id,
-		)
-		.await?
-		.ok_or_else(|| AppError::internal("Retained create-Vault outcome disappeared"))?;
-		return Ok(OperationResolution::Outcome {
-			outcome,
-			newly_committed: false,
-		});
-	}
-
+        kind: OperationKind::CreateVault,
+        fingerprint: operation_fingerprint(
+            OperationKind::CreateVault,
+            "PUT /api/v1/vaults/{vaultId}",
+            &[vault_id],
+            &input.raw_body,
+            None,
+        ),
+        client_id: input.vault.client_id.as_deref(),
+    };
+    let mut transaction = match begin_operation(transaction, &operation).await? {
+        Ok(transaction) => transaction,
+        Err(decided) => return Ok(decided),
+    };
     if let Some(image_key) = input.vault.image_key.as_deref() {
         super::vault_image_staging::require_confirmed_publication(
             &mut transaction,
@@ -301,206 +275,128 @@ pub(crate) async fn execute_create_vault_operation(
         )
         .await?;
     }
-
-    // Operation identity is User-scoped, while the Vault primary key is global. Distinct
-    // Operations (including cross-User requests) must serialize the first authority check for
-    // one candidate Vault ID before either may insert it.
-    acquire_advisory_lock(
-        &mut *transaction,
-        &format!("create-vault-id:{vault_id}"),
-        "Failed to serialize create-Vault identity",
+    let decision = match authorize_create_vault(
+        &mut transaction,
+        deployment_mode,
+        user_id,
+        vault_id,
+        input.vault.vault_type,
     )
-    .await?;
-    let mut rejection =
-        if query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM vault WHERE id = $1)")
-            .bind(vault_id)
-            .fetch_one(&mut *transaction)
-            .await
-            .map_err(|error| database_error(error, "Failed to check Vault identity"))?
-        {
-            Some((
-                OperationRejectionCode::VaultIdConflict,
-                CreateVaultOperationRejectionCode::VaultIdConflict,
-            ))
-        } else {
-            None
-        };
-    let mut team_id = None;
-    let mut shared_limit = None;
-    if rejection.is_none() && input.vault.vault_type == VaultType::Team {
-        acquire_user_authority_lock(
-            &mut transaction,
-            user_id,
-            "Failed to lock Team Vault creator authority",
-        )
-        .await?;
-        let actor_team_id =
-            query_scalar::<_, Option<String>>("SELECT team_id FROM \"user\" WHERE id = $1")
-                .bind(user_id)
-                .fetch_one(&mut *transaction)
-                .await
-                .map_err(|error| {
-                    database_error(error, "Failed to load Team Vault creator membership")
-                })?;
-        if let Some(actor_team_id) = actor_team_id {
-            acquire_team_authority_lock(
-                &mut *transaction,
-                &actor_team_id,
-                "Failed to lock Team Vault creation authority",
+    .await?
+    {
+        Ok(team_id) => {
+            insert_vault(
+                &mut transaction,
+                vault_id,
+                user_id,
+                team_id.as_deref(),
+                &input.vault,
             )
             .await?;
-            let locked = load_team_billing_entitlement_locked(
+            insert_vault_key(
+                &mut transaction,
+                vault_id,
+                user_id,
+                &input.vault.encrypted_vault_key,
+            )
+            .await?;
+            insert_vault_created_sync_event(
+                &mut transaction,
+                vault_id,
+                user_id,
+                input.vault.client_id.as_deref(),
+            )
+            .await?;
+            insert_vault_created_audit_log(&mut *transaction, vault_id, user_id).await?;
+            Decision::Applied(json!({ "vaultId": vault_id }))
+        }
+        Err(code) => {
+            reject_operation(
                 &mut transaction,
                 user_id,
-                "Failed to re-read locked Team Vault creator authority",
+                &input.operation_id,
+                "vault_create_rejected",
+                code,
             )
             .await?
-            .ok_or_else(|| AppError::internal("Team Vault creator authority disappeared"))?;
-            if locked.team_id.as_deref() != Some(actor_team_id.as_str()) {
-                return Err(AppError::internal(
-                    "Team Vault creator authority changed while locked",
-                ));
-            }
-            let (Some(plan), Some(status)) = (locked.billing_plan, locked.billing_status) else {
-                return Err(AppError::internal(
-                    "Team Vault creator billing authority is incomplete",
-                ));
-            };
-            let entitlement = resolve_vault_sharing_entitlement(deployment_mode, plan, status);
-            if entitlement.allowed {
-                team_id = Some(actor_team_id);
-                shared_limit = entitlement.shared_vault_limit;
-            } else {
-                rejection = Some((
-                    OperationRejectionCode::VaultSharingEntitlementDenied,
-                    CreateVaultOperationRejectionCode::VaultSharingEntitlementDenied,
-                ));
-            }
-        } else {
-            rejection = Some((
-                OperationRejectionCode::TeamMembershipRequired,
-                CreateVaultOperationRejectionCode::TeamMembershipRequired,
-            ));
-            // No Team exists to lock. The User row lock makes this absence authoritative.
-            team_id = None;
-            shared_limit = None;
-        }
-    }
-    if rejection.is_none() {
-        if let Some(team_id) = team_id.as_deref() {
-            if let Some(limit) = shared_limit {
-                acquire_advisory_lock(
-                    &mut *transaction,
-                    &format!("shared-vaults:{team_id}"),
-                    "Failed to acquire shared vault limit lock",
-                )
-                .await?;
-                let count = query_scalar::<_, i64>(
-                    "SELECT COUNT(*)::bigint FROM vault WHERE team_id = $1 AND type = 'team'",
-                )
-                .bind(team_id)
-                .fetch_one(&mut *transaction)
-                .await
-                .map_err(|error| database_error(error, "Failed to count shared vaults"))?;
-                if count >= limit {
-                    rejection = Some((
-                        OperationRejectionCode::SharedVaultLimitReached,
-                        CreateVaultOperationRejectionCode::SharedVaultLimitReached,
-                    ));
-                }
-            }
-        }
-    }
-
-    let result = if let Some((stored_code, wire_code)) = rejection {
-        insert_audit_event(
-            &mut *transaction,
-            &generate_resource_id("audit"),
-            user_id,
-            "vault_create_rejected",
-            "operation",
-            &input.operation_id,
-            Some(json!({ "code": stored_code.as_str() })),
-        )
-        .await?;
-        query("INSERT INTO operation_outcome (user_id, operation_id, operation_kind, request_fingerprint, result_status, rejection_code) VALUES ($1, $2, 'create_vault', $3, 'rejected', $4::operation_rejection_code)")
-			.bind(user_id).bind(&input.operation_id).bind(fingerprint.as_slice()).bind(stored_code)
-			.execute(&mut *transaction).await
-			.map_err(|error| database_error(error, "Failed to retain rejected create-Vault outcome"))?;
-        if input.vault.image_key.is_some() {
-            super::vault_image_staging::resolve_publication(
-                &mut transaction,
-                user_id,
-                &input.operation_id,
-                false,
-            )
-            .await?;
-        }
-        CreateVaultOperationResult::Rejected { code: wire_code }
-    } else {
-        insert_vault(
-            &mut transaction,
-            vault_id,
-            user_id,
-            team_id.as_deref(),
-            &input.vault,
-        )
-        .await?;
-        insert_vault_key(
-            &mut transaction,
-            vault_id,
-            user_id,
-            &input.vault.encrypted_vault_key,
-        )
-        .await?;
-        insert_vault_created_sync_event(
-            &mut transaction,
-            vault_id,
-            user_id,
-            input.vault.client_id.as_deref(),
-        )
-        .await?;
-        insert_vault_created_audit_log(&mut *transaction, vault_id, user_id).await?;
-        let payload = serde_json::to_value(CreateVaultAppliedPayload {
-            vault_id: vault_id.to_owned(),
-        })
-        .map_err(|_| AppError::internal("Failed to encode create-Vault outcome"))?;
-        query("INSERT INTO operation_outcome (user_id, operation_id, operation_kind, request_fingerprint, result_status, applied_payload) VALUES ($1, $2, 'create_vault', $3, 'applied', $4)")
-			.bind(user_id).bind(&input.operation_id).bind(fingerprint.as_slice()).bind(payload)
-			.execute(&mut *transaction).await
-			.map_err(|error| database_error(error, "Failed to retain applied create-Vault outcome"))?;
-        if input.vault.image_key.is_some() {
-            super::vault_image_staging::resolve_publication(
-                &mut transaction,
-                user_id,
-                &input.operation_id,
-                true,
-            )
-            .await?;
-        }
-        CreateVaultOperationResult::Applied {
-            vault_id: vault_id.to_owned(),
         }
     };
-    insert_user_sync_event(
-        &mut transaction,
-        SyncEventType::OperationResolved,
-        &input.operation_id,
-        SyncEntityType::Operation,
+    if input.vault.image_key.is_some() {
+        super::vault_image_staging::resolve_publication(
+            &mut transaction,
+            user_id,
+            &input.operation_id,
+            decision.is_applied(),
+        )
+        .await?;
+    }
+    finish_operation(transaction, &operation, decision).await
+}
+
+/// Decides whether the User may create this Vault, and for which Team.
+async fn authorize_create_vault(
+    transaction: &mut Transaction<'_, Postgres>,
+    deployment_mode: DeploymentMode,
+    user_id: &str,
+    vault_id: &str,
+    vault_type: VaultType,
+) -> Result<Result<Option<String>, OperationRejectionCode>, AppError> {
+    let taken = query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM vault WHERE id = $1)")
+        .bind(vault_id)
+        .fetch_one(&mut **transaction)
+        .await
+        .map_err(|error| database_error(error, "Failed to check Vault identity"))?;
+    if taken {
+        return Ok(Err(OperationRejectionCode::VaultIdConflict));
+    }
+    if vault_type != VaultType::Team {
+        return Ok(Ok(None));
+    }
+    acquire_user_authority_lock(
+        transaction,
         user_id,
-        1,
-        input.vault.client_id.as_deref(),
-        None,
+        "Failed to lock Team Vault creator authority",
     )
     .await?;
-    transaction
-        .commit()
+    let team_id = query_scalar::<_, Option<String>>("SELECT team_id FROM \"user\" WHERE id = $1")
+        .bind(user_id)
+        .fetch_one(&mut **transaction)
         .await
-        .map_err(|error| database_error(error, "Failed to commit create-Vault Operation"))?;
-    Ok(OperationResolution::Outcome {
-        outcome: OperationOutcome::new_create_vault(input.operation_id, result),
-        newly_committed: true,
-    })
+        .map_err(|error| database_error(error, "Failed to load Team Vault creator membership"))?;
+    let Some(team_id) = team_id else {
+        return Ok(Err(OperationRejectionCode::TeamMembershipRequired));
+    };
+    acquire_team_authority_lock(
+        &mut **transaction,
+        &team_id,
+        "Failed to lock Team Vault creation authority",
+    )
+    .await?;
+    let Some(DbTeamBillingEntitlementRow {
+        billing_plan: Some(plan),
+        billing_status: Some(status),
+        ..
+    }) = load_team_billing_entitlement_locked(
+        transaction,
+        user_id,
+        "Failed to load Team Vault creator billing",
+    )
+    .await?
+    else {
+        return Err(AppError::internal(
+            "Team Vault creator billing authority is incomplete",
+        ));
+    };
+    let entitlement = resolve_vault_sharing_entitlement(deployment_mode, plan, status);
+    if !entitlement.allowed {
+        return Ok(Err(OperationRejectionCode::VaultSharingEntitlementDenied));
+    }
+    if let Some(limit) = entitlement.shared_vault_limit {
+        if count_shared_vaults(transaction, &team_id).await? >= limit {
+            return Ok(Err(OperationRejectionCode::SharedVaultLimitReached));
+        }
+    }
+    Ok(Ok(Some(team_id)))
 }
 
 fn validate_create_vault_intent(vault_id: &str, input: &CreateVaultInput) -> Result<(), AppError> {
@@ -586,7 +482,11 @@ pub(crate) async fn convert_vault_type(
             ));
         }
         if let Some(limit) = entitlement.shared_vault_limit {
-            assert_shared_vault_quota(&mut transaction, &team_id, limit).await?;
+            if count_shared_vaults(&mut transaction, &team_id).await? >= limit {
+                return Err(AppError::forbidden(format!(
+                    "Your current plan allows up to {limit} shared vaults. Upgrade to add more.",
+                )));
+            }
         }
         query("UPDATE vault SET type = 'team'::vault_type, team_id = $1, updated_at = $2 WHERE id = $3")
 			.bind(&team_id)
@@ -856,29 +756,16 @@ async fn insert_vault_deleted_audit_log<'e>(
     .await
 }
 
-async fn assert_shared_vault_quota(
+/// Every writer of `vault` already holds the Sync order, so the count cannot change behind it.
+async fn count_shared_vaults(
     transaction: &mut Transaction<'_, Postgres>,
     team_id: &str,
-    limit: i64,
-) -> Result<(), AppError> {
-    acquire_advisory_lock(
-        &mut **transaction,
-        &format!("shared-vaults:{team_id}"),
-        "Failed to acquire shared vault limit lock",
-    )
-    .await?;
-    let existing_count: i64 =
-        query_scalar("SELECT COUNT(*)::bigint FROM vault WHERE team_id = $1 AND type = 'team'")
-            .bind(team_id)
-            .fetch_one(&mut **transaction)
-            .await
-            .map_err(|error| database_error(error, "Failed to count shared vaults"))?;
-    if existing_count >= limit {
-        return Err(AppError::forbidden(format!(
-            "Your current plan allows up to {limit} shared vaults. Upgrade to add more.",
-        )));
-    }
-    Ok(())
+) -> Result<i64, AppError> {
+    query_scalar("SELECT COUNT(*)::bigint FROM vault WHERE team_id = $1 AND type = 'team'")
+        .bind(team_id)
+        .fetch_one(&mut **transaction)
+        .await
+        .map_err(|error| database_error(error, "Failed to count shared vaults"))
 }
 
 pub(super) fn resolve_vault_sharing_entitlement(

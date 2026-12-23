@@ -1,10 +1,5 @@
 //! Legacy and retained routes share the same locked Vault metadata effect.
 use super::*;
-use crate::db::enums::OperationKind;
-use crate::domains::operations::{
-    vault_mutation_operation_fingerprint, VaultMutationOperationRejectionCode,
-    VaultMutationOperationResult,
-};
 
 pub(crate) struct UpdateVaultOperationInput {
     pub(crate) operation_id: String,
@@ -305,6 +300,18 @@ impl VaultMutation {
             Self::Delete { .. } => OperationKind::DeleteVault,
         }
     }
+    fn route(&self) -> &'static str {
+        match self {
+            Self::Update(_) => "POST /api/v1/vaults/{vaultId}/metadata-updates",
+            Self::Delete { .. } => "POST /api/v1/vaults/{vaultId}/deletions",
+        }
+    }
+    fn rejected_audit_action(&self) -> &'static str {
+        match self {
+            Self::Update(_) => "vault_update_rejected",
+            Self::Delete { .. } => "vault_delete_rejected",
+        }
+    }
     fn vault_id(&self) -> &str {
         match self {
             Self::Update(input) => &input.vault_id,
@@ -368,47 +375,31 @@ async fn execute_vault_mutation(
     mutation: VaultMutation,
 ) -> Result<OperationResolution, AppError> {
     validate_resource_id(mutation.vault_id())?;
-    let kind = mutation.kind();
-    let fingerprint = vault_mutation_operation_fingerprint(kind, mutation.vault_id(), &raw_body);
-    let mut transaction = begin_sync_event_transaction(pool)
+    let transaction = begin_sync_event_transaction(pool)
         .await
         .map_err(|error| database_error(error, "Failed to start retained Vault mutation"))?;
-    acquire_operation_lock(
-        &mut *transaction,
+    let operation = Operation {
+        id: &operation_id,
         user_id,
-        &operation_id,
-        "Failed to serialize Vault mutation Operation",
-    )
-    .await?;
-    if let Some(existing) = query_scalar::<_, Vec<u8>>(
-        "SELECT request_fingerprint FROM operation_outcome WHERE user_id=$1 AND operation_id=$2",
-    )
-    .bind(user_id)
-    .bind(&operation_id)
-    .fetch_optional(&mut *transaction)
-    .await
-    .map_err(|error| database_error(error, "Failed to load retained Vault mutation"))?
-    {
-        if existing != fingerprint {
-            return Ok(OperationResolution::IdReused);
-        }
-        transaction
-            .commit()
-            .await
-            .map_err(|error| database_error(error, "Failed to replay retained Vault mutation"))?;
-        let outcome =
-            crate::domains::operations::get_operation_outcome(pool, user_id, &operation_id)
-                .await?
-                .ok_or_else(|| AppError::internal("Retained Vault mutation disappeared"))?;
-        return Ok(OperationResolution::Outcome {
-            outcome,
-            newly_committed: false,
-        });
-    }
+        kind: mutation.kind(),
+        fingerprint: operation_fingerprint(
+            mutation.kind(),
+            mutation.route(),
+            &[mutation.vault_id()],
+            &raw_body,
+            None,
+        ),
+        client_id: mutation.client_id(),
+    };
     let staged_image = match &mutation {
         VaultMutation::Update(input) => input.image_key.as_ref().and_then(|key| key.as_deref()),
         VaultMutation::Delete { .. } => None,
     };
+    let mut transaction = match begin_operation(transaction, &operation).await? {
+        Ok(transaction) => transaction,
+        Err(decided) => return Ok(decided),
+    };
+    let mut obsolete_image = None;
     if let Some(image_key) = staged_image {
         super::super::vault_image_staging::require_confirmed_publication(
             &mut transaction,
@@ -419,7 +410,7 @@ async fn execute_vault_mutation(
         )
         .await?;
     }
-    let obsolete_image = match &mutation {
+    let applied = match &mutation {
         VaultMutation::Update(input) => apply_update(&mut transaction, user_id, None, input)
             .await?
             .map(|updated| updated.obsolete_image),
@@ -429,34 +420,20 @@ async fn execute_vault_mutation(
                 .map(|deleted| deleted.obsolete_image)
         }
     };
-    let result = if obsolete_image.is_some() {
-        query("INSERT INTO operation_outcome(user_id,operation_id,operation_kind,request_fingerprint,result_status,applied_payload) VALUES($1,$2,$3::operation_kind,$4,'applied',$5)")
-            .bind(user_id).bind(&operation_id).bind(kind).bind(fingerprint.as_slice()).bind(json!({"vaultId":mutation.vault_id()}))
-            .execute(&mut *transaction).await.map_err(|error| database_error(error, "Failed to retain applied Vault mutation"))?;
-        VaultMutationOperationResult::Applied {
-            vault_id: mutation.vault_id().to_owned(),
+    let decision = match applied {
+        Some(obsolete) => {
+            obsolete_image = obsolete;
+            Decision::Applied(json!({ "vaultId": mutation.vault_id() }))
         }
-    } else {
-        let audit_action = match kind {
-            OperationKind::UpdateVault => "vault_update_rejected",
-            OperationKind::DeleteVault => "vault_delete_rejected",
-            _ => unreachable!(),
-        };
-        insert_audit_event(
-            &mut *transaction,
-            &generate_resource_id("audit"),
-            user_id,
-            audit_action,
-            "operation",
-            &operation_id,
-            Some(json!({"code":"vault_access_denied"})),
-        )
-        .await?;
-        query("INSERT INTO operation_outcome(user_id,operation_id,operation_kind,request_fingerprint,result_status,rejection_code) VALUES($1,$2,$3::operation_kind,$4,'rejected','vault_access_denied')")
-            .bind(user_id).bind(&operation_id).bind(kind).bind(fingerprint.as_slice()).execute(&mut *transaction).await
-            .map_err(|error| database_error(error, "Failed to retain rejected Vault mutation"))?;
-        VaultMutationOperationResult::Rejected {
-            code: VaultMutationOperationRejectionCode::VaultAccessDenied,
+        None => {
+            reject_operation(
+                &mut transaction,
+                user_id,
+                &operation_id,
+                mutation.rejected_audit_action(),
+                OperationRejectionCode::VaultAccessDenied,
+            )
+            .await?
         }
     };
     if staged_image.is_some() {
@@ -464,31 +441,14 @@ async fn execute_vault_mutation(
             &mut transaction,
             user_id,
             &operation_id,
-            obsolete_image.is_some(),
+            decision.is_applied(),
         )
         .await?;
     }
-    insert_user_sync_event(
-        &mut transaction,
-        SyncEventType::OperationResolved,
-        &operation_id,
-        SyncEntityType::Operation,
-        user_id,
-        1,
-        mutation.client_id(),
-        None,
-    )
-    .await?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| database_error(error, "Failed to commit retained Vault mutation"))?;
-    if let Some(Some(obsolete)) = obsolete_image {
+    let resolution = finish_operation(transaction, &operation, decision).await?;
+    if let Some(obsolete) = obsolete_image {
         let _ =
             super::super::stored_object_cleanup::cleanup_key(pool, object_storage, &obsolete).await;
     }
-    Ok(OperationResolution::Outcome {
-        outcome: OperationOutcome::new_vault_mutation(kind, operation_id, result),
-        newly_committed: true,
-    })
+    Ok(resolution)
 }

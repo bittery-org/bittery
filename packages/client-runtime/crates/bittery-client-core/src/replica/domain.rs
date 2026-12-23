@@ -687,17 +687,18 @@ pub(crate) fn import_items_path(vault_id: &str) -> String {
     format!("/api/v1/vaults/{vault_id}/item-imports")
 }
 
-/// Binds one Import batch's identity to its route and its exact bytes.
+/// Binds one Import batch's identity to its route and its exact bytes, as the Server does.
 pub(crate) fn import_items_fingerprint(vault_id: &str, body: &[u8]) -> Sha256Fingerprint {
     use sha2::{Digest, Sha256};
 
-    let path = import_items_path(vault_id);
     let mut digest = Sha256::new();
     for value in [
         b"bittery.operation.v1".as_slice(),
         b"import_items",
-        path.as_bytes(),
+        b"POST /api/v1/vaults/{vaultId}/item-imports",
+        vault_id.as_bytes(),
         body,
+        b"",
     ] {
         digest.update((value.len() as u64).to_be_bytes());
         digest.update(value);
