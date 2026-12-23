@@ -450,7 +450,7 @@ impl Runtime {
             ));
         }
         // A Session is installed again, so anything parked on one may resume.
-        self.note_local_unlock_completed(&account_id);
+        self.note_local_unlock_completed(&account_id).await;
         self.note_session_available(&account_id);
         let _ = self
             .bootstrap_account(&account_id, RequestCancellation::new())
@@ -647,6 +647,9 @@ impl Runtime {
         // The credentials may be new, and with them the master unlock key. Nothing that is sealed
         // under the old one may be sent or read after the publication below.
         let snapshot = self
+            .lock_other_tabs_for_a_new_key(snapshot, &prepared.master_unlock_key)
+            .await?;
+        let snapshot = self
             .require_current_vault_keys(snapshot, &prepared.master_unlock_key)
             .await?;
         let snapshot = self
@@ -739,7 +742,7 @@ impl Runtime {
         finish_generation_fence(invalidated);
         self.publish_all_unless_closed();
         // A Session is installed again, so anything parked on one may resume.
-        self.note_local_unlock_completed(&account_id);
+        self.note_local_unlock_completed(&account_id).await;
         self.note_session_available(&account_id);
         let _ = self
             .bootstrap_account(&account_id, RequestCancellation::new())
@@ -800,7 +803,9 @@ impl Runtime {
         self.unlocked_items
             .lock()
             .expect("unlocked projection lock poisoned")
-            .insert(expected.account_id.clone(), Vec::new());
+            // Somebody whose Session ended enters the password while the Account is open.
+            .entry(expected.account_id.clone())
+            .or_default();
         self.clear_live_master_unlock_keys_for_account(&expected.account_id);
         self.live_master_unlock_keys
             .lock()

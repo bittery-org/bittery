@@ -79,9 +79,9 @@ impl Runtime {
 }
 
 impl Runtime {
-    pub(super) fn note_local_unlock_completed(&self, account: &AccountId) {
+    pub(super) async fn note_local_unlock_completed(&self, account: &AccountId) {
         self.native_local_unlock_completed(account);
-        self.reset_inactivity_after_unlock(account);
+        self.reset_inactivity_after_unlock(account).await;
     }
 
     /// One guarded password ceremony shared by the public and batch unlock paths.

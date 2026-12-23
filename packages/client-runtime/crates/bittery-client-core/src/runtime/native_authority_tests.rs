@@ -2455,7 +2455,10 @@ async fn late_independent_unlock_receipt_cannot_erase_newer_borrowed_authority()
         .unwrap()
         .unwrap();
     // Independent unlock receipts run after releasing execution and draining previous deliveries.
-    destination.runtime.note_local_unlock_completed(&account);
+    destination
+        .runtime
+        .note_local_unlock_completed(&account)
+        .await;
     assert!(
         destination
             .runtime

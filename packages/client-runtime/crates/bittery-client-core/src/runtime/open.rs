@@ -206,7 +206,7 @@ impl Runtime {
     ///
     /// Missing or unusable material is an answer, not a startup failure: it means this Device
     /// has to sign in again. Only a host or executor failure propagates.
-    async fn restored_access_state(
+    pub(super) async fn restored_access_state(
         &self,
         account_id: &AccountId,
         incarnation: &crate::protocol::Incarnation,

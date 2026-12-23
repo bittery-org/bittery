@@ -5,6 +5,7 @@ use std::{future::Future, pin::Pin, task::Poll};
 
 const MAX_FRAME_BYTES: usize = 64 * 1024;
 const MAX_RECONNECT_MS: u64 = 60_000;
+const MAX_ROUNDS_WITH_OTHER_TABS: u32 = 16;
 
 #[derive(Default, Debug, PartialEq, Eq)]
 struct Hints {
@@ -381,14 +382,29 @@ impl Runtime {
             () = cancellation.cancelled() => return Err(sync_cancelled()),
             guard = execution.lock() => guard,
         };
-        let session = self.sync_session(identity).await?;
-        if self
-            .run_bootstrap(&identity.account_id, http, session, cancellation)
-            .await?
-        {
-            Ok(())
-        } else {
-            Err(sync_retry())
+        let _turn = tokio::select! {
+            biased;
+            () = cancellation.cancelled() => return Err(sync_cancelled()),
+            turn = self.take_turn_fenced(&identity.account_id) => turn,
+        };
+        let mut rounds = 0;
+        loop {
+            let session = self.sync_session(identity).await?;
+            let result = self
+                .run_bootstrap(&identity.account_id, http, session, cancellation.clone())
+                .await;
+            if matches!(result, Ok(true)) {
+                return Ok(());
+            }
+            // Another tab accepted a change in between. That is no reason to give up the
+            // connection.
+            rounds += 1;
+            if rounds == MAX_ROUNDS_WITH_OTHER_TABS
+                || cancellation.is_cancelled()
+                || !self.follow_other_tabs_fenced(&identity.account_id).await?
+            {
+                return Err(result.err().unwrap_or_else(sync_retry));
+            }
         }
     }
 }

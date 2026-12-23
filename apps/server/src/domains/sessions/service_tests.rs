@@ -257,6 +257,7 @@ async fn create_session_reuses_existing_desktop_client_id() {
     let request = RequestMetadata {
         auth_token: None,
         client_id: Some("desktop-device-1".to_string()),
+        client_tab: None,
         app_platform: Some("desktop".to_string()),
         user_agent: Some("integration-test".to_string()),
         ip_address: Some("127.0.0.1".to_string()),
@@ -350,6 +351,77 @@ async fn revoke_device_revokes_grouped_web_sessions() {
         .await
         .expect("session lookup should succeed")
         .is_none());
+}
+
+/// Against both stores, so that the one of the tests cannot promise more than Postgres does.
+async fn every_tab_has_its_own_session(sessions: SessionService, user_id: &str) {
+    let tab = |number: &str| RequestMetadata {
+        client_id: Some("browser-1".to_string()),
+        client_tab: Some(number.to_string()),
+        app_platform: Some("web".to_string()),
+        ..RequestMetadata::default()
+    };
+    let verify = |token: String| {
+        let sessions = sessions.clone();
+        async move { sessions.verify_token(&token).await.unwrap() }
+    };
+    let sign_in = |number: &'static str| {
+        let sessions = sessions.clone();
+        let request = tab(number);
+        async move {
+            sessions
+                .create_session(user_id, "verifier", &request)
+                .await
+                .unwrap()
+        }
+    };
+    let first = sign_in("1").await;
+    sessions
+        .rename_device(&first.session_id, user_id, "Work laptop")
+        .await
+        .unwrap();
+    let second = sign_in("2").await;
+    let first_session = verify(first.token.clone())
+        .await
+        .expect("the first tab stays signed in");
+
+    // Unlocking the same tab again leaves nothing behind.
+    let second_again = sign_in("2").await;
+    assert!(verify(second.token).await.is_none());
+
+    let renewed = sessions.refresh_session(&first_session).await.unwrap();
+    assert!(verify(first.token).await.is_none());
+    assert!(verify(second_again.token.clone()).await.is_some());
+
+    let devices = sessions
+        .list_devices(user_id, &second_again.session_id)
+        .await
+        .unwrap();
+    assert_eq!(devices.len(), 1, "one browser is one device");
+    assert!(devices[0].is_current_session);
+    assert_eq!(devices[0].device_name.as_deref(), Some("Work laptop"));
+
+    let revoked = sessions
+        .revoke_device(&renewed.session_id, user_id)
+        .await
+        .unwrap();
+    assert_eq!(revoked.len(), 2);
+    assert!(verify(renewed.token).await.is_none());
+    assert!(verify(second_again.token).await.is_none());
+}
+
+#[tokio::test]
+async fn every_tab_of_a_browser_has_its_own_session_in_memory() {
+    every_tab_has_its_own_session(SessionService::default(), "user-tabs").await;
+}
+
+#[tokio::test]
+async fn every_tab_of_a_browser_has_its_own_session_in_postgres() {
+    crate::test_support::with_api_test_app("session_tabs", |app| async move {
+        crate::test_support::seed_user(&app.pool, "user-tabs", "Tabs", "tabs@example.com").await;
+        every_tab_has_its_own_session(app.state.sessions.clone(), "user-tabs").await;
+    })
+    .await;
 }
 
 #[tokio::test]

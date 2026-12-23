@@ -938,6 +938,8 @@ export const webclientruntime_withConfiguredHost: (
   l: any,
   m: any,
   n: any,
+  o: number,
+  p: number,
 ) => [number, number, number];
 export const ffi_bittery_crypto_api_rustbuffer_alloc: (
   a: number,

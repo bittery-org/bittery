@@ -5081,6 +5081,137 @@ async fn a_credential_change_ends_the_session_of_a_sign_in_ahead_of_it() {
     }
 }
 
+/// Renewing needs no password, so no tab may get past a change of the credentials with it. The renewal
+/// comes while the change ends the Sessions, or right before that.
+#[tokio::test]
+async fn a_credential_change_ends_the_sessions_of_every_tab_also_while_they_renew() {
+    const TABS: [&str; 2] = ["1", "2"];
+    for (change, renewed_first) in NEW_MASTER_UNLOCK_KEY
+        .into_iter()
+        .flat_map(|change| [(change, false), (change, true)])
+    {
+        with_default_cloud_auth_config(async {
+            with_api_test_app("tabs_renew_during_change", |app| async move {
+                let fixture = build_seeded_auth_account_fixture(&app.pool, "tabs").await;
+                let crypto = build_auth_crypto_fixture("tabs-old", "old-pass");
+                store_login_credentials(&app.pool, &fixture.user_id, &crypto).await;
+                let mut tokens = Vec::new();
+                for tab in TABS {
+                    let (attempt, proof) = prove_login(&app, &fixture.email, &crypto).await;
+                    let mut headers = unauthenticated_json_headers();
+                    for (name, value) in [
+                        ("bittery-client-id", "browser"),
+                        ("bittery-client-platform", "web"),
+                        ("bittery-client-tab", tab),
+                    ] {
+                        headers.insert(name, HeaderValue::from_static(value));
+                    }
+                    let path = format!("/api/v1/auth/login-attempts/{attempt}/finish");
+                    let signed_in = app.api_json(Method::POST, &path, Some(proof), headers).await;
+                    assert_eq!(signed_in.status, StatusCode::OK, "{}", signed_in.body);
+                    tokens.push(signed_in.body["token"].as_str().unwrap().to_owned());
+                }
+                let left = || async {
+                    query_scalar::<_, i64>("SELECT COUNT(*) FROM session WHERE client_id = 'browser'")
+                        .fetch_one(&app.pool)
+                        .await
+                        .unwrap()
+                };
+                assert_eq!(left().await, 2);
+
+                // Whoever comes first stops while it holds the Sessions.
+                let hold = if renewed_first {
+                    "CREATE TRIGGER test_hold BEFORE UPDATE ON session FOR EACH ROW WHEN (OLD.id IS DISTINCT FROM NEW.id) EXECUTE FUNCTION test_hold()"
+                } else {
+                    "CREATE TRIGGER test_hold BEFORE UPDATE ON vault_key FOR EACH ROW EXECUTE FUNCTION test_hold()"
+                };
+                for statement in [
+                    "CREATE FUNCTION test_hold() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_advisory_xact_lock_shared(hashtext('test-hold')); RETURN NEW; END $$",
+                    hold,
+                ] {
+                    query(statement).execute(&app.pool).await.unwrap();
+                }
+                let mut barrier = app.pool.begin().await.unwrap();
+                query("SELECT pg_advisory_xact_lock(hashtext('test-hold'))")
+                    .execute(&mut *barrier)
+                    .await
+                    .unwrap();
+                let (path, body, headers) = credential_change(&app, &fixture, change).await;
+                let first = if renewed_first { 2 } else { 1 };
+                let answered = std::cell::Cell::new(0_i64);
+                let renew = |token: String| {
+                    let (app, answered) = (&app, &answered);
+                    async move {
+                        if !renewed_first {
+                            wait_for_advisory_waiters(&app.pool, first).await;
+                        }
+                        let answer = app
+                            .api_json(
+                                Method::POST,
+                                "/api/v1/sessions/current/refresh",
+                                None,
+                                authenticated_json_headers(&token),
+                            )
+                            .await;
+                        answered.set(answered.get() + 1);
+                        answer
+                    }
+                };
+
+                let (changed, one, two, ()) = tokio::join!(
+                    async {
+                        if renewed_first {
+                            wait_for_advisory_waiters(&app.pool, first).await;
+                        }
+                        app.api_json(Method::POST, &path, Some(body), headers).await
+                    },
+                    renew(tokens[0].clone()),
+                    renew(tokens[1].clone()),
+                    async {
+                        // A recovery ends the Sessions last, so nothing holds up the renewals ahead of that.
+                        let mut overlapping = 0_i64;
+                        for _ in 0..500 {
+                            let blocked: i64 = query_scalar("SELECT COUNT(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'")
+                                .fetch_one(&app.pool)
+                                .await
+                                .unwrap();
+                            overlapping = blocked + answered.get();
+                            if overlapping == 3 {
+                                break;
+                            }
+                            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                        }
+                        assert_eq!(overlapping, 3, "{change}: the change and both renewals overlap");
+                        barrier.commit().await.unwrap();
+                    },
+                );
+
+                assert_eq!(changed.status, StatusCode::OK, "{change}: {}", changed.body);
+                assert_eq!(left().await, 0, "{change}, renewed first: {renewed_first}");
+                for renewed in [one, two] {
+                    renewed.assert_contract_status();
+                    if let Some(token) = renewed.body["token"].as_str() {
+                        tokens.push(token.to_owned());
+                    }
+                }
+                for token in &tokens {
+                    let answer = app
+                        .api_json(
+                            Method::POST,
+                            "/api/v1/sessions/current/refresh",
+                            None,
+                            authenticated_json_headers(token),
+                        )
+                        .await;
+                    assert_eq!(answer.status, StatusCode::UNAUTHORIZED, "{change}");
+                }
+            })
+            .await;
+        })
+        .await;
+    }
+}
+
 #[tokio::test]
 async fn travel_mode_stays_on_if_the_password_was_changed_after_the_proof() {
     with_default_cloud_auth_config(async {

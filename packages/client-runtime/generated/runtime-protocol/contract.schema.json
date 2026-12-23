@@ -4878,6 +4878,20 @@
           ]
         },
         {
+          "description": "Decides again what this Runtime may show. A host sends it when a tab comes back, and when\nanother tab changed what both of them share.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "recheckDevice"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
           "type": "object",
           "properties": {
             "accountId": {
@@ -6519,6 +6533,29 @@
           "additionalProperties": false,
           "required": [
             "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "behind": {
+              "description": "This Runtime was busy with an Account that has newer data. Ask again soon.",
+              "type": "boolean"
+            },
+            "restartRequired": {
+              "description": "An Account was added, replaced, signed out or removed elsewhere. This Runtime no longer\nholds its keys, and only a new one can show what is stored now.",
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "deviceRechecked"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "restartRequired",
+            "behind"
           ]
         },
         {

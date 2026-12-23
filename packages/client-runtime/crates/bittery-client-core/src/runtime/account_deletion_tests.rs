@@ -159,6 +159,66 @@ async fn a_later_unlock_finds_out_that_the_account_was_deleted() {
     }
 }
 
+/// Only the tab that sent the deletion can learn what became of it.
+#[tokio::test]
+async fn another_tab_leaves_the_session_of_an_unanswered_deletion_alone() {
+    for arrived in [true, false] {
+        let server = SetupServer::new();
+        let (_, kit, _) = Device::signed_up(&server).await;
+        let replica = Arc::new(InstallationReplica::new(Arc::default()));
+        let browser = Arc::new(InstallationPlatform::default());
+        let first = Device::tab(&server, &replica, &browser).await;
+        let signed_in = first.sign_in(PASSWORD, &kit.secret_key).await.unwrap();
+        let RuntimeResponse::SignedIn { account_id, .. } = signed_in else {
+            panic!("a sign-in must answer with the Account")
+        };
+        let second = Device::tab(&server, &replica, &browser).await;
+        for tab in [&first, &second] {
+            tab.runtime
+                .install_teardown_host_cleanup(Arc::new(SuccessfulHostTeardown));
+            for storage in [&tab.platform, &browser] {
+                storage
+                    .allow_teardown_prefixes
+                    .store(true, Ordering::SeqCst);
+            }
+        }
+        assert_eq!(second.unlock(&account_id, PASSWORD).await, None);
+        server.next_submission(if arrived {
+            Fate::AppliedThenOffline
+        } else {
+            Fate::NeverArrivedThenOffline
+        });
+        let unknown = first.delete(&account_id, PASSWORD, EMAIL).await;
+        assert_eq!(unknown.unwrap_err().code, RuntimeErrorCode::OutcomeUnknown);
+        server.set_offline(false);
+        let noted = first.platform.values.lock().unwrap().clone();
+        let sent = server.sent("DELETE users/me").len();
+
+        second.lock(&account_id).await;
+        first.recheck().await;
+        assert_eq!(
+            second.unlock(&account_id, PASSWORD).await,
+            arrived.then_some(RuntimeErrorCode::CredentialsRejected)
+        );
+        second.recheck().await;
+        assert_eq!(*first.platform.values.lock().unwrap(), noted);
+        assert_eq!(server.sent("DELETE users/me").len(), sent);
+
+        assert_eq!(
+            first.unlock(&account_id, PASSWORD).await,
+            arrived.then_some(RuntimeErrorCode::AccountDeleted)
+        );
+        second.recheck().await;
+        let left = if arrived {
+            AccountAccessState::Locked
+        } else {
+            AccountAccessState::Unlocked
+        };
+        assert_eq!(second.access(), [left]);
+        assert_eq!(first.holds(&account_id), !arrived);
+    }
+}
+
 #[tokio::test]
 async fn deleting_again_finds_out_that_the_account_was_deleted() {
     let (server, device, account_id) = open_account().await;
