@@ -8,13 +8,12 @@ do not stand in its way. Each part becomes a ticket of its own with a design and
 
 1. **SSH keys.** A new kind of Item that holds a key pair, made here or imported. The Desktop app is an SSH agent: Git and
    `ssh` ask it to sign, the person allows it with Touch ID or a click, and the private key never leaves Core.
-2. **Environment variables.** A new kind of Item for the variables of an app or a service, or references to fields of
-   Items. A command line program starts another program with them (`bittery run -- pnpm dev`), so no `.env` file with
-   secrets is on the disk. It asks the unlocked Desktop app and keeps nothing.
+2. **Environment variables** for apps, started with `bittery run` and without a `.env` file on the disk:
+   [#211](https://github.com/bittery-org/bittery/issues/211).
 3. **MCP.** Tools for AI agents. They may find and use an entry, and the person allows every secret use. An agent
    should get the effect (a signature, a started program, a filled form) and not the secret itself.
-4. **Servers and CI** have no person who unlocks. That needs an account for a machine with access to single Vaults, and
-   a key that can be taken back. It comes last.
+4. **Servers and CI**, where nobody unlocks: [#212](https://github.com/bittery-org/bittery/issues/212). The maintainer wants
+   to use this on their own servers.
 
 **What they share:** one local door to the unlocked Desktop app with a clear question to the person, "Terminal wants to
 use the key 'GitHub'", remembered for a short time, visible in a list, and closed by a Lock. The connection between
@@ -23,5 +22,6 @@ one can follow, but build nothing for it in advance.
 
 ## To decide
 
-- The order. Suggestion: SSH, then environment variables, then MCP, because each uses the door of the one before.
+- The order. Suggestion: SSH, then environment variables and servers, then MCP, because each uses the door of the one
+  before. Environment variables and servers can also come first, because the maintainer needs them at work.
 - Whether an agent may ever read a secret in plain text, and how the person sees that.
