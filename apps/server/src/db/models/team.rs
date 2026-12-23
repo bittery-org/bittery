@@ -73,6 +73,7 @@ pub struct DbManageTeamInvitationRow {
     pub team_id: String,
     pub billing_plan: BillingPlan,
     pub billing_status: BillingStatus,
+    pub pending_vault_keys: Option<String>,
 }
 
 #[derive(Clone, Debug, FromRow)]

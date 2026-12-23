@@ -356,3 +356,71 @@ async fn nobody_can_be_invited_as_a_second_team_owner() {
     })
     .await;
 }
+
+async fn invite(pool: &PgPool, id: &str, inviter: &str, status: &str, keys: Option<&str>) {
+    query("INSERT INTO team_invitation (id, team_id, email, role, invited_by_id, token_hash, status, pending_vault_keys, expires_at) VALUES ($1, 'team', $1 || '@example.com', 'admin', $2, $1, $3::invitation_status, $4, now() + interval '7 days')")
+        .bind(id)
+        .bind(inviter)
+        .bind(status)
+        .bind(keys)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+/// Whoever resends an Invitation answers for it, so it goes when they go.
+#[tokio::test]
+async fn a_resent_invitation_belongs_to_the_person_who_resent_it() {
+    with_api_test_app("departure_resend", |app| async move {
+        seed(&app.pool).await;
+        for (id, status, expected) in [
+            ("open", "pending", StatusCode::OK),
+            ("old", "expired", StatusCode::OK),
+            ("used", "accepted", StatusCode::NOT_FOUND),
+            ("refused", "declined", StatusCode::NOT_FOUND),
+        ] {
+            invite(&app.pool, id, "alice", status, None).await;
+            let path = format!("/api/v1/teams/team/invitations/{id}/resend");
+            let answer = send(&app, "adam", Method::POST, &path).await;
+            assert_eq!(answer.status, expected, "{status}: {}", answer.body);
+        }
+
+        remove_from_team(&app, "alice", "adam").await;
+
+        let left: Vec<(String, String)> =
+            query_as("SELECT id, status::text FROM team_invitation ORDER BY id")
+                .fetch_all(&app.pool)
+                .await
+                .unwrap();
+        let entry = |id: &str, status: &str| (id.to_owned(), status.to_owned());
+        assert_eq!(
+            left,
+            [entry("refused", "declined"), entry("used", "accepted")]
+        );
+    })
+    .await;
+}
+
+/// The Vaults of an Invitation are given by its sender.
+#[tokio::test]
+async fn an_invitation_to_a_vault_is_resent_only_by_its_managers() {
+    with_api_test_app("departure_resend_vaults", |app| async move {
+        seed(&app.pool).await;
+        let keys = |vault: &str| format!(r#"[{{"vaultId":"{vault}","encryptedVaultKey":"key"}}]"#);
+        invite(
+            &app.pool,
+            "both",
+            "alice",
+            "pending",
+            Some(&keys("managed")),
+        )
+        .await;
+        invite(&app.pool, "bobs", "bob", "pending", Some(&keys("shared"))).await;
+        for (id, expected) in [("both", StatusCode::OK), ("bobs", StatusCode::FORBIDDEN)] {
+            let path = format!("/api/v1/teams/team/invitations/{id}/resend");
+            let answer = send(&app, "adam", Method::POST, &path).await;
+            assert_eq!(answer.status, expected, "{id}: {}", answer.body);
+        }
+    })
+    .await;
+}

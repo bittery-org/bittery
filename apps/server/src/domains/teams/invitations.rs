@@ -555,7 +555,7 @@ pub(crate) async fn cancel_invitation(
     input: InvitationIdInput,
 ) -> Result<SuccessResponse, AppError> {
     let invitation = query_as::<_, DbManageTeamInvitationRow>(
-		"SELECT ti.id, ti.team_id, t.billing_plan::text AS billing_plan, t.billing_status::text AS billing_status FROM team_invitation ti INNER JOIN team t ON ti.team_id = t.id WHERE ti.id = $1 LIMIT 1",
+		"SELECT ti.id, ti.team_id, t.billing_plan::text AS billing_plan, t.billing_status::text AS billing_status, ti.pending_vault_keys FROM team_invitation ti INNER JOIN team t ON ti.team_id = t.id WHERE ti.id = $1 LIMIT 1",
 	)
 	.bind(&input.invitation_id)
 	.fetch_optional(pool)
@@ -596,6 +596,9 @@ pub(crate) async fn cancel_invitation(
 /// without rotating would therefore produce a `pending` invitation that nobody
 /// can redeem. The token is regenerated, the digest replaced, and the new raw
 /// token returned once so the caller can hand out a working link.
+///
+/// Whoever resends an invitation becomes its sender: it is withdrawn when they are removed, and they
+/// have to manage the vaults it gives access to. An invitation that was answered stays answered.
 pub(crate) async fn resend_invitation(
     pool: &PgPool,
     deployment_mode: DeploymentMode,
@@ -604,7 +607,7 @@ pub(crate) async fn resend_invitation(
 ) -> Result<ResendInvitationResponse, AppError> {
     let mut transaction = begin_invitation_change(pool).await?;
     let invitation = query_as::<_, DbManageTeamInvitationRow>(
-		"SELECT ti.id, ti.team_id, t.billing_plan::text AS billing_plan, t.billing_status::text AS billing_status FROM team_invitation ti INNER JOIN team t ON ti.team_id = t.id WHERE ti.id = $1 LIMIT 1",
+		"SELECT ti.id, ti.team_id, t.billing_plan::text AS billing_plan, t.billing_status::text AS billing_status, ti.pending_vault_keys FROM team_invitation ti INNER JOIN team t ON ti.team_id = t.id WHERE ti.id = $1 AND ti.status IN ('pending', 'expired') LIMIT 1",
 	)
 	.bind(&input.invitation_id)
 	.fetch_optional(&mut *transaction)
@@ -629,12 +632,21 @@ pub(crate) async fn resend_invitation(
         invitation.billing_status,
     )?;
 
+    assert_invitation_pending_vault_keys_are_authorized(
+        &mut transaction,
+        &invitation.team_id,
+        user_id,
+        &parse_pending_vault_keys(invitation.pending_vault_keys.as_deref())?,
+    )
+    .await?;
+
     let token = generate_secure_token();
     query(
-        "UPDATE team_invitation SET token_hash = $1, expires_at = $2, status = 'pending' WHERE id = $3",
+        "UPDATE team_invitation SET token_hash = $1, expires_at = $2, status = 'pending', invited_by_id = $3 WHERE id = $4",
     )
     .bind(hash_token(&token))
     .bind(OffsetDateTime::now_utc() + time::Duration::days(7))
+    .bind(user_id)
     .bind(&input.invitation_id)
     .execute(&mut *transaction)
     .await
