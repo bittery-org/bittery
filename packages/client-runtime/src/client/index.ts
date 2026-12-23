@@ -386,7 +386,12 @@ export type RuntimeMemberRemoval = Extract<
 >;
 export type RuntimeVaultKeyReplacement = Extract<
 	RuntimeResponse,
-	{ type: "vaultKeyReplaced" | "vaultKeyNeedsVerification" }
+	{
+		type:
+			| "vaultKeyReplaced"
+			| "vaultKeyNeedsVerification"
+			| "vaultKeyLeavesUnreadable";
+	}
 >;
 export type RuntimeItemShareLinks = Omit<
 	Extract<RuntimeResponse, { type: "itemShareLinks" }>,
@@ -984,7 +989,11 @@ export function createRuntimeClient(
 		replaceVaultKey: (input, options) =>
 			call(
 				{ type: "replaceVaultKey", ...input },
-				["vaultKeyReplaced", "vaultKeyNeedsVerification"] as const,
+				[
+					"vaultKeyReplaced",
+					"vaultKeyNeedsVerification",
+					"vaultKeyLeavesUnreadable",
+				] as const,
 				options,
 			),
 		listMyTeamInvitations: async (input, options) =>

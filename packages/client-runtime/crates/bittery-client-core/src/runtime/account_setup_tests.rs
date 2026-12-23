@@ -11,6 +11,10 @@ const EMAIL: &str = "alice@example.com";
 const PASSWORD: &str = "first master password";
 const NEW_PASSWORD: &str = "second master password";
 const CODE: &str = "123456";
+/// Its key was replaced three times.
+const ROTATED_VAULT: &str = "rotated-vault";
+/// Somebody else owns it, so its key is sealed for the User's public key.
+const SHARED_VAULT: &str = "shared-vault";
 
 #[derive(Clone)]
 struct StoredUser {
@@ -438,10 +442,14 @@ fn open_as_the_person(user: &StoredUser, password: &str, kit: &Kit) -> [u8; 32] 
         user.public_key
     );
     for (vault_id, encrypted) in &user.vault_keys {
+        if vault_id == SHARED_VAULT {
+            continue;
+        }
+        let version = if vault_id == ROTATED_VAULT { 4 } else { 1 };
         let wrapped: WrappedVaultKeyData = serde_json::from_str(encrypted).unwrap();
         assert_eq!(
             wrapped.context,
-            VaultKeyWrapContext::new(vault_id, &user.id, 1)
+            VaultKeyWrapContext::new(vault_id, &user.id, version)
         );
         decrypt_vault_key_with_muk(encrypted, &keys.master_unlock_key, &wrapped.context).unwrap();
     }
@@ -600,6 +608,21 @@ async fn a_lost_signup_reply_is_settled_by_signing_in() {
 async fn recovery_replaces_the_credentials_and_keeps_the_recovery_key() {
     let server = SetupServer::new();
     let (_, kit, _) = Device::signed_up(&server).await;
+    let master_unlock_key = open_as_the_person(&server.user(), PASSWORD, &kit);
+    let shared_key = "sealed-for-the-public-key";
+    {
+        let mut state = server.state.lock().unwrap();
+        let user = state.users.get_mut(EMAIL).unwrap();
+        let rotated = encrypt_vault_key_with_muk(
+            &generate_encryption_key(),
+            &master_unlock_key,
+            &VaultKeyWrapContext::new(ROTATED_VAULT, &user.id, 4),
+        );
+        user.vault_keys
+            .push((ROTATED_VAULT.into(), rotated.unwrap()));
+        user.vault_keys
+            .push((SHARED_VAULT.into(), shared_key.into()));
+    }
     let device = Device::new(&server).await;
 
     assert_eq!(
@@ -646,6 +669,9 @@ async fn recovery_replaces_the_credentials_and_keeps_the_recovery_key() {
     };
     assert_ne!(new_kit.secret_key, kit.secret_key);
     open_as_the_person(&server.user(), NEW_PASSWORD, &new_kit);
+    let sent = &server.sent("auth/recovery-sessions/reset-password")[0];
+    assert_eq!(sent["encryptedVaultKeys"].as_array().unwrap().len(), 2);
+    assert_eq!(server.user().vault_keys[2].1, shared_key);
 
     let other = Device::new(&server).await;
     assert!(other.sign_in(PASSWORD, &kit.secret_key).await.is_err());

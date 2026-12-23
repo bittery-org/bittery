@@ -10,6 +10,7 @@ use super::{
         load_vault_access,
     },
     attachments::load_item_attachments,
+    key::is_storable_ciphertext,
     pagination::{bounded_page_ids, ByteBoundedPage, ItemPageWeight, ITEM_PAGE_QUERY_BYTES},
 };
 use super::{
@@ -157,7 +158,11 @@ pub(crate) async fn apply_create_item(
     user_id: &str,
     input: CreateItemEffectInput,
 ) -> Result<ItemEffect, AppError> {
-    let mut rejection = if input.encrypted_data.len() > input.ciphertext_limit {
+    let mut rejection = if !is_storable_ciphertext(
+        &input.encrypted_data,
+        input.ciphertext_limit,
+        [&input.encryption_iv, &input.encryption_algorithm],
+    ) {
         Some(OperationRejectionCode::InvalidCiphertext)
     } else {
         writable_vault_rejection(
@@ -272,11 +277,13 @@ async fn apply_import_items(
     user_id: &str,
     input: &ImportItemsOperationInput,
 ) -> Result<Decision, AppError> {
-    let mut rejection = if input
-        .items
-        .iter()
-        .any(|item| oversized(Some(&item.encrypted_data), input.ciphertext_limit))
-    {
+    let mut rejection = if !input.items.iter().all(|item| {
+        is_storable_ciphertext(
+            &item.encrypted_data,
+            input.ciphertext_limit,
+            [&item.encryption_iv, &item.encryption_algorithm],
+        )
+    }) {
         Some(OperationRejectionCode::InvalidCiphertext)
     } else {
         writable_vault_rejection(
@@ -392,7 +399,15 @@ pub(crate) async fn apply_update_item(
     input: UpdateItemEffectInput,
 ) -> Result<ItemEffect, AppError> {
     const REJECTED: &str = "item_update_rejected";
-    if oversized(input.encrypted_data.as_deref(), input.ciphertext_limit) {
+    // A field that is left out keeps its stored value.
+    if !is_storable_ciphertext(
+        input.encrypted_data.as_deref().unwrap_or("kept"),
+        input.ciphertext_limit,
+        [
+            input.encryption_iv.as_deref().unwrap_or("kept"),
+            input.encryption_algorithm.as_deref().unwrap_or("kept"),
+        ],
+    ) {
         return reject_item_operation(
             transaction,
             REJECTED,
@@ -835,8 +850,8 @@ pub(crate) async fn apply_move_item(
         )),
         super::MoveItemFinalizationInput::RejectStaleAuthority { .. } => None,
     };
-    if prepared.is_some_and(|(encrypted_data, _, _, _)| {
-        oversized(Some(encrypted_data), input.ciphertext_limit)
+    if prepared.is_some_and(|(data, iv, algorithm, _)| {
+        !is_storable_ciphertext(data, input.ciphertext_limit, [iv, algorithm])
     }) {
         return reject_move_operation(
             transaction,

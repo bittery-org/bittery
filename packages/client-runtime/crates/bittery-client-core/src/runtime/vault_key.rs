@@ -20,6 +20,7 @@ impl std::ops::Deref for VaultKeyMaterial {
     }
 }
 
+/// An owner wrapper names the version of its key, so an outdated one cannot pass for the current key.
 /// The caller already holds current verified Vault authority for this Account incarnation.
 pub(super) fn unwrap_vault_key(
     vault: &AuthorityVaultRecord,
@@ -27,12 +28,18 @@ pub(super) fn unwrap_vault_key(
     material: &VaultKeyMaterial,
 ) -> Result<Vec<u8>, RuntimeError> {
     if is_owner_vault_key(&vault.encrypted_vault_key) {
-        let (mut vault_key, _) = open_owner_vault_key(
+        let (mut vault_key, context) = open_owner_vault_key(
             &vault.encrypted_vault_key,
             &vault.id,
             user_id,
             &material.master_unlock_key,
         )?;
+        if i32::try_from(context.key_version) != Ok(vault.key_version) {
+            return Err(RuntimeError::new(
+                RuntimeErrorCode::InvariantViolation,
+                "wrapped Vault key belongs to another version",
+            ));
+        }
         return Ok(std::mem::take(&mut *vault_key));
     }
     let encrypted_private_key: EncryptedData = serde_json::from_str(

@@ -76,9 +76,8 @@ pub(crate) async fn available_team_members(
         .acquire()
         .await
         .map_err(|error| database_error(error, "Failed to load team members"))?;
-    let actor =
-        load_managed_team_vault_actor(&mut connection, &input.vault_id, user_id, deployment_mode)
-            .await?;
+    let actor = load_managed_team_vault_actor(&mut connection, &input.vault_id, user_id).await?;
+    require_sharing_plan(&mut connection, deployment_mode, user_id).await?;
     drop(connection);
     let team_members = query_as::<_, DbVaultAvailableMemberRow>(
 			"SELECT id AS user_id, name, email, public_key FROM \"user\" WHERE team_id = $1 ORDER BY created_at ASC",
@@ -118,9 +117,13 @@ pub(crate) async fn update_vault_member_role(
     if input.user_id == user_id {
         return Err(AppError::bad_request("Cannot change your own role"));
     }
-    let (mut transaction, actor) =
-        begin_member_change(pool, deployment_mode, &input.vault_id, user_id).await?;
-    authorize_member_change(&mut transaction, &actor, &input.vault_id, &input.user_id).await?;
+    let (mut transaction, actor) = begin_member_change(pool, &input.vault_id, user_id).await?;
+    let current =
+        authorize_member_change(&mut transaction, &actor, &input.vault_id, &input.user_id).await?;
+    // The roles are declared from the most powerful one down.
+    if (role as u8) < (current as u8) {
+        require_sharing_plan(&mut transaction, deployment_mode, user_id).await?;
+    }
     query("UPDATE vault_key SET role = $1::vault_role WHERE vault_id = $2 AND user_id = $3")
         .bind(role)
         .bind(&input.vault_id)
@@ -159,8 +162,8 @@ pub(crate) async fn add_vault_member(
 ) -> Result<SuccessResponse, AppError> {
     validate_encrypted_vault_key(&input.encrypted_vault_key)?;
     let role = validate_vault_member_role(input.role)?;
-    let (mut transaction, actor) =
-        begin_member_change(pool, deployment_mode, &input.vault_id, user_id).await?;
+    let (mut transaction, actor) = begin_member_change(pool, &input.vault_id, user_id).await?;
+    require_sharing_plan(&mut transaction, deployment_mode, user_id).await?;
     let target_team =
         query_scalar::<_, Option<String>>("SELECT team_id FROM \"user\" WHERE id = $1")
             .bind(&input.user_id)
@@ -219,7 +222,6 @@ pub(crate) async fn add_vault_member(
 /// The removed Member loses the Vault at once. Replacing its key is a separate step.
 pub(crate) async fn remove_vault_member(
     pool: &PgPool,
-    deployment_mode: DeploymentMode,
     user_id: &str,
     client_id: Option<&str>,
     input: RemoveVaultMemberInput,
@@ -227,8 +229,7 @@ pub(crate) async fn remove_vault_member(
     if input.user_id == user_id {
         return Err(AppError::bad_request("Cannot remove yourself"));
     }
-    let (mut transaction, actor) =
-        begin_member_change(pool, deployment_mode, &input.vault_id, user_id).await?;
+    let (mut transaction, actor) = begin_member_change(pool, &input.vault_id, user_id).await?;
     authorize_member_change(&mut transaction, &actor, &input.vault_id, &input.user_id).await?;
     end_vault_access(
         &mut transaction,
@@ -261,26 +262,23 @@ struct ManagedVaultActor {
 /// Takes the Sync order and only then decides whether the actor manages the members of this Vault.
 async fn begin_member_change<'a>(
     pool: &'a PgPool,
-    deployment_mode: DeploymentMode,
     vault_id: &str,
     actor_id: &str,
 ) -> Result<(Transaction<'a, Postgres>, ManagedVaultActor), AppError> {
     let mut transaction = begin_sync_event_transaction(pool)
         .await
         .map_err(|error| database_error(error, "Failed to start vault member change"))?;
-    let actor =
-        load_managed_team_vault_actor(&mut transaction, vault_id, actor_id, deployment_mode)
-            .await?;
+    let actor = load_managed_team_vault_actor(&mut transaction, vault_id, actor_id).await?;
     Ok((transaction, actor))
 }
 
-/// Nobody acts on the owner, and admins do not act on each other.
+/// Nobody acts on the owner, and admins do not act on each other. Answers the target's current role.
 async fn authorize_member_change(
     transaction: &mut Transaction<'_, Postgres>,
     actor: &ManagedVaultActor,
     vault_id: &str,
     target_id: &str,
-) -> Result<(), AppError> {
+) -> Result<VaultRole, AppError> {
     let target = find_vault_access(&mut **transaction, vault_id, target_id)
         .await?
         .ok_or_else(|| AppError::not_found("Member not found"))?;
@@ -291,15 +289,26 @@ async fn authorize_member_change(
         (VaultRole::Admin, VaultRole::Admin) => Err(AppError::forbidden(
             "Admins cannot change or remove other admins",
         )),
-        _ => Ok(()),
+        _ => Ok(target.role),
     }
+}
+
+/// Giving somebody access, or more of it, needs a plan. Taking it away never does.
+async fn require_sharing_plan(
+    connection: &mut PgConnection,
+    deployment_mode: DeploymentMode,
+    user_id: &str,
+) -> Result<(), AppError> {
+    let billing =
+        load_team_billing_entitlement(connection, user_id, "Failed to load billing entitlements")
+            .await?;
+    assert_vault_sharing_available(deployment_mode, billing.as_ref())
 }
 
 async fn load_managed_team_vault_actor(
     connection: &mut PgConnection,
     vault_id: &str,
     user_id: &str,
-    deployment_mode: DeploymentMode,
 ) -> Result<ManagedVaultActor, AppError> {
     let actor = query_as::<_, DbVaultOwnerAccessRow>(
 			"SELECT vk.vault_id, v.type::text AS vault_type, v.team_id, vk.role::text AS role FROM vault_key vk INNER JOIN vault v ON v.id = vk.vault_id WHERE vk.vault_id = $1 AND vk.user_id = $2 LIMIT 1",
@@ -310,10 +319,6 @@ async fn load_managed_team_vault_actor(
 		.await
 		.map_err(|error| database_error(error, "Failed to load vault access"))?
 		.ok_or_else(|| AppError::forbidden("Access denied to this vault"))?;
-    let billing =
-        load_team_billing_entitlement(connection, user_id, "Failed to load billing entitlements")
-            .await?;
-    assert_vault_sharing_available(deployment_mode, billing.as_ref())?;
     if !actor.role.can_manage() {
         return Err(AppError::forbidden(
             "Only vault owner or admin can manage members",

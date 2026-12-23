@@ -54,6 +54,8 @@ struct Behaviour {
     leave_unreachable: bool,
     omit_caller: bool,
     hold_stage: bool,
+    /// The Server still lists the person who was just removed.
+    lists_removed_member: bool,
 }
 
 struct VaultServer {
@@ -77,8 +79,11 @@ impl VaultServer {
             _ => {
                 let own = (!self.behaviour.lock().unwrap().omit_caller)
                     .then(|| (USER, rsa_identity().public_key.clone()));
+                let removed = (self.behaviour.lock().unwrap().lists_removed_member)
+                    .then(|| ("member-2", other_rsa_identity().public_key.clone()));
                 let mut members: Vec<Record> = own
                     .into_iter()
+                    .chain(removed)
                     .chain(state.members.iter().cloned())
                     .map(|(id, public_key)| Record {
                         id: id.into(),
@@ -373,14 +378,16 @@ impl Setup {
     }
 
     async fn replace(&self) -> Result<RuntimeResponse, RuntimeError> {
-        self.request(self.replacement()).await
+        self.replace_accepting(0).await
     }
 
-    fn replacement(&self) -> RuntimeRequest {
-        RuntimeRequest::ReplaceVaultKey {
+    async fn replace_accepting(&self, unreadable: u32) -> Result<RuntimeResponse, RuntimeError> {
+        self.request(RuntimeRequest::ReplaceVaultKey {
             account_id: self.account_id.clone(),
             vault_id: TEST_VAULT_ID.into(),
-        }
+            accepted_unreadable: unreadable,
+        })
+        .await
     }
 
     async fn remove_from_team(&self) -> Result<RuntimeResponse, RuntimeError> {
@@ -579,9 +586,14 @@ async fn a_removal_replaces_the_keys_of_managed_vaults_and_never_fails_because_o
 
         let answer = setup.remove_from_team().await.unwrap();
 
-        let RuntimeResponse::MemberRemoved { vault_ids_due } = answer else {
+        let RuntimeResponse::MemberRemoved {
+            vault_ids_due,
+            vaults_due_for_others,
+        } = answer
+        else {
             panic!("expected a removal")
         };
+        assert_eq!(vaults_due_for_others, 1);
         let expected: &[&str] = if due { &[TEST_VAULT_ID] } else { &[] };
         assert_eq!(vault_ids_due, expected);
         assert_eq!(setup.server_version(), if due { 1 } else { 2 });
@@ -603,7 +615,7 @@ async fn removing_somebody_who_is_already_gone_succeeds() {
     let answer = setup.remove_from_team().await.unwrap();
 
     assert!(
-        matches!(answer, RuntimeResponse::MemberRemoved { vault_ids_due } if vault_ids_due.is_empty())
+        matches!(answer, RuntimeResponse::MemberRemoved { vault_ids_due, vaults_due_for_others: 0 } if vault_ids_due.is_empty())
     );
     assert_eq!(setup.server.calls(TEAM_MEMBER), 1);
     setup.runtime.close().await;
@@ -624,7 +636,7 @@ async fn a_removal_from_a_vault_replaces_its_key() {
         .unwrap();
 
     assert!(
-        matches!(answer, RuntimeResponse::MemberRemoved { vault_ids_due } if vault_ids_due.is_empty())
+        matches!(answer, RuntimeResponse::MemberRemoved { vault_ids_due, vaults_due_for_others: 0 } if vault_ids_due.is_empty())
     );
     assert_eq!(setup.server_version(), 2);
     setup.runtime.close().await;
@@ -688,30 +700,53 @@ async fn accepted_work_of_the_vault_reaches_the_server_first() {
     setup.runtime.close().await;
 }
 
+/// Another Member may still open what this Account cannot, so the person has to agree first.
 #[tokio::test]
-async fn damaged_content_does_not_stop_a_rotation_but_a_wrong_key_does() {
-    for (damaged, expected) in [(1, true), (3, false)] {
-        let setup = setup(Behaviour::default()).await;
-        setup.verify("member-3", other_rsa_identity()).await;
-        {
-            let mut state = setup.server.state.lock().unwrap();
-            state.items[1].input["encryptedData"] = json!("ZGFtYWdlZA==");
-            if damaged == 3 {
-                state.items[0].input["encryptedData"] = json!("ZGFtYWdlZA==");
-                state.attachments[0].input["encryptedAttachmentKey"] = json!("ZGFtYWdlZA==");
-            }
-        }
-
-        let answer = setup.replace().await;
-
-        assert_eq!(answer.is_ok(), expected);
-        assert_eq!(setup.server_version(), if expected { 2 } else { 1 });
-        {
-            let state = setup.server.state.lock().unwrap();
-            assert_eq!(state.items[1].input["encryptedData"], "ZGFtYWdlZA==");
-        }
-        setup.runtime.close().await;
+async fn content_that_does_not_open_is_named_before_anything_is_replaced() {
+    let setup = setup(Behaviour::default()).await;
+    setup.verify("member-3", other_rsa_identity()).await;
+    {
+        let mut state = setup.server.state.lock().unwrap();
+        state.items[1].input["encryptedData"] = json!("ZGFtYWdlZA==");
+        state.attachments[0].input["encryptedAttachmentKey"] = json!("ZGFtYWdlZA==");
     }
+    for accepted in [0, 1] {
+        let answer = setup.replace_accepting(accepted).await.unwrap();
+
+        let RuntimeResponse::VaultKeyLeavesUnreadable { vault_id, count } = answer else {
+            panic!("expected a question, got {answer:?}")
+        };
+        assert_eq!((vault_id.as_str(), count), (TEST_VAULT_ID, 2));
+        assert_eq!(setup.server_version(), 1);
+    }
+
+    let answer = setup.replace_accepting(2).await.unwrap();
+
+    assert!(matches!(answer, RuntimeResponse::VaultKeyReplaced { .. }));
+    assert_eq!(setup.server_version(), 2);
+    {
+        let state = setup.server.state.lock().unwrap();
+        assert_eq!(state.items[1].input["encryptedData"], "ZGFtYWdlZA==");
+    }
+    setup.runtime.close().await;
+}
+
+#[tokio::test]
+async fn a_key_that_opens_nothing_is_never_replaced() {
+    let setup = setup(Behaviour::default()).await;
+    setup.verify("member-3", other_rsa_identity()).await;
+    {
+        let mut state = setup.server.state.lock().unwrap();
+        for item in &mut state.items {
+            item.input["encryptedData"] = json!("ZGFtYWdlZA==");
+        }
+        state.attachments[0].input["encryptedAttachmentKey"] = json!("ZGFtYWdlZA==");
+    }
+
+    assert!(setup.replace_accepting(99).await.is_err());
+
+    assert_eq!(setup.server_version(), 1);
+    setup.runtime.close().await;
 }
 
 #[tokio::test]
@@ -760,5 +795,93 @@ async fn locking_ends_a_rotation_before_it_is_applied() {
         0
     );
     assert_eq!(setup.server_version(), 1);
+    setup.runtime.close().await;
+}
+
+/// Olga's wrapped key is one version behind the Vault. It opens what she saved with it since then,
+/// and nothing of what everybody else can still open.
+#[tokio::test]
+async fn an_outdated_wrapped_key_replaces_nothing() {
+    let setup = setup(Behaviour::default()).await;
+    setup.verify("member-3", other_rsa_identity()).await;
+    {
+        let mut state = setup.server.state.lock().unwrap();
+        state.vault.key_version = 2;
+        let current = [77; 32];
+        let sealed = encrypt_with_aad("second", &current, &context("second", "item", 1)).unwrap();
+        state.items[1] = item_record("second", &sealed);
+    }
+
+    assert!(setup.replace().await.is_err());
+
+    assert_eq!(setup.server_version(), 2);
+    assert_eq!(setup.server.calls("PUT"), 0);
+    setup.runtime.close().await;
+}
+
+#[tokio::test]
+async fn a_removal_leaves_the_vault_due_when_something_did_not_open() {
+    let setup = setup(Behaviour::default()).await;
+    setup.verify("member-3", other_rsa_identity()).await;
+    setup.server.state.lock().unwrap().items[1].input["encryptedData"] = json!("ZGFtYWdlZA==");
+
+    let answer = setup.remove_from_team().await.unwrap();
+
+    let RuntimeResponse::MemberRemoved { vault_ids_due, .. } = answer else {
+        panic!("expected a removal")
+    };
+    assert_eq!(vault_ids_due, [TEST_VAULT_ID]);
+    assert_eq!(setup.server_version(), 1);
+    setup.runtime.close().await;
+}
+
+#[tokio::test]
+async fn the_removed_person_never_gets_the_new_key() {
+    let setup = setup(Behaviour {
+        lists_removed_member: true,
+        ..Behaviour::default()
+    })
+    .await;
+    setup.verify("member-2", other_rsa_identity()).await;
+    setup.verify("member-3", other_rsa_identity()).await;
+
+    let answer = setup.remove_from_team().await.unwrap();
+
+    let RuntimeResponse::MemberRemoved { vault_ids_due, .. } = answer else {
+        panic!("expected a removal")
+    };
+    assert_eq!(vault_ids_due, [TEST_VAULT_ID]);
+    assert_eq!(setup.server.calls("PUT"), 0);
+    assert_eq!(setup.server_version(), 1);
+    setup.runtime.close().await;
+}
+
+/// The Server has confirmed the removal. Locking the app does not undo it.
+#[tokio::test]
+async fn a_confirmed_removal_is_reported_although_the_app_locks_afterwards() {
+    let setup = Arc::new(
+        setup(Behaviour {
+            hold_stage: true,
+            ..Behaviour::default()
+        })
+        .await,
+    );
+    setup.verify("member-3", other_rsa_identity()).await;
+    let removing = setup.clone();
+    let removal = tokio::spawn(async move { removing.remove_from_team().await });
+    setup.server.entered.acquire().await.unwrap().forget();
+    let account_id = setup.account_id.clone();
+    let lock = setup.request(RuntimeRequest::Lock { account_id });
+    let (removal, lock) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        tokio::join!(removal, lock)
+    })
+    .await
+    .expect("Lock does not wait for the network");
+
+    lock.unwrap();
+    let RuntimeResponse::MemberRemoved { vault_ids_due, .. } = removal.unwrap().unwrap() else {
+        panic!("expected a removal")
+    };
+    assert_eq!(vault_ids_due, [TEST_VAULT_ID]);
     setup.runtime.close().await;
 }

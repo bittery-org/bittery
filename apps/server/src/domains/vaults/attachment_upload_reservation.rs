@@ -1,6 +1,9 @@
 //! One reservation holds the quota and the scope of one Attachment upload until it is registered.
 use super::*;
-use crate::domains::billing::entitlements::load_team_billing_entitlement_locked;
+use crate::domains::{
+    billing::entitlements::load_team_billing_entitlement_locked,
+    vaults::key::{is_storable_ciphertext, ENCRYPTED_VAULT_KEY_MAX_BYTES},
+};
 use sqlx::{Postgres, Transaction};
 
 struct UploadAuthority<'a> {
@@ -238,6 +241,13 @@ pub(super) async fn register(
         return Err(AppError::bad_request(
             "Unsupported attachment envelope version",
         ));
+    }
+    if !is_storable_ciphertext(
+        &input.encrypted_attachment_key,
+        ENCRYPTED_VAULT_KEY_MAX_BYTES,
+        [&input.attachment_key_iv, &input.attachment_key_algorithm],
+    ) {
+        return Err(AppError::bad_request("Invalid encrypted attachment key"));
     }
     if !is_valid_attachment_upload_key(
         signing_secret,

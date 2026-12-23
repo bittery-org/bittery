@@ -162,6 +162,7 @@ The per-endpoint limits can be tuned via optional environment variables (the tim
 | `RATE_LIMIT_SHARE_EMAIL_VERIFY_LOCK_MINUTES` | `15` | Share-link email verification lockout duration in minutes |
 | `RATE_LIMIT_AUTH_IP` | `30` | Requests per 15 minutes per IP for other auth endpoints |
 | `RATE_LIMIT_ACCOUNT_MUTATION` | `5` | Attempts per hour per user and operation for sensitive account mutations |
+| `RATE_LIMIT_KEY_ROTATION` | `100` | Started vault key replacements per hour per user |
 | `RATE_LIMIT_DEVICE_REVOKE` | `10` | Session revocations per 15 minutes per authenticated device |
 | `RATE_LIMIT_DEVICE_RENAME` | `30` | Session renames per 15 minutes per authenticated device |
 

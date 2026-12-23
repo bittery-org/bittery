@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT entity_id AS id, expected_version, input AS payload\n           FROM (SELECT entity_id, expected_version, input,\n                        octet_length(input) AS bytes,\n                        SUM(octet_length(input)) OVER (ORDER BY entity_id) AS total\n                 FROM (SELECT entity_id, expected_version, input\n                       FROM vault_key_rotation_plan_record\n                       WHERE plan_id = $1 AND kind = $2::vault_key_rotation_manifest_kind AND entity_id > $3\n                       ORDER BY entity_id LIMIT $4) candidate) page\n           WHERE total <= $5 OR total = bytes\n           ORDER BY entity_id",
+  "query": "SELECT entity_id AS id, expected_version, input AS payload\n           FROM (SELECT entity_id, expected_version, input,\n                        octet_length(input) AS bytes,\n                        SUM(octet_length(input)) OVER (ORDER BY entity_id COLLATE \"C\") AS total\n                 FROM (SELECT entity_id, expected_version, input\n                       FROM vault_key_rotation_plan_record\n                       WHERE plan_id = $1 AND kind = $2::vault_key_rotation_manifest_kind AND entity_id COLLATE \"C\" > $3\n                       ORDER BY entity_id COLLATE \"C\" LIMIT $4) candidate) page\n           WHERE total <= $5 OR total = bytes\n           ORDER BY entity_id COLLATE \"C\"",
   "describe": {
     "columns": [
       {
@@ -63,5 +63,5 @@
       false
     ]
   },
-  "hash": "f84a32c8bf02d29253a9f9de28f55ef4b86262f241dbe0f4de4421ed5486ab2c"
+  "hash": "6a5aefd7886734715829efb48ddb325a1a319e8c782e8d6b1f426b3a7b596311"
 }

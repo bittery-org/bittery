@@ -35,6 +35,7 @@ enum InvitationScenario {
     LostAddExecutorReply,
     RefusedAvailable,
     RenewAddSession,
+    NoPlan,
 }
 
 #[async_trait]
@@ -163,7 +164,9 @@ impl SerializedHttpExecutor for InvitationServer {
             ("GET", "/api/v1/billing/entitlements") => json!({
                 "mode": "cloud", "billingEnabled": true, "plan": "team", "status": "active",
                 "isActive": true,
-                "entitlements": {"sentinel": true, "teamManagement": true, "vaultSharing": true,
+                "entitlements": {"sentinel": true,
+                    "teamManagement": self.scenario != InvitationScenario::NoPlan,
+                    "vaultSharing": true,
                     "shareLinks": true, "billingPortal": true, "attachments": true},
                 "limits": {}
             }),
@@ -978,6 +981,42 @@ async fn admin_cancel_and_resend_use_current_team_and_one_time_token_outcomes() 
         }
         runtime.close().await;
     }
+}
+
+#[tokio::test]
+async fn without_a_plan_an_invitation_is_withdrawn_but_not_sent_again() {
+    let (runtime, server, account_id, _, _, _) =
+        prepared_invitation(InvitationScenario::NoPlan).await;
+    let resent = runtime
+        .request(
+            RuntimeRequest::ResendTeamInvitation {
+                account_id: account_id.clone(),
+                team_id: "team-1".into(),
+                invitation_id: "invitation-original".into(),
+            },
+            RequestCancellation::new(),
+        )
+        .await;
+    assert!(resent.is_err());
+    assert!(mutation_methods(&server).is_empty());
+
+    let cancelled = runtime
+        .request(
+            RuntimeRequest::CancelTeamInvitation {
+                account_id,
+                team_id: "team-1".into(),
+                invitation_id: "invitation-original".into(),
+            },
+            RequestCancellation::new(),
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        cancelled,
+        RuntimeResponse::TeamInvitationCancelled { .. }
+    ));
+    assert_eq!(mutation_methods(&server), ["DELETE"]);
+    runtime.close().await;
 }
 
 #[tokio::test]

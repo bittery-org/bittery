@@ -26,6 +26,11 @@ pub(super) type AttemptFuture<'s, T> =
 /// answer must mean the Server applied nothing.
 pub(super) trait ServerCommandAttempt: Sync {
     type Output: Send;
+    /// Whether an answer still counts when the app was locked meanwhile. Only for a command whose
+    /// answer carries nothing secret and whose effect the person must not be misled about.
+    fn reports_after_lock(&self) -> bool {
+        false
+    }
     fn attempt<'s>(
         &'s self,
         http: &'s AuthHttpClient<'s>,
@@ -155,6 +160,13 @@ impl<'a> ForegroundServerFlow<'a> {
                     self.lifetime.cancellation.clone(),
                 )
                 .await;
+            if command.reports_after_lock() {
+                match answer {
+                    Ok(TeamPageHttpAnswer::Present(value)) => return Ok(Some(value)),
+                    Ok(TeamPageHttpAnswer::Absent) => return Ok(None),
+                    _ => {}
+                }
+            }
             self.require_current().await?;
             match self.settle_with_one_renewal(answer?).await? {
                 Renewal::Settled(value) => return Ok(value),

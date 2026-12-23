@@ -401,7 +401,6 @@ async fn remove_member(
 ) -> Result<Json<RemoveTeamMemberResponse>, ApiError> {
     let shared_vault_ids = team::remove_team_member(
         &state.db_pool,
-        state.config.server.mode,
         state.billing_gateway.as_deref(),
         &request.session.user_id,
         team::RemoveTeamMemberInput {
@@ -461,7 +460,6 @@ async fn list_invitations(
 ) -> Result<Json<CursorPage<InvitationListResponse>>, ApiError> {
     let values: Vec<InvitationListResponse> = invitation_handlers::list_team_invitations(
         &state.db_pool,
-        state.config.server.mode,
         &request.session.user_id,
         team::TeamIdInput {
             team_id: team_id.clone(),
@@ -600,7 +598,6 @@ async fn cancel_invitation(
     Ok(Json(
         team::cancel_invitation(
             &state.db_pool,
-            state.config.server.mode,
             &request.session.user_id,
             team::InvitationIdInput { invitation_id },
         )

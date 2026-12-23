@@ -17,8 +17,8 @@ use crate::{
 };
 
 use super::service::{
-    assert_optional_team_management_entitlement, assert_team_management_entitlement,
-    ensure_team_admin, load_team_membership_actor, SuccessResponse, TeamIdInput,
+    assert_team_management_entitlement, ensure_team_admin, load_team_membership_actor,
+    SuccessResponse, TeamIdInput,
 };
 
 #[derive(Debug, Clone, Deserialize)]
@@ -548,14 +548,14 @@ async fn decline_loaded_invitation(
     Ok(SuccessResponse { success: true })
 }
 
+/// Withdrawing an Invitation needs no plan, like every other way to take access away.
 pub(crate) async fn cancel_invitation(
     pool: &PgPool,
-    deployment_mode: DeploymentMode,
     user_id: &str,
     input: InvitationIdInput,
 ) -> Result<SuccessResponse, AppError> {
     let invitation = query_as::<_, DbManageTeamInvitationRow>(
-		"SELECT ti.id, ti.team_id, t.billing_plan::text AS billing_plan, t.billing_status::text AS billing_status FROM team_invitation ti INNER JOIN team t ON ti.team_id = t.id WHERE ti.id = $1 LIMIT 1",
+		"SELECT ti.id, ti.team_id, t.billing_plan::text AS billing_plan, t.billing_status::text AS billing_status, ti.pending_vault_keys FROM team_invitation ti INNER JOIN team t ON ti.team_id = t.id WHERE ti.id = $1 LIMIT 1",
 	)
 	.bind(&input.invitation_id)
 	.fetch_optional(pool)
@@ -574,12 +574,6 @@ pub(crate) async fn cancel_invitation(
         return Err(AppError::forbidden("Insufficient permissions"));
     }
 
-    assert_team_management_entitlement(
-        deployment_mode,
-        invitation.billing_plan,
-        invitation.billing_status,
-    )?;
-
     query("DELETE FROM team_invitation WHERE id = $1")
         .bind(&input.invitation_id)
         .execute(pool)
@@ -596,6 +590,9 @@ pub(crate) async fn cancel_invitation(
 /// without rotating would therefore produce a `pending` invitation that nobody
 /// can redeem. The token is regenerated, the digest replaced, and the new raw
 /// token returned once so the caller can hand out a working link.
+///
+/// Whoever resends an invitation becomes its sender: it is withdrawn when they are removed, and they
+/// have to manage the vaults it gives access to. An invitation that was answered stays answered.
 pub(crate) async fn resend_invitation(
     pool: &PgPool,
     deployment_mode: DeploymentMode,
@@ -604,7 +601,7 @@ pub(crate) async fn resend_invitation(
 ) -> Result<ResendInvitationResponse, AppError> {
     let mut transaction = begin_invitation_change(pool).await?;
     let invitation = query_as::<_, DbManageTeamInvitationRow>(
-		"SELECT ti.id, ti.team_id, t.billing_plan::text AS billing_plan, t.billing_status::text AS billing_status FROM team_invitation ti INNER JOIN team t ON ti.team_id = t.id WHERE ti.id = $1 LIMIT 1",
+		"SELECT ti.id, ti.team_id, t.billing_plan::text AS billing_plan, t.billing_status::text AS billing_status, ti.pending_vault_keys FROM team_invitation ti INNER JOIN team t ON ti.team_id = t.id WHERE ti.id = $1 AND ti.status IN ('pending', 'expired') LIMIT 1",
 	)
 	.bind(&input.invitation_id)
 	.fetch_optional(&mut *transaction)
@@ -629,12 +626,21 @@ pub(crate) async fn resend_invitation(
         invitation.billing_status,
     )?;
 
+    assert_invitation_pending_vault_keys_are_authorized(
+        &mut transaction,
+        &invitation.team_id,
+        user_id,
+        &parse_pending_vault_keys(invitation.pending_vault_keys.as_deref())?,
+    )
+    .await?;
+
     let token = generate_secure_token();
     query(
-        "UPDATE team_invitation SET token_hash = $1, expires_at = $2, status = 'pending' WHERE id = $3",
+        "UPDATE team_invitation SET token_hash = $1, expires_at = $2, status = 'pending', invited_by_id = $3 WHERE id = $4",
     )
     .bind(hash_token(&token))
     .bind(OffsetDateTime::now_utc() + time::Duration::days(7))
+    .bind(user_id)
     .bind(&input.invitation_id)
     .execute(&mut *transaction)
     .await
@@ -667,7 +673,6 @@ pub(crate) mod invitation_handlers {
 
     pub(crate) async fn list_team_invitations(
         pool: &PgPool,
-        deployment_mode: DeploymentMode,
         user_id: &str,
         input: TeamIdInput,
     ) -> Result<Vec<TeamInvitationListEntry>, AppError> {
@@ -684,11 +689,6 @@ pub(crate) mod invitation_handlers {
         let actor =
             actor.ok_or_else(|| AppError::forbidden("You are not a member of this team"))?;
         ensure_team_admin(actor.role)?;
-        assert_optional_team_management_entitlement(
-            deployment_mode,
-            actor.billing_plan,
-            actor.billing_status,
-        )?;
 
         let invitations = query_as::<_, DbTeamInvitationListRow>(
 			"SELECT ti.id, ti.email, ti.role::text AS role, ti.status::text AS status, invited_by.name AS invited_by_name, ti.created_at, ti.expires_at FROM team_invitation ti INNER JOIN \"user\" invited_by ON ti.invited_by_id = invited_by.id WHERE ti.team_id = $1 AND ti.status = 'pending' ORDER BY ti.created_at DESC",

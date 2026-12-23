@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM vault_key_rotation_plan WHERE initiator_user_id = $1 AND vault_id = $2 AND completed_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "081ddd881cbf604039f2181227e821166fdd65c768bfdb101a6cc648f18608ce"
+}

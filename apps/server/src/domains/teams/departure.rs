@@ -4,11 +4,9 @@ use sqlx::{query, query_as, query_scalar, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use super::service::{
-    assert_optional_team_management_entitlement, create_personal_team_for_user, ensure_team_admin,
-    load_team_membership_actor,
+    create_personal_team_for_user, ensure_team_admin, load_team_membership_actor,
 };
 use crate::{
-    config::DeploymentMode,
     db::{
         enums::{SyncEntityType, SyncEventType, TeamRole, TeamType},
         events::{
@@ -32,7 +30,6 @@ pub(crate) struct RemoveTeamMemberInput {
 /// Removing yourself is leaving.
 pub(crate) async fn remove_team_member(
     pool: &PgPool,
-    deployment_mode: DeploymentMode,
     billing_gateway: Option<&dyn BillingGateway>,
     actor_id: &str,
     input: RemoveTeamMemberInput,
@@ -64,12 +61,8 @@ pub(crate) async fn remove_team_member(
         return Err(AppError::bad_request("A personal team cannot be left"));
     }
     if !leaving {
+        // No plan is needed for this. Otherwise nobody could be removed after a failed payment.
         ensure_team_admin(actor.role)?;
-        assert_optional_team_management_entitlement(
-            deployment_mode,
-            actor.billing_plan,
-            actor.billing_status,
-        )?;
     }
     if role == TeamRole::Owner {
         return Err(AppError::forbidden(
