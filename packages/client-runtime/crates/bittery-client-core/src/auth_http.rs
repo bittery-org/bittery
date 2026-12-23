@@ -248,6 +248,19 @@ pub(crate) struct AuthHttpClient<'transport> {
     config: AuthClientConfig,
 }
 
+/// Whether a conflict means that the request carries something under a replaced Vault key.
+fn refused_for_its_vault_key(headers: &[HttpHeader], body: &[u8]) -> bool {
+    team_page::server_problem(headers, body)
+        .is_some_and(|problem| problem.code == ErrorCode::VaultKeySuperseded)
+}
+
+fn vault_key_superseded() -> RuntimeError {
+    RuntimeError::new(
+        RuntimeErrorCode::VaultKeySuperseded,
+        "The Vault has a newer key",
+    )
+}
+
 impl<'transport> AuthHttpClient<'transport> {
     pub(crate) fn new(
         transport: &'transport HttpTransport,
@@ -1090,6 +1103,11 @@ impl<'transport> AuthHttpClient<'transport> {
                 status: 409,
                 headers,
                 body,
+            } if refused_for_its_vault_key(&headers, &body) => return Err(vault_key_superseded()),
+            HttpResponse::Completed {
+                status: 409,
+                headers,
+                body,
             } => {
                 require_problem_json_content_type(&headers)?;
                 let _: ProblemDetails = serde_json::from_slice(&body).map_err(|_| {
@@ -1191,6 +1209,11 @@ impl<'transport> AuthHttpClient<'transport> {
                 status: 409,
                 headers,
                 body,
+            } if refused_for_its_vault_key(&headers, &body) => return Err(vault_key_superseded()),
+            HttpResponse::Completed {
+                status: 409,
+                headers,
+                body,
             } => {
                 require_problem_json_content_type(&headers)?;
                 let _: ProblemDetails = serde_json::from_slice(&body).map_err(|_| {
@@ -1274,6 +1297,11 @@ impl<'transport> AuthHttpClient<'transport> {
             HttpResponse::Completed { status: 404, .. } => {
                 AuthenticatedOutcome::Ok(AttachmentRenameAnswer::Missing)
             }
+            HttpResponse::Completed {
+                status: 409,
+                headers,
+                body,
+            } if refused_for_its_vault_key(&headers, &body) => return Err(vault_key_superseded()),
             HttpResponse::Completed {
                 status: 408 | 409 | 425 | 429 | 500..=599,
                 ..

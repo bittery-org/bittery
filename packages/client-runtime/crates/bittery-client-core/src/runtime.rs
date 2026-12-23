@@ -1277,16 +1277,26 @@ impl Runtime {
             }
             request @ (RuntimeRequest::ReadInvitationComposer { .. }
             | RuntimeRequest::CreateTeamInvitation { .. }
-            | RuntimeRequest::ProvisionTeamInvitation { .. }
             | RuntimeRequest::ReleaseInvitationContinuation { .. }
             | RuntimeRequest::CancelTeamInvitation { .. }
             | RuntimeRequest::ResendTeamInvitation { .. }) => {
                 self.request_team_invitation(request, cancellation).await
             }
             request @ (RuntimeRequest::ListAvailableVaultMembers { .. }
-            | RuntimeRequest::ListVaultMembers { .. }
-            | RuntimeRequest::AddVaultMember { .. }) => {
+            | RuntimeRequest::ListVaultMembers { .. }) => {
                 self.request_vault_membership(request, cancellation).await
+            }
+            RuntimeRequest::AddVaultMember { ref account_id, .. } => {
+                self.with_current_vault_keys(account_id, &cancellation, || {
+                    self.request_vault_membership(request.clone(), cancellation.clone())
+                })
+                .await
+            }
+            RuntimeRequest::ProvisionTeamInvitation { ref account_id, .. } => {
+                self.with_current_vault_keys(account_id, &cancellation, || {
+                    self.request_team_invitation(request.clone(), cancellation.clone())
+                })
+                .await
             }
             RuntimeRequest::CreateShare {
                 account_id,

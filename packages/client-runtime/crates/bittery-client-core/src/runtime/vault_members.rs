@@ -247,9 +247,11 @@ impl<'a> VaultMemberFlow<'a> {
                 local.role,
                 AuthorityVaultRole::Owner | AuthorityVaultRole::Admin
             )
-            || local.encrypted_vault_key != wrapped
         {
             return Err(authority_missing());
+        }
+        if local.encrypted_vault_key != wrapped {
+            return Err(super::vault_key::outdated_here());
         }
         Ok(local)
     }

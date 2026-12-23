@@ -109,6 +109,14 @@ pub(super) fn open_sealing_key(
     unwrap_for_this_account(&sealed_under.encrypted_vault_key, material).map(Zeroizing::new)
 }
 
+/// The Server already has another wrapped key than this Device.
+pub(super) fn outdated_here() -> RuntimeError {
+    RuntimeError::new(
+        RuntimeErrorCode::VaultKeySuperseded,
+        "The Vault key on this Device is not current",
+    )
+}
+
 fn unavailable() -> RuntimeError {
     RuntimeError::new(
         RuntimeErrorCode::AuthenticationRequired,

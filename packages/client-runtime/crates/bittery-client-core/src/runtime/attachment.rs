@@ -14,11 +14,12 @@ use crate::{
     },
     platform_storage::CurrentSessionDocument,
     replica::{
-        AuthorityAttachmentRecord, AuthorityItemRecord, AuthorityVaultRole,
+        AuthorityAttachmentRecord, AuthorityItemRecord, AuthorityVaultRecord, AuthorityVaultRole,
         ForegroundAttachmentCommitPlan, ForegroundAttachmentCommitResult,
     },
     server_contract::{
-        AttachmentUploadBody, CreateAttachmentBody, UpdateAttachmentBody, VaultAttachmentResponse,
+        AttachmentUploadBody, AttachmentUploadResponse, CreateAttachmentBody, UpdateAttachmentBody,
+        VaultAttachmentResponse,
     },
 };
 use base64::{
@@ -1255,44 +1256,17 @@ impl Runtime {
             file_size,
             source_capability_id: source_capability_id.clone(),
         })?;
-        let initial = self.require_snapshot(&account_id)?;
         let item_lock = self.item_mutation_lock(&account_id, &item_id);
         let item_guard = tokio::select! { biased; () = cancellation.cancelled() => return Err(cancelled()), guard = item_lock.lock() => guard };
         let execution_lock = self.account_execution_lock(&account_id)?;
-        let execution_guard = tokio::select! { biased; () = cancellation.cancelled() => return Err(cancelled()), guard = execution_lock.lock() => guard };
-        self.ensure_attachment_admission(&account_id, &cancellation)?;
-        let snapshot = self.require_snapshot(&account_id)?;
-        if snapshot.incarnation != initial.incarnation {
-            return Err(retryable(
-                "Account authority changed before Attachment Upload",
-            ));
-        }
-        let (_item, vault) = item_and_vault(&snapshot, &item_id)?;
-        if snapshot.incarnation != prepared.scope.incarnation || vault.id != prepared.scope.vault_id {
-            return Err(retryable("Attachment source authority changed after claim"));
-        }
-        self.require_vault_accepting_work(&snapshot, &vault.id)?;
-        if snapshot.item_has_optimistic_owner(&item_id) {
-            return Err(retryable(
-                "an optimistic Item owner must reconcile before Attachment Upload",
-            ));
-        }
-        if vault.role == AuthorityVaultRole::ReadOnly {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::ReadOnly,
-                "the Item belongs to a read-only Vault",
-            ));
-        }
+        let target = UploadTarget { account_id: &account_id, item_id: &item_id, scope: &prepared.scope, name: &name, content_type: &content_type };
+        let (mut snapshot, mut vault, mut crypto_authority) = self.admit_upload(&target, &cancellation).await?;
         let auth_config = self.auth_client_config.clone().ok_or_else(|| {
             RuntimeError::new(
                 RuntimeErrorCode::AuthenticationUnavailable,
                 "authentication is not configured for this Runtime",
             )
         })?;
-        let crypto_authority =
-            prepare_upload_crypto(self, &snapshot, &vault, &name, &content_type)?;
-        drop(execution_guard);
-
         let upload_result = async {
             source
                 .begin(cancellation.clone())
@@ -1304,12 +1278,18 @@ impl Runtime {
             let http = AuthHttpClient::new(&self.http_transport, &metadata.normalized_server_url, metadata.insecure_transport_confirmed, auth_config)?;
             let mut renewed = false;
             let file_size_i32 = i32::try_from(file_size).map_err(|_| size_rejected("Attachment plaintext is too large"))?;
-            let grant_body = AttachmentUploadBody { vault_id: vault.id.clone(), vault_key_version: vault.key_version, file_name: format!("{}.enc", URL_SAFE_NO_PAD.encode(&crypto_authority.attachment_key[..16])), content_type: "application/octet-stream".into(), file_size: file_size_i32 };
-            let mut grant = http.create_attachment_upload_grant(session.token.as_ref(), &item_id, &grant_body, cancellation.clone()).await?;
-            if matches!(grant, AuthenticatedOutcome::ReauthenticationRequired) {
-                renew_once(self, &account_id, &http, &mut session, &mut renewed, cancellation.clone()).await?;
-                grant = http.create_attachment_upload_grant(session.token.as_ref(), &item_id, &grant_body, cancellation.clone()).await?;
-            }
+            let mut refreshed = false;
+            let grant = loop {
+                let grant_body = AttachmentUploadBody { vault_id: vault.id.clone(), vault_key_version: vault.key_version, file_name: format!("{}.enc", URL_SAFE_NO_PAD.encode(&crypto_authority.attachment_key[..16])), content_type: "application/octet-stream".into(), file_size: file_size_i32 };
+                match http.create_attachment_upload_grant(session.token.as_ref(), &item_id, &grant_body, cancellation.clone()).await {
+                    Ok(AuthenticatedOutcome::ReauthenticationRequired) if !renewed => renew_once(self, &account_id, &http, &mut session, &mut renewed, cancellation.clone()).await?,
+                    Err(error) if error.code == RuntimeErrorCode::VaultKeySuperseded && !refreshed => {
+                        refreshed = true;
+                        (snapshot, vault, crypto_authority) = self.admit_upload_again(&target, &snapshot, &cancellation).await?;
+                    }
+                    answer => break answer?,
+                }
+            };
             let grant = match grant {
                 AuthenticatedOutcome::Ok(AttachmentUploadGrantAnswer::Grant(grant)) => grant,
                 AuthenticatedOutcome::Ok(AttachmentUploadGrantAnswer::AccessDenied) => return Err(RuntimeError::new(RuntimeErrorCode::AccessDenied, "Attachment Upload was denied")),
@@ -1319,7 +1299,7 @@ impl Runtime {
                 AuthenticatedOutcome::ReauthenticationRequired => { self.mark_reauthentication_required(&account_id); return Err(authentication_required()); }
             };
             if grant.attachment_id.is_empty() || grant.key.is_empty() || grant.upload_url.is_empty() { return Err(invariant("Attachment Upload grant is malformed")); }
-            let prepared_crypto = crypto_authority.seal(&grant.attachment_id)?;
+            let mut prepared_crypto = crypto_authority.seal(&grant.attachment_id)?;
             let envelope_bytes = encrypted_attachment_storage_size(file_size)?;
             let binary_lifecycle = self.foreground_attachments.register_target(
                 &account_id,
@@ -1433,12 +1413,21 @@ impl Runtime {
                     true
                 }
             };
-            let body = prepared_crypto.into_body(grant.attachment_id.clone(), grant.key.clone(), file_size_i32);
-            let mut create = http.create_attachment_metadata(session.token.as_ref(), &item_id, &body, cancellation.clone()).await?;
-            if matches!(create, AuthenticatedOutcome::ReauthenticationRequired) {
-                renew_once(self, &account_id, &http, &mut session, &mut renewed, cancellation.clone()).await?;
-                create = http.create_attachment_metadata(session.token.as_ref(), &item_id, &body, cancellation.clone()).await?;
-            }
+            let (create, body) = loop {
+                let body = prepared_crypto.body(&grant, file_size_i32);
+                match http.create_attachment_metadata(session.token.as_ref(), &item_id, &body, cancellation.clone()).await {
+                    Ok(AuthenticatedOutcome::ReauthenticationRequired) if !renewed => renew_once(self, &account_id, &http, &mut session, &mut renewed, cancellation.clone()).await?,
+                    // The file is uploaded, and only its key is wrapped for the Vault.
+                    Err(error) if error.code == RuntimeErrorCode::VaultKeySuperseded && !refreshed => {
+                        refreshed = true;
+                        let mut current;
+                        (snapshot, vault, current) = self.admit_upload_again(&target, &snapshot, &cancellation).await?;
+                        current.attachment_key = prepared_crypto.attachment_key;
+                        prepared_crypto = current.seal(&grant.attachment_id)?;
+                    }
+                    answer => break (answer?, body),
+                }
+            };
             match create {
                 AuthenticatedOutcome::Ok(AttachmentMetadataCreateAnswer::Created(created)) if created.attachment_id == grant.attachment_id => {},
                 AuthenticatedOutcome::Ok(AttachmentMetadataCreateAnswer::Created(_)) => return Err(invariant("Attachment metadata returned a foreign identity")),
@@ -1476,6 +1465,58 @@ impl Runtime {
         source.close_until_clean().await;
         drop(teardown_admission);
         result
+    }
+
+    /// Everything an upload needs from this Device, under the current key of the Vault.
+    async fn admit_upload(
+        &self,
+        target: &UploadTarget<'_>,
+        cancellation: &RequestCancellation,
+    ) -> Result<AdmittedUpload, RuntimeError> {
+        let execution_lock = self.account_execution_lock(target.account_id)?;
+        let _execution_guard = tokio::select! {
+            biased;
+            () = cancellation.cancelled() => return Err(cancelled()),
+            guard = execution_lock.lock() => guard,
+        };
+        self.ensure_attachment_admission(target.account_id, cancellation)?;
+        let snapshot = self.require_snapshot(target.account_id)?;
+        let (_, vault) = item_and_vault(&snapshot, target.item_id)?;
+        if snapshot.incarnation != target.scope.incarnation || vault.id != target.scope.vault_id {
+            return Err(retryable("Attachment source authority changed after claim"));
+        }
+        self.require_vault_accepting_work(&snapshot, &vault.id)?;
+        if snapshot.item_has_optimistic_owner(target.item_id) {
+            return Err(retryable(
+                "an optimistic Item owner must reconcile before Attachment Upload",
+            ));
+        }
+        if vault.role == AuthorityVaultRole::ReadOnly {
+            return Err(RuntimeError::new(
+                RuntimeErrorCode::ReadOnly,
+                "the Item belongs to a read-only Vault",
+            ));
+        }
+        let crypto =
+            prepare_upload_crypto(self, &snapshot, &vault, target.name, target.content_type)?;
+        Ok((snapshot, vault, crypto))
+    }
+
+    /// After the Server refused the Vault key of an upload. Admits exactly the key that was confirmed.
+    async fn admit_upload_again(
+        &self,
+        target: &UploadTarget<'_>,
+        before: &crate::replica::ReplicaSnapshot,
+        cancellation: &RequestCancellation,
+    ) -> Result<AdmittedUpload, RuntimeError> {
+        let confirmed = self
+            .read_replaced_vault_key(before, &target.scope.vault_id, cancellation)
+            .await?;
+        let admitted = self.admit_upload(target, cancellation).await?;
+        if item_and_vault(&confirmed, target.item_id)?.1 != admitted.1 {
+            return Err(retryable("Attachment authority changed during Upload"));
+        }
+        Ok(admitted)
     }
 
     pub(super) async fn delete_attachment(
@@ -1707,7 +1748,7 @@ impl Runtime {
             guard = execution_lock.lock() => guard,
         };
         self.ensure_attachment_admission(&account_id, &cancellation)?;
-        let snapshot = self.require_snapshot(&account_id)?;
+        let mut snapshot = self.require_snapshot(&account_id)?;
         let (current_item_id, _) = find_attachment_address(&snapshot, &attachment_id)?;
         if current_item_id != item_id {
             return Err(retryable("Attachment authority changed before Rename"));
@@ -1717,7 +1758,7 @@ impl Runtime {
                 "an optimistic Item owner must reconcile before Attachment Rename",
             ));
         }
-        let (source_attachment, vault) = attachment_and_vault(&snapshot, &attachment_id)?;
+        let (mut source_attachment, mut vault) = attachment_and_vault(&snapshot, &attachment_id)?;
         self.require_vault_accepting_work(&snapshot, &vault.id)?;
         if vault.role == AuthorityVaultRole::ReadOnly {
             return Err(RuntimeError::new(
@@ -1734,7 +1775,7 @@ impl Runtime {
             },
             cancellation.clone(),
         )?;
-        let body = encrypt_attachment_name(self, &snapshot, &source_attachment, &vault, &name)?;
+        let mut body = encrypt_attachment_name(self, &snapshot, &source_attachment, &vault, &name)?;
         let auth_config = self.auth_client_config.clone().ok_or_else(|| {
             RuntimeError::new(
                 RuntimeErrorCode::AuthenticationUnavailable,
@@ -1766,33 +1807,49 @@ impl Runtime {
             auth_config,
         )?;
         let mut renewed = false;
-        let mut rename = http
-            .rename_attachment(
-                session.token.as_ref(),
-                &attachment_id,
-                &body,
-                cancellation.clone(),
-            )
-            .await?;
-        if matches!(rename, AuthenticatedOutcome::ReauthenticationRequired) {
-            renew_once(
-                self,
-                &account_id,
-                &http,
-                &mut session,
-                &mut renewed,
-                cancellation.clone(),
-            )
-            .await?;
-            rename = http
+        let mut refreshed = false;
+        let rename = loop {
+            let answer = http
                 .rename_attachment(
                     session.token.as_ref(),
                     &attachment_id,
                     &body,
                     cancellation.clone(),
                 )
-                .await?;
-        }
+                .await;
+            match answer {
+                Ok(AuthenticatedOutcome::ReauthenticationRequired) if !renewed => {
+                    renew_once(
+                        self,
+                        &account_id,
+                        &http,
+                        &mut session,
+                        &mut renewed,
+                        cancellation.clone(),
+                    )
+                    .await?;
+                }
+                Err(error) if error.code == RuntimeErrorCode::VaultKeySuperseded && !refreshed => {
+                    refreshed = true;
+                    snapshot = self
+                        .read_replaced_vault_key(&snapshot, &vault.id, &cancellation)
+                        .await?;
+                    let current = attachment_and_vault(&snapshot, &attachment_id)?;
+                    if current.1.id != vault.id {
+                        return Err(retryable("Attachment authority changed before Rename"));
+                    }
+                    (source_attachment, vault) = current;
+                    body = encrypt_attachment_name(
+                        self,
+                        &snapshot,
+                        &source_attachment,
+                        &vault,
+                        &name,
+                    )?;
+                }
+                answer => break answer?,
+            }
+        };
         let ambiguous = match rename {
             AuthenticatedOutcome::Ok(AttachmentRenameAnswer::Updated) => false,
             AuthenticatedOutcome::Ok(AttachmentRenameAnswer::Ambiguous) => true,
@@ -2011,6 +2068,18 @@ pub(super) fn item_and_vault(
     Ok((item, vault))
 }
 
+struct UploadTarget<'a> {
+    account_id: &'a AccountId,
+    item_id: &'a str,
+    scope: &'a PreparedAttachmentScope,
+    name: &'a str,
+    content_type: &'a str,
+}
+type AdmittedUpload = (
+    crate::replica::ReplicaSnapshot,
+    AuthorityVaultRecord,
+    UploadCryptoAuthority,
+);
 struct UploadCryptoAuthority {
     attachment_key: Zeroizing<[u8; 32]>,
     vault_key: Zeroizing<Vec<u8>>,
@@ -2066,26 +2135,26 @@ impl UploadCryptoAuthority {
     }
 }
 impl PreparedUploadCrypto {
-    fn into_body(
-        self,
-        attachment_id: String,
-        storage_key: String,
-        file_size: i32,
-    ) -> CreateAttachmentBody {
+    fn body(&self, grant: &AttachmentUploadResponse, file_size: i32) -> CreateAttachmentBody {
+        let (key, name, content_type) = (
+            &self.encrypted_attachment_key,
+            &self.encrypted_name,
+            &self.encrypted_content_type,
+        );
         CreateAttachmentBody {
-            vault_id: self.vault_id,
+            vault_id: self.vault_id.clone(),
             vault_key_version: self.vault_key_version,
-            attachment_id,
-            storage_key,
-            encrypted_attachment_key: self.encrypted_attachment_key.ciphertext,
-            attachment_key_iv: self.encrypted_attachment_key.iv,
-            attachment_key_algorithm: self.encrypted_attachment_key.algorithm,
+            attachment_id: grant.attachment_id.clone(),
+            storage_key: grant.key.clone(),
+            encrypted_attachment_key: key.ciphertext.clone(),
+            attachment_key_iv: key.iv.clone(),
+            attachment_key_algorithm: key.algorithm.clone(),
             envelope_version: 1,
-            encrypted_name: self.encrypted_name.ciphertext,
-            encrypted_content_type: self.encrypted_content_type.ciphertext,
-            encryption_iv: self.encrypted_name.iv,
-            encrypted_content_type_iv: self.encrypted_content_type.iv,
-            encryption_algorithm: self.encrypted_name.algorithm,
+            encrypted_name: name.ciphertext.clone(),
+            encrypted_content_type: content_type.ciphertext.clone(),
+            encryption_iv: name.iv.clone(),
+            encrypted_content_type_iv: content_type.iv.clone(),
+            encryption_algorithm: name.algorithm.clone(),
             file_size,
         }
     }

@@ -1249,10 +1249,10 @@ impl AttachmentUploadSource for TestUploadSource {
 }
 type UploadSourceClaims = Arc<Mutex<Vec<(String, String, String, String, String, u64)>>>;
 
-struct TestUploadSourcePort {
-    bytes: Vec<u8>,
-    claims: UploadSourceClaims,
-    closed: Arc<AtomicUsize>,
+pub(super) struct TestUploadSourcePort {
+    pub(super) bytes: Vec<u8>,
+    pub(super) claims: UploadSourceClaims,
+    pub(super) closed: Arc<AtomicUsize>,
 }
 
 struct HeldRetryUploadSource {

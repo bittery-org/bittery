@@ -201,6 +201,84 @@ impl Runtime {
             .collect()
     }
 
+    /// Runs an online request that gives Vault keys to somebody. The Server refuses replaced ones and
+    /// changes nothing, so the request is repeated once with the current keys.
+    pub(super) async fn with_current_vault_keys<Attempt>(
+        &self,
+        account_id: &AccountId,
+        cancellation: &RequestCancellation,
+        attempt: impl Fn() -> Attempt,
+    ) -> Result<RuntimeResponse, RuntimeError>
+    where
+        Attempt: std::future::Future<Output = Result<RuntimeResponse, RuntimeError>>,
+    {
+        match attempt().await {
+            Err(error) if error.code == RuntimeErrorCode::VaultKeySuperseded => {
+                self.refresh_vault_keys(account_id, cancellation).await?;
+                attempt().await
+            }
+            answer => answer,
+        }
+    }
+
+    /// After the Server refused an online request because of its key. The request may go on with the
+    /// answered authority, because the new key is confirmed like for accepted work.
+    pub(super) async fn read_replaced_vault_key(
+        &self,
+        before: &ReplicaSnapshot,
+        vault_id: &str,
+        cancellation: &RequestCancellation,
+    ) -> Result<ReplicaSnapshot, RuntimeError> {
+        self.refresh_vault_keys(&before.account_id, cancellation)
+            .await?;
+        let snapshot = self.require_snapshot(&before.account_id)?;
+        let material = self.copy_live_vault_key_material(&before.account_id, &before.incarnation);
+        let confirmed = material.is_some_and(|material| {
+            let open = |vault: &AuthorityVaultRecord| {
+                unwrap_vault_key(vault, &snapshot.user_id, &material).map(Zeroizing::new)
+            };
+            let vaults = (
+                visible_vault(before, vault_id),
+                visible_vault(&snapshot, vault_id),
+            );
+            let (Some(old), Some(new)) = vaults else {
+                return false;
+            };
+            match (open(old), open(new)) {
+                (Ok(old_key), Ok(new_key)) => is_confirmed(
+                    &snapshot,
+                    new,
+                    old.key_version,
+                    &Keys {
+                        old: old_key,
+                        new: new_key,
+                    },
+                ),
+                _ => false,
+            }
+        });
+        if snapshot.incarnation != before.incarnation || !confirmed {
+            return Err(RuntimeError::new(
+                RuntimeErrorCode::VaultKeySuperseded,
+                "the new Vault key could not be confirmed",
+            ));
+        }
+        Ok(snapshot)
+    }
+
+    async fn refresh_vault_keys(
+        &self,
+        account_id: &AccountId,
+        cancellation: &RequestCancellation,
+    ) -> Result<(), RuntimeError> {
+        let execution_lock = self.account_execution_lock(account_id)?;
+        let execution_guard = execution_lock.lock().await;
+        self.require_authority_refresh(account_id).await?;
+        drop(execution_guard);
+        self.bootstrap_account(account_id, cancellation.clone())
+            .await
+    }
+
     /// A Vault creation that waits to be sent carries its key wrapped under the master unlock key of
     /// that time. The Server would accept it after the credentials changed, and nobody could ever open
     /// that Vault. So every sign-in wraps the key again when it does not open.
@@ -330,15 +408,24 @@ fn confirmed_keys(
         old: open_sealing_key(sealed_under, material).ok()?,
         new: Zeroizing::new(unwrap_vault_key(vault, &snapshot.user_id, material).ok()?),
     };
-    let confirmed = match vault.key_version.cmp(&sealed_under.key_version) {
+    is_confirmed(snapshot, vault, sealed_under.key_version, &keys).then_some(keys)
+}
+
+/// Whether the current key of a Vault may take over from the one this Device used before.
+fn is_confirmed(
+    snapshot: &ReplicaSnapshot,
+    vault: &AuthorityVaultRecord,
+    old_version: i32,
+    keys: &Keys,
+) -> bool {
+    match vault.key_version.cmp(&old_version) {
         std::cmp::Ordering::Less => false,
         std::cmp::Ordering::Equal => keys.old == keys.new,
         std::cmp::Ordering::Greater => {
             is_owner_vault_key(&vault.encrypted_vault_key)
-                || opens_the_same_items(snapshot, &vault.id, &keys)
+                || opens_the_same_items(snapshot, &vault.id, keys)
         }
-    };
-    confirmed.then_some(keys)
+    }
 }
 
 /// Compares the Items of the current authority with those of the generations before it. A refresh

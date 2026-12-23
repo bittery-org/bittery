@@ -1,5 +1,6 @@
 //! Accepted work and a Vault key that is replaced before it arrives, from the request a person makes
 //! to what the Server stores and what the person sees.
+use super::attachment_tests::TestUploadSourcePort;
 use super::dispatch::DispatchPass;
 use super::operation_fixtures::*;
 use super::*;
@@ -44,6 +45,9 @@ struct ServerState {
     offline: bool,
     events: Vec<Value>,
     refreshes: usize,
+    /// The online requests about files, and the key version that each one named.
+    file_requests: Vec<(&'static str, Value)>,
+    refuses_files: bool,
 }
 
 struct KeyServer(Mutex<ServerState>);
@@ -154,6 +158,112 @@ impl ServerState {
             _ => panic!("unexpected write {call}"),
         }
     }
+
+    fn file_request(&mut self, method: &str, path: &str, body: &Value) -> Option<Value> {
+        let steps: Vec<&str> = path.split('/').skip(3).collect();
+        let step = match (method, &steps[..]) {
+            ("GET", ["items", item_id, "attachments"]) => {
+                let item = self.items.iter().find(|item| item.id == *item_id).unwrap();
+                let page =
+                    json!({ "items": item.attachments, "hasMore": false, "nextCursor": null });
+                return Some(completed(200, serde_json::to_vec(&page).unwrap()));
+            }
+            ("POST", ["items", _, "attachment-uploads"]) => "grant",
+            ("POST", ["items", _, "attachments"]) => "register",
+            ("PATCH", ["attachments", _]) => "rename",
+            _ => return None,
+        };
+        let version = &body["vaultKeyVersion"];
+        self.file_requests.push((step, version.clone()));
+        let refusal = self.refusal(body["vaultId"].as_str().unwrap(), version);
+        if self.refuses_files || refusal == Some("vault_key_superseded") {
+            let problem = json!({
+                "type": "about:blank", "title": "Conflict", "status": 409,
+                "detail": "Vault key was replaced", "instance": "/", "requestId": "request-1",
+                "code": "VAULT_KEY_SUPERSEDED", "retryable": false
+            });
+            let mut response = completed(409, serde_json::to_vec(&problem).unwrap());
+            response["headers"][0]["value"] = json!("application/problem+json");
+            return Some(response);
+        }
+        assert_eq!(refusal, None);
+        let text = |name: &str| body[name].as_str().unwrap().to_owned();
+        let answer = match step {
+            "grant" => json!({
+                "attachmentId": "uploaded", "key": "attachments/uploaded",
+                "uploadUrl": "https://objects.example.test/upload"
+            }),
+            "register" => {
+                let mut items = self.items.iter_mut();
+                let item = items.find(|item| item.id == steps[1]).unwrap();
+                item.attachments.push(AuthorityAttachmentRecord {
+                    id: text("attachmentId"),
+                    storage_key: text("storageKey"),
+                    encrypted_name: text("encryptedName"),
+                    encryption_iv: text("encryptionIv"),
+                    encrypted_attachment_key: text("encryptedAttachmentKey"),
+                    attachment_key_iv: text("attachmentKeyIv"),
+                    encrypted_content_type: text("encryptedContentType"),
+                    encrypted_content_type_iv: text("encryptedContentTypeIv"),
+                    file_size: i32::try_from(body["fileSize"].as_i64().unwrap()).unwrap(),
+                    ..file()
+                });
+                json!({ "attachmentId": body["attachmentId"] })
+            }
+            _ => {
+                let mut files = self.items.iter_mut().flat_map(|item| &mut item.attachments);
+                let file = files.find(|file| file.id == steps[1]).unwrap();
+                file.encrypted_name = text("encryptedName");
+                file.encryption_iv = text("encryptionIv");
+                json!({ "success": true })
+            }
+        };
+        Some(completed(200, serde_json::to_vec(&answer).unwrap()))
+    }
+
+    /// What the rotation of a person who may do it leaves on the Server.
+    fn rotate(&mut self, holds: Holds, vault_id: &str, old: &[u8; 32], new: &[u8; 32]) {
+        for item in &mut self.items {
+            if item.vault_id != vault_id {
+                continue;
+            }
+            let context = scope(vault_id, &item.id, "item", item.encryption_version);
+            let content = decrypt_with_aad(
+                &EncryptedData {
+                    ciphertext: item.encrypted_data.clone(),
+                    iv: item.encryption_iv.clone(),
+                    algorithm: item.encryption_algorithm.clone(),
+                },
+                old,
+                &context,
+            )
+            .unwrap();
+            let sealed = encrypt_with_aad(&content, new, &context).unwrap();
+            item.encrypted_data = sealed.ciphertext;
+            item.encryption_iv = sealed.iv;
+            for file in &mut item.attachments {
+                let context = scope(vault_id, &file.id, "attachment_key", file.envelope_version);
+                let current = EncryptedData {
+                    ciphertext: file.encrypted_attachment_key.clone(),
+                    iv: file.attachment_key_iv.clone(),
+                    algorithm: file.attachment_key_algorithm.clone(),
+                };
+                let wrapped =
+                    rewrap_attachment_key(&current, old, new, &context, &context).unwrap();
+                file.encrypted_attachment_key = wrapped.ciphertext;
+                file.attachment_key_iv = wrapped.iv;
+            }
+        }
+        self.hand_out(holds, vault_id, new);
+    }
+
+    /// Names a key as the next one of the Vault, whether or not its content is sealed under it.
+    fn hand_out(&mut self, holds: Holds, vault_id: &str, key: &[u8; 32]) {
+        let mut vaults = self.vaults.iter_mut();
+        let vault = vaults.find(|vault| vault.id == vault_id).unwrap();
+        vault.key_version += 1;
+        vault.encrypted_vault_key = wrapped(holds, vault_id, key, vault.key_version);
+    }
 }
 
 #[async_trait]
@@ -198,6 +308,12 @@ impl SerializedHttpExecutor for KeyServer {
                 return Ok(json!({ "type": "networkFailure" }).to_string());
             }
             return Ok(answer(&outcome).to_string());
+        }
+        let body: Vec<u8> = serde_json::from_value(request["body"].clone()).unwrap();
+        let body: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+        if let Some(answer) = state.file_request(request["method"].as_str().unwrap(), &path, &body)
+        {
+            return Ok(answer.to_string());
         }
         let response = if let Some(operation_id) = path.strip_prefix("/api/v1/operations/") {
             match state.outcomes.get(operation_id) {
@@ -361,6 +477,8 @@ async fn setup(holds: Holds) -> Setup {
         offline: false,
         events: Vec::new(),
         refreshes: 0,
+        file_requests: Vec::new(),
+        refuses_files: false,
     })));
     let runtime = started(&seed, &server).await;
     runtime.unlock_account(&seed.account_id).await.unwrap();
@@ -473,49 +591,9 @@ impl Setup {
         }
     }
 
-    /// What the rotation of a person who may do it leaves on the Server.
+    /// Another device gives the Vault a new key.
     fn rotate(&self, vault_id: &str, old: &[u8; 32], new: &[u8; 32]) {
-        let mut state = self.state();
-        for item in &mut state.items {
-            if item.vault_id != vault_id {
-                continue;
-            }
-            let context = scope(vault_id, &item.id, "item", item.encryption_version);
-            let content = decrypt_with_aad(
-                &EncryptedData {
-                    ciphertext: item.encrypted_data.clone(),
-                    iv: item.encryption_iv.clone(),
-                    algorithm: item.encryption_algorithm.clone(),
-                },
-                old,
-                &context,
-            )
-            .unwrap();
-            let sealed = encrypt_with_aad(&content, new, &context).unwrap();
-            item.encrypted_data = sealed.ciphertext;
-            item.encryption_iv = sealed.iv;
-            for file in &mut item.attachments {
-                let context = scope(vault_id, &file.id, "attachment_key", file.envelope_version);
-                let current = EncryptedData {
-                    ciphertext: file.encrypted_attachment_key.clone(),
-                    iv: file.attachment_key_iv.clone(),
-                    algorithm: file.attachment_key_algorithm.clone(),
-                };
-                let wrapped =
-                    rewrap_attachment_key(&current, old, new, &context, &context).unwrap();
-                file.encrypted_attachment_key = wrapped.ciphertext;
-                file.attachment_key_iv = wrapped.iv;
-            }
-        }
-        self.hand_out(&mut state, vault_id, new);
-    }
-
-    /// Names a key as the next one of the Vault, whether or not its content is sealed under it.
-    fn hand_out(&self, state: &mut ServerState, vault_id: &str, key: &[u8; 32]) {
-        let mut vaults = state.vaults.iter_mut();
-        let vault = vaults.find(|vault| vault.id == vault_id).unwrap();
-        vault.key_version += 1;
-        vault.encrypted_vault_key = wrapped(self.holds, vault_id, key, vault.key_version);
+        self.state().rotate(self.holds, vault_id, old, new);
     }
 
     /// Runs the dispatcher and every refresh it needs until nothing is left to do.
@@ -789,7 +867,7 @@ async fn nothing_is_sealed_under_a_key_the_server_chose() {
             {
                 let mut state = setup.state();
                 change(&mut state);
-                setup.hand_out(&mut state, work.vault(), &CHOSEN);
+                state.hand_out(setup.holds, work.vault(), &CHOSEN);
             }
 
             setup.deliver().await;
@@ -828,7 +906,7 @@ async fn another_change_does_not_replace_one_that_could_not_be_saved() {
     setup.accept(Work::Update).await;
     {
         let mut state = setup.state();
-        setup.hand_out(&mut state, TEST_VAULT_ID, &[99; 32]);
+        state.hand_out(setup.holds, TEST_VAULT_ID, &[99; 32]);
     }
     setup.deliver().await;
 
@@ -988,5 +1066,215 @@ async fn a_password_change_on_another_device_leaves_accepted_work_readable() {
 
         assert_eq!(setup.resolution(&given), OperationResolution::Applied);
         assert!(setup.stored(&items[0], &NEW_KEY).contains("Offline"));
+    }
+}
+
+/// Takes files, and lets something happen on the Server while the first one arrives.
+struct Storage {
+    server: Arc<KeyServer>,
+    meanwhile: fn(&mut ServerState, Holds),
+    holds: Holds,
+    files: Arc<Mutex<usize>>,
+}
+
+struct StoredFile;
+
+#[async_trait]
+impl AttachmentUploadTransferPort for Storage {
+    async fn open(
+        &self,
+        _: &AccountId,
+        _: &str,
+        _: &str,
+        _: u64,
+        _: RequestCancellation,
+    ) -> Result<Box<dyn AttachmentUploadBinary>, AttachmentTransferError> {
+        *self.files.lock().unwrap() += 1;
+        (self.meanwhile)(&mut self.server.0.lock().unwrap(), self.holds);
+        Ok(Box::new(StoredFile))
+    }
+}
+
+#[async_trait]
+impl AttachmentUploadBinary for StoredFile {
+    async fn write(
+        &mut self,
+        _: &[u8],
+        _: RequestCancellation,
+    ) -> Result<(), AttachmentTransferError> {
+        Ok(())
+    }
+    async fn finish(
+        &mut self,
+        digest: &str,
+        _: RequestCancellation,
+    ) -> Result<AttachmentUploadBinaryOutcome, AttachmentTransferError> {
+        Ok(AttachmentUploadBinaryOutcome::Uploaded {
+            ciphertext_sha256: digest.into(),
+        })
+    }
+    async fn abort(&mut self) -> Result<(), AttachmentTransferError> {
+        Ok(())
+    }
+}
+
+impl Setup {
+    /// Answers how many times a file was sent to the storage.
+    async fn upload(
+        &self,
+        meanwhile: fn(&mut ServerState, Holds),
+    ) -> (Result<RuntimeResponse, RuntimeError>, usize) {
+        let files = Arc::new(Mutex::new(0));
+        self.runtime
+            .install_attachment_upload(AttachmentUploadFacade::new(
+                Arc::new(TestUploadSourcePort {
+                    bytes: b"what the file says".to_vec(),
+                    claims: Arc::default(),
+                    closed: Arc::default(),
+                }),
+                Arc::new(Storage {
+                    server: self.server.clone(),
+                    meanwhile,
+                    holds: self.holds,
+                    files: files.clone(),
+                }),
+            ));
+        let answer = self
+            .request(RuntimeRequest::UploadAttachment {
+                account_id: self.seed.account_id.clone(),
+                item_id: "item-existing".into(),
+                name: "report.txt".into(),
+                content_type: "text/plain".into(),
+                file_size: 18,
+                source_capability_id: "source".into(),
+            })
+            .await;
+        let sent = *files.lock().unwrap();
+        (answer, sent)
+    }
+
+    async fn rename(&self) -> Result<RuntimeResponse, RuntimeError> {
+        self.request(RuntimeRequest::RenameAttachment {
+            account_id: self.seed.account_id.clone(),
+            attachment_id: "file".into(),
+            name: "renamed.txt".into(),
+        })
+        .await
+    }
+
+    fn file_names(&self) -> Vec<String> {
+        let shown = self.shown("item-existing");
+        shown
+            .attachments
+            .into_iter()
+            .map(|file| file.name)
+            .collect()
+    }
+
+    fn file_requests(&self) -> Vec<(&'static str, Value)> {
+        self.state().file_requests.clone()
+    }
+}
+
+#[tokio::test]
+async fn a_file_goes_on_under_the_new_key_and_is_sent_once() {
+    for holds in [Holds::AsOwner, Holds::AsMember] {
+        let before = setup(holds).await;
+        before.rotate(TEST_VAULT_ID, &TEST_VAULT_KEY, &NEW_KEY);
+        let (answer, sent) = before.upload(|_, _| ()).await;
+        answer.unwrap();
+        assert_eq!(sent, 1);
+        assert_eq!(before.file_names(), ["notes.txt", "report.txt"]);
+        assert_eq!(
+            before.file_requests(),
+            [
+                ("grant", json!(1)),
+                ("grant", json!(2)),
+                ("register", json!(2))
+            ]
+        );
+
+        let during = setup(holds).await;
+        let (answer, sent) = during
+            .upload(|state, holds| state.rotate(holds, TEST_VAULT_ID, &TEST_VAULT_KEY, &NEW_KEY))
+            .await;
+        answer.unwrap();
+        assert_eq!(sent, 1);
+        assert_eq!(during.file_names(), ["notes.txt", "report.txt"]);
+        assert_eq!(
+            during.file_requests(),
+            [
+                ("grant", json!(1)),
+                ("register", json!(1)),
+                ("register", json!(2))
+            ]
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_file_is_renamed_under_the_new_key() {
+    for holds in [Holds::AsOwner, Holds::AsMember] {
+        let setup = setup(holds).await;
+        setup.rotate(TEST_VAULT_ID, &TEST_VAULT_KEY, &NEW_KEY);
+
+        setup.rename().await.unwrap();
+
+        assert_eq!(setup.file_names(), ["renamed.txt"]);
+        assert_eq!(
+            setup.file_requests(),
+            [("rename", json!(1)), ("rename", json!(2))]
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_online_request_about_a_file_is_repeated_only_once() {
+    for upload in [true, false] {
+        let setup = setup(Holds::AsOwner).await;
+        setup.state().refuses_files = true;
+
+        let answer = if upload {
+            setup.upload(|_, _| ()).await.0
+        } else {
+            setup.rename().await
+        };
+
+        assert_eq!(
+            answer.unwrap_err().code,
+            RuntimeErrorCode::VaultKeySuperseded
+        );
+        assert_eq!(setup.file_requests().len(), 2);
+        assert_eq!(setup.file_names(), ["notes.txt"]);
+    }
+}
+
+#[tokio::test]
+async fn no_file_goes_on_under_a_key_the_server_chose() {
+    for upload in [true, false] {
+        let setup = setup(Holds::AsMember).await;
+        let chosen =
+            |state: &mut ServerState, holds| state.hand_out(holds, TEST_VAULT_ID, &NEW_KEY);
+
+        let answer = if upload {
+            setup.upload(chosen).await.0
+        } else {
+            chosen(&mut setup.state(), Holds::AsMember);
+            setup.rename().await
+        };
+
+        assert_eq!(
+            answer.unwrap_err().code,
+            RuntimeErrorCode::VaultKeySuperseded
+        );
+        let named: Vec<_> = setup
+            .file_requests()
+            .into_iter()
+            .map(|(_, version)| version)
+            .collect();
+        assert!(
+            named.iter().all(|version| *version == json!(1)),
+            "{named:?}"
+        );
     }
 }
