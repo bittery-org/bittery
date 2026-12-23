@@ -46,8 +46,11 @@ Bittery yet, so Desktop and Extension may look half new until their turn, but th
 5. **Desktop** with 66 and 73, **Extension** with 74 to 76 and its own prototype. The marketing site and the native apps
    follow later.
 
-A page shows only what works. What the prototype shows and Core or the Server cannot do yet is left out until it is
-built, each as a small ticket that the maintainer decides on.
+What the prototypes show and Bittery cannot do yet is built as well (maintainer, 2026-12-24), except for what they put
+off themselves ([140](140-for-developers.md)). Each missing function gets a small ticket: first find out how others
+solve it and what the platform allows, then the simplest design that is safe. Core and Server come first, then the page.
+Until then the page leaves the function out; no button does nothing. [137](137-data-leaks.md),
+[138](138-vault-short-form.md) and [139](139-share-links-say-who-sends.md) are the first three.
 
 A group is ready when each of its screens stands beside the same screen of the prototype, with the same invented data,
 in light and dark, on a desktop and on a phone, and two people who have not seen it find no difference that matters.
