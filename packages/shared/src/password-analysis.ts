@@ -1,8 +1,6 @@
-/**
- * Password Strength Analysis Utilities
- * Uses zxcvbn for advanced password analysis and provides recommendations
- */
+/** Which passwords are weak, reused or old, and what that means for the Account. */
 
+import zxcvbn from "zxcvbn";
 import type { PublicDecryptedItem } from "./types";
 
 /**
@@ -74,7 +72,7 @@ export interface SecurityRecommendation {
 /**
  * Maps zxcvbn score (0-4) to strength level
  */
-export function scoreToStrength(score: number): PasswordStrength {
+function scoreToStrength(score: number): PasswordStrength {
 	switch (score) {
 		case 0:
 			return "very-weak";
@@ -88,26 +86,6 @@ export function scoreToStrength(score: number): PasswordStrength {
 			return "very-strong";
 		default:
 			return "very-weak";
-	}
-}
-
-/**
- * Maps strength level to color for UI
- */
-export function strengthToColor(strength: PasswordStrength): string {
-	switch (strength) {
-		case "very-weak":
-			return "bg-red-500";
-		case "weak":
-			return "bg-orange-500";
-		case "fair":
-			return "bg-yellow-500";
-		case "strong":
-			return "bg-lime-500";
-		case "very-strong":
-			return "bg-green-500";
-		default:
-			return "bg-gray-500";
 	}
 }
 
@@ -154,7 +132,7 @@ export function strengthToLabel(strength: PasswordStrength): string {
 /**
  * Calculate days since a date
  */
-export function daysSince(date: string | Date): number {
+function daysSince(date: string | Date): number {
 	const d = typeof date === "string" ? new Date(date) : date;
 	const now = new Date();
 	const diff = now.getTime() - d.getTime();
@@ -164,17 +142,246 @@ export function daysSince(date: string | Date): number {
 /**
  * Threshold for considering a password "old" (in days)
  */
-export const OLD_PASSWORD_THRESHOLD_DAYS = 365; // 1 year
+const OLD_PASSWORD_THRESHOLD_DAYS = 365; // 1 year
 
 /**
  * Threshold for weak password score
  */
-export const WEAK_PASSWORD_THRESHOLD = 2; // Score below 2 is considered weak
+const WEAK_PASSWORD_THRESHOLD = 2; // Score below 2 is considered weak
 
 /**
- * Configuration for password analysis
+ * Analyze a single password using zxcvbn
+ *
+ * @param password - The password to analyze
+ * @returns Password analysis including strength, score, crack time, and feedback
  */
-export interface AnalysisConfig {
-	weakThreshold?: number;
-	oldThresholdDays?: number;
+function analyzePassword(password: string): PasswordAnalysis {
+	const result = zxcvbn(password);
+
+	return {
+		strength: scoreToStrength(result.score),
+		score: result.score,
+		crackTime: result.crack_times_display
+			.offline_slow_hashing_1e4_per_second as string,
+		crackTimeSeconds: result.crack_times_seconds
+			.offline_slow_hashing_1e4_per_second as number,
+		feedback: {
+			warning: result.feedback.warning || "",
+			suggestions: result.feedback.suggestions || [],
+		},
+	};
+}
+
+/**
+ * Generate security recommendations based on the analysis
+ */
+function generateRecommendations(
+	weakCount: number,
+	reusedCount: number,
+	oldCount: number,
+	totalPasswords: number,
+): SecurityRecommendation[] {
+	const recommendations: SecurityRecommendation[] = [];
+
+	if (weakCount > 0) {
+		recommendations.push({
+			priority: "high",
+			key: "weak_passwords",
+			count: weakCount,
+			actionable: true,
+		});
+	}
+
+	if (reusedCount > 0) {
+		recommendations.push({
+			priority: "high",
+			key: "reused_passwords",
+			count: reusedCount,
+			actionable: true,
+		});
+	}
+
+	if (oldCount > 0) {
+		recommendations.push({
+			priority: "medium",
+			key: "old_passwords",
+			count: oldCount,
+			actionable: true,
+		});
+	}
+
+	if (totalPasswords > 0 && weakCount === 0 && reusedCount === 0) {
+		recommendations.push({
+			priority: "low",
+			key: "good_practices",
+			actionable: false,
+		});
+	}
+
+	if (totalPasswords === 0) {
+		recommendations.push({
+			priority: "low",
+			key: "add_passwords",
+			actionable: false,
+		});
+	}
+
+	return recommendations;
+}
+
+/**
+ * Calculate an overall security score (0-100)
+ */
+function calculateSecurityScore(
+	totalPasswords: number,
+	weakCount: number,
+	reusedCount: number,
+	oldCount: number,
+	averageStrength: number,
+): number {
+	if (totalPasswords === 0) return 100;
+
+	// Start with base score from average strength (0-4 -> 0-50 points)
+	let score = (averageStrength / 4) * 50;
+
+	// Deduct points for weak passwords (up to 25 points)
+	const weakPenalty = Math.min(25, (weakCount / totalPasswords) * 50);
+	score -= weakPenalty;
+
+	// Deduct points for reused passwords (up to 15 points)
+	const reusedPenalty = Math.min(15, (reusedCount / totalPasswords) * 30);
+	score -= reusedPenalty;
+
+	// Deduct points for old passwords (up to 10 points)
+	const oldPenalty = Math.min(10, (oldCount / totalPasswords) * 20);
+	score -= oldPenalty;
+
+	// Bonus for having no issues
+	if (weakCount === 0 && reusedCount === 0) {
+		score += 25;
+	}
+
+	return Math.max(0, Math.min(100, Math.round(score)));
+}
+
+/** The report over the passwords of all Logins. zxcvbn takes its time, so memoize the result. */
+export function reportPasswordSecurity(
+	items: readonly PublicDecryptedItem[],
+): SecurityReport {
+	// Filter to only login items with passwords
+	const loginItems = items.filter(
+		(item) => item.category === "login" && item.password,
+	);
+
+	if (loginItems.length === 0) {
+		return {
+			totalPasswords: 0,
+			weakPasswords: [],
+			reusedPasswords: [],
+			oldPasswords: [],
+			averageStrength: 0,
+			securityScore: 100,
+			recommendations: generateRecommendations(0, 0, 0, 0),
+		};
+	}
+
+	// Analyze all passwords
+	const analysisMap = new Map<string, PasswordAnalysis>();
+	const passwordToItems = new Map<string, PublicDecryptedItem[]>();
+
+	for (const item of loginItems) {
+		// biome-ignore lint/style/noNonNullAssertion: We know password is defined here
+		const password = item.password!;
+
+		// Get or compute analysis
+		if (!analysisMap.has(password)) {
+			analysisMap.set(password, analyzePassword(password));
+		}
+
+		// Track password reuse
+		const existing = passwordToItems.get(password) || [];
+		existing.push(item);
+		passwordToItems.set(password, existing);
+	}
+
+	// Identify weak passwords
+	const weakPasswords: PasswordIssue[] = [];
+	for (const item of loginItems) {
+		// biome-ignore lint/style/noNonNullAssertion: We know password is defined here
+		const analysis = analysisMap.get(item.password!);
+		if (analysis && analysis.score < WEAK_PASSWORD_THRESHOLD) {
+			weakPasswords.push({
+				item,
+				issueType: "weak",
+				analysis,
+			});
+		}
+	}
+
+	// Identify reused passwords
+	const reusedPasswords: PasswordIssue[] = [];
+	for (const [password, items] of passwordToItems) {
+		if (items.length > 1) {
+			const analysis = analysisMap.get(password);
+			for (const item of items) {
+				reusedPasswords.push({
+					item,
+					issueType: "reused",
+					analysis,
+					reusedCount: items.length,
+				});
+			}
+		}
+	}
+
+	// Identify old passwords
+	const oldPasswords: PasswordIssue[] = [];
+	for (const item of loginItems) {
+		const days = daysSince(item.updatedAt);
+		if (days > OLD_PASSWORD_THRESHOLD_DAYS) {
+			// biome-ignore lint/style/noNonNullAssertion: We know password is defined here
+			const analysis = analysisMap.get(item.password!);
+			oldPasswords.push({
+				item,
+				issueType: "old",
+				analysis,
+				daysSinceUpdate: days,
+			});
+		}
+	}
+
+	// Calculate average strength
+	let totalStrength = 0;
+	for (const analysis of analysisMap.values()) {
+		totalStrength += analysis.score;
+	}
+	const averageStrength =
+		analysisMap.size > 0 ? totalStrength / analysisMap.size : 0;
+
+	// Calculate security score
+	const securityScore = calculateSecurityScore(
+		loginItems.length,
+		weakPasswords.length,
+		reusedPasswords.length,
+		oldPasswords.length,
+		averageStrength,
+	);
+
+	// Generate recommendations
+	const recommendations = generateRecommendations(
+		weakPasswords.length,
+		reusedPasswords.length,
+		oldPasswords.length,
+		loginItems.length,
+	);
+
+	return {
+		totalPasswords: loginItems.length,
+		weakPasswords,
+		reusedPasswords,
+		oldPasswords,
+		averageStrength,
+		securityScore,
+		recommendations,
+	};
 }

@@ -31,11 +31,13 @@
 	"dependencies": {
 		"@bittery/api-contract": "workspace:*",
 		"@bittery/crypto-port": "workspace:*",
-		"@bittery/types": "workspace:*"
+		"@bittery/types": "workspace:*",
+		"zxcvbn": "^4.4.2"
 	},
 	"devDependencies": {
 		"@bittery/config": "workspace:*",
 		"@types/react": "catalog:",
+		"@types/zxcvbn": "^4.4.5",
 		"react": "catalog:",
 		"typescript": "catalog:"
 	},
