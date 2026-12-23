@@ -7,7 +7,7 @@ import {
 } from "@bittery/shared/totp";
 import type { TotpAlgorithm, TotpDigits } from "@bittery/shared/types";
 import { useForm } from "@tanstack/react-form";
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import {
 	IconClipboardPaste,
 	IconKey,
@@ -105,95 +105,55 @@ export function TotpForm({
 		},
 	});
 
-	const handlePasteFromClipboard = useCallback(
-		async (silent = false) => {
-			try {
-				const text = await navigator.clipboard.readText();
-				if (text.startsWith("otpauth://")) {
-					const parsed = parseOtpAuthUri(text);
-
-					if (parsed.type !== "totp") {
-						if (!silent) {
-							toast.error(
-								m.vaults_detail_items_totp_toast_only_totp_supported(),
-							);
-						}
-						return false;
-					}
-
-					form.setFieldValue(
-						"totpSecret",
-						formatSecretForDisplay(parsed.secret),
-					);
-					if (parsed.issuer) {
-						form.setFieldValue("totpIssuer", parsed.issuer);
-					}
-					if (parsed.accountName) {
-						form.setFieldValue("totpAccountName", parsed.accountName);
-					}
-
-					const title =
-						parsed.issuer && parsed.accountName
-							? `${parsed.issuer} (${parsed.accountName})`
-							: parsed.issuer || parsed.accountName || "";
-					if (title) {
-						form.setFieldValue("title", title);
-					}
-
-					if (parsed.algorithm) {
-						form.setFieldValue("totpAlgorithm", parsed.algorithm);
-					}
-					if (parsed.digits) {
-						form.setFieldValue("totpDigits", parsed.digits);
-					}
-					if (parsed.period) {
-						form.setFieldValue("totpPeriod", parsed.period);
-					}
-
-					setSecretError(null);
-					setHasImported(true);
-					if (!silent) {
-						toast.success(
-							m.vaults_detail_items_totp_toast_imported_successfully(),
-						);
-					}
-					return true;
-				}
-
-				if (isValidBase32(text.replace(/\s/g, ""))) {
-					form.setFieldValue("totpSecret", formatSecretForDisplay(text));
-					setSecretError(null);
-					setHasImported(true);
-					if (!silent)
-						toast.success(
-							m.vaults_detail_items_totp_toast_setup_key_pasted(),
-						);
-					return true;
-				}
-
-				if (!silent) {
-					toast.error(
-						m.vaults_detail_items_totp_toast_no_valid_setup_in_clipboard(),
-					);
-				}
-				return false;
-			} catch {
-				if (!silent)
-					toast.error(
-						m.vaults_detail_items_totp_toast_clipboard_read_failed(),
-					);
-				return false;
-			}
-		},
-		[form, m],
-	);
-
-	// biome-ignore lint/correctness/useExhaustiveDependencies: Only want to run on mount
-	useEffect(() => {
-		if (!initialData?.totpSecret) {
-			handlePasteFromClipboard(true);
+	const handlePasteFromClipboard = async () => {
+		let text: string;
+		try {
+			text = await navigator.clipboard.readText();
+		} catch {
+			toast.error(m.vaults_detail_items_totp_toast_clipboard_read_failed());
+			return;
 		}
-	}, []);
+		if (!text.startsWith("otpauth://")) {
+			if (!isValidBase32(text)) {
+				toast.error(
+					m.vaults_detail_items_totp_toast_no_valid_setup_in_clipboard(),
+				);
+				return;
+			}
+			form.setFieldValue("totpSecret", formatSecretForDisplay(text));
+			setSecretError(null);
+			setHasImported(true);
+			toast.success(m.vaults_detail_items_totp_toast_setup_key_pasted());
+			return;
+		}
+		try {
+			const parsed = parseOtpAuthUri(text);
+			if (parsed.type !== "totp") {
+				toast.error(m.vaults_detail_items_totp_toast_only_totp_supported());
+				return;
+			}
+			form.setFieldValue("totpSecret", formatSecretForDisplay(parsed.secret));
+			if (parsed.issuer) form.setFieldValue("totpIssuer", parsed.issuer);
+			if (parsed.accountName)
+				form.setFieldValue("totpAccountName", parsed.accountName);
+			const title =
+				parsed.issuer && parsed.accountName
+					? `${parsed.issuer} (${parsed.accountName})`
+					: parsed.issuer || parsed.accountName;
+			if (title) form.setFieldValue("title", title);
+			if (parsed.algorithm)
+				form.setFieldValue("totpAlgorithm", parsed.algorithm);
+			if (parsed.digits) form.setFieldValue("totpDigits", parsed.digits);
+			if (parsed.period) form.setFieldValue("totpPeriod", parsed.period);
+			setSecretError(null);
+			setHasImported(true);
+			toast.success(m.vaults_detail_items_totp_toast_imported_successfully());
+		} catch {
+			toast.error(
+				m.vaults_detail_items_totp_toast_no_valid_setup_in_clipboard(),
+			);
+		}
+	};
 
 	const handleManualEntry = () => {
 		setHasImported(true);
@@ -228,7 +188,7 @@ export function TotpForm({
 							type="button"
 							size="lg"
 							className="w-full gap-2"
-							onClick={() => handlePasteFromClipboard()}
+							onClick={handlePasteFromClipboard}
 						>
 							<IconClipboardPaste className="size-5" />
 							{m.vaults_detail_items_form_totp_action_paste_from_clipboard()}
@@ -334,7 +294,7 @@ export function TotpForm({
 								<Button
 									type="button"
 									variant="outline"
-									onClick={() => handlePasteFromClipboard()}
+									onClick={handlePasteFromClipboard}
 									title={m.vaults_detail_items_form_totp_action_paste_from_clipboard()}
 								>
 									<IconClipboardPaste size={16} />

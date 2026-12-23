@@ -6,18 +6,16 @@ use super::{
 };
 use bittery_crypto_core::normalize_email;
 use sha2::{Digest, Sha256};
-use sqlx::{query, query_as, query_scalar, FromRow, PgConnection, PgPool, Postgres};
+use sqlx::{query, query_as, query_scalar, PgConnection, PgPool, Postgres};
 use time::OffsetDateTime;
 
 use crate::{
     db::enums::{TeamRole, TeamType},
-    db::events::{begin_sync_event_transaction, generate_resource_id, hash_token},
+    db::events::{begin_sync_event_transaction, generate_resource_id},
+    db::models::DbTeamInvitationAcceptRow,
     domains::{
-        sessions::service::{format_rfc3339, now_utc, RequestMetadata},
-        teams::{
-            assert_invitation_pending_vault_keys_are_authorized, grant_invited_vaults,
-            parse_pending_vault_keys,
-        },
+        sessions::service::{format_rfc3339, RequestMetadata},
+        teams::{join_team, load_pending_invitation_by_token},
         vaults::key::validate_encrypted_vault_key,
     },
     error::AppError,
@@ -199,14 +197,6 @@ pub(crate) async fn signup_with_invitation(
         .map_err(|error| database_error(error, "Failed to start invited signup transaction"))?;
     let invitation =
         get_pending_signup_invitation(&mut transaction, &input.token, &normalized_email).await?;
-    let pending_keys = parse_pending_vault_keys(invitation.pending_vault_keys.as_deref())?;
-    assert_invitation_pending_vault_keys_are_authorized(
-        &mut transaction,
-        &invitation.team_id,
-        &invitation.invited_by_id,
-        &pending_keys,
-    )
-    .await?;
     insert_user_account(
         &mut transaction,
         CreateUserParams {
@@ -225,13 +215,7 @@ pub(crate) async fn signup_with_invitation(
         },
     )
     .await?;
-    query("UPDATE \"user\" SET team_id = $1, role = $2::team_role WHERE id = $3")
-        .bind(&invitation.team_id)
-        .bind(invitation.role)
-        .bind(&user_id)
-        .execute(transaction.as_mut())
-        .await
-        .map_err(|error| database_error(error, "Failed to link invited user to team"))?;
+    join_team(&mut transaction, &user_id, &invitation).await?;
     insert_personal_vault(
         &mut transaction,
         &personal_vault_id,
@@ -239,15 +223,6 @@ pub(crate) async fn signup_with_invitation(
         &input.encrypted_vault_key,
     )
     .await?;
-
-    grant_invited_vaults(&mut transaction, &user_id, invitation.role, &pending_keys).await?;
-
-    query("UPDATE team_invitation SET status = 'accepted', accepted_at = $1 WHERE id = $2")
-        .bind(now_utc())
-        .bind(&invitation.id)
-        .execute(transaction.as_mut())
-        .await
-        .map_err(|error| database_error(error, "Failed to accept invitation"))?;
 
     transaction
         .commit()
@@ -341,16 +316,8 @@ async fn get_pending_signup_invitation(
     connection: &mut PgConnection,
     invitation_token: &str,
     normalized_email: &str,
-) -> Result<DbSignupInvitationRow, AppError> {
-    let invitation = query_as::<_, DbSignupInvitationRow>(
-        "SELECT ti.id, ti.team_id, t.name AS team_name, t.type::text AS team_type, t.image_key AS team_image_key, ti.email, ti.role::text AS role, ti.invited_by_id, ti.expires_at, ti.pending_vault_keys FROM team_invitation ti INNER JOIN team t ON ti.team_id = t.id WHERE ti.token_hash = $1 AND ti.status = 'pending' FOR UPDATE OF ti",
-    )
-    .bind(hash_token(invitation_token))
-    .fetch_optional(connection)
-    .await
-    .map_err(|error| database_error(error, "Failed to load invitation"))?
-    .ok_or_else(|| AppError::not_found("Invitation not found or already used"))?;
-
+) -> Result<DbTeamInvitationAcceptRow, AppError> {
+    let invitation = load_pending_invitation_by_token(connection, invitation_token).await?;
     if invitation.expires_at < OffsetDateTime::now_utc() {
         return Err(AppError::bad_request("Invitation has expired"));
     }
@@ -508,19 +475,6 @@ fn emails_match(invitation_email: &str, normalized_email: &str) -> bool {
     invitation_email.trim().to_lowercase() == normalized_email
 }
 
-#[derive(Clone, Debug, FromRow)]
-struct DbSignupInvitationRow {
-    id: String,
-    team_id: String,
-    team_name: String,
-    team_type: TeamType,
-    team_image_key: Option<String>,
-    email: String,
-    role: TeamRole,
-    invited_by_id: String,
-    expires_at: OffsetDateTime,
-    pending_vault_keys: Option<String>,
-}
 #[derive(Debug, sqlx::FromRow)]
 struct DbCheckEmailRow {
     secret_key_hint: Option<String>,

@@ -221,6 +221,10 @@ impl SerializedHttpExecutor for InvitationServer {
                         "id": "vault-not-joined", "name": "Another member's Vault",
                         "encryptedVaultKey": null
                     }));
+                    items.push(json!({
+                        "id": "vault-only-used", "name": "A Vault that somebody else manages",
+                        "encryptedVaultKey": &wrapped_vault_key
+                    }));
                 }
                 if self.scenario == InvitationScenario::TooManyAccessibleVaults {
                     for index in 0..100 {
@@ -1224,9 +1228,20 @@ async fn changed_invitation_or_vault_evidence_cannot_trigger_cancel_or_replaceme
 }
 
 #[tokio::test]
-async fn provision_seals_only_current_accessible_team_vaults() {
+async fn an_invitation_gives_only_the_vaults_that_its_sender_manages() {
     let (runtime, server, account, key, fingerprint, _) =
         prepared_invitation(InvitationScenario::PartiallyAccessibleVaults).await;
+    let scope = changes::AccountScope::from(&runtime.replica.snapshot(&account).unwrap());
+    runtime
+        .change_account(&scope, |state| {
+            let mut used = AuthorityVaultRecord::clone(&state.vaults[TEST_VAULT_ID]);
+            used.id = "vault-only-used".into();
+            used.role = crate::replica::AuthorityVaultRole::Member;
+            state.vaults.insert(used.id.clone(), used.into());
+            Ok(())
+        })
+        .await
+        .unwrap();
     let created = create_invitation(&runtime, &account).await;
     let continuation_id = created["continuationId"].as_str().unwrap().to_owned();
     verify_recipient(&runtime, &account, &key, &fingerprint).await;

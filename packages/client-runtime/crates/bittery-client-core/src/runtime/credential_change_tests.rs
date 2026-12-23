@@ -224,6 +224,7 @@ impl Device {
                 after.email = NEW_EMAIL.into();
                 CredentialChange::Email {
                     new_email: " Alice@New.Example.com ".into(),
+                    code: None,
                 }
             }
             _ => {
@@ -274,6 +275,57 @@ async fn a_change_replaces_the_credentials_and_keeps_the_account_open() {
         let (other, other_account) = after.sign_in(&server).await.unwrap();
         assert_eq!(items(&other.runtime, &other_account).len(), 1);
     }
+}
+
+/// The code comes by mail after the master password was checked. A wrong one changes nothing, and the
+/// right one still works afterwards.
+#[tokio::test]
+async fn a_new_email_address_needs_the_code_that_was_sent_to_it() {
+    let (server, device, account_id, _, before) = open_account().await;
+    server.state.lock().unwrap().mail = Some(HashMap::new());
+    let prepare = async |password: &str| {
+        device
+            .request(RuntimeRequest::PrepareEmailChange {
+                account_id: account_id.clone(),
+                current_master_password: password.into(),
+                new_email: " Alice@New.Example.com ".into(),
+            })
+            .await
+    };
+    let change = async |code: &str| {
+        let change = CredentialChange::Email {
+            new_email: NEW_EMAIL.into(),
+            code: Some(code.into()),
+        };
+        device.change(&account_id, PASSWORD, change).await
+    };
+
+    let rejected = prepare("not the password").await.unwrap_err();
+    assert_eq!(rejected.code, RuntimeErrorCode::CredentialsRejected);
+    assert!(server.sent("users/me/email-change-codes").is_empty());
+    assert_eq!(
+        prepare(PASSWORD).await.unwrap(),
+        RuntimeResponse::EmailChangePrepared {
+            code_required: true
+        }
+    );
+    assert_eq!(
+        server.sent("users/me/email-change-codes"),
+        [json!({ "newEmail": NEW_EMAIL })]
+    );
+
+    let refused = change("000000").await.unwrap_err();
+    assert_eq!(refused.code, RuntimeErrorCode::AuthenticationUnavailable);
+    let status = runtime_status(&device.runtime);
+    assert_eq!(status.accounts[0].access, AccountAccessState::Unlocked);
+    before.master_unlock_key(&server);
+
+    assert_eq!(change(CODE).await.unwrap(), CHANGED);
+    let after = Person {
+        email: NEW_EMAIL.into(),
+        ..before
+    };
+    after.sign_in(&server).await.unwrap();
 }
 
 #[tokio::test]

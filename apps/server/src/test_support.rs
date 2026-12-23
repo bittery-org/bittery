@@ -826,7 +826,7 @@ pub(crate) async fn seed_team(
 }
 
 pub(crate) async fn assign_user_to_team(pool: &PgPool, user_id: &str, team_id: &str, role: &str) {
-    query("UPDATE \"user\" SET team_id = $1, role = $2::team_role WHERE id = $3")
+    query("UPDATE \"user\" SET team_id = $1, role = $2::team_role, team_joined_at = '2000-01-01' WHERE id = $3")
         .bind(team_id)
         .bind(role)
         .bind(user_id)

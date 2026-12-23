@@ -34,8 +34,7 @@ interface InviteDialogProps {
 }
 
 type InvitationGestureResult =
-	| { type: "created"; token: string }
-	| { type: "createdUnprovisioned"; invitationId: string }
+	| { type: "created"; token: string; withoutVaults?: true }
 	| { type: "uncertain" };
 
 export function InviteDialog({ teamId }: InviteDialogProps) {
@@ -43,9 +42,7 @@ export function InviteDialog({ teamId }: InviteDialogProps) {
 	const [email, setEmail] = useState("");
 	const [role, setRole] = useState<"admin" | "member">("member");
 	const [inviteLink, setInviteLink] = useState<string | null>(null);
-	const [unprovisionedInvitationId, setUnprovisionedInvitationId] = useState<
-		string | null
-	>(null);
+	const [withoutVaults, setWithoutVaults] = useState(false);
 	const runtime = useRuntimeClient();
 	const session = useRuntimeSession();
 	const verification = useRecipientKeyVerification();
@@ -99,9 +96,9 @@ export function InviteDialog({ teamId }: InviteDialogProps) {
 			};
 			active.current = flight;
 			const progress: {
-				createdPending: { invitationId: string } | null;
+				token: string | null;
 				provisioningStarted: boolean;
-			} = { createdPending: null, provisioningStarted: false };
+			} = { token: null, provisioningStarted: false };
 			try {
 				return await verification.run(async (gesture) => {
 					flight.accountId = gesture.accountId;
@@ -116,7 +113,7 @@ export function InviteDialog({ teamId }: InviteDialogProps) {
 					);
 					if (created.type === "teamInvitationUncertain")
 						return { type: "uncertain" };
-					progress.createdPending = { invitationId: created.invitationId };
+					progress.token = created.token;
 					if (!created.candidate)
 						return { type: "created", token: created.token };
 					if (!created.continuationId) return { type: "uncertain" };
@@ -143,22 +140,17 @@ export function InviteDialog({ teamId }: InviteDialogProps) {
 					return { type: "created", token: provisioned.token };
 				}, flight.controller.signal);
 			} catch (error) {
-				// The first Server send is confirmed. If the human verification ended
-				// before Core could attempt any replacement, keep that exact pending
-				// Invitation distinct from one whose Vault access is unknown.
+				// The Invitation exists. Without a checked key it gives no Vaults, and its link works.
 				const currentSession = runtime.session().getSnapshot();
 				if (
-					progress.createdPending &&
+					progress.token &&
 					!flight.controller.signal.aborted &&
 					currentSession.state === "unlocked" &&
 					currentSession.accountId === flight.accountId
 				) {
 					return progress.provisioningStarted
 						? { type: "uncertain" }
-						: {
-								type: "createdUnprovisioned",
-								invitationId: progress.createdPending.invitationId,
-							};
+						: { type: "created", token: progress.token, withoutVaults: true };
 				}
 				throw error;
 			} finally {
@@ -175,16 +167,13 @@ export function InviteDialog({ teamId }: InviteDialogProps) {
 		onSuccess: async (data) => {
 			if (data.type !== "created") {
 				setInviteLink(null);
-				setUnprovisionedInvitationId(
-					data.type === "createdUnprovisioned" ? data.invitationId : null,
-				);
 				toast.warning(m.recipient_key_invite_incomplete());
 				await queryClient.invalidateQueries({
 					queryKey: apiQueryKeys.teams.all,
 				});
 				return;
 			}
-			setUnprovisionedInvitationId(null);
+			setWithoutVaults(data.withoutVaults ?? false);
 			const url = `${window.location.origin}/invite/${data.token}`;
 			setInviteLink(url);
 			toast.success(m.team_invite_dialog_toast_created());
@@ -200,7 +189,6 @@ export function InviteDialog({ teamId }: InviteDialogProps) {
 	const handleSubmit = (e: React.FormEvent) => {
 		e.preventDefault();
 		if (!email.trim()) return;
-		setUnprovisionedInvitationId(null);
 		// Accounts keep their address in lower case, and an Invitation has to match it exactly.
 		inviteMutation.mutate({ teamId, email: email.trim().toLowerCase(), role });
 	};
@@ -220,7 +208,6 @@ export function InviteDialog({ teamId }: InviteDialogProps) {
 			setEmail("");
 			setRole("member");
 			setInviteLink(null);
-			setUnprovisionedInvitationId(null);
 		}
 	};
 
@@ -302,18 +289,11 @@ export function InviteDialog({ teamId }: InviteDialogProps) {
 									<Copy className="mr-2 h-4 w-4" />
 									{m.team_invite_dialog_invite_link_copy_button()}
 								</Button>
-							</div>
-						)}
-						{unprovisionedInvitationId && (
-							<div
-								className="rounded-md border bg-muted/40 p-3 text-sm"
-								data-testid="invite-unprovisioned"
-								role="status"
-							>
-								<p>{m.recipient_key_invite_incomplete()}</p>
-								<code className="mt-2 block text-xs">
-									{unprovisionedInvitationId}
-								</code>
+								{withoutVaults && (
+									<p className="mt-3 text-sm">
+										{m.team_invite_dialog_without_vaults()}
+									</p>
+								)}
 							</div>
 						)}
 					</div>

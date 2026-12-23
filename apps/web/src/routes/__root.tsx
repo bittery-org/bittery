@@ -9,6 +9,7 @@ import {
 } from "@tanstack/react-router";
 import { TanStackRouterDevtools } from "@tanstack/react-router-devtools";
 import { ThemeProvider } from "next-themes";
+import { SecurePageBoundary } from "../components/secure-page-boundary";
 import appCss from "../index.css?url";
 import { useI18n } from "../providers/i18n-provider";
 
@@ -93,7 +94,9 @@ function RootDocument() {
 					enableSystem
 					disableTransitionOnChange
 				>
-					<Outlet />
+					<SecurePageBoundary>
+						<Outlet />
+					</SecurePageBoundary>
 					<Toaster />
 				</ThemeProvider>
 				{isDev && <TanStackRouterDevtools position="bottom-left" />}

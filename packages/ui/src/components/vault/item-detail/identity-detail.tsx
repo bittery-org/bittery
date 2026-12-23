@@ -23,6 +23,25 @@ import {
 } from "./field-components";
 import type { CategoryDetailProps, IdentityDisplayData } from "./shared";
 
+/** The form stores the four kinds in English. Imported Items can have others. */
+export function phoneNumberLabel(
+	label: string,
+	m: ReturnType<typeof useI18n>["m"],
+): string {
+	switch (label) {
+		case "Mobile":
+			return m.vaults_detail_items_form_identity_phone_type_mobile();
+		case "Home":
+			return m.vaults_detail_items_form_identity_phone_type_home();
+		case "Work":
+			return m.vaults_detail_items_form_identity_phone_type_work();
+		case "Other":
+			return m.vaults_detail_items_form_identity_phone_type_other();
+		default:
+			return label;
+	}
+}
+
 export function IdentityDetail({
 	data,
 	icon,
@@ -37,21 +56,6 @@ export function IdentityDetail({
 	const fullName = [data.firstName, data.middleName, data.lastName]
 		.filter(Boolean)
 		.join(" ");
-
-	const getPhoneLabel = (label: string) => {
-		switch (label) {
-			case "Mobile":
-				return m.vaults_detail_items_form_identity_phone_type_mobile();
-			case "Home":
-				return m.vaults_detail_items_form_identity_phone_type_home();
-			case "Work":
-				return m.vaults_detail_items_form_identity_phone_type_work();
-			case "Other":
-				return m.vaults_detail_items_form_identity_phone_type_other();
-			default:
-				return label;
-		}
-	};
 
 	return (
 		<div className="space-y-4">
@@ -113,9 +117,9 @@ export function IdentityDetail({
 						{data.phoneNumbers.map((phone) => (
 							<DetailField
 								key={phone.id}
-								label={getPhoneLabel(phone.label)}
+								label={phoneNumberLabel(phone.label, m)}
 								value={formatPhoneNumber(phone.number)}
-								copyLabel={m.vaults_detail_items_copy_label_phone({ label: getPhoneLabel(phone.label) })}
+								copyLabel={m.vaults_detail_items_copy_label_phone({ label: phoneNumberLabel(phone.label, m) })}
 							/>
 						))}
 					</DetailSection>

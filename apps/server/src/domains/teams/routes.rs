@@ -122,6 +122,7 @@ response_dto!(SendInvitationResponse from team::SendInvitationResponse {
     invitation_id: String,
     token: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    /// Only for somebody who can join now, because the sender wraps Vault keys for them.
     existing_user_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     existing_user_public_key: Option<String>,
@@ -489,7 +490,8 @@ async fn accept_invitation(
             &request.session.user_id,
             team::TokenInput { token },
         )
-        .await?
+        .await
+        .notify_sync(&state)?
         .into(),
     ))
 }
@@ -506,7 +508,8 @@ async fn accept_invitation_by_id(
             &request.session.user_id,
             team::InvitationIdInput { invitation_id },
         )
-        .await?
+        .await
+        .notify_sync(&state)?
         .into(),
     ))
 }

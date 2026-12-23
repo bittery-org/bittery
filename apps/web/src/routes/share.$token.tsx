@@ -12,8 +12,6 @@ import {
 	CardFooter,
 	CardHeader,
 	CardTitle,
-	cn,
-	copyWithToast,
 	Input,
 	Label,
 	toast,
@@ -23,10 +21,7 @@ import {
 	IconCalendar as Calendar,
 	IconCheck as Check,
 	IconClock as Clock,
-	IconCopy as Copy,
-	IconExternalLink as ExternalLink,
 	IconEye as Eye,
-	IconEyeOff as EyeOff,
 	IconLoaderCircle as Loader2,
 	IconLock as Lock,
 	IconMail as Mail,
@@ -36,7 +31,8 @@ import {
 } from "@bittery/ui/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
+import { SharedItemDisplay } from "@/components/shared-item-display";
 import {
 	isOneTimeShareLink,
 	resolveShareAccessStage,
@@ -562,166 +558,6 @@ function OneTimeUseWarning({ message }: { message: string }) {
 				className="mt-0.5 size-4 shrink-0 text-warning"
 			/>
 			<p>{message}</p>
-		</div>
-	);
-}
-
-function SharedItemDisplay({ item }: { item: SharedItemPayload }) {
-	const { m } = useI18n();
-	const fullName = [item.firstName, item.middleName, item.lastName]
-		.filter(Boolean)
-		.join(" ");
-
-	return (
-		<div className="space-y-4">
-			<SharedField
-				label={m.vaults_detail_items_detail_login_field_website()}
-				value={item.url}
-				isLink
-			/>
-			<SharedField
-				label={m.vaults_detail_items_detail_login_field_username()}
-				value={item.username}
-			/>
-			<SharedField
-				label={m.vaults_detail_items_detail_login_field_password()}
-				value={item.password}
-				isSecret
-			/>
-			<SharedField
-				label={m.vaults_detail_items_detail_credit_card_field_cardholder_name()}
-				value={item.cardholderName}
-			/>
-			<SharedField
-				label={m.vaults_detail_items_detail_credit_card_field_card_number()}
-				value={item.cardNumber}
-				isSecret
-			/>
-			<SharedField
-				label={m.vaults_detail_items_detail_credit_card_field_expiry_date()}
-				value={item.expiryDate}
-			/>
-			<SharedField
-				label={m.vaults_detail_items_detail_credit_card_field_cvv()}
-				value={item.cvv}
-				isSecret
-			/>
-			<SharedField
-				label={m.share_access_item_field_full_name()}
-				value={fullName}
-			/>
-			<SharedField
-				label={m.vaults_detail_items_form_identity_field_email()}
-				value={item.email}
-			/>
-			<SharedField
-				label={m.vaults_detail_items_form_identity_field_social_security_number()}
-				value={item.ssn}
-				isSecret
-			/>
-			<SharedField
-				label={m.share_access_item_field_totp_secret()}
-				value={item.totpSecret}
-				isMono
-			/>
-			<SharedText label={m.ext_detail_label_note()} value={item.note} />
-			<SharedText
-				label={m.vaults_detail_items_form_field_notes_label()}
-				value={item.notes}
-			/>
-		</div>
-	);
-}
-
-/** One value the recipient can copy. A secret one starts hidden. */
-function SharedField({
-	label,
-	value,
-	isSecret = false,
-	isMono = isSecret,
-	isLink = false,
-}: {
-	label: string;
-	value: string | undefined;
-	isSecret?: boolean;
-	isMono?: boolean;
-	isLink?: boolean;
-}) {
-	const { m } = useI18n();
-	const id = useId();
-	const [isShown, setIsShown] = useState(!isSecret);
-	if (!value) return null;
-
-	return (
-		<div className="space-y-1">
-			<Label htmlFor={id} className="text-muted-foreground text-xs">
-				{label}
-			</Label>
-			<div className="flex gap-2">
-				<Input
-					id={id}
-					type={isShown ? "text" : "password"}
-					value={value}
-					readOnly
-					className={cn("flex-1", isMono && "font-mono")}
-				/>
-				{isSecret && (
-					<Button
-						size="icon"
-						variant="outline"
-						onClick={() => setIsShown(!isShown)}
-						aria-label={
-							isShown
-								? m.vaults_detail_items_detail_action_hide_field({ label })
-								: m.vaults_detail_items_detail_action_show_field({ label })
-						}
-					>
-						{isShown ? (
-							<EyeOff className="h-4 w-4" />
-						) : (
-							<Eye className="h-4 w-4" />
-						)}
-					</Button>
-				)}
-				<Button
-					size="icon"
-					variant="outline"
-					onClick={() => copyWithToast(value, label, m)}
-					aria-label={m.vaults_detail_items_detail_action_copy_field({ label })}
-				>
-					<Copy className="h-4 w-4" />
-				</Button>
-				{isLink && (
-					<Button
-						size="icon"
-						variant="outline"
-						onClick={() => window.open(value, "_blank")}
-						aria-label={m.vaults_detail_items_detail_action_open_field({
-							label,
-						})}
-					>
-						<ExternalLink className="h-4 w-4" />
-					</Button>
-				)}
-			</div>
-		</div>
-	);
-}
-
-function SharedText({
-	label,
-	value,
-}: {
-	label: string;
-	value: string | undefined;
-}) {
-	if (!value) return null;
-	return (
-		<div className="space-y-1">
-			<Label className="text-muted-foreground text-xs">{label}</Label>
-			<div className="rounded-lg border bg-muted/50 p-4">
-				<pre className="whitespace-pre-wrap font-sans text-sm">{value}</pre>
-			</div>
 		</div>
 	);
 }

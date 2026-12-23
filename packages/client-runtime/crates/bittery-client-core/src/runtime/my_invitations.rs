@@ -3,8 +3,8 @@ use super::foreground_server::{ForegroundServerErrors, ForegroundServerFlow};
 use super::team_page::TeamPageListKind;
 use super::*;
 use crate::{
-    auth_http::{MyInvitationMutationAnswer, TeamPageHttpRoute},
-    protocol::{MyInvitationAction, MyTeamInvitation},
+    auth_http::{InvitationAccess, MyInvitationMutationAnswer, TeamPageHttpRoute},
+    protocol::{InvitationToken, MyInvitationAction, MyTeamInvitation},
     server_contract,
 };
 use std::collections::HashSet;
@@ -36,12 +36,20 @@ impl Runtime {
                 let invitations = flow.pending().await?;
                 flow.publish(RuntimeResponse::MyTeamInvitations { invitations })
             }
-            RuntimeRequest::AcceptMyTeamInvitation { invitation_id, .. } => {
-                flow.mutate(&invitation_id, MyInvitationAction::Accept)
+            RuntimeRequest::AcceptMyTeamInvitation {
+                invitation_id,
+                link_token,
+                ..
+            } => {
+                flow.mutate(&invitation_id, link_token, MyInvitationAction::Accept)
                     .await
             }
-            RuntimeRequest::DeclineMyTeamInvitation { invitation_id, .. } => {
-                flow.mutate(&invitation_id, MyInvitationAction::Decline)
+            RuntimeRequest::DeclineMyTeamInvitation {
+                invitation_id,
+                link_token,
+                ..
+            } => {
+                flow.mutate(&invitation_id, link_token, MyInvitationAction::Decline)
                     .await
             }
             _ => unreachable!("only current-User Invitation requests enter this module"),
@@ -76,21 +84,35 @@ impl ForegroundServerFlow<'_> {
     async fn mutate(
         &mut self,
         invitation_id: &str,
+        link_token: Option<InvitationToken>,
         action: MyInvitationAction,
     ) -> Result<RuntimeResponse, RuntimeError> {
         if invitation_id.is_empty() {
             return Err(my_invitation_authority_missing());
         }
-        // The list is authenticated to the current User; a host cannot submit a public token.
-        let invitation = self
-            .pending()
-            .await?
-            .into_iter()
-            .find(|candidate| candidate.id == invitation_id)
-            .ok_or_else(my_invitation_authority_missing)?;
+        // The Server checks that a link belongs to the User's address.
+        let (access, listed_team_id) = match &link_token {
+            Some(token) => {
+                let token = token.expose_for_delivery();
+                (InvitationAccess::Link { token }, None)
+            }
+            None => {
+                let listed = self
+                    .pending()
+                    .await?
+                    .into_iter()
+                    .find(|candidate| candidate.id == invitation_id)
+                    .ok_or_else(my_invitation_authority_missing)?;
+                (
+                    InvitationAccess::Listed { invitation_id },
+                    Some(listed.team_id),
+                )
+            }
+        };
+        let is_listed = listed_team_id.is_some();
         if action == MyInvitationAction::Accept {
-            // The Server's accept handler emits no Sync event. Commit a full-refresh duty before
-            // sending, including across caller loss after the Server applies the mutation.
+            // The Vaults of the Team have to be here when the person sees that they joined, also if
+            // the answer is lost. So the duty to refresh is stored before the request.
             let account_id = &self.expected.account_id;
             self.runtime.require_authority_refresh(account_id).await?;
         }
@@ -100,20 +122,21 @@ impl ForegroundServerFlow<'_> {
         let answer = match action {
             MyInvitationAction::Accept => self
                 .http
-                .my_invitation_mutation(&token, invitation_id, action, cancellation)
+                .my_invitation_mutation(&token, access, action, cancellation)
                 .await
                 .map(|answer| answer.map(ConfirmedMutation::Accepted)),
             MyInvitationAction::Decline => self
                 .http
-                .my_invitation_mutation(&token, invitation_id, action, cancellation)
+                .my_invitation_mutation(&token, access, action, cancellation)
                 .await
                 .map(|answer| answer.map(ConfirmedMutation::Declined)),
         };
         self.require_current()?;
         match answer? {
             MyInvitationMutationAnswer::Confirmed(ConfirmedMutation::Accepted(response)) => {
-                if response.team_id != invitation.team_id || response.team_name.is_empty() {
-                    return self.uncertain(invitation_id, action).await;
+                let is_another_team = listed_team_id.is_some_and(|id| id != response.team_id);
+                if is_another_team || response.team_name.is_empty() {
+                    return self.uncertain(invitation_id, is_listed, action).await;
                 }
                 let refreshed = self.refresh_authority().await;
                 self.publish(if refreshed {
@@ -132,10 +155,12 @@ impl ForegroundServerFlow<'_> {
                 if response.success {
                     self.publish(RuntimeResponse::MyTeamInvitationDeclined)
                 } else {
-                    self.uncertain(invitation_id, action).await
+                    self.uncertain(invitation_id, is_listed, action).await
                 }
             }
-            MyInvitationMutationAnswer::Uncertain => self.uncertain(invitation_id, action).await,
+            MyInvitationMutationAnswer::Uncertain => {
+                self.uncertain(invitation_id, is_listed, action).await
+            }
             MyInvitationMutationAnswer::ReauthenticationRequired => {
                 self.newer_token(&token, None).await?;
                 Err(my_invitation_authentication_required())
@@ -146,12 +171,15 @@ impl ForegroundServerFlow<'_> {
     async fn uncertain(
         &mut self,
         invitation_id: &str,
+        is_listed: bool,
         action: MyInvitationAction,
     ) -> Result<RuntimeResponse, RuntimeError> {
+        // The list says nothing about an Invitation that only the link opens.
         let pending = self
             .pending()
             .await
             .ok()
+            .filter(|_| is_listed)
             .map(|entries| entries.iter().any(|entry| entry.id == invitation_id));
         let current_team_id = match self
             .read::<server_contract::MeResponse>(TeamPageHttpRoute::User)

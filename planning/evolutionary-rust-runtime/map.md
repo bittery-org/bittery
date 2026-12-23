@@ -42,9 +42,7 @@ Finished tickets and older specifications are in Git under the tag `planning-arc
 
 1. Done: a green build with fast tests, and current dependencies.
 2. Review fixes and a simpler Core: [124](issues/124-simplify-core.md)
-3. Web: [132](issues/132-existing-users-join-a-team.md),
-   [133](issues/133-web-leftovers.md), [134](issues/134-confirm-a-new-email.md)
-   Then [136](issues/136-new-design.md), the new look, before the other clients take over the shared components, and
+3. Web: done. Then [136](issues/136-new-design.md), the new look, before the other clients take over the shared components, and
    [137](issues/137-data-leaks.md), the check for data leaks, and [138](issues/138-vault-short-form.md), a short form for
    Vaults that the import finds, and [139](issues/139-share-links-say-who-sends.md), share links that say who sends them.
 4. Desktop: [66](issues/66-desktop-cutover.md), [73](issues/73-desktop-acceptance.md)
@@ -54,5 +52,7 @@ Finished tickets and older specifications are in Git under the tag `planning-arc
 8. Last: [126](issues/126-windows-acceptance.md)
 
 Before this branch reaches `main`: [135](issues/135-self-hosted-only.md).
+
+Can start at any time: [141](issues/141-server-sends-mail.md), a Server that sends mail. Account recovery needs it.
 
 Later and separate: [102](issues/102-authenticated-invitations.md), [140](issues/140-for-developers.md) for developers.

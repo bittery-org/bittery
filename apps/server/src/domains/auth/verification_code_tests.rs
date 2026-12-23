@@ -1,4 +1,4 @@
-use sqlx::{query, query_scalar, AssertSqlSafe};
+use sqlx::{query, query_scalar};
 use std::sync::Arc;
 use time::OffsetDateTime;
 
@@ -9,6 +9,7 @@ use crate::test_support::{
 };
 
 const EMAIL: &str = "verification-codes@example.com";
+const USER_ID: &str = "verification_code_user";
 const SHARE_LINK_ID: &str = "verification_code_share_link";
 
 #[test]
@@ -34,19 +35,18 @@ async fn codes_expire_exhaust_and_consume_once_for_each_purpose() {
         let share_email = VerificationPurpose::ShareEmail {
             share_link_id: SHARE_LINK_ID,
         };
+        let email_change = VerificationPurpose::EmailChange { user_id: USER_ID };
 
-        assert_exhausts_after_five_wrong_attempts(&codes, recovery, "recovery_verification").await;
-        assert_exhausts_after_five_wrong_attempts(&codes, share_email, "share_email_verification")
-            .await;
-
-        assert_consumes_once(&codes, recovery).await;
-        assert_consumes_once(&codes, share_email).await;
+        for purpose in [recovery, share_email, email_change] {
+            assert_exhausts_after_five_wrong_attempts(&codes, purpose).await;
+            assert_consumes_once(&codes, purpose).await;
+        }
 
         let (_, code) = codes
             .issue(share_email, EMAIL)
             .await
             .expect("code should issue");
-        query("UPDATE share_email_verification SET expires_at = $1 WHERE email = $2")
+        query("UPDATE verification_code SET expires_at = $1 WHERE email = $2")
             .bind(OffsetDateTime::now_utc() - time::Duration::seconds(1))
             .bind(EMAIL)
             .execute(&app.pool)
@@ -127,14 +127,12 @@ async fn a_code_that_could_not_be_delivered_is_not_left_active() {
                 &app.state.config.rate_limit,
             );
 
-            for (purpose, table) in [
-                (VerificationPurpose::Recovery, "recovery_verification"),
-                (
-                    VerificationPurpose::ShareEmail {
-                        share_link_id: SHARE_LINK_ID,
-                    },
-                    "share_email_verification",
-                ),
+            for purpose in [
+                VerificationPurpose::Recovery,
+                VerificationPurpose::ShareEmail {
+                    share_link_id: SHARE_LINK_ID,
+                },
+                VerificationPurpose::EmailChange { user_id: USER_ID },
             ] {
                 codes
                     .issue_and_deliver(purpose, EMAIL)
@@ -142,11 +140,13 @@ async fn a_code_that_could_not_be_delivered_is_not_left_active() {
                     .expect_err("delivery should fail without the dev stub");
 
                 assert!(
-                    !codes
-                        .has_active_code(purpose, EMAIL)
+                    codes
+                        .newest_active_code(purpose, EMAIL, None)
                         .await
-                        .expect("active code check should resolve"),
-                    "{table} kept an undelivered code active"
+                        .expect("active code check should resolve")
+                        .is_none(),
+                    "{} kept an undelivered code active",
+                    purpose.slug()
                 );
             }
         },
@@ -170,7 +170,7 @@ async fn emailed_codes_for_the_same_recipient_are_isolated_by_test_database() {
                 .await
                 .expect("recovery code should be delivered");
             let verification_id = query_scalar::<_, String>(
-                "SELECT id FROM recovery_verification WHERE email = $1 AND used_at IS NULL ORDER BY created_at DESC LIMIT 1",
+                "SELECT id FROM verification_code WHERE email = $1 AND used_at IS NULL ORDER BY created_at DESC LIMIT 1",
             )
             .bind(EMAIL)
             .fetch_one(&app.pool)
@@ -202,7 +202,6 @@ async fn emailed_codes_for_the_same_recipient_are_isolated_by_test_database() {
 async fn assert_exhausts_after_five_wrong_attempts(
     codes: &VerificationCodeService<'_>,
     purpose: VerificationPurpose<'_>,
-    table: &str,
 ) {
     let (_, code) = codes
         .issue(purpose, EMAIL)
@@ -220,10 +219,11 @@ async fn assert_exhausts_after_five_wrong_attempts(
         );
     }
 
-    let used = query_scalar::<_, bool>(AssertSqlSafe(format!(
-        "SELECT used_at IS NOT NULL FROM {table} WHERE email = $1 ORDER BY created_at DESC LIMIT 1"
-    )))
+    let used = query_scalar::<_, bool>(
+        "SELECT used_at IS NOT NULL FROM verification_code WHERE email = $1 AND purpose = $2 ORDER BY created_at DESC LIMIT 1",
+    )
     .bind(EMAIL)
+    .bind(purpose.slug())
     .fetch_one(codes.pool)
     .await
     .expect("verification row should load");
@@ -247,11 +247,11 @@ async fn assert_consumes_once(
     };
 
     assert!(codes
-        .consume(purpose, &verification_id)
+        .consume(codes.pool, &verification_id)
         .await
         .expect("first consume should resolve"));
     assert!(!codes
-        .consume(purpose, &verification_id)
+        .consume(codes.pool, &verification_id)
         .await
         .expect("second consume should resolve"));
 }
@@ -292,4 +292,49 @@ async fn seed_share_link(pool: &sqlx::PgPool) {
     .execute(pool)
     .await
     .expect("share link should seed");
+}
+
+/// Each code works only where it was made for: this purpose, this User, this address.
+#[tokio::test]
+async fn a_code_is_worth_nothing_anywhere_else() {
+    with_api_test_app("verification_code_scope", |app| async move {
+        seed_share_link(&app.pool).await;
+        seed_user(&app.pool, "somebody_else", "Else", "else@example.com").await;
+        let codes = VerificationCodeService::new(
+            &app.pool,
+            &app.state.config.auth,
+            &app.state.config.rate_limit,
+        );
+        let purpose = VerificationPurpose::EmailChange { user_id: USER_ID };
+        let (_, code) = codes.issue(purpose, EMAIL).await.unwrap();
+
+        for (purpose, email) in [
+            (VerificationPurpose::Recovery, EMAIL),
+            (
+                VerificationPurpose::ShareEmail {
+                    share_link_id: SHARE_LINK_ID,
+                },
+                EMAIL,
+            ),
+            (
+                VerificationPurpose::EmailChange {
+                    user_id: "somebody_else",
+                },
+                EMAIL,
+            ),
+            (purpose, "another@example.com"),
+        ] {
+            assert_eq!(
+                codes.verify(purpose, email, &code).await.unwrap(),
+                VerificationCodeOutcome::Invalid,
+                "{} {email}",
+                purpose.slug()
+            );
+        }
+        assert!(matches!(
+            codes.verify(purpose, EMAIL, &code).await.unwrap(),
+            VerificationCodeOutcome::Valid { .. }
+        ));
+    })
+    .await;
 }

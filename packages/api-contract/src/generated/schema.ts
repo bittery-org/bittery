@@ -853,6 +853,23 @@ export interface paths {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/users/me/email-change-codes": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** @description Sends a code to the new address. The answer is the same for every address. */
+        readonly post: operations["requestEmailChangeCode"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/users/me/email-changes": {
         readonly parameters: {
             readonly query?: never;
@@ -1698,7 +1715,16 @@ export interface components {
             readonly email: components["schemas"]["EmailAddress"];
         };
         readonly EmailAddress: string;
+        readonly EmailChangeCodeRequest: {
+            readonly newEmail: string;
+        };
+        readonly EmailChangeCodeResponse: {
+            /** @description False on a Server that sends no mail. The change then needs no code. */
+            readonly codeRequired: boolean;
+        };
         readonly EmailChangeRequest: {
+            /** @description From the mail to the new address. A Server that sends no mail asks for none. */
+            readonly code?: string | null;
             readonly encryptedPrivateKey: string;
             readonly encryptedVaultKeys: readonly components["schemas"]["EncryptedVaultKeyRequest"][];
             readonly kdfParams: components["schemas"]["KdfParamsRequest"];
@@ -2174,6 +2200,7 @@ export interface components {
             readonly role?: components["schemas"]["TeamRole"];
         };
         readonly SendInvitationResponse: {
+            /** @description Only for somebody who can join now, because the sender wraps Vault keys for them. */
             readonly existingUserId?: string | null;
             readonly existingUserPublicKey?: string | null;
             readonly invitationId: string;
@@ -7798,6 +7825,68 @@ export interface operations {
             /** @description Internal Server Error */
             readonly 500: {
                 headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    readonly requestEmailChangeCode: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["EmailChangeCodeRequest"];
+            };
+        };
+        readonly responses: {
+            /** @description OK */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["EmailChangeCodeResponse"];
+                };
+            };
+            /** @description Bad Request */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            readonly 403: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            readonly 429: {
+                headers: {
+                    /** @description Seconds before retrying */
+                    readonly "Retry-After"?: string;
                     readonly [name: string]: unknown;
                 };
                 content: {

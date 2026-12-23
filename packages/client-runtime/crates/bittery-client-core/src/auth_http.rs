@@ -29,7 +29,7 @@ pub(crate) use account_setup::{CredentialChangeRequest, DeletionAnswer, Submissi
 pub(crate) use device_sessions::DeviceSessionMutation;
 pub(crate) use failure::Failure;
 pub(crate) use invitations::InvitationMutationAnswer;
-pub(crate) use my_invitations::MyInvitationMutationAnswer;
+pub(crate) use my_invitations::{InvitationAccess, MyInvitationMutationAnswer};
 pub(crate) use rotation::RotationRoute;
 pub(crate) use team_admin::{AuditEventsFilter, TeamAdminMutationRoute};
 use team_page::{refused_server_answer, server_problem};

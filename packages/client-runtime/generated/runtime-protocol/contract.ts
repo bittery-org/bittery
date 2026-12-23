@@ -264,6 +264,9 @@ type: "accountSetupDiscarded"
 key: string
 type: "accountKeyPrepared"
 } | {
+codeRequired: boolean
+type: "emailChangePrepared"
+} | {
 type: "credentialsChanged"
 unlocked: boolean
 } | {
@@ -526,10 +529,12 @@ type: "listMyTeamInvitations"
 } | {
 accountId: string
 invitationId: string
+linkToken: (string | null)
 type: "acceptMyTeamInvitation"
 } | {
 accountId: string
 invitationId: string
+linkToken: (string | null)
 type: "declineMyTeamInvitation"
 } | {
 accountId: string
@@ -702,6 +707,11 @@ accountId: string
 currentMasterPassword: string
 kind: AccountKeyKind
 type: "prepareAccountKey"
+} | {
+accountId: string
+currentMasterPassword: string
+newEmail: string
+type: "prepareEmailChange"
 } | {
 accountId: string
 change: CredentialChange
@@ -891,6 +901,10 @@ export type CredentialChange = ({
 newMasterPassword: string
 type: "masterPassword"
 } | {
+/**
+ * From the mail to the new address, if the Server asked for one.
+ */
+code: (string | null)
 newEmail: string
 type: "email"
 } | {

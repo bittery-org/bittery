@@ -95,6 +95,19 @@ impl Runtime {
                     kind,
                     ..
                 } => self.prepare_account_key(&installed, &current_master_password, kind),
+                RuntimeRequest::PrepareEmailChange {
+                    current_master_password,
+                    new_email,
+                    ..
+                } => {
+                    self.prepare_email_change(
+                        &installed,
+                        current_master_password,
+                        &new_email,
+                        lifetime,
+                    )
+                    .await
+                }
                 RuntimeRequest::ChangeCredentials {
                     current_master_password,
                     change: CredentialChange::RecoveryKey,
@@ -202,6 +215,27 @@ impl Runtime {
         Ok(response)
     }
 
+    /// The master password is proved before the code is sent, so only the code can be wrong later.
+    async fn prepare_email_change(
+        &self,
+        installed: &Installed,
+        current_master_password: SecretString,
+        new_email: &str,
+        lifetime: RequestCancellation,
+    ) -> Result<RuntimeResponse, RuntimeError> {
+        let current = installed.credentials(current_master_password);
+        let http = installed.http(self)?;
+        let proof = self
+            .prove_current_credentials(&http, installed, &current, &lifetime)
+            .await?
+            .ok_or_else(credentials_rejected)?;
+        Ok(RuntimeResponse::EmailChangePrepared {
+            code_required: http
+                .request_email_change_code(&proof.token, normalize_email(new_email), lifetime)
+                .await?,
+        })
+    }
+
     async fn change_credentials(
         &self,
         installed: Installed,
@@ -223,7 +257,7 @@ impl Runtime {
             CredentialChange::MasterPassword {
                 new_master_password,
             } => next.master_password = new_master_password.clone(),
-            CredentialChange::Email { new_email } => next.email = normalize_email(new_email),
+            CredentialChange::Email { new_email, .. } => next.email = normalize_email(new_email),
             CredentialChange::SecretKey => {
                 let key =
                     self.prepared_account_key(&snapshot.account_id, AccountKeyKind::SecretKey)?;
@@ -513,14 +547,17 @@ fn change_request(
                 kdf_params,
             })
         }
-        CredentialChange::Email { .. } => CredentialChangeRequest::Email(EmailChangeRequest {
-            new_email: next.email.clone(),
-            encrypted_private_key,
-            encrypted_vault_keys,
-            srp_salt,
-            srp_verifier,
-            kdf_params,
-        }),
+        CredentialChange::Email { code, .. } => {
+            CredentialChangeRequest::Email(EmailChangeRequest {
+                new_email: next.email.clone(),
+                code: code.clone(),
+                encrypted_private_key,
+                encrypted_vault_keys,
+                srp_salt,
+                srp_verifier,
+                kdf_params,
+            })
+        }
         CredentialChange::SecretKey => {
             CredentialChangeRequest::SecretKey(SecretKeyRotationRequest {
                 secret_key_hint: get_secret_key_hint(&next.secret_key),

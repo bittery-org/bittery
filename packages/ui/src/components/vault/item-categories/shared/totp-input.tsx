@@ -48,18 +48,16 @@ export function TotpInputSection({
 	const { m } = useI18n();
 
 	const handlePasteFromClipboard = useCallback(
-		async (silent = false) => {
+		async () => {
 			try {
 				const text = await navigator.clipboard.readText();
 				if (text.startsWith("otpauth://")) {
 					const parsed = parseOtpAuthUri(text);
 
 					if (parsed.type !== "totp") {
-						if (!silent) {
-							toast.error(
+						toast.error(
 								m.vaults_detail_items_totp_toast_only_totp_supported(),
 							);
-						}
 						return false;
 					}
 
@@ -74,11 +72,9 @@ export function TotpInputSection({
 					});
 
 					onSecretErrorChange(null);
-					if (!silent) {
-						toast.success(
+					toast.success(
 							m.vaults_detail_items_totp_toast_imported_successfully(),
 						);
-					}
 					return true;
 				}
 
@@ -88,22 +84,18 @@ export function TotpInputSection({
 						secret: formatSecretForDisplay(text),
 					});
 					onSecretErrorChange(null);
-					if (!silent)
-						toast.success(
+					toast.success(
 							m.vaults_detail_items_totp_toast_setup_key_pasted(),
 						);
 					return true;
 				}
 
-				if (!silent) {
-					toast.error(
+				toast.error(
 						m.vaults_detail_items_totp_toast_no_valid_setup_in_clipboard(),
 					);
-				}
 				return false;
 			} catch {
-				if (!silent)
-					toast.error(
+				toast.error(
 						m.vaults_detail_items_totp_toast_clipboard_read_failed(),
 					);
 				return false;
@@ -167,7 +159,7 @@ export function TotpInputSection({
 					<Button
 						type="button"
 						variant="outline"
-						onClick={() => handlePasteFromClipboard()}
+						onClick={handlePasteFromClipboard}
 						title={m.vaults_detail_items_form_totp_action_paste_from_clipboard()}
 					>
 						<IconClipboardPaste size={16} />

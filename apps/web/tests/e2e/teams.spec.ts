@@ -14,6 +14,7 @@ import { PAGE_NAMED_PICTURE, PNG_PICTURE } from "../fixtures/pictures";
 import {
 	confirmRecipientFingerprint,
 	inviteMember,
+	leaveTeam,
 	memberRow,
 	openInviteLink,
 	openTeamPage,
@@ -882,31 +883,8 @@ test("leaving and deleting an account leave a Vault that asks its owner for a ne
 		await expect(member.getByRole("heading", { name: itemTitle })).toBeVisible({
 			timeout: VAULT_READY_TIMEOUT_MS,
 		});
-		await openTeamPage(member);
-		await openTeamTab(member, "team_page_tab_settings");
-		// The section heading and its trigger button carry the same copy.
-		await expect(
-			member.getByText(uiText("team_settings_danger_leave_title")).first(),
-		).toBeVisible();
-
 		// Leaving needs no keys of anybody else, so nothing has to be verified first.
-		await member
-			.getByRole("button", { name: uiText("team_leave_dialog_trigger") })
-			.click();
-		const confirm = member.getByRole("alertdialog");
-		await expect(confirm).toContainText(
-			uiText("team_leave_dialog_description", {
-				teamName: owner.organizationName,
-			}),
-		);
-		await confirm
-			.getByRole("button", {
-				name: uiText("team_leave_dialog_action_confirm"),
-			})
-			.click();
-		await expect(
-			toastWithText(member, uiText("team_leave_dialog_toast_left")),
-		).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+		await leaveTeam(member, owner.organizationName);
 		await reloadRoute(
 			member,
 			"/vaults",
@@ -1026,8 +1004,7 @@ test("a pending invitation reaches an account that signed up on its own", async 
 			),
 		).toBeVisible();
 
-		// Accepting is refused: `accept_invitation_by_id` requires a null
-		// `team_id`, and this account has a team. Ticket 132 changes that.
+		// Accepting is refused: this account owns an organization, and nobody is in two teams.
 		const accept = invitedPage.getByRole("button", {
 			name: uiText("dashboard_pending_action_accept"),
 		});
@@ -1039,7 +1016,6 @@ test("a pending invitation reaches an account that signed up on its own", async 
 				.first(),
 		).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 
-		// Declining is the only action that resolves the invitation.
 		await invitedPage.getByTestId("invitation-decline-button").click();
 		await expect(
 			toastWithText(invitedPage, uiText("dashboard_pending_toast_declined")),

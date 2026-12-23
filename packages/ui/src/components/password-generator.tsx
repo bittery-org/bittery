@@ -1,3 +1,4 @@
+import { useI18n } from "@bittery/i18n/react";
 import { generatePassword, type PasswordOptions } from "@bittery/shared/password";
 import { RefreshCw } from "lucide-react";
 import { useCallback, useState } from "react";
@@ -18,6 +19,7 @@ export function PasswordGenerator({
 	defaultOptions,
 	triggerButton,
 }: PasswordGeneratorProps) {
+	const { m } = useI18n();
 	const [password, setPassword] = useState("");
 	const [isOpen, setIsOpen] = useState(false);
 	const [options, setOptions] = useState<PasswordOptions>({
@@ -58,7 +60,7 @@ export function PasswordGenerator({
 
 	// Calculate password strength
 	const getPasswordStrength = () => {
-		if (!password) return { score: 0, label: "None", color: "bg-gray-300" };
+		if (!password) return { score: 0, label: m.password_generator_strength_none(), color: "bg-gray-300" };
 
 		let score = 0;
 		const length = password.length;
@@ -78,12 +80,12 @@ export function PasswordGenerator({
 		const percentage = (score / 8) * 100;
 
 		if (percentage < 40)
-			return { score: percentage, label: "Weak", color: "bg-red-500" };
+			return { score: percentage, label: m.password_generator_strength_weak(), color: "bg-red-500" };
 		if (percentage < 60)
-			return { score: percentage, label: "Fair", color: "bg-orange-500" };
+			return { score: percentage, label: m.password_generator_strength_fair(), color: "bg-orange-500" };
 		if (percentage < 80)
-			return { score: percentage, label: "Good", color: "bg-yellow-500" };
-		return { score: percentage, label: "Strong", color: "bg-green-500" };
+			return { score: percentage, label: m.password_generator_strength_good(), color: "bg-yellow-500" };
+		return { score: percentage, label: m.password_generator_strength_strong(), color: "bg-green-500" };
 	};
 
 	const strength = getPasswordStrength();
@@ -123,16 +125,16 @@ export function PasswordGenerator({
 				<div className="space-y-4">
 					<div className="space-y-2">
 						<Label className="font-semibold text-base">
-							Password Generator
+							{m.password_generator_title()}
 						</Label>
 						<p className="text-muted-foreground text-xs">
-							Generate a secure password with custom settings
+							{m.password_generator_description()}
 						</p>
 					</div>
 
 					{/* Generated Password Display */}
 					<div className="space-y-2">
-						<Label>Generated Password</Label>
+						<Label>{m.password_generator_result()}</Label>
 						<div className="flex gap-2">
 							<Input
 								type="text"
@@ -145,7 +147,7 @@ export function PasswordGenerator({
 								variant="outline"
 								size="icon"
 								onClick={handleGenerate}
-								title="Regenerate"
+								title={m.password_generator_action_regenerate()}
 							>
 								<RefreshCw size={16} />
 							</Button>
@@ -155,7 +157,7 @@ export function PasswordGenerator({
 					{/* Password Strength Indicator */}
 					<div className="space-y-2">
 						<div className="flex items-center justify-between text-sm">
-							<span className="text-muted-foreground">Strength:</span>
+							<span className="text-muted-foreground">{m.password_generator_strength()}</span>
 							<span className="font-medium">{strength.label}</span>
 						</div>
 						<div className="h-2 w-full overflow-hidden rounded-full bg-gray-200">
@@ -169,7 +171,7 @@ export function PasswordGenerator({
 					{/* Length Slider */}
 					<div className="space-y-2">
 						<div className="flex items-center justify-between">
-							<Label>Length</Label>
+							<Label>{m.password_generator_length()}</Label>
 							<span className="font-medium text-sm">{options.length}</span>
 						</div>
 						<input
@@ -192,10 +194,10 @@ export function PasswordGenerator({
 
 					{/* Character Type Options */}
 					<div className="space-y-3">
-						<Label>Include Characters</Label>
+						<Label>{m.password_generator_characters()}</Label>
 						<div className="space-y-2">
 							<label className="flex cursor-pointer items-center justify-between">
-								<span className="text-sm">Lowercase (a-z)</span>
+								<span className="text-sm">{m.password_generator_lowercase()}</span>
 								<input
 									type="checkbox"
 									checked={options.lowercase}
@@ -209,7 +211,7 @@ export function PasswordGenerator({
 								/>
 							</label>
 							<label className="flex cursor-pointer items-center justify-between">
-								<span className="text-sm">Uppercase (A-Z)</span>
+								<span className="text-sm">{m.password_generator_uppercase()}</span>
 								<input
 									type="checkbox"
 									checked={options.uppercase}
@@ -223,7 +225,7 @@ export function PasswordGenerator({
 								/>
 							</label>
 							<label className="flex cursor-pointer items-center justify-between">
-								<span className="text-sm">Numbers (0-9)</span>
+								<span className="text-sm">{m.password_generator_numbers()}</span>
 								<input
 									type="checkbox"
 									checked={options.numbers}
@@ -237,7 +239,7 @@ export function PasswordGenerator({
 								/>
 							</label>
 							<label className="flex cursor-pointer items-center justify-between">
-								<span className="text-sm">Symbols (!@#$%...)</span>
+								<span className="text-sm">{m.password_generator_symbols()}</span>
 								<input
 									type="checkbox"
 									checked={options.symbols}
@@ -261,7 +263,7 @@ export function PasswordGenerator({
 							className="w-full"
 							disabled={!password}
 						>
-							Use This Password
+							{m.password_generator_action_use()}
 						</Button>
 					)}
 				</div>

@@ -1,7 +1,12 @@
 /** Team helpers: the `/team` page and the invite dialog. */
 import { expect, type Locator, type Page } from "@playwright/test";
 import { uiText } from "./messages";
-import { cssAttributeValue, gotoRoute, VAULT_READY_TIMEOUT_MS } from "./vault";
+import {
+	cssAttributeValue,
+	gotoRoute,
+	toastWithText,
+	VAULT_READY_TIMEOUT_MS,
+} from "./vault";
 
 export type TeamRole = "member" | "admin";
 
@@ -65,6 +70,8 @@ export async function inviteMember(
 	page: Page,
 	email: string,
 	role: TeamRole = "member",
+	/** What the person read out. Only somebody with an Account that can join is asked for it. */
+	fingerprint?: string,
 ): Promise<string> {
 	await page
 		.getByRole("button", { name: uiText("team_invite_dialog_trigger") })
@@ -77,6 +84,7 @@ export async function inviteMember(
 		await page.getByRole("option", { name: uiText("team_role_admin") }).click();
 	}
 	await page.getByTestId("invite-submit-button").click();
+	if (fingerprint) await confirmRecipientFingerprint(page, fingerprint);
 
 	const inviteLink = page.getByTestId("invite-link-value");
 	await expect(inviteLink).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
@@ -120,4 +128,23 @@ export async function confirmRecipientFingerprint(
 		.getByRole("button", { name: uiText("recipient_key_verify_action") })
 		.click();
 	await expect(dialog).toBeHidden();
+}
+
+/** Leaves the Team for a personal one. That ends every Session, so the next page asks to unlock. */
+export async function leaveTeam(page: Page, teamName: string): Promise<void> {
+	await openTeamPage(page);
+	await openTeamTab(page, "team_page_tab_settings");
+	await page
+		.getByRole("button", { name: uiText("team_leave_dialog_trigger") })
+		.click();
+	const confirm = page.getByRole("alertdialog");
+	await expect(confirm).toContainText(
+		uiText("team_leave_dialog_description", { teamName }),
+	);
+	await confirm
+		.getByRole("button", { name: uiText("team_leave_dialog_action_confirm") })
+		.click();
+	await expect(
+		toastWithText(page, uiText("team_leave_dialog_toast_left")),
+	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 }

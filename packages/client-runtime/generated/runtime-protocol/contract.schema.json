@@ -865,6 +865,14 @@
         {
           "type": "object",
           "properties": {
+            "code": {
+              "description": "From the mail to the new address, if the Server asked for one.",
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            },
             "newEmail": {
               "type": "string"
             },
@@ -876,7 +884,8 @@
           "additionalProperties": false,
           "required": [
             "type",
-            "newEmail"
+            "newEmail",
+            "code"
           ]
         },
         {
@@ -3276,6 +3285,7 @@
           ]
         },
         {
+          "description": "`link_token` comes from an opened link. Without it the Invitation has to be in the User's list,\nwhich is empty while their address is not confirmed.",
           "type": "object",
           "properties": {
             "accountId": {
@@ -3283,6 +3293,13 @@
             },
             "invitationId": {
               "type": "string"
+            },
+            "linkToken": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
             },
             "type": {
               "type": "string",
@@ -3293,7 +3310,8 @@
           "required": [
             "type",
             "accountId",
-            "invitationId"
+            "invitationId",
+            "linkToken"
           ]
         },
         {
@@ -3305,6 +3323,13 @@
             "invitationId": {
               "type": "string"
             },
+            "linkToken": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            },
             "type": {
               "type": "string",
               "const": "declineMyTeamInvitation"
@@ -3314,7 +3339,8 @@
           "required": [
             "type",
             "accountId",
-            "invitationId"
+            "invitationId",
+            "linkToken"
           ]
         },
         {
@@ -4221,6 +4247,32 @@
             "accountId",
             "currentMasterPassword",
             "kind"
+          ]
+        },
+        {
+          "description": "Proves the master password and has the Server send a code to the new address, unless it sends no\nmail. Nothing changes yet.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "currentMasterPassword": {
+              "type": "string"
+            },
+            "newEmail": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "prepareEmailChange"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "currentMasterPassword",
+            "newEmail"
           ]
         },
         {
@@ -6409,6 +6461,24 @@
           "required": [
             "type",
             "key"
+          ]
+        },
+        {
+          "description": "Without `code_required` the Server sends no mail, and the change needs no code. The answer never\ntells whether another Account has the address.",
+          "type": "object",
+          "properties": {
+            "codeRequired": {
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "emailChangePrepared"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "codeRequired"
           ]
         },
         {

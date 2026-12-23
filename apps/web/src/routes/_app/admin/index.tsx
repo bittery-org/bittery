@@ -203,6 +203,7 @@ function getEventActionLabel(action: string, m: AdminMessageCatalog) {
 		share_access_success: m.admin_page_event_action_share_access_success,
 		share_created: m.admin_page_event_action_share_created,
 		share_revoked: m.admin_page_event_action_share_revoked,
+		team_member_joined: m.admin_page_event_action_team_member_joined,
 		team_member_removed: m.admin_page_event_action_team_member_removed,
 		vault_created: m.admin_page_event_action_vault_created,
 		vault_deleted: m.admin_page_event_action_vault_deleted,

@@ -19,7 +19,7 @@ const RECOVERY_VERIFICATION_TTL_MINUTES: i64 = 15;
 use crate::{
     config::AuthConfig,
     db::events::{begin_sync_event_transaction, generate_resource_id, insert_audit_event},
-    db::models::DbRecoveryVerificationRow,
+    db::models::DbVerificationCodeRow,
     domains::{
         auth::verification_code::{
             LockoutVerificationCodeOutcome, VerificationCodeService, VerificationPurpose,
@@ -288,7 +288,7 @@ async fn load_recovery_data(
 ) -> Result<Option<DbRecoveryUserDataRow>, AppError> {
     let now = OffsetDateTime::now_utc();
     query_as::<_, DbRecoveryUserDataRow>(
-        "SELECT u.id, u.encrypted_master_key, u.encrypted_private_key, u.secret_key_hint, u.recovery_key_hint FROM recovery_verification rv INNER JOIN \"user\" u ON LOWER(u.email) = LOWER(rv.email) WHERE rv.id = $1 AND rv.expires_at > $2 AND rv.used_at IS NOT NULL AND rv.attempts < rv.max_attempts AND u.id = $3 AND u.encrypted_master_key IS NOT NULL LIMIT 1",
+        "SELECT u.id, u.encrypted_master_key, u.encrypted_private_key, u.secret_key_hint, u.recovery_key_hint FROM verification_code rv INNER JOIN \"user\" u ON LOWER(u.email) = LOWER(rv.email) WHERE rv.id = $1 AND rv.purpose = 'recovery' AND rv.expires_at > $2 AND rv.used_at IS NOT NULL AND rv.attempts < rv.max_attempts AND u.id = $3 AND u.encrypted_master_key IS NOT NULL LIMIT 1",
     )
     .bind(verification_id)
     .bind(now)
@@ -334,8 +334,8 @@ async fn reset_user_password_with_recovery(
         .await
         .map_err(|error| database_error(error, "Failed to start recovery reset transaction"))?;
 
-    let verification = query_as::<_, DbRecoveryVerificationRow>(
-        "SELECT id, email, code_hash, attempts, max_attempts, expires_at, used_at, created_at FROM recovery_verification WHERE id = $1 AND expires_at > $2 AND used_at IS NOT NULL AND attempts < max_attempts FOR UPDATE",
+    let verification = query_as::<_, DbVerificationCodeRow>(
+        "SELECT id, email, attempts, max_attempts, created_at FROM verification_code WHERE id = $1 AND purpose = 'recovery' AND expires_at > $2 AND used_at IS NOT NULL AND attempts < max_attempts FOR UPDATE",
     )
     .bind(verification_id)
     .bind(now)

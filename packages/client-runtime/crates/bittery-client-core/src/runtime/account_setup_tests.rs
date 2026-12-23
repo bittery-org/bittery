@@ -93,6 +93,8 @@ struct SetupState {
     vaults_created_meanwhile: Vec<(String, String, u64)>,
     /// How many of the next credential changes find the last sign-in too old.
     old_sign_ins: usize,
+    /// The code in the mailbox of each address. `None` is a Server that sends no mail.
+    mail: Option<HashMap<String, String>>,
     /// The Session and the request of each decided deletion, and the answer.
     deletions: Vec<((String, String), (u16, Value))>,
 }
@@ -211,6 +213,19 @@ impl SetupServer {
             return Some((403, problem(403, "Sign in again")));
         }
         let text = |name: &str| body[name].as_str().unwrap().to_owned();
+        if change == "email-change-codes" {
+            let code_required = state.mail.is_some();
+            if let Some(mail) = &mut state.mail {
+                mail.insert(text("newEmail"), CODE.into());
+            }
+            return Some((200, json!({ "codeRequired": code_required })));
+        }
+        if change == "email-changes" {
+            let expected = state.mail.as_ref().map(|mail| mail.get(&text("newEmail")));
+            if expected.is_some_and(|code| code.map(String::as_str) != body["code"].as_str()) {
+                return Some((400, problem(400, "Invalid or expired verification code")));
+            }
+        }
         let mut user = state.users.remove(&email).unwrap();
         if change == "recovery-key" {
             user.encrypted_master_key = text("encryptedMasterKey");

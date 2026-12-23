@@ -63,19 +63,6 @@ pub struct DbPublicShareLinkRow {
 }
 
 #[derive(Clone, Debug, FromRow)]
-pub struct DbShareEmailVerificationRow {
-    pub id: String,
-    pub share_link_id: String,
-    pub email: String,
-    pub code_hash: String,
-    pub attempts: i32,
-    pub max_attempts: i32,
-    pub expires_at: OffsetDateTime,
-    pub created_at: OffsetDateTime,
-    pub used_at: Option<OffsetDateTime>,
-}
-
-#[derive(Clone, Debug, FromRow)]
 pub struct DbScopedItemAccessRow {
     pub item_id: String,
     pub vault_id: String,

@@ -42,7 +42,11 @@ impl SerializedHttpExecutor for MyInvitationServer {
                 "enabled":false, "hiddenVaultIds":[], "enabledAt":null,
                 "updatedAt":"2023-11-14T22:13:20Z"
             }),
-            ("POST", "/api/v1/users/me/team-invitations/invitation-1/accept") => {
+            (
+                "POST",
+                "/api/v1/users/me/team-invitations/invitation-1/accept"
+                | "/api/v1/public/team-invitations/link-token/accept",
+            ) => {
                 self.pending.store(false, Ordering::SeqCst);
                 self.requests.lock().unwrap().push(request);
                 return Ok(if matches!(self.scenario, Scenario::LostAcceptReply) {
@@ -300,4 +304,32 @@ async fn lost_decline_reply_only_reports_observed_absence() {
             .count(),
         1
     );
+}
+
+/// A Server without mail confirms no address, so the User's list stays empty. The link still works.
+#[tokio::test]
+async fn an_invitation_that_is_not_listed_is_accepted_with_its_link() {
+    for link_token in [Value::Null, json!("link-token")] {
+        let (runtime, account_id, server) =
+            runtime_with_scenario(Scenario::AcceptedAndRefreshed).await;
+        server.pending.store(false, Ordering::SeqCst);
+        let request: RuntimeRequest = serde_json::from_value(json!({
+            "type":"acceptMyTeamInvitation", "accountId":account_id,
+            "invitationId":"invitation-1", "linkToken":link_token
+        }))
+        .unwrap();
+
+        let answer = runtime.request(request, RequestCancellation::new()).await;
+
+        let sent = server.requests.lock().unwrap();
+        let posts = sent.iter().filter(|request| request["method"] == "POST");
+        if link_token.is_null() {
+            assert_eq!(answer.unwrap_err().code, RuntimeErrorCode::AuthorityMissing);
+            assert_eq!(posts.count(), 0);
+        } else {
+            let answer = serde_json::to_value(answer.unwrap()).unwrap();
+            assert_eq!(answer["type"], "myTeamInvitationAccepted");
+            assert_eq!(posts.count(), 1);
+        }
+    }
 }

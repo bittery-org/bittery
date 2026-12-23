@@ -80,6 +80,7 @@ async fn load_team_members(pool: &PgPool, team_id: &str) -> Result<Vec<TeamMembe
         .map_err(|error| database_error(error, "Failed to load team members"))
 }
 
+/// What a Member did before they joined is not the Team's to see.
 async fn load_audit_events(
     pool: &PgPool,
     filter: &AuditEventFilter<'_>,
@@ -90,6 +91,7 @@ async fn load_audit_events(
 		"SELECT id, user_id, action, entity_type, entity_id, ip_address, user_agent, metadata, created_at
 		 FROM audit_log
 		 WHERE user_id = ANY($1)
+		   AND created_at >= (SELECT u.team_joined_at FROM \"user\" u WHERE u.id = audit_log.user_id)
 		   AND ($2::text IS NULL OR user_id = $2)
 		   AND ($3::timestamp IS NULL OR created_at >= $3)
 		   AND ($4::timestamp IS NULL OR created_at <= $4)
@@ -136,6 +138,7 @@ async fn load_share_access_events(
 		 FROM share_access_log sal
 		 INNER JOIN share_link sl ON sal.share_link_id = sl.id
 		 WHERE sl.created_by_id = ANY($1)
+		   AND sl.created_at >= (SELECT u.team_joined_at FROM \"user\" u WHERE u.id = sl.created_by_id)
 		   AND ($2::text IS NULL OR sl.created_by_id = $2)
 		   AND ($3::timestamp IS NULL OR sal.accessed_at >= $3)
 		   AND ($4::timestamp IS NULL OR sal.accessed_at <= $4)
