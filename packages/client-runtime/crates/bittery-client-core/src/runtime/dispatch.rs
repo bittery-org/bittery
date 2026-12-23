@@ -242,11 +242,13 @@ impl Runtime {
                 != Some(&AccountWaitingReason::ReauthenticationRequired)
     }
 
-    /// Refused work waits for the keys of an unlocked Account, and for the refresh that brings the
-    /// new one.
+    /// Refused work waits for the keys of an unlocked Account, for the refresh that brings the new
+    /// one, and until that one is confirmed.
     fn can_be_attempted(&self, state: &AccountState, operation: &OperationRecord) -> bool {
+        let vault = state.vault(operation.vault_id());
         !operation.superseded
             || (!state.needs_refresh
+                && vault.is_none_or(|vault| state.is_key_confirmed(vault))
                 && self
                     .copy_live_vault_key_material(&state.account_id, &state.incarnation)
                     .is_some())

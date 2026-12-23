@@ -1,5 +1,6 @@
 //! Bringing an Account up to date: a refresh fetches everything, a catch-up the changes since then.
 use super::changes::AccountScope;
+use super::confirmed_keys::confirm_keys;
 use super::item_content::{open_sealed_item, SealedItem};
 use super::outcome::OutcomeResolutionAuthBudget;
 use super::vault_key::{unwrap_vault_key, VaultKeyMaterial};
@@ -156,8 +157,7 @@ impl Runtime {
             let mut items = refresh.items.clone();
             vaults.retain(|vault| !hidden.contains(&vault.id));
             items.retain(|item| !hidden.contains(&item.vault_id));
-            let waits_for_unlock =
-                super::reseal::confirm_keys(state, &mut vaults, &mut items, material.as_ref());
+            let waits_for_unlock = confirm_keys(state, &mut vaults, &mut items, material.as_ref());
             state.replace_cache(vaults, items, refresh.cursor.clone());
             state.needs_refresh = waits_for_unlock || policy.is_none();
             self.seal_waiting_work_again(state, material.as_ref());
@@ -579,7 +579,8 @@ impl Runtime {
 /// Follows what the Server says about one Item now.
 ///
 /// A Vault that is unknown here, or an Item that does not open, means that the Vaults here are
-/// outdated. A refresh brings both together. It says nothing about the health of the Account.
+/// outdated. A refresh brings both together, and until then the Item stays as it was, because the
+/// refresh compares it. It says nothing about the health of the Account.
 pub(super) fn take_item(
     state: &mut AccountState,
     material: Option<&VaultKeyMaterial>,
@@ -609,7 +610,9 @@ pub(super) fn take_item(
         .and_then(|key| open_sealed_item(&key, &SealedItem::from_authority(item)))
         .is_ok();
     state.needs_refresh |= !opens;
-    state.put_item(item.clone());
+    if opens || state.item(item_id).is_none() {
+        state.put_item(item.clone());
+    }
 }
 
 fn captured_watermark(cursor: Option<&SyncCursorResponse>) -> SyncCursor {
@@ -685,7 +688,6 @@ fn authority_vault(vault: &BootstrapVaultSummary) -> Result<AuthorityVaultRecord
         image_url: vault.image_url.clone(),
         encrypted_vault_key: vault.encrypted_vault_key.clone(),
         key_version: vault.key_version,
-        confirmed_from: vault.key_version,
         key_rotation_due: vault.key_rotation_due,
         role: match vault.role {
             VaultRole::Owner => AuthorityVaultRole::Owner,

@@ -354,40 +354,6 @@ async fn a_refused_move_ends_when_repeating_it_would_change_nothing() {
 }
 
 #[tokio::test]
-async fn a_repeated_move_uses_only_the_target_key_the_person_moved_to() {
-    let harness = item_with_file().await;
-    let operation_id = harness.accept_move("vault-2").await;
-    harness.server.attachments.lock().unwrap().clear();
-    let mut replaced = personal_vault("vault-2", USER);
-    replaced.encrypted_vault_key = encrypt_vault_key_with_muk(
-        &[31; 32],
-        &TEST_MASTER_UNLOCK_KEY,
-        &VaultKeyWrapContext::new("vault-2", USER, 1),
-    )
-    .unwrap();
-    // What a refresh notes about a key that replaces another one of the same version.
-    replaced.confirmed_from = 2;
-    let item = harness.stored_item();
-    harness.replica.state.seed_cache(
-        &harness.account_id,
-        vec![personal_vault(TEST_VAULT_ID, USER), replaced],
-        vec![item],
-    );
-    harness
-        .runtime
-        .replica()
-        .load(&harness.account_id)
-        .await
-        .unwrap();
-
-    harness.send(&operation_id).await;
-
-    assert_eq!(harness.pending(), []);
-    assert_eq!(harness.move_requests().len(), 1);
-    assert_eq!(harness.stored_item().vault_id, TEST_VAULT_ID);
-}
-
-#[tokio::test]
 async fn a_move_waits_offline_and_carries_no_plaintext() {
     let harness = item_with_file().await;
     harness.server.script([Fault::NetworkFailure]);

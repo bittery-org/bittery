@@ -38,6 +38,7 @@ pub(super) struct ServerVault {
     pub(super) name: String,
     pub(super) icon: Option<String>,
     pub(super) shared: bool,
+    pub(super) role: &'static str,
     pub(super) holds: Holds,
     pub(super) key: [u8; 32],
     pub(super) key_version: i32,
@@ -49,7 +50,7 @@ impl ServerVault {
         json!({
             "id": self.id, "name": self.name, "icon": self.icon, "imageUrl": null,
             "vaultType": if self.shared { "team" } else { "personal" },
-            "role": if self.holds == Holds::AsOwner { "owner" } else { "member" },
+            "role": self.role,
             "encryptedVaultKey": self.wrapped_key,
             "keyVersion": self.key_version, "keyRotationDue": false,
         })
@@ -199,7 +200,13 @@ impl ServerState {
         self.items.iter_mut().find(|item| item.id == item_id)
     }
 
-    fn event(&mut self, kind: &str, entity: &str, entity_id: &str, vault_id: Option<&str>) {
+    pub(super) fn event(
+        &mut self,
+        kind: &str,
+        entity: &str,
+        entity_id: &str,
+        vault_id: Option<&str>,
+    ) {
         let id = format!("{:08}", self.events.len() + 1);
         self.events.push(json!({
             "id": id, "type": kind, "entityType": entity, "entityId": entity_id, "userId": USER,
@@ -314,6 +321,7 @@ impl ServerState {
             name: text(body, "name"),
             icon: body["icon"].as_str().map(str::to_owned),
             shared: body["vaultType"] == "team",
+            role: "owner",
             holds: Holds::AsOwner,
             key: key.as_slice().try_into().unwrap(),
             key_version: 1,
@@ -743,6 +751,10 @@ impl TestServer {
                 name: format!("Vault {vault_id}"),
                 icon: None,
                 shared: holds == Holds::AsMember,
+                role: match holds {
+                    Holds::AsOwner => "owner",
+                    Holds::AsMember => "member",
+                },
                 holds,
                 key: TEST_VAULT_KEY,
                 key_version: 1,
@@ -912,10 +924,15 @@ impl ServerState {
     /// Replaces what the Items of a Vault say, sealed under any key.
     pub(super) fn reseal_items(
         &mut self,
+        vault_id: &str,
         key: &[u8; 32],
         content: impl Fn(&AuthorityItemRecord) -> ItemDraft,
     ) {
-        for item in &mut self.items {
+        for item in self
+            .items
+            .iter_mut()
+            .filter(|item| item.vault_id == vault_id)
+        {
             let content = content(item);
             seal_item(item, &content, key);
             item.attachments.clear();

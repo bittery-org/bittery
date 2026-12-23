@@ -90,6 +90,11 @@ impl Runtime {
                 }
                 match outcome {
                     Outcome::Applied => {
+                        let created = operation.created_vault();
+                        if let Some(vault) = created.filter(|_| !state.is_hidden(operation)) {
+                            let row = state.vaults.entry(vault.id.clone());
+                            row.or_insert_with(|| Arc::new(vault));
+                        }
                         state.operations.remove(operation_id);
                         state.needs_refresh |= item_id.is_none();
                     }

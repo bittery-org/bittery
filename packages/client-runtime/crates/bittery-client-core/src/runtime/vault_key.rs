@@ -2,7 +2,7 @@
 
 use crate::{
     account_keys::{is_owner_vault_key, open_owner_vault_key, open_private_key},
-    replica::{AuthorityVaultRecord, SealedUnder},
+    replica::{AccountState, AuthorityVaultRecord, SealedUnder},
     RuntimeError, RuntimeErrorCode,
 };
 use bittery_crypto_core::{
@@ -21,6 +21,35 @@ impl std::ops::Deref for VaultKeyMaterial {
     fn deref(&self) -> &Self::Target {
         &self.master_unlock_key
     }
+}
+
+/// A Vault key that something may be sealed or shared under. Only `sealing_key` makes one.
+pub(super) struct SealingKey(Zeroizing<Vec<u8>>);
+
+impl std::ops::Deref for SealingKey {
+    type Target = [u8];
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+/// The key of a Vault for everything that is written or shared. Reading uses `unwrap_vault_key`.
+///
+/// A Member gets the wrapped key from the Server as it is. So Core refuses one that replaced the key
+/// this Device knew, until `confirmed_keys` or the person has confirmed it.
+pub(super) fn sealing_key(
+    state: &AccountState,
+    vault: &AuthorityVaultRecord,
+    material: &VaultKeyMaterial,
+) -> Result<SealingKey, RuntimeError> {
+    if !state.is_key_confirmed(vault) {
+        return Err(RuntimeError::new(
+            RuntimeErrorCode::VaultKeyUnconfirmed,
+            "the key of this Vault was replaced and nobody has confirmed the new one",
+        ));
+    }
+    let key = unwrap_vault_key(vault, &state.user_id, material)?;
+    Ok(SealingKey(Zeroizing::new(key)))
 }
 
 /// An owner wrapper names the version of its key, so an outdated one cannot pass for the current key.
@@ -75,7 +104,7 @@ fn unwrap_for_this_account(
 /// only cannot be sealed again.
 pub(super) fn wrap_sealing_key(
     vault: &AuthorityVaultRecord,
-    vault_key: &[u8],
+    vault_key: &SealingKey,
     material: &VaultKeyMaterial,
 ) -> Option<SealedUnder> {
     let encrypted_vault_key = if is_owner_vault_key(&vault.encrypted_vault_key) {

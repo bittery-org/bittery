@@ -1,10 +1,11 @@
 //! One Account as this Device stores it: what the Server last sent, and what waits to be sent.
 use super::work::OperationRecord;
 use crate::{
-    platform_storage::VerifiedTravelModePolicy, protocol::Incarnation, AccountId, RuntimeError,
-    RuntimeErrorCode,
+    account_keys::is_owner_vault_key, platform_storage::VerifiedTravelModePolicy,
+    protocol::Incarnation, AccountId, RuntimeError, RuntimeErrorCode,
 };
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, sync::Arc};
 
 /// Rows are shared, so a copy of a large Account is cheap and an unchanged row is recognised.
@@ -26,6 +27,9 @@ pub(crate) struct AccountState {
     pub travel_policy: Option<VerifiedTravelModePolicy>,
     /// Unsent changes that could not be read any more, until the person has seen the notice.
     pub lost_changes: u32,
+    /// The key this Device trusts for each Vault it ever had. An entry outlives its Vault, so a
+    /// Vault that comes back is compared with what it was.
+    pub known_keys: BTreeMap<String, KnownKey>,
     pub vaults: BTreeMap<String, Arc<AuthorityVaultRecord>>,
     pub items: BTreeMap<String, Arc<AuthorityItemRecord>>,
     pub operations: BTreeMap<String, Arc<OperationRecord>>,
@@ -97,10 +101,25 @@ pub(crate) struct AuthorityVaultRecord {
     pub encrypted_vault_key: String,
     pub role: AuthorityVaultRole,
     pub key_version: i32,
-    /// Work sealed under this version or a later one may be sealed again under the current key,
-    /// because this Device confirmed every key in between.
-    pub confirmed_from: i32,
     pub key_rotation_due: bool,
+}
+
+impl AuthorityVaultRecord {
+    /// Tells one wrapped key from another. It opens nothing.
+    pub(crate) fn key_id(&self) -> String {
+        hex::encode(Sha256::digest(&self.encrypted_vault_key))
+    }
+}
+
+/// The first key this Device got for a Vault, or the last replacement that it confirmed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct KnownKey {
+    pub key_version: i32,
+    pub key_id: String,
+    /// The most Items the Vault had here since this key is trusted. Items that went away still count
+    /// when a replacement is compared.
+    pub item_count: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -159,6 +178,7 @@ impl AccountState {
             needs_refresh: true,
             travel_policy: None,
             lost_changes: 0,
+            known_keys: BTreeMap::new(),
             vaults: BTreeMap::new(),
             items: BTreeMap::new(),
             operations: BTreeMap::new(),
@@ -214,6 +234,36 @@ impl AccountState {
         Ok(())
     }
 
+    /// Whether something may be sealed or shared under the key of this Vault: it is the one this
+    /// Device trusts, or a wrapped key of the person's own. Nobody else can make one of those, and it
+    /// names its version, so opening it is the rest of the proof.
+    pub(crate) fn is_key_confirmed(&self, vault: &AuthorityVaultRecord) -> bool {
+        self.known_keys.get(&vault.id).is_some_and(|known| {
+            known.key_id == vault.key_id()
+                || (is_owner_vault_key(&vault.encrypted_vault_key)
+                    && vault.key_version >= known.key_version)
+        })
+    }
+
+    /// From now on this is the key that this Device trusts for the Vault.
+    pub(crate) fn trust_key(&mut self, vault: &AuthorityVaultRecord) {
+        self.known_keys.remove(&vault.id);
+        self.remember(vault);
+    }
+
+    /// Trusts the first key of a Vault, and counts its Items.
+    fn remember(&mut self, vault: &AuthorityVaultRecord) {
+        let items = self.items.values();
+        let item_count = items.filter(|item| item.vault_id == vault.id).count();
+        let known = self.known_keys.entry(vault.id.clone());
+        let known = known.or_insert_with(|| KnownKey {
+            key_version: vault.key_version,
+            key_id: vault.key_id(),
+            item_count,
+        });
+        known.item_count = known.item_count.max(item_count);
+    }
+
     /// Takes responsibility for a change. An Item has at most one that waits.
     pub(crate) fn accept(&mut self, operation: OperationRecord) -> Result<(), RuntimeError> {
         self.require_vault_accepting_work(operation.vault_id())?;
@@ -221,6 +271,10 @@ impl AccountState {
             if self.waiting_change_of(item_id).is_some() {
                 return Err(invariant("another change of this Item waits to be sent"));
             }
+        }
+        if let Some(vault) = operation.created_vault() {
+            // Its key was made here, whatever the Server says about the Vault later.
+            self.remember(&vault);
         }
         self.operations
             .insert(operation.operation_id.clone(), Arc::new(operation));
@@ -248,8 +302,12 @@ impl AccountState {
         let is_older = self
             .item(&item.id)
             .is_some_and(|stored| stored.version > item.version);
-        if !is_older && self.vaults.contains_key(&item.vault_id) {
-            self.items.insert(item.id.clone(), Arc::new(item));
+        let Some(vault) = self.vaults.get(&item.vault_id).filter(|_| !is_older) else {
+            return;
+        };
+        let vault = Arc::clone(vault);
+        if self.items.insert(item.id.clone(), Arc::new(item)).is_none() {
+            self.remember(&vault);
         }
     }
 
@@ -264,6 +322,9 @@ impl AccountState {
         self.items = shared(items, &self.items, |item| &item.id);
         self.items
             .retain(|_, item| self.vaults.contains_key(&item.vault_id));
+        for vault in self.vaults.values().cloned().collect::<Vec<_>>() {
+            self.remember(&vault);
+        }
         self.cursor = cursor;
         self.needs_refresh = false;
     }

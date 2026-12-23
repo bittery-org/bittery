@@ -4,20 +4,19 @@
 //! whether the old request arrived. Accepted work keeps the key it is sealed under. Once the Vaults
 //! are refreshed, Core opens the content with that key and seals it under the current one.
 //!
-//! The new key has to be confirmed first. An owner's wrapped key is authenticated and names its
-//! version. A Member's comes from the Server as it is, so it has to open Items this Device already
-//! had, to the same content. A refresh compares them, because only then both are here. Without that
-//! proof the content stays here, visible as not saved.
+//! The new key has to be confirmed first (`confirmed_keys.rs`). Until then the work waits.
 use super::changes::AccountScope;
 use super::create::ExistingItemIntent;
 use super::item_content::{decode_item_plaintext, open_sealed_item, SealedItem};
-use super::vault_key::{open_sealing_key, unwrap_vault_key, wrap_sealing_key, VaultKeyMaterial};
+use super::vault_key::{
+    open_sealing_key, sealing_key, unwrap_vault_key, wrap_sealing_key, VaultKeyMaterial,
+};
 use super::*;
 use crate::account_keys::{is_owner_vault_key, open_owner_vault_key};
 use crate::authentication_installation::KeysOnServer;
 use crate::replica::{
-    AuthorityItemRecord, AuthorityVaultRecord, ItemOverlay, OperationKind,
-    OperationSchedulingState, RejectionCode, SealedUnder,
+    AuthorityVaultRecord, ItemOverlay, OperationKind, OperationSchedulingState, RejectionCode,
+    SealedUnder,
 };
 use crate::server_contract::MoveItemBody;
 use bittery_crypto_core::{
@@ -27,116 +26,10 @@ use serde_json::Value;
 
 enum Resealed {
     Work(Box<OperationRecord>),
-    /// The Vaults here are still older than the refusal.
+    /// The Vaults here are still older than the refusal, or the new key is not confirmed.
     NotYet,
-    /// The new key is not confirmed, or the content does not open.
+    /// The Vault is gone, or the content does not open.
     Impossible,
-}
-
-struct Keys {
-    old: Zeroizing<Vec<u8>>,
-    new: Zeroizing<Vec<u8>>,
-}
-
-/// Decides for every fetched Vault from which key on its work may be sealed again. Runs before the
-/// fetched rows replace the old ones.
-///
-/// Without the keys of an unlocked Account nothing can be compared. Then a Vault that has sealed
-/// work keeps its old rows, and the answer is that a refresh is still needed after the unlock.
-pub(super) fn confirm_keys(
-    state: &AccountState,
-    vaults: &mut [AuthorityVaultRecord],
-    items: &mut Vec<AuthorityItemRecord>,
-    material: Option<&VaultKeyMaterial>,
-) -> bool {
-    let mut waits_for_unlock = false;
-    for vault in vaults {
-        let Some(stored) = state.vault(&vault.id) else {
-            continue;
-        };
-        if stored.encrypted_vault_key == vault.encrypted_vault_key
-            && stored.key_version == vault.key_version
-        {
-            vault.confirmed_from = stored.confirmed_from;
-        } else if let Some(material) = material {
-            vault.confirmed_from = confirmed_from(state, stored, vault, items, material);
-        } else if state
-            .waiting()
-            .any(|operation| operation.sealed_under.is_some() && operation.vault_id() == vault.id)
-        {
-            let stored_items = state.items.values().map(Arc::as_ref);
-            items.retain(|item| item.vault_id != vault.id);
-            items.extend(
-                stored_items
-                    .filter(|item| item.vault_id == vault.id)
-                    .cloned(),
-            );
-            *vault = stored.clone();
-            waits_for_unlock = true;
-        }
-    }
-    waits_for_unlock
-}
-
-fn confirmed_from(
-    state: &AccountState,
-    stored: &AuthorityVaultRecord,
-    fetched: &AuthorityVaultRecord,
-    items: &[AuthorityItemRecord],
-    material: &VaultKeyMaterial,
-) -> i32 {
-    let open = |vault| unwrap_vault_key(vault, &state.user_id, material).map(Zeroizing::new);
-    let is_confirmed = match (open(stored), open(fetched)) {
-        (_, Err(_)) => false,
-        (_, Ok(_)) if is_owner_vault_key(&fetched.encrypted_vault_key) => {
-            fetched.key_version >= stored.key_version
-        }
-        (Ok(old), Ok(new)) => {
-            *old == *new
-                || (fetched.key_version > stored.key_version
-                    && opens_the_same_items(state, items, &fetched.id, &Keys { old, new }))
-        }
-        (Err(_), Ok(_)) => false,
-    };
-    if is_confirmed {
-        stored.confirmed_from
-    } else {
-        // A key that replaces another one of the same version confirms nothing about it.
-        fetched
-            .key_version
-            .max(stored.key_version.saturating_add(1))
-    }
-}
-
-/// Whether the new key says the same as the old one about the Items that this Device had. Nothing
-/// to compare is no proof, and one difference is a refusal.
-fn opens_the_same_items(
-    state: &AccountState,
-    items: &[AuthorityItemRecord],
-    vault_id: &str,
-    keys: &Keys,
-) -> bool {
-    let mut is_proved = false;
-    for now in items.iter().filter(|item| item.vault_id == vault_id) {
-        let Some(before) = state.item(&now.id).filter(|before| {
-            before.vault_id == vault_id && before.encryption_version == now.encryption_version
-        }) else {
-            continue;
-        };
-        let Ok(content) = open_sealed_item(&keys.old, &SealedItem::from_authority(before)) else {
-            continue;
-        };
-        match open_sealed_item(&keys.new, &SealedItem::from_authority(now)) {
-            Ok(current) if current == content => is_proved = true,
-            _ => return false,
-        }
-    }
-    is_proved
-}
-
-/// Whether the current key of a Vault may take over from the one that content is sealed under.
-fn may_take_over(vault: &AuthorityVaultRecord, sealed_under_version: i32) -> bool {
-    vault.key_version > sealed_under_version && vault.confirmed_from <= sealed_under_version
 }
 
 impl Runtime {
@@ -180,11 +73,8 @@ impl Runtime {
         else {
             return Resealed::Impossible;
         };
-        if vault.key_version <= sealed_under.key_version {
+        if vault.key_version <= sealed_under.key_version || !state.is_key_confirmed(vault) {
             return Resealed::NotYet;
-        }
-        if !may_take_over(vault, sealed_under.key_version) {
-            return Resealed::Impossible;
         }
         let work = if operation.kind == OperationKind::MoveItem {
             self.repeat_move(state, operation, material)
@@ -206,12 +96,6 @@ impl Runtime {
         let item = state
             .item(refused.target.item_id()?)
             .filter(|item| item.vault_id == body.source_vault_id && item.deleted_at.is_none())?;
-        // Repeating a Move must not accept a key that the person did not move to.
-        let sealed_under = refused.sealed_under.as_ref()?;
-        state.vault(&body.target_vault_id).filter(|target| {
-            target.key_version >= sealed_under.key_version
-                && target.confirmed_from <= sealed_under.key_version
-        })?;
         let work = self
             .prepare_existing_item_operation(
                 state,
@@ -283,35 +167,7 @@ impl Runtime {
         }
     }
 
-    /// After the Server refused an online request because of its key. The request may go on with the
-    /// answered Vault, because the new key is confirmed like for accepted work.
-    pub(super) async fn read_replaced_vault_key(
-        &self,
-        before: &AccountState,
-        vault_id: &str,
-        cancellation: &RequestCancellation,
-    ) -> Result<Arc<AccountState>, RuntimeError> {
-        self.refresh_vault_keys(&before.account_id, cancellation)
-            .await?;
-        let state = self.require_snapshot(&before.account_id)?;
-        let is_confirmed = match (before.vault(vault_id), state.vault(vault_id)) {
-            (Some(old), Some(new)) => {
-                may_take_over(new, old.key_version)
-                    || (new.key_version == old.key_version
-                        && new.encrypted_vault_key == old.encrypted_vault_key)
-            }
-            _ => false,
-        };
-        if state.incarnation != before.incarnation || !is_confirmed {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::VaultKeySuperseded,
-                "the new Vault key could not be confirmed",
-            ));
-        }
-        Ok(state)
-    }
-
-    async fn refresh_vault_keys(
+    pub(super) async fn refresh_vault_keys(
         &self,
         account_id: &AccountId,
         cancellation: &RequestCancellation,
@@ -463,10 +319,8 @@ fn seal_content_again(
     sealed_under: &SealedUnder,
     material: &VaultKeyMaterial,
 ) -> Option<OperationRecord> {
-    let keys = Keys {
-        old: open_sealing_key(sealed_under, material).ok()?,
-        new: Zeroizing::new(unwrap_vault_key(vault, &state.user_id, material).ok()?),
-    };
+    let old_key = open_sealing_key(sealed_under, material).ok()?;
+    let new_key = sealing_key(state, vault, material).ok()?;
     let mut body: Value = serde_json::from_slice(&operation.request.body).ok()?;
     let encryption_version = operation
         .overlay
@@ -488,8 +342,8 @@ fn seal_content_again(
                     user_id: state.user_id.clone(),
                 },
             },
-            &keys.old,
-            &keys.new,
+            &old_key,
+            &new_key,
         )
         .ok()?;
         sealed["encryptedData"] = again.encrypted_data.into();
@@ -507,7 +361,7 @@ fn seal_content_again(
     body["vaultKeyVersion"] = vault.key_version.into();
     let mut work = renewed(operation);
     work.request.body = serde_json::to_vec(&body).ok()?;
-    work.sealed_under = Some(wrap_sealing_key(vault, &keys.new, material)?);
+    work.sealed_under = Some(wrap_sealing_key(vault, &new_key, material)?);
     if let Some(overlay) = &mut work.overlay {
         overlay.encrypted_data = body["encryptedData"].as_str()?.to_owned();
         overlay.encryption_iv = body["encryptionIv"].as_str()?.to_owned();

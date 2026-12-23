@@ -12,8 +12,8 @@ use crate::{
 use async_trait::async_trait;
 use bittery_crypto_core::{
     decrypt_rsa_wrapped_key, decrypt_vault_key_with_muk, decrypt_with_aad, encrypt,
-    encrypt_with_aad, rsa::rsa_public_key_fingerprint, AadContext, EncryptedData, RsaKeyPair,
-    VaultKeyWrapContext,
+    encrypt_vault_key_for_member, encrypt_with_aad, rsa::rsa_public_key_fingerprint, AadContext,
+    EncryptedData, RsaKeyPair, VaultKeyWrapContext,
 };
 use serde_json::{json, Value};
 
@@ -898,5 +898,42 @@ async fn a_confirmed_removal_is_reported_although_the_app_locks_afterwards() {
         panic!("expected a removal")
     };
     assert_eq!(vault_ids_due, [TEST_VAULT_ID]);
+    setup.runtime.close().await;
+}
+
+/// Another manager was faster, and this Device has nothing to compare the new key with.
+#[tokio::test]
+async fn a_key_is_replaced_again_only_after_the_last_new_one_is_confirmed() {
+    const FASTER: [u8; 32] = [88; 32];
+    let setup = setup(Behaviour::default()).await;
+    setup.verify("member-3", other_rsa_identity()).await;
+    {
+        let mut state = setup.server.state.lock().unwrap();
+        state.vault.key_version = 2;
+        state.vault.encrypted_vault_key =
+            encrypt_vault_key_for_member(&FASTER, &rsa_identity().public_key).unwrap();
+        for item in &mut state.items {
+            let sealed = encrypt_with_aad("content", &FASTER, &context(&item.id, "item", 1));
+            *item = item_record(&item.id, &sealed.unwrap());
+        }
+        state.attachments.clear();
+    }
+
+    let refused = setup.replace().await.unwrap_err();
+
+    assert_eq!(refused.code, RuntimeErrorCode::VaultKeyUnconfirmed);
+    assert_eq!(setup.server_version(), 2);
+    assert_eq!(setup.server.calls("PUT"), 0);
+
+    let confirm = RuntimeRequest::ConfirmVaultKey {
+        account_id: setup.account_id.clone(),
+        vault_id: TEST_VAULT_ID.into(),
+        key_id: setup.vault().key_id(),
+    };
+    setup.request(confirm).await.unwrap();
+    let answer = setup.replace().await.unwrap();
+
+    assert!(matches!(answer, RuntimeResponse::VaultKeyReplaced { .. }));
+    assert_eq!(setup.server_version(), 3);
     setup.runtime.close().await;
 }

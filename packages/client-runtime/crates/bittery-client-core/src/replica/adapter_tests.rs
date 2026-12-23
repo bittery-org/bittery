@@ -122,3 +122,40 @@ fn a_damaged_sqlite_row_is_loaded_like_any_other() {
     assert_eq!(rows.len(), 1);
     assert_eq!((rows[0].id.as_str(), rows[0].payload.as_str()), ("i", ""));
 }
+
+#[test]
+fn a_deleted_row_is_gone_from_the_sqlite_file() {
+    let file = TemporaryFile::new();
+    let store = SqliteReplica::open(&file.0).unwrap();
+    let written = "what the row said".repeat(1_000);
+    let contains = || {
+        let bytes = std::fs::read(&file.0).unwrap();
+        bytes.windows(17).any(|part| part == b"what the row said")
+    };
+    let commit = |expected: Option<&str>, mark: &str, rows: serde_json::Value| {
+        let mut commit = serde_json::json!({
+            "accountId": "a", "expectedMark": expected,
+            "head": { "mark": mark, "payload": "head" }, "put": [], "delete": []
+        });
+        commit
+            .as_object_mut()
+            .unwrap()
+            .extend(rows.as_object().unwrap().clone());
+        let request = serde_json::json!({ "type": "commit", "commit": commit });
+        now(store.invoke(serde_json::from_value(request).unwrap())).unwrap();
+    };
+    commit(
+        None,
+        "1",
+        serde_json::json!({ "put": [{ "kind": "item", "id": "i", "payload": written }] }),
+    );
+    assert!(contains());
+
+    commit(
+        Some("1"),
+        "2",
+        serde_json::json!({ "delete": [{ "kind": "item", "id": "i" }] }),
+    );
+
+    assert!(!contains());
+}
