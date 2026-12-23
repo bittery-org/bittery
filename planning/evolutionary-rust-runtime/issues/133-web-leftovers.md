@@ -3,6 +3,7 @@
 Status: ready-for-agent
 Blocked by: none
 
+- A revealed password stays revealed when the person opens the next login. The state belongs to the entry.
 - The public share page is in English only, apart from its errors.
 - An Invitation link to a self-hosted Server over plain HTTP on another host cannot be read, because the
   page has no place to confirm the insecure connection.
@@ -12,4 +13,4 @@ Blocked by: none
 
 ## Done when
 
-Each point is fixed, the first two with a browser test.
+Each point is fixed, the first three with a browser test.
