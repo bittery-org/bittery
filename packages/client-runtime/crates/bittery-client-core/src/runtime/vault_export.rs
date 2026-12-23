@@ -314,24 +314,10 @@ impl Runtime {
                     return Err(export_retired());
                 }
                 captured_vault_ids.extend(operation.accepted_vault_ids()?);
-            } else if let Some(preparation) =
-                snapshot
-                    .attachment_move_preparations
-                    .iter()
-                    .find(|preparation| {
-                        preparation.operation_id == overlay.operation_id
-                            && preparation.item_id == item.item_id
-                            && preparation.target_vault_id == item.vault_id
-                    })
-            {
-                captured_vault_ids.extend([
-                    preparation.source_vault_id.clone(),
-                    preparation.target_vault_id.clone(),
-                ]);
             } else if item.status == crate::ItemProjectionStatus::Pending {
                 return Err(export_retired());
             }
-            // A Failed local overlay has no live Operation/preparation. Its current Vault
+            // A Failed local overlay has no live Operation. Its current Vault
             // supplies the same scope used by ordinary projection retirement filtering.
         }
         captured_vault_ids.sort();

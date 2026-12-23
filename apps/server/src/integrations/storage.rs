@@ -17,14 +17,12 @@ type HmacSha256 = Hmac<Sha256>;
 struct PresignUploadBinding<'a> {
     content_type: Option<&'a str>,
     content_length: Option<i64>,
-    sha256: Option<&'a str>,
 }
 
 const AWS_ALGORITHM: &str = "AWS4-HMAC-SHA256";
 const S3_SERVICE: &str = "s3";
 /// S3 services expect this in a presigned URL. A hash of the content is refused by most of them.
 const UNSIGNED_PAYLOAD: &str = "UNSIGNED-PAYLOAD";
-const CHECKSUM_HEADER: &str = "x-amz-checksum-sha256";
 
 #[derive(Clone)]
 pub struct S3StorageConfig {
@@ -37,14 +35,11 @@ pub struct S3StorageConfig {
 
 #[async_trait::async_trait]
 pub trait ObjectStorage: Send + Sync {
-    /// With a hex `sha256` the service refuses any other file, or at least reports the checksum of
-    /// the one it stored, so `head` can tell.
     async fn presign_upload(
         &self,
         key: &str,
         content_type: &str,
         content_length: Option<i64>,
-        sha256: Option<&str>,
         expires_in_seconds: Option<u64>,
     ) -> Result<PresignedUploadResult, StorageError>;
     async fn presign_download(
@@ -134,15 +129,6 @@ pub struct PresignedUploadResult {
     pub key: String,
     pub upload_url: String,
     pub public_url: Option<String>,
-    /// Headers whose exact values were included in the upload signature (excluding Host).
-    pub required_headers: Vec<PresignedUploadHeader>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PresignedUploadHeader {
-    pub name: String,
-    pub value: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -150,8 +136,6 @@ pub struct PresignedUploadHeader {
 pub struct StorageObjectHead {
     pub size: i64,
     pub content_type: Option<String>,
-    /// Provider-reported SHA-256 of the exact uploaded bytes, normalized to lowercase hex.
-    pub payload_sha256: Option<String>,
 }
 
 async fn create_presigned_upload(
@@ -159,7 +143,6 @@ async fn create_presigned_upload(
     key: &str,
     content_type: &str,
     content_length: Option<i64>,
-    sha256: Option<&str>,
     expires_in_seconds: Option<u64>,
 ) -> Result<PresignedUploadResult, StorageError> {
     let upload_url = presigned_url(
@@ -169,37 +152,14 @@ async fn create_presigned_upload(
         PresignUploadBinding {
             content_type: Some(content_type),
             content_length,
-            sha256,
         },
         Duration::from_secs(expires_in_seconds.unwrap_or(300)),
     )?;
-    let header = |name: &str, value: String| PresignedUploadHeader {
-        name: name.to_owned(),
-        value,
-    };
-    let mut required_headers = Vec::new();
-    if let Some(content_length) = content_length {
-        required_headers.push(header("Content-Length", content_length.to_string()));
-    }
-    required_headers.push(header("Content-Type", content_type.to_owned()));
-    if let Some(sha256) = sha256 {
-        required_headers.push(header(CHECKSUM_HEADER, checksum_header_value(sha256)?));
-    }
     Ok(PresignedUploadResult {
         key: key.to_owned(),
         upload_url,
         public_url: storage.public_url(key),
-        required_headers,
     })
-}
-
-fn checksum_header_value(sha256: &str) -> Result<String, StorageError> {
-    use base64::Engine as _;
-    let digest = hex::decode(sha256)
-        .ok()
-        .filter(|digest| digest.len() == 32)
-        .ok_or_else(|| StorageError::InvalidConfig("SHA-256 must be 32 bytes in hex".into()))?;
-    Ok(base64::engine::general_purpose::STANDARD.encode(digest))
 }
 
 async fn put_object(
@@ -272,13 +232,12 @@ async fn head_object(
     key: &str,
 ) -> Result<Option<StorageObjectHead>, StorageError> {
     let config = &storage.config;
-    let checksum = Some(("x-amz-checksum-mode", "ENABLED"));
     let response = signed_request(
         &storage.client,
         config,
         Method::HEAD,
         key,
-        checksum,
+        None,
         Bytes::new(),
     )?
     .send()
@@ -306,22 +265,7 @@ async fn head_object(
         .and_then(|value| value.to_str().ok())
         .map(ToOwned::to_owned);
 
-    let payload_sha256 = response
-        .headers()
-        .get(CHECKSUM_HEADER)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| {
-            use base64::Engine as _;
-            base64::engine::general_purpose::STANDARD.decode(value).ok()
-        })
-        .filter(|value| value.len() == 32)
-        .map(hex::encode);
-
-    Ok(Some(StorageObjectHead {
-        size,
-        content_type,
-        payload_sha256,
-    }))
+    Ok(Some(StorageObjectHead { size, content_type }))
 }
 
 fn object_url(config: &S3StorageConfig, key: &str) -> Result<Url, StorageError> {
@@ -369,9 +313,6 @@ fn presigned_url(
     }
     if let Some(content_length) = binding.content_length {
         headers.push(("content-length".to_string(), content_length.to_string()));
-    }
-    if let Some(sha256) = binding.sha256 {
-        headers.push((CHECKSUM_HEADER.to_owned(), checksum_header_value(sha256)?));
     }
     headers.sort_by(|left, right| left.0.cmp(&right.0));
     let signed_headers = headers
@@ -472,18 +413,9 @@ impl ObjectStorage for S3CompatibleStorage {
         key: &str,
         content_type: &str,
         content_length: Option<i64>,
-        sha256: Option<&str>,
         expires_in_seconds: Option<u64>,
     ) -> Result<PresignedUploadResult, StorageError> {
-        create_presigned_upload(
-            self,
-            key,
-            content_type,
-            content_length,
-            sha256,
-            expires_in_seconds,
-        )
-        .await
+        create_presigned_upload(self, key, content_type, content_length, expires_in_seconds).await
     }
     async fn presign_download(
         &self,
@@ -513,7 +445,6 @@ impl ObjectStorage for UnavailableObjectStorage {
         _key: &str,
         _content_type: &str,
         _content_length: Option<i64>,
-        _sha256: Option<&str>,
         _expires_in_seconds: Option<u64>,
     ) -> Result<PresignedUploadResult, StorageError> {
         Err(StorageError::MissingConfig)
@@ -741,13 +672,7 @@ mod tests {
     #[tokio::test]
     async fn presigned_upload_uses_path_style_bucket_and_signed_content_type() {
         let result = storage("https://storage.example.invalid")
-            .presign_upload(
-                "vaults/user_123/avatar file.png",
-                "image/png",
-                None,
-                None,
-                None,
-            )
+            .presign_upload("vaults/user_123/avatar file.png", "image/png", None, None)
             .await
             .expect("presigned upload should be created");
         let url = Url::parse(&result.upload_url).expect("upload URL should parse");
@@ -775,13 +700,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn presigned_upload_binds_size_type_and_checksum() {
+    async fn presigned_upload_binds_size_and_type() {
         let result = storage("https://storage.example.invalid")
             .presign_upload(
                 "attachments/file",
                 "application/octet-stream",
                 Some(128),
-                Some(&"aa".repeat(32)),
                 None,
             )
             .await
@@ -794,23 +718,7 @@ mod tests {
 
         assert_eq!(
             signed_headers.as_deref(),
-            Some("content-length;content-type;host;x-amz-checksum-sha256")
-        );
-        let headers: Vec<_> = result
-            .required_headers
-            .iter()
-            .map(|header| (header.name.as_str(), header.value.as_str()))
-            .collect();
-        assert_eq!(
-            headers,
-            [
-                ("Content-Length", "128"),
-                ("Content-Type", "application/octet-stream"),
-                (
-                    "x-amz-checksum-sha256",
-                    "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo="
-                ),
-            ]
+            Some("content-length;content-type;host")
         );
     }
 
@@ -875,7 +783,7 @@ mod tests {
     #[tokio::test]
     async fn head_object_reads_metadata_from_storage_response() {
         let (endpoint, request) = spawn_storage_response(
-            "HTTP/1.1 200 OK\r\nContent-Length: 42\r\nContent-Type: image/png\r\nx-amz-checksum-sha256: qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo=\r\n\r\n",
+            "HTTP/1.1 200 OK\r\nContent-Length: 42\r\nContent-Type: image/png\r\n\r\n",
         );
 
         let head = storage(&endpoint)
@@ -886,19 +794,12 @@ mod tests {
 
         assert_eq!(head.size, 42);
         assert_eq!(head.content_type.as_deref(), Some("image/png"));
-        assert_eq!(
-            head.payload_sha256.as_deref(),
-            Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
-        );
 
         let request = request.join().expect("mock server should finish");
         assert!(request.starts_with("HEAD /bittery-test/vaults/user/avatar.png "));
         assert!(request
             .to_ascii_lowercase()
             .contains("authorization: aws4-hmac-sha256"));
-        assert!(request
-            .to_ascii_lowercase()
-            .contains("x-amz-checksum-mode: enabled"));
     }
 
     #[tokio::test]

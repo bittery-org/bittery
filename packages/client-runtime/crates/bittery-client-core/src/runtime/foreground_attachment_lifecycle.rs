@@ -20,11 +20,6 @@ pub(super) enum ForegroundAttachmentTarget {
         vault_id: String,
         attachment_id: String,
     },
-    Move {
-        source_vault_id: String,
-        destination_vault_id: String,
-        item_id: String,
-    },
 }
 impl ForegroundAttachmentTarget {
     fn touches(&self, vault_id: &str) -> bool {
@@ -36,11 +31,6 @@ impl ForegroundAttachmentTarget {
             | Self::Attachment {
                 vault_id: target, ..
             } => target == vault_id,
-            Self::Move {
-                source_vault_id,
-                destination_vault_id,
-                ..
-            } => source_vault_id == vault_id || destination_vault_id == vault_id,
         }
     }
 }
@@ -143,9 +133,6 @@ impl RegistryState {
 
 #[derive(Default)]
 struct ForegroundAttachmentScope {
-    // Existing Account/Device lifecycle drains the explicit Move writer; selective Vault erasure
-    // may cancel it before its keys disappear. Other foreground work remains cancellable by both.
-    move_preparation: bool,
     state: Mutex<ScopeState>,
     drained: tokio::sync::Notify,
 }
@@ -792,15 +779,7 @@ impl ForegroundAttachmentRegistry {
         let scope = registry
             .scopes
             .entry(key.clone())
-            .or_insert_with(|| {
-                Arc::new(ForegroundAttachmentScope {
-                    move_preparation: matches!(
-                        &key.2,
-                        Some(ForegroundAttachmentTarget::Move { .. })
-                    ),
-                    ..ForegroundAttachmentScope::default()
-                })
-            })
+            .or_insert_with(|| Arc::new(ForegroundAttachmentScope::default()))
             .clone();
         let mut state = scope
             .state
@@ -971,7 +950,7 @@ impl ForegroundAttachmentRegistry {
             fence_scopes(&scopes);
             scopes
         };
-        cancel_scopes(&scopes, true);
+        cancel_scopes(&scopes);
         Ok(VaultForegroundRetirement {
             batch: VaultRetirementBatch {
                 account_id: account_id.clone(),
@@ -1523,7 +1502,7 @@ impl ForegroundAttachmentRegistry {
             fence_scopes(&scopes);
             scopes
         };
-        cancel_scopes(&scopes, false);
+        cancel_scopes(&scopes);
         AccountForegroundRetirement {
             registry: self,
             account_id: account_id.clone(),
@@ -1558,7 +1537,7 @@ impl ForegroundAttachmentRegistry {
             fence_scopes(&scopes);
             scopes
         };
-        cancel_scopes(&scopes, false);
+        cancel_scopes(&scopes);
         DeviceForegroundRetirement {
             registry: self,
             scopes,
@@ -1582,7 +1561,7 @@ impl ForegroundAttachmentRegistry {
             fence_scopes(&scopes);
             scopes
         };
-        cancel_scopes(&scopes, false);
+        cancel_scopes(&scopes);
         drain_scopes(&scopes).await;
     }
 
@@ -1905,10 +1884,9 @@ impl ForegroundAttachmentRegistry {
     }
 }
 
-fn cancel_scopes(scopes: &[Arc<ForegroundAttachmentScope>], include_moves: bool) {
+fn cancel_scopes(scopes: &[Arc<ForegroundAttachmentScope>]) {
     let cancellations = scopes
         .iter()
-        .filter(|scope| include_moves || !scope.move_preparation)
         .flat_map(|scope| {
             scope
                 .state

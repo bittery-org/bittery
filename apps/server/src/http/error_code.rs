@@ -89,10 +89,6 @@ pub enum ErrorCode {
     OperationIdReused,
     /// No retained outcome exists for this User and Operation ID.
     OperationOutcomeNotFound,
-    AttachmentStagingIncomplete,
-    AttachmentStagingMismatch,
-    AttachmentStagingBusy,
-    AttachmentAuthorityStale,
     /// 403 — the Team's Attachment storage quota cannot admit another upload.
     AttachmentQuotaExceeded,
 }
@@ -134,10 +130,6 @@ impl ErrorCode {
         Self::InvalidOperationId,
         Self::OperationIdReused,
         Self::OperationOutcomeNotFound,
-        Self::AttachmentStagingIncomplete,
-        Self::AttachmentStagingMismatch,
-        Self::AttachmentStagingBusy,
-        Self::AttachmentAuthorityStale,
         Self::AttachmentQuotaExceeded,
     ];
 
@@ -176,10 +168,6 @@ impl ErrorCode {
             Self::InvalidOperationId => "INVALID_OPERATION_ID",
             Self::OperationIdReused => "OPERATION_ID_REUSED",
             Self::OperationOutcomeNotFound => "OPERATION_OUTCOME_NOT_FOUND",
-            Self::AttachmentStagingIncomplete => "ATTACHMENT_STAGING_INCOMPLETE",
-            Self::AttachmentStagingMismatch => "ATTACHMENT_STAGING_MISMATCH",
-            Self::AttachmentStagingBusy => "ATTACHMENT_STAGING_BUSY",
-            Self::AttachmentAuthorityStale => "ATTACHMENT_AUTHORITY_STALE",
             Self::AttachmentQuotaExceeded => "ATTACHMENT_QUOTA_EXCEEDED",
         }
     }

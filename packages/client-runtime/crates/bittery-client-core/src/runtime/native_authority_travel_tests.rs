@@ -195,7 +195,6 @@ fn assert_accepted_operation_unchanged(
         request,
         request_fingerprint,
         accepted_item_category,
-        attachment_move_recovery,
         scheduling,
     } = original;
     assert_eq!(
@@ -206,7 +205,6 @@ fn assert_accepted_operation_unchanged(
             &current.request,
             &current.request_fingerprint,
             &current.accepted_item_category,
-            &current.attachment_move_recovery,
         ),
         (
             operation_id,
@@ -215,7 +213,6 @@ fn assert_accepted_operation_unchanged(
             request,
             request_fingerprint,
             accepted_item_category,
-            attachment_move_recovery,
         ),
         "selective retirement preserves every immutable accepted Operation field",
     );
@@ -1794,7 +1791,6 @@ async fn travel_owner_with_stage_gate(
         Arc::new(PlatformStorage::for_platform(gate.clone(), platform)),
         Arc::new(HttpTransport::new(http.clone())),
         Some(AuthClientConfig::new("native-test".into(), platform, "test".into()).unwrap()),
-        None,
         false,
         Arc::new(FixedClock(NOW_MS)),
         Arc::new(SystemDeviceTimer),
@@ -2144,7 +2140,6 @@ async fn retained_move_scope_error_preserves_selected_fence_notification_and_nat
     operation.request.method = crate::HttpMethod::Post;
     operation.request_fingerprint =
         crate::replica::Sha256Fingerprint::of_bytes(&operation.request.body);
-    operation.attachment_move_recovery = None;
     let before = source.runtime.require_snapshot(&account).unwrap();
     assert!(matches!(
         source

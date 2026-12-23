@@ -208,7 +208,6 @@ async fn source(directory: &Path, prompt: Arc<HeldOsPrompt>) -> Arc<NativeRuntim
         core,
         runners: Mutex::new(Some(Vec::new())),
         shutdown_result: watch::channel(None).0,
-        leases: None,
         file_capabilities: Arc::new(NativeFileCapabilities::default()),
         startup_error: None,
         databases: Arc::new(NativeLocalDatabases::new(

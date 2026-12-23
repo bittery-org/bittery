@@ -25,27 +25,14 @@ impl OperationRecord {
         if self.kind != OperationKind::MoveItem {
             return Ok(vec![self.vault_id().to_owned()]);
         }
-        use crate::server_contract::MoveItemBody;
-        let body: MoveItemBody = serde_json::from_slice(&self.request.body)
+        let body: crate::server_contract::MoveItemBody = serde_json::from_slice(&self.request.body)
             .map_err(|_| replica_invariant("accepted Move request has no exact Vault scope"))?;
-        let (source, target) = match body {
-            MoveItemBody::Prepared {
-                source_vault_id,
-                target_vault_id,
-                ..
-            }
-            | MoveItemBody::RejectStaleAuthority {
-                source_vault_id,
-                target_vault_id,
-                ..
-            } => (source_vault_id, target_vault_id),
-        };
-        if target != self.vault_id() {
+        if body.target_vault_id != self.vault_id() {
             return Err(replica_invariant(
                 "accepted Move target differs from its request",
             ));
         }
-        Ok(vec![source, target])
+        Ok(vec![body.source_vault_id, body.target_vault_id])
     }
 }
 
@@ -64,8 +51,7 @@ impl AccountReplica {
                 continue;
             }
             affected.insert(operation.operation_id.clone());
-            if operation.target.item_id().is_none() || operation.kind == OperationKind::CreateShare
-            {
+            if operation.target.item_id().is_none() {
                 continue;
             }
             if let Some(overlay) = self
@@ -82,47 +68,10 @@ impl AccountReplica {
                 }
                 validate_category(operation.accepted_item_category.as_ref(), &overlay.category)?;
                 operation.accepted_item_category = Some(overlay.category.clone());
-                if let Some(recovery) = &mut operation.attachment_move_recovery {
-                    recovery.preparation_mut().accepted_item_category =
-                        operation.accepted_item_category.clone();
-                }
-            }
-        }
-        for preparation in self.attachment_move_preparations.values_mut() {
-            if !vault_ids.contains(&preparation.source_vault_id)
-                && !vault_ids.contains(&preparation.target_vault_id)
-            {
-                continue;
-            }
-            affected.insert(preparation.operation_id.clone());
-            if let Some(overlay) = self
-                .items
-                .values()
-                .find(|item| item.operation_id == preparation.operation_id)
-            {
-                if preparation.item_id != overlay.item_id
-                    || preparation.target_vault_id != overlay.vault_id
-                {
-                    return Err(replica_invariant(
-                        "Move category witness has no exact owned overlay",
-                    ));
-                }
-                validate_category(
-                    preparation.accepted_item_category.as_ref(),
-                    &overlay.category,
-                )?;
-                preparation.accepted_item_category = Some(overlay.category.clone());
             }
         }
         self.items.retain(|_, item| {
             !vault_ids.contains(&item.vault_id) && !affected.contains(&item.operation_id)
-        });
-        self.share_capabilities.retain(|operation_id, _| {
-            !affected.contains(operation_id)
-                && !self
-                    .receipts
-                    .get(operation_id)
-                    .is_some_and(|receipt| vault_ids.iter().any(|id| id == receipt.vault_id()))
         });
         self.bootstrap.abandon_staging_authority()?;
         self.bootstrap

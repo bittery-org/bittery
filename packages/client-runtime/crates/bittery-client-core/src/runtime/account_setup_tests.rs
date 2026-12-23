@@ -1,7 +1,7 @@
 //! Signup and recovery through `Runtime::request`, against a fake Server that stores what it is sent and
 //! checks real SRP proofs.
 use super::*;
-use crate::{InvitationToken, SignupPlan};
+use crate::{replica::OperationKind, InvitationToken, SignupPlan};
 use bittery_crypto_core::{
     decrypt, decrypt_master_key, decrypt_vault_key_with_muk, derive_keys_from_master_key,
     derive_master_key, EncryptedData, WrappedVaultKeyData,

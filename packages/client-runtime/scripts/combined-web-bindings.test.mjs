@@ -230,25 +230,15 @@ test("Replica storage-unavailable startup errors retain their code across WASM a
 	}
 });
 
-test("artifact policy stays internal to the Rust Runtime", async () => {
-	const bindings = await import(
-		pathToFileURL(resolve(combinedRoot, "index.js")).href
-	);
-	const wasm = await readFile(resolve(combinedRoot, "index_bg.wasm"));
-	await bindings.default({ module_or_path: wasm });
-	assert.equal(bindings.WebAttachmentArtifactOwner, undefined);
-	assert.equal(bindings.WebAttachmentArtifactStore, undefined);
-});
-
-test("the production module exposes no Attachment Move bridge test harness", async () => {
+test("the production module exposes no Attachment bridge test harness", async () => {
 	if (process.env.BITTERY_BINDING_TEST_HARNESS === "1") return;
 	const bindings = await import(
 		pathToFileURL(resolve(combinedRoot, "index.js")).href
 	);
-	assert.equal(bindings.WebAttachmentMoveBridgeTestHarness, undefined);
+	assert.equal(bindings.WebAttachmentBridgeTestHarness, undefined);
 });
 
-test("the feature-only WASM harness exercises the closed lease and transfer bridge", {
+test("the feature-only WASM harness exercises the closed transfer bridge", {
 	skip: process.env.BITTERY_BINDING_TEST_HARNESS !== "1",
 }, async () => {
 	const bindings = await import(
@@ -257,7 +247,7 @@ test("the feature-only WASM harness exercises the closed lease and transfer brid
 	const wasm = await readFile(resolve(combinedRoot, "index_bg.wasm"));
 	await bindings.default({ module_or_path: wasm });
 
-	assert.equal(typeof bindings.WebAttachmentMoveBridgeTestHarness, "function");
+	assert.equal(typeof bindings.WebAttachmentBridgeTestHarness, "function");
 	assert.equal(
 		typeof bindings.WebAttachmentUploadSourceBridgeTestHarness,
 		"function",
@@ -537,9 +527,7 @@ test("the feature-only WASM harness exercises the closed lease and transfer brid
 			const response =
 				request.type === "openDownload"
 					? { type: "downloadOpened" }
-					: request.type === "beginUpload"
-						? { type: "uploadBegun" }
-						: { type: "cancelled" };
+					: { type: "cancelled" };
 			return Promise.resolve({
 				controlResponseJson: JSON.stringify(response),
 			});
@@ -575,19 +563,7 @@ test("the feature-only WASM harness exercises the closed lease and transfer brid
 			});
 		},
 	};
-	let nextLease = null;
-	const acquiredAccounts = [];
-	const leaseExecutor = {
-		acquire(accountId) {
-			assert.equal(this, leaseExecutor);
-			acquiredAccounts.push(accountId);
-			return Promise.resolve(nextLease);
-		},
-	};
-	const harness = new bindings.WebAttachmentMoveBridgeTestHarness(
-		binaryExecutor,
-		leaseExecutor,
-	);
+	const harness = new bindings.WebAttachmentBridgeTestHarness(binaryExecutor);
 	for (const type of [
 		"claimed",
 		"chunk",
@@ -700,7 +676,6 @@ test("the feature-only WASM harness exercises the closed lease and transfer brid
 	holdForegroundWrite = false;
 	holdForegroundAbort = false;
 
-	harness.reset_lifecycle_drop_probe();
 	let configuredBinaryCloses = 0;
 	const configuredBinary = {
 		invoke: async () => {
@@ -711,157 +686,25 @@ test("the feature-only WASM harness exercises the closed lease and transfer brid
 			configuredBinaryCloses += 1;
 		},
 	};
-	let configuredLifecycleError;
-	const configured =
-		bindings.WebClientRuntime.withConfiguredAttachmentMovePreparation(
-			async () => {
-				throw new Error("Replica stays cold before open");
-			},
-			async () => {
-				throw new Error("Platform storage stays cold before open");
-			},
-			async () => '{"type":"networkFailure"}',
-			() => undefined,
-			{
-				invoke: async () => {
-					throw new Error("Artifacts stay cold before open");
-				},
-			},
-			configuredBinary,
-			{ acquire: async () => null },
-			"client-test",
-			"web",
-			"1.0.0",
-			(json) => {
-				configuredLifecycleError = json;
-			},
-			unavailableDownloadSink(),
-			unavailableUploadSource(),
-			takeFullOwnedUint8ArrayIntrinsic,
-		);
-	assert.equal(harness.lifecycle_drop_probe(), 0);
+	const configured = bindings.WebClientRuntime.withConfiguredHost(
+		async () => {
+			throw new Error("Replica stays cold before open");
+		},
+		async () => {
+			throw new Error("Platform storage stays cold before open");
+		},
+		async () => '{"type":"networkFailure"}',
+		() => undefined,
+		configuredBinary,
+		"client-test",
+		"web",
+		"1.0.0",
+		unavailableDownloadSink(),
+		unavailableUploadSource(),
+		takeFullOwnedUint8ArrayIntrinsic,
+	);
 	configured.free();
-	assert.equal(harness.lifecycle_drop_probe(), 1);
 	assert.equal(configuredBinaryCloses, 1);
-	assert.equal(configuredLifecycleError, undefined);
-
-	harness.reset_lifecycle_drop_probe();
-	let reentrantPolls = 0;
-	const reentrantHarness = new bindings.WebAttachmentMoveBridgeTestHarness(
-		{
-			invoke: async () => {
-				throw new Error("no transfer is reachable");
-			},
-			close: () => undefined,
-		},
-		{ acquire: async () => null },
-	);
-	reentrantHarness.start_reentrant_lifecycle(() => {
-		reentrantPolls += 1;
-		reentrantHarness.free();
-	});
-	await Promise.resolve();
-	await Promise.resolve();
-	assert.equal(reentrantPolls, 1);
-	assert.equal(harness.lifecycle_drop_probe(), 1);
-
-	assert.equal(await harness.acquire_lease("account-denied"), false);
-	assert.deepEqual(acquiredAccounts, ["account-denied"]);
-
-	let resolveLost;
-	let releases = 0;
-	const liveHandle = {
-		isLive() {
-			assert.equal(this, liveHandle);
-			return true;
-		},
-		lost() {
-			assert.equal(this, liveHandle);
-			return new Promise((resolve) => {
-				resolveLost = resolve;
-			});
-		},
-		release() {
-			assert.equal(this, liveHandle);
-			releases += 1;
-		},
-	};
-	nextLease = liveHandle;
-	assert.equal(await harness.acquire_lease("account-live"), true);
-	assert.equal(harness.lease_is_live(), true);
-	const lossObserved = new Promise((resolve) =>
-		harness.wait_for_lease_loss(resolve),
-	);
-	await Promise.resolve();
-	resolveLost();
-	await lossObserved;
-	assert.equal(releases, 1);
-
-	for (const extra of ["symbol", "non-enumerable"]) {
-		let invalidReleases = 0;
-		const invalid = {
-			isLive() {
-				return true;
-			},
-			lost() {
-				return Promise.resolve();
-			},
-			release() {
-				invalidReleases += 1;
-			},
-		};
-		if (extra === "symbol") invalid[Symbol("policy")] = "forbidden";
-		else
-			Object.defineProperty(invalid, "operationId", {
-				value: "forbidden",
-			});
-		nextLease = invalid;
-		await assert.rejects(harness.acquire_lease(`account-${extra}`));
-		assert.equal(invalidReleases, 1);
-	}
-
-	let overflowReleases = 0;
-	const overflowHandle = {
-		isLive: () => true,
-		lost: () => Promise.resolve(),
-		release: () => {
-			overflowReleases += 1;
-		},
-	};
-	harness.exhaust_lease_identity();
-	nextLease = overflowHandle;
-	await assert.rejects(harness.acquire_lease("account-overflow"));
-	assert.equal(overflowReleases, 1);
-
-	let lateResolve;
-	let lateReleases = 0;
-	const lateHandle = {
-		isLive: () => true,
-		lost: () => Promise.resolve(),
-		release: () => {
-			lateReleases += 1;
-		},
-	};
-	const pendingLeaseExecutor = {
-		acquire(accountId) {
-			assert.equal(this, pendingLeaseExecutor);
-			assert.equal(accountId, "account-late");
-			return new Promise((resolve) => {
-				lateResolve = resolve;
-			});
-		},
-	};
-	const closingHarness = new bindings.WebAttachmentMoveBridgeTestHarness(
-		binaryExecutor,
-		pendingLeaseExecutor,
-	);
-	const lateAcquire = closingHarness.acquire_lease("account-late");
-	await Promise.resolve();
-	closingHarness.close();
-	lateResolve(lateHandle);
-	await assert.rejects(lateAcquire);
-	assert.equal(lateReleases, 1);
-
 	await harness.open_download("https://objects.test/source?opaque=credential");
 	const opened = transferRequests.at(-1);
 	assert.equal(opened.type, "openDownload");
@@ -872,71 +715,6 @@ test("the feature-only WASM harness exercises the closed lease and transfer brid
 	await Promise.resolve();
 	const droppedCancel = transferRequests.at(-1);
 	assert.equal(droppedCancel.type, "cancelTransfer");
-
-	const serverStorageKey = "SENTINEL_SERVER_STORAGE_KEY";
-	await harness.open_upload(serverStorageKey);
-	const uploadOpened = transferRequests.at(-1);
-	assert.equal(uploadOpened.type, "beginUpload");
-	assert.equal(uploadOpened.accountId, "account-upload");
-	assert.equal(uploadOpened.operationId, "operation-upload");
-	assert.equal(uploadOpened.attachmentId, "attachment-upload");
-	assert.match(uploadOpened.artifactId, /^[0-9a-f]{64}$/);
-	assert.equal(
-		uploadOpened.url,
-		"https://objects.test/upload?opaque=credential",
-	);
-	assert.equal(uploadOpened.byteLength, "1");
-	assert.match(uploadOpened.ciphertextSha256, /^[0-9a-f]{64}$/);
-	assert.deepEqual(uploadOpened.headers, [
-		{ name: "content-type", value: "application/octet-stream" },
-		{
-			name: "x-amz-checksum-sha256",
-			value: Buffer.from(uploadOpened.ciphertextSha256, "hex").toString(
-				"base64",
-			),
-		},
-	]);
-	assert.equal(uploadOpened.storageKey, undefined);
-	assert.notEqual(uploadOpened.generation, serverStorageKey);
-	assert.equal(uploadOpened.generation, uploadOpened.transferId);
-	assert.notEqual(uploadOpened.transferId, opened.transferId);
-	assert.match(uploadOpened.generation, /^[0-9a-f]{32}-[0-9a-f]{16}$/);
-	harness.drop_upload();
-	await Promise.resolve();
-	assert.equal(transferRequests.at(-1).type, "cancelTransfer");
-
-	const durableHeaders = [
-		["Content-Type", "application/octet-stream"],
-		["Content-Length", "1"],
-		[
-			"x-amz-checksum-sha256",
-			Buffer.from(uploadOpened.ciphertextSha256, "hex").toString("base64"),
-		],
-	];
-	await harness.open_upload(serverStorageKey, JSON.stringify(durableHeaders));
-	assert.deepEqual(
-		transferRequests.at(-1).headers,
-		durableHeaders.map(([name, value]) => ({ name, value })),
-	);
-	harness.drop_upload();
-	await Promise.resolve();
-	const priorTransfers = transferRequests.length;
-	for (const headers of [
-		durableHeaders.map(([name, value]) => [
-			name,
-			name === "Content-Length" ? "2" : value,
-		]),
-		durableHeaders.map(([name, value]) => [
-			name,
-			name === "x-amz-checksum-sha256" ? "incorrect" : value,
-		]),
-		[...durableHeaders, ["content-type", "application/octet-stream"]],
-	]) {
-		await assert.rejects(
-			harness.open_upload(serverStorageKey, JSON.stringify(headers)),
-		);
-	}
-	assert.equal(transferRequests.length, priorTransfers);
 
 	let pendingCallback;
 	pendingTransfer = {};
@@ -958,28 +736,7 @@ test("the feature-only WASM harness exercises the closed lease and transfer brid
 	await Promise.resolve();
 	assert.equal(transferRequests.at(-1).type, "cancelTransfer");
 
-	let observedLifecycle;
-	harness.observe_lifecycle_error((json) => {
-		observedLifecycle = JSON.parse(json);
-	});
-	assert.deepEqual(observedLifecycle, {
-		code: "INVARIANT_VIOLATION",
-		message: "Attachment Move preparation lifecycle failed",
-	});
-
-	const symbolExecutor = {
-		acquire: async () => null,
-		[Symbol("policy")]: true,
-	};
-	assert.throws(
-		() =>
-			new bindings.WebAttachmentMoveBridgeTestHarness(
-				binaryExecutor,
-				symbolExecutor,
-			),
-	);
 	harness.free();
-	closingHarness.free();
 });
 
 test("Web teardown destroys the ciphertext spool and converges", async () => {
@@ -991,64 +748,46 @@ test("Web teardown destroys the ciphertext spool and converges", async () => {
 
 	const composed = (spoolResponse) => {
 		const spoolRequests = [];
-		const artifactRequests = [];
 		const replicaRequests = [];
 		const platformRequests = [];
-		const runtime =
-			bindings.WebClientRuntime.withConfiguredAttachmentMovePreparation(
-				async (requestJson) => {
+		const runtime = bindings.WebClientRuntime.withConfiguredHost(
+			async (requestJson) => {
+				const request = JSON.parse(requestJson);
+				replicaRequests.push(request);
+				if (request.type === "deleteAccount")
+					return '{"type":"accountDeleted"}';
+				if (request.type === "wipeDevice") return '{"type":"deviceWiped"}';
+				throw new Error(`unexpected Replica request ${request.type}`);
+			},
+			async (requestJson) => {
+				const request = JSON.parse(requestJson);
+				platformRequests.push(request);
+				return request.type === "get"
+					? '{"type":"value","value":null}'
+					: '{"type":"done"}';
+			},
+			async () => '{"type":"networkFailure"}',
+			() => undefined,
+			{
+				invoke: async (requestJson) => {
 					const request = JSON.parse(requestJson);
-					replicaRequests.push(request);
-					if (request.type === "deleteAccount")
-						return '{"type":"accountDeleted"}';
-					if (request.type === "wipeDevice") return '{"type":"deviceWiped"}';
-					throw new Error(`unexpected Replica request ${request.type}`);
+					spoolRequests.push(request);
+					return {
+						controlResponseJson: JSON.stringify(spoolResponse(request)),
+					};
 				},
-				async (requestJson) => {
-					const request = JSON.parse(requestJson);
-					platformRequests.push(request);
-					return request.type === "get"
-						? '{"type":"value","value":null}'
-						: '{"type":"done"}';
-				},
-				async () => '{"type":"networkFailure"}',
-				() => undefined,
-				{
-					invoke: async (requestJson) => {
-						const request = JSON.parse(requestJson);
-						artifactRequests.push(request);
-						return {
-							controlResponseJson: JSON.stringify(
-								request.type === "wipeDevice"
-									? { type: "deviceWiped" }
-									: { type: "accountDeleted" },
-							),
-						};
-					},
-				},
-				{
-					invoke: async (requestJson) => {
-						const request = JSON.parse(requestJson);
-						spoolRequests.push(request);
-						return {
-							controlResponseJson: JSON.stringify(spoolResponse(request)),
-						};
-					},
-					close: () => undefined,
-				},
-				{ acquire: async () => null },
-				"client-teardown",
-				"web",
-				"1.0.0",
-				() => undefined,
-				unavailableDownloadSink(),
-				unavailableUploadSource(),
-				takeFullOwnedUint8ArrayIntrinsic,
-			);
+				close: () => undefined,
+			},
+			"client-teardown",
+			"web",
+			"1.0.0",
+			unavailableDownloadSink(),
+			unavailableUploadSource(),
+			takeFullOwnedUint8ArrayIntrinsic,
+		);
 		return {
 			runtime,
 			spoolRequests,
-			artifactRequests,
 			replicaRequests,
 			platformRequests,
 		};
@@ -1197,47 +936,34 @@ test("an observation admitted while a Wipe waits is caught up before it is resum
 // answers honestly, so whatever the teardown reports is the spool's doing and nothing else's.
 const teardownRuntime = (bindings, spoolInvoke) => {
 	const spoolRequests = [];
-	const runtime =
-		bindings.WebClientRuntime.withConfiguredAttachmentMovePreparation(
-			async (requestJson) => {
+	const runtime = bindings.WebClientRuntime.withConfiguredHost(
+		async (requestJson) => {
+			const request = JSON.parse(requestJson);
+			if (request.type === "deleteAccount") return '{"type":"accountDeleted"}';
+			if (request.type === "wipeDevice") return '{"type":"deviceWiped"}';
+			throw new Error(`unexpected Replica request ${request.type}`);
+		},
+		async (requestJson) =>
+			JSON.parse(requestJson).type === "get"
+				? '{"type":"value","value":null}'
+				: '{"type":"done"}',
+		async () => '{"type":"networkFailure"}',
+		() => undefined,
+		{
+			invoke: async (requestJson) => {
 				const request = JSON.parse(requestJson);
-				if (request.type === "deleteAccount")
-					return '{"type":"accountDeleted"}';
-				if (request.type === "wipeDevice") return '{"type":"deviceWiped"}';
-				throw new Error(`unexpected Replica request ${request.type}`);
+				spoolRequests.push(request);
+				return spoolInvoke(request, spoolRequests.length);
 			},
-			async (requestJson) =>
-				JSON.parse(requestJson).type === "get"
-					? '{"type":"value","value":null}'
-					: '{"type":"done"}',
-			async () => '{"type":"networkFailure"}',
-			() => undefined,
-			{
-				invoke: async (requestJson) => ({
-					controlResponseJson: JSON.stringify(
-						JSON.parse(requestJson).type === "wipeDevice"
-							? { type: "deviceWiped" }
-							: { type: "accountDeleted" },
-					),
-				}),
-			},
-			{
-				invoke: async (requestJson) => {
-					const request = JSON.parse(requestJson);
-					spoolRequests.push(request);
-					return spoolInvoke(request, spoolRequests.length);
-				},
-				close: () => undefined,
-			},
-			{ acquire: async () => null },
-			"client-teardown",
-			"web",
-			"1.0.0",
-			() => undefined,
-			unavailableDownloadSink(),
-			unavailableUploadSource(),
-			takeFullOwnedUint8ArrayIntrinsic,
-		);
+			close: () => undefined,
+		},
+		"client-teardown",
+		"web",
+		"1.0.0",
+		unavailableDownloadSink(),
+		unavailableUploadSource(),
+		takeFullOwnedUint8ArrayIntrinsic,
+	);
 	return { runtime, spoolRequests };
 };
 

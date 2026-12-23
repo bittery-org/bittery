@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use bittery_client_core::{
     AccountId, AttachmentDownloadSink, AttachmentDownloadSinkError as SinkError,
     AttachmentDownloadSinkPort, AttachmentUploadSource, AttachmentUploadSourceError as SourceError,
-    AttachmentUploadSourcePort, RequestCancellation, ARTIFACT_CHUNK_BYTES,
+    AttachmentUploadSourcePort, RequestCancellation, BINARY_TRANSFER_CHUNK_BYTES,
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -566,7 +566,7 @@ impl AttachmentUploadSource for Handle {
                 else {
                     return Err(SourceError::Invariant);
                 };
-                let mut bytes = vec![0; ARTIFACT_CHUNK_BYTES];
+                let mut bytes = vec![0; BINARY_TRANSFER_CHUNK_BYTES];
                 let count = file.read(&mut bytes).map_err(|_| SourceError::Source)?;
                 bytes.truncate(count);
                 *read = read
@@ -681,7 +681,7 @@ impl AttachmentDownloadSink for Handle {
             .map_err(sink_error)
     }
     async fn write(&mut self, bytes: &[u8]) -> Result<(), SinkError> {
-        if bytes.is_empty() || bytes.len() > ARTIFACT_CHUNK_BYTES {
+        if bytes.is_empty() || bytes.len() > BINARY_TRANSFER_CHUNK_BYTES {
             return Err(SinkError::Invariant);
         }
         let bytes = zeroize::Zeroizing::new(bytes.to_vec());
@@ -790,7 +790,7 @@ mod tests {
     #[tokio::test]
     async fn selected_file_is_single_use_scoped_and_streamed_in_bounded_chunks() {
         let directory = tempfile::tempdir().unwrap();
-        let bytes = vec![17; ARTIFACT_CHUNK_BYTES * 2 + 13];
+        let bytes = vec![17; BINARY_TRANSFER_CHUNK_BYTES * 2 + 13];
         let (selection, file) = selected(directory.path(), &bytes);
         let registry = NativeFileCapabilities::default();
         let caller = registry.caller().unwrap();
@@ -818,7 +818,7 @@ mod tests {
         source.begin(RequestCancellation::new()).await.unwrap();
         let mut result = Vec::new();
         while let Some(chunk) = source.next_chunk(RequestCancellation::new()).await.unwrap() {
-            assert!(chunk.len() <= ARTIFACT_CHUNK_BYTES);
+            assert!(chunk.len() <= BINARY_TRANSFER_CHUNK_BYTES);
             result.extend_from_slice(&chunk);
         }
         assert_eq!(result, bytes);

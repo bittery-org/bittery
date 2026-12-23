@@ -49,21 +49,20 @@ async function foreignDatabase(name: string): Promise<void> {
 	request.result.close();
 }
 
-for (const name of ["bittery_replica", "bittery_attachment_artifacts"])
-	test(`an unreadable ${name} stops the start and a reset replaces it`, async () => {
-		await foreignDatabase(name);
-		const storage = tab();
-		await expect(storage.open()).rejects.toMatchObject({
-			code: "STORAGE_UNAVAILABLE",
-		});
-		await storage.claim();
-		await storage.recreate();
-		expect(await indexedDB.databases()).toEqual([]);
-		await storage.open();
-		expect(held).toEqual(["shared"]);
-		await storage.close();
-		expect(held).toEqual([]);
+test("an unreadable database stops the start and a reset replaces it", async () => {
+	await foreignDatabase("bittery_replica");
+	const storage = tab();
+	await expect(storage.open()).rejects.toMatchObject({
+		code: "STORAGE_UNAVAILABLE",
 	});
+	await storage.claim();
+	await storage.recreate();
+	expect(await indexedDB.databases()).toEqual([]);
+	await storage.open();
+	expect(held).toEqual(["shared"]);
+	await storage.close();
+	expect(held).toEqual([]);
+});
 
 test("a reset waits for every other tab and keeps new ones out", async () => {
 	const other = tab();

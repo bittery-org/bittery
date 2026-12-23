@@ -16,6 +16,7 @@ pub(super) async fn create_attachment_upload(
         &auth.session.user_id,
         vault::CreateAttachmentUploadInput {
             item_id,
+            vault_id: body.vault_id,
             file_name: body.file_name,
             content_type: body.content_type,
             file_size: body.file_size,
@@ -46,6 +47,7 @@ pub(super) async fn create_attachment(
         auth.effective_client_id().as_deref(),
         vault::CreateAttachmentInput {
             item_id,
+            vault_id: body.vault_id,
             attachment_id: body.attachment_id,
             storage_key: body.storage_key,
             encrypted_attachment_key: body.encrypted_attachment_key,
@@ -144,6 +146,7 @@ pub(super) async fn update_attachment(
         auth.effective_client_id().as_deref(),
         vault::UpdateAttachmentInput {
             attachment_id,
+            vault_id: body.vault_id,
             encrypted_name: body.encrypted_name,
             encryption_iv: body.encryption_iv,
             encryption_algorithm: body.encryption_algorithm,

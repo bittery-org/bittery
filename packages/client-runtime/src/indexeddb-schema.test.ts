@@ -1,12 +1,11 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
-import { openAttachmentArtifactDatabase } from "./indexeddb-attachment-artifact-executor-internal";
 import { IndexedDbReplicaExecutor } from "./indexeddb-executor.ts";
 import { openReplicaDatabase } from "./indexeddb-executor-internal";
 import { createTestIndexedDbReplicaExecutor } from "./testing/index.ts";
 
 const databaseName = "bittery_replica";
-const currentReplicaVersion = 11;
+const currentReplicaVersion = 12;
 let factory: IDBFactory;
 function installFactory() {
 	factory = new IDBFactory();
@@ -86,7 +85,6 @@ test("a blocked open reports storage unavailable and waits for explicit retry", 
 
 for (const [name, current, open] of [
 	["replica", currentReplicaVersion, openReplicaDatabase],
-	["attachment", 3, openAttachmentArtifactDatabase],
 ] as const) {
 	test(`${name} refuses every other database version without changing it`, async () => {
 		for (const version of [1, current - 1, current + 1, 99]) {
@@ -171,8 +169,8 @@ test("the current replica layout refuses extra indexes without changing stored r
 });
 
 test("every schema creation failure leaves no partially created database", async () => {
-	// One heads store, ten record stores and their Account indexes.
-	for (let boundary = 1; boundary <= 21; boundary += 1) {
+	// One heads store, eight record stores and their Account indexes.
+	for (let boundary = 1; boundary <= 17; boundary += 1) {
 		installFactory();
 		const executor = createTestIndexedDbReplicaExecutor({
 			failAfterSchemaWrite: boundary,

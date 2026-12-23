@@ -1310,7 +1310,7 @@ async fn seed_account_deletion_attachment(
     vault: &str,
     user: &str,
 ) {
-    query("INSERT INTO item_attachment (id, item_id, vault_id, storage_key, encrypted_name, encrypted_content_type, encryption_iv, encrypted_content_type_iv, file_size, uploaded_by, encrypted_attachment_key, attachment_key_iv, attachment_key_algorithm) VALUES ($1, $2, $3, 'fixture-storage', 'encrypted-name', 'encrypted-type', 'name-iv', 'type-iv', 3, $4, 'wrapped-key', 'key-iv', 'AES-GCM-AAD-V1')")
+    query("INSERT INTO item_attachment (id, item_id, vault_id, blob_vault_id, storage_key, encrypted_name, encrypted_content_type, encryption_iv, encrypted_content_type_iv, file_size, uploaded_by, encrypted_attachment_key, attachment_key_iv, attachment_key_algorithm) VALUES ($1, $2, $3, $3, 'fixture-storage', 'encrypted-name', 'encrypted-type', 'name-iv', 'type-iv', 3, $4, 'wrapped-key', 'key-iv', 'AES-GCM-AAD-V1')")
         .bind(attachment).bind(item).bind(vault).bind(user).execute(pool).await.unwrap();
 }
 

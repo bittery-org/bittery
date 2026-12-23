@@ -10,6 +10,7 @@ import {
 	encodeAttachmentBlobEnvelope,
 	encryptAttachmentParts,
 	parseAttachmentBlobEnvelope,
+	storedAttachmentScope,
 	unwrapAttachmentKey,
 } from "./attachment-crypto";
 import type { VaultCrypto } from "./vault-crypto";
@@ -158,12 +159,7 @@ export class CrossAccountItemCommandExecutor {
 					`Failed to download attachment ${attachment.id} during cross-account move.`,
 				);
 			const blobEnvelope = parseAttachmentBlobEnvelope(await response.text());
-			const sourceScope = {
-				vaultId: input.sourceVaultId,
-				attachmentId: attachment.id,
-				userId: attachment.uploadedBy,
-				envelopeVersion: attachment.envelopeVersion,
-			};
+			const sourceScope = storedAttachmentScope(attachment);
 			const sourceAttachmentKey = await unwrapAttachmentKey(
 				this.options.vaultCrypto,
 				input.sourceVaultKey,
@@ -191,12 +187,14 @@ export class CrossAccountItemCommandExecutor {
 
 			const { data: upload } =
 				await input.targetClient.attachments.createUpload(input.targetItemId, {
+					vaultId: input.targetVaultId,
 					fileName: `${globalThis.crypto?.randomUUID?.() ?? Date.now()}.enc`,
 					contentType: "application/octet-stream",
 					fileSize: attachment.fileSize,
 				});
 			const targetScope = {
 				vaultId: input.targetVaultId,
+				blobVaultId: input.targetVaultId,
 				attachmentId: upload.attachmentId,
 				userId: input.targetUserId,
 				envelopeVersion: 1,
@@ -225,6 +223,7 @@ export class CrossAccountItemCommandExecutor {
 				await input.targetClient.attachments.create(
 					input.targetItemId,
 					{
+						vaultId: input.targetVaultId,
 						attachmentId: upload.attachmentId,
 						storageKey: upload.key,
 						...targetAttachment.encryptedAttachmentKey,

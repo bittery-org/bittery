@@ -19,8 +19,7 @@ use crate::{
     platform_storage::SerializedPlatformStorageExecutor,
     protocol::Incarnation,
     replica::{
-        InMemoryReplica, ObservedOutcome, OperationOutcomeResult, ReplicaPersistence,
-        ReplicaPersistenceRequest, SerializedReplicaExecutor,
+        InMemoryReplica, ReplicaPersistence, ReplicaPersistenceRequest, SerializedReplicaExecutor,
     },
     server_contract::{
         AuthVaultKeyResponse, LoginUserResponse, TravelModeResponse, VaultRole, VaultType,
@@ -3574,36 +3573,11 @@ async fn restart_from_durable_replica_reads_offline_after_online_unlock() {
     else {
         panic!("expected SignedIn");
     };
-    let RuntimeResponse::Accepted {
-        operation_id: share_operation_id,
-        ..
-    } = first
-        .request(
-            RuntimeRequest::CreateShare {
-                account_id: account_id.clone(),
-                item_id: "item-1".into(),
-                draft: crate::CreateShareDraft {
-                    access_mode: crate::ShareAccessMode::Anyone,
-                    expires_in: crate::ShareExpiration::SevenDays,
-                    is_one_time_use: false,
-                    allowed_emails: Vec::new(),
-                },
-            },
-            RequestCancellation::new(),
-        )
-        .await
-        .unwrap()
-    else {
-        panic!("expected Share acceptance");
-    };
-    let accepted = first.replica.snapshot(&account_id).unwrap();
-    let immutable_share_bytes = accepted.operations[0].request.body.clone();
-    assert_eq!(accepted.share_capabilities.len(), 1);
     first.close().await;
 
     let restored = Runtime::with_configured_serialized_executors(
-        replica.clone(),
-        platform.clone(),
+        replica,
+        platform,
         http.clone(),
         AuthClientConfig::new(
             "client-routing".into(),
@@ -3624,101 +3598,10 @@ async fn restart_from_durable_replica_reads_offline_after_online_unlock() {
         )
         .await
         .unwrap();
-    let recovered = restored.replica.snapshot(&account_id).unwrap();
-    assert_eq!(recovered.operations[0].request.body, immutable_share_bytes);
-    let capability = recovered
-        .share_capabilities
-        .iter()
-        .find(|capability| capability.operation_id == share_operation_id)
-        .unwrap();
-    let live_muk = restored
-        .copy_live_master_unlock_key(&account_id, &recovered.incarnation)
-        .unwrap();
-    assert!(bittery_crypto_core::decrypt_share_capability(
-        &bittery_crypto_core::EncryptedData {
-            ciphertext: capability.ciphertext.clone(),
-            iv: capability.iv.clone(),
-            algorithm: capability.algorithm.clone(),
-        },
-        live_muk.as_slice(),
-        &bittery_crypto_core::ShareCapabilityAadContext::new(
-            account_id.as_str().into(),
-            share_operation_id.clone(),
-        )
-        .unwrap(),
-    )
-    .is_ok());
-    let operation = recovered
-        .operations
-        .iter()
-        .find(|operation| operation.operation_id == share_operation_id)
-        .unwrap()
-        .clone();
-    let reconciled = restored
-        .replica
-        .execute_recomputing(GuardedCommitPlan::new(
-            account_id.clone(),
-            recovered.incarnation,
-            recovered.revision,
-            recovered.lock_epoch,
-            vec![PlanMutation::ReconcileShareOutcome {
-                outcome: ObservedOutcome {
-                    operation_id: share_operation_id.clone(),
-                    request_fingerprint: operation.request_fingerprint,
-                    result: OperationOutcomeResult::ShareApplied {
-                        share_link_id: "share-link-after-restart".into(),
-                        base_share_url: "https://app.example.test/share/".into(),
-                        expires_at: "2099-01-02T03:04:05Z".into(),
-                    },
-                },
-            }],
-        ))
-        .await
-        .unwrap();
-    let RecomputedPlanResult::Applied { snapshot } = reconciled else {
-        panic!("Share reconciliation must commit");
-    };
-    restored.replica.cache(snapshot);
-    restored.close().await;
-
-    let restored_again = Runtime::with_configured_serialized_executors(
-        replica,
-        platform,
-        http.clone(),
-        AuthClientConfig::new(
-            "client-routing".into(),
-            ClientPlatform::Desktop,
-            "0.5.2-test".into(),
-        )
-        .unwrap(),
-    );
-    restored_again.open().await.unwrap();
-    restored_again
-        .request(
-            quick_unlock_request(account_id.as_str()),
-            RequestCancellation::new(),
-        )
-        .await
-        .unwrap();
-    let RuntimeProjection::PendingShareResults(pending) = restored_again
-        .projection(&ObservationRequest::PendingShareResults {
-            account_id: account_id.clone(),
-        })
-        .unwrap()
-        .projection
-    else {
-        panic!("expected PendingShareResults after Quick Unlock");
-    };
-    assert_eq!(pending.results.len(), 1);
-    assert_eq!(pending.results[0].operation_id, share_operation_id);
-    assert!(pending.results[0]
-        .share_url
-        .starts_with("https://app.example.test/share/"));
-    assert!(pending.results[0].share_url.contains('#'));
     http.disconnect();
     http.clear_requests();
     let sink = Arc::new(Sink::default());
-    let _items = restored_again
+    let _items = restored
         .observe(
             ObservationRequest::Items {
                 account_id: account_id.clone(),
@@ -4298,7 +4181,6 @@ fn last_status_access(sink: &Sink, account_id: &AccountId) -> Option<AccountAcce
             RuntimeProjection::Items(_)
             | RuntimeProjection::VaultExport(_)
             | RuntimeProjection::TravelMode(_)
-            | RuntimeProjection::PendingShareResults(_)
             | RuntimeProjection::WritableVaultCatalog(_)
             | RuntimeProjection::Operations(_) => None,
         })?

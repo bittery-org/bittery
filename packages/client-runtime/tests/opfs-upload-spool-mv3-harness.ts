@@ -21,10 +21,8 @@ declare global {
 
 const chromiumScope = {
 	accountId: "chromium-account",
-	operationId: "chromium-operation",
 	attachmentId: "chromium-attachment",
-	artifactId: "chromium-artifact",
-	generation: "chromium-generation",
+	transferId: "chromium-transfer",
 };
 
 globalThis.runOpfsUploadSpoolNetworkTest = async (

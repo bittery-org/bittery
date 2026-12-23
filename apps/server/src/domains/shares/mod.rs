@@ -129,11 +129,6 @@ public_share_access_shape!(service_struct {
     pub struct PublicShareAccessResponse
 });
 
-struct VisibleShareLink {
-    link: DbShareLinkRow,
-    actor_role: VaultRole,
-}
-
 struct PublicShareLinkDetails {
     link: DbPublicShareLinkRow,
     allowed_emails: Vec<DbShareLinkAllowedEmailRow>,
@@ -205,36 +200,17 @@ pub(crate) async fn list_share_links_by_item(
     })
 }
 
+/// Whoever sees a link may end it: its creator, and every owner or admin of the Vault.
 pub(crate) async fn revoke_share_link(
     pool: &PgPool,
     user_id: &str,
     input: LinkIdInput,
 ) -> Result<SuccessResponse, AppError> {
-    let visible_link = load_visible_share_link(pool, &input.link_id, user_id).await?;
-    let Some(visible_link) = visible_link else {
+    if load_visible_share_link(pool, &input.link_id, user_id)
+        .await?
+        .is_none()
+    {
         return Err(AppError::not_found("Share link not found"));
-    };
-
-    let creator_role = query_scalar::<_, Option<VaultRole>>(
-        "SELECT role::text AS role FROM vault_key WHERE vault_id = $1 AND user_id = $2 LIMIT 1",
-    )
-    .bind(&visible_link.link.vault_id)
-    .bind(&visible_link.link.created_by_id)
-    .fetch_one(pool)
-    .await
-    .map_err(|error| database_error(error, "Failed to load share link creator role"))?
-    .unwrap_or(VaultRole::Member);
-
-    let revoker_outranks_creator = match visible_link.actor_role {
-        VaultRole::Owner => true,
-        VaultRole::Admin => creator_role != VaultRole::Owner,
-        VaultRole::Member => visible_link.link.created_by_id == user_id,
-        VaultRole::ReadOnly => false,
-    };
-    if !revoker_outranks_creator {
-        return Err(AppError::forbidden(
-            "You do not have permission to revoke this link",
-        ));
     }
 
     query("UPDATE share_link SET status = 'revoked' WHERE id = $1")
@@ -634,11 +610,12 @@ pub(crate) async fn verify_email_and_access(
     })
 }
 
+/// The link, if this User is in the Vault of its Item and made it or manages the Vault.
 async fn load_visible_share_link(
     pool: &PgPool,
     link_id: &str,
     actor_user_id: &str,
-) -> Result<Option<VisibleShareLink>, AppError> {
+) -> Result<Option<DbShareLinkRow>, AppError> {
     let link = query_as::<_, DbShareLinkRow>(
 		"SELECT sl.id, sl.item_id, sl.created_by_id, sl.status::text AS status, sl.access_mode::text AS access_mode, sl.is_one_time_use, sl.access_count, sl.max_access_count, sl.expires_at, sl.created_at, sl.last_accessed_at, i.vault_id FROM share_link sl INNER JOIN item i ON i.id = sl.item_id WHERE sl.id = $1 LIMIT 1",
 	)
@@ -664,11 +641,7 @@ async fn load_visible_share_link(
         return Ok(None);
     };
     let can_view = actor_role.can_manage() || link.created_by_id == actor_user_id;
-    if !can_view {
-        return Ok(None);
-    }
-
-    Ok(Some(VisibleShareLink { link, actor_role }))
+    Ok(can_view.then_some(link))
 }
 
 /// `token` is the caller-supplied plaintext; both query variants below compare its

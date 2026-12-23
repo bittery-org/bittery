@@ -95,7 +95,6 @@ impl Runtime {
             request_fingerprint: create_vault_fingerprint(&request.path, &request.body),
             request,
             accepted_item_category: None,
-            attachment_move_recovery: None,
             scheduling: OperationSchedulingState::default(),
         };
         let replica_revision = self.commit_vault_operation(snapshot, operation).await?;

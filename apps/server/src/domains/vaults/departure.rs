@@ -15,7 +15,8 @@ use crate::{
 /// has decided that the actor may do this.
 ///
 /// Nothing here depends on keys or Items, so nothing about them can refuse or delay it. The User
-/// may have kept a copy of the key, so each Vault is due for a new one.
+/// may have kept a copy of the key, so each Vault is due for a new one. Links to Items that the User
+/// shared end too, because the User can no longer revoke them.
 pub(crate) async fn end_vault_access(
     transaction: &mut Transaction<'_, Postgres>,
     actor_id: &str,
@@ -29,6 +30,12 @@ pub(crate) async fn end_vault_access(
         .execute(&mut **transaction)
         .await
         .map_err(|error| database_error(error, "Failed to end Vault access"))?;
+    query("UPDATE share_link SET status = 'revoked' FROM item WHERE item.id = share_link.item_id AND item.vault_id = ANY($2) AND share_link.created_by_id = $1 AND share_link.status = 'active'")
+        .bind(user_id)
+        .bind(vault_ids)
+        .execute(&mut **transaction)
+        .await
+        .map_err(|error| database_error(error, "Failed to end share links"))?;
     // Every Vault keeps an owner: the one who stays, or else the Member with the highest role. The
     // enum order of `vault_role` runs from owner down to read-only.
     let handovers: Vec<(String, String)> = query_as("UPDATE vault_key SET role = 'owner' WHERE role <> 'owner' AND id IN (SELECT DISTINCT ON (vault_id) id FROM vault_key WHERE vault_id = ANY($1) ORDER BY vault_id, role, created_at, id) RETURNING vault_id, user_id")

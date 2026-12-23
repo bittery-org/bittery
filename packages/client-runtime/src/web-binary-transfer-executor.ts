@@ -11,9 +11,8 @@ export class WebBinaryTransferExecutor {
 
 	invoke(
 		controlRequestJson: string,
-		binaryChunk?: Uint8Array,
 	): Promise<{ controlResponseJson: string; bytes?: ArrayBuffer }> {
-		return this.#executor.invoke(controlRequestJson, binaryChunk);
+		return this.#executor.invoke(controlRequestJson);
 	}
 	beginForegroundUpload(
 		accountId: string,

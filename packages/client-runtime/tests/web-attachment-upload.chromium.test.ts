@@ -114,7 +114,8 @@ describe("Attachment Upload joined production path in actual Chromium", () => {
 					attachmentAuthority = {
 						id: metadata.attachmentId,
 						itemId: "item-existing",
-						vaultId: "vault-1",
+						vaultId: metadata.vaultId,
+						blobVaultId: metadata.vaultId,
 						storageKey: metadata.storageKey,
 						encryptedName: metadata.encryptedName,
 						encryptionIv: metadata.encryptionIv,

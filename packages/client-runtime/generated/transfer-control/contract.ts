@@ -138,30 +138,6 @@ url: string
 transferId: string
 type: "readDownloadChunk"
 } | {
-accountId: string
-artifactId: string
-attachmentId: string
-byteLength: string
-ciphertextSha256: string
-generation: string
-/**
- * @maxItems 64
- */
-headers: TransferHeaderControl[]
-maxChunkBytes: number
-operationId: string
-transferId: string
-type: "beginUpload"
-url: string
-} | {
-byteLength: number
-chunkSha256: string
-transferId: string
-type: "writeUploadChunk"
-} | {
-transferId: string
-type: "finishUpload"
-} | {
 transferId: string
 type: "cancelTransfer"
 } | {
@@ -178,12 +154,6 @@ chunkSha256: string
 type: "downloadChunk"
 } | {
 type: "downloadFinished"
-} | {
-type: "uploadBegun"
-} | {
-type: "uploadChunkAccepted"
-} | {
-type: "uploadFinished"
 } | {
 type: "accountDeleted"
 } | {

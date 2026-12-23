@@ -100,10 +100,6 @@ impl ApiError {
         )
     }
 
-    pub(crate) fn conflict(code: ErrorCode, detail: impl Into<String>) -> Self {
-        Self::new(StatusCode::CONFLICT, code, "Conflict", detail, false)
-    }
-
     pub(crate) fn not_found(code: ErrorCode, detail: impl Into<String>) -> Self {
         Self::new(StatusCode::NOT_FOUND, code, "Not found", detail, false)
     }
@@ -264,34 +260,6 @@ impl From<AppError> for ApiError {
                 "Conflict",
                 error.message,
                 true,
-            ),
-            AppErrorCode::AttachmentStagingBusy => (
-                StatusCode::CONFLICT,
-                ErrorCode::AttachmentStagingBusy,
-                "Attachment staging busy",
-                error.message,
-                false,
-            ),
-            AppErrorCode::AttachmentStagingIncomplete => (
-                StatusCode::CONFLICT,
-                ErrorCode::AttachmentStagingIncomplete,
-                "Attachment Move staging incomplete",
-                error.message,
-                false,
-            ),
-            AppErrorCode::AttachmentStagingMismatch => (
-                StatusCode::CONFLICT,
-                ErrorCode::AttachmentStagingMismatch,
-                "Attachment Move staging mismatch",
-                error.message,
-                false,
-            ),
-            AppErrorCode::AttachmentAuthorityStale => (
-                StatusCode::CONFLICT,
-                ErrorCode::AttachmentAuthorityStale,
-                "Attachment staging authority stale",
-                error.message,
-                false,
             ),
             AppErrorCode::AttachmentQuotaExceeded => (
                 StatusCode::FORBIDDEN,

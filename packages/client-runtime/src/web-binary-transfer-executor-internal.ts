@@ -12,7 +12,16 @@ import {
 	inspectUint8ArrayIntrinsic,
 	wipeBinaryIntrinsic,
 } from "./binary-intrinsics";
-import { OpfsUploadSpoolRoot } from "./opfs-upload-spool-internal";
+import {
+	OpfsUploadSpoolRoot,
+	type OpfsUploadSpoolScope,
+} from "./opfs-upload-spool-internal";
+
+const MAX_UPLOAD_CHUNK_BYTES = 262_144;
+// An S3 service refuses every x-amz header that its URL does not sign.
+const UPLOAD_HEADERS = [
+	{ name: "content-type", value: "application/octet-stream" },
+];
 
 export type BinaryTransferFetch = (
 	input: RequestInfo | URL,
@@ -42,26 +51,21 @@ interface DownloadSession {
 	pending: Uint8Array | undefined;
 }
 
-interface UploadSession {
-	readonly controller: AbortController;
-	readonly chunks: UploadChunkQueue;
-	readonly result: Promise<TransferControlResponse>;
-	readonly maxChunkBytes: number;
-	readonly expectedBytes: bigint;
-	writtenBytes: bigint;
-}
-
 export type { ForegroundUploadOutcome } from "../generated/transfer-control/contract";
 
 interface ForegroundUploadSession {
 	readonly controller: AbortController;
 	readonly chunks: UploadChunkQueue;
 	readonly result: Promise<UploadAttemptOutcome>;
-	readonly maxChunkBytes: number;
 	readonly expectedBytes: bigint;
 	writtenBytes: bigint;
-	readonly request: Extract<TransferControlRequest, { type: "beginUpload" }>;
+	readonly request: UploadRequest;
 	abortTask?: Promise<void>;
+}
+
+interface UploadRequest {
+	readonly spool: OpfsUploadSpoolScope;
+	readonly url: string;
 }
 
 type UploadAttemptOutcome =
@@ -80,7 +84,6 @@ export class ConfigurableWebBinaryTransferExecutor {
 	readonly #fetch: BinaryTransferFetch;
 	#spoolRoot: Promise<UploadSpool> | undefined;
 	readonly #downloads = new Map<string, DownloadSession>();
-	readonly #uploads = new Map<string, UploadSession>();
 	readonly #foregroundUploads = new Map<string, ForegroundUploadSession>();
 	#closed = false;
 
@@ -109,20 +112,9 @@ export class ConfigurableWebBinaryTransferExecutor {
 		const transferId = `foreground-${globalThis.crypto.randomUUID()}`;
 		const controller = new AbortController();
 		const chunks = new UploadChunkQueue();
-		const request = {
-			type: "beginUpload" as const,
-			transferId,
-			accountId,
-			operationId: transferId,
-			attachmentId,
-			artifactId: transferId,
-			generation: "1",
+		const request: UploadRequest = {
+			spool: { accountId, attachmentId, transferId },
 			url,
-			// An S3 service refuses every x-amz header that its URL does not sign.
-			headers: [{ name: "content-type", value: "application/octet-stream" }],
-			ciphertextSha256: "0".repeat(64),
-			byteLength: String(expectedByteLength),
-			maxChunkBytes: 262_144,
 		};
 		const result = this.#runUpload(
 			request,
@@ -136,7 +128,6 @@ export class ConfigurableWebBinaryTransferExecutor {
 			chunks,
 			result,
 			request,
-			maxChunkBytes: 262_144,
 			expectedBytes: BigInt(expectedByteLength),
 			writtenBytes: 0n,
 		});
@@ -154,7 +145,7 @@ export class ConfigurableWebBinaryTransferExecutor {
 			view === undefined ||
 			!view.hasOnlyIndexedOwnData ||
 			view.byteLength === 0 ||
-			view.byteLength > session.maxChunkBytes ||
+			view.byteLength > MAX_UPLOAD_CHUNK_BYTES ||
 			session.writtenBytes + BigInt(view.byteLength) > session.expectedBytes
 		) {
 			wipeBinaryIntrinsic(bytes);
@@ -175,7 +166,6 @@ export class ConfigurableWebBinaryTransferExecutor {
 			!/^[0-9a-f]{64}$/.test(ciphertextSha256)
 		)
 			throw new BinaryTransferInvocationError();
-		session.request.ciphertextSha256 = ciphertextSha256;
 		session.chunks.close();
 		const result = await session.result;
 		if (
@@ -196,15 +186,7 @@ export class ConfigurableWebBinaryTransferExecutor {
 			session.chunks.fail(new BinaryTransferInvocationError());
 			session.abortTask = (async () => {
 				await session.result.catch(() => undefined);
-				await this.#cleanSpool((spool) =>
-					spool.cleanup({
-						accountId: session.request.accountId,
-						operationId: session.request.operationId,
-						attachmentId: session.request.attachmentId,
-						artifactId: session.request.artifactId,
-						generation: session.request.generation,
-					}),
-				);
+				await this.#cleanSpool((spool) => spool.cleanup(session.request.spool));
 				if (this.#foregroundUploads.get(transferId) === session)
 					this.#foregroundUploads.delete(transferId);
 			})();
@@ -219,7 +201,6 @@ export class ConfigurableWebBinaryTransferExecutor {
 
 	async invoke(
 		controlRequestJson: string,
-		binaryChunk?: Uint8Array,
 	): Promise<BinaryTransferInvocationResult> {
 		if (this.#closed) throw new BinaryTransferInvocationError();
 		const request = parseRequest(controlRequestJson);
@@ -235,17 +216,8 @@ export class ConfigurableWebBinaryTransferExecutor {
 				bytes = result.bytes;
 				break;
 			}
-			case "beginUpload":
-				response = this.#beginUpload(request);
-				break;
-			case "writeUploadChunk":
-				response = await this.#writeUploadChunk(request, binaryChunk);
-				break;
-			case "finishUpload":
-				response = await this.#finishUpload(request.transferId);
-				break;
 			case "cancelTransfer":
-				await this.#cancel(request.transferId);
+				this.#abort(request.transferId);
 				response = { type: "cancelled" };
 				break;
 			case "deleteAccount":
@@ -268,19 +240,13 @@ export class ConfigurableWebBinaryTransferExecutor {
 	async close(): Promise<void> {
 		if (this.#closed) return;
 		this.#closed = true;
-		const activeUploads = [...this.#uploads.values()];
-		for (const transferId of [
-			...this.#downloads.keys(),
-			...this.#uploads.keys(),
-		]) {
+		for (const transferId of [...this.#downloads.keys()])
 			this.#abort(transferId);
-		}
-		await Promise.all([
-			...activeUploads.map((upload) => upload.result.catch(() => undefined)),
-			...[...this.#foregroundUploads.keys()].map((transferId) =>
+		await Promise.all(
+			[...this.#foregroundUploads.keys()].map((transferId) =>
 				this.abortForegroundUpload(transferId),
 			),
-		]);
+		);
 	}
 
 	async #openDownload(
@@ -421,112 +387,8 @@ export class ConfigurableWebBinaryTransferExecutor {
 		}
 	}
 
-	#beginUpload(
-		request: Extract<TransferControlRequest, { type: "beginUpload" }>,
-	): TransferControlResponse {
-		this.#assertUnused(request.transferId);
-		const expectedBytes = decimal(request.byteLength);
-		const expectedByteLength = safeNumber(expectedBytes);
-		const headers = uploadHeaders(
-			request.headers,
-			request.ciphertextSha256,
-			request.byteLength,
-		);
-		const controller = new AbortController();
-		const chunks = new UploadChunkQueue();
-		const result = this.#runUpload(
-			{ ...request, headers },
-			expectedByteLength,
-			controller,
-			chunks,
-		).then((outcome): TransferControlResponse => {
-			switch (outcome.type) {
-				case "uploaded":
-					return { type: "uploadFinished" };
-				case "rejected":
-					return { type: "httpFailure", status: outcome.status };
-				case "ambiguous":
-					return { type: "networkFailure" };
-				case "cancelled":
-					return { type: "cancelled" };
-				case "notDispatched":
-					throw new BinaryTransferInvocationError();
-			}
-		});
-		void result.catch((error) => chunks.fail(error));
-		this.#uploads.set(request.transferId, {
-			controller,
-			chunks,
-			result,
-			maxChunkBytes: request.maxChunkBytes,
-			expectedBytes,
-			writtenBytes: 0n,
-		});
-		return { type: "uploadBegun" };
-	}
-
-	async #writeUploadChunk(
-		request: Extract<TransferControlRequest, { type: "writeUploadChunk" }>,
-		bytes: Uint8Array | undefined,
-	): Promise<TransferControlResponse> {
-		const session = this.#uploads.get(request.transferId);
-		if (session === undefined || !(bytes instanceof Uint8Array))
-			throw new BinaryTransferInvocationError();
-		if (
-			bytes.byteLength !== request.byteLength ||
-			bytes.byteLength === 0 ||
-			bytes.byteLength > session.maxChunkBytes
-		) {
-			this.#abort(request.transferId, session);
-			throw new BinaryTransferInvocationError();
-		}
-		const chunkSha256 = await sha256(bytes);
-		if (this.#uploads.get(request.transferId) !== session) {
-			return { type: "cancelled" };
-		}
-		if (chunkSha256 !== request.chunkSha256) {
-			this.#abort(request.transferId, session);
-			throw new BinaryTransferInvocationError();
-		}
-		const total = session.writtenBytes + BigInt(bytes.byteLength);
-		if (total > session.expectedBytes) {
-			this.#abort(request.transferId, session);
-			throw new BinaryTransferInvocationError();
-		}
-		session.writtenBytes = total;
-		try {
-			await session.chunks.push(Uint8Array.from(bytes));
-		} catch (error) {
-			if (this.#uploads.get(request.transferId) !== session)
-				return { type: "cancelled" };
-			throw error;
-		}
-		if (this.#uploads.get(request.transferId) !== session)
-			return { type: "cancelled" };
-		return { type: "uploadChunkAccepted" };
-	}
-
-	async #finishUpload(transferId: string): Promise<TransferControlResponse> {
-		const session = this.#uploads.get(transferId);
-		if (session === undefined) throw new BinaryTransferInvocationError();
-		if (session.writtenBytes !== session.expectedBytes) {
-			this.#abort(transferId);
-			throw new BinaryTransferInvocationError();
-		}
-		session.chunks.close();
-		try {
-			const response = await session.result;
-			this.#deleteUpload(transferId, session);
-			return response;
-		} catch {
-			this.#deleteUpload(transferId, session);
-			if (session.controller.signal.aborted) return { type: "cancelled" };
-			throw new BinaryTransferInvocationError();
-		}
-	}
-
 	async #runUpload(
-		request: Extract<TransferControlRequest, { type: "beginUpload" }>,
+		request: UploadRequest,
 		expectedByteLength: number,
 		controller: AbortController,
 		chunks: UploadChunkQueue,
@@ -536,15 +398,9 @@ export class ConfigurableWebBinaryTransferExecutor {
 		try {
 			const spoolRoot = await this.#spool();
 			await spoolRoot.withUploadFile(
-				{
-					accountId: request.accountId,
-					operationId: request.operationId,
-					attachmentId: request.attachmentId,
-					artifactId: request.artifactId,
-					generation: request.generation,
-				},
+				request.spool,
 				expectedByteLength,
-				request.maxChunkBytes,
+				MAX_UPLOAD_CHUNK_BYTES,
 				chunks,
 				async (file) => {
 					const fetchPolicy: RequestInit = {
@@ -559,13 +415,11 @@ export class ConfigurableWebBinaryTransferExecutor {
 					try {
 						browserRequest = new Request(request.url, {
 							method: "PUT",
-							headers: headerEntries(request.headers),
+							headers: headerEntries(UPLOAD_HEADERS),
 							body: file,
 							...fetchPolicy,
 						});
-						assertHeadersPreserved(request.headers, browserRequest.headers);
-						if (browserRequest.headers.has("content-length"))
-							throw new BinaryTransferInvocationError();
+						assertHeadersPreserved(UPLOAD_HEADERS, browserRequest.headers);
 					} catch {
 						throw new BinaryTransferInvocationError();
 					}
@@ -635,43 +489,21 @@ export class ConfigurableWebBinaryTransferExecutor {
 	}
 
 	#assertUnused(transferId: string): void {
-		if (this.#downloads.has(transferId) || this.#uploads.has(transferId)) {
+		if (this.#downloads.has(transferId))
 			throw new BinaryTransferInvocationError();
-		}
 	}
 
-	async #cancel(transferId: string): Promise<void> {
-		const upload = this.#uploads.get(transferId);
-		this.#abort(transferId);
-		await upload?.result.catch(() => undefined);
-	}
-
-	#abort(transferId: string, expectedUpload?: UploadSession): void {
+	#abort(transferId: string): void {
 		const download = this.#downloads.get(transferId);
-		if (download !== undefined && expectedUpload === undefined) {
-			this.#deleteDownload(transferId, download);
-			download.controller.abort();
-			void download.reader?.cancel().catch(() => undefined);
-		}
-		const upload = this.#uploads.get(transferId);
-		if (
-			upload !== undefined &&
-			(expectedUpload === undefined || upload === expectedUpload)
-		) {
-			this.#deleteUpload(transferId, upload);
-			upload.controller.abort();
-			upload.chunks.fail(new BinaryTransferInvocationError());
-		}
+		if (download === undefined) return;
+		this.#deleteDownload(transferId, download);
+		download.controller.abort();
+		void download.reader?.cancel().catch(() => undefined);
 	}
 
 	#deleteDownload(transferId: string, session: DownloadSession): void {
 		if (this.#downloads.get(transferId) === session)
 			this.#downloads.delete(transferId);
-	}
-
-	#deleteUpload(transferId: string, session: UploadSession): void {
-		if (this.#uploads.get(transferId) === session)
-			this.#uploads.delete(transferId);
 	}
 }
 
@@ -777,12 +609,6 @@ function decimal(value: string): bigint {
 	return BigInt(value);
 }
 
-function safeNumber(value: bigint): number {
-	if (value > BigInt(Number.MAX_SAFE_INTEGER))
-		throw new BinaryTransferInvocationError();
-	return Number(value);
-}
-
 function headerEntries(
 	headers: readonly { name: string; value: string }[],
 ): [string, string][] {
@@ -809,32 +635,6 @@ function assertHeadersPreserved(
 		if (values.get(name.toLowerCase()) !== value)
 			throw new BinaryTransferInvocationError();
 	}
-}
-
-function uploadHeaders(
-	headers: readonly { name: string; value: string }[],
-	digest: string,
-	byteLength: string,
-): { name: string; value: string }[] {
-	headerEntries(headers);
-	const values = new Map(
-		headers.map(({ name, value }) => [name.toLowerCase(), value]),
-	);
-	const checksum = btoa(
-		String.fromCharCode(
-			...(digest.match(/.{2}/g) ?? []).map((byte) => Number.parseInt(byte, 16)),
-		),
-	);
-	if (
-		(values.get("content-length") ?? byteLength) !== byteLength ||
-		values.get("content-type") !== "application/octet-stream" ||
-		values.get("x-amz-checksum-sha256") !== checksum
-	) {
-		throw new BinaryTransferInvocationError();
-	}
-	// Fetch owns this forbidden header. The checked OPFS File supplies exactly the signed length;
-	// all other invocation headers must survive Request construction byte for byte.
-	return headers.filter(({ name }) => name.toLowerCase() !== "content-length");
 }
 
 async function sha256(bytes: Uint8Array): Promise<string> {

@@ -1023,6 +1023,26 @@
         "shared"
       ]
     },
+    "CreatedShareLink": {
+      "description": "A new share link. `share_url` opens the shared Item, and no other copy of it exists.",
+      "type": "object",
+      "properties": {
+        "expiresAt": {
+          "type": "string"
+        },
+        "shareLinkId": {
+          "type": "string"
+        },
+        "shareUrl": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "shareLinkId",
+        "shareUrl",
+        "expiresAt"
+      ]
+    },
     "CreditCardItemData": {
       "type": "object",
       "properties": {
@@ -1595,10 +1615,6 @@
         "INVALID_OPERATION_ID",
         "OPERATION_ID_REUSED",
         "OPERATION_OUTCOME_NOT_FOUND",
-        "ATTACHMENT_STAGING_INCOMPLETE",
-        "ATTACHMENT_STAGING_MISMATCH",
-        "ATTACHMENT_STAGING_BUSY",
-        "ATTACHMENT_AUTHORITY_STALE",
         "ATTACHMENT_QUOTA_EXCEEDED"
       ]
     },
@@ -2513,22 +2529,6 @@
           "type": "object",
           "properties": {
             "accountId": {
-              "type": "string"
-            },
-            "type": {
-              "type": "string",
-              "const": "pendingShareResults"
-            }
-          },
-          "required": [
-            "type",
-            "accountId"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "accountId": {
               "type": [
                 "string",
                 "null"
@@ -2609,7 +2609,6 @@
         "restoreItem",
         "moveItem",
         "permanentlyDeleteItem",
-        "createShare",
         "importItems"
       ]
     },
@@ -2770,56 +2769,6 @@
       "required": [
         "password",
         "changedAt"
-      ]
-    },
-    "PendingShareResult": {
-      "type": "object",
-      "properties": {
-        "expiresAt": {
-          "type": "string"
-        },
-        "itemId": {
-          "type": "string"
-        },
-        "operationId": {
-          "type": "string"
-        },
-        "shareLinkId": {
-          "type": "string"
-        },
-        "shareUrl": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "operationId",
-        "itemId",
-        "shareLinkId",
-        "shareUrl",
-        "expiresAt"
-      ]
-    },
-    "PendingShareResultsProjection": {
-      "type": "object",
-      "properties": {
-        "accountId": {
-          "type": "string"
-        },
-        "replicaRevision": {
-          "type": "string",
-          "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$"
-        },
-        "results": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/PendingShareResult"
-          }
-        }
-      },
-      "required": [
-        "accountId",
-        "replicaRevision",
-        "results"
       ]
     },
     "PhoneNumber": {
@@ -3330,22 +3279,6 @@
             },
             "value": {
               "$ref": "#/$defs/OperationsProjection"
-            }
-          },
-          "required": [
-            "type",
-            "value"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "type": {
-              "type": "string",
-              "const": "pendingShareResults"
-            },
-            "value": {
-              "$ref": "#/$defs/PendingShareResultsProjection"
             }
           },
           "required": [
@@ -5287,27 +5220,6 @@
             "accountId": {
               "type": "string"
             },
-            "operationId": {
-              "type": "string"
-            },
-            "type": {
-              "type": "string",
-              "const": "acknowledgeShareResult"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "accountId",
-            "operationId"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "accountId": {
-              "type": "string"
-            },
             "itemId": {
               "type": "string"
             },
@@ -6945,19 +6857,41 @@
             "accountId": {
               "type": "string"
             },
-            "operationId": {
+            "itemId": {
               "type": "string"
+            },
+            "link": {
+              "$ref": "#/$defs/CreatedShareLink"
             },
             "type": {
               "type": "string",
-              "const": "shareResultAcknowledged"
+              "const": "shareLinkCreated"
             }
           },
           "additionalProperties": false,
           "required": [
             "type",
             "accountId",
-            "operationId"
+            "itemId",
+            "link"
+          ]
+        },
+        {
+          "description": "The Server decided against the link. Nothing was created.",
+          "type": "object",
+          "properties": {
+            "reason": {
+              "$ref": "#/$defs/ShareRefusal"
+            },
+            "type": {
+              "type": "string",
+              "const": "shareLinkRefused"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "reason"
           ]
         },
         {
@@ -7377,6 +7311,15 @@
         "expiresAt",
         "createdAt",
         "lastAccessedAt"
+      ]
+    },
+    "ShareRefusal": {
+      "type": "string",
+      "enum": [
+        "itemMissing",
+        "readOnly",
+        "notInPlan",
+        "limitReached"
       ]
     },
     "SignupPlan": {
@@ -7830,7 +7773,6 @@
       "description": "Closed, bounded failure vocabulary. It deliberately carries no host detail or identity.",
       "type": "string",
       "enum": [
-        "attachmentArtifacts",
         "hostCleanup",
         "platformStorage",
         "replica"

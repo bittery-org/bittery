@@ -203,6 +203,15 @@ mod tests {
         })
     }
 
+    fn items(replica_revision: u64) -> core::RuntimeProjection {
+        core::RuntimeProjection::Items(core::ItemsProjection {
+            account_id: "account-1".into(),
+            replica_revision,
+            items: Vec::new(),
+            vaults: Vec::new(),
+        })
+    }
+
     fn revision(projection: &core::RuntimeProjection) -> u64 {
         projection.revision()
     }
@@ -316,50 +325,14 @@ mod tests {
     #[test]
     fn account_retirement_suspends_sensitive_publication_until_a_later_generation() {
         let sink = sink();
-        sink.publish(core::RuntimeProjection::PendingShareResults(
-            core::PendingShareResultsProjection {
-                account_id: "account-1".into(),
-                replica_revision: 1,
-                results: vec![core::PendingShareResult {
-                    operation_id: "operation-old".into(),
-                    item_id: "item-old".into(),
-                    share_link_id: "share-old".into(),
-                    share_url: "https://app.example.test/share/old-token#old-key".into(),
-                    expires_at: "2099-01-02T03:04:05Z".into(),
-                }],
-            },
-        ));
+        sink.publish(items(1));
 
         sink.begin_retirement();
-        sink.publish(core::RuntimeProjection::PendingShareResults(
-            core::PendingShareResultsProjection {
-                account_id: "account-1".into(),
-                replica_revision: 2,
-                results: vec![core::PendingShareResult {
-                    operation_id: "operation-racing".into(),
-                    item_id: "item-racing".into(),
-                    share_link_id: "share-racing".into(),
-                    share_url: "https://app.example.test/share/racing-token#racing-key".into(),
-                    expires_at: "2099-01-02T03:04:05Z".into(),
-                }],
-            },
-        ));
+        sink.publish(items(2));
         assert!(collect(&sink).is_empty());
 
         sink.end_retirement();
-        sink.publish(core::RuntimeProjection::PendingShareResults(
-            core::PendingShareResultsProjection {
-                account_id: "account-1".into(),
-                replica_revision: 3,
-                results: vec![core::PendingShareResult {
-                    operation_id: "operation-new".into(),
-                    item_id: "item-new".into(),
-                    share_link_id: "share-new".into(),
-                    share_url: "https://app.example.test/share/new-token#new-key".into(),
-                    expires_at: "2099-01-02T03:04:05Z".into(),
-                }],
-            },
-        ));
+        sink.publish(items(3));
 
         assert_eq!(collect(&sink), vec![3]);
         assert!(!sink.is_closed());

@@ -46,7 +46,6 @@ impl Runtime {
                 body: b"{}".to_vec(),
             },
             accepted_item_category: None,
-            attachment_move_recovery: None,
             scheduling: OperationSchedulingState::default(),
         };
         let replica_revision = self.commit_vault_operation(snapshot, operation).await?;
@@ -115,7 +114,6 @@ impl Runtime {
                 body,
             },
             accepted_item_category: None,
-            attachment_move_recovery: None,
             scheduling: OperationSchedulingState::default(),
         };
         let replica_revision = self.commit_vault_operation(snapshot, operation).await?;

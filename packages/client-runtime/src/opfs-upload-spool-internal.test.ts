@@ -124,10 +124,8 @@ class SerialLocks {
 
 const scope = {
 	accountId: "account-a",
-	operationId: "operation-a",
 	attachmentId: "attachment-a",
-	artifactId: "artifact-a",
-	generation: "generation-a",
+	transferId: "transfer-a",
 };
 
 function chunks(...values: number[][]): AsyncIterable<Uint8Array> {
@@ -244,7 +242,7 @@ describe("OPFS upload spool", () => {
 		);
 	});
 
-	test("same and delayed generations, cleanup, and sweep cannot race an active File callback", async () => {
+	test("other uploads and a cleanup cannot race an active File callback", async () => {
 		const { directory, root } = fixture();
 		let releaseFirst = () => {};
 		const firstCanFinish = new Promise<void>((resolve) => {
@@ -281,7 +279,7 @@ describe("OPFS upload spool", () => {
 			},
 		);
 		const delayedGeneration = root.withUploadFile(
-			{ ...scope, generation: "generation-b" },
+			{ ...scope, transferId: "transfer-b" },
 			2,
 			2,
 			chunks([5, 6]),
@@ -292,28 +290,14 @@ describe("OPFS upload spool", () => {
 		const cleanup = root
 			.cleanup(scope)
 			.then(() => laterEntries.push("cleanup"));
-		const sweep = root
-			.deleteExclusiveAccountOrphans(scope.accountId)
-			.then(() => laterEntries.push("sweep"));
 		await Promise.resolve();
 		expect(laterEntries).toEqual([]);
 		releaseFirst();
-		await Promise.all([
-			first,
-			sameGeneration,
-			delayedGeneration,
-			cleanup,
-			sweep,
-		]);
-		expect(laterEntries.sort()).toEqual([
-			"cleanup",
-			"delayed",
-			"same",
-			"sweep",
-		]);
+		await Promise.all([first, sameGeneration, delayedGeneration, cleanup]);
+		expect(laterEntries.sort()).toEqual(["cleanup", "delayed", "same"]);
 	});
 
-	test("uses actual opaque file keys, isolates Accounts, and sweeps idempotently on the Account lock", async () => {
+	test("uses opaque file keys and isolates Accounts", async () => {
 		const { directory, locks, root } = fixture();
 		for (const accountId of ["account-a", "account-b"]) {
 			const accountScope = { ...scope, accountId };
@@ -329,16 +313,6 @@ describe("OPFS upload spool", () => {
 			});
 		}
 		expect(directory.directories.size).toBe(2);
-		const accountDirectories = [...directory.directories.values()];
-		accountDirectories[0]?.files.set(
-			"opaque-orphan",
-			new MemoryFileHandle(new Uint8Array([1])),
-		);
-		expect(await root.deleteExclusiveAccountOrphans("account-a")).toBe(1);
-		expect(await root.deleteExclusiveAccountOrphans("account-a")).toBe(0);
-		expect(accountDirectories.map((entry) => entry.files.size).sort()).toEqual([
-			0, 0,
-		]);
 		expect(new Set(locks.requests)).toHaveLength(3);
 	});
 
@@ -348,13 +322,13 @@ describe("OPFS upload spool", () => {
 		await root.cleanup(scope);
 		await expect(
 			root.withUploadFile(
-				{ ...scope, operationId: "" },
+				{ ...scope, transferId: "" },
 				1,
 				1,
 				chunks([1]),
 				async () => {},
 			),
-		).rejects.toThrow("operationId must not be empty");
+		).rejects.toThrow("transferId must not be empty");
 	});
 
 	test("whole-Device wipe removes every orphan Account directory and is idempotent", async () => {

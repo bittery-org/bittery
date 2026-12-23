@@ -10,7 +10,7 @@ use super::{
         load_vault_access,
     },
     attachments::load_item_attachments,
-    key::is_storable_ciphertext,
+    key::{is_storable_ciphertext, ENCRYPTED_VAULT_KEY_MAX_BYTES},
     pagination::{bounded_page_ids, ByteBoundedPage, ItemPageWeight, ITEM_PAGE_QUERY_BYTES},
 };
 use super::{
@@ -55,7 +55,7 @@ pub(crate) async fn list_vault_items_page(
                     + octet_length(i.encrypted_data) + octet_length(i.encryption_iv)
                     + octet_length(i.encryption_algorithm) + octet_length(i.last_modified_by)
                     + coalesce((SELECT sum(1024 + octet_length(a.id) + octet_length(a.item_id)
-                        + octet_length(a.vault_id) + octet_length(a.storage_key) + octet_length(a.encrypted_name)
+                        + octet_length(a.vault_id) + octet_length(a.blob_vault_id) + octet_length(a.storage_key) + octet_length(a.encrypted_name)
                         + octet_length(a.encrypted_content_type) + octet_length(a.encryption_iv)
                         + coalesce(octet_length(a.encrypted_content_type_iv), 0)
                         + octet_length(a.encryption_algorithm) + coalesce(octet_length(a.uploaded_by), 0))
@@ -429,7 +429,7 @@ pub(crate) async fn apply_update_item(
         )
         .await;
     };
-    if let Some(code) = writable_vault_rejection(
+    let refused = match writable_vault_rejection(
         &mut **transaction,
         &existing_item.vault_id,
         user_id,
@@ -438,6 +438,13 @@ pub(crate) async fn apply_update_item(
     )
     .await?
     {
+        // The ciphertext belongs to the Vault that the request names.
+        None if existing_item.vault_id != input.vault_id => {
+            Some(OperationRejectionCode::ItemVersionConflict)
+        }
+        refused => refused,
+    };
+    if let Some(code) = refused {
         return reject_item_operation(
             transaction,
             REJECTED,
@@ -789,317 +796,72 @@ pub(crate) async fn apply_restore_item(
     })
 }
 
-async fn reject_move_operation(
-    transaction: &mut Transaction<'_, Postgres>,
-    user_id: &str,
-    operation_id: &str,
-    has_staging: bool,
-    item_id: &str,
-    vault_id: Option<&str>,
-    code: OperationRejectionCode,
-) -> Result<ItemEffect, AppError> {
-    if has_staging {
-        enqueue_attachment_move_staging_cleanup(transaction, user_id, operation_id).await?;
-    }
-    delete_attachment_move_generation(transaction, user_id, operation_id).await?;
-    reject_item_operation(
-        transaction,
-        "item_move_rejected",
-        item_id,
-        user_id,
-        vault_id,
-        code,
-    )
-    .await
-}
-
-/// Moves one Item between Vaults inside the caller's Operation transaction, or proves why it cannot.
+/// Moves one Item and its files between Vaults inside the caller's Operation transaction, or proves
+/// why it cannot.
+///
+/// The stored files stay where they are. Only the wrapped file key, the name and the content type
+/// are encrypted for the target Vault, so the request carries them for the exact set of files. Files
+/// that were added, removed or changed since then are a conflict, and the client seals a new request.
 ///
 /// A move is the one Item Operation with two Vaults, so the destination keeps its own refusals.
 /// Collapsing them into the source codes would tell a client to look at the wrong Vault.
 pub(crate) async fn apply_move_item(
     transaction: &mut Transaction<'_, Postgres>,
+    deployment_mode: DeploymentMode,
     user_id: &str,
     input: MoveItemEffectInput,
 ) -> Result<ItemEffect, AppError> {
+    const REJECTED: &str = "item_move_rejected";
     crate::shared::transaction::acquire_item_attachment_writer_lock(
         &mut **transaction,
         &input.item_id,
         "Failed to lock Item Attachment writer",
     )
     .await?;
-    let has_staging = query_scalar::<_, bool>(
-        "SELECT EXISTS(SELECT 1 FROM attachment_move_manifest WHERE user_id = $1 AND operation_id = $2)",
-    )
-    .bind(user_id)
-    .bind(&input.operation_id)
-    .fetch_one(&mut **transaction)
-    .await
-    .map_err(|error| database_error(error, "Failed to inspect Attachment Move staging"))?;
-    let prepared = match &input.finalization {
-        super::MoveItemFinalizationInput::Prepared {
-            encrypted_data,
-            encryption_iv,
-            encryption_algorithm,
-            attachments,
-        } => Some((
-            encrypted_data,
-            encryption_iv,
-            encryption_algorithm,
-            attachments,
-        )),
-        super::MoveItemFinalizationInput::RejectStaleAuthority { .. } => None,
-    };
-    if prepared.is_some_and(|(data, iv, algorithm, _)| {
-        !is_storable_ciphertext(data, input.ciphertext_limit, [iv, algorithm])
-    }) {
-        return reject_move_operation(
-            transaction,
-            user_id,
-            &input.operation_id,
-            has_staging,
-            &input.item_id,
-            None,
-            OperationRejectionCode::InvalidCiphertext,
-        )
-        .await;
-    }
-    let Some(existing_item) = find_item_row(&mut **transaction, &input.item_id).await? else {
-        return reject_move_operation(
-            transaction,
-            user_id,
-            &input.operation_id,
-            has_staging,
-            &input.item_id,
-            None,
-            OperationRejectionCode::ItemNotFound,
-        )
-        .await;
-    };
-    if existing_item.vault_id != input.source_vault_id {
-        return reject_move_operation(
-            transaction,
-            user_id,
-            &input.operation_id,
-            has_staging,
-            &input.item_id,
-            Some(&existing_item.vault_id),
-            OperationRejectionCode::SourceVaultMismatch,
-        )
-        .await;
-    }
-    if existing_item.deleted_at.is_some() {
-        return reject_move_operation(
-            transaction,
-            user_id,
-            &input.operation_id,
-            has_staging,
-            &input.item_id,
-            Some(&existing_item.vault_id),
-            OperationRejectionCode::ItemTrashed,
-        )
-        .await;
-    }
-    if let Some(code) = writable_vault_rejection(
-        &mut **transaction,
-        &input.source_vault_id,
-        user_id,
-        OperationRejectionCode::VaultAccessDenied,
-        OperationRejectionCode::VaultReadOnly,
-    )
-    .await?
+    if let Some((vault_id, code)) =
+        move_rejection(transaction, deployment_mode, user_id, &input).await?
     {
-        return reject_move_operation(
+        return reject_item_operation(
             transaction,
-            user_id,
-            &input.operation_id,
-            has_staging,
+            REJECTED,
             &input.item_id,
-            Some(&input.source_vault_id),
+            user_id,
+            vault_id.as_deref(),
             code,
         )
         .await;
     }
-    if let Some(code) = writable_vault_rejection(
-        &mut **transaction,
-        &input.target_vault_id,
-        user_id,
-        OperationRejectionCode::TargetVaultAccessDenied,
-        OperationRejectionCode::TargetVaultReadOnly,
+    let new_version = query_scalar::<_, i32>(
+        "UPDATE item SET vault_id = $1, encrypted_data = $2, encryption_iv = $3, encryption_algorithm = $4, version = version + 1, encryption_version = version + 1, encrypted_by_user_id = $5, last_modified_by = $5, updated_at = $6 WHERE id = $7 AND version = $8 RETURNING version",
     )
-    .await?
-    {
-        return reject_move_operation(
-            transaction,
-            user_id,
-            &input.operation_id,
-            has_staging,
-            &input.item_id,
-            Some(&input.target_vault_id),
-            code,
-        )
-        .await;
-    }
-
-    let current_attachments = query_as::<_, (String, i32, String)>(
-        "SELECT id, envelope_version, storage_key FROM item_attachment WHERE item_id = $1 ORDER BY id FOR UPDATE",
-    )
-    .bind(&input.item_id)
-    .fetch_all(&mut **transaction)
-    .await
-    .map_err(|error| database_error(error, "Failed to lock Move Attachments"))?;
-    let mut expected_attachments = match &input.finalization {
-        super::MoveItemFinalizationInput::Prepared { attachments, .. } => attachments
-            .iter()
-            .map(|attachment| {
-                (
-                    attachment.attachment_id.clone(),
-                    attachment.expected_envelope_version,
-                )
-            })
-            .collect::<Vec<_>>(),
-        super::MoveItemFinalizationInput::RejectStaleAuthority { attachments } => attachments
-            .iter()
-            .map(|attachment| {
-                (
-                    attachment.attachment_id.clone(),
-                    attachment.expected_envelope_version,
-                )
-            })
-            .collect::<Vec<_>>(),
-    };
-    expected_attachments.sort();
-    let current_identity = current_attachments
-        .iter()
-        .map(|(id, version, _)| (id.clone(), *version))
-        .collect::<Vec<_>>();
-    if matches!(
-        &input.finalization,
-        super::MoveItemFinalizationInput::RejectStaleAuthority { .. }
-    ) {
-        if existing_item.version != input.expected_version {
-            return reject_move_operation(
-                transaction,
-                user_id,
-                &input.operation_id,
-                has_staging,
-                &input.item_id,
-                Some(&input.source_vault_id),
-                OperationRejectionCode::ItemVersionConflict,
-            )
-            .await;
-        }
-        if current_identity != expected_attachments {
-            return reject_move_operation(
-                transaction,
-                user_id,
-                &input.operation_id,
-                has_staging,
-                &input.item_id,
-                Some(&input.source_vault_id),
-                OperationRejectionCode::AttachmentStateConflict,
-            )
-            .await;
-        }
-        return Err(AppError::attachment_staging_incomplete(
-            "Attachment Move preparation is still required.",
-        ));
-    }
-    let manifest = query_as::<_, (String, String, String)>(
-        "SELECT item_id, source_vault_id, target_vault_id FROM attachment_move_manifest WHERE user_id = $1 AND operation_id = $2 AND expires_at > $3",
-    )
+    .bind(&input.target_vault_id)
+    .bind(&input.encrypted_data)
+    .bind(&input.encryption_iv)
+    .bind(&input.encryption_algorithm)
     .bind(user_id)
-    .bind(&input.operation_id)
     .bind(OffsetDateTime::now_utc())
+    .bind(&input.item_id)
+    .bind(input.expected_version)
     .fetch_optional(&mut **transaction)
     .await
-    .map_err(|error| database_error(error, "Failed to validate Attachment Move manifest"))?;
-    let (_, _, _, attachments) = prepared.expect("prepared Move checked above");
-    if !attachments.is_empty() {
-        let manifest_attachments = query_as::<_, (String, i32)>(
-            "SELECT attachment_id, expected_envelope_version FROM attachment_move_staging WHERE user_id = $1 AND operation_id = $2 ORDER BY attachment_id",
-        )
-        .bind(user_id)
-        .bind(&input.operation_id)
-        .fetch_all(&mut **transaction)
-        .await
-        .map_err(|error| database_error(error, "Failed to validate Attachment Move intent"))?;
-        let Some((manifest_item_id, manifest_source_id, manifest_target_id)) = manifest else {
-            return Err(AppError::attachment_staging_incomplete(
-                "Attachment Move staging is missing, expired, or incomplete.",
-            ));
-        };
-        let manifest_intent_matches = manifest_item_id == input.item_id
-            && manifest_source_id == input.source_vault_id
-            && manifest_target_id == input.target_vault_id
-            && manifest_attachments == expected_attachments;
-        if !manifest_intent_matches {
-            return Err(AppError::attachment_staging_mismatch(
-                "Attachment Move Finalize intent does not match its manifest.",
-            ));
-        }
-    }
-    if current_identity != expected_attachments {
-        return reject_move_operation(
-            transaction,
-            user_id,
-            &input.operation_id,
-            has_staging,
-            &input.item_id,
-            Some(&input.source_vault_id),
-            OperationRejectionCode::AttachmentStateConflict,
-        )
-        .await;
-    }
-    let (encrypted_data, encryption_iv, encryption_algorithm, attachments) =
-        prepared.expect("prepared Move checked above");
-    let new_version = query_scalar::<_, i32>(
-		"UPDATE item SET vault_id = $1, encrypted_data = $2, encryption_iv = $3, encryption_algorithm = $4, version = version + 1, encryption_version = version + 1, encrypted_by_user_id = $5, last_modified_by = $5, updated_at = $6 WHERE id = $7 AND version = $8 RETURNING version",
-	)
-	.bind(&input.target_vault_id)
-	.bind(encrypted_data)
-	.bind(encryption_iv)
-	.bind(encryption_algorithm)
-	.bind(user_id)
-	.bind(OffsetDateTime::now_utc())
-	.bind(&input.item_id)
-	.bind(input.expected_version)
-	.fetch_optional(&mut **transaction)
-	.await
-	.map_err(|error| database_error(error, "Failed to move item"))?;
+    .map_err(|error| database_error(error, "Failed to move item"))?;
     let Some(new_version) = new_version else {
-        return reject_move_operation(
+        return reject_item_operation(
             transaction,
-            user_id,
-            &input.operation_id,
-            has_staging,
+            REJECTED,
             &input.item_id,
+            user_id,
             Some(&input.source_vault_id),
             OperationRejectionCode::ItemVersionConflict,
         )
         .await;
     };
-    for attachment in attachments {
-        let staged = query_as::<_, (String, i64)>(
-            "SELECT storage_key, storage_size FROM attachment_move_staging WHERE user_id = $1 AND operation_id = $2 AND attachment_id = $3 AND expected_envelope_version = $4",
-        )
-        .bind(user_id)
-        .bind(&input.operation_id)
-        .bind(&attachment.attachment_id)
-        .bind(attachment.expected_envelope_version)
-        .fetch_optional(&mut **transaction)
-        .await
-        .map_err(|error| database_error(error, "Failed to resolve staged Attachment"))?;
-        let Some((staged_storage_key, staged_storage_size)) = staged else {
-            return Err(AppError::internal(
-                "Verified Attachment Move staging disappeared",
-            ));
-        };
+    // `blob_vault_id` and `storage_key` stay: the content remains encrypted for the first Vault.
+    for attachment in &input.attachments {
         let updated = query(
-            "UPDATE item_attachment SET vault_id = $1, storage_key = $2, encrypted_attachment_key = $3, attachment_key_iv = $4, attachment_key_algorithm = $5, envelope_version = envelope_version + 1, encrypted_name = $6, encrypted_content_type = $7, encryption_iv = $8, encrypted_content_type_iv = $9, encryption_algorithm = $10, storage_size = $11 WHERE id = $12 AND item_id = $13 AND envelope_version = $14",
+            "UPDATE item_attachment SET vault_id = $1, encrypted_attachment_key = $2, attachment_key_iv = $3, attachment_key_algorithm = $4, envelope_version = envelope_version + 1, encrypted_name = $5, encrypted_content_type = $6, encryption_iv = $7, encrypted_content_type_iv = $8, encryption_algorithm = $9 WHERE id = $10 AND item_id = $11 AND envelope_version = $12",
         )
         .bind(&input.target_vault_id)
-        .bind(staged_storage_key)
         .bind(&attachment.encrypted_attachment_key)
         .bind(&attachment.attachment_key_iv)
         .bind(&attachment.attachment_key_algorithm)
@@ -1108,43 +870,16 @@ pub(crate) async fn apply_move_item(
         .bind(&attachment.encryption_iv)
         .bind(&attachment.encrypted_content_type_iv)
         .bind(&attachment.encryption_algorithm)
-        .bind(staged_storage_size)
         .bind(&attachment.attachment_id)
         .bind(&input.item_id)
         .bind(attachment.expected_envelope_version)
         .execute(&mut **transaction)
         .await
-        .map_err(|error| database_error(error, "Failed to finalize staged Attachment"))?;
+        .map_err(|error| database_error(error, "Failed to move Attachment"))?;
         if updated.rows_affected() != 1 {
-            return Err(AppError::internal(
-                "Locked Attachment Move authority changed",
-            ));
+            return Err(AppError::internal("Locked Attachment changed during Move"));
         }
     }
-    for (_, _, old_storage_key) in &current_attachments {
-        query("INSERT INTO attachment_move_cleanup (user_id, operation_id, storage_key) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING")
-            .bind(user_id)
-            .bind(&input.operation_id)
-            .bind(old_storage_key)
-            .execute(&mut **transaction)
-            .await
-            .map_err(|error| database_error(error, "Failed to enqueue old Attachment cleanup"))?;
-    }
-    if !attachments.is_empty() {
-        query("DELETE FROM attachment_move_staging WHERE user_id = $1 AND operation_id = $2")
-            .bind(user_id)
-            .bind(&input.operation_id)
-            .execute(&mut **transaction)
-            .await
-            .map_err(|error| database_error(error, "Failed to consume Attachment Move staging"))?;
-        query("DELETE FROM attachment_move_manifest WHERE user_id = $1 AND operation_id = $2")
-            .bind(user_id)
-            .bind(&input.operation_id)
-            .execute(&mut **transaction)
-            .await
-            .map_err(|error| database_error(error, "Failed to close Attachment Move manifest"))?;
-    }
-    delete_attachment_move_generation(transaction, user_id, &input.operation_id).await?;
     // Members of only one of the two Vaults get only that Vault's events.
     for vault_id in [&input.source_vault_id, &input.target_vault_id] {
         insert_item_sync_event_with_metadata(
@@ -1178,42 +913,105 @@ pub(crate) async fn apply_move_item(
     })
 }
 
-async fn delete_attachment_move_generation(
-    transaction: &mut Transaction<'_, Postgres>,
-    user_id: &str,
-    operation_id: &str,
-) -> Result<(), AppError> {
-    query(
-        "DELETE FROM attachment_move_staging_generation WHERE user_id = $1 AND operation_id = $2",
-    )
-    .bind(user_id)
-    .bind(operation_id)
-    .execute(&mut **transaction)
-    .await
-    .map_err(|error| database_error(error, "Failed to close Attachment Move generation"))?;
-    Ok(())
+fn is_storable_move(input: &MoveItemEffectInput) -> bool {
+    is_storable_ciphertext(
+        &input.encrypted_data,
+        input.ciphertext_limit,
+        [&input.encryption_iv, &input.encryption_algorithm],
+    ) && input.attachments.iter().all(|file| {
+        [
+            (
+                &file.encrypted_attachment_key,
+                &file.attachment_key_iv,
+                &file.attachment_key_algorithm,
+            ),
+            (
+                &file.encrypted_name,
+                &file.encryption_iv,
+                &file.encryption_algorithm,
+            ),
+            (
+                &file.encrypted_content_type,
+                &file.encrypted_content_type_iv,
+                &file.encryption_algorithm,
+            ),
+        ]
+        .into_iter()
+        .all(|(data, iv, algorithm)| {
+            is_storable_ciphertext(data, ENCRYPTED_VAULT_KEY_MAX_BYTES, [iv, algorithm])
+        })
+    })
 }
 
-async fn enqueue_attachment_move_staging_cleanup(
+/// Why this Move cannot happen, and the Vault that refused it. Only the Item version is left for
+/// the update itself to check.
+async fn move_rejection(
     transaction: &mut Transaction<'_, Postgres>,
+    deployment_mode: DeploymentMode,
     user_id: &str,
-    operation_id: &str,
-) -> Result<(), AppError> {
-    query(
-        "INSERT INTO attachment_move_cleanup (user_id, operation_id, storage_key) SELECT user_id, operation_id, storage_key FROM attachment_move_staging WHERE user_id = $1 AND operation_id = $2 ON CONFLICT DO NOTHING",
+    input: &MoveItemEffectInput,
+) -> Result<Option<(Option<String>, OperationRejectionCode)>, AppError> {
+    if !is_storable_move(input) {
+        return Ok(Some((None, OperationRejectionCode::InvalidCiphertext)));
+    }
+    let Some(item) = find_item_row(&mut **transaction, &input.item_id).await? else {
+        return Ok(Some((None, OperationRejectionCode::ItemNotFound)));
+    };
+    if item.vault_id != input.source_vault_id {
+        let code = OperationRejectionCode::SourceVaultMismatch;
+        return Ok(Some((Some(item.vault_id), code)));
+    }
+    if item.deleted_at.is_some() {
+        let code = OperationRejectionCode::ItemTrashed;
+        return Ok(Some((Some(item.vault_id), code)));
+    }
+    for (vault_id, denied, read_only) in [
+        (
+            &input.source_vault_id,
+            OperationRejectionCode::VaultAccessDenied,
+            OperationRejectionCode::VaultReadOnly,
+        ),
+        (
+            &input.target_vault_id,
+            OperationRejectionCode::TargetVaultAccessDenied,
+            OperationRejectionCode::TargetVaultReadOnly,
+        ),
+    ] {
+        if let Some(code) =
+            writable_vault_rejection(&mut **transaction, vault_id, user_id, denied, read_only)
+                .await?
+        {
+            return Ok(Some((Some(vault_id.clone()), code)));
+        }
+    }
+
+    let current = query_as::<_, (String, i32)>(
+        "SELECT id, envelope_version FROM item_attachment WHERE item_id = $1 ORDER BY id FOR UPDATE",
     )
-    .bind(user_id)
-    .bind(operation_id)
-    .execute(&mut **transaction)
+    .bind(&input.item_id)
+    .fetch_all(&mut **transaction)
     .await
-    .map_err(|error| database_error(error, "Failed to enqueue staged Attachment cleanup"))?;
-    query("DELETE FROM attachment_move_manifest WHERE user_id = $1 AND operation_id = $2")
-        .bind(user_id)
-        .bind(operation_id)
-        .execute(&mut **transaction)
-        .await
-        .map_err(|error| database_error(error, "Failed to close rejected Attachment Move"))?;
-    Ok(())
+    .map_err(|error| database_error(error, "Failed to lock Move Attachments"))?;
+    let mut expected = input
+        .attachments
+        .iter()
+        .map(|attachment| {
+            (
+                attachment.attachment_id.clone(),
+                attachment.expected_envelope_version,
+            )
+        })
+        .collect::<Vec<_>>();
+    expected.sort();
+    // Files need a plan that includes them, also to move them.
+    if current != expected
+        || (!current.is_empty()
+            && !attachments_enabled_for_user(&mut **transaction, user_id, deployment_mode).await?)
+    {
+        let code = OperationRejectionCode::AttachmentStateConflict;
+        return Ok(Some((Some(input.source_vault_id.clone()), code)));
+    }
+    Ok(None)
 }
 
 /// Deletes one trashed Item forever inside the caller's Operation transaction, or proves why it cannot.

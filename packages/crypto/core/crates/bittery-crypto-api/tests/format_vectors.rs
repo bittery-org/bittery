@@ -172,71 +172,76 @@ fn fixed_aes_256_gcm_aad_vector_is_stable_and_opens_through_both_layers() {
 }
 
 #[test]
-fn attachment_move_transcrypt_preserves_the_existing_envelope_format() {
-    use core::attachment_move::{
-        AttachmentBlobScope, AttachmentEnvelopeScanner, AttachmentMoveTranscryptor,
-        AttachmentPublicationIdentity,
-    };
-
+fn attachment_blob_vectors_are_bound_to_the_vault_of_the_upload() {
     // Produced independently with Node's `crypto.createCipheriv("aes-256-gcm", ...)`.
-    const SOURCE: &[u8] = br#"{"ciphertext":"4uwgK6vmWFzA3ZgI1V2KRmHobkD+uObElS9n8YPj5Vyz4YaqbrrJXQFo1qAWgGbq4Q==","iv":"MzMzMzMzMzMzMzMz","algorithm":"AES-GCM-AAD-V1"}"#;
-    const TARGET: &[u8] = br#"{"ciphertext":"9GDXDoNXzvLHwClFUKu+r3apkmO+x94YVjtMfhKvFAGTwySZr7tzjGWZggILfgXtCw==","iv":"RERERERERERERERE","algorithm":"AES-GCM-AAD-V1"}"#;
-    let scope = |vault_id: &str| {
-        AttachmentBlobScope::new(vault_id.into(), "attachment-7".into(), "user-9".into())
-    };
-
-    let mut scanner = AttachmentEnvelopeScanner::new();
-    for chunk in SOURCE.chunks(7) {
-        scanner.push(chunk).unwrap();
-    }
-    let mut transcryptor = AttachmentMoveTranscryptor::new_with_test_iv_and_identity(
-        scanner.finish().unwrap(),
-        [0x11; 32],
-        scope("vault-source"),
-        [0x22; 32],
-        scope("vault-target"),
-        AttachmentPublicationIdentity::new(
-            "account-vector".into(),
-            "user-9".into(),
-            "operation-vector".into(),
-            "attachment-7".into(),
+    const FIRST: (&str, &str) = (
+        "4uwgK6vmWFzA3ZgI1V2KRmHobkD+uObElS9n8YPj5Vyz4YaqbrrJXQFo1qAWgGbq4Q==",
+        "MzMzMzMzMzMzMzMz",
+    );
+    const SECOND: (&str, &str) = (
+        "9GDXDoNXzvLHwClFUKu+r3apkmO+x94YVjtMfhKvFAGTwySZr7tzjGWZggILfgXtCw==",
+        "RERERERERERERERE",
+    );
+    let open = |(ciphertext, iv): (&str, &str), key: [u8; 32], vault_id: &str| {
+        core::decrypt_with_aad(
+            &core::EncryptedData {
+                ciphertext: ciphertext.into(),
+                iv: iv.into(),
+                algorithm: "AES-GCM-AAD-V1".into(),
+            },
+            &key,
+            &core::AadContext {
+                vault_id: vault_id.into(),
+                entity_id: "attachment-7".into(),
+                entity_type: "attachment_blob".into(),
+                version: 1,
+                user_id: "user-9".into(),
+            },
         )
-        .unwrap(),
-        [0x44; 12],
-    )
-    .unwrap();
-    let mut target = Vec::new();
-    for chunk in SOURCE.chunks(11) {
-        target.extend(transcryptor.push(chunk).unwrap());
-    }
-    target.extend(transcryptor.finish().unwrap().final_chunk);
-
-    assert_eq!(target, TARGET);
+    };
+    let first = open(FIRST, [0x11; 32], "vault-source").unwrap();
+    assert_eq!(open(SECOND, [0x22; 32], "vault-target").unwrap(), first);
+    assert!(open(FIRST, [0x11; 32], "vault-target").is_err());
 }
 
 #[test]
-fn attachment_upload_stream_preserves_the_existing_envelope_format() {
-    use core::attachment_move::{AttachmentBlobEncryptor, AttachmentBlobScope};
+fn attachment_streams_preserve_the_existing_envelope_format() {
+    use core::attachment_blob::{
+        AttachmentBlobDecryptor, AttachmentBlobEncryptor, AttachmentBlobScope,
+        AttachmentEnvelopeScanner,
+    };
 
     // Produced independently with Node's `crypto.createCipheriv("aes-256-gcm", ...)` over the
     // historical Base64 plaintext representation.
     const TARGET: &[u8] = br#"{"ciphertext":"8WLjUKtkpbLR4hxKQ5rmrXPnonCTyNFAYQZvS2uVNQ6UcvzhpW2US6fQn+aNZQm+a4Zbk4uY2QD49dBF3TdS8g==","iv":"RERERERERERERERE","algorithm":"AES-GCM-AAD-V1"}"#;
     let plaintext = b"raw attachment bytes\0across chunks";
-    let mut encryptor = AttachmentBlobEncryptor::new_with_test_iv(
-        [0x22; 32],
+    let scope = || {
         AttachmentBlobScope::new(
             "vault-target".into(),
             "attachment-7".into(),
             "user-9".into(),
-        ),
-        [0x44; 12],
-    )
-    .unwrap();
+        )
+    };
+    let mut encryptor =
+        AttachmentBlobEncryptor::new_with_test_iv([0x22; 32], scope(), [0x44; 12]).unwrap();
     let mut target = encryptor.push(&plaintext[..5]).unwrap();
     target.extend(encryptor.push(&plaintext[5..19]).unwrap());
     target.extend(encryptor.push(&plaintext[19..]).unwrap());
     target.extend(encryptor.finish().unwrap().final_chunk);
     assert_eq!(target, TARGET);
+
+    let mut scanner = AttachmentEnvelopeScanner::new();
+    for chunk in TARGET.chunks(7) {
+        scanner.push(chunk).unwrap();
+    }
+    let mut decryptor =
+        AttachmentBlobDecryptor::new(scanner.finish().unwrap(), [0x22; 32], scope()).unwrap();
+    let mut opened = Vec::new();
+    for chunk in TARGET.chunks(11) {
+        opened.extend(decryptor.push(chunk).unwrap());
+    }
+    opened.extend(decryptor.finish().unwrap());
+    assert_eq!(opened, plaintext);
 }
 
 #[test]

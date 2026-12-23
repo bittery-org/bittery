@@ -17,9 +17,6 @@ type: "items"
 accountId: string
 type: "operations"
 } | {
-accountId: string
-type: "pendingShareResults"
-} | {
 accountId: (string | null)
 type: "runtimeStatus"
 })
@@ -297,8 +294,12 @@ type: "importBatchAccepted"
 vaultId: string
 } | {
 accountId: string
-operationId: string
-type: "shareResultAcknowledged"
+itemId: string
+link: CreatedShareLink
+type: "shareLinkCreated"
+} | {
+reason: ShareRefusal
+type: "shareLinkRefused"
 } | {
 accountId: string
 baseShareUrl: string
@@ -370,12 +371,13 @@ export type BiometricFailure = ("unavailable" | "notEnrolled" | "notEnabled" | "
 export type BiometricKind = ("touchId" | "faceId" | "windowsHello" | "fingerprint" | "face" | "other")
 export type AccountAccessState = ("signedOut" | "locked" | "unlocked")
 export type ServerAccountDeletionOutcome = ("deleted" | "confirmationEmailMismatch" | "blocked")
+export type ShareRefusal = ("itemMissing" | "readOnly" | "notInPlan" | "limitReached")
 export type ShareAccessMode = ("anyone" | "email-restricted")
 export type ShareLinkStatus = ("active" | "expired" | "exhausted" | "revoked")
 /**
  * Closed, bounded failure vocabulary. It deliberately carries no host detail or identity.
  */
-export type TeardownPhase = ("attachmentArtifacts" | "hostCleanup" | "platformStorage" | "replica")
+export type TeardownPhase = ("hostCleanup" | "platformStorage" | "replica")
 export type TeardownScope = ({
 accountId: string
 type: "account"
@@ -383,7 +385,7 @@ type: "account"
 type: "device"
 })
 export type TeardownStatus = ("complete" | "incomplete")
-export type ErrorCode = ("INTERNAL_ERROR" | "BAD_REQUEST" | "NOT_FOUND" | "FORBIDDEN" | "UNAUTHORIZED" | "CONFLICT" | "RATE_LIMITED" | "PAYLOAD_TOO_LARGE" | "INVALID_REQUEST" | "UNSUPPORTED_MEDIA_TYPE" | "PRECONDITION_REQUIRED" | "VERSION_CONFLICT" | "API_ROUTE_NOT_FOUND" | "METHOD_NOT_ALLOWED" | "SERVICE_UNAVAILABLE" | "INVALID_QUERY" | "INVALID_PAGE_LIMIT" | "INVALID_LIMIT" | "INVALID_CURSOR" | "INVALID_IF_MATCH" | "INVALID_VERSION" | "INVALID_ITEM_STATE" | "INVALID_EMAIL" | "ACCOUNT_DELETION_CONFIRMATION_MISMATCH" | "ACCOUNT_DELETION_BLOCKED" | "FIELD_CANNOT_BE_CLEARED" | "SEARCH_TOO_LONG" | "TOO_MANY_HIDDEN_VAULTS" | "INVALID_IDEMPOTENCY_KEY" | "IDEMPOTENCY_NOT_ALLOWED" | "INVALID_OPERATION_ID" | "OPERATION_ID_REUSED" | "OPERATION_OUTCOME_NOT_FOUND" | "ATTACHMENT_STAGING_INCOMPLETE" | "ATTACHMENT_STAGING_MISMATCH" | "ATTACHMENT_STAGING_BUSY" | "ATTACHMENT_AUTHORITY_STALE" | "ATTACHMENT_QUOTA_EXCEEDED")
+export type ErrorCode = ("INTERNAL_ERROR" | "BAD_REQUEST" | "NOT_FOUND" | "FORBIDDEN" | "UNAUTHORIZED" | "CONFLICT" | "RATE_LIMITED" | "PAYLOAD_TOO_LARGE" | "INVALID_REQUEST" | "UNSUPPORTED_MEDIA_TYPE" | "PRECONDITION_REQUIRED" | "VERSION_CONFLICT" | "API_ROUTE_NOT_FOUND" | "METHOD_NOT_ALLOWED" | "SERVICE_UNAVAILABLE" | "INVALID_QUERY" | "INVALID_PAGE_LIMIT" | "INVALID_LIMIT" | "INVALID_CURSOR" | "INVALID_IF_MATCH" | "INVALID_VERSION" | "INVALID_ITEM_STATE" | "INVALID_EMAIL" | "ACCOUNT_DELETION_CONFIRMATION_MISMATCH" | "ACCOUNT_DELETION_BLOCKED" | "FIELD_CANNOT_BE_CLEARED" | "SEARCH_TOO_LONG" | "TOO_MANY_HIDDEN_VAULTS" | "INVALID_IDEMPOTENCY_KEY" | "IDEMPOTENCY_NOT_ALLOWED" | "INVALID_OPERATION_ID" | "OPERATION_ID_REUSED" | "OPERATION_OUTCOME_NOT_FOUND" | "ATTACHMENT_QUOTA_EXCEEDED")
 export type RuntimeProjection = ({
 type: "vaultExport"
 value: VaultExportProjection
@@ -399,9 +401,6 @@ value: ItemsProjection
 } | {
 type: "operations"
 value: OperationsProjection
-} | {
-type: "pendingShareResults"
-value: PendingShareResultsProjection
 } | {
 type: "runtimeStatus"
 value: RuntimeStatusProjection
@@ -463,7 +462,7 @@ type: "authoritative"
 operationId: string
 type: "acceptedOverlay"
 })
-export type OperationProjectionKind = ("createVault" | "updateVault" | "deleteVault" | "createItem" | "updateItem" | "setItemFavorite" | "trashItem" | "restoreItem" | "moveItem" | "permanentlyDeleteItem" | "createShare" | "importItems")
+export type OperationProjectionKind = ("createVault" | "updateVault" | "deleteVault" | "createItem" | "updateItem" | "setItemFavorite" | "trashItem" | "restoreItem" | "moveItem" | "permanentlyDeleteItem" | "importItems")
 export type OperationResolution = ("pending" | "applied" | "rejected")
 export type AccountWaitingReason = "reauthenticationRequired"
 export type RuntimeRequest = ({
@@ -832,10 +831,6 @@ accountId: string
 draft: CreateShareDraft
 itemId: string
 type: "createShare"
-} | {
-accountId: string
-operationId: string
-type: "acknowledgeShareResult"
 } | {
 accountId: string
 itemId: string
@@ -1247,6 +1242,14 @@ serverUrl: string
 teamAvatarUrl: (string | null)
 teamName: (string | null)
 }
+/**
+ * A new share link. `share_url` opens the shared Item, and no other copy of it exists.
+ */
+export interface CreatedShareLink {
+expiresAt: string
+shareLinkId: string
+shareUrl: string
+}
 export interface ShareLinkSummary {
 accessCount: number
 accessMode: ShareAccessMode
@@ -1595,18 +1598,6 @@ nextAttemptAtMs: (string | null)
 operationId: string
 rejectionCode: (string | null)
 resolution: OperationResolution
-}
-export interface PendingShareResultsProjection {
-accountId: string
-replicaRevision: string
-results: PendingShareResult[]
-}
-export interface PendingShareResult {
-expiresAt: string
-itemId: string
-operationId: string
-shareLinkId: string
-shareUrl: string
 }
 export interface RuntimeStatusProjection {
 accountId: (string | null)

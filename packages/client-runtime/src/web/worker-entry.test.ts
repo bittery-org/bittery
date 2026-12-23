@@ -8,7 +8,6 @@ beforeEach(() =>
 	}),
 );
 
-import { IndexedDbAttachmentArtifactExecutor } from "../indexeddb-attachment-artifact-executor";
 import { WebBinaryTransferExecutor } from "../web-binary-transfer-executor";
 import type { RuntimeWasm } from "../worker-runtime";
 import {
@@ -71,7 +70,7 @@ class RuntimeDouble {
 }
 
 describe("Web Runtime Worker composition", () => {
-	test("constructs the authenticated Runtime with the fixed artifact, binary, and lease executors", async () => {
+	test("constructs the authenticated Runtime with the fixed executors of the Worker", async () => {
 		const scope = new ScopeDouble();
 		const runtime = new RuntimeDouble();
 		let ports: unknown[] = [];
@@ -81,22 +80,19 @@ describe("Web Runtime Worker composition", () => {
 			loadWasm: async () =>
 				({
 					WebClientRuntime: {
-						withConfiguredAttachmentMovePreparation(
+						withConfiguredHost(
 							_replica: unknown,
 							_platformStorage: unknown,
 							_http: unknown,
 							_httpCancel: unknown,
-							artifact: unknown,
 							binary: unknown,
-							lease: unknown,
 							_clientId: string,
 							_platform: string,
 							_version: string,
-							_lifecycleError: (errorJson: string) => void,
 							downloadSink: unknown,
 							uploadSource: unknown,
 						) {
-							ports = [artifact, binary, lease, downloadSink, uploadSource];
+							ports = [binary, downloadSink, uploadSource];
 							return runtime;
 						},
 					},
@@ -113,19 +109,20 @@ describe("Web Runtime Worker composition", () => {
 			await Promise.resolve();
 		}
 
-		expect(ports[0]).not.toBeInstanceOf(IndexedDbAttachmentArtifactExecutor);
-		expect(Reflect.ownKeys(ports[0] ?? {})).toEqual(["invoke"]);
-		expect(ports[1]).toBeInstanceOf(WebBinaryTransferExecutor);
-		expect(Reflect.ownKeys(ports[2] ?? {})).toEqual(["acquire"]);
-		expect(Reflect.ownKeys(ports[3] ?? {})).toEqual(["invoke"]);
-		expect(Reflect.ownKeys(ports[4] ?? {})).toEqual(["invoke"]);
+		expect(ports[0]).toBeInstanceOf(WebBinaryTransferExecutor);
+		expect(Reflect.ownKeys(ports[1] ?? {})).toEqual(["invoke"]);
+		expect(Reflect.ownKeys(ports[2] ?? {})).toEqual(["invoke"]);
 	});
 
-	test("reconstruction replaces the concrete binary executor closed by the prior wrapper", async () => {
+	test("a Runtime started after a failed one gets its own binary executor", async () => {
 		const scope = new ScopeDouble();
 		const binaries: WebBinaryTransferExecutor[] = [];
-		const lifecycleErrors: Array<(errorJson: string) => void> = [];
 		const runtimes = [new RuntimeDouble(), new RuntimeDouble()];
+		const [first] = runtimes;
+		if (first === undefined) throw new Error("no Runtime");
+		first.open = async () => {
+			throw new Error("unavailable");
+		};
 		let loads = 0;
 		serveWebRuntimeWorker(scope, {
 			deviceTimerLivenessProbe: async () => undefined,
@@ -135,21 +132,14 @@ describe("Web Runtime Worker composition", () => {
 				if (runtime === undefined) throw new Error("unexpected reconstruction");
 				return {
 					WebClientRuntime: {
-						withConfiguredAttachmentMovePreparation(
+						withConfiguredHost(
 							_replica: unknown,
 							_platformStorage: unknown,
 							_http: unknown,
 							_httpCancel: unknown,
-							_artifact: unknown,
 							binary: WebBinaryTransferExecutor,
-							_lease: unknown,
-							_clientId: string,
-							_platform: string,
-							_version: string,
-							onLifecycleError: (errorJson: string) => void,
 						) {
 							binaries.push(binary);
-							lifecycleErrors.push(onLifecycleError);
 							runtime.close = async () => binary.close();
 							return runtime;
 						},
@@ -181,12 +171,9 @@ describe("Web Runtime Worker composition", () => {
 		};
 
 		dispatch(1, "first");
-		expect((await response(1)).ok).toBe(true);
-		lifecycleErrors[0]?.("{}");
-		dispatch(2, "failure");
-		expect((await response(2)).ok).toBe(false);
-		dispatch(3, "replacement");
-		expect((await response(3)).ok).toBe(true);
+		expect((await response(1)).ok).toBe(false);
+		dispatch(2, "replacement");
+		expect((await response(2)).ok).toBe(true);
 
 		expect(binaries).toHaveLength(2);
 		const runtimeScopes = scope.posts
@@ -208,7 +195,6 @@ describe("Web Runtime Worker composition", () => {
 			);
 		expect(runtimeScopes.map(({ phase }) => phase)).toEqual([
 			"prepare",
-			"commit",
 			"prepare",
 			"commit",
 		]);

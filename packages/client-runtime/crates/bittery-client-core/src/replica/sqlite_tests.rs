@@ -493,10 +493,9 @@ fn serialized_receipt_rows_fail_closed_before_projection() {
         "target": { "type": "vault", "vaultId": "vault-1" },
         "requestFingerprint": Sha256Fingerprint::of_bytes(b"serialized-corrupt"),
         "result": {
-            "type": "shareApplied",
-            "shareLinkId": "share-1",
-            "baseShareUrl": "https://share.example/",
-            "expiresAt": "2026-09-01T00:00:00Z"
+            "type": "applied",
+            "entityId": "vault-1",
+            "version": 1
         },
         "completedAtRevision": "1"
     });
@@ -1070,18 +1069,6 @@ async fn sqlite_rejects_commit_and_install_writes_outside_the_guarded_account() 
 async fn sqlite_load_drops_receipts_whose_kind_and_resource_target_disagree() {
     for (name, kind, target, result) in [
         (
-            "create-share-vault-target",
-            OperationKind::CreateShare,
-            ResourceRef::Vault {
-                vault_id: "vault-1".into(),
-            },
-            OperationOutcomeResult::ShareApplied {
-                share_link_id: "share-1".into(),
-                base_share_url: "https://share.example/".into(),
-                expires_at: "2026-09-01T00:00:00Z".into(),
-            },
-        ),
-        (
             "create-vault-item-target",
             OperationKind::CreateVault,
             ResourceRef::Item {
@@ -1112,17 +1099,6 @@ async fn sqlite_load_drops_receipts_whose_kind_and_resource_target_disagree() {
             },
             OperationOutcomeResult::VaultApplied {
                 vault_id: "vault-1".into(),
-            },
-        ),
-        (
-            "create-share-vault-result",
-            OperationKind::CreateShare,
-            ResourceRef::Item {
-                item_id: "item-1".into(),
-                vault_id: "vault-1".into(),
-            },
-            OperationOutcomeResult::VaultRejected {
-                code: super::CreateVaultOperationRejectionCode::VaultIdConflict,
             },
         ),
         (

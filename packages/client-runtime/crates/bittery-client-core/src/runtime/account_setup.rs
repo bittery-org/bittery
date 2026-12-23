@@ -13,7 +13,7 @@ use crate::{
     },
     auth_http::SubmissionAnswer,
     authentication::try_authenticate,
-    replica::resealed_vault_creation,
+    replica::{resealed_vault_creation, OperationKind},
     server_contract::{
         EncryptedVaultKeyRequest, KdfParamsRequest, ResetPasswordRequest, SignupRequest,
     },

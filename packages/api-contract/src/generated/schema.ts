@@ -500,22 +500,6 @@ export interface paths {
         readonly patch?: never;
         readonly trace?: never;
     };
-    readonly "/api/v1/operations/{operationId}/attachment-move-manifest": {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        readonly get?: never;
-        readonly put: operations["createAttachmentMoveManifest"];
-        readonly post?: never;
-        readonly delete?: never;
-        readonly options?: never;
-        readonly head?: never;
-        readonly patch?: never;
-        readonly trace?: never;
-    };
     readonly "/api/v1/public/share-links/{token}": {
         readonly parameters: {
             readonly query?: never;
@@ -1434,6 +1418,7 @@ export interface components {
         };
         readonly AttachmentDownloadResponse: {
             readonly attachmentId: string;
+            readonly blobVaultId: string;
             readonly downloadUrl: string;
             readonly encryptedContentType: string;
             readonly encryptedContentTypeIv: string;
@@ -1449,33 +1434,12 @@ export interface components {
             readonly uploadedBy: string;
             readonly vaultId: string;
         };
-        readonly AttachmentMoveManifestBody: {
-            readonly attachments: readonly components["schemas"]["AttachmentMoveManifestEntryBody"][];
-            readonly itemId: string;
-            readonly sourceVaultId: string;
-            readonly targetVaultId: string;
-        };
-        readonly AttachmentMoveManifestEntryBody: {
-            readonly attachmentId: string;
-            readonly ciphertextSha256: string;
-            /** Format: int32 */
-            readonly envelopeVersion: number;
-        };
-        readonly AttachmentMoveManifestResponse: {
-            readonly attachments: readonly components["schemas"]["AttachmentMoveUploadResponse"][];
-            readonly expiresAt: string;
-            readonly operationId: string;
-        };
-        readonly AttachmentMoveUploadResponse: {
-            readonly attachmentId: string;
-            readonly storageKey: string;
-            readonly uploadUrl: string;
-        };
         readonly AttachmentUploadBody: {
             readonly contentType: string;
             readonly fileName: string;
             /** Format: int32 */
             readonly fileSize: number;
+            readonly vaultId: string;
         };
         readonly AttachmentUploadResponse: {
             readonly attachmentId: string;
@@ -1561,6 +1525,8 @@ export interface components {
         readonly BootstrapAttachmentResponse: {
             readonly attachmentKeyAlgorithm: string;
             readonly attachmentKeyIv: string;
+            /** @description The Vault the file was uploaded in. Its content stays encrypted for that Vault. */
+            readonly blobVaultId: string;
             readonly createdAt: string;
             readonly encryptedAttachmentKey: string;
             readonly encryptedContentType: string;
@@ -1662,6 +1628,7 @@ export interface components {
             /** Format: int32 */
             readonly fileSize: number;
             readonly storageKey: string;
+            readonly vaultId: string;
         };
         readonly CreateAttachmentResponse: {
             readonly attachmentId: string;
@@ -1687,7 +1654,7 @@ export interface components {
         readonly CreateShareOperationRejectionCode: "item_not_found" | "vault_read_only" | "share_entitlement_denied" | "share_limit_reached";
         /**
          * @description The non-secret answer retained for Share creation. The raw token and Share key exist only in
-         *     the Account-protected Client Replica and can never be reconstructed from this value.
+         *     the Client that asked, and can never be reconstructed from this value.
          */
         readonly CreateShareOperationResult: {
             readonly baseShareUrl: string;
@@ -1815,6 +1782,8 @@ export interface components {
             readonly items: readonly {
                 readonly attachmentKeyAlgorithm: string;
                 readonly attachmentKeyIv: string;
+                /** @description The Vault the file was uploaded in. Its content stays encrypted for that Vault. */
+                readonly blobVaultId: string;
                 readonly createdAt: string;
                 readonly encryptedAttachmentKey: string;
                 readonly encryptedContentType: string;
@@ -1946,7 +1915,7 @@ export interface components {
          * @description A stable, machine-readable Bittery error code.
          * @enum {string}
          */
-        readonly ErrorCode: "INTERNAL_ERROR" | "BAD_REQUEST" | "NOT_FOUND" | "FORBIDDEN" | "UNAUTHORIZED" | "CONFLICT" | "RATE_LIMITED" | "PAYLOAD_TOO_LARGE" | "INVALID_REQUEST" | "UNSUPPORTED_MEDIA_TYPE" | "PRECONDITION_REQUIRED" | "VERSION_CONFLICT" | "API_ROUTE_NOT_FOUND" | "METHOD_NOT_ALLOWED" | "SERVICE_UNAVAILABLE" | "INVALID_QUERY" | "INVALID_PAGE_LIMIT" | "INVALID_LIMIT" | "INVALID_CURSOR" | "INVALID_IF_MATCH" | "INVALID_VERSION" | "INVALID_ITEM_STATE" | "INVALID_EMAIL" | "ACCOUNT_DELETION_CONFIRMATION_MISMATCH" | "ACCOUNT_DELETION_BLOCKED" | "FIELD_CANNOT_BE_CLEARED" | "SEARCH_TOO_LONG" | "TOO_MANY_HIDDEN_VAULTS" | "INVALID_IDEMPOTENCY_KEY" | "IDEMPOTENCY_NOT_ALLOWED" | "INVALID_OPERATION_ID" | "OPERATION_ID_REUSED" | "OPERATION_OUTCOME_NOT_FOUND" | "ATTACHMENT_STAGING_INCOMPLETE" | "ATTACHMENT_STAGING_MISMATCH" | "ATTACHMENT_STAGING_BUSY" | "ATTACHMENT_AUTHORITY_STALE" | "ATTACHMENT_QUOTA_EXCEEDED";
+        readonly ErrorCode: "INTERNAL_ERROR" | "BAD_REQUEST" | "NOT_FOUND" | "FORBIDDEN" | "UNAUTHORIZED" | "CONFLICT" | "RATE_LIMITED" | "PAYLOAD_TOO_LARGE" | "INVALID_REQUEST" | "UNSUPPORTED_MEDIA_TYPE" | "PRECONDITION_REQUIRED" | "VERSION_CONFLICT" | "API_ROUTE_NOT_FOUND" | "METHOD_NOT_ALLOWED" | "SERVICE_UNAVAILABLE" | "INVALID_QUERY" | "INVALID_PAGE_LIMIT" | "INVALID_LIMIT" | "INVALID_CURSOR" | "INVALID_IF_MATCH" | "INVALID_VERSION" | "INVALID_ITEM_STATE" | "INVALID_EMAIL" | "ACCOUNT_DELETION_CONFIRMATION_MISMATCH" | "ACCOUNT_DELETION_BLOCKED" | "FIELD_CANNOT_BE_CLEARED" | "SEARCH_TOO_LONG" | "TOO_MANY_HIDDEN_VAULTS" | "INVALID_IDEMPOTENCY_KEY" | "IDEMPOTENCY_NOT_ALLOWED" | "INVALID_OPERATION_ID" | "OPERATION_ID_REUSED" | "OPERATION_OUTCOME_NOT_FOUND" | "ATTACHMENT_QUOTA_EXCEEDED";
         /** @enum {string} */
         readonly EventSource: "audit_log" | "share_access_log";
         readonly FavoriteBody: {
@@ -2149,24 +2118,12 @@ export interface components {
             /** Format: int32 */
             readonly expectedEnvelopeVersion: number;
         };
-        readonly MoveAttachmentIntentBody: {
-            readonly attachmentId: string;
-            /** Format: int32 */
-            readonly expectedEnvelopeVersion: number;
-        };
         readonly MoveItemBody: {
-            readonly attachments?: readonly components["schemas"]["MoveAttachmentBody"][];
+            /** @description Every file of the Item, encrypted for the target Vault. */
+            readonly attachments: readonly components["schemas"]["MoveAttachmentBody"][];
             readonly encryptedData: string;
             readonly encryptionAlgorithm: string;
             readonly encryptionIv: string;
-            /** @enum {string} */
-            readonly mode: "prepared";
-            readonly sourceVaultId: string;
-            readonly targetVaultId: string;
-        } | {
-            readonly attachments: readonly components["schemas"]["MoveAttachmentIntentBody"][];
-            /** @enum {string} */
-            readonly mode: "reject_stale_authority";
             readonly sourceVaultId: string;
             readonly targetVaultId: string;
         };
@@ -2639,11 +2596,14 @@ export interface components {
             readonly encryptedName: string;
             readonly encryptionAlgorithm: string;
             readonly encryptionIv: string;
+            readonly vaultId: string;
         };
         readonly UpdateItemBody: {
             readonly encryptedData?: string | null;
             readonly encryptionAlgorithm?: string | null;
             readonly encryptionIv?: string | null;
+            /** @description The Vault the ciphertext is encrypted for. */
+            readonly vaultId: string;
         };
         readonly UpdateTeamRequest: {
             readonly name?: string | null;
@@ -2664,6 +2624,8 @@ export interface components {
         readonly VaultAttachmentResponse: {
             readonly attachmentKeyAlgorithm: string;
             readonly attachmentKeyIv: string;
+            /** @description The Vault the file was uploaded in. Its content stays encrypted for that Vault. */
+            readonly blobVaultId: string;
             readonly createdAt: string;
             readonly encryptedAttachmentKey: string;
             readonly encryptedContentType: string;
@@ -4434,15 +4396,6 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Attachment Move staging is incomplete */
-            readonly 409: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
             /** @description Payload too large */
             readonly 413: {
                 headers: {
@@ -4530,15 +4483,6 @@ export interface operations {
             };
             /** @description Authentication required */
             readonly 401: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Attachment Move staging is incomplete */
-            readonly 409: {
                 headers: {
                     readonly [name: string]: unknown;
                 };
@@ -5114,15 +5058,6 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Attachment Move staging is incomplete */
-            readonly 409: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
             /** @description Payload too large */
             readonly 413: {
                 headers: {
@@ -5210,15 +5145,6 @@ export interface operations {
             };
             /** @description Authentication required */
             readonly 401: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Attachment Move staging is incomplete */
-            readonly 409: {
                 headers: {
                     readonly [name: string]: unknown;
                 };
@@ -5316,15 +5242,6 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Attachment Move staging is incomplete */
-            readonly 409: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
             /** @description Payload too large */
             readonly 413: {
                 headers: {
@@ -5408,15 +5325,6 @@ export interface operations {
             };
             /** @description Authentication required */
             readonly 401: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Attachment Move staging is incomplete */
-            readonly 409: {
                 headers: {
                     readonly [name: string]: unknown;
                 };
@@ -5711,142 +5619,6 @@ export interface operations {
             /** @description Internal error */
             readonly 500: {
                 headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-        };
-    };
-    readonly createAttachmentMoveManifest: {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path: {
-                readonly operationId: string;
-            };
-            readonly cookie?: never;
-        };
-        readonly requestBody: {
-            readonly content: {
-                readonly "application/json": components["schemas"]["AttachmentMoveManifestBody"];
-            };
-        };
-        readonly responses: {
-            /** @description Stable staging identities and renewed upload credentials */
-            readonly 200: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["AttachmentMoveManifestResponse"];
-                };
-            };
-            /** @description Bad request */
-            readonly 400: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Authentication required */
-            readonly 401: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Forbidden */
-            readonly 403: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Not found */
-            readonly 404: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Conflict */
-            readonly 409: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Item version does not match */
-            readonly 412: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Payload too large */
-            readonly 413: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Unsupported media type */
-            readonly 415: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Idempotency key was reused with a different request */
-            readonly 422: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description If-Match is required */
-            readonly 428: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Internal error */
-            readonly 500: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description An identical idempotent request is still pending */
-            readonly 503: {
-                headers: {
-                    /** @description Seconds before retrying */
-                    readonly "Retry-After"?: string;
                     readonly [name: string]: unknown;
                 };
                 content: {

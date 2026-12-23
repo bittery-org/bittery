@@ -150,6 +150,7 @@ describe("performDeltaSync vault mapping", () => {
 			id: "attachment_1",
 			itemId: "item_1",
 			vaultId: "vault_1",
+			blobVaultId: "vault_1",
 			storageKey: "attachments/item_1/file.enc",
 			encryptedAttachmentKey: "wrapped-key",
 			attachmentKeyIv: "key-iv",

@@ -148,7 +148,7 @@ describe("the executable whole-repository create-Vault graph", () => {
 		);
 		expect(
 			testGraph.files.some(
-				(file) => file === "apps/web/tests/e2e/runtime-attachment-move.spec.ts",
+				(file) => file === "apps/web/tests/e2e/runtime-item-move-file.spec.ts",
 			),
 		).toBe(true);
 	});

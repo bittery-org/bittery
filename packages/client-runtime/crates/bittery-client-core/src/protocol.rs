@@ -572,11 +572,6 @@ pub enum RuntimeRequest {
         item_id: String,
         draft: CreateShareDraft,
     },
-    AcknowledgeShareResult {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        account_id: AccountId,
-        operation_id: String,
-    },
     ListItemShareLinks {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
@@ -974,14 +969,6 @@ impl fmt::Debug for RuntimeRequest {
                 .field("item_id", item_id)
                 .field("draft", draft)
                 .finish(),
-            Self::AcknowledgeShareResult {
-                account_id,
-                operation_id,
-            } => formatter
-                .debug_struct("AcknowledgeShareResult")
-                .field("account_id", account_id)
-                .field("operation_id", operation_id)
-                .finish(),
             Self::ListItemShareLinks {
                 account_id,
                 item_id,
@@ -1141,7 +1128,6 @@ impl RuntimeRequest {
             | Self::MoveItem { account_id, .. }
             | Self::PermanentlyDeleteItem { account_id, .. }
             | Self::CreateShare { account_id, .. }
-            | Self::AcknowledgeShareResult { account_id, .. }
             | Self::ListItemShareLinks { account_id, .. }
             | Self::ListShareAccessLogs { account_id, .. }
             | Self::RevokeShareLink { account_id, .. }
@@ -2320,10 +2306,15 @@ pub enum RuntimeResponse {
         )]
         replica_revision: u64,
     },
-    ShareResultAcknowledged {
+    ShareLinkCreated {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
-        operation_id: String,
+        item_id: String,
+        link: CreatedShareLink,
+    },
+    /// The Server decided against the link. Nothing was created.
+    ShareLinkRefused {
+        reason: ShareRefusal,
     },
     ItemShareLinks {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
@@ -2417,7 +2408,6 @@ pub enum ServerAccountDeletionOutcome {
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum TeardownPhase {
-    AttachmentArtifacts,
     HostCleanup,
     PlatformStorage,
     Replica,
@@ -2472,10 +2462,6 @@ pub enum ObservationRequest {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
-    PendingShareResults {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        account_id: AccountId,
-    },
     RuntimeStatus {
         #[cfg_attr(feature = "generators", schemars(with = "Option<String>"))]
         account_id: Option<AccountId>,
@@ -2488,8 +2474,7 @@ impl ObservationRequest {
             Self::VaultExport { account_id, .. }
             | Self::TravelMode { account_id }
             | Self::Items { account_id }
-            | Self::Operations { account_id }
-            | Self::PendingShareResults { account_id } => Some(account_id),
+            | Self::Operations { account_id } => Some(account_id),
             Self::RuntimeStatus { account_id } => account_id.as_ref(),
             Self::WritableVaultCatalog => None,
         }
@@ -2565,7 +2550,6 @@ pub enum RuntimeProjection {
     WritableVaultCatalog(WritableVaultCatalogProjection),
     Items(ItemsProjection),
     Operations(OperationsProjection),
-    PendingShareResults(PendingShareResultsProjection),
     RuntimeStatus(RuntimeStatusProjection),
 }
 
@@ -2577,7 +2561,6 @@ impl RuntimeProjection {
             Self::Items(value) => value.replica_revision,
             Self::VaultExport(value) => value.replica_revision,
             Self::Operations(value) => value.replica_revision,
-            Self::PendingShareResults(value) => value.replica_revision,
             Self::RuntimeStatus(value) => value.revision,
         }
     }
@@ -2589,7 +2572,6 @@ impl RuntimeProjection {
             Self::Items(value) => value.items.len(),
             Self::VaultExport(value) => value.items.len(),
             Self::Operations(_) => 0,
-            Self::PendingShareResults(_) => 0,
             Self::RuntimeStatus(_) => 0,
         }
     }
@@ -2625,49 +2607,20 @@ pub struct WritableVaultProjection {
     pub role: VaultProjectionRole,
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct PendingShareResultsProjection {
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
-    pub account_id: AccountId,
-    #[serde(with = "decimal_u64")]
-    #[cfg_attr(
-        feature = "generators",
-        schemars(schema_with = "decimal_u64::json_schema")
-    )]
-    pub replica_revision: u64,
-    pub results: Vec<PendingShareResult>,
-}
-
-impl fmt::Debug for PendingShareResultsProjection {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("PendingShareResultsProjection")
-            .field("account_id", &self.account_id)
-            .field("replica_revision", &self.replica_revision)
-            .field("result_count", &self.results.len())
-            .finish()
-    }
-}
-
+/// A new share link. `share_url` opens the shared Item, and no other copy of it exists.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
-pub struct PendingShareResult {
-    pub operation_id: String,
-    pub item_id: String,
+pub struct CreatedShareLink {
     pub share_link_id: String,
     pub share_url: String,
     pub expires_at: String,
 }
 
-impl fmt::Debug for PendingShareResult {
+impl fmt::Debug for CreatedShareLink {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
-            .debug_struct("PendingShareResult")
-            .field("operation_id", &self.operation_id)
-            .field("item_id", &self.item_id)
+            .debug_struct("CreatedShareLink")
             .field("share_link_id", &self.share_link_id)
             .field("share_url", &"[redacted]")
             .field("expires_at", &self.expires_at)
@@ -2675,16 +2628,14 @@ impl fmt::Debug for PendingShareResult {
     }
 }
 
-#[cfg(test)]
-mod pending_share_secret_tests {
-    use super::PendingShareResult;
-
-    fn requires_zeroize_on_drop<T: zeroize::ZeroizeOnDrop>() {}
-
-    #[test]
-    fn core_pending_share_result_owns_its_url_as_a_zeroizing_secret() {
-        requires_zeroize_on_drop::<PendingShareResult>();
-    }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum ShareRefusal {
+    ItemMissing,
+    ReadOnly,
+    NotInPlan,
+    LimitReached,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -3406,7 +3357,6 @@ pub enum OperationProjectionKind {
     RestoreItem,
     MoveItem,
     PermanentlyDeleteItem,
-    CreateShare,
     ImportItems,
 }
 
@@ -3423,7 +3373,6 @@ impl From<crate::replica::OperationKind> for OperationProjectionKind {
             crate::replica::OperationKind::RestoreItem => Self::RestoreItem,
             crate::replica::OperationKind::MoveItem => Self::MoveItem,
             crate::replica::OperationKind::PermanentlyDeleteItem => Self::PermanentlyDeleteItem,
-            crate::replica::OperationKind::CreateShare => Self::CreateShare,
             crate::replica::OperationKind::ImportItems => Self::ImportItems,
         }
     }

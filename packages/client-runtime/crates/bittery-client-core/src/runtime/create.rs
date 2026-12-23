@@ -3,23 +3,17 @@ use super::*;
 use crate::{
     http_transport::{HttpHeader, HttpMethod},
     replica::{
-        attachment_move_intent_fingerprint,
-        item_operation_fingerprint as shared_item_operation_fingerprint,
-        AttachmentMovePreparationRecord, AttachmentMoveProgress, AuthorityItemCategory,
+        item_operation_fingerprint as shared_item_operation_fingerprint, AuthorityItemCategory,
         AuthorityVaultRole, ImmutableHttpRequest, OperationKind, OperationSchedulingState,
-        ProtectedShareCapabilityRecord, ReplicaSnapshot, ReplicaState, ResourceRef,
-        Sha256Fingerprint,
+        ReplicaSnapshot, ReplicaState, ResourceRef, Sha256Fingerprint,
     },
-    server_contract::{CreateItemBody, FavoriteBody, ItemCategory, MoveItemBody, UpdateItemBody},
-    CreateShareDraft, ItemDraft, ItemProjection, ShareAccessMode,
+    server_contract::{
+        CreateItemBody, FavoriteBody, ItemCategory, MoveAttachmentBody, MoveItemBody,
+        UpdateItemBody,
+    },
+    ItemDraft, ItemProjection,
 };
-use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
-use bittery_crypto_core::{
-    decrypt_with_aad, encrypt, encrypt_share_capability, encrypt_with_aad, generate_encryption_key,
-    AadContext, EncryptedData, ShareCapabilityAadContext,
-};
-use serde::Serialize;
-use sha2::Digest;
+use bittery_crypto_core::{decrypt_with_aad, encrypt_with_aad, AadContext, EncryptedData};
 use zeroize::{Zeroize, Zeroizing};
 
 const UPDATE_ITEM_ROUTE: &str = "PATCH /api/v1/items/{itemId}";
@@ -89,27 +83,6 @@ fn require_current_edit_selection(
     Ok(())
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct CreateShareOperationBody {
-    token_hash: String,
-    access_mode: crate::ShareAccessMode,
-    expires_in: crate::ShareExpiration,
-    is_one_time_use: bool,
-    allowed_emails: Option<Vec<String>>,
-    encrypted_item_data: String,
-    encryption_iv: String,
-    encrypted_share_key: String,
-    share_key_iv: String,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct ShareCapabilityPlaintext<'a> {
-    token: &'a str,
-    share_key: &'a str,
-}
-
 pub(super) struct ZeroizingJsonValue(serde_json::Value);
 
 impl ZeroizingJsonValue {
@@ -167,7 +140,7 @@ pub(crate) fn create_item_path(vault_id: &str, item_id: &str) -> String {
     format!("/api/v1/vaults/{vault_id}/items/{item_id}")
 }
 
-pub(crate) use crate::replica::{create_item_fingerprint, share_operation_fingerprint};
+pub(crate) use crate::replica::create_item_fingerprint;
 
 pub(super) fn item_operation_fingerprint(
     kind: OperationKind,
@@ -210,382 +183,7 @@ pub(super) enum ExistingItemIntent {
     PermanentlyDelete,
 }
 
-enum PreparedExistingItemOperation {
-    Ready {
-        operation: OperationRecord,
-        overlay: ReplicaItemRecord,
-    },
-    AttachmentMove {
-        preparation: AttachmentMovePreparationRecord,
-        overlay: ReplicaItemRecord,
-    },
-}
-
 impl Runtime {
-    pub(super) async fn accept_create_share(
-        &self,
-        account_id: AccountId,
-        item_id: String,
-        draft: CreateShareDraft,
-        cancellation: RequestCancellation,
-        accepted: impl FnOnce(),
-    ) -> Result<RuntimeResponse, RuntimeError> {
-        self.ensure_open()?;
-        if cancellation.is_cancelled() {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::Cancelled,
-                "caller cancelled before durable acceptance",
-            ));
-        }
-        // Share acceptance participates in the same global Item-writer order as every other
-        // existing-Item mutation: Item writer first, then the Account execution fence. This owns
-        // the complete atomic Operation/capability acceptance, so foreground Attachment authority
-        // cannot be admitted against a snapshot that is about to gain a Share owner.
-        let item_lock = self.item_mutation_lock(&account_id, &item_id);
-        let _item_guard = tokio::select! {
-            biased;
-            () = cancellation.cancelled() => {
-                return Err(RuntimeError::new(
-                    RuntimeErrorCode::Cancelled,
-                    "caller cancelled before durable acceptance",
-                ));
-            }
-            guard = item_lock.lock() => guard,
-        };
-        let execution_lock = self.account_execution_lock(&account_id)?;
-        let _execution_guard = execution_lock.lock().await;
-        self.ensure_open()?;
-        if self.account_access_retirement_is_pending(&account_id) {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::AuthenticationRequired,
-                "Account lifecycle retirement is pending",
-            ));
-        }
-        let snapshot = self.replica.snapshot(&account_id).ok_or_else(|| {
-            RuntimeError::new(RuntimeErrorCode::AccountMissing, "account is not installed")
-        })?;
-        if snapshot.failure.is_some() {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::AccountFailed,
-                "the selected Account module has failed",
-            ));
-        }
-        if snapshot.lock_epoch == u64::MAX {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::AuthenticationRequired,
-                "Account lock epoch is exhausted",
-            ));
-        }
-        if snapshot.bootstrap.state != ReplicaState::Ready {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::InvariantViolation,
-                "Share acceptance requires ready authoritative Item state",
-            ));
-        }
-        if self
-            .account_access
-            .lock()
-            .expect("Account access lock poisoned")
-            .get(&account_id)
-            != Some(&AccountAccessState::Unlocked)
-        {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::AuthenticationRequired,
-                "the selected Account is signed out or locked",
-            ));
-        }
-        if self
-            .lock_epoch_pending
-            .lock()
-            .expect("pending lock epoch lock poisoned")
-            .contains_key(&account_id)
-        {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::InvariantViolation,
-                "Account lock epoch persistence is pending",
-            ));
-        }
-        let lock_epoch = *self
-            .account_lock_epochs
-            .lock()
-            .expect("Account lock epoch lock poisoned")
-            .entry(account_id.clone())
-            .or_insert(snapshot.lock_epoch);
-        validate_share_draft(&draft)?;
-        let generation = snapshot
-            .bootstrap
-            .active_generation
-            .clone()
-            .ok_or_else(|| {
-                RuntimeError::new(
-                    RuntimeErrorCode::InvariantViolation,
-                    "a ready Replica has no active Bootstrap generation",
-                )
-            })?;
-        let item = snapshot
-            .bootstrap
-            .items
-            .get(&(generation.clone(), item_id.clone()))
-            .ok_or_else(|| {
-                RuntimeError::new(
-                    RuntimeErrorCode::InvariantViolation,
-                    "the selected Item is not authoritative in this Replica",
-                )
-            })?;
-        self.require_vault_accepting_work(&snapshot, &item.vault_id)?;
-        let vault = snapshot
-            .bootstrap
-            .vaults
-            .get(&(generation, item.vault_id.clone()))
-            .ok_or_else(|| {
-                RuntimeError::new(
-                    RuntimeErrorCode::InvariantViolation,
-                    "the selected Item's Vault is not visible in this Replica",
-                )
-            })?;
-        if vault.role == AuthorityVaultRole::ReadOnly {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::InvariantViolation,
-                "the selected Item's Vault is read only",
-            ));
-        }
-        let master_unlock_key = self
-            .copy_live_vault_key_material(&snapshot.account_id, &snapshot.incarnation)
-            .ok_or_else(|| {
-                RuntimeError::new(
-                    RuntimeErrorCode::AuthenticationRequired,
-                    "the selected Account is signed out or locked",
-                )
-            })?;
-        let vault_key = Zeroizing::new(unwrap_vault_key(
-            vault,
-            &snapshot.user_id,
-            &master_unlock_key,
-        )?);
-        let decrypted_plaintext = Zeroizing::new(
-            decrypt_with_aad(
-                &EncryptedData {
-                    ciphertext: item.encrypted_data.clone(),
-                    iv: item.encryption_iv.clone(),
-                    algorithm: item.encryption_algorithm.clone(),
-                },
-                &vault_key,
-                &AadContext {
-                    vault_id: item.vault_id.clone(),
-                    entity_id: item.id.clone(),
-                    entity_type: "item".into(),
-                    version: item.encryption_version as u64,
-                    user_id: item.encrypted_by_user_id.clone(),
-                },
-            )
-            .map_err(|_| {
-                RuntimeError::new(
-                    RuntimeErrorCode::InvariantViolation,
-                    "the selected Item ciphertext could not be opened",
-                )
-            })?,
-        );
-        let typed = super::bootstrap::decode_item_plaintext(&decrypted_plaintext, &item.category)?;
-        let payload = ZeroizingJsonValue::new(
-            serde_json::from_str(&item_plaintext(&typed).map_err(|_| {
-                RuntimeError::new(
-                    RuntimeErrorCode::InvariantViolation,
-                    "the selected Item plaintext is invalid",
-                )
-            })?)
-            .map_err(|_| {
-                RuntimeError::new(
-                    RuntimeErrorCode::InvariantViolation,
-                    "the selected Item plaintext is invalid",
-                )
-            })?,
-        );
-        let shared_payload =
-            ZeroizingJsonValue::new(build_shared_payload(payload.as_value(), &item.category)?);
-        let shared_plaintext = Zeroizing::new(
-            serde_json::to_string(shared_payload.as_value()).map_err(|_| {
-                RuntimeError::new(
-                    RuntimeErrorCode::InvariantViolation,
-                    "the shared Item payload could not be serialized",
-                )
-            })?,
-        );
-
-        let operation_id = bittery_crypto_core::generate_uuid();
-        let token = Zeroizing::new(generate_share_token());
-        let share_key = Zeroizing::new(generate_encryption_key());
-        let share_key_base64 = Zeroizing::new(BASE64.encode(share_key.as_slice()));
-        let encrypted_item = encrypt(&shared_plaintext, share_key.as_slice()).map_err(|_| {
-            RuntimeError::new(
-                RuntimeErrorCode::InvariantViolation,
-                "the shared Item payload could not be encrypted",
-            )
-        })?;
-        require_storable_item(&encrypted_item.ciphertext)?;
-        let encrypted_share_key =
-            encrypt(&share_key_base64, share_key.as_slice()).map_err(|_| {
-                RuntimeError::new(
-                    RuntimeErrorCode::InvariantViolation,
-                    "the Share key could not be protected for delivery",
-                )
-            })?;
-        let capability_plaintext = Zeroizing::new(
-            serde_json::to_string(&ShareCapabilityPlaintext {
-                token: &token,
-                share_key: &share_key_base64,
-            })
-            .map_err(|_| {
-                RuntimeError::new(
-                    RuntimeErrorCode::InvariantViolation,
-                    "the Share capability could not be serialized",
-                )
-            })?,
-        );
-        let capability_context =
-            ShareCapabilityAadContext::new(account_id.as_str().to_owned(), operation_id.clone())
-                .map_err(|_| {
-                    RuntimeError::new(
-                        RuntimeErrorCode::InvariantViolation,
-                        "the Share capability scope is invalid",
-                    )
-                })?;
-        let protected_capability = encrypt_share_capability(
-            &capability_plaintext,
-            master_unlock_key.as_slice(),
-            &capability_context,
-        )
-        .map_err(|_| {
-            RuntimeError::new(
-                RuntimeErrorCode::InvariantViolation,
-                "the Share capability could not be protected",
-            )
-        })?;
-        let token_hash = hex::encode(sha2::Sha256::digest(token.as_bytes()));
-        let body = serde_json::to_vec(&CreateShareOperationBody {
-            token_hash,
-            access_mode: draft.access_mode,
-            expires_in: draft.expires_in,
-            is_one_time_use: draft.is_one_time_use,
-            allowed_emails: match draft.access_mode {
-                ShareAccessMode::Anyone => None,
-                ShareAccessMode::EmailRestricted => Some(draft.allowed_emails),
-            },
-            encrypted_item_data: encrypted_item.ciphertext,
-            encryption_iv: encrypted_item.iv,
-            encrypted_share_key: encrypted_share_key.ciphertext,
-            share_key_iv: encrypted_share_key.iv,
-        })
-        .map_err(|_| operation_serialization_error())?;
-        let operation = OperationRecord {
-            operation_id: operation_id.clone(),
-            kind: OperationKind::CreateShare,
-            target: ResourceRef::Item {
-                item_id: item_id.clone(),
-                vault_id: item.vault_id.clone(),
-            },
-            request: ImmutableHttpRequest {
-                method: HttpMethod::Post,
-                path: format!("/api/v1/items/{item_id}/share-links"),
-                headers: vec![content_type("application/json")],
-                body: body.clone(),
-            },
-            request_fingerprint: share_operation_fingerprint(&item_id, &body),
-            accepted_item_category: None,
-            attachment_move_recovery: None,
-            scheduling: OperationSchedulingState::default(),
-        };
-        let result = self
-            .replica
-            .execute_recomputing(GuardedCommitPlan::new(
-                account_id.clone(),
-                snapshot.incarnation,
-                snapshot.revision,
-                lock_epoch,
-                vec![
-                    PlanMutation::AcceptOperation(operation),
-                    PlanMutation::PutProtectedShareCapability(ProtectedShareCapabilityRecord {
-                        account_id: account_id.clone(),
-                        operation_id: operation_id.clone(),
-                        ciphertext: protected_capability.ciphertext,
-                        iv: protected_capability.iv,
-                        algorithm: protected_capability.algorithm,
-                        result: None,
-                    }),
-                ],
-            ))
-            .await?;
-        let (replica_revision, next_snapshot) = match result {
-            RecomputedPlanResult::Applied { snapshot } => (snapshot.revision, snapshot),
-            RecomputedPlanResult::Fenced { snapshot } => {
-                let _publication = self.publication.lock().expect("publication lock poisoned");
-                let invalidated_delivery = self.invalidate_delivery(&account_id);
-                self.replica.cache(snapshot.clone());
-                self.unlocked_items
-                    .lock()
-                    .expect("unlocked projection lock poisoned")
-                    .remove(&account_id);
-                self.clear_live_master_unlock_keys_for_account(&account_id);
-                self.account_access
-                    .lock()
-                    .expect("Account access lock poisoned")
-                    .insert(account_id.clone(), AccountAccessState::Locked);
-                self.account_lock_epochs
-                    .lock()
-                    .expect("Account lock epoch lock poisoned")
-                    .insert(account_id.clone(), snapshot.lock_epoch);
-                self.device_revision.fetch_add(1, Ordering::SeqCst);
-                drop(_publication);
-                drop(_execution_guard);
-                if let Some(token) = invalidated_delivery {
-                    token.wait_for_other_threads();
-                }
-                self.publish_all();
-                return Err(RuntimeError::new(
-                    RuntimeErrorCode::AuthenticationRequired,
-                    "Account was locked while accepting work",
-                ));
-            }
-            RecomputedPlanResult::Missing => {
-                let _publication = self.publication.lock().expect("publication lock poisoned");
-                self.replica.remove_cached(&account_id);
-                self.recovery_accounts
-                    .lock()
-                    .expect("recovery Account lock poisoned")
-                    .remove(&account_id);
-                self.unlocked_items
-                    .lock()
-                    .expect("unlocked projection lock poisoned")
-                    .remove(&account_id);
-                self.clear_live_master_unlock_keys_for_account(&account_id);
-                self.device_revision.fetch_add(1, Ordering::SeqCst);
-                drop(_publication);
-                drop(_execution_guard);
-                self.publish_all();
-                return Err(RuntimeError::new(
-                    RuntimeErrorCode::AccountMissing,
-                    "account was removed during durable acceptance",
-                ));
-            }
-        };
-        self.replica.cache(next_snapshot);
-        self.device_revision.fetch_add(1, Ordering::SeqCst);
-        accepted();
-        drop(_execution_guard);
-        self.wake_dispatch();
-        self.publish_all();
-        if cancellation.is_cancelled() {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::Cancelled,
-                "caller cancelled after durable acceptance",
-            ));
-        }
-        Ok(RuntimeResponse::Accepted {
-            operation_id,
-            item_id,
-            replica_revision,
-        })
-    }
-
     pub(super) async fn accept_create_login_item(
         &self,
         account_id: AccountId,
@@ -879,27 +477,9 @@ impl Runtime {
             .entry(account_id.clone())
             .or_insert(0);
         let accepted_at = rfc3339(self.clock.now_ms()?)?;
-        let prepared =
+        let (operation, overlay) =
             self.prepare_existing_item_operation(&snapshot, &item_id, intent, &accepted_at)?;
-        let (operation_id, mutations) = match prepared {
-            PreparedExistingItemOperation::Ready { operation, overlay } => (
-                operation.operation_id.clone(),
-                vec![
-                    PlanMutation::AcceptOperation(operation),
-                    PlanMutation::PutOptimisticItem(overlay),
-                ],
-            ),
-            PreparedExistingItemOperation::AttachmentMove {
-                preparation,
-                overlay,
-            } => (
-                preparation.operation_id.clone(),
-                vec![
-                    PlanMutation::AcceptAttachmentMovePreparation(preparation),
-                    PlanMutation::PutOptimisticItem(overlay),
-                ],
-            ),
-        };
+        let operation_id = operation.operation_id.clone();
         let result = self
             .replica
             .execute_recomputing(GuardedCommitPlan::new(
@@ -907,7 +487,10 @@ impl Runtime {
                 snapshot.incarnation,
                 snapshot.revision,
                 lock_epoch,
-                mutations,
+                vec![
+                    PlanMutation::AcceptOperation(operation),
+                    PlanMutation::PutOptimisticItem(overlay),
+                ],
             ))
             .await?;
         let (replica_revision, next_snapshot) = match result {
@@ -1126,7 +709,6 @@ impl Runtime {
                 },
                 request_fingerprint,
                 accepted_item_category: Some(authority_item_category(draft.category())),
-                attachment_move_recovery: None,
                 scheduling: OperationSchedulingState::default(),
             },
             overlay: ReplicaItemRecord {
@@ -1167,13 +749,13 @@ impl Runtime {
         })
     }
 
-    fn prepare_existing_item_operation(
+    pub(super) fn prepare_existing_item_operation(
         &self,
         snapshot: &ReplicaSnapshot,
         item_id: &str,
         intent: ExistingItemIntent,
         accepted_at: &str,
-    ) -> Result<PreparedExistingItemOperation, RuntimeError> {
+    ) -> Result<(OperationRecord, ReplicaItemRecord), RuntimeError> {
         if snapshot.bootstrap.state != ReplicaState::Ready {
             return Err(RuntimeError::new(
                 RuntimeErrorCode::InvariantViolation,
@@ -1425,6 +1007,7 @@ impl Runtime {
                 overlay.encryption_version = overlay.version;
                 overlay.encrypted_by_user_id = snapshot.user_id.clone();
                 let body = serde_json::to_vec(&UpdateItemBody {
+                    vault_id: item.vault_id.clone(),
                     encrypted_data: Some(sealed.ciphertext),
                     encryption_algorithm: Some(sealed.algorithm),
                     encryption_iv: Some(sealed.iv),
@@ -1552,42 +1135,36 @@ impl Runtime {
                 overlay.encryption_algorithm = sealed.algorithm.clone();
                 overlay.encryption_version = overlay.version;
                 overlay.encrypted_by_user_id = snapshot.user_id.clone();
-                if !item.attachments.is_empty() {
-                    let mut source_attachments = item.attachments.clone();
-                    source_attachments.sort_by(|left, right| left.id.cmp(&right.id));
-                    let progress = source_attachments
+                overlay.attachments = item
+                    .attachments
+                    .iter()
+                    .map(|attachment| {
+                        super::attachment::reseal_attachment(
+                            attachment,
+                            &source_key,
+                            &target_vault_id,
+                            &target_key,
+                        )
+                    })
+                    .collect::<Result<_, _>>()?;
+                let body = serde_json::to_vec(&MoveItemBody {
+                    attachments: overlay
+                        .attachments
                         .iter()
-                        .map(|attachment| AttachmentMoveProgress::Pending {
-                            attachment_id: attachment.id.clone(),
-                            expected_envelope_version: attachment.envelope_version,
+                        .zip(&item.attachments)
+                        .map(|(moved, source)| MoveAttachmentBody {
+                            attachment_id: moved.id.clone(),
+                            expected_envelope_version: source.envelope_version,
+                            encrypted_attachment_key: moved.encrypted_attachment_key.clone(),
+                            attachment_key_iv: moved.attachment_key_iv.clone(),
+                            attachment_key_algorithm: moved.attachment_key_algorithm.clone(),
+                            encrypted_name: moved.encrypted_name.clone(),
+                            encryption_iv: moved.encryption_iv.clone(),
+                            encryption_algorithm: moved.encryption_algorithm.clone(),
+                            encrypted_content_type: moved.encrypted_content_type.clone(),
+                            encrypted_content_type_iv: moved.encrypted_content_type_iv.clone(),
                         })
-                        .collect();
-                    let mut preparation = AttachmentMovePreparationRecord {
-                        accepted_item_category: Some(item.category.clone()),
-                        account_id: snapshot.account_id.clone(),
-                        operation_id: operation_id.clone(),
-                        item_id: item.id.clone(),
-                        source_vault_id: item.vault_id.clone(),
-                        target_vault_id: target_vault_id.clone(),
-                        expected_item_version: expected_version,
-                        target_encrypted_data: sealed.ciphertext,
-                        target_encryption_algorithm: sealed.algorithm,
-                        target_encryption_iv: sealed.iv,
-                        source_attachments,
-                        progress,
-                        intent_fingerprint: Sha256Fingerprint([0; 32]),
-                        scheduling: OperationSchedulingState::default(),
-                    };
-                    preparation.intent_fingerprint =
-                        attachment_move_intent_fingerprint(&preparation)?;
-                    drop(master_unlock_key);
-                    return Ok(PreparedExistingItemOperation::AttachmentMove {
-                        preparation,
-                        overlay,
-                    });
-                }
-                let body = serde_json::to_vec(&MoveItemBody::Prepared {
-                    attachments: Some(Vec::new()),
+                        .collect(),
                     encrypted_data: sealed.ciphertext,
                     encryption_algorithm: sealed.algorithm,
                     encryption_iv: sealed.iv,
@@ -1595,6 +1172,7 @@ impl Runtime {
                     target_vault_id: target_vault_id.clone(),
                 })
                 .map_err(|_| operation_serialization_error())?;
+                require_storable_body(body.len(), SERVER_ITEM_BODY_BYTES)?;
                 (
                     OperationKind::MoveItem,
                     HttpMethod::Post,
@@ -1625,8 +1203,8 @@ impl Runtime {
         headers.push(if_match);
         let request_fingerprint =
             item_operation_fingerprint(kind, route, item_id, &body, expected_version);
-        Ok(PreparedExistingItemOperation::Ready {
-            operation: OperationRecord {
+        Ok((
+            OperationRecord {
                 operation_id,
                 kind,
                 target: ResourceRef::Item {
@@ -1641,21 +1219,27 @@ impl Runtime {
                 },
                 request_fingerprint,
                 accepted_item_category: Some(item.category.clone()),
-                attachment_move_recovery: None,
                 scheduling: OperationSchedulingState::default(),
             },
             overlay,
-        })
+        ))
     }
 }
 
 /// The Server's `ITEM_CIPHERTEXT_BYTES`. A contract test compares it to the published schema.
 pub(super) const SERVER_ITEM_CIPHERTEXT_BYTES: usize = 1024 * 1024;
 
-/// The Server refuses a larger Item without an Operation outcome, so accepted work would be sent
-/// forever.
+/// The Server's `ITEM_BODY_LIMIT_BYTES`: one Item and the names and keys of its files.
+const SERVER_ITEM_BODY_BYTES: usize = SERVER_ITEM_CIPHERTEXT_BYTES + 64 * 1024;
+
 pub(super) fn require_storable_item(ciphertext: &str) -> Result<(), RuntimeError> {
-    if ciphertext.len() > SERVER_ITEM_CIPHERTEXT_BYTES {
+    require_storable_body(ciphertext.len(), SERVER_ITEM_CIPHERTEXT_BYTES)
+}
+
+/// The Server refuses a larger request without an Operation outcome, so accepted work would be sent
+/// forever.
+fn require_storable_body(length: usize, limit: usize) -> Result<(), RuntimeError> {
+    if length > limit {
         return Err(RuntimeError::new(
             RuntimeErrorCode::SizeRejected,
             "the Item is larger than the Server can store",
@@ -1694,125 +1278,6 @@ pub(super) fn server_item_category(category: crate::ItemCategory) -> ItemCategor
     }
 }
 
-fn validate_share_draft(draft: &CreateShareDraft) -> Result<(), RuntimeError> {
-    let valid = match draft.access_mode {
-        ShareAccessMode::Anyone => draft.allowed_emails.is_empty(),
-        ShareAccessMode::EmailRestricted => {
-            !draft.allowed_emails.is_empty()
-                && draft.allowed_emails.len() <= 100
-                && draft.allowed_emails.iter().all(|email| {
-                    email.len() <= 320
-                        && !email.chars().any(char::is_whitespace)
-                        && email.split_once('@').is_some_and(|(local, domain)| {
-                            !local.is_empty()
-                                && !local.contains('@')
-                                && !domain.contains('@')
-                                && domain.split_once('.').is_some_and(|(left, right)| {
-                                    !left.is_empty() && !right.is_empty()
-                                })
-                        })
-                })
-        }
-    };
-    if valid {
-        Ok(())
-    } else {
-        Err(RuntimeError::new(
-            RuntimeErrorCode::InvariantViolation,
-            "the Share access controls are invalid",
-        ))
-    }
-}
-
-fn generate_share_token() -> String {
-    const ALPHABET: &[u8; 62] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-    const UNBIASED_LIMIT: u8 = 248;
-    let mut token = String::with_capacity(32);
-    while token.len() < 32 {
-        let entropy = Zeroizing::new(generate_encryption_key());
-        for byte in entropy
-            .iter()
-            .copied()
-            .filter(|byte| *byte < UNBIASED_LIMIT)
-        {
-            token.push(ALPHABET[usize::from(byte % 62)] as char);
-            if token.len() == 32 {
-                break;
-            }
-        }
-    }
-    token
-}
-
-fn build_shared_payload(
-    plaintext: &serde_json::Value,
-    category: &AuthorityItemCategory,
-) -> Result<serde_json::Value, RuntimeError> {
-    let source = plaintext.as_object().ok_or_else(|| {
-        RuntimeError::new(
-            RuntimeErrorCode::InvariantViolation,
-            "the selected Item plaintext is not an object",
-        )
-    })?;
-    if !source
-        .get("title")
-        .is_some_and(serde_json::Value::is_string)
-    {
-        return Err(RuntimeError::new(
-            RuntimeErrorCode::InvariantViolation,
-            "the selected Item plaintext has no title",
-        ));
-    }
-    let mut shared = serde_json::Map::new();
-    for field in [
-        "title",
-        "url",
-        "urls",
-        "username",
-        "password",
-        "notes",
-        "note",
-        "customFields",
-        "cardholderName",
-        "cardNumber",
-        "cvv",
-        "expiryDate",
-        "billingAddress",
-        "firstName",
-        "middleName",
-        "lastName",
-        "email",
-        "addresses",
-        "phoneNumbers",
-        "ssn",
-        "passportNumber",
-        "driversLicense",
-        "dateOfBirth",
-        "totpSecret",
-        "totpIssuer",
-        "totpAccountName",
-        "totpAlgorithm",
-        "totpDigits",
-        "totpPeriod",
-    ] {
-        if let Some(value) = source.get(field) {
-            shared.insert(field.into(), value.clone());
-        }
-    }
-    let category = match category {
-        AuthorityItemCategory::Login => "login",
-        AuthorityItemCategory::SecureNote => "secure-note",
-        AuthorityItemCategory::CreditCard => "credit-card",
-        AuthorityItemCategory::Identity => "identity",
-        AuthorityItemCategory::Totp => "totp",
-    };
-    shared.insert(
-        "category".into(),
-        serde_json::Value::String(category.into()),
-    );
-    Ok(serde_json::Value::Object(shared))
-}
-
 fn content_type(value: &str) -> HttpHeader {
     HttpHeader {
         name: "Content-Type".into(),
@@ -1828,7 +1293,7 @@ fn operation_serialization_error() -> RuntimeError {
 }
 
 /// Spells a Device instant the way the Server spells its own dates, so one list can sort both.
-fn rfc3339(now_ms: u64) -> Result<String, RuntimeError> {
+pub(super) fn rfc3339(now_ms: u64) -> Result<String, RuntimeError> {
     let nanoseconds = i128::from(now_ms) * 1_000_000;
     time::OffsetDateTime::from_unix_timestamp_nanos(nanoseconds)
         .ok()

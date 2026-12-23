@@ -1,8 +1,6 @@
 use sha2::{Digest, Sha256};
 
-pub(crate) use bittery_client_core::{
-    AttachmentUploadIntegrity as UploadIntegrity, ARTIFACT_CHUNK_BYTES as MAX_TRANSFER_CHUNK_BYTES,
-};
+pub(crate) use bittery_client_core::BINARY_TRANSFER_CHUNK_BYTES as MAX_TRANSFER_CHUNK_BYTES;
 
 pub(crate) fn copy_validated_download_chunk(
     reported_length: u32,
@@ -25,7 +23,7 @@ pub(crate) fn copy_validated_download_chunk(
     Ok(bytes)
 }
 
-pub(crate) fn validate_sha256(bytes: &[u8], expected: &str) -> Result<(), &'static str> {
+fn validate_sha256(bytes: &[u8], expected: &str) -> Result<(), &'static str> {
     if hex::encode(Sha256::digest(bytes)) != expected {
         return Err("Binary transfer chunk digest is invalid");
     }
@@ -34,7 +32,7 @@ pub(crate) fn validate_sha256(bytes: &[u8], expected: &str) -> Result<(), &'stat
 
 #[cfg(test)]
 mod tests {
-    use super::{copy_validated_download_chunk, UploadIntegrity, MAX_TRANSFER_CHUNK_BYTES};
+    use super::{copy_validated_download_chunk, MAX_TRANSFER_CHUNK_BYTES};
     use std::cell::Cell;
 
     #[test]
@@ -59,24 +57,5 @@ mod tests {
             );
             assert!(!copied.get());
         }
-    }
-
-    #[test]
-    fn same_length_upload_digest_mismatch_is_rejected() {
-        let expected = "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81";
-        let mut valid = UploadIntegrity::new(3, expected.into()).unwrap();
-        valid.push(&[1, 2, 3]).unwrap();
-        assert!(valid.finish().is_ok());
-
-        let mut corrupted = UploadIntegrity::new(3, expected.into()).unwrap();
-        corrupted.push(&[1, 2, 4]).unwrap();
-        assert!(corrupted.finish().is_err());
-    }
-
-    #[test]
-    fn upload_length_is_bounded_incrementally() {
-        let empty = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
-        let mut integrity = UploadIntegrity::new(1, empty.into()).unwrap();
-        assert!(integrity.push(&[1, 2]).is_err());
     }
 }

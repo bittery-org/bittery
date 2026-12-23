@@ -529,59 +529,30 @@ test("the Item projection keeps the fields the Web host used to drop", () => {
 	);
 });
 
-test("Share result delivery and acknowledgement stay explicit and closed", () => {
+test("a created share link carries its URL and a refusal only its reason", () => {
+	const outcome = (value) =>
+		validateRuntimeOutcome({ type: "succeeded", value });
+	const link = {
+		shareLinkId: "share-link-1",
+		shareUrl: "https://app.example.test/share/token#key",
+		expiresAt: "2099-01-02T03:04:05Z",
+	};
+	const created = {
+		type: "shareLinkCreated",
+		accountId: "account-1",
+		itemId: "item-1",
+		link,
+	};
+	assert.equal(outcome(created), true);
 	assert.equal(
-		validateObservationRequest({
-			type: "pendingShareResults",
-			accountId: "account-1",
-		}),
-		true,
-	);
-	assert.equal(
-		validateRuntimeProjection({
-			type: "pendingShareResults",
-			value: {
-				accountId: "account-1",
-				replicaRevision: "12",
-				results: [
-					{
-						operationId: "operation-1",
-						itemId: "item-1",
-						shareLinkId: "share-link-1",
-						shareUrl: "https://app.example.test/share/token#key",
-						expiresAt: "2099-01-02T03:04:05Z",
-					},
-				],
-			},
-		}),
-		true,
-	);
-	assert.equal(
-		validateRuntimeRequest({
-			type: "acknowledgeShareResult",
-			accountId: "account-1",
-			operationId: "operation-1",
-		}),
-		true,
-	);
-	assert.equal(
-		validateRuntimeRequest({
-			type: "acknowledgeShareResult",
-			operationId: "operation-1",
-		}),
+		outcome({ ...created, link: { ...link, shareUrl: undefined } }),
 		false,
 	);
 	assert.equal(
-		validateRuntimeOutcome({
-			type: "succeeded",
-			value: {
-				type: "shareResultAcknowledged",
-				accountId: "account-1",
-				operationId: "operation-1",
-			},
-		}),
+		outcome({ type: "shareLinkRefused", reason: "limitReached" }),
 		true,
 	);
+	assert.equal(outcome({ type: "shareLinkRefused", reason: "other" }), false);
 });
 
 test("Attachment Download sink capability identity is canonical and bounded", () => {

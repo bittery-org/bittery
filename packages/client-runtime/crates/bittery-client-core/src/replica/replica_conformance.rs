@@ -6,7 +6,6 @@
 //! resulting requests and checkpoints, so neither reference adapter can certify itself.
 
 use super::{
-    attachment_move_artifact_ref, attachment_move_intent_fingerprint,
     domain::AccountReplica,
     persistence_contract::{
         apply_prepared_writes_to_rows, prepare_bootstrap_commit, prepare_commit, prepare_install,
@@ -14,14 +13,13 @@ use super::{
         PreparedLockEpochAdvance, PreparedReplicaWrite, ReplicaHead, ReplicaInstallResult,
         ReplicaPersistenceRequest, ReplicaPersistenceResponse, ReplicaStore, StoredReplicaRow,
     },
-    AttachmentMovePreparationRecord, AttachmentMoveProgress, AttachmentMoveUploadState,
     AuthorityAttachmentRecord, AuthorityItemCategory, AuthorityItemRecord, AuthorityVaultRecord,
     AuthorityVaultRole, AuthorityVaultType, BeginBootstrapPlan, BootstrapContinuation,
     BootstrapGenerationId, BootstrapGuard, BootstrapPageCursor, BootstrapPageIdentity,
     CursorAdvance, GuardedCommitPlan, ImmutableHttpRequest, ObservedOutcome, OperationKind,
     OperationOutcomeResult, OperationRecord, OperationRejectionCode, OperationSchedulingState,
-    PlanMutation, PlanResult, PreparedMoveAttachment, PromoteBootstrapPlan, ReplicaItemRecord,
-    ReplicaSnapshot, ResourceRef, Sha256Fingerprint, StageBootstrapPagePlan, SyncCursor,
+    PlanMutation, PlanResult, PromoteBootstrapPlan, ReplicaItemRecord, ReplicaSnapshot,
+    ResourceRef, Sha256Fingerprint, StageBootstrapPagePlan, SyncCursor,
 };
 use crate::{
     http_transport::{HttpHeader, HttpMethod},
@@ -448,8 +446,6 @@ fn store_order(store: ReplicaStore) -> u8 {
         ReplicaStore::BootstrapPages => 5,
         ReplicaStore::AuthorityVaults => 6,
         ReplicaStore::AuthorityItems => 7,
-        ReplicaStore::AttachmentMovePreparations => 8,
-        ReplicaStore::ShareCapabilities => 9,
     }
 }
 
@@ -482,7 +478,6 @@ fn operation(operation_id: &str, item_id: &str) -> OperationRecord {
         },
         request_fingerprint: Sha256Fingerprint::of_bytes(&body),
         accepted_item_category: None,
-        attachment_move_recovery: None,
         scheduling: OperationSchedulingState::default(),
     }
 }
@@ -506,7 +501,6 @@ fn create_vault_operation() -> OperationRecord {
         request_fingerprint: super::create_vault_fingerprint(&request.path, &request.body),
         request,
         accepted_item_category: None,
-        attachment_move_recovery: None,
         scheduling: OperationSchedulingState::default(),
     }
 }
@@ -575,6 +569,7 @@ fn authority_attachment(account_id: &str, item_id: &str) -> AuthorityAttachmentR
         id: "attachment-1".into(),
         item_id: item_id.into(),
         vault_id: "vault-1".into(),
+        blob_vault_id: "vault-1".into(),
         storage_key: "opaque/source/storage-key".into(),
         encrypted_name: "opaque-source-name".into(),
         encryption_iv: "source-name-iv".into(),
@@ -591,36 +586,30 @@ fn authority_attachment(account_id: &str, item_id: &str) -> AuthorityAttachmentR
     }
 }
 
-fn attachment_move_preparation() -> AttachmentMovePreparationRecord {
-    let mut preparation = AttachmentMovePreparationRecord {
-        accepted_item_category: None,
-        account_id: AccountId::from("account-operations"),
-        operation_id: "operation-attachment-move".into(),
+fn move_operation(operation_id: &str) -> OperationRecord {
+    let mut value = operation(operation_id, "existing-item");
+    value.kind = OperationKind::MoveItem;
+    value.target = ResourceRef::Item {
         item_id: "existing-item".into(),
+        vault_id: "vault-2".into(),
+    };
+    value.request.method = HttpMethod::Post;
+    value.request.path = "/api/v1/items/existing-item/moves".into();
+    value.request.body = serde_json::to_vec(&crate::server_contract::MoveItemBody {
+        attachments: Vec::new(),
+        encrypted_data: "opaque-target-item".into(),
+        encryption_algorithm: "AES-GCM-AAD-V1".into(),
+        encryption_iv: "target-item-iv".into(),
         source_vault_id: "vault-1".into(),
         target_vault_id: "vault-2".into(),
-        expected_item_version: 1,
-        target_encrypted_data: "opaque-target-item".into(),
-        target_encryption_algorithm: "AES-GCM-AAD-V1".into(),
-        target_encryption_iv: "target-item-iv".into(),
-        source_attachments: vec![authority_attachment("account-operations", "existing-item")],
-        progress: vec![AttachmentMoveProgress::Pending {
-            attachment_id: "attachment-1".into(),
-            expected_envelope_version: 1,
-        }],
-        intent_fingerprint: Sha256Fingerprint([0; 32]),
-        scheduling: OperationSchedulingState::default(),
-    };
-    preparation.intent_fingerprint = attachment_move_intent_fingerprint(&preparation).unwrap();
-    preparation
+    })
+    .unwrap();
+    value.request_fingerprint = Sha256Fingerprint::of_bytes(&value.request.body);
+    value
 }
 
-fn attachment_move_overlay() -> ReplicaItemRecord {
-    let mut value = overlay(
-        "account-operations",
-        "operation-attachment-move",
-        "existing-item",
-    );
+fn move_overlay(operation_id: &str) -> ReplicaItemRecord {
+    let mut value = overlay("account-operations", operation_id, "existing-item");
     value.vault_id = "vault-2".into();
     value.attachments = vec![authority_attachment("account-operations", "existing-item")];
     value
@@ -902,7 +891,6 @@ fn import_batch_history() -> Result<History, RuntimeError> {
         },
         request_fingerprint,
         accepted_item_category: None,
-        attachment_move_recovery: None,
         scheduling: OperationSchedulingState::default(),
     };
     history.commit_plan(
@@ -995,7 +983,6 @@ fn import_operation(
         },
         request_fingerprint,
         accepted_item_category: None,
-        attachment_move_recovery: None,
         scheduling: OperationSchedulingState::default(),
     })
 }
@@ -1343,173 +1330,6 @@ fn operation_history() -> Result<History, RuntimeError> {
         ),
     )?;
 
-    let preparation = attachment_move_preparation();
-    history.commit_plan(
-        "accept Attachment Move preparation outside ready Operations",
-        GuardedCommitPlan::new(
-            AccountId::from("account-operations"),
-            incarnation("account-operations", "first"),
-            7,
-            0,
-            vec![
-                PlanMutation::AcceptAttachmentMovePreparation(preparation.clone()),
-                PlanMutation::PutOptimisticItem(attachment_move_overlay()),
-            ],
-        ),
-    )?;
-    let pending = preparation.progress[0].clone();
-    let encrypted = AttachmentMoveProgress::Encrypted {
-        attachment_id: "attachment-1".into(),
-        expected_envelope_version: 1,
-        artifact: attachment_move_artifact_ref(
-            &AccountId::from("account-operations"),
-            "operation-attachment-move",
-            "attachment-1",
-            "9f64a747e1b97f131fabb6b447296c9b6f0201e79fb3c5356e6c77e89b6a806a",
-            4,
-        )?,
-        payload: Box::new(PreparedMoveAttachment {
-            encrypted_name: "opaque-target-name".into(),
-            encryption_iv: "target-name-iv".into(),
-            encryption_algorithm: "AES-GCM-AAD-V1".into(),
-            encrypted_attachment_key: "opaque-target-key".into(),
-            attachment_key_iv: "target-key-iv".into(),
-            attachment_key_algorithm: "AES-GCM-AAD-V1".into(),
-            encrypted_content_type: "opaque-target-content-type".into(),
-            encrypted_content_type_iv: "target-content-type-iv".into(),
-        }),
-        upload: AttachmentMoveUploadState::NeedsUpload,
-    };
-    history.commit_plan(
-        "checkpoint one encrypted Attachment without a ready Operation",
-        GuardedCommitPlan::new(
-            AccountId::from("account-operations"),
-            incarnation("account-operations", "first"),
-            8,
-            0,
-            vec![PlanMutation::CheckpointAttachmentMove {
-                operation_id: preparation.operation_id.clone(),
-                expected_intent_fingerprint: preparation.intent_fingerprint,
-                expected: pending,
-                next: encrypted.clone(),
-            }],
-        ),
-    )?;
-    let uploaded = match encrypted.clone() {
-        AttachmentMoveProgress::Encrypted {
-            attachment_id,
-            expected_envelope_version,
-            artifact,
-            payload,
-            ..
-        } => AttachmentMoveProgress::Encrypted {
-            attachment_id,
-            expected_envelope_version,
-            artifact,
-            payload,
-            upload: AttachmentMoveUploadState::Uploaded,
-        },
-        AttachmentMoveProgress::Pending { .. } => unreachable!(),
-    };
-    history.commit_plan(
-        "checkpoint the stable ciphertext upload",
-        GuardedCommitPlan::new(
-            AccountId::from("account-operations"),
-            incarnation("account-operations", "first"),
-            9,
-            0,
-            vec![PlanMutation::CheckpointAttachmentMove {
-                operation_id: preparation.operation_id.clone(),
-                expected_intent_fingerprint: preparation.intent_fingerprint,
-                expected: encrypted,
-                next: uploaded,
-            }],
-        ),
-    )?;
-    history.commit_plan(
-        "atomically promote complete preparation into immutable ready Operation",
-        GuardedCommitPlan::new(
-            AccountId::from("account-operations"),
-            incarnation("account-operations", "first"),
-            10,
-            0,
-            vec![PlanMutation::PromoteAttachmentMovePreparation {
-                operation_id: preparation.operation_id,
-                expected_intent_fingerprint: preparation.intent_fingerprint,
-            }],
-        ),
-    )?;
-    let promoted_fingerprint =
-        history.snapshot("account-operations").unwrap().operations[0].request_fingerprint;
-    let mut promoted_reschedule =
-        history.snapshot("account-operations").unwrap().operations[0].clone();
-    promoted_reschedule.scheduling.attempt_count = 3;
-    promoted_reschedule.scheduling.not_before_ms = 3_000;
-    history.commit_plan(
-        "reschedule promoted Attachment Move and synchronize its recovery",
-        GuardedCommitPlan::new(
-            AccountId::from("account-operations"),
-            incarnation("account-operations", "first"),
-            11,
-            0,
-            vec![PlanMutation::RescheduleOperation(promoted_reschedule)],
-        ),
-    )?;
-    history.commit_plan(
-        "atomically reactivate promoted Attachment Move recovery after staging incomplete",
-        GuardedCommitPlan::new(
-            AccountId::from("account-operations"),
-            incarnation("account-operations", "first"),
-            12,
-            0,
-            vec![PlanMutation::ReactivateAttachmentMovePreparation {
-                operation_id: "operation-attachment-move".into(),
-                expected_request_fingerprint: promoted_fingerprint,
-            }],
-        ),
-    )?;
-    history.commit_plan(
-        "freeze stale-authority request with single-record recovery",
-        GuardedCommitPlan::new(
-            AccountId::from("account-operations"),
-            incarnation("account-operations", "first"),
-            13,
-            0,
-            vec![PlanMutation::FreezeAttachmentMoveRejection {
-                operation_id: "operation-attachment-move".into(),
-                expected_intent_fingerprint: preparation.intent_fingerprint,
-            }],
-        ),
-    )?;
-    let rejected_fingerprint =
-        history.snapshot("account-operations").unwrap().operations[0].request_fingerprint;
-    let mut rejection_reschedule =
-        history.snapshot("account-operations").unwrap().operations[0].clone();
-    rejection_reschedule.scheduling.attempt_count = 4;
-    rejection_reschedule.scheduling.not_before_ms = 4_000;
-    history.commit_plan(
-        "reschedule stale-authority request and synchronize its recovery",
-        GuardedCommitPlan::new(
-            AccountId::from("account-operations"),
-            incarnation("account-operations", "first"),
-            14,
-            0,
-            vec![PlanMutation::RescheduleOperation(rejection_reschedule)],
-        ),
-    )?;
-    history.commit_plan(
-        "atomically reactivate stale-authority recovery after staging incomplete",
-        GuardedCommitPlan::new(
-            AccountId::from("account-operations"),
-            incarnation("account-operations", "first"),
-            15,
-            0,
-            vec![PlanMutation::ReactivateAttachmentMovePreparation {
-                operation_id: "operation-attachment-move".into(),
-                expected_request_fingerprint: rejected_fingerprint,
-            }],
-        ),
-    )?;
     Ok(history.finish())
 }
 
@@ -1662,19 +1482,18 @@ fn vault_retirement_history() -> Result<History, RuntimeError> {
             vec![PlanMutation::AcceptOperation(import.clone())],
         ),
     )?;
-    let preparation = attachment_move_preparation();
-    let accepted = preparation.clone();
+    let accepted = move_operation("operation-move");
     let snapshot = history.snapshot(account).unwrap();
     history.commit_plan(
-        "accept Move with opaque attachment dependencies",
+        "accept Move of an Item with a file",
         GuardedCommitPlan::new(
             snapshot.account_id.clone(),
             snapshot.incarnation.clone(),
             snapshot.revision,
             snapshot.lock_epoch,
             vec![
-                PlanMutation::AcceptAttachmentMovePreparation(preparation),
-                PlanMutation::PutOptimisticItem(attachment_move_overlay()),
+                PlanMutation::AcceptOperation(accepted.clone()),
+                PlanMutation::PutOptimisticItem(move_overlay("operation-move")),
             ],
         ),
     )?;
@@ -1693,11 +1512,10 @@ fn vault_retirement_history() -> Result<History, RuntimeError> {
     )?;
     let snapshot = history.snapshot(account).unwrap();
     assert!(snapshot.items.is_empty());
-    assert_eq!(snapshot.operations, [import]);
     assert!(snapshot.bootstrap.vaults.is_empty());
     let mut expected = accepted;
     expected.accepted_item_category = Some(AuthorityItemCategory::Login);
-    assert_eq!(snapshot.attachment_move_preparations, [expected]);
+    assert_eq!(snapshot.operations, [expected, import]);
     let complete = history.commit_plan(
         "complete only captured cleanup duty",
         GuardedCommitPlan::new(
@@ -1950,8 +1768,6 @@ fn known_plaintext_marker_is_encrypted_before_the_create_plan_reaches_durable_ro
         lock_epoch: 0,
         items: Vec::new(),
         operations: Vec::new(),
-        share_capabilities: Vec::new(),
-        attachment_move_preparations: Vec::new(),
         receipts: Vec::new(),
         lost_changes: 0,
         failure: None,
@@ -1996,7 +1812,6 @@ fn known_plaintext_marker_is_encrypted_before_the_create_plan_reaches_durable_ro
                 },
                 request_fingerprint,
                 accepted_item_category: None,
-                attachment_move_recovery: None,
                 scheduling: OperationSchedulingState::default(),
             }),
             PlanMutation::PutOptimisticItem(ReplicaItemRecord {

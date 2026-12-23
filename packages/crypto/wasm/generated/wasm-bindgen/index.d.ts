@@ -32,18 +32,15 @@ export class WebClientRuntime {
   open(): Promise<void>;
   request_json(request_id: string, request_json: string): Promise<string>;
   unobserve(observation_id: string): void;
-  static withConfiguredAttachmentMovePreparation(
+  static withConfiguredHost(
     replica_invoke: Function,
     platform_storage_invoke: Function,
     http_invoke: Function,
     http_cancel: Function,
-    artifact_executor: any,
     binary_executor: any,
-    lease_executor: any,
     client_id: string,
     platform: string,
     version: string,
-    lifecycle_error: Function,
     download_sink_executor: any,
     upload_source_executor: any,
     take_upload_source_binary: Function,
@@ -1540,24 +1537,21 @@ export interface InitOutput {
     b: number,
     c: number,
   ) => void;
-  readonly webclientruntime_withConfiguredAttachmentMovePreparation: (
+  readonly webclientruntime_withConfiguredHost: (
     a: any,
     b: any,
     c: any,
     d: any,
     e: any,
-    f: any,
-    g: any,
+    f: number,
+    g: number,
     h: number,
     i: number,
     j: number,
     k: number,
-    l: number,
-    m: number,
+    l: any,
+    m: any,
     n: any,
-    o: any,
-    p: any,
-    q: any,
   ) => [number, number, number];
   readonly ffi_bittery_crypto_api_rustbuffer_alloc: (
     a: number,

@@ -21,8 +21,6 @@ export function getTeardownAreaLabel(
 			return m.teardown_area_replica();
 		case "platformStorage":
 			return m.teardown_area_platform_storage();
-		case "attachmentArtifacts":
-			return m.teardown_area_attachment_artifacts();
 		case "hostCleanup":
 			return m.teardown_area_host_cleanup();
 		case "runtimeSession":
