@@ -2,6 +2,8 @@ import { isApiErrorStatus } from "@bittery/api-contract";
 import { errorText } from "@bittery/client-runtime/presentation";
 import { usePlatformCrypto } from "@bittery/core/hooks";
 import { readShareKeyFromUrl } from "@bittery/core/services/share-url";
+import { formatDate, formatDateTime } from "@bittery/i18n/format/browser";
+import { m as messages } from "@bittery/i18n/paraglide/messages";
 import { useApiClient } from "@bittery/shared/api";
 import { apiQueries } from "@bittery/shared/api-query";
 import { base64ToArrayBuffer } from "@bittery/shared/crypto";
@@ -14,6 +16,7 @@ import {
 	CardFooter,
 	CardHeader,
 	CardTitle,
+	cn,
 	copyWithToast,
 	Input,
 	Label,
@@ -37,7 +40,7 @@ import {
 } from "@bittery/ui/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useId, useState } from "react";
 import {
 	isOneTimeShareLink,
 	resolveShareAccessStage,
@@ -48,9 +51,17 @@ import { useI18n } from "@/providers/i18n-provider";
 export const Route = createFileRoute("/share/$token")({
 	component: ShareAccessPage,
 	head: () => ({
-		meta: [{ title: "Shared Item - Bittery" }],
+		meta: [{ title: messages.share_access_meta_title() }],
 	}),
 });
+
+const categoryTitles = {
+	login: messages.vaults_detail_items_category_login_title,
+	"secure-note": messages.vaults_detail_items_category_secure_note_title,
+	"credit-card": messages.vaults_detail_items_category_credit_card_title,
+	identity: messages.vaults_detail_items_category_identity_title,
+	totp: messages.vaults_detail_items_category_totp_title,
+};
 
 function ShareAccessPage() {
 	const { token } = Route.useParams();
@@ -87,7 +98,7 @@ function ShareAccessPage() {
 			api.share.verifyEmail(token, { email }).then((r) => r.data),
 		onSuccess: () => {
 			setEmailSent(true);
-			toast.success("Verification code sent to your email!");
+			toast.success(m.share_access_email_toast_code_sent());
 		},
 		onError: (error: Error) => toast.error(accessError(error)),
 	});
@@ -180,7 +191,9 @@ function ShareAccessPage() {
 				<Card className="w-full max-w-md">
 					<CardContent className="flex flex-col items-center justify-center py-12">
 						<Loader2 className="h-8 w-8 animate-spin text-primary" />
-						<p className="mt-4 text-muted-foreground">Loading shared item...</p>
+						<p className="mt-4 text-muted-foreground">
+							{m.share_access_loading()}
+						</p>
 					</CardContent>
 				</Card>
 			</div>
@@ -200,19 +213,21 @@ function ShareAccessPage() {
 						</div>
 						<CardTitle>
 							{isMissing
-								? "Share Link Not Found"
+								? m.share_access_not_found_title()
 								: m.server_read_failed_title()}
 						</CardTitle>
 						<CardDescription role="alert">
 							{isMissing
-								? "This share link is invalid or has been removed."
+								? m.share_access_not_found_description()
 								: errorText(linkInfoQuery.error)}
 						</CardDescription>
 					</CardHeader>
 					<CardFooter className="justify-center">
 						{isMissing ? (
 							<Link to="/">
-								<Button variant="outline">Go Home</Button>
+								<Button variant="outline">
+									{m.share_access_action_home()}
+								</Button>
 							</Link>
 						) : (
 							<Button
@@ -251,24 +266,21 @@ function ShareAccessPage() {
 							)}
 						</div>
 						<CardTitle>
-							{reason === "expired" && "Link Expired"}
-							{reason === "revoked" && "Link Revoked"}
-							{reason === "exhausted" && "Link Already Used"}
-							{!reason && "Link Not Available"}
+							{reason === "expired" && m.share_access_expired_title()}
+							{reason === "revoked" && m.share_access_revoked_title()}
+							{reason === "exhausted" && m.share_access_exhausted_title()}
+							{!reason && m.share_access_unavailable_title()}
 						</CardTitle>
 						<CardDescription>
-							{reason === "expired" &&
-								"This share link has expired. Please ask the sender for a new link."}
-							{reason === "revoked" &&
-								"This share link has been revoked by the owner."}
-							{reason === "exhausted" &&
-								"This was a one-time link and has already been accessed."}
-							{!reason && "This share link is not available."}
+							{reason === "expired" && m.share_access_expired_description()}
+							{reason === "revoked" && m.share_access_revoked_description()}
+							{reason === "exhausted" && m.share_access_exhausted_description()}
+							{!reason && m.share_access_unavailable_description()}
 						</CardDescription>
 					</CardHeader>
 					<CardFooter className="justify-center">
 						<Link to="/">
-							<Button variant="outline">Go Home</Button>
+							<Button variant="outline">{m.share_access_action_home()}</Button>
 						</Link>
 					</CardFooter>
 				</Card>
@@ -296,7 +308,7 @@ function ShareAccessPage() {
 					</CardHeader>
 					<CardFooter className="justify-center">
 						<Link to="/">
-							<Button variant="outline">Go Home</Button>
+							<Button variant="outline">{m.share_access_action_home()}</Button>
 						</Link>
 					</CardFooter>
 				</Card>
@@ -316,8 +328,8 @@ function ShareAccessPage() {
 							</div>
 							<div>
 								<CardTitle>{decryptedItem.title}</CardTitle>
-								<CardDescription className="capitalize">
-									{decryptedItem.category.replace("-", " ")}
+								<CardDescription>
+									{categoryTitles[decryptedItem.category]()}
 								</CardDescription>
 							</div>
 						</div>
@@ -328,12 +340,12 @@ function ShareAccessPage() {
 					<CardFooter className="justify-between text-muted-foreground text-xs">
 						<span className="flex items-center gap-1">
 							<Lock className="h-3 w-3" />
-							End-to-end encrypted
+							{m.share_access_item_encrypted()}
 						</span>
 						{expiresAt && (
 							<span className="flex items-center gap-1">
 								<Calendar className="h-3 w-3" />
-								Expires: {new Date(expiresAt).toLocaleDateString()}
+								{m.share_access_item_expires({ date: formatDate(expiresAt) })}
 							</span>
 						)}
 					</CardFooter>
@@ -358,11 +370,11 @@ function ShareAccessPage() {
 						<div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-primary/10">
 							<Mail className="h-8 w-8 text-primary" />
 						</div>
-						<CardTitle>Email Verification Required</CardTitle>
+						<CardTitle>{m.share_access_email_title()}</CardTitle>
 						<CardDescription>
 							{emailSent
-								? "Enter the verification code sent to your email."
-								: "Enter your email address to verify your access to this shared item."}
+								? m.share_access_email_description_code()
+								: m.share_access_email_description()}
 						</CardDescription>
 					</CardHeader>
 					<CardContent>
@@ -375,7 +387,7 @@ function ShareAccessPage() {
 								className="space-y-4"
 							>
 								<div className="space-y-2">
-									<Label htmlFor="email">Email Address</Label>
+									<Label htmlFor="email">{m.share_access_email_label()}</Label>
 									<Input
 										id="email"
 										type="email"
@@ -395,7 +407,7 @@ function ShareAccessPage() {
 									) : (
 										<Mail className="mr-2 h-4 w-4" />
 									)}
-									Send Verification Code
+									{m.share_access_email_action_send_code()}
 								</Button>
 							</form>
 						) : (
@@ -407,7 +419,9 @@ function ShareAccessPage() {
 								className="space-y-4"
 							>
 								<div className="space-y-2">
-									<Label htmlFor="code">Verification Code</Label>
+									<Label htmlFor="code">
+										{m.share_access_email_code_label()}
+									</Label>
 									<Input
 										id="code"
 										type="text"
@@ -421,7 +435,7 @@ function ShareAccessPage() {
 										className="text-center font-mono text-2xl tracking-widest"
 									/>
 									<p className="text-center text-muted-foreground text-xs">
-										Code sent to {email}
+										{m.share_access_email_code_sent_to({ email })}
 									</p>
 								</div>
 								{isOneTimeUse && (
@@ -442,7 +456,7 @@ function ShareAccessPage() {
 									) : (
 										<Check className="mr-2 h-4 w-4" />
 									)}
-									Verify & Access
+									{m.share_access_email_action_verify()}
 								</Button>
 								<Button
 									type="button"
@@ -453,7 +467,7 @@ function ShareAccessPage() {
 										setVerificationCode("");
 									}}
 								>
-									Use a different email
+									{m.share_access_email_action_change()}
 								</Button>
 							</form>
 						)}
@@ -471,7 +485,7 @@ function ShareAccessPage() {
 					<CardContent className="flex flex-col items-center justify-center py-12">
 						<Loader2 className="h-8 w-8 animate-spin text-primary" />
 						<p className="mt-4 text-muted-foreground">
-							Decrypting shared item...
+							{m.share_access_decrypting()}
 						</p>
 					</CardContent>
 				</Card>
@@ -531,7 +545,10 @@ function ShareAccessPage() {
 								</dt>
 								<dd className="flex items-center gap-1 text-right">
 									<Calendar className="size-3.5 text-muted-foreground" />
-									{new Date(expiresAt).toLocaleString()}
+									{formatDateTime(expiresAt, {
+										dateStyle: "medium",
+										timeStyle: "short",
+									})}
 								</dd>
 							</div>
 						)}
@@ -576,313 +593,162 @@ function OneTimeUseWarning({ message }: { message: string }) {
 	);
 }
 
-// Component to display the shared item data
 function SharedItemDisplay({ item }: { item: SharedItemPayload }) {
-	const [showPassword, setShowPassword] = useState(false);
-	const [showCardNumber, setShowCardNumber] = useState(false);
-	const [showCVV, setShowCVV] = useState(false);
-	const [showSSN, setShowSSN] = useState(false);
-
 	const { m } = useI18n();
-	const handleCopy = (text: string | undefined, label: string) => {
-		copyWithToast(text, label, m);
-	};
+	const fullName = [item.firstName, item.middleName, item.lastName]
+		.filter(Boolean)
+		.join(" ");
 
 	return (
 		<div className="space-y-4">
-			{/* Login fields */}
-			{item.url && (
-				<div className="space-y-1">
-					<Label className="text-muted-foreground text-xs">Website</Label>
-					<div className="flex gap-2">
-						<Input value={item.url} readOnly className="flex-1" />
-						<Button
-							size="icon"
-							variant="outline"
-							onClick={() => handleCopy(item.url, "URL")}
-						>
-							<Copy className="h-4 w-4" />
-						</Button>
-						<Button
-							size="icon"
-							variant="outline"
-							onClick={() => window.open(item.url, "_blank")}
-						>
-							<ExternalLink className="h-4 w-4" />
-						</Button>
-					</div>
-				</div>
-			)}
+			<SharedField
+				label={m.vaults_detail_items_detail_login_field_website()}
+				value={item.url}
+				isLink
+			/>
+			<SharedField
+				label={m.vaults_detail_items_detail_login_field_username()}
+				value={item.username}
+			/>
+			<SharedField
+				label={m.vaults_detail_items_detail_login_field_password()}
+				value={item.password}
+				isSecret
+			/>
+			<SharedField
+				label={m.vaults_detail_items_detail_credit_card_field_cardholder_name()}
+				value={item.cardholderName}
+			/>
+			<SharedField
+				label={m.vaults_detail_items_detail_credit_card_field_card_number()}
+				value={item.cardNumber}
+				isSecret
+			/>
+			<SharedField
+				label={m.vaults_detail_items_detail_credit_card_field_expiry_date()}
+				value={item.expiryDate}
+			/>
+			<SharedField
+				label={m.vaults_detail_items_detail_credit_card_field_cvv()}
+				value={item.cvv}
+				isSecret
+			/>
+			<SharedField
+				label={m.share_access_item_field_full_name()}
+				value={fullName}
+			/>
+			<SharedField
+				label={m.vaults_detail_items_form_identity_field_email()}
+				value={item.email}
+			/>
+			<SharedField
+				label={m.vaults_detail_items_form_identity_field_social_security_number()}
+				value={item.ssn}
+				isSecret
+			/>
+			<SharedField
+				label={m.share_access_item_field_totp_secret()}
+				value={item.totpSecret}
+				isMono
+			/>
+			<SharedText label={m.ext_detail_label_note()} value={item.note} />
+			<SharedText
+				label={m.vaults_detail_items_form_field_notes_label()}
+				value={item.notes}
+			/>
+		</div>
+	);
+}
 
-			{item.username && (
-				<div className="space-y-1">
-					<Label className="text-muted-foreground text-xs">Username</Label>
-					<div className="flex gap-2">
-						<Input value={item.username} readOnly className="flex-1" />
-						<Button
-							size="icon"
-							variant="outline"
-							onClick={() => handleCopy(item.username, "Username")}
-						>
-							<Copy className="h-4 w-4" />
-						</Button>
-					</div>
-				</div>
-			)}
+/** One value the recipient can copy. A secret one starts hidden. */
+function SharedField({
+	label,
+	value,
+	isSecret = false,
+	isMono = isSecret,
+	isLink = false,
+}: {
+	label: string;
+	value: string | undefined;
+	isSecret?: boolean;
+	isMono?: boolean;
+	isLink?: boolean;
+}) {
+	const { m } = useI18n();
+	const id = useId();
+	const [isShown, setIsShown] = useState(!isSecret);
+	if (!value) return null;
 
-			{item.password && (
-				<div className="space-y-1">
-					<Label className="text-muted-foreground text-xs">Password</Label>
-					<div className="flex gap-2">
-						<Input
-							type={showPassword ? "text" : "password"}
-							value={item.password}
-							readOnly
-							className="flex-1 font-mono"
-						/>
-						<Button
-							size="icon"
-							variant="outline"
-							onClick={() => setShowPassword(!showPassword)}
-						>
-							{showPassword ? (
-								<EyeOff className="h-4 w-4" />
-							) : (
-								<Eye className="h-4 w-4" />
-							)}
-						</Button>
-						<Button
-							size="icon"
-							variant="outline"
-							onClick={() => handleCopy(item.password, "Password")}
-						>
-							<Copy className="h-4 w-4" />
-						</Button>
-					</div>
-				</div>
-			)}
+	return (
+		<div className="space-y-1">
+			<Label htmlFor={id} className="text-muted-foreground text-xs">
+				{label}
+			</Label>
+			<div className="flex gap-2">
+				<Input
+					id={id}
+					type={isShown ? "text" : "password"}
+					value={value}
+					readOnly
+					className={cn("flex-1", isMono && "font-mono")}
+				/>
+				{isSecret && (
+					<Button
+						size="icon"
+						variant="outline"
+						onClick={() => setIsShown(!isShown)}
+						aria-label={
+							isShown
+								? m.vaults_detail_items_detail_action_hide_field({ label })
+								: m.vaults_detail_items_detail_action_show_field({ label })
+						}
+					>
+						{isShown ? (
+							<EyeOff className="h-4 w-4" />
+						) : (
+							<Eye className="h-4 w-4" />
+						)}
+					</Button>
+				)}
+				<Button
+					size="icon"
+					variant="outline"
+					onClick={() => copyWithToast(value, label, m)}
+					aria-label={m.vaults_detail_items_detail_action_copy_field({ label })}
+				>
+					<Copy className="h-4 w-4" />
+				</Button>
+				{isLink && (
+					<Button
+						size="icon"
+						variant="outline"
+						onClick={() => window.open(value, "_blank")}
+						aria-label={m.vaults_detail_items_detail_action_open_field({
+							label,
+						})}
+					>
+						<ExternalLink className="h-4 w-4" />
+					</Button>
+				)}
+			</div>
+		</div>
+	);
+}
 
-			{/* Credit card fields */}
-			{item.cardholderName && (
-				<div className="space-y-1">
-					<Label className="text-muted-foreground text-xs">
-						Cardholder Name
-					</Label>
-					<div className="flex gap-2">
-						<Input value={item.cardholderName} readOnly className="flex-1" />
-						<Button
-							size="icon"
-							variant="outline"
-							onClick={() => handleCopy(item.cardholderName, "Cardholder name")}
-						>
-							<Copy className="h-4 w-4" />
-						</Button>
-					</div>
-				</div>
-			)}
-
-			{item.cardNumber && (
-				<div className="space-y-1">
-					<Label className="text-muted-foreground text-xs">Card Number</Label>
-					<div className="flex gap-2">
-						<Input
-							type={showCardNumber ? "text" : "password"}
-							value={item.cardNumber}
-							readOnly
-							className="flex-1 font-mono"
-						/>
-						<Button
-							size="icon"
-							variant="outline"
-							onClick={() => setShowCardNumber(!showCardNumber)}
-						>
-							{showCardNumber ? (
-								<EyeOff className="h-4 w-4" />
-							) : (
-								<Eye className="h-4 w-4" />
-							)}
-						</Button>
-						<Button
-							size="icon"
-							variant="outline"
-							onClick={() => handleCopy(item.cardNumber, "Card number")}
-						>
-							<Copy className="h-4 w-4" />
-						</Button>
-					</div>
-				</div>
-			)}
-
-			{item.expiryDate && (
-				<div className="space-y-1">
-					<Label className="text-muted-foreground text-xs">Expiry Date</Label>
-					<div className="flex gap-2">
-						<Input value={item.expiryDate} readOnly className="flex-1" />
-						<Button
-							size="icon"
-							variant="outline"
-							onClick={() => handleCopy(item.expiryDate, "Expiry date")}
-						>
-							<Copy className="h-4 w-4" />
-						</Button>
-					</div>
-				</div>
-			)}
-
-			{item.cvv && (
-				<div className="space-y-1">
-					<Label className="text-muted-foreground text-xs">CVV</Label>
-					<div className="flex gap-2">
-						<Input
-							type={showCVV ? "text" : "password"}
-							value={item.cvv}
-							readOnly
-							className="flex-1 font-mono"
-						/>
-						<Button
-							size="icon"
-							variant="outline"
-							onClick={() => setShowCVV(!showCVV)}
-						>
-							{showCVV ? (
-								<EyeOff className="h-4 w-4" />
-							) : (
-								<Eye className="h-4 w-4" />
-							)}
-						</Button>
-						<Button
-							size="icon"
-							variant="outline"
-							onClick={() => handleCopy(item.cvv, "CVV")}
-						>
-							<Copy className="h-4 w-4" />
-						</Button>
-					</div>
-				</div>
-			)}
-
-			{/* Identity fields */}
-			{(item.firstName || item.lastName) && (
-				<div className="space-y-1">
-					<Label className="text-muted-foreground text-xs">Full Name</Label>
-					<div className="flex gap-2">
-						<Input
-							value={[item.firstName, item.middleName, item.lastName]
-								.filter(Boolean)
-								.join(" ")}
-							readOnly
-							className="flex-1"
-						/>
-						<Button
-							size="icon"
-							variant="outline"
-							onClick={() =>
-								handleCopy(
-									[item.firstName, item.middleName, item.lastName]
-										.filter(Boolean)
-										.join(" "),
-									"Name",
-								)
-							}
-						>
-							<Copy className="h-4 w-4" />
-						</Button>
-					</div>
-				</div>
-			)}
-
-			{item.email && (
-				<div className="space-y-1">
-					<Label className="text-muted-foreground text-xs">Email</Label>
-					<div className="flex gap-2">
-						<Input value={item.email} readOnly className="flex-1" />
-						<Button
-							size="icon"
-							variant="outline"
-							onClick={() => handleCopy(item.email, "Email")}
-						>
-							<Copy className="h-4 w-4" />
-						</Button>
-					</div>
-				</div>
-			)}
-
-			{item.ssn && (
-				<div className="space-y-1">
-					<Label className="text-muted-foreground text-xs">SSN</Label>
-					<div className="flex gap-2">
-						<Input
-							type={showSSN ? "text" : "password"}
-							value={item.ssn}
-							readOnly
-							className="flex-1 font-mono"
-						/>
-						<Button
-							size="icon"
-							variant="outline"
-							onClick={() => setShowSSN(!showSSN)}
-						>
-							{showSSN ? (
-								<EyeOff className="h-4 w-4" />
-							) : (
-								<Eye className="h-4 w-4" />
-							)}
-						</Button>
-						<Button
-							size="icon"
-							variant="outline"
-							onClick={() => handleCopy(item.ssn, "SSN")}
-						>
-							<Copy className="h-4 w-4" />
-						</Button>
-					</div>
-				</div>
-			)}
-
-			{/* TOTP fields */}
-			{item.totpSecret && (
-				<div className="space-y-1">
-					<Label className="text-muted-foreground text-xs">TOTP Secret</Label>
-					<div className="flex gap-2">
-						<Input
-							value={item.totpSecret}
-							readOnly
-							className="flex-1 font-mono"
-						/>
-						<Button
-							size="icon"
-							variant="outline"
-							onClick={() => handleCopy(item.totpSecret, "TOTP Secret")}
-						>
-							<Copy className="h-4 w-4" />
-						</Button>
-					</div>
-				</div>
-			)}
-
-			{/* Secure note */}
-			{item.note && (
-				<div className="space-y-1">
-					<Label className="text-muted-foreground text-xs">Note</Label>
-					<div className="rounded-lg border bg-muted/50 p-4">
-						<pre className="whitespace-pre-wrap font-sans text-sm">
-							{item.note}
-						</pre>
-					</div>
-				</div>
-			)}
-
-			{/* Notes */}
-			{item.notes && (
-				<div className="space-y-1">
-					<Label className="text-muted-foreground text-xs">Notes</Label>
-					<div className="rounded-lg border bg-muted/50 p-4">
-						<pre className="whitespace-pre-wrap font-sans text-sm">
-							{item.notes}
-						</pre>
-					</div>
-				</div>
-			)}
+function SharedText({
+	label,
+	value,
+}: {
+	label: string;
+	value: string | undefined;
+}) {
+	if (!value) return null;
+	return (
+		<div className="space-y-1">
+			<Label className="text-muted-foreground text-xs">{label}</Label>
+			<div className="rounded-lg border bg-muted/50 p-4">
+				<pre className="whitespace-pre-wrap font-sans text-sm">{value}</pre>
+			</div>
 		</div>
 	);
 }
