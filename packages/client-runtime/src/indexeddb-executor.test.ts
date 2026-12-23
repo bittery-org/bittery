@@ -13,7 +13,7 @@ import {
 import { IndexedDbReplicaExecutor } from "./indexeddb-executor.ts";
 
 const DB_NAME = "bittery_replica";
-const DB_VERSION = 11;
+const DB_VERSION = 12;
 let indexedDB: IDBFactory;
 
 beforeEach(() => {
@@ -59,7 +59,6 @@ async function rawDatabaseContents(): Promise<unknown[]> {
 		"heads",
 		"optimistic_items",
 		"operations",
-		"attachment_move_preparations",
 		"share_capabilities",
 		"operation_receipts",
 		"rotation_attempts",
@@ -197,7 +196,6 @@ describe("IndexedDbReplicaExecutor", () => {
 			"heads",
 			"optimistic_items",
 			"operations",
-			"attachment_move_preparations",
 			"share_capabilities",
 			"operation_receipts",
 			"rotation_attempts",

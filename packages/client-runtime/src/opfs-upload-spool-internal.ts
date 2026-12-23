@@ -1,9 +1,7 @@
 export type OpfsUploadSpoolScope = Readonly<{
 	accountId: string;
-	operationId: string;
 	attachmentId: string;
-	artifactId: string;
-	generation: string;
+	transferId: string;
 }>;
 
 type WritableHandle = {
@@ -73,12 +71,10 @@ function accountLifecycleLockName(directoryName: string): string {
 }
 
 async function spoolFileName(scope: OpfsUploadSpoolScope): Promise<string> {
-	return `artifact-${await opaqueDigest([
+	return `upload-${await opaqueDigest([
 		requireIdentifier("accountId", scope.accountId),
-		requireIdentifier("operationId", scope.operationId),
 		requireIdentifier("attachmentId", scope.attachmentId),
-		requireIdentifier("artifactId", scope.artifactId),
-		requireIdentifier("generation", scope.generation),
+		requireIdentifier("transferId", scope.transferId),
 	])}.ciphertext`;
 }
 
@@ -190,29 +186,6 @@ export class OpfsUploadSpoolRoot {
 				}
 			},
 		);
-	}
-
-	async deleteExclusiveAccountOrphans(accountId: string): Promise<number> {
-		const directoryName = await accountDirectoryName(accountId);
-		return this.withAccountLifecycle(directoryName, async () => {
-			let accountDirectory: DirectoryHandle;
-			try {
-				accountDirectory =
-					await this.directory.getDirectoryHandle(directoryName);
-			} catch (error) {
-				if (isNotFound(error)) {
-					return 0;
-				}
-				throw error;
-			}
-
-			let deleted = 0;
-			for await (const entry of accountDirectory.values()) {
-				await accountDirectory.removeEntry(entry.name, { recursive: true });
-				deleted += 1;
-			}
-			return deleted;
-		});
 	}
 
 	private async withAccountLifecycle<T>(

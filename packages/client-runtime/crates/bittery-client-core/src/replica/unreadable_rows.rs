@@ -73,7 +73,7 @@ fn readable_rows(
         }
         let record_id = row.key.record_id.clone();
         match row.store {
-            ReplicaStore::Operations | ReplicaStore::AttachmentMovePreparations => {
+            ReplicaStore::Operations => {
                 lost.insert(record_id);
             }
             // Without its key the link of an unsent share can never be shown.
@@ -102,10 +102,6 @@ fn readable_rows(
             .operations
             .values()
             .any(|operation| operation.target.item_id() == Some(item_id))
-            && !account
-                .attachment_move_preparations
-                .values()
-                .any(|preparation| preparation.item_id == *item_id)
     }));
     account.lost_changes = account
         .lost_changes
@@ -160,17 +156,6 @@ fn drop_inconsistent_work(account: &mut AccountReplica, lost: &mut BTreeSet<Stri
         }
         keep
     });
-    account
-        .attachment_move_preparations
-        .retain(|id, preparation| {
-            let keep = reader
-                .check_attachment_move_preparation(preparation, false)
-                .is_ok();
-            if !keep {
-                lost.insert(id.clone());
-            }
-            keep
-        });
     account
         .receipts
         .retain(|_, receipt| reader.check_receipt(receipt).is_ok());

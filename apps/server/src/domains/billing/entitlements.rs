@@ -1,4 +1,4 @@
-use sqlx::{query_as, PgPool, Postgres, Transaction};
+use sqlx::{query_as, Postgres, Transaction};
 
 use crate::{
     config::{DeploymentMode, SELF_HOSTED_MODE},
@@ -60,8 +60,8 @@ pub(crate) async fn load_team_billing_entitlement_locked(
         .map_err(|error| database_error(error, error_message))
 }
 
-pub(crate) async fn attachments_enabled_for_user(
-    pool: &PgPool,
+pub(crate) async fn attachments_enabled_for_user<'e>(
+    executor: impl sqlx::Executor<'e, Database = sqlx::Postgres>,
     user_id: &str,
     deployment_mode: DeploymentMode,
 ) -> Result<bool, AppError> {
@@ -70,7 +70,7 @@ pub(crate) async fn attachments_enabled_for_user(
     }
 
     let Some(actor) =
-        load_team_billing_entitlement(pool, user_id, "Failed to load attachment entitlements")
+        load_team_billing_entitlement(executor, user_id, "Failed to load attachment entitlements")
             .await?
     else {
         return Ok(false);

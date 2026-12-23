@@ -242,7 +242,6 @@ fn persisted_create_vault_operation(account_id: &str, with_image: bool) -> Opera
         request,
         request_fingerprint: canonical.fingerprint,
         accepted_item_category: None,
-        attachment_move_recovery: None,
         update_vault: None,
         create_vault: Some(intent),
         scheduling: OperationSchedulingState::default(),

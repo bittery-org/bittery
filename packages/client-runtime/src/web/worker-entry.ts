@@ -7,10 +7,8 @@
  * would close a package cycle. Ticket 22 removes the Crypto channel entirely.
  */
 
-import { IndexedDbAttachmentArtifactExecutor } from "../indexeddb-attachment-artifact-executor";
 import { IndexedDbReplicaExecutor } from "../indexeddb-executor";
 import { IndexedDbVaultImageArtifactExecutor } from "../indexeddb-vault-image-artifact-executor";
-import { WebAccountLeaseExecutor } from "../web-account-lease-executor";
 import { WebAttachmentDownloadSinkExecutor } from "../web-attachment-download-sink";
 import { WebAttachmentUploadSourceExecutor } from "../web-attachment-upload-source";
 import { WebBinaryTransferExecutor } from "../web-binary-transfer-executor";
@@ -51,7 +49,6 @@ export function serveWebRuntimeWorker(
 ): void {
 	const hostRpc = createWorkerHostRpc(scope);
 	const vaultImageArtifacts = new IndexedDbVaultImageArtifactExecutor();
-	const accountLeaseExecutor = new WebAccountLeaseExecutor();
 	serveWorkerChannels(scope, {
 		...(deps.crypto === undefined ? {} : { crypto: deps.crypto }),
 		runtime: createRuntimeWorkerService({
@@ -61,7 +58,6 @@ export function serveWebRuntimeWorker(
 				invoke: (requestJson) => hostRpc.request<string>(requestJson),
 			},
 			httpExecutor: new WebHttpTransportExecutor(),
-			attachmentArtifactExecutor: new IndexedDbAttachmentArtifactExecutor(),
 			vaultImageArtifactExecutor: {
 				async invoke(controlRequestJson, binaryChunk) {
 					const response = (await vaultImageArtifacts.invoke(
@@ -109,7 +105,6 @@ export function serveWebRuntimeWorker(
 					(payload) => hostRpc.request(payload),
 					runtimeIncarnation,
 				),
-			accountLeaseExecutor,
 			...(deps.deviceTimerLivenessProbe === undefined
 				? {}
 				: { deviceTimerLivenessProbe: deps.deviceTimerLivenessProbe }),

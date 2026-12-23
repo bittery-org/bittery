@@ -89,6 +89,8 @@ export type StoredItemCiphertext = StoredItemBinding &
 
 interface AttachmentContextInput {
 	vaultId: string;
+	/** The Vault the file was uploaded to. A Move keeps it. */
+	blobVaultId: string;
 	attachmentId: string;
 	userId: string;
 	envelopeVersion: number;
@@ -177,7 +179,7 @@ export function buildAttachmentBlobEncryptionContext(
 	input: AttachmentContextInput,
 ): EncryptionContext {
 	return {
-		vaultId: input.vaultId,
+		vaultId: input.blobVaultId,
 		entityId: input.attachmentId,
 		entityType: "attachment_blob",
 		version: 1,
@@ -276,12 +278,7 @@ export interface VaultCryptoDeps {
 	storage: VaultCryptoStore;
 }
 
-export interface AttachmentScope {
-	vaultId: string;
-	attachmentId: string;
-	userId: string;
-	envelopeVersion: number;
-}
+export type AttachmentScope = AttachmentContextInput;
 
 export type AttachmentField = "name" | "contentType" | "blob";
 

@@ -97,6 +97,7 @@ pub struct DbBootstrapAttachmentRow {
     pub id: String,
     pub item_id: String,
     pub vault_id: String,
+    pub blob_vault_id: String,
     pub storage_key: String,
     pub encrypted_attachment_key: String,
     pub attachment_key_iv: String,

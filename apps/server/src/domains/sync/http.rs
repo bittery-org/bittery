@@ -496,6 +496,7 @@ mod tests {
                     id: "attachment_test".to_string(),
                     item_id: "item_test".to_string(),
                     vault_id: "vault_test".to_string(),
+                    blob_vault_id: "vault_test".to_string(),
                     storage_key: "attachments/test".to_string(),
                     encrypted_attachment_key: "attachment-key".to_string(),
                     attachment_key_iv: "attachment-key-iv".to_string(),

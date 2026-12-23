@@ -1,9 +1,9 @@
 use super::domain::{
-    apply_plan, AccountReplica, AttachmentMovePreparationRecord, AuthorityItemRecord,
-    AuthorityVaultRecord, BootstrapAuthority, BootstrapGenerationId, BootstrapGenerationRecord,
-    BootstrapPageReceipt, GuardedCommitPlan, ObservedOutcome, OperationReceiptRecord,
-    OperationRecord, PlanMutation, PlanResult, ProtectedShareCapabilityRecord, ReplicaItemRecord,
-    ReplicaSnapshot, ReplicaState, RotationAttemptRecord, SyncCursor,
+    apply_plan, AccountReplica, AuthorityItemRecord, AuthorityVaultRecord, BootstrapAuthority,
+    BootstrapGenerationId, BootstrapGenerationRecord, BootstrapPageReceipt, GuardedCommitPlan,
+    ObservedOutcome, OperationReceiptRecord, OperationRecord, PlanMutation, PlanResult,
+    ProtectedShareCapabilityRecord, ReplicaItemRecord, ReplicaSnapshot, ReplicaState,
+    RotationAttemptRecord, SyncCursor,
 };
 use crate::wire::decimal_u64;
 use crate::{protocol::Incarnation, AccountId, RuntimeError, RuntimeErrorCode};
@@ -41,7 +41,6 @@ where
 pub enum ReplicaStore {
     OptimisticItems,
     Operations,
-    AttachmentMovePreparations,
     ShareCapabilities,
     OperationReceipts,
     RotationAttempts,
@@ -455,54 +454,6 @@ pub(super) fn prepare_commit(
             }));
             continue;
         }
-        if let PlanMutation::FreezeAttachmentMoveRejection { operation_id, .. }
-        | PlanMutation::PromoteAttachmentMovePreparation { operation_id, .. } = mutation
-        {
-            writes.push(PreparedReplicaWrite::Delete {
-                store: ReplicaStore::AttachmentMovePreparations,
-                key: ReplicaRowKey {
-                    account_id: plan.account_id.clone(),
-                    record_id: operation_id.clone(),
-                },
-            });
-            let operation = next
-                .operations
-                .iter()
-                .find(|operation| operation.operation_id == *operation_id)
-                .ok_or_else(|| replica_invariant("promoted Attachment Move disappeared"))?;
-            writes.push(PreparedReplicaWrite::Put {
-                row: stored_row(
-                    ReplicaStore::Operations,
-                    &plan.account_id,
-                    operation_id,
-                    operation,
-                )?,
-            });
-            continue;
-        }
-        if let PlanMutation::ReactivateAttachmentMovePreparation { operation_id, .. } = mutation {
-            writes.push(PreparedReplicaWrite::Delete {
-                store: ReplicaStore::Operations,
-                key: ReplicaRowKey {
-                    account_id: plan.account_id.clone(),
-                    record_id: operation_id.clone(),
-                },
-            });
-            let preparation = next
-                .attachment_move_preparations
-                .iter()
-                .find(|preparation| preparation.operation_id == *operation_id)
-                .ok_or_else(|| replica_invariant("reactivated Attachment Move disappeared"))?;
-            writes.push(PreparedReplicaWrite::Put {
-                row: stored_row(
-                    ReplicaStore::AttachmentMovePreparations,
-                    &plan.account_id,
-                    operation_id,
-                    preparation,
-                )?,
-            });
-            continue;
-        }
         writes.push(match mutation {
             PlanMutation::PutOptimisticItem(item) => PreparedReplicaWrite::Put {
                 row: stored_row(
@@ -530,48 +481,6 @@ pub(super) fn prepare_commit(
             },
             PlanMutation::RemoveAllProtectedShareCapabilities => {
                 unreachable!("bulk Share capability deletion is collected above")
-            }
-            PlanMutation::AcceptAttachmentMovePreparation(preparation) => {
-                let operation_id = &preparation.operation_id;
-                let preparation = next
-                    .attachment_move_preparations
-                    .iter()
-                    .find(|preparation| preparation.operation_id == *operation_id)
-                    .ok_or_else(|| replica_invariant("prepared Attachment Move row disappeared"))?;
-                PreparedReplicaWrite::Put {
-                    row: stored_row(
-                        ReplicaStore::AttachmentMovePreparations,
-                        &plan.account_id,
-                        operation_id,
-                        preparation,
-                    )?,
-                }
-            }
-            PlanMutation::RescheduleAttachmentMovePreparation(preparation) => {
-                PreparedReplicaWrite::Put {
-                    row: stored_row(
-                        ReplicaStore::AttachmentMovePreparations,
-                        &plan.account_id,
-                        &preparation.operation_id,
-                        preparation,
-                    )?,
-                }
-            }
-            PlanMutation::CheckpointAttachmentMove { operation_id, .. }
-            | PlanMutation::ResetAttachmentMoveUpload { operation_id, .. } => {
-                let preparation = next
-                    .attachment_move_preparations
-                    .iter()
-                    .find(|preparation| preparation.operation_id == *operation_id)
-                    .ok_or_else(|| replica_invariant("prepared Attachment Move row disappeared"))?;
-                PreparedReplicaWrite::Put {
-                    row: stored_row(
-                        ReplicaStore::AttachmentMovePreparations,
-                        &plan.account_id,
-                        operation_id,
-                        preparation,
-                    )?,
-                }
             }
             PlanMutation::RescheduleOperation(OperationRecord { operation_id, .. })
             | PlanMutation::CheckpointCreateVault(OperationRecord { operation_id, .. }) => {
@@ -615,10 +524,7 @@ pub(super) fn prepare_commit(
             | PlanMutation::CompleteRotationRefresh { .. }
             | PlanMutation::AdvanceSyncPageCursor { .. }
             | PlanMutation::FailAccount { .. }
-            | PlanMutation::AcknowledgeLostChanges
-            | PlanMutation::FreezeAttachmentMoveRejection { .. }
-            | PlanMutation::PromoteAttachmentMovePreparation { .. }
-            | PlanMutation::ReactivateAttachmentMovePreparation { .. } => {
+            | PlanMutation::AcknowledgeLostChanges => {
                 unreachable!("completion and failure writes are collected above")
             }
             PlanMutation::CompleteCreateVaultCleanup { operation_id, .. } => {
@@ -775,7 +681,6 @@ pub(crate) fn snapshot_rows(
         snapshot.items.len()
             + snapshot.operations.len()
             + snapshot.share_capabilities.len()
-            + snapshot.attachment_move_preparations.len()
             + snapshot.receipts.len()
             + snapshot.rotation_attempts.len()
             + snapshot.bootstrap.row_count(),
@@ -802,14 +707,6 @@ pub(crate) fn snapshot_rows(
             &snapshot.account_id,
             &capability.operation_id,
             &capability,
-        )?);
-    }
-    for preparation in snapshot.attachment_move_preparations {
-        rows.push(stored_row(
-            ReplicaStore::AttachmentMovePreparations,
-            &snapshot.account_id,
-            &preparation.operation_id,
-            &preparation,
         )?);
     }
     for receipt in snapshot.receipts {
@@ -915,7 +812,6 @@ impl StoredAccount {
                 items: HashMap::new(),
                 operations: HashMap::new(),
                 share_capabilities: HashMap::new(),
-                attachment_move_preparations: HashMap::new(),
                 receipts: HashMap::new(),
                 rotation_attempts: HashMap::new(),
                 lost_changes: 0,
@@ -960,28 +856,6 @@ impl StoredAccount {
                     .is_some()
                 {
                     return Err(replica_invariant("Replica operation row key is duplicated"));
-                }
-            }
-            ReplicaStore::AttachmentMovePreparations => {
-                let preparation: AttachmentMovePreparationRecord =
-                    serde_json::from_str(&row.payload_json).map_err(|_| {
-                        replica_invariant("Replica Attachment Move preparation payload is invalid")
-                    })?;
-                if preparation.account_id != account.account_id
-                    || preparation.operation_id != row.key.record_id
-                {
-                    return Err(replica_invariant(
-                        "Replica Attachment Move preparation key does not match its payload",
-                    ));
-                }
-                if account
-                    .attachment_move_preparations
-                    .insert(preparation.operation_id.clone(), preparation)
-                    .is_some()
-                {
-                    return Err(replica_invariant(
-                        "Replica Attachment Move preparation key is duplicated",
-                    ));
                 }
             }
             ReplicaStore::ShareCapabilities => {
@@ -1402,7 +1276,6 @@ pub(super) fn prepare_bootstrap_commit(
     let expected = expected.snapshot();
     if expected.items != next.items
         || expected.operations != next.operations
-        || expected.attachment_move_preparations != next.attachment_move_preparations
         || expected.share_capabilities != next.share_capabilities
     {
         return Err(replica_invariant(
@@ -1449,7 +1322,6 @@ fn accepted_work_diff(
             row.store,
             ReplicaStore::OptimisticItems
                 | ReplicaStore::Operations
-                | ReplicaStore::AttachmentMovePreparations
                 | ReplicaStore::ShareCapabilities
                 | ReplicaStore::OperationReceipts
                 | ReplicaStore::RotationAttempts

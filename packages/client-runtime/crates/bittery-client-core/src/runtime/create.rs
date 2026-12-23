@@ -3,14 +3,15 @@ use super::*;
 use crate::{
     http_transport::{HttpHeader, HttpMethod},
     replica::{
-        attachment_move_intent_fingerprint,
-        item_operation_fingerprint as shared_item_operation_fingerprint,
-        AttachmentMovePreparationRecord, AttachmentMoveProgress, AuthorityItemCategory,
+        item_operation_fingerprint as shared_item_operation_fingerprint, AuthorityItemCategory,
         AuthorityVaultRole, ImmutableHttpRequest, OperationKind, OperationSchedulingState,
         ProtectedShareCapabilityRecord, ReplicaSnapshot, ReplicaState, ResourceRef,
         Sha256Fingerprint,
     },
-    server_contract::{CreateItemBody, FavoriteBody, ItemCategory, MoveItemBody, UpdateItemBody},
+    server_contract::{
+        CreateItemBody, FavoriteBody, ItemCategory, MoveAttachmentBody, MoveItemBody,
+        UpdateItemBody,
+    },
     CreateShareDraft, ItemDraft, ItemProjection, ShareAccessMode,
 };
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
@@ -208,17 +209,6 @@ pub(super) enum ExistingItemIntent {
         target_vault_id: String,
     },
     PermanentlyDelete,
-}
-
-enum PreparedExistingItemOperation {
-    Ready {
-        operation: OperationRecord,
-        overlay: ReplicaItemRecord,
-    },
-    AttachmentMove {
-        preparation: AttachmentMovePreparationRecord,
-        overlay: ReplicaItemRecord,
-    },
 }
 
 impl Runtime {
@@ -491,7 +481,6 @@ impl Runtime {
             },
             request_fingerprint: share_operation_fingerprint(&item_id, &body),
             accepted_item_category: None,
-            attachment_move_recovery: None,
             update_vault: None,
             create_vault: None,
             scheduling: OperationSchedulingState::default(),
@@ -881,27 +870,9 @@ impl Runtime {
             .entry(account_id.clone())
             .or_insert(0);
         let accepted_at = rfc3339(self.clock.now_ms()?)?;
-        let prepared =
+        let (operation, overlay) =
             self.prepare_existing_item_operation(&snapshot, &item_id, intent, &accepted_at)?;
-        let (operation_id, mutations) = match prepared {
-            PreparedExistingItemOperation::Ready { operation, overlay } => (
-                operation.operation_id.clone(),
-                vec![
-                    PlanMutation::AcceptOperation(operation),
-                    PlanMutation::PutOptimisticItem(overlay),
-                ],
-            ),
-            PreparedExistingItemOperation::AttachmentMove {
-                preparation,
-                overlay,
-            } => (
-                preparation.operation_id.clone(),
-                vec![
-                    PlanMutation::AcceptAttachmentMovePreparation(preparation),
-                    PlanMutation::PutOptimisticItem(overlay),
-                ],
-            ),
-        };
+        let operation_id = operation.operation_id.clone();
         let result = self
             .replica
             .execute_recomputing(GuardedCommitPlan::new(
@@ -909,7 +880,10 @@ impl Runtime {
                 snapshot.incarnation,
                 snapshot.revision,
                 lock_epoch,
-                mutations,
+                vec![
+                    PlanMutation::AcceptOperation(operation),
+                    PlanMutation::PutOptimisticItem(overlay),
+                ],
             ))
             .await?;
         let (replica_revision, next_snapshot) = match result {
@@ -1128,7 +1102,6 @@ impl Runtime {
                 },
                 request_fingerprint,
                 accepted_item_category: Some(authority_item_category(draft.category())),
-                attachment_move_recovery: None,
                 update_vault: None,
                 create_vault: None,
                 scheduling: OperationSchedulingState::default(),
@@ -1171,13 +1144,13 @@ impl Runtime {
         })
     }
 
-    fn prepare_existing_item_operation(
+    pub(super) fn prepare_existing_item_operation(
         &self,
         snapshot: &ReplicaSnapshot,
         item_id: &str,
         intent: ExistingItemIntent,
         accepted_at: &str,
-    ) -> Result<PreparedExistingItemOperation, RuntimeError> {
+    ) -> Result<(OperationRecord, ReplicaItemRecord), RuntimeError> {
         if snapshot.bootstrap.state != ReplicaState::Ready {
             return Err(RuntimeError::new(
                 RuntimeErrorCode::InvariantViolation,
@@ -1429,6 +1402,7 @@ impl Runtime {
                 overlay.encryption_version = overlay.version;
                 overlay.encrypted_by_user_id = snapshot.user_id.clone();
                 let body = serde_json::to_vec(&UpdateItemBody {
+                    vault_id: item.vault_id.clone(),
                     encrypted_data: Some(sealed.ciphertext),
                     encryption_algorithm: Some(sealed.algorithm),
                     encryption_iv: Some(sealed.iv),
@@ -1556,42 +1530,36 @@ impl Runtime {
                 overlay.encryption_algorithm = sealed.algorithm.clone();
                 overlay.encryption_version = overlay.version;
                 overlay.encrypted_by_user_id = snapshot.user_id.clone();
-                if !item.attachments.is_empty() {
-                    let mut source_attachments = item.attachments.clone();
-                    source_attachments.sort_by(|left, right| left.id.cmp(&right.id));
-                    let progress = source_attachments
+                overlay.attachments = item
+                    .attachments
+                    .iter()
+                    .map(|attachment| {
+                        super::attachment::reseal_attachment(
+                            attachment,
+                            &source_key,
+                            &target_vault_id,
+                            &target_key,
+                        )
+                    })
+                    .collect::<Result<_, _>>()?;
+                let body = serde_json::to_vec(&MoveItemBody {
+                    attachments: overlay
+                        .attachments
                         .iter()
-                        .map(|attachment| AttachmentMoveProgress::Pending {
-                            attachment_id: attachment.id.clone(),
-                            expected_envelope_version: attachment.envelope_version,
+                        .zip(&item.attachments)
+                        .map(|(moved, source)| MoveAttachmentBody {
+                            attachment_id: moved.id.clone(),
+                            expected_envelope_version: source.envelope_version,
+                            encrypted_attachment_key: moved.encrypted_attachment_key.clone(),
+                            attachment_key_iv: moved.attachment_key_iv.clone(),
+                            attachment_key_algorithm: moved.attachment_key_algorithm.clone(),
+                            encrypted_name: moved.encrypted_name.clone(),
+                            encryption_iv: moved.encryption_iv.clone(),
+                            encryption_algorithm: moved.encryption_algorithm.clone(),
+                            encrypted_content_type: moved.encrypted_content_type.clone(),
+                            encrypted_content_type_iv: moved.encrypted_content_type_iv.clone(),
                         })
-                        .collect();
-                    let mut preparation = AttachmentMovePreparationRecord {
-                        accepted_item_category: Some(item.category.clone()),
-                        account_id: snapshot.account_id.clone(),
-                        operation_id: operation_id.clone(),
-                        item_id: item.id.clone(),
-                        source_vault_id: item.vault_id.clone(),
-                        target_vault_id: target_vault_id.clone(),
-                        expected_item_version: expected_version,
-                        target_encrypted_data: sealed.ciphertext,
-                        target_encryption_algorithm: sealed.algorithm,
-                        target_encryption_iv: sealed.iv,
-                        source_attachments,
-                        progress,
-                        intent_fingerprint: Sha256Fingerprint([0; 32]),
-                        scheduling: OperationSchedulingState::default(),
-                    };
-                    preparation.intent_fingerprint =
-                        attachment_move_intent_fingerprint(&preparation)?;
-                    drop(master_unlock_key);
-                    return Ok(PreparedExistingItemOperation::AttachmentMove {
-                        preparation,
-                        overlay,
-                    });
-                }
-                let body = serde_json::to_vec(&MoveItemBody::Prepared {
-                    attachments: Some(Vec::new()),
+                        .collect(),
                     encrypted_data: sealed.ciphertext,
                     encryption_algorithm: sealed.algorithm,
                     encryption_iv: sealed.iv,
@@ -1599,6 +1567,7 @@ impl Runtime {
                     target_vault_id: target_vault_id.clone(),
                 })
                 .map_err(|_| operation_serialization_error())?;
+                require_storable_body(body.len(), SERVER_ITEM_BODY_BYTES)?;
                 (
                     OperationKind::MoveItem,
                     HttpMethod::Post,
@@ -1629,8 +1598,8 @@ impl Runtime {
         headers.push(if_match);
         let request_fingerprint =
             item_operation_fingerprint(kind, route, item_id, &body, expected_version);
-        Ok(PreparedExistingItemOperation::Ready {
-            operation: OperationRecord {
+        Ok((
+            OperationRecord {
                 operation_id,
                 kind,
                 target: ResourceRef::Item {
@@ -1645,23 +1614,29 @@ impl Runtime {
                 },
                 request_fingerprint,
                 accepted_item_category: Some(item.category.clone()),
-                attachment_move_recovery: None,
                 update_vault: None,
                 create_vault: None,
                 scheduling: OperationSchedulingState::default(),
             },
             overlay,
-        })
+        ))
     }
 }
 
 /// The Server's `ITEM_CIPHERTEXT_BYTES`. A contract test compares it to the published schema.
 pub(super) const SERVER_ITEM_CIPHERTEXT_BYTES: usize = 1024 * 1024;
 
-/// The Server refuses a larger Item without an Operation outcome, so accepted work would be sent
-/// forever.
+/// The Server's `ITEM_BODY_LIMIT_BYTES`: one Item and the names and keys of its files.
+const SERVER_ITEM_BODY_BYTES: usize = SERVER_ITEM_CIPHERTEXT_BYTES + 64 * 1024;
+
 pub(super) fn require_storable_item(ciphertext: &str) -> Result<(), RuntimeError> {
-    if ciphertext.len() > SERVER_ITEM_CIPHERTEXT_BYTES {
+    require_storable_body(ciphertext.len(), SERVER_ITEM_CIPHERTEXT_BYTES)
+}
+
+/// The Server refuses a larger request without an Operation outcome, so accepted work would be sent
+/// forever.
+fn require_storable_body(length: usize, limit: usize) -> Result<(), RuntimeError> {
+    if length > limit {
         return Err(RuntimeError::new(
             RuntimeErrorCode::SizeRejected,
             "the Item is larger than the Server can store",
@@ -1834,7 +1809,7 @@ fn operation_serialization_error() -> RuntimeError {
 }
 
 /// Spells a Device instant the way the Server spells its own dates, so one list can sort both.
-fn rfc3339(now_ms: u64) -> Result<String, RuntimeError> {
+pub(super) fn rfc3339(now_ms: u64) -> Result<String, RuntimeError> {
     let nanoseconds = i128::from(now_ms) * 1_000_000;
     time::OffsetDateTime::from_unix_timestamp_nanos(nanoseconds)
         .ok()

@@ -636,6 +636,17 @@ export class VaultRepository {
 		);
 	}
 
+	async resealAttachments(input: {
+		accountId: string;
+		itemId: string;
+		targetVaultId: string;
+	}): ReturnType<AccountVaultReplica["resealAttachments"]> {
+		return this.getOrCreate(input.accountId).resealAttachments(
+			input.itemId,
+			input.targetVaultId,
+		);
+	}
+
 	subscribe = (listener: () => void): (() => void) => {
 		this.listeners.add(listener);
 		return () => {

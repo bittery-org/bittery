@@ -4186,10 +4186,6 @@ async fn session_revoked_control_uses_private_renewal_and_parks_when_rejected() 
 async fn ordinary_sync_reads_complete_item_authority_without_paid_attachment_or_bootstrap_requests()
 {
     let setup = setup().await;
-    setup
-        .server
-        .finite
-        .script_attachment_faults([Some(Fault::Status(403))]);
     let runner = tokio::spawn(setup.runtime.clone().run_live_sync());
     permit(&setup.server.changes).await;
     setup.server.change(false, "complete-authority");
@@ -4219,10 +4215,6 @@ async fn ordinary_sync_reads_complete_item_authority_without_paid_attachment_or_
         .any(|request| request.url.contains("/attachments?")
             || request.url.contains("/sync/bootstrap")
             || request.url.ends_with("/items/item-existing")));
-    assert_eq!(
-        setup.server.finite.attachment_faults.lock().unwrap().len(),
-        1
-    );
     setup.runtime.close().await;
     runner.await.unwrap();
 }
@@ -4269,7 +4261,7 @@ async fn incomplete_or_foreign_complete_authority_cannot_change_items_cursor_or_
             "foreign-attachment" => {
                 body["attachments"] = json!([{
                     "id":"attachment-1", "itemId":"foreign-item", "vaultId":TEST_VAULT_ID,
-                    "storageKey":"attachments/attachment-1", "encryptedName":"ciphertext", "encryptionIv":"iv", "encryptionAlgorithm":"AES-256-GCM", "encryptedAttachmentKey":"key", "attachmentKeyIv":"iv", "attachmentKeyAlgorithm":"AES-256-GCM", "encryptedContentType":"content-type", "encryptedContentTypeIv":"iv", "envelopeVersion":1, "fileSize":17, "uploadedBy":USER, "createdAt":"2026-08-30T00:00:00Z"
+                    "blobVaultId":"vault-1","storageKey":"attachments/attachment-1", "encryptedName":"ciphertext", "encryptionIv":"iv", "encryptionAlgorithm":"AES-256-GCM", "encryptedAttachmentKey":"key", "attachmentKeyIv":"iv", "attachmentKeyAlgorithm":"AES-256-GCM", "encryptedContentType":"content-type", "encryptedContentTypeIv":"iv", "envelopeVersion":1, "fileSize":17, "uploadedBy":USER, "createdAt":"2026-08-30T00:00:00Z"
                 }]);
             }
             _ => {}

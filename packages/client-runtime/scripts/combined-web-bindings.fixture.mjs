@@ -67,21 +67,18 @@ export const webRuntime = (
 		downloadSink = unavailableDownloadSink(),
 	} = {},
 ) =>
-	bindings.WebClientRuntime.withConfiguredAttachmentMovePreparation(
+	bindings.WebClientRuntime.withConfiguredHost(
 		replica,
 		platform,
 		http,
 		() => undefined,
-		{ invoke: async () => ({ controlResponseJson: '{"type":"deviceWiped"}' }) },
 		{
 			invoke: async () => ({ controlResponseJson: '{"type":"deviceWiped"}' }),
 			close: () => undefined,
 		},
-		{ acquire: async () => null },
 		"binding-test",
 		"web",
 		"1.0.0",
-		() => undefined,
 		downloadSink,
 		unavailableUploadSource(),
 		takeFullOwnedUint8ArrayIntrinsic,

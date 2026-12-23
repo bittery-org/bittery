@@ -39,7 +39,7 @@ key: ReplicaRowKey
 store: ReplicaStore
 type: "delete"
 })
-export type ReplicaStore = ("optimisticItems" | "operations" | "attachmentMovePreparations" | "shareCapabilities" | "operationReceipts" | "rotationAttempts" | "replicaMetadata" | "bootstrapGenerations" | "bootstrapPages" | "authorityVaults" | "authorityItems")
+export type ReplicaStore = ("optimisticItems" | "operations" | "shareCapabilities" | "operationReceipts" | "rotationAttempts" | "replicaMetadata" | "bootstrapGenerations" | "bootstrapPages" | "authorityVaults" | "authorityItems")
 export type ReplicaPersistenceResponse = ({
 head: (ReplicaHead | null)
 rows: StoredReplicaRow[]

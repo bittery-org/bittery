@@ -6,14 +6,14 @@
 //! earns the right to read what the Server decided, while local completion happens in exactly one
 //! reconciliation plan.
 
-use super::bootstrap::authority_item_from_dto;
+use super::bootstrap::{authority_item_from_bootstrap, authority_item_from_dto};
 use super::*;
 use crate::{
     auth_http::{AuthenticatedOutcome, CurrentAuthority},
     platform_storage::CurrentSessionDocument,
     replica::{
-        AuthorityAttachmentRecord, AuthorityItemRecord, CursorAdvance, ObservedOutcome,
-        OperationKind, OperationOutcomeResult, OperationRejectionCode, PlanResult,
+        AuthorityItemRecord, CursorAdvance, ObservedOutcome, OperationKind, OperationOutcomeResult,
+        OperationRejectionCode, PlanResult,
     },
     server_contract::{
         CreateShareOperationRejectionCode as WireShareRejectionCode,
@@ -21,7 +21,8 @@ use crate::{
         CreateVaultOperationRejectionCode as WireVaultRejectionCode,
         CreateVaultOperationResult as WireCreateVaultOperationResult,
         ImportItemsOperationResult as WireImportItemsOperationResult,
-        ItemOperationResult as WireItemOperationResult, OperationOutcome as WireOperationOutcome,
+        ItemOperationResult as WireItemOperationResult, MoveItemBody,
+        OperationOutcome as WireOperationOutcome,
         OperationRejectionCode as WireOperationRejectionCode,
     },
 };
@@ -320,6 +321,7 @@ impl Runtime {
                     .find(|item| item.operation_id == operation.operation_id)
                     .map(|item| item.category.clone())
             });
+        let mut reseal = None;
         let mutation = match &outcome.result {
             OperationOutcomeResult::RotationStartApplied { plans } => {
                 let intent = match &operation.target {
@@ -374,7 +376,14 @@ impl Runtime {
             }
             OperationOutcomeResult::Applied { entity_id, version } => {
                 let item = match self
-                    .fetch_authoritative_item(account_id, entity_id, http, session, auth_budget)
+                    .fetch_authoritative_item(
+                        account_id,
+                        operation.kind,
+                        entity_id,
+                        http,
+                        session,
+                        auth_budget,
+                    )
                     .await
                 {
                     Ok(item) => item,
@@ -386,7 +395,7 @@ impl Runtime {
                     CurrentAuthority::Absent | CurrentAuthority::Unavailable => {
                         PlanMutation::ReconcileRetainedResult { outcome }
                     }
-                    CurrentAuthority::Present(mut item) => {
+                    CurrentAuthority::Present(item) => {
                         if operation.kind == OperationKind::PermanentlyDeleteItem
                             || item.id != operation.item_id()
                             || item.version < *version
@@ -399,24 +408,6 @@ impl Runtime {
                         if !current_visible {
                             PlanMutation::ReconcileRetainedResult { outcome }
                         } else {
-                            if operation.kind == OperationKind::MoveItem {
-                                let attachments = match self
-                                    .fetch_authoritative_attachments(
-                                        account_id,
-                                        entity_id,
-                                        &item,
-                                        http,
-                                        session,
-                                        auth_budget,
-                                        &captured,
-                                    )
-                                    .await
-                                {
-                                    Ok(attachments) => attachments,
-                                    Err(result) => return result,
-                                };
-                                item.attachments = attachments;
-                            }
                             if let Err(result) = self
                                 .validate_outcome_authority(account_id, &item, &captured)
                                 .await
@@ -457,13 +448,14 @@ impl Runtime {
                 PlanMutation::ReconcileRetainedResult { outcome }
             }
             OperationOutcomeResult::VaultMutationRejected { .. } => return CompletionResult::Retry,
-            OperationOutcomeResult::Rejected { .. } => {
+            OperationOutcomeResult::Rejected { code } => {
                 if operation.kind == OperationKind::CreateShare {
                     PlanMutation::ReconcileShareOutcome { outcome }
                 } else if operation.kind != OperationKind::CreateItem {
-                    let mut item = match self
+                    let item = match self
                         .fetch_authoritative_item(
                             account_id,
+                            operation.kind,
                             operation.item_id(),
                             http,
                             session,
@@ -487,32 +479,17 @@ impl Runtime {
                     {
                         PlanMutation::ReconcileRetainedResult { outcome }
                     } else {
-                        if operation.kind == OperationKind::MoveItem {
-                            if let Some(authority) = item.as_mut() {
-                                let attachments = match self
-                                    .fetch_authoritative_attachments(
-                                        account_id,
-                                        operation.item_id(),
-                                        authority,
-                                        http,
-                                        session,
-                                        auth_budget,
-                                        &captured,
-                                    )
-                                    .await
-                                {
-                                    Ok(attachments) => attachments,
-                                    Err(result) => return result,
-                                };
-                                authority.attachments = attachments;
-                            }
-                        }
                         if let Some(item) = &item {
                             if let Err(result) = self
                                 .validate_outcome_authority(account_id, item, &captured)
                                 .await
                             {
                                 return result;
+                            }
+                            if *code == OperationRejectionCode::ItemVersionConflict
+                                || *code == OperationRejectionCode::AttachmentStateConflict
+                            {
+                                reseal = self.reseal_move(&captured, operation, item);
                             }
                         }
                         PlanMutation::ReconcileItemMutation {
@@ -525,23 +502,96 @@ impl Runtime {
                 }
             }
         };
-        self.commit_completion_fenced(account_id, &captured, mutation)
+        let mut mutations = vec![mutation];
+        if let Some((operation, overlay)) = reseal {
+            mutations.push(PlanMutation::AcceptOperation(operation));
+            mutations.push(PlanMutation::PutOptimisticItem(overlay));
+        }
+        self.commit_completion_fenced(account_id, &captured, mutations)
             .await
     }
 
-    /// Fetches the authoritative encrypted Item, renewing one expired Session on the way.
-    pub(super) async fn fetch_authoritative_item(
+    /// Seals a refused Move again for the Item and the files that exist now. The refused Operation
+    /// is final, so this is a new one, and both changes are one commit.
+    ///
+    /// There is nothing to repeat when the Item no longer allows this Move, or when it is still
+    /// what the refused request already described.
+    fn reseal_move(
+        &self,
+        captured: &ReplicaSnapshot,
+        refused: &OperationRecord,
+        item: &AuthorityItemRecord,
+    ) -> Option<(OperationRecord, ReplicaItemRecord)> {
+        if refused.kind != OperationKind::MoveItem || item.deleted_at.is_some() {
+            return None;
+        }
+        let body: MoveItemBody = serde_json::from_slice(&refused.request.body).ok()?;
+        if item.vault_id != body.source_vault_id {
+            return None;
+        }
+        let mut current = captured.clone();
+        let generation = current.bootstrap.active_generation.clone()?;
+        // Repeating a Move does not accept a new key: the target Vault must still have the one the
+        // refused request was sealed with.
+        let overlay = captured
+            .items
+            .iter()
+            .find(|overlay| overlay.operation_id == refused.operation_id)?;
+        super::bootstrap::decrypt_item(
+            &self.copy_live_vault_key_material(&captured.account_id, &captured.incarnation)?,
+            &captured.user_id,
+            captured
+                .bootstrap
+                .vaults
+                .get(&(generation.clone(), body.target_vault_id.clone()))?,
+            &super::bootstrap::SealedItem::from_overlay(overlay),
+            &overlay.category,
+        )
+        .ok()?;
+        current
+            .bootstrap
+            .items
+            .insert((generation, item.id.clone()), item.clone());
+        let accepted_at = super::create::rfc3339(self.clock.now_ms().ok()?).ok()?;
+        let (operation, overlay) = self
+            .prepare_existing_item_operation(
+                &current,
+                &item.id,
+                super::create::ExistingItemIntent::Move {
+                    target_vault_id: body.target_vault_id,
+                },
+                &accepted_at,
+            )
+            .ok()?;
+        let files = |request: &[u8]| {
+            let body: MoveItemBody = serde_json::from_slice(request).ok()?;
+            let mut files: Vec<_> = body
+                .attachments
+                .into_iter()
+                .map(|file| (file.attachment_id, file.expected_envelope_version))
+                .collect();
+            files.sort();
+            Some(files)
+        };
+        (operation.request.headers != refused.request.headers
+            || files(&operation.request.body) != files(&refused.request.body))
+        .then_some((operation, overlay))
+    }
+
+    /// Fetches the authoritative encrypted Item, renewing one expired Session on the way. A Move
+    /// changes the files too, so it reads the Item together with them.
+    async fn fetch_authoritative_item(
         &self,
         account_id: &AccountId,
+        kind: OperationKind,
         item_id: &str,
         http: &AuthHttpClient<'_>,
         session: &mut CurrentSessionDocument,
         auth_budget: &mut OutcomeResolutionAuthBudget,
     ) -> Result<CurrentAuthority<AuthorityItemRecord>, CompletionResult> {
         let cancellation = RequestCancellation::new();
-        let mut fetched = http
-            .fetch_retained_item_authority(session.token.as_ref(), item_id, cancellation.clone())
-            .await;
+        let mut fetched =
+            request_item_authority(http, session, kind, item_id, cancellation.clone()).await;
         if matches!(fetched, Ok(AuthenticatedOutcome::ReauthenticationRequired)) {
             if !auth_budget.consume_renewal() {
                 self.mark_reauthentication_required(account_id);
@@ -553,13 +603,8 @@ impl Runtime {
             {
                 Ok(renewed) => {
                     *session = renewed;
-                    fetched = http
-                        .fetch_retained_item_authority(
-                            session.token.as_ref(),
-                            item_id,
-                            cancellation,
-                        )
-                        .await;
+                    fetched =
+                        request_item_authority(http, session, kind, item_id, cancellation).await;
                 }
                 Err(error) if error.code == RuntimeErrorCode::AuthenticationRequired => {
                     self.mark_reauthentication_required(account_id);
@@ -569,101 +614,12 @@ impl Runtime {
             }
         }
         match fetched {
-            Ok(AuthenticatedOutcome::Ok(CurrentAuthority::Present(item))) => {
-                authority_item_from_dto(item)
-                    .map(CurrentAuthority::Present)
-                    .map_err(|_| CompletionResult::Retry)
-            }
-            Ok(AuthenticatedOutcome::Ok(CurrentAuthority::Absent)) => Ok(CurrentAuthority::Absent),
-            Ok(AuthenticatedOutcome::Ok(CurrentAuthority::Unavailable)) => {
-                Ok(CurrentAuthority::Unavailable)
-            }
+            Ok(AuthenticatedOutcome::Ok(authority)) => Ok(authority),
             Ok(AuthenticatedOutcome::ReauthenticationRequired) => {
                 self.mark_reauthentication_required(account_id);
                 Err(CompletionResult::Reauthenticate)
             }
             Ok(AuthenticatedOutcome::Transient) | Err(_) => Err(CompletionResult::Retry),
-        }
-    }
-
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "bounded authority validation keeps Account, Item, Vault, fence, and authentication scope explicit"
-    )]
-    pub(super) async fn fetch_authoritative_attachments(
-        &self,
-        account_id: &AccountId,
-        expected_item_id: &str,
-        item: &AuthorityItemRecord,
-        http: &AuthHttpClient<'_>,
-        session: &mut CurrentSessionDocument,
-        auth_budget: &mut OutcomeResolutionAuthBudget,
-        captured: &ReplicaSnapshot,
-    ) -> Result<Vec<AuthorityAttachmentRecord>, CompletionResult> {
-        if !self.completion_scope_is_current(captured) {
-            return Err(CompletionResult::Retry);
-        }
-        let snapshot = captured;
-        if item.id != expected_item_id
-            || !snapshot
-                .bootstrap
-                .snapshot()
-                .visible_vaults
-                .iter()
-                .any(|vault| vault.id == item.vault_id)
-        {
-            return Err(self.fail_account_module_at_snapshot(captured).await);
-        }
-        let item_id = &item.id;
-        let cancellation = RequestCancellation::new();
-        let mut fetch = http
-            .begin_attachment_authority(item_id)
-            .map_err(|_| CompletionResult::Retry)?;
-        loop {
-            match http
-                .fetch_attachment_authority_page(
-                    session.token.as_ref(),
-                    &mut fetch,
-                    cancellation.clone(),
-                )
-                .await
-            {
-                Ok(AuthenticatedOutcome::Ok(Some(attachments))) => {
-                    let attachments: Vec<_> = attachments
-                        .into_iter()
-                        .map(super::attachment::authority_attachment_from_dto)
-                        .collect();
-                    if attachments.iter().any(|attachment| {
-                        attachment.item_id != item.id || attachment.vault_id != item.vault_id
-                    }) {
-                        return Err(self.fail_account_module_at_snapshot(captured).await);
-                    }
-                    return Ok(attachments);
-                }
-                Ok(AuthenticatedOutcome::Ok(None)) => {}
-                Ok(AuthenticatedOutcome::ReauthenticationRequired)
-                    if auth_budget.consume_renewal() =>
-                {
-                    match self
-                        .renew_session(account_id, session, http, cancellation.clone())
-                        .await
-                    {
-                        Ok(replacement) => *session = replacement,
-                        Err(error) if error.code == RuntimeErrorCode::AuthenticationRequired => {
-                            self.mark_reauthentication_required(account_id);
-                            return Err(CompletionResult::Reauthenticate);
-                        }
-                        Err(_) => return Err(CompletionResult::Retry),
-                    }
-                }
-                Ok(AuthenticatedOutcome::ReauthenticationRequired) => {
-                    self.mark_reauthentication_required(account_id);
-                    return Err(CompletionResult::Reauthenticate);
-                }
-                Ok(AuthenticatedOutcome::Transient) | Err(_) => {
-                    return Err(CompletionResult::Retry);
-                }
-            }
         }
     }
 
@@ -715,12 +671,15 @@ impl Runtime {
         &self,
         account_id: &AccountId,
         captured: &ReplicaSnapshot,
-        mutation: PlanMutation,
+        mutations: Vec<PlanMutation>,
     ) -> CompletionResult {
         if !self.completion_scope_is_current(captured) {
             return CompletionResult::Retry;
         }
-        let installs_authority = !matches!(&mutation, PlanMutation::ReconcileRetainedResult { .. });
+        let installs_authority = !matches!(
+            &mutations[..],
+            [PlanMutation::ReconcileRetainedResult { .. }]
+        );
         let result = self
             .replica
             .execute_exact(GuardedCommitPlan::new(
@@ -728,7 +687,7 @@ impl Runtime {
                 captured.incarnation.clone(),
                 captured.revision,
                 captured.lock_epoch,
-                vec![mutation],
+                mutations,
             ))
             .await;
         match result {
@@ -886,6 +845,25 @@ impl Runtime {
             | Ok(RecomputedPlanResult::Missing)
             | Err(_) => CompletionResult::Retry,
         }
+    }
+}
+
+async fn request_item_authority(
+    http: &AuthHttpClient<'_>,
+    session: &CurrentSessionDocument,
+    kind: OperationKind,
+    item_id: &str,
+    cancellation: RequestCancellation,
+) -> Result<AuthenticatedOutcome<CurrentAuthority<AuthorityItemRecord>>, RuntimeError> {
+    let token = session.token.as_ref();
+    if kind == OperationKind::MoveItem {
+        http.fetch_moved_item_authority(token, item_id, cancellation)
+            .await?
+            .try_map_present(|item| Ok(authority_item_from_bootstrap(&item)))
+    } else {
+        http.fetch_retained_item_authority(token, item_id, cancellation)
+            .await?
+            .try_map_present(authority_item_from_dto)
     }
 }
 

@@ -281,7 +281,6 @@
 	"nav_log_out_incomplete_close": "Später",
 	"teardown_area_replica": "Deine Einträge und Tresore",
 	"teardown_area_platform_storage": "Deine Sitzung und Entsperr-Schlüssel",
-	"teardown_area_attachment_artifacts": "Deine Anhänge",
 	"teardown_area_host_cleanup": "Dateien, die auf den Upload warten",
 	"teardown_area_transitional_store": "Die im Browser gespeicherten Kontodaten",
 	"teardown_area_runtime_session": "Deine entsperrte Sitzung auf diesem Gerät",

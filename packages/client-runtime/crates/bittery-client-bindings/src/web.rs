@@ -2,7 +2,7 @@ use crate::{
     account_retirement::{retirement_scope, RetirableObservation, RetirementLedger},
     observation_buffer::{BufferedObservation, BufferedSink},
     observation_slots::ObservationSlots,
-    web_attachment_move_bridge::{configured_runtime, WebAttachmentMoveResources},
+    web_attachment_bridge::{configured_runtime, WebAttachmentResources},
     web_vault_image_bridge::JsVaultImagePorts,
 };
 use bittery_client_core as core;
@@ -16,28 +16,6 @@ use tokio::sync::Notify;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{spawn_local, JsFuture};
 use zeroize::Zeroizing;
-
-#[cfg(feature = "binding-test-harness")]
-fn artifact_recovery_test_scope() -> Result<core::ProvisionalAttachmentArtifactScope, JsValue> {
-    core::ProvisionalAttachmentArtifactScope::new(
-        "account-recovery".into(),
-        "operation-recovery",
-        "attachment-recovery",
-    )
-    .map_err(|error| JsValue::from_str(&error.to_string()))
-}
-
-#[cfg(feature = "binding-test-harness")]
-fn artifact_recovery_test_token(
-    recovery: &core::ProvisionalAttachmentArtifactRecovery,
-) -> serde_json::Value {
-    serde_json::json!({
-        "accountId": recovery.account_id().as_str(),
-        "operationId": recovery.operation_id(),
-        "attachmentId": recovery.attachment_id(),
-        "generation": recovery.generation(),
-    })
-}
 
 struct JsSerializedReplicaExecutor {
     invoke: js_sys::Function,
@@ -201,7 +179,7 @@ pub struct WebClientRuntime {
     observations: Rc<ObservationSlots<WebObservation>>,
     retirements: RetirementLedger,
     wake: Arc<Notify>,
-    attachment_move_resources: WebAttachmentMoveResources,
+    attachment_resources: WebAttachmentResources,
 }
 
 struct WebObservation {
@@ -306,23 +284,20 @@ impl WebClientRuntime {
     }
 
     #[doc(hidden)]
-    #[wasm_bindgen(js_name = withConfiguredAttachmentMovePreparation)]
+    #[wasm_bindgen(js_name = withConfiguredHost)]
     #[allow(
         clippy::too_many_arguments,
         reason = "the fixed browser composition receives each closed primitive executor explicitly"
     )]
-    pub fn with_configured_attachment_move_preparation(
+    pub fn with_configured_host(
         replica_invoke: js_sys::Function,
         platform_storage_invoke: js_sys::Function,
         http_invoke: js_sys::Function,
         http_cancel: js_sys::Function,
-        artifact_executor: JsValue,
         binary_executor: JsValue,
-        lease_executor: JsValue,
         client_id: String,
         platform: String,
         version: String,
-        lifecycle_error: js_sys::Function,
         download_sink_executor: JsValue,
         upload_source_executor: JsValue,
         take_upload_source_binary: js_sys::Function,
@@ -345,10 +320,7 @@ impl WebClientRuntime {
                 cancel: http_cancel,
             }),
             config,
-            artifact_executor,
             binary_executor,
-            lease_executor,
-            lifecycle_error,
             download_sink_executor,
             upload_source_executor,
             take_upload_source_binary.clone(),
@@ -363,10 +335,7 @@ impl WebClientRuntime {
         Ok(Self::from_inner(inner, resources))
     }
 
-    fn from_inner(
-        inner: Arc<core::Runtime>,
-        attachment_move_resources: WebAttachmentMoveResources,
-    ) -> Self {
+    fn from_inner(inner: Arc<core::Runtime>, attachment_resources: WebAttachmentResources) -> Self {
         let observations = Rc::new(ObservationSlots::new());
         let wake = Arc::new(Notify::new());
         spawn_local(drain_published_observations(
@@ -385,7 +354,7 @@ impl WebClientRuntime {
             observations,
             retirements: RetirementLedger::default(),
             wake,
-            attachment_move_resources,
+            attachment_resources,
         }
     }
 
@@ -484,82 +453,6 @@ impl WebClientRuntime {
 
     #[cfg(feature = "binding-test-harness")]
     #[doc(hidden)]
-    #[wasm_bindgen(js_name = seedAttachmentArtifactRecoveryTestHistory)]
-    pub async fn seed_attachment_artifact_recovery_test_history(
-        artifact_executor: JsValue,
-    ) -> Result<String, JsValue> {
-        let store = crate::web_attachment_artifact_store::JsAttachmentArtifactStore::new(
-            artifact_executor,
-        )?;
-        let (owner, recovery) = core::seed_attachment_artifact_recovery_test_history(
-            &store,
-            artifact_recovery_test_scope()?,
-        )
-        .await
-        .map_err(|error| JsValue::from_str(&error.to_string()))?;
-        Ok(serde_json::json!({
-            "token": artifact_recovery_test_token(&recovery),
-            "artifact": {
-                "artifactId": owner.artifact_id(),
-                "ciphertextSha256": owner.ciphertext_sha256(),
-                "byteLength": owner.byte_length().to_string(),
-            },
-        })
-        .to_string())
-    }
-
-    #[cfg(feature = "binding-test-harness")]
-    #[doc(hidden)]
-    #[wasm_bindgen(js_name = sweepAttachmentArtifactRecoveryTestHistory)]
-    pub async fn sweep_attachment_artifact_recovery_test_history(
-        artifact_executor: JsValue,
-        retain_pending: bool,
-    ) -> Result<u32, JsValue> {
-        let store = crate::web_attachment_artifact_store::JsAttachmentArtifactStore::new(
-            artifact_executor,
-        )?;
-        let deleted = core::sweep_attachment_artifact_recovery_test_history(
-            &store,
-            artifact_recovery_test_scope()?,
-            retain_pending,
-        )
-        .await
-        .map_err(|error| JsValue::from_str(&error.to_string()))?;
-        u32::try_from(deleted)
-            .map_err(|_| JsValue::from_str("Recovery fixture sweep count overflowed"))
-    }
-
-    #[cfg(feature = "binding-test-harness")]
-    #[doc(hidden)]
-    #[wasm_bindgen(js_name = recoverAttachmentArtifactTestHistory)]
-    pub async fn recover_attachment_artifact_test_history(
-        artifact_executor: JsValue,
-    ) -> Result<String, JsValue> {
-        use core::ProvisionalAttachmentArtifactStore;
-        let store = crate::web_attachment_artifact_store::JsAttachmentArtifactStore::new(
-            artifact_executor,
-        )?;
-        let response = store
-            .invoke_provisional(core::ProvisionalAttachmentArtifactStoreRequest::Recover {
-                scope: artifact_recovery_test_scope()?,
-            })
-            .await
-            .map_err(|error| JsValue::from_str(&error.to_string()))?;
-        match response {
-            core::ProvisionalAttachmentArtifactStoreResponse::RecoveryAvailable(recovery) => {
-                Ok(artifact_recovery_test_token(&recovery).to_string())
-            }
-            core::ProvisionalAttachmentArtifactStoreResponse::RecoveryUnavailable => {
-                Ok("null".into())
-            }
-            _ => Err(JsValue::from_str(
-                "Recovery fixture returned an unexpected response",
-            )),
-        }
-    }
-
-    #[cfg(feature = "binding-test-harness")]
-    #[doc(hidden)]
     #[wasm_bindgen(js_name = seedAttachmentUploadTestAuthority)]
     pub async fn seed_attachment_upload_test_authority(
         &self,
@@ -570,19 +463,6 @@ impl WebClientRuntime {
             .seed_attachment_upload_binding_test_authority(server_url, mode)
             .await
             .map_err(|error| JsValue::from_str(&error.to_string()))
-    }
-
-    #[cfg(feature = "binding-test-harness")]
-    #[doc(hidden)]
-    #[wasm_bindgen(js_name = seedAttachmentSweepTestAuthority)]
-    pub async fn seed_attachment_sweep_test_authority(
-        &self,
-        server_url: String,
-    ) -> Result<(), JsValue> {
-        self.inner
-            .seed_attachment_sweep_binding_test_authority(server_url)
-            .await
-            .map_err(lifecycle_js_error)
     }
 
     #[cfg(feature = "binding-test-harness")]
@@ -600,28 +480,6 @@ impl WebClientRuntime {
                 pause_checkpoint,
                 second_account.unwrap_or(false),
             )
-            .await
-            .map_err(|error| JsValue::from_str(&error.to_string()))
-    }
-
-    #[cfg(feature = "binding-test-harness")]
-    #[doc(hidden)]
-    #[wasm_bindgen(js_name = seedVaultRetirementTestHistory)]
-    pub async fn seed_vault_retirement_test_history(
-        &self,
-        server_url: String,
-        artifact_executor: JsValue,
-        ready: js_sys::Function,
-    ) -> Result<(), JsValue> {
-        let provisional = Arc::new(
-            crate::web_attachment_artifact_store::JsAttachmentArtifactStore::new(
-                artifact_executor,
-            )?,
-        );
-        self.inner
-            .seed_vault_retirement_binding_test_history(server_url, provisional, move |history| {
-                let _ = ready.call1(&JsValue::UNDEFINED, &JsValue::from_str(&history));
-            })
             .await
             .map_err(|error| JsValue::from_str(&error.to_string()))
     }
@@ -780,10 +638,9 @@ impl WebClientRuntime {
         for cancellation in cancellations {
             cancellation.cancel();
         }
-        // Core drains Account execution before the host releases its leases. An invoked
-        // artifact callback may still be running even if its Rust future is dropped.
+        // Core drains Account execution before the host ends its transfers.
         self.inner.close().await;
-        self.attachment_move_resources.close();
+        self.attachment_resources.close();
         for observation in self.observations.drain() {
             observation.close();
         }
@@ -794,7 +651,7 @@ impl WebClientRuntime {
 // send. One last wake lets it observe the dropped table and finish.
 impl Drop for WebClientRuntime {
     fn drop(&mut self) {
-        self.attachment_move_resources.close();
+        self.attachment_resources.close();
         self.wake.notify_one();
     }
 }

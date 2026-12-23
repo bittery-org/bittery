@@ -1,27 +1,16 @@
-mod attachment_move_lifecycle;
+mod attachment;
 #[cfg(test)]
 mod attachment_tests;
-#[cfg(test)]
-pub(crate) use attachment_move_lifecycle::live_artifact_owners;
-mod attachment;
 pub use attachment::{
-    AttachmentDownloadFacade, AttachmentDownloadSink, AttachmentDownloadSinkError,
-    AttachmentDownloadSinkPort, AttachmentUploadBinary, AttachmentUploadBinaryOutcome,
-    AttachmentUploadFacade, AttachmentUploadSource, AttachmentUploadSourceError,
-    AttachmentUploadSourcePort, AttachmentUploadTransferPort,
+    AttachmentDownloadBinary, AttachmentDownloadBinaryRequest, AttachmentDownloadFacade,
+    AttachmentDownloadSink, AttachmentDownloadSinkError, AttachmentDownloadSinkPort,
+    AttachmentDownloadTransferPort, AttachmentTransferError, AttachmentUploadBinary,
+    AttachmentUploadBinaryOutcome, AttachmentUploadFacade, AttachmentUploadSource,
+    AttachmentUploadSourceError, AttachmentUploadSourcePort, AttachmentUploadTransferPort,
 };
 mod account_refresh;
 #[cfg(test)]
 mod account_refresh_tests;
-#[cfg(test)]
-mod attachment_move_lifecycle_tests;
-mod attachment_move_preparation;
-#[cfg(test)]
-mod attachment_move_preparation_tests;
-mod attachment_move_scheduler;
-#[cfg(test)]
-mod attachment_move_scheduler_tests;
-mod attachment_transcryption;
 mod biometric;
 mod bootstrap;
 mod inactivity;
@@ -77,6 +66,8 @@ mod installation_commit;
 #[cfg(test)]
 mod invitation_tests;
 mod invitations;
+#[cfg(test)]
+mod item_move_tests;
 mod live_sync;
 #[cfg(test)]
 mod live_sync_tests;
@@ -109,34 +100,17 @@ mod team_page_tests;
 mod teardown;
 #[cfg(test)]
 mod teardown_tests;
-mod vault_artifact_retirement;
 mod vault_key;
 mod vault_members;
 mod vault_mutation;
 #[cfg(test)]
 mod vault_mutation_tests;
 mod vault_retirement;
-#[cfg(feature = "binding-test-harness")]
-mod vault_retirement_binding_fixture;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod vault_retirement_integration_tests;
 mod vault_visibility;
 
 use crate::AccountUnlockCapabilities;
-#[doc(hidden)]
-pub use attachment_move_lifecycle::{AttachmentMoveAccountLease, AttachmentMoveAccountLeasePort};
-use attachment_move_lifecycle::{AttachmentMoveLifecycle, LifecyclePass};
-#[cfg(test)]
-use attachment_move_scheduler::AttachmentMovePreparationDriver;
-#[doc(hidden)]
-pub use attachment_move_scheduler::{
-    AttachmentMoveDownload, AttachmentMoveDownloadRequest, AttachmentMovePreparationFacade,
-    AttachmentMoveTransferError, AttachmentMoveTransferPort, AttachmentMoveUpload,
-    AttachmentMoveUploadGrant,
-};
-use attachment_move_scheduler::{
-    AttachmentMovePreparationScheduler, PreparationCandidate, SchedulerPass,
-};
 use dispatch::DispatchLeases;
 pub use local_data::LocalDatabases;
 use lock::AccessRetirement;
@@ -738,43 +712,10 @@ pub struct Runtime {
     live_sync_wake: tokio::sync::Notify,
     live_sync_active: AtomicBool,
     dispatch_leases: Arc<DispatchLeases>,
-    attachment_move_scheduler: Mutex<Option<Arc<AttachmentMovePreparationScheduler>>>,
-    attachment_move_lifecycle: Mutex<Option<Arc<AttachmentMoveLifecycle>>>,
-    attachment_move_lifecycle_active: AtomicBool,
-    attachment_move_account_cursor: AtomicU64,
     teardown_admission: tokio::sync::RwLock<()>,
     teardown_host_cleanup: Mutex<Arc<dyn TeardownHostCleanup>>,
     local_databases: Mutex<Option<Arc<dyn LocalDatabases>>>,
     pending_teardown: Mutex<teardown::PendingTeardown>,
-}
-
-struct AttachmentMoveLifecycleLease {
-    runtime: Arc<Runtime>,
-}
-
-impl AttachmentMoveLifecycleLease {
-    fn acquire(runtime: &Arc<Runtime>) -> Result<Self, RuntimeError> {
-        runtime
-            .attachment_move_lifecycle_active
-            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-            .map_err(|_| {
-                RuntimeError::new(
-                    RuntimeErrorCode::InvariantViolation,
-                    "Attachment Move preparation lifecycle is already running",
-                )
-            })?;
-        Ok(Self {
-            runtime: Arc::clone(runtime),
-        })
-    }
-}
-
-impl Drop for AttachmentMoveLifecycleLease {
-    fn drop(&mut self) {
-        self.runtime
-            .attachment_move_lifecycle_active
-            .store(false, Ordering::SeqCst);
-    }
 }
 
 impl Runtime {
@@ -792,7 +733,6 @@ impl Runtime {
             persistence,
             Arc::new(PlatformStorage::unavailable()),
             Arc::new(HttpTransport::unavailable()),
-            None,
             None,
             true,
             Arc::new(SystemClock),
@@ -820,7 +760,6 @@ impl Runtime {
             persistence,
             Arc::new(PlatformStorage::unavailable()),
             Arc::new(HttpTransport::unavailable()),
-            None,
             None,
             true,
             Arc::new(SystemClock),
@@ -867,7 +806,6 @@ impl Runtime {
             Arc::new(platform_storage),
             Arc::new(HttpTransport::new(http)),
             auth_config,
-            None,
             false,
             Arc::new(SystemClock),
             Arc::new(SystemDeviceTimer),
@@ -895,72 +833,17 @@ impl Runtime {
             )),
             Arc::new(HttpTransport::new(http)),
             Some(auth_config),
-            None,
             true,
             clock,
             device_timer,
             None,
         )
-    }
-
-    #[cfg(test)]
-    pub(crate) fn with_test_preparation_environment(
-        persistence: Arc<InMemoryReplica>,
-        driver: Arc<dyn AttachmentMovePreparationDriver>,
-        clock: Arc<dyn Clock>,
-        device_timer: Arc<dyn DeviceTimer>,
-    ) -> Arc<Self> {
-        Self::with_test_preparation_lifecycle_environment(
-            persistence,
-            driver,
-            Arc::new(attachment_move_lifecycle::TestAccountLeasePort),
-            Arc::new(attachment_move_lifecycle::TestArtifactStore),
-            clock,
-            device_timer,
-        )
-    }
-
-    #[cfg(test)]
-    pub(crate) fn with_test_preparation_lifecycle_environment(
-        persistence: Arc<InMemoryReplica>,
-        driver: Arc<dyn AttachmentMovePreparationDriver>,
-        lease_port: Arc<dyn AttachmentMoveAccountLeasePort>,
-        artifacts: Arc<dyn crate::attachment_artifact_store::AttachmentArtifactStore>,
-        clock: Arc<dyn Clock>,
-        device_timer: Arc<dyn DeviceTimer>,
-    ) -> Arc<Self> {
-        let replica_persistence: Arc<dyn ReplicaPersistence> = persistence.clone();
-        let runtime = Self::with_persistence(
-            replica_persistence,
-            Arc::new(PlatformStorage::unavailable()),
-            Arc::new(HttpTransport::unavailable()),
-            None,
-            None,
-            true,
-            clock,
-            device_timer,
-            Some(persistence),
-        );
-        *runtime
-            .attachment_move_scheduler
-            .lock()
-            .expect("Attachment Move scheduler lock poisoned") = Some(Arc::new(
-            AttachmentMovePreparationScheduler::new_for_test(driver),
-        ));
-        *runtime
-            .attachment_move_lifecycle
-            .lock()
-            .expect("Attachment Move lifecycle lock poisoned") = Some(Arc::new(
-            AttachmentMoveLifecycle::new(lease_port, artifacts),
-        ));
-        runtime
     }
 
     #[cfg(test)]
     pub(crate) fn with_test_teardown_environment(
         persistence: Arc<dyn ReplicaPersistence>,
         platform: Arc<dyn SerializedPlatformStorageExecutor>,
-        artifacts: Arc<dyn crate::attachment_artifact_store::AttachmentArtifactStore>,
         cleanup: Arc<dyn TeardownHostCleanup>,
     ) -> Arc<Self> {
         let runtime = Self::with_persistence(
@@ -971,20 +854,11 @@ impl Runtime {
                 AuthClientConfig::new("test-client".into(), crate::ClientPlatform::Web, "1".into())
                     .expect("test auth config is valid"),
             ),
-            None,
             true,
             Arc::new(SystemClock),
             Arc::new(SystemDeviceTimer),
             None,
         );
-        *runtime
-            .attachment_move_lifecycle
-            .lock()
-            .expect("Attachment Move lifecycle lock poisoned") =
-            Some(Arc::new(AttachmentMoveLifecycle::new(
-                Arc::new(attachment_move_lifecycle::TestAccountLeasePort),
-                artifacts,
-            )));
         runtime.install_teardown_host_cleanup(cleanup);
         runtime
     }
@@ -993,7 +867,6 @@ impl Runtime {
     pub(crate) fn restart_test_teardown_environment(
         persistence: Arc<dyn ReplicaPersistence>,
         platform: Arc<dyn SerializedPlatformStorageExecutor>,
-        artifacts: Arc<dyn crate::attachment_artifact_store::AttachmentArtifactStore>,
         cleanup: Arc<dyn TeardownHostCleanup>,
     ) -> Arc<Self> {
         let runtime = Self::with_persistence(
@@ -1001,20 +874,11 @@ impl Runtime {
             Arc::new(PlatformStorage::new(platform)),
             Arc::new(HttpTransport::unavailable()),
             None,
-            None,
             false,
             Arc::new(SystemClock),
             Arc::new(SystemDeviceTimer),
             None,
         );
-        *runtime
-            .attachment_move_lifecycle
-            .lock()
-            .expect("Attachment Move lifecycle lock poisoned") =
-            Some(Arc::new(AttachmentMoveLifecycle::new(
-                Arc::new(attachment_move_lifecycle::TestAccountLeasePort),
-                artifacts,
-            )));
         runtime.install_teardown_host_cleanup(cleanup);
         runtime
     }
@@ -1041,41 +905,6 @@ impl Runtime {
         )
     }
 
-    #[doc(hidden)]
-    #[cfg_attr(
-        target_arch = "wasm32",
-        allow(
-            clippy::arc_with_non_send_sync,
-            reason = "the configured Web preparation ports and Runtime share one single-threaded Worker"
-        )
-    )]
-    pub fn with_configured_serialized_executors_and_attachment_move_preparation(
-        replica: Arc<dyn SerializedReplicaExecutor>,
-        platform: Arc<dyn SerializedPlatformStorageExecutor>,
-        http: Arc<dyn SerializedHttpExecutor>,
-        auth_config: AuthClientConfig,
-        preparation: AttachmentMovePreparationFacade,
-        lease_port: Arc<dyn AttachmentMoveAccountLeasePort>,
-    ) -> Arc<Self> {
-        let persistence: Arc<dyn ReplicaPersistence> =
-            Arc::new(SerializedReplicaPersistence::new(replica));
-        Self::with_persistence(
-            persistence,
-            Arc::new(PlatformStorage::for_platform(
-                platform,
-                auth_config.platform,
-            )),
-            Arc::new(HttpTransport::new(http)),
-            Some(auth_config),
-            Some((preparation, lease_port)),
-            false,
-            Arc::new(SystemClock),
-            Arc::new(SystemDeviceTimer),
-            #[cfg(test)]
-            None,
-        )
-    }
-
     #[cfg_attr(
         target_arch = "wasm32",
         allow(
@@ -1092,10 +921,6 @@ impl Runtime {
         platform_storage: Arc<PlatformStorage>,
         http_transport: Arc<HttpTransport>,
         auth_client_config: Option<AuthClientConfig>,
-        attachment_move_preparation: Option<(
-            AttachmentMovePreparationFacade,
-            Arc<dyn AttachmentMoveAccountLeasePort>,
-        )>,
         ready: bool,
         clock: Arc<dyn Clock>,
         device_timer: Arc<dyn DeviceTimer>,
@@ -1103,7 +928,7 @@ impl Runtime {
     ) -> Arc<Self> {
         let replica = Arc::new(Replica::new(persistence));
         let live_master_unlock_keys = Arc::new(Mutex::new(HashMap::new()));
-        let runtime = Arc::new(Self {
+        Arc::new(Self {
             replica,
             platform_storage,
             http_transport,
@@ -1151,56 +976,15 @@ impl Runtime {
             live_sync_wake: tokio::sync::Notify::new(),
             live_sync_active: AtomicBool::new(false),
             dispatch_leases: Arc::new(DispatchLeases::default()),
-            attachment_move_scheduler: Mutex::new(None),
             biometric: biometric::BiometricState::default(),
             native_authority: native_authority::NativeAuthorityState::default(),
             inactivity: inactivity::InactivityState::default(),
             account_refresh_active: AtomicBool::new(false),
-            attachment_move_lifecycle: Mutex::new(None),
-            attachment_move_lifecycle_active: AtomicBool::new(false),
-            attachment_move_account_cursor: AtomicU64::new(0),
             teardown_admission: tokio::sync::RwLock::new(()),
             teardown_host_cleanup: Mutex::new(Arc::new(teardown::UnavailableTeardownHostCleanup)),
             local_databases: Mutex::new(None),
             pending_teardown: Mutex::new(teardown::PendingTeardown::default()),
-        });
-        if let Some((facade, lease_port)) = attachment_move_preparation {
-            runtime.install_attachment_move_preparation_with_lease(facade, lease_port);
-        }
-        runtime
-    }
-
-    #[cfg(test)]
-    fn install_attachment_move_preparation(
-        self: &Arc<Self>,
-        facade: AttachmentMovePreparationFacade,
-    ) {
-        self.install_attachment_move_preparation_with_lease(
-            facade,
-            Arc::new(attachment_move_lifecycle::TestAccountLeasePort),
-        );
-    }
-
-    fn install_attachment_move_preparation_with_lease(
-        self: &Arc<Self>,
-        facade: AttachmentMovePreparationFacade,
-        lease_port: Arc<dyn AttachmentMoveAccountLeasePort>,
-    ) {
-        let lifecycle = Arc::new(AttachmentMoveLifecycle::new(lease_port, facade.artifacts()));
-        let scheduler = Arc::new(AttachmentMovePreparationScheduler::new(
-            Arc::clone(&self.replica),
-            Arc::clone(&self.live_master_unlock_keys),
-            facade,
-            Arc::downgrade(self),
-        ));
-        *self
-            .attachment_move_scheduler
-            .lock()
-            .expect("Attachment Move scheduler lock poisoned") = Some(scheduler);
-        *self
-            .attachment_move_lifecycle
-            .lock()
-            .expect("Attachment Move lifecycle lock poisoned") = Some(lifecycle);
+        })
     }
 
     /// Installs the host-owned ciphertext-spool cleanup primitive. Runtime policy remains in Rust.
@@ -1415,178 +1199,6 @@ impl Runtime {
         while facade.retire_runtime().await.is_err() {
             self.device_timer.sleep_ms(10_u64 << failures.min(7)).await;
             failures = failures.saturating_add(1);
-        }
-    }
-
-    /// Runs the one core-owned preparation scheduler until the Runtime closes.
-    ///
-    /// Hosts drive this future beside ordinary dispatch after `open`. Restart and unlock state are
-    /// read from durable Replica truth on every pass; no accepted preparation lives in this future.
-    #[doc(hidden)]
-    pub async fn run_attachment_move_preparation(self: Arc<Self>) -> Result<(), RuntimeError> {
-        let _lifecycle_lease = AttachmentMoveLifecycleLease::acquire(&self)?;
-        let Some(scheduler) = self
-            .attachment_move_scheduler
-            .lock()
-            .expect("Attachment Move scheduler lock poisoned")
-            .as_ref()
-            .cloned()
-        else {
-            return Ok(());
-        };
-        let lifecycle = self
-            .attachment_move_lifecycle
-            .lock()
-            .expect("Attachment Move lifecycle lock poisoned")
-            .as_ref()
-            .cloned()
-            .ok_or_else(|| {
-                RuntimeError::new(
-                    RuntimeErrorCode::AuthenticationUnavailable,
-                    "Attachment Move preparation has no exclusive Account lease port",
-                )
-            })?;
-        loop {
-            if self.is_closed() {
-                return Ok(());
-            }
-            let mut wake = std::pin::pin!(self.dispatch_wake.notified());
-            wake.as_mut().enable();
-            if !self.ready.load(Ordering::SeqCst) {
-                tokio::select! {
-                    () = wake => {}
-                    () = self.device_timer.sleep_ms(1) => {}
-                }
-                continue;
-            }
-            let now_ms = self.clock.now_ms()?;
-            let unlocked_accounts: HashSet<_> = self
-                .account_access
-                .lock()
-                .expect("Account access lock poisoned")
-                .iter()
-                .filter(|(account_id, access)| {
-                    **access == AccountAccessState::Unlocked
-                        && !self.account_access_retirement_is_pending(account_id)
-                })
-                .map(|(account_id, _)| account_id.clone())
-                .collect();
-            let snapshots: Vec<_> = self
-                .replica
-                .snapshots()
-                .into_iter()
-                .filter(|snapshot| snapshot.failure.is_none())
-                .collect();
-            let mut candidates: Vec<_> = snapshots
-                .iter()
-                .flat_map(|snapshot| {
-                    snapshot
-                        .attachment_move_preparations
-                        .iter()
-                        .map(move |preparation| PreparationCandidate {
-                            account_id: snapshot.account_id.clone(),
-                            operation_id: preparation.operation_id.clone(),
-                            not_before_ms: preparation.scheduling.not_before_ms,
-                        })
-                })
-                .collect();
-            candidates.sort_by(|left, right| {
-                left.account_id
-                    .as_str()
-                    .cmp(right.account_id.as_str())
-                    .then_with(|| left.operation_id.cmp(&right.operation_id))
-            });
-            let mut scheduled_accounts = HashSet::new();
-            let mut attempts: Vec<(&ReplicaSnapshot, Option<String>)> = candidates
-                .iter()
-                .filter(|candidate| {
-                    unlocked_accounts.contains(&candidate.account_id)
-                        && candidate.not_before_ms <= now_ms
-                        && scheduled_accounts.insert(candidate.account_id.clone())
-                })
-                .filter_map(|candidate| {
-                    snapshots
-                        .iter()
-                        .find(|snapshot| snapshot.account_id == candidate.account_id)
-                        .map(|snapshot| (snapshot, Some(candidate.operation_id.clone())))
-                })
-                .collect();
-            attempts.extend(snapshots.iter().filter_map(|snapshot| {
-                (unlocked_accounts.contains(&snapshot.account_id)
-                    && !scheduled_accounts.contains(&snapshot.account_id)
-                    && !lifecycle.has_swept(&snapshot.account_id, &snapshot.incarnation))
-                .then_some((snapshot, None))
-            }));
-            if !attempts.is_empty() {
-                let cursor = self
-                    .attachment_move_account_cursor
-                    .fetch_add(1, Ordering::SeqCst) as usize
-                    % attempts.len();
-                attempts.rotate_left(cursor);
-            }
-            let attempted_accounts = !attempts.is_empty();
-
-            let mut pass = None;
-            for (snapshot, operation_id) in attempts {
-                match lifecycle
-                    .run_account(&self, &scheduler, snapshot, operation_id, now_ms)
-                    .await?
-                {
-                    LifecyclePass::LeaseUnavailable => continue,
-                    acquired => {
-                        pass = Some(acquired);
-                        break;
-                    }
-                }
-            }
-            let pass = if let Some(pass) = pass {
-                pass
-            } else if !attempted_accounts {
-                let earliest = candidates
-                    .iter()
-                    .filter(|candidate| unlocked_accounts.contains(&candidate.account_id))
-                    .map(|candidate| candidate.not_before_ms)
-                    .min();
-                match earliest {
-                    Some(deadline) => {
-                        let milliseconds = deadline.saturating_sub(now_ms).max(1);
-                        tokio::select! {
-                            () = wake => {}
-                            () = self.device_timer.sleep_ms(milliseconds) => {}
-                        }
-                    }
-                    None => wake.await,
-                }
-                continue;
-            } else {
-                // Cross-process lease contention is a resource wait, not a transport attempt.
-                // A wake remains immediate, while the timer avoids a denied Account hot loop.
-                tokio::select! {
-                    () = wake => {}
-                    () = self.device_timer.sleep_ms(250) => {}
-                }
-                continue;
-            };
-            if self.is_closed() {
-                return Ok(());
-            }
-            match pass {
-                LifecyclePass::Swept | LifecyclePass::GenerationRetired => continue,
-                LifecyclePass::LeaseUnavailable => {
-                    unreachable!("unavailable leases are tried fairly")
-                }
-                LifecyclePass::Driven(SchedulerPass::DispatchReady) => {
-                    self.wake_dispatch();
-                }
-                LifecyclePass::Driven(SchedulerPass::Progressed) => continue,
-                LifecyclePass::Driven(SchedulerPass::Parked) => wake.await,
-                LifecyclePass::Driven(SchedulerPass::WaitFor { milliseconds }) => {
-                    tokio::select! {
-                        () = wake => {}
-                        () = self.device_timer.sleep_ms(milliseconds) => {}
-                    }
-                }
-            }
         }
     }
 
@@ -2697,19 +2309,6 @@ impl Runtime {
     ) -> Result<String, RuntimeError> {
         self.seed_attachment_upload_binding_test_account(server_url, mode, false)
             .await
-    }
-
-    /// Exercises the ordinary startup sweep with installed test authority and no accepted work.
-    #[cfg(feature = "binding-test-harness")]
-    #[doc(hidden)]
-    pub async fn seed_attachment_sweep_binding_test_authority(
-        &self,
-        server_url: String,
-    ) -> Result<(), RuntimeError> {
-        self.seed_attachment_upload_binding_test_authority(server_url, "writable".into())
-            .await?;
-        self.wake_dispatch();
-        Ok(())
     }
 
     #[cfg(feature = "binding-test-harness")]

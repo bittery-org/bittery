@@ -1,8 +1,5 @@
 use super::*;
 use crate::{
-    attachment_artifact_store::{
-        AttachmentArtifactStore, AttachmentArtifactStoreRequest, AttachmentArtifactStoreResponse,
-    },
     platform_storage::{
         AccountMetadataDocument, DeviceCatalogAccount, DeviceCatalogDocument,
         SerializedPlatformStorageExecutor,
@@ -30,8 +27,6 @@ impl ObservationSink for RecordingSink {
 #[derive(Clone, Copy)]
 enum Fault {
     None,
-    Artifact,
-    WrongArtifactResponse,
     Host,
     WrongHostResponse,
     Platform,
@@ -152,14 +147,14 @@ impl SerializedPlatformStorageExecutor for PlatformPort {
     }
 }
 
-struct ArtifactPause {
+struct HostPause {
     reached: AtomicBool,
     released: AtomicBool,
     reached_notify: tokio::sync::Notify,
     release_notify: tokio::sync::Notify,
 }
 
-impl ArtifactPause {
+impl HostPause {
     fn new() -> Arc<Self> {
         Arc::new(Self {
             reached: AtomicBool::new(false),
@@ -181,54 +176,12 @@ impl ArtifactPause {
     }
 }
 
-struct ArtifactPort {
-    fail: AtomicBool,
-    wrong: AtomicBool,
-    events: Arc<Mutex<Vec<&'static str>>>,
-    pause: Mutex<Option<Arc<ArtifactPause>>>,
-}
-
-#[async_trait]
-impl AttachmentArtifactStore for ArtifactPort {
-    async fn invoke(
-        &self,
-        request: AttachmentArtifactStoreRequest,
-    ) -> Result<AttachmentArtifactStoreResponse, RuntimeError> {
-        self.events.lock().unwrap().push("artifact");
-        let pause = self.pause.lock().unwrap().clone();
-        if let Some(pause) = pause {
-            pause.reached.store(true, Ordering::SeqCst);
-            pause.reached_notify.notify_waiters();
-            while !pause.released.load(Ordering::SeqCst) {
-                pause.release_notify.notified().await;
-            }
-        }
-        if self.fail.swap(false, Ordering::SeqCst) {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::InvariantViolation,
-                "SECRET_ARTIFACT_HOST_DETAIL",
-            ));
-        }
-        if self.wrong.swap(false, Ordering::SeqCst) {
-            return Ok(AttachmentArtifactStoreResponse::DeviceWiped);
-        }
-        match request {
-            AttachmentArtifactStoreRequest::DeleteAccount { .. } => {
-                Ok(AttachmentArtifactStoreResponse::AccountDeleted)
-            }
-            AttachmentArtifactStoreRequest::WipeDevice => {
-                Ok(AttachmentArtifactStoreResponse::DeviceWiped)
-            }
-            _ => panic!("teardown invoked a non-destructive artifact request"),
-        }
-    }
-}
-
 struct HostPort {
     fail: AtomicBool,
     wrong: AtomicBool,
     events: Arc<Mutex<Vec<&'static str>>>,
     scopes: Mutex<Vec<TeardownHostCleanupRequest>>,
+    pause: Mutex<Option<Arc<HostPause>>>,
 }
 
 #[async_trait]
@@ -239,6 +192,14 @@ impl TeardownHostCleanup for HostPort {
     ) -> Result<TeardownHostCleanupResponse, RuntimeError> {
         self.events.lock().unwrap().push("host");
         self.scopes.lock().unwrap().push(request.clone());
+        let pause = self.pause.lock().unwrap().clone();
+        if let Some(pause) = pause {
+            pause.reached.store(true, Ordering::SeqCst);
+            pause.reached_notify.notify_waiters();
+            while !pause.released.load(Ordering::SeqCst) {
+                pause.release_notify.notified().await;
+            }
+        }
         if self.fail.swap(false, Ordering::SeqCst) {
             Err(RuntimeError::new(
                 RuntimeErrorCode::InvariantViolation,
@@ -262,7 +223,6 @@ struct Harness {
     persistence: Arc<InMemoryReplica>,
     platform: Arc<PlatformPort>,
     host: Arc<HostPort>,
-    artifacts: Arc<ArtifactPort>,
     replica_port: Arc<ReplicaPort>,
     events: Arc<Mutex<Vec<&'static str>>>,
 }
@@ -340,39 +300,23 @@ fn build_teardown_harness(fault: Fault, opened: bool) -> Harness {
         fail_catalog_detach: AtomicBool::new(matches!(fault, Fault::CatalogDetach)),
         invocations: AtomicUsize::new(0),
     });
-    let artifacts = Arc::new(ArtifactPort {
-        fail: AtomicBool::new(matches!(fault, Fault::Artifact)),
-        wrong: AtomicBool::new(matches!(fault, Fault::WrongArtifactResponse)),
-        events: Arc::clone(&events),
-        pause: Mutex::new(None),
-    });
     let host = Arc::new(HostPort {
         fail: AtomicBool::new(matches!(fault, Fault::Host)),
         wrong: AtomicBool::new(matches!(fault, Fault::WrongHostResponse)),
         events: Arc::clone(&events),
         scopes: Mutex::new(Vec::new()),
+        pause: Mutex::new(None),
     });
     let runtime = if opened {
-        Runtime::with_test_teardown_environment(
-            replica.clone(),
-            platform.clone(),
-            artifacts.clone(),
-            host.clone(),
-        )
+        Runtime::with_test_teardown_environment(replica.clone(), platform.clone(), host.clone())
     } else {
-        Runtime::restart_test_teardown_environment(
-            replica.clone(),
-            platform.clone(),
-            artifacts.clone(),
-            host.clone(),
-        )
+        Runtime::restart_test_teardown_environment(replica.clone(), platform.clone(), host.clone())
     };
     Harness {
         runtime,
         persistence,
         platform,
         host,
-        artifacts,
         replica_port: replica,
         events,
     }
@@ -510,7 +454,7 @@ async fn named_teardown_fences_then_deletes_every_authority_without_crossing_acc
     );
     assert_eq!(
         *harness.events.lock().unwrap(),
-        ["artifact", "host", "replica", "platform", "platform", "platform"]
+        ["host", "replica", "platform", "platform", "platform"]
     );
     assert!(harness.persistence.snapshot(&target).is_none());
     assert!(harness
@@ -589,11 +533,6 @@ async fn removed_account_display_identity_cannot_leak_into_a_recovered_account()
 #[tokio::test]
 async fn every_deletion_phase_is_redacted_bounded_and_an_identical_retry_converges() {
     for (fault, expected) in [
-        (Fault::Artifact, TeardownPhase::AttachmentArtifacts),
-        (
-            Fault::WrongArtifactResponse,
-            TeardownPhase::AttachmentArtifacts,
-        ),
         (Fault::Host, TeardownPhase::HostCleanup),
         (Fault::Platform, TeardownPhase::PlatformStorage),
         (Fault::Replica, TeardownPhase::Replica),
@@ -969,8 +908,8 @@ async fn observation_admission_cannot_cross_a_held_delete_phase_and_wipe_closes_
             Arc::new(RecordingSink),
         )
         .unwrap();
-    let pause = ArtifactPause::new();
-    *harness.artifacts.pause.lock().unwrap() = Some(Arc::clone(&pause));
+    let pause = HostPause::new();
+    *harness.host.pause.lock().unwrap() = Some(Arc::clone(&pause));
     let runtime = Arc::clone(&harness.runtime);
     let wipe = tokio::spawn(async move {
         runtime
@@ -1033,8 +972,8 @@ async fn account_teardown_closes_and_rejects_only_the_selected_observation_scope
             Arc::new(RecordingSink),
         )
         .unwrap();
-    let pause = ArtifactPause::new();
-    *harness.artifacts.pause.lock().unwrap() = Some(Arc::clone(&pause));
+    let pause = HostPause::new();
+    *harness.host.pause.lock().unwrap() = Some(Arc::clone(&pause));
     let runtime = Arc::clone(&harness.runtime);
     let remove = tokio::spawn(async move {
         runtime
@@ -1407,10 +1346,7 @@ async fn a_wedged_device_is_still_wipeable_after_open_fails() {
     );
     assert_eq!(
         *harness.events.lock().unwrap(),
-        [
-            "platform", "platform", "artifact", "host", "replica", "platform", "platform",
-            "platform"
-        ]
+        ["platform", "platform", "host", "replica", "platform", "platform", "platform"]
     );
 }
 
@@ -1521,7 +1457,6 @@ async fn a_failed_wedged_wipe_leaves_a_fresh_runtime_able_to_open_and_retry() {
     let restarted = Runtime::restart_test_teardown_environment(
         harness.replica_port,
         harness.platform,
-        harness.artifacts,
         harness.host,
     );
     restarted.open().await.unwrap();
@@ -1580,7 +1515,6 @@ fn restart(harness: &Harness) -> Arc<Runtime> {
     Runtime::restart_test_teardown_environment(
         harness.replica_port.clone(),
         harness.platform.clone(),
-        harness.artifacts.clone(),
         harness.host.clone(),
     )
 }
@@ -1625,7 +1559,7 @@ async fn a_removal_interrupted_in_its_last_stage_is_finished_by_the_next_start()
 
 #[tokio::test]
 async fn a_removal_interrupted_earlier_keeps_the_account_listed_without_its_secrets() {
-    for fault in [Fault::Artifact, Fault::Host, Fault::Replica] {
+    for fault in [Fault::Host, Fault::Replica] {
         let harness = opened_with_one_account(fault).await;
         assert_eq!(
             teardown_status(&harness.runtime, remove_account_1()).await,
@@ -1647,7 +1581,7 @@ async fn a_removal_interrupted_earlier_keeps_the_account_listed_without_its_secr
 
 #[tokio::test]
 async fn an_interrupted_wipe_never_looks_finished_and_a_second_one_finishes_it() {
-    for fault in [Fault::Artifact, Fault::Host, Fault::Replica] {
+    for fault in [Fault::Host, Fault::Replica] {
         let harness = opened_with_one_account(fault).await;
         harness.platform.values.lock().unwrap().insert(
             (
@@ -1686,23 +1620,11 @@ async fn an_interrupted_wipe_never_looks_finished_and_a_second_one_finishes_it()
 /// Lets a Runtime from another test module finish a removal: there are no files to delete.
 pub(super) fn install_empty_cleanup_ports(runtime: &Runtime) {
     let events = Arc::new(Mutex::new(Vec::new()));
-    *runtime
-        .attachment_move_lifecycle
-        .lock()
-        .expect("Attachment Move lifecycle lock poisoned") =
-        Some(Arc::new(AttachmentMoveLifecycle::new(
-            Arc::new(attachment_move_lifecycle::TestAccountLeasePort),
-            Arc::new(ArtifactPort {
-                fail: AtomicBool::new(false),
-                wrong: AtomicBool::new(false),
-                events: Arc::clone(&events),
-                pause: Mutex::new(None),
-            }),
-        )));
     runtime.install_teardown_host_cleanup(Arc::new(HostPort {
         fail: AtomicBool::new(false),
         wrong: AtomicBool::new(false),
         events,
         scopes: Mutex::new(Vec::new()),
+        pause: Mutex::new(None),
     }));
 }

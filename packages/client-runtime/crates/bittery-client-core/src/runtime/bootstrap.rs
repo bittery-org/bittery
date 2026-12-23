@@ -1112,10 +1112,6 @@ impl Runtime {
                 .operations
                 .iter()
                 .any(|operation| operation.operation_id == overlay.operation_id)
-                || snapshot
-                    .attachment_move_preparations
-                    .iter()
-                    .any(|preparation| preparation.operation_id == overlay.operation_id)
             {
                 ItemProjectionStatus::Pending
             } else {
@@ -1475,7 +1471,7 @@ fn authority_vault(vault: &BootstrapVaultSummary) -> Result<AuthorityVaultRecord
     })
 }
 
-fn authority_item_from_bootstrap(item: &BootstrapItemResponse) -> AuthorityItemRecord {
+pub(super) fn authority_item_from_bootstrap(item: &BootstrapItemResponse) -> AuthorityItemRecord {
     AuthorityItemRecord {
         id: item.id.clone(),
         vault_id: item.vault_id.clone(),
@@ -1506,6 +1502,7 @@ fn authority_attachment_from_bootstrap(
         id: attachment.id.clone(),
         item_id: attachment.item_id.clone(),
         vault_id: attachment.vault_id.clone(),
+        blob_vault_id: attachment.blob_vault_id.clone(),
         storage_key: attachment.storage_key.clone(),
         encrypted_name: attachment.encrypted_name.clone(),
         encryption_iv: attachment.encryption_iv.clone(),

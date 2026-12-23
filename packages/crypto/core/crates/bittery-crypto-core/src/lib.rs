@@ -6,7 +6,7 @@
 use rand::rand_core::UnwrapErr;
 use rand::rngs::SysRng;
 
-pub mod attachment_move;
+pub mod attachment_blob;
 pub mod encryption;
 pub mod error;
 mod identity;

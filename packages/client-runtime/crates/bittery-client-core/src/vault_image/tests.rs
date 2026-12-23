@@ -5,8 +5,8 @@ use crate::{
         PlatformStorageRequest, PlatformStorageResponse, SerializedPlatformStorageExecutor,
     },
     replica::InMemoryReplica,
-    Runtime, RuntimeRequest, RuntimeResponse, SqliteAttachmentArtifactStore, TeardownHostCleanup,
-    TeardownHostCleanupRequest, TeardownHostCleanupResponse, TeardownStatus,
+    Runtime, RuntimeRequest, RuntimeResponse, TeardownHostCleanup, TeardownHostCleanupRequest,
+    TeardownHostCleanupResponse, TeardownStatus,
 };
 use async_trait::async_trait;
 use std::{
@@ -763,7 +763,6 @@ async fn runtime_lock_signout_remove_wipe_and_close_wait_for_vault_image_retirem
         let runtime = Runtime::with_test_teardown_environment(
             Arc::new(InMemoryReplica::default()),
             Arc::new(EmptyRetirementHost),
-            Arc::new(SqliteAttachmentArtifactStore::open(":memory:").unwrap()),
             Arc::new(EmptyRetirementHost),
         );
         runtime.install_vault_image_ingress(

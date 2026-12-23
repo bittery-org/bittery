@@ -916,6 +916,7 @@ export class ItemSyncEngine {
 				const response = await client.items.update(
 					mutation.entityId,
 					{
+						vaultId: mutation.vaultId,
 						encryptedData: payload.encryptedData,
 						encryptionIv: payload.encryptionIv,
 						encryptionAlgorithm: payload.encryptionAlgorithm,
@@ -968,12 +969,12 @@ export class ItemSyncEngine {
 				const response = await client.items.move(
 					mutation.entityId,
 					{
-						mode: "prepared",
 						sourceVaultId: mutation.vaultId,
 						targetVaultId: mutation.targetVaultId,
 						encryptedData: payload.encryptedData,
 						encryptionIv: payload.encryptionIv,
 						encryptionAlgorithm: payload.encryptionAlgorithm,
+						attachments: mutation.attachments ?? [],
 					},
 					writeOptions(mutation),
 				);

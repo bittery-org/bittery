@@ -281,7 +281,6 @@
 	"nav_log_out_incomplete_close": "Not now",
 	"teardown_area_replica": "Your items and vaults",
 	"teardown_area_platform_storage": "Your session and unlock keys",
-	"teardown_area_attachment_artifacts": "Your attachments",
 	"teardown_area_host_cleanup": "Files waiting to upload",
 	"teardown_area_transitional_store": "This browser's stored account data",
 	"teardown_area_runtime_session": "Your unlocked session on this device",

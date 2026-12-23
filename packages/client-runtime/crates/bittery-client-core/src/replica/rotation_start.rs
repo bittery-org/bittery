@@ -223,7 +223,6 @@ pub(crate) fn team_leave_start_operation(team_id: &str) -> OperationRecord {
             &[team_id],
         ),
         accepted_item_category: None,
-        attachment_move_recovery: None,
         update_vault: None,
         create_vault: None,
         scheduling: OperationSchedulingState::default(),
@@ -263,7 +262,6 @@ pub(crate) fn team_leave_finalize_operation(
             &body,
         ),
         accepted_item_category: None,
-        attachment_move_recovery: None,
         update_vault: None,
         create_vault: None,
         scheduling: OperationSchedulingState::default(),
@@ -732,9 +730,6 @@ impl AccountReplica {
             || operation.kind != OperationKind::FinalizeTeamLeaveRotationPlans
             || self.operations.contains_key(&operation.operation_id)
             || self.receipts.contains_key(&operation.operation_id)
-            || self
-                .attachment_move_preparations
-                .contains_key(&operation.operation_id)
         {
             return Err(replica_invariant(
                 "Rotation finalize changed or reused its attempt",

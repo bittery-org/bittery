@@ -32,11 +32,6 @@ wasm-bindgen.workspace = true
 wasm-bindgen-futures = "0.4"
 
 [[bin]]
-name = "generate-artifact-control-contract-schema"
-path = "src/bin/generate_artifact_control_contract_schema.rs"
-required-features = ["generators"]
-
-[[bin]]
 name = "generate-transfer-control-contract-schema"
 path = "src/bin/generate_transfer_control_contract_schema.rs"
 required-features = ["generators"]

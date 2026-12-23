@@ -258,7 +258,7 @@ async fn fetch_scoped_bootstrap_items(
                     + octet_length(i.encrypted_data) + octet_length(i.encryption_iv)
                     + octet_length(i.encryption_algorithm) + octet_length(i.last_modified_by)
                     + coalesce((SELECT sum(1024 + octet_length(a.id) + octet_length(a.item_id)
-                        + octet_length(a.vault_id) + octet_length(a.storage_key) + octet_length(a.encrypted_name)
+                        + octet_length(a.vault_id) + octet_length(a.blob_vault_id) + octet_length(a.storage_key) + octet_length(a.encrypted_name)
                         + octet_length(a.encrypted_content_type) + octet_length(a.encryption_iv)
                         + coalesce(octet_length(a.encrypted_content_type_iv), 0)
                         + octet_length(a.encryption_algorithm) + coalesce(octet_length(a.uploaded_by), 0))
@@ -376,7 +376,7 @@ pub async fn load_bootstrap_attachment_rows(
     item_ids: &[String],
 ) -> Result<Vec<DbBootstrapAttachmentRow>, AppError> {
     query_as::<_, DbBootstrapAttachmentRow>(
-		"SELECT id, item_id, vault_id, storage_key, encrypted_attachment_key, attachment_key_iv, attachment_key_algorithm, envelope_version, encrypted_name, encrypted_content_type, encryption_iv, encrypted_content_type_iv, encryption_algorithm, file_size, uploaded_by, created_at FROM item_attachment WHERE item_id = ANY($1) ORDER BY created_at ASC",
+		"SELECT id, item_id, vault_id, blob_vault_id, storage_key, encrypted_attachment_key, attachment_key_iv, attachment_key_algorithm, envelope_version, encrypted_name, encrypted_content_type, encryption_iv, encrypted_content_type_iv, encryption_algorithm, file_size, uploaded_by, created_at FROM item_attachment WHERE item_id = ANY($1) ORDER BY created_at ASC",
 	)
 	.bind(item_ids)
 	.fetch_all(pool)

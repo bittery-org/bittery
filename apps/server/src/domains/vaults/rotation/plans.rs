@@ -1132,7 +1132,7 @@ mod tests {
 			seed_rotation_fixture(&app.pool).await;
 			let plan = create_test_plan(&app.pool).await;
 			query(
-				r#"INSERT INTO item_attachment (id, item_id, vault_id, storage_key, encrypted_attachment_key, attachment_key_iv, attachment_key_algorithm, envelope_version, encrypted_name, encrypted_content_type, encryption_iv, encrypted_content_type_iv, encryption_algorithm, file_size, storage_size, uploaded_by) VALUES ('new_rotation_attachment', 'rotation_item', 'rotation_vault', 'attachments/new', 'wrapped-attachment-key', 'attachment-key-iv', 'AES-GCM-AAD-V1', 1, 'name', 'type', 'iv', 'type-iv', 'AES-GCM-AAD-V1', 1, 1, 'rotation_user')"#,
+				r#"INSERT INTO item_attachment (id, item_id, vault_id, blob_vault_id, storage_key, encrypted_attachment_key, attachment_key_iv, attachment_key_algorithm, envelope_version, encrypted_name, encrypted_content_type, encryption_iv, encrypted_content_type_iv, encryption_algorithm, file_size, storage_size, uploaded_by) VALUES ('new_rotation_attachment', 'rotation_item', 'rotation_vault', 'rotation_vault', 'attachments/new', 'wrapped-attachment-key', 'attachment-key-iv', 'AES-GCM-AAD-V1', 1, 'name', 'type', 'iv', 'type-iv', 'AES-GCM-AAD-V1', 1, 1, 'rotation_user')"#,
 			)
 			.execute(&app.pool)
 			.await

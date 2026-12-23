@@ -19,13 +19,12 @@ import {
 
 const DATABASE_NAME = "bittery_replica";
 /** Physical versions are independent of the Rust logical Replica/serialized contract. */
-const DATABASE_VERSION = 11;
+const DATABASE_VERSION = 12;
 const ACCOUNT_INDEX = "by_account";
 const MAX_U64 = 18_446_744_073_709_551_615n;
 export const REPLICA_STORE_MAP = {
 	optimisticItems: "optimistic_items",
 	operations: "operations",
-	attachmentMovePreparations: "attachment_move_preparations",
 	shareCapabilities: "share_capabilities",
 	operationReceipts: "operation_receipts",
 	rotationAttempts: "rotation_attempts",

@@ -22,7 +22,6 @@ test("standalone generation emits executable ESM without changing Unicode length
 });
 
 const validators = [
-	"artifact-control",
 	"http-transport",
 	"persistence",
 	"platform-storage",

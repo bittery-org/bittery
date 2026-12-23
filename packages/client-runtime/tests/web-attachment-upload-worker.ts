@@ -11,11 +11,11 @@ type SeedableRuntime = WebClientRuntimeLike & {
 class JoinedUploadRuntime implements WebClientRuntimeLike {
 	private constructor(private readonly inner: SeedableRuntime) {}
 
-	static withConfiguredAttachmentMovePreparation(...args: unknown[]) {
+	static withConfiguredHost(...args: unknown[]) {
 		const bindings = (globalThis as { joinedBindings: RuntimeWasm })
 			.joinedBindings;
 		const construct = bindings.WebClientRuntime
-			.withConfiguredAttachmentMovePreparation as unknown as (
+			.withConfiguredHost as unknown as (
 			...values: unknown[]
 		) => SeedableRuntime;
 		const inner = construct.call(bindings.WebClientRuntime, ...args);

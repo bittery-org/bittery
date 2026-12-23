@@ -2217,7 +2217,7 @@ describe("outbound queue multi-account drain isolation", () => {
 		expect(queue.getPendingCount()).toBe(0);
 	});
 
-	test("sends the closed prepared Move body without server-derived encryption context", async () => {
+	test("names the Vault of an update and sends a moved Item with its files", async () => {
 		const acknowledgements: Array<{
 			type: string;
 			baseVersion: number;
@@ -2242,6 +2242,20 @@ describe("outbound queue multi-account drain isolation", () => {
 			encryptionVersion: 7,
 			encryptedByUserId: "local_author",
 		};
+		const attachments = [
+			{
+				attachmentId: "attachment_1",
+				expectedEnvelopeVersion: 1,
+				encryptedAttachmentKey: "wrapped_key",
+				attachmentKeyIv: "key_iv",
+				attachmentKeyAlgorithm: "AES-GCM-AAD-V1",
+				encryptedName: "name",
+				encryptionIv: "name_iv",
+				encryptedContentType: "content_type",
+				encryptedContentTypeIv: "content_type_iv",
+				encryptionAlgorithm: "AES-GCM-AAD-V1",
+			},
+		];
 		await queue.enqueue(
 			buildDeleteMutation("account_a", "updated_item", {
 				type: "update",
@@ -2255,6 +2269,7 @@ describe("outbound queue multi-account drain isolation", () => {
 				baseVersion: 6,
 				targetVaultId: "vault_2",
 				encryptedPayload,
+				attachments,
 			}),
 		);
 		const requests = new Map<
@@ -2282,17 +2297,18 @@ describe("outbound queue multi-account drain isolation", () => {
 		await queue.drain(() => client);
 
 		expect(requests.get("updated_item")?.input).toEqual({
+			vaultId: "vault_1",
 			encryptedData: "new_ciphertext",
 			encryptionIv: "new_iv",
 			encryptionAlgorithm: "AES-GCM-AAD-V1",
 		});
 		expect(requests.get("moved_item")?.input).toEqual({
-			mode: "prepared",
 			sourceVaultId: "vault_1",
 			targetVaultId: "vault_2",
 			encryptedData: "new_ciphertext",
 			encryptionIv: "new_iv",
 			encryptionAlgorithm: "AES-GCM-AAD-V1",
+			attachments,
 		});
 		expect(requests.get("updated_item")?.options.etag).toBe('"6"');
 		expect(requests.get("moved_item")?.options.etag).toBe('"6"');
@@ -2684,6 +2700,7 @@ describe("outbound queue multi-account drain isolation", () => {
 			ordering.push("update-attempt");
 			expect(itemId).toBe("item:offline");
 			expect(input).toEqual({
+				vaultId: "vault:offline",
 				encryptedData: "sealed-local-ciphertext",
 				encryptionIv: "sealed-local-iv",
 				encryptionAlgorithm: "AES-GCM-AAD-V1",

@@ -1,9 +1,6 @@
 use super::operation_fixtures::*;
 use super::*;
 use crate::{
-    attachment_artifact_store::{
-        AttachmentArtifactStore, AttachmentArtifactStoreRequest, AttachmentArtifactStoreResponse,
-    },
     http_transport::SerializedHttpExecutor,
     protocol::Incarnation,
     replica::{
@@ -21,26 +18,6 @@ use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 use tokio::sync::Semaphore;
-
-struct SuccessfulAttachmentTeardown;
-
-#[async_trait]
-impl AttachmentArtifactStore for SuccessfulAttachmentTeardown {
-    async fn invoke(
-        &self,
-        request: AttachmentArtifactStoreRequest,
-    ) -> Result<AttachmentArtifactStoreResponse, RuntimeError> {
-        match request {
-            AttachmentArtifactStoreRequest::DeleteAccount { .. } => {
-                Ok(AttachmentArtifactStoreResponse::AccountDeleted)
-            }
-            AttachmentArtifactStoreRequest::WipeDevice => {
-                Ok(AttachmentArtifactStoreResponse::DeviceWiped)
-            }
-            _ => panic!("Attachment Rename teardown fixture received non-destructive work"),
-        }
-    }
-}
 
 struct SuccessfulHostTeardown;
 
@@ -505,11 +482,6 @@ async fn close_drains_download_cleanup_while_request_is_suspended_at_outer_admis
 async fn account_and_runtime_lifecycle_sweep_unbegun_download_grants() {
     for lifecycle in ["lock", "signout", "remove", "wipe", "close"] {
         let harness = seeded_attachment().await;
-        *harness.runtime.attachment_move_lifecycle.lock().unwrap() =
-            Some(Arc::new(AttachmentMoveLifecycle::new(
-                Arc::new(attachment_move_lifecycle::TestAccountLeasePort),
-                Arc::new(SuccessfulAttachmentTeardown),
-            )));
         harness
             .runtime
             .install_teardown_host_cleanup(Arc::new(SuccessfulHostTeardown));
@@ -633,11 +605,6 @@ async fn account_lifecycle_retries_registry_cleanup_and_keeps_keys_until_it_conv
 #[tokio::test]
 async fn lock_signout_and_remove_serialize_one_account_retirement_through_exact_completion() {
     let harness = seeded_attachment().await;
-    *harness.runtime.attachment_move_lifecycle.lock().unwrap() =
-        Some(Arc::new(AttachmentMoveLifecycle::new(
-            Arc::new(attachment_move_lifecycle::TestAccountLeasePort),
-            Arc::new(SuccessfulAttachmentTeardown),
-        )));
     harness
         .runtime
         .install_teardown_host_cleanup(Arc::new(SuccessfulHostTeardown));
@@ -743,11 +710,6 @@ async fn empty_account_access_retirement_reopens_its_download_grant_fence_after_
 #[tokio::test]
 async fn remove_keeps_the_download_grant_fence_past_host_cleanup_until_core_converges() {
     let harness = seeded_attachment().await;
-    *harness.runtime.attachment_move_lifecycle.lock().unwrap() =
-        Some(Arc::new(AttachmentMoveLifecycle::new(
-            Arc::new(attachment_move_lifecycle::TestAccountLeasePort),
-            Arc::new(SuccessfulAttachmentTeardown),
-        )));
     let (_, sink) = install_download(&harness, b"forty-two plaintext bytes for atomic sink!");
     let inspected = Arc::new(AtomicBool::new(false));
     harness
@@ -787,11 +749,6 @@ async fn remove_keeps_the_download_grant_fence_past_host_cleanup_until_core_conv
 #[tokio::test]
 async fn incomplete_remove_keeps_the_download_grant_fence_until_a_converged_retry() {
     let harness = seeded_attachment().await;
-    *harness.runtime.attachment_move_lifecycle.lock().unwrap() =
-        Some(Arc::new(AttachmentMoveLifecycle::new(
-            Arc::new(attachment_move_lifecycle::TestAccountLeasePort),
-            Arc::new(SuccessfulAttachmentTeardown),
-        )));
     let (_, sink) = install_download(&harness, b"forty-two plaintext bytes for atomic sink!");
     harness
         .runtime
@@ -1001,6 +958,7 @@ impl SerializedHttpExecutor for AttachmentServer {
                     "attachmentId": attachment.id,
                     "itemId": attachment.item_id,
                     "vaultId": attachment.vault_id,
+                    "blobVaultId": attachment.blob_vault_id,
                     "storageKey": attachment.storage_key,
                     "envelopeVersion": attachment.envelope_version,
                     "uploadedBy": attachment.uploaded_by,
@@ -1211,11 +1169,11 @@ struct DownloadChunks {
 }
 
 #[async_trait]
-impl AttachmentMoveDownload for DownloadChunks {
-    async fn next_chunk(&mut self) -> Result<Option<Vec<u8>>, AttachmentMoveTransferError> {
+impl AttachmentDownloadBinary for DownloadChunks {
+    async fn next_chunk(&mut self) -> Result<Option<Vec<u8>>, AttachmentTransferError> {
         if self.fail_first {
             self.fail_first = false;
-            return Err(AttachmentMoveTransferError::Transient);
+            return Err(AttachmentTransferError::Transient);
         }
         let chunk = self.chunks.get(self.index).cloned();
         self.index += usize::from(chunk.is_some());
@@ -1223,8 +1181,8 @@ impl AttachmentMoveDownload for DownloadChunks {
     }
 }
 
-struct DownloadTransfer {
-    envelope: Mutex<Vec<u8>>,
+pub(super) struct DownloadTransfer {
+    pub(super) envelope: Mutex<Vec<u8>>,
     opens: AtomicUsize,
     hold_open: AtomicBool,
     fail_open: AtomicBool,
@@ -1232,12 +1190,25 @@ struct DownloadTransfer {
     open_release: Semaphore,
 }
 
+impl DownloadTransfer {
+    pub(super) fn new(envelope: Vec<u8>) -> Self {
+        Self {
+            envelope: Mutex::new(envelope),
+            opens: AtomicUsize::new(0),
+            hold_open: AtomicBool::new(false),
+            fail_open: AtomicBool::new(false),
+            fail_chunk: AtomicBool::new(false),
+            open_release: Semaphore::new(0),
+        }
+    }
+}
+
 #[async_trait]
-impl AttachmentMoveTransferPort for DownloadTransfer {
-    async fn open_source(
+impl AttachmentDownloadTransferPort for DownloadTransfer {
+    async fn open(
         &self,
-        request: AttachmentMoveDownloadRequest,
-    ) -> Result<Box<dyn AttachmentMoveDownload>, AttachmentMoveTransferError> {
+        request: AttachmentDownloadBinaryRequest,
+    ) -> Result<Box<dyn AttachmentDownloadBinary>, AttachmentTransferError> {
         assert_eq!(
             request.download_url,
             "https://objects.example.test/attachment"
@@ -1245,7 +1216,7 @@ impl AttachmentMoveTransferPort for DownloadTransfer {
         assert!(request.headers.is_empty());
         self.opens.fetch_add(1, Ordering::SeqCst);
         if self.fail_open.swap(false, Ordering::SeqCst) {
-            return Err(AttachmentMoveTransferError::Transient);
+            return Err(AttachmentTransferError::Transient);
         }
         if self.hold_open.load(Ordering::SeqCst) {
             self.open_release.acquire().await.unwrap().forget();
@@ -1257,16 +1228,6 @@ impl AttachmentMoveTransferPort for DownloadTransfer {
             index: 0,
             fail_first: self.fail_chunk.swap(false, Ordering::SeqCst),
         }))
-    }
-
-    async fn open_upload(
-        &self,
-        _account_id: &AccountId,
-        _operation_id: &str,
-        _grant: &AttachmentMoveUploadGrant,
-        _owner: &crate::AttachmentArtifactOwner,
-    ) -> Result<Box<dyn AttachmentMoveUpload>, AttachmentMoveTransferError> {
-        Err(AttachmentMoveTransferError::Invariant)
     }
 }
 
@@ -1484,7 +1445,7 @@ impl AttachmentUploadBinary for TestUploadBinary {
         &mut self,
         bytes: &[u8],
         _cancellation: RequestCancellation,
-    ) -> Result<(), AttachmentMoveTransferError> {
+    ) -> Result<(), AttachmentTransferError> {
         self.bytes.lock().unwrap().extend_from_slice(bytes);
         Ok(())
     }
@@ -1492,7 +1453,7 @@ impl AttachmentUploadBinary for TestUploadBinary {
         &mut self,
         digest: &str,
         _cancellation: RequestCancellation,
-    ) -> Result<AttachmentUploadBinaryOutcome, AttachmentMoveTransferError> {
+    ) -> Result<AttachmentUploadBinaryOutcome, AttachmentTransferError> {
         assert_eq!(digest.len(), 64);
         Ok(match self.finish_outcome {
             TestUploadFinishOutcome::Uploaded => AttachmentUploadBinaryOutcome::Uploaded {
@@ -1505,7 +1466,7 @@ impl AttachmentUploadBinary for TestUploadBinary {
             TestUploadFinishOutcome::Ambiguous => AttachmentUploadBinaryOutcome::Ambiguous,
         })
     }
-    async fn abort(&mut self) -> Result<(), AttachmentMoveTransferError> {
+    async fn abort(&mut self) -> Result<(), AttachmentTransferError> {
         self.bytes.lock().unwrap().clear();
         Ok(())
     }
@@ -1528,9 +1489,9 @@ impl AttachmentUploadBinary for HeldAbortUploadBinary {
         &mut self,
         _bytes: &[u8],
         _cancellation: RequestCancellation,
-    ) -> Result<(), AttachmentMoveTransferError> {
+    ) -> Result<(), AttachmentTransferError> {
         if self.fail_write {
-            Err(AttachmentMoveTransferError::Transient)
+            Err(AttachmentTransferError::Transient)
         } else {
             Ok(())
         }
@@ -1539,17 +1500,17 @@ impl AttachmentUploadBinary for HeldAbortUploadBinary {
         &mut self,
         _digest: &str,
         _cancellation: RequestCancellation,
-    ) -> Result<AttachmentUploadBinaryOutcome, AttachmentMoveTransferError> {
+    ) -> Result<AttachmentUploadBinaryOutcome, AttachmentTransferError> {
         if self.fail_write {
             panic!("a failed foreground write must abort instead of finishing")
         }
         Ok(AttachmentUploadBinaryOutcome::Ambiguous)
     }
-    async fn abort(&mut self) -> Result<(), AttachmentMoveTransferError> {
+    async fn abort(&mut self) -> Result<(), AttachmentTransferError> {
         let call = self.abort_calls.fetch_add(1, Ordering::SeqCst);
         self.abort_release.acquire().await.unwrap().forget();
         if self.fail_first_completed_abort && call == 0 {
-            Err(AttachmentMoveTransferError::Transient)
+            Err(AttachmentTransferError::Transient)
         } else {
             Ok(())
         }
@@ -1574,9 +1535,9 @@ impl AttachmentUploadBinary for CancellationHeldFinishUploadBinary {
         &mut self,
         _bytes: &[u8],
         cancellation: RequestCancellation,
-    ) -> Result<(), AttachmentMoveTransferError> {
+    ) -> Result<(), AttachmentTransferError> {
         if cancellation.is_cancelled() {
-            Err(AttachmentMoveTransferError::Transient)
+            Err(AttachmentTransferError::Transient)
         } else {
             Ok(())
         }
@@ -1586,13 +1547,13 @@ impl AttachmentUploadBinary for CancellationHeldFinishUploadBinary {
         &mut self,
         _digest: &str,
         cancellation: RequestCancellation,
-    ) -> Result<AttachmentUploadBinaryOutcome, AttachmentMoveTransferError> {
+    ) -> Result<AttachmentUploadBinaryOutcome, AttachmentTransferError> {
         self.finish_started.store(true, Ordering::SeqCst);
         cancellation.cancelled().await;
         Ok(AttachmentUploadBinaryOutcome::Cancelled)
     }
 
-    async fn abort(&mut self) -> Result<(), AttachmentMoveTransferError> {
+    async fn abort(&mut self) -> Result<(), AttachmentTransferError> {
         self.abort_calls.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
@@ -1612,9 +1573,9 @@ impl AttachmentUploadTransferPort for CancellationHeldFinishUploadTransfer {
         _upload_url: &str,
         _expected_bytes: u64,
         cancellation: RequestCancellation,
-    ) -> Result<Box<dyn AttachmentUploadBinary>, AttachmentMoveTransferError> {
+    ) -> Result<Box<dyn AttachmentUploadBinary>, AttachmentTransferError> {
         if cancellation.is_cancelled() {
-            return Err(AttachmentMoveTransferError::Transient);
+            return Err(AttachmentTransferError::Transient);
         }
         Ok(Box::new(CancellationHeldFinishUploadBinary {
             finish_started: Arc::clone(&self.finish_started),
@@ -1631,7 +1592,7 @@ impl AttachmentUploadTransferPort for HeldAbortUploadTransfer {
         _upload_url: &str,
         _expected_bytes: u64,
         _cancellation: RequestCancellation,
-    ) -> Result<Box<dyn AttachmentUploadBinary>, AttachmentMoveTransferError> {
+    ) -> Result<Box<dyn AttachmentUploadBinary>, AttachmentTransferError> {
         Ok(Box::new(HeldAbortUploadBinary {
             abort_calls: Arc::clone(&self.abort_calls),
             abort_release: Arc::clone(&self.abort_release),
@@ -1649,7 +1610,7 @@ impl AttachmentUploadTransferPort for TestUploadTransfer {
         upload_url: &str,
         expected_bytes: u64,
         _cancellation: RequestCancellation,
-    ) -> Result<Box<dyn AttachmentUploadBinary>, AttachmentMoveTransferError> {
+    ) -> Result<Box<dyn AttachmentUploadBinary>, AttachmentTransferError> {
         assert_eq!(account_id.as_str(), ACCOUNT);
         assert_eq!(attachment_id, "attachment-uploaded");
         assert_eq!(upload_url, "https://objects.example.test/upload");
@@ -1662,9 +1623,9 @@ impl AttachmentUploadTransferPort for TestUploadTransfer {
     }
 }
 
-struct DownloadSinkState {
+pub(super) struct DownloadSinkState {
     provisional: Vec<u8>,
-    published: Option<Vec<u8>>,
+    pub(super) published: Option<Vec<u8>>,
     discards: usize,
     claims: Vec<(String, String, String)>,
     account_retirements: Vec<String>,
@@ -1804,8 +1765,8 @@ impl AttachmentDownloadSink for TestDownloadSink {
     }
 }
 
-struct TestDownloadSinkPort {
-    state: Arc<Mutex<DownloadSinkState>>,
+pub(super) struct TestDownloadSinkPort {
+    pub(super) state: Arc<Mutex<DownloadSinkState>>,
 }
 
 #[async_trait]
@@ -1924,14 +1885,9 @@ fn install_download(
         },
     )
     .unwrap();
-    let transfer = Arc::new(DownloadTransfer {
-        envelope: Mutex::new(serde_json::to_vec(&encrypted).unwrap()),
-        opens: AtomicUsize::new(0),
-        hold_open: AtomicBool::new(false),
-        fail_open: AtomicBool::new(false),
-        fail_chunk: AtomicBool::new(false),
-        open_release: Semaphore::new(0),
-    });
+    let transfer = Arc::new(DownloadTransfer::new(
+        serde_json::to_vec(&encrypted).unwrap(),
+    ));
     let state = Arc::new(Mutex::new(DownloadSinkState::default()));
     harness
         .runtime
@@ -3505,11 +3461,6 @@ async fn lock_and_close_cancel_and_drain_a_download_while_sink_begin_is_held() {
 #[tokio::test]
 async fn wipe_drains_a_held_claim_before_host_retirement() {
     let harness = seeded_attachment().await;
-    *harness.runtime.attachment_move_lifecycle.lock().unwrap() =
-        Some(Arc::new(AttachmentMoveLifecycle::new(
-            Arc::new(attachment_move_lifecycle::TestAccountLeasePort),
-            Arc::new(SuccessfulAttachmentTeardown),
-        )));
     harness
         .runtime
         .install_teardown_host_cleanup(Arc::new(SuccessfulHostTeardown));
@@ -3969,11 +3920,6 @@ async fn lock_cancels_download_and_waits_for_atomic_sink_discard_before_retiring
 async fn aborted_download_transfers_cleanup_ownership_that_lock_remove_and_wipe_must_drain() {
     for lifecycle in ["lock", "remove", "wipe"] {
         let harness = seeded_attachment().await;
-        *harness.runtime.attachment_move_lifecycle.lock().unwrap() =
-            Some(Arc::new(AttachmentMoveLifecycle::new(
-                Arc::new(attachment_move_lifecycle::TestAccountLeasePort),
-                Arc::new(SuccessfulAttachmentTeardown),
-            )));
         harness
             .runtime
             .install_teardown_host_cleanup(Arc::new(SuccessfulHostTeardown));
@@ -4059,11 +4005,6 @@ async fn aborted_download_transfers_cleanup_ownership_that_lock_remove_and_wipe_
 async fn every_lifecycle_wins_precommit_admission_and_discards_without_publication() {
     for lifecycle in 0..5 {
         let harness = seeded_attachment().await;
-        *harness.runtime.attachment_move_lifecycle.lock().unwrap() =
-            Some(Arc::new(AttachmentMoveLifecycle::new(
-                Arc::new(attachment_move_lifecycle::TestAccountLeasePort),
-                Arc::new(SuccessfulAttachmentTeardown),
-            )));
         harness
             .runtime
             .install_teardown_host_cleanup(Arc::new(SuccessfulHostTeardown));
@@ -4833,47 +4774,6 @@ async fn active_item_operation_refuses_delete_before_transport() {
 }
 
 #[tokio::test]
-async fn active_attachment_move_refuses_delete_before_transport() {
-    let harness = seeded_attachment().await;
-    harness
-        .runtime
-        .request(
-            RuntimeRequest::MoveItem {
-                account_id: harness.account_id.clone(),
-                item_id: ITEM_ID.into(),
-                target_vault_id: "vault-2".into(),
-            },
-            RequestCancellation::new(),
-        )
-        .await
-        .unwrap();
-    let before = harness
-        .runtime
-        .replica()
-        .snapshot(&harness.account_id)
-        .unwrap();
-
-    let error = harness
-        .runtime
-        .request(
-            RuntimeRequest::DeleteAttachment {
-                account_id: harness.account_id.clone(),
-                attachment_id: ATTACHMENT_ID.into(),
-            },
-            RequestCancellation::new(),
-        )
-        .await
-        .unwrap_err();
-
-    assert_eq!(error.code, RuntimeErrorCode::RetryableTransport);
-    assert_eq!(harness.server.delete_calls.load(Ordering::SeqCst), 0);
-    assert_eq!(
-        harness.runtime.replica().snapshot(&harness.account_id),
-        Some(before)
-    );
-}
-
-#[tokio::test]
 async fn delete_and_rename_share_the_same_item_writer() {
     let harness = seeded_attachment().await;
     harness.server.hold_delete.store(true, Ordering::SeqCst);
@@ -5388,7 +5288,8 @@ async fn repeated_rename_uses_exact_patch_and_preserves_readable_key_authority()
             Some("Bearer session-token-1")
         );
         let body: Value = serde_json::from_slice(&patch.body).unwrap();
-        assert_eq!(body.as_object().unwrap().len(), 3);
+        assert_eq!(body.as_object().unwrap().len(), 4);
+        assert_eq!(body["vaultId"], TEST_VAULT_ID);
         assert!(body.get("encryptedName").is_some());
         assert!(body.get("encryptionIv").is_some());
         assert_eq!(body["encryptionAlgorithm"], "AES-GCM-AAD-V1");
@@ -6219,57 +6120,6 @@ async fn active_item_operation_refuses_rename_without_patch_or_false_publication
 }
 
 #[tokio::test]
-async fn active_attachment_move_overlay_refuses_rename_without_patch_or_false_publication() {
-    let harness = seeded_attachment().await;
-    harness
-        .runtime
-        .request(
-            RuntimeRequest::MoveItem {
-                account_id: harness.account_id.clone(),
-                item_id: ITEM_ID.into(),
-                target_vault_id: "vault-2".into(),
-            },
-            RequestCancellation::new(),
-        )
-        .await
-        .expect("the Attachment Move preparation should be durably accepted");
-    let snapshot = harness
-        .runtime
-        .replica()
-        .snapshot(&harness.account_id)
-        .unwrap();
-    assert_eq!(snapshot.attachment_move_preparations.len(), 1);
-    assert_eq!(snapshot.items.len(), 1);
-
-    let error = harness
-        .runtime
-        .request(
-            RuntimeRequest::RenameAttachment {
-                account_id: harness.account_id.clone(),
-                attachment_id: ATTACHMENT_ID.into(),
-                name: "must-not-publish.txt".into(),
-            },
-            RequestCancellation::new(),
-        )
-        .await
-        .unwrap_err();
-
-    assert_eq!(error.code, RuntimeErrorCode::RetryableTransport);
-    assert_eq!(harness.server.patch_calls.load(Ordering::SeqCst), 0);
-    let after = harness
-        .runtime
-        .replica()
-        .snapshot(&harness.account_id)
-        .unwrap();
-    assert_eq!(after.revision, snapshot.revision);
-    assert_eq!(
-        after.attachment_move_preparations,
-        snapshot.attachment_move_preparations
-    );
-    assert_eq!(after.items, snapshot.items);
-}
-
-#[tokio::test]
 async fn account_lock_cancels_a_hung_foreground_rename_before_retiring_plaintext() {
     let harness = seeded_attachment().await;
     harness.server.hold_patch.store(true, Ordering::SeqCst);
@@ -6474,15 +6324,6 @@ async fn runtime_close_cancels_a_hung_rename_probe_before_retiring_authority() {
 async fn begun_rename_callback_can_complete_each_lifecycle_reentrantly_cross_thread() {
     for lifecycle in 0..5 {
         let harness = seeded_attachment().await;
-        *harness
-            .runtime
-            .attachment_move_lifecycle
-            .lock()
-            .expect("Attachment Move lifecycle lock poisoned") =
-            Some(Arc::new(AttachmentMoveLifecycle::new(
-                Arc::new(attachment_move_lifecycle::TestAccountLeasePort),
-                Arc::new(SuccessfulAttachmentTeardown),
-            )));
         harness
             .runtime
             .install_teardown_host_cleanup(Arc::new(SuccessfulHostTeardown));
@@ -6876,15 +6717,6 @@ async fn close_at_the_final_rename_boundary_emits_no_callback_after_close_intent
 async fn remove_and_wipe_at_final_rename_boundary_emit_no_callback_after_retirement_intent() {
     for wipe in [false, true] {
         let harness = seeded_attachment().await;
-        *harness
-            .runtime
-            .attachment_move_lifecycle
-            .lock()
-            .expect("Attachment Move lifecycle lock poisoned") =
-            Some(Arc::new(AttachmentMoveLifecycle::new(
-                Arc::new(attachment_move_lifecycle::TestAccountLeasePort),
-                Arc::new(SuccessfulAttachmentTeardown),
-            )));
         harness
             .runtime
             .install_teardown_host_cleanup(Arc::new(SuccessfulHostTeardown));
@@ -7090,15 +6922,6 @@ async fn dropping_a_hung_rename_releases_lifecycle_registration_before_lock() {
 async fn account_remove_and_device_wipe_cancel_hung_rename_before_deleting_authority() {
     for wipe in [false, true] {
         let harness = seeded_attachment().await;
-        *harness
-            .runtime
-            .attachment_move_lifecycle
-            .lock()
-            .expect("Attachment Move lifecycle lock poisoned") =
-            Some(Arc::new(AttachmentMoveLifecycle::new(
-                Arc::new(attachment_move_lifecycle::TestAccountLeasePort),
-                Arc::new(SuccessfulAttachmentTeardown),
-            )));
         harness
             .runtime
             .install_teardown_host_cleanup(Arc::new(SuccessfulHostTeardown));
@@ -7500,6 +7323,7 @@ fn attachment_authority_for(
         id: attachment_id.into(),
         item_id: item_id.into(),
         vault_id: TEST_VAULT_ID.into(),
+        blob_vault_id: TEST_VAULT_ID.into(),
         storage_key: storage_key.into(),
         encrypted_name: encrypted_name.ciphertext,
         encryption_iv: encrypted_name.iv,
@@ -7521,6 +7345,7 @@ fn attachment_dto(attachment: AuthorityAttachmentRecord) -> VaultAttachmentRespo
         id: attachment.id,
         item_id: attachment.item_id,
         vault_id: attachment.vault_id,
+        blob_vault_id: attachment.blob_vault_id,
         storage_key: attachment.storage_key,
         encrypted_name: attachment.encrypted_name,
         encryption_iv: attachment.encryption_iv,

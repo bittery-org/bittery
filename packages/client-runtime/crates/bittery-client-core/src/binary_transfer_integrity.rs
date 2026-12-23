@@ -1,44 +1,28 @@
 //! Shared incremental verification of streamed attachment ciphertext.
 
-use crate::ARTIFACT_CHUNK_BYTES;
 use sha2::{Digest, Sha256};
+
+/// The most ciphertext or plaintext a host moves at once.
+pub const BINARY_TRANSFER_CHUNK_BYTES: usize = 256 * 1024;
 
 pub struct AttachmentUploadIntegrity {
     expected_length: u64,
-    expected_sha256: Option<String>,
     actual_length: u64,
     hasher: Sha256,
 }
 
 impl AttachmentUploadIntegrity {
-    pub fn new(expected_length: u64, expected_sha256: String) -> Result<Self, &'static str> {
-        if expected_sha256.len() != 64
-            || !expected_sha256
-                .bytes()
-                .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
-        {
-            return Err("Binary transfer upload digest is invalid");
-        }
-        Ok(Self {
-            expected_length,
-            expected_sha256: Some(expected_sha256),
-            actual_length: 0,
-            hasher: Sha256::new(),
-        })
-    }
-
-    /// Foreground upload learns Core's final digest after streaming its ciphertext.
+    /// An upload learns Core's final digest after streaming its ciphertext.
     pub fn for_length(expected_length: u64) -> Self {
         Self {
             expected_length,
-            expected_sha256: None,
             actual_length: 0,
             hasher: Sha256::new(),
         }
     }
 
     pub fn push(&mut self, bytes: &[u8]) -> Result<(), &'static str> {
-        if bytes.is_empty() || bytes.len() > ARTIFACT_CHUNK_BYTES {
+        if bytes.is_empty() || bytes.len() > BINARY_TRANSFER_CHUNK_BYTES {
             return Err("Binary transfer upload chunk length is invalid");
         }
         self.actual_length = self
@@ -50,14 +34,6 @@ impl AttachmentUploadIntegrity {
         }
         self.hasher.update(bytes);
         Ok(())
-    }
-
-    pub fn finish(&self) -> Result<(), &'static str> {
-        self.finish_with_sha256(
-            self.expected_sha256
-                .as_deref()
-                .ok_or("Binary transfer upload digest is missing")?,
-        )
     }
 
     pub fn finish_with_sha256(&self, expected_sha256: &str) -> Result<(), &'static str> {

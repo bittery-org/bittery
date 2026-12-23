@@ -7,7 +7,7 @@ description = "Core cryptographic primitives for Bittery password manager"
 
 [features]
 contract-schema = ["dep:schemars"]
-attachment-move-test-vectors = []
+attachment-blob-test-vectors = []
 
 [dependencies]
 # Crypto (RustCrypto - audited)

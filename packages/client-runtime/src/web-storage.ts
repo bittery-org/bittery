@@ -1,4 +1,3 @@
-import { openAttachmentArtifactDatabase } from "./indexeddb-attachment-artifact-executor-internal";
 import { openReplicaDatabase } from "./indexeddb-executor-internal";
 import { IndexedDbStorageError } from "./indexeddb-lifecycle";
 import { openVaultImageArtifactDatabase } from "./indexeddb-vault-image-artifact-executor";
@@ -6,7 +5,6 @@ import { openVaultImageArtifactDatabase } from "./indexeddb-vault-image-artifact
 const LOCK = "bittery:runtime-storage";
 const DATABASES = [
 	["bittery_replica", openReplicaDatabase],
-	["bittery_attachment_artifacts", openAttachmentArtifactDatabase],
 	["bittery-vault-image-artifacts", openVaultImageArtifactDatabase],
 ] as const;
 

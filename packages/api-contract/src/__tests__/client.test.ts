@@ -296,7 +296,7 @@ describe("Bittery API facade", () => {
 
 		const result: ApiResult<OperationOutcome> = await client.items.update(
 			"item-1",
-			{ encryptedData: null },
+			{ vaultId: "vault-1", encryptedData: null },
 			{ etag: '"version-6"', idempotencyKey: "request-key-1" },
 		);
 		const request = requests[0];

@@ -31,27 +31,24 @@ use domain::AccountReplica;
     reason = "closed Replica types are re-exported for Runtime"
 )]
 pub(crate) use domain::{
-    attachment_move_artifact_ref, attachment_move_intent_fingerprint,
     canonical_create_vault_request, canonical_vault_image_update_request, create_item_fingerprint,
     encode_component, import_items_fingerprint, import_items_path, item_operation_fingerprint,
     rotation_plan_digest, share_operation_fingerprint, team_leave_finalize_operation,
     team_leave_start_operation, validate_authority_page, validate_create_vault_text_fields,
     validate_vault_update_fields, vault_deletion_fingerprint, vault_update_fields,
-    vault_update_fingerprint, AbandonBootstrapPlan, AttachmentMoveArtifactRef,
-    AttachmentMovePreparationRecord, AttachmentMoveProgress, AttachmentMoveRecovery,
-    AttachmentMoveUploadState, AuthorityAttachmentRecord, AuthorityItemCategory,
-    AuthorityItemRecord, AuthorityVaultRecord, AuthorityVaultRole, AuthorityVaultType,
-    BeginBootstrapPlan, BootstrapAuthority, BootstrapAuthoritySnapshot, BootstrapContinuation,
-    BootstrapGenerationId, BootstrapGuard, BootstrapPageCursor, BootstrapPageIdentity,
-    BootstrapPhase, CanonicalCreateVaultRequest, CreateVaultCheckpoint,
+    vault_update_fingerprint, AbandonBootstrapPlan, AuthorityAttachmentRecord,
+    AuthorityItemCategory, AuthorityItemRecord, AuthorityVaultRecord, AuthorityVaultRole,
+    AuthorityVaultType, BeginBootstrapPlan, BootstrapAuthority, BootstrapAuthoritySnapshot,
+    BootstrapContinuation, BootstrapGenerationId, BootstrapGuard, BootstrapPageCursor,
+    BootstrapPageIdentity, BootstrapPhase, CanonicalCreateVaultRequest, CreateVaultCheckpoint,
     CreateVaultCleanupObligation, CreateVaultImageRecord, CreateVaultOperationRecord,
     CreateVaultOperationRejectionCode, CursorAdvance, ForegroundAttachmentCommitPlan,
     ForegroundAttachmentCommitResult, GuardedCommitPlan, ImmutableHttpRequest,
     ImportItemsOperationRejectionCode, MarkRefreshRequiredPlan, ObservedOutcome, OperationKind,
     OperationOutcomeResult, OperationReceiptRecord, OperationRecord, OperationRejectionCode,
-    OperationSchedulingState, PlanMutation, PlanResult, PreparedMoveAttachment,
-    PromoteBootstrapPlan, ProtectedShareCapabilityRecord, RecomputedPlanResult, ReplicaItemRecord,
-    ReplicaSnapshot, ReplicaState, ResourceRef, RotationAttemptPhase, RotationAttemptRecord,
+    OperationSchedulingState, PlanMutation, PlanResult, PromoteBootstrapPlan,
+    ProtectedShareCapabilityRecord, RecomputedPlanResult, ReplicaItemRecord, ReplicaSnapshot,
+    ReplicaState, ResourceRef, RotationAttemptPhase, RotationAttemptRecord,
     RotationFinalizeRejectionCode, RotationIntent, RotationMemberRecord, RotationPlanRecord,
     RotationResultRecord, RotationStaleDetails, RotationStaleReason, RotationStartRejectionCode,
     Sha256Fingerprint, StageBootstrapPagePlan, StageBootstrapPageResult, SyncCursor,
@@ -1353,12 +1350,7 @@ impl Replica {
         }
         let unsent: HashSet<_> = rows
             .iter()
-            .filter(|row| {
-                matches!(
-                    row.store,
-                    ReplicaStore::Operations | ReplicaStore::AttachmentMovePreparations
-                )
-            })
+            .filter(|row| matches!(row.store, ReplicaStore::Operations))
             .map(|row| row.key.record_id.clone())
             .collect();
         // The Server rejected these. Only the overlay still has their content.
@@ -2130,7 +2122,6 @@ fn same_replica_rows(current: Option<&ReplicaSnapshot>, next: &ReplicaSnapshot) 
         return next.items.is_empty()
             && next.operations.is_empty()
             && next.share_capabilities.is_empty()
-            && next.attachment_move_preparations.is_empty()
             && next.receipts.is_empty()
             && next.bootstrap.pending_vault_retirements.is_empty();
     };
@@ -2164,16 +2155,6 @@ fn same_replica_rows(current: Option<&ReplicaSnapshot>, next: &ReplicaSnapshot) 
         .iter()
         .map(|capability| (&capability.operation_id, capability))
         .collect();
-    let current_preparations: HashMap<_, _> = current
-        .attachment_move_preparations
-        .iter()
-        .map(|preparation| (&preparation.operation_id, preparation))
-        .collect();
-    let next_preparations: HashMap<_, _> = next
-        .attachment_move_preparations
-        .iter()
-        .map(|preparation| (&preparation.operation_id, preparation))
-        .collect();
     let current_receipts: HashMap<_, _> = current
         .receipts
         .iter()
@@ -2189,7 +2170,6 @@ fn same_replica_rows(current: Option<&ReplicaSnapshot>, next: &ReplicaSnapshot) 
         && current_items == next_items
         && current_operations == next_operations
         && current_share_capabilities == next_share_capabilities
-        && current_preparations == next_preparations
         && current_receipts == next_receipts
 }
 
@@ -2237,7 +2217,6 @@ impl InMemoryReplica {
                 items: HashMap::new(),
                 operations: HashMap::new(),
                 share_capabilities: HashMap::new(),
-                attachment_move_preparations: HashMap::new(),
                 receipts: HashMap::new(),
                 rotation_attempts: HashMap::new(),
                 lost_changes: 0,
@@ -2597,7 +2576,6 @@ impl ReplicaPersistence for InMemoryReplica {
                                 items: HashMap::new(),
                                 operations: HashMap::new(),
                                 share_capabilities: HashMap::new(),
-                                attachment_move_preparations: HashMap::new(),
                                 receipts: HashMap::new(),
                                 rotation_attempts: HashMap::new(),
                                 lost_changes: 0,
@@ -3132,7 +3110,6 @@ mod persistence_contract_tests {
                     items: vec![item("account-1", "item-1", "operation-1")],
                     operations: vec![operation("operation-1", "item-1")],
                     share_capabilities: vec![],
-                    attachment_move_preparations: vec![],
                     receipts: vec![],
                     rotation_attempts: vec![],
                     lost_changes: 0,
@@ -3170,7 +3147,6 @@ mod persistence_contract_tests {
                 items: vec![item("account-1", "item-1", "operation-1")],
                 operations: vec![operation("operation-1", "item-1")],
                 share_capabilities: vec![],
-                attachment_move_preparations: vec![],
                 receipts: vec![],
                 rotation_attempts: vec![],
                 lost_changes: 0,
@@ -3548,7 +3524,6 @@ mod persistence_contract_tests {
                 items: vec![],
                 operations: vec![operation("operation-1", "item-1")],
                 share_capabilities: vec![],
-                attachment_move_preparations: vec![],
                 receipts: vec![],
                 rotation_attempts: vec![],
                 lost_changes: 0,
@@ -3672,7 +3647,6 @@ mod persistence_contract_tests {
             items: vec![],
             operations: vec![operation("operation-old", "item-old")],
             share_capabilities: vec![],
-            attachment_move_preparations: vec![],
             receipts: vec![],
             rotation_attempts: vec![],
             lost_changes: 0,

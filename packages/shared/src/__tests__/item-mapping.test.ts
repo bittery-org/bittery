@@ -42,6 +42,7 @@ describe("toCachedItem attachments", () => {
 			id: "attachment-1",
 			itemId: "item-1",
 			vaultId: "vault-1",
+			blobVaultId: "vault-1",
 			encryptedAttachmentKey: "attachment-key",
 			attachmentKeyIv: "attachment-key-iv",
 			attachmentKeyAlgorithm: "AES-GCM-AAD-V1",

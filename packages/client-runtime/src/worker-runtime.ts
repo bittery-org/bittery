@@ -46,7 +46,6 @@ interface WebClientRuntimeLike {
 
 interface RuntimeIncarnation {
 	runtime: WebClientRuntimeLike;
-	failed: boolean;
 	/** Present only when `open()` rejected. See `WedgedRuntime`. */
 	wedged?: WedgedRuntime;
 }
@@ -73,13 +72,6 @@ interface WedgedRuntime {
 	retire(): Promise<void>;
 }
 
-export interface AttachmentArtifactExecutor {
-	invoke(
-		controlRequestJson: string,
-		binaryChunk?: Uint8Array,
-	): Promise<{ controlResponseJson: string; bytes?: ArrayBuffer }>;
-}
-
 export interface ForegroundUploadBinaryExecutor {
 	beginForegroundUpload(
 		accountId: string,
@@ -95,7 +87,10 @@ export interface ForegroundUploadBinaryExecutor {
 	abortForegroundUpload(transferId: string): Promise<void>;
 }
 
-export interface BinaryTransferExecutor extends AttachmentArtifactExecutor {
+export interface BinaryTransferExecutor {
+	invoke(
+		controlRequestJson: string,
+	): Promise<{ controlResponseJson: string; bytes?: ArrayBuffer }>;
 	readonly beginForegroundUpload: ForegroundUploadBinaryExecutor["beginForegroundUpload"];
 	readonly writeForegroundUpload: ForegroundUploadBinaryExecutor["writeForegroundUpload"];
 	readonly finishForegroundUpload: ForegroundUploadBinaryExecutor["finishForegroundUpload"];
@@ -123,10 +118,6 @@ export interface VaultImageSourceExecutor {
 	): Promise<{ controlResponseJson: string; binaryChunk?: Uint8Array }>;
 }
 
-export interface AccountLeaseExecutor {
-	acquire(accountId: string): Promise<unknown | null>;
-}
-
 export interface RuntimeAuthClientConfig {
 	clientId: string;
 	platform: string;
@@ -136,18 +127,15 @@ export interface RuntimeAuthClientConfig {
 export interface RuntimeWasm {
 	WebClientRuntime: {
 		normalizeAccountEmail?(input: string): string;
-		withConfiguredAttachmentMovePreparation(
+		withConfiguredHost(
 			replicaInvoke: (requestJson: string) => Promise<string>,
 			platformStorageInvoke: (requestJson: string) => Promise<string>,
 			httpInvoke: (requestJson: string) => Promise<string>,
 			httpCancel: (dispatchId: string) => void,
-			artifactExecutor: AttachmentArtifactExecutor,
 			binaryExecutor: BinaryTransferExecutor & ForegroundUploadBinaryExecutor,
-			leaseExecutor: AccountLeaseExecutor,
 			clientId: string,
 			platform: string,
 			version: string,
-			lifecycleError: (errorJson: string) => void,
 			downloadSinkExecutor: AttachmentDownloadSinkExecutor,
 			uploadSourceExecutor: AttachmentUploadSourceExecutor,
 			takeUploadSourceBinary: (value: unknown) => ArrayBuffer | undefined,
@@ -173,7 +161,6 @@ export interface RuntimeWorkerServiceDeps {
 	executor: ReplicaExecutor;
 	platformStorageExecutor: PlatformStorageExecutor;
 	httpExecutor: HttpExecutor;
-	attachmentArtifactExecutor: AttachmentArtifactExecutor;
 	binaryTransferExecutorFactory: () => BinaryTransferExecutor;
 	attachmentDownloadSinkExecutorFactory: (
 		runtimeIncarnation: string,
@@ -194,7 +181,6 @@ export interface RuntimeWorkerServiceDeps {
 	runtimeIncarnationIdentity?: () => string;
 	/** Trusted host probe; production uses the Worker-global timer and MessageChannel task source. */
 	deviceTimerLivenessProbe?: (signal: AbortSignal) => Promise<void>;
-	accountLeaseExecutor: AccountLeaseExecutor;
 	loadWasm(): Promise<RuntimeWasm>;
 	authClient: RuntimeAuthClientConfig;
 }
@@ -225,11 +211,10 @@ function closed(): Error {
 	});
 }
 
-function attachmentPreparationFailed(): Error {
-	return Object.assign(
-		new Error("Attachment Move preparation lifecycle failed."),
-		{ code: "ATTACHMENT_MOVE_PREPARATION_FAILED" },
-	);
+function startFailed(): Error {
+	return Object.assign(new Error("The Runtime worker could not start."), {
+		code: "RUNTIME_START_FAILED",
+	});
 }
 
 /** Proves callback liveness without imposing a host-speed deadline. */
@@ -352,7 +337,6 @@ export function createRuntimeWorkerService(
 	let runtimeTask: Promise<RuntimeIncarnation> | undefined;
 	let closeTask: Promise<void> | undefined;
 	let restartBarrier: Promise<void> | undefined;
-	let lifecycleFailure: Error | undefined;
 	let terminalFailure: Error | undefined;
 	let closing = false;
 	let startupAbort: AbortController | undefined;
@@ -379,36 +363,14 @@ export function createRuntimeWorkerService(
 		}
 		return closeCreated();
 	};
-	const rejectLifecycleFailure = async (): Promise<never> => {
-		const failure = lifecycleFailure ?? attachmentPreparationFailed();
-		try {
-			await restartBarrier;
-		} catch {
-			throw terminalFailure ?? failure;
-		}
-		if (lifecycleFailure === failure) lifecycleFailure = undefined;
-		throw failure;
-	};
 	const runtime = (): Promise<RuntimeIncarnation> => {
 		if (terminalFailure !== undefined) {
 			return Promise.reject(terminalFailure);
 		}
-		if (lifecycleFailure !== undefined) {
-			const failure = lifecycleFailure;
-			return (restartBarrier ?? Promise.resolve()).then(
-				() => {
-					if (lifecycleFailure === failure) lifecycleFailure = undefined;
-					throw failure;
-				},
-				() => {
-					throw terminalFailure ?? failure;
-				},
-			);
-		}
 		if (closing) return Promise.reject(closed());
 		if (restartBarrier !== undefined) {
 			return restartBarrier.then(runtime, () => {
-				throw terminalFailure ?? attachmentPreparationFailed();
+				throw terminalFailure ?? startFailed();
 			});
 		}
 		if (runtimeTask !== undefined) return runtimeTask;
@@ -432,8 +394,6 @@ export function createRuntimeWorkerService(
 					.then(() => deps.storage?.close());
 				return closeCreatedTask;
 			};
-			let lifecycleFailed = false;
-			let incarnation: RuntimeIncarnation | undefined;
 			const runtimeIncarnation =
 				deps.runtimeIncarnationIdentity?.() ?? globalThis.crypto.randomUUID();
 			if (
@@ -441,14 +401,14 @@ export function createRuntimeWorkerService(
 				runtimeIncarnation.length > 128 ||
 				!/^[A-Za-z0-9._~-]+$/.test(runtimeIncarnation)
 			)
-				throw attachmentPreparationFailed();
+				throw startFailed();
 			let downloadSinkExecutor: AttachmentDownloadSinkExecutor;
 			let uploadSourceExecutor: AttachmentUploadSourceExecutor;
 			let vaultImageSourceExecutor: VaultImageSourceExecutor;
 			try {
 				binaryTransferExecutor = deps.binaryTransferExecutorFactory();
 			} catch {
-				throw attachmentPreparationFailed();
+				throw startFailed();
 			}
 			try {
 				downloadSinkExecutor =
@@ -459,7 +419,7 @@ export function createRuntimeWorkerService(
 					deps.vaultImageSourceExecutorFactory(runtimeIncarnation);
 			} catch {
 				await binaryTransferExecutor.close();
-				throw attachmentPreparationFailed();
+				throw startFailed();
 			}
 			try {
 				await deps.prepareAttachmentDownloadSinkRuntimeIncarnation(
@@ -467,7 +427,7 @@ export function createRuntimeWorkerService(
 				);
 			} catch {
 				await binaryTransferExecutor.close();
-				throw attachmentPreparationFailed();
+				throw startFailed();
 			}
 			const abortPendingScope = async (): Promise<void> => {
 				const [downloadResponse, uploadResponse, vaultImageResponse] =
@@ -481,7 +441,7 @@ export function createRuntimeWorkerService(
 					uploadResponse.controlResponseJson !== '{"type":"retired"}' ||
 					vaultImageResponse.controlResponseJson !== '{"type":"retired"}'
 				)
-					throw attachmentPreparationFailed();
+					throw startFailed();
 			};
 			try {
 				await (deps.deviceTimerLivenessProbe?.(startup.signal) ??
@@ -489,49 +449,19 @@ export function createRuntimeWorkerService(
 			} catch {
 				await binaryTransferExecutor.close();
 				await abortPendingScope().catch(() => undefined);
-				throw attachmentPreparationFailed();
+				throw startFailed();
 			}
 			try {
-				created = WebClientRuntime.withConfiguredAttachmentMovePreparation(
+				created = WebClientRuntime.withConfiguredHost(
 					replicaInvoke,
 					platformInvoke,
 					httpInvoke,
 					httpCancel,
-					{
-						invoke: deps.attachmentArtifactExecutor.invoke.bind(
-							deps.attachmentArtifactExecutor,
-						),
-					},
 					binaryTransferExecutor as BinaryTransferExecutor &
 						ForegroundUploadBinaryExecutor,
-					{
-						acquire: deps.accountLeaseExecutor.acquire.bind(
-							deps.accountLeaseExecutor,
-						),
-					},
 					deps.authClient.clientId,
 					deps.authClient.platform,
 					deps.authClient.version,
-					() => {
-						if (lifecycleFailed || closing) return;
-						lifecycleFailed = true;
-						if (incarnation !== undefined) incarnation.failed = true;
-						const failure = attachmentPreparationFailed();
-						lifecycleFailure = failure;
-						let barrier!: Promise<void>;
-						barrier = closeCreated().then(
-							() => {
-								if (runtimeTask === started) runtimeTask = undefined;
-								if (restartBarrier === barrier) restartBarrier = undefined;
-							},
-							() => {
-								terminalFailure = failure;
-								throw failure;
-							},
-						);
-						restartBarrier = barrier;
-						void barrier.catch(() => undefined);
-					},
 					{
 						invoke: downloadSinkExecutor.invoke.bind(downloadSinkExecutor),
 					},
@@ -554,23 +484,15 @@ export function createRuntimeWorkerService(
 			} catch {
 				await binaryTransferExecutor.close();
 				await abortPendingScope().catch(() => undefined);
-				throw attachmentPreparationFailed();
+				throw startFailed();
 			}
-			incarnation = { runtime: created, failed: lifecycleFailed };
+			const incarnation: RuntimeIncarnation = { runtime: created };
 			runtimeClosers.set(created, closeCreated);
-			if (lifecycleFailed) return await rejectLifecycleFailure();
 			try {
 				if (deps.storage !== undefined)
 					created.installLocalDatabases?.(deps.storage);
 				await created.open();
 			} catch (error) {
-				if (lifecycleFailed) {
-					await closeCreated().then(
-						() => undefined,
-						() => undefined,
-					);
-					return await rejectLifecycleFailure();
-				}
 				let holders = 0;
 				incarnation.wedged = {
 					error,
@@ -586,16 +508,16 @@ export function createRuntimeWorkerService(
 						// Dropping the cached task alone would let the next request build and open a
 						// second Runtime over storage this one is still writing, because `close()`
 						// keeps writing after every in-process lock is gone. Hold the rebuild behind
-						// the close, exactly as a failed lifecycle does.
+						// the close.
 						let barrier!: Promise<void>;
 						const reopen = () => {
 							if (restartBarrier === barrier) restartBarrier = undefined;
 						};
 						barrier = closeCreated().then(reopen, () => {
-							// A close that rejects leaves the Attachment Move preparation lifecycle in
-							// an unknown state, so no later request may reuse this worker. Decide that
-							// here, before anyone waiting on the barrier resumes.
-							terminalFailure ??= attachmentPreparationFailed();
+							// A close that rejects leaves the Runtime in an unknown state, so no later
+							// request may reuse this worker. Decide that here, before anyone waiting on
+							// the barrier resumes.
+							terminalFailure ??= startFailed();
 							reopen();
 						});
 						restartBarrier = barrier;
@@ -606,13 +528,12 @@ export function createRuntimeWorkerService(
 				};
 				return incarnation;
 			}
-			if (lifecycleFailed) return await rejectLifecycleFailure();
 			try {
 				await deps.commitAttachmentDownloadSinkRuntimeIncarnation(
 					runtimeIncarnation,
 				);
 			} catch {
-				const failure = attachmentPreparationFailed();
+				const failure = startFailed();
 				try {
 					await closeCreated();
 				} catch {
@@ -697,7 +618,6 @@ export function createRuntimeWorkerService(
 			};
 			try {
 				const incarnation = await runtime();
-				if (incarnation.failed) return await rejectLifecycleFailure();
 				const wedged = incarnation.wedged;
 				// `counted` still carries `worksWithoutOpening(command)` here: nothing has called `uncount`
 				// yet, and the command cannot change. Reuse it rather than parse the request again.
@@ -790,7 +710,7 @@ export function createRuntimeWorkerService(
 												// A Runtime that never opened escalates a failed close the same way
 												// startup does, so the redacted terminal failure stays authoritative.
 												if (ready.wedged === undefined) throw error;
-												terminalFailure ??= attachmentPreparationFailed();
+												terminalFailure ??= startFailed();
 												throw terminalFailure;
 											}),
 										() => {

@@ -54,7 +54,7 @@ impl PendingMove {
         network(
             &credentials.network_control,
             &credentials.network_acknowledgement,
-            "prepare-only",
+            "moves-blocked",
         )
         .await?;
         let RuntimeResponse::Accepted { operation_id, .. } = tests::acceptance_request(

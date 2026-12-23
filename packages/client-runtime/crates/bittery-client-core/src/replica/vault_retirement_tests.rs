@@ -69,8 +69,8 @@ fn plan(snapshot: &ReplicaSnapshot, mutations: Vec<PlanMutation>) -> GuardedComm
 }
 
 fn move_work(account: &AccountId) -> (OperationRecord, ReplicaItemRecord) {
-    let body = serde_json::to_vec(&crate::server_contract::MoveItemBody::Prepared {
-        attachments: None,
+    let body = serde_json::to_vec(&crate::server_contract::MoveItemBody {
+        attachments: Vec::new(),
         source_vault_id: "hidden".into(),
         target_vault_id: "visible".into(),
         encrypted_data: "target-ciphertext".into(),

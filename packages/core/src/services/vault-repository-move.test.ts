@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import type { CryptoPort } from "@bittery/crypto-port";
+import { toEncryptedPayload } from "@bittery/shared/item-mapping";
 import { cachedItem as buildCachedItem } from "@bittery/shared/testing/item-fixtures";
 import type { AccountStore, ItemCache } from "@bittery/storage";
 import { createItemCache } from "@bittery/storage";
@@ -10,6 +11,13 @@ import {
 	createTestAccountStore,
 } from "../testing/account-store-harness";
 import { AccountVaultReplica as VaultRepository } from "./account-vault-replica";
+import {
+	createAttachmentKeyEnvelope,
+	decryptAttachmentParts,
+	encryptAttachmentParts,
+	storedAttachmentScope,
+	unwrapAttachmentKey,
+} from "./attachment-crypto";
 import {
 	getTravelModeEnforcer,
 	resetTravelModeEnforcerForTests,
@@ -53,7 +61,9 @@ async function setup(): Promise<{
 		["vault_1", "Source Vault"],
 		["vault_2", "Target Vault"],
 	] as const) {
-		const key = await crypto.importKey(new TextEncoder().encode("vault-key"));
+		const key = await crypto.importKey(
+			new TextEncoder().encode(`key of ${vaultId}`),
+		);
 		try {
 			entries.push({
 				...vaultKey(vaultId, name),
@@ -125,60 +135,119 @@ async function cachedItem(
 	});
 }
 
-describe("VaultRepository.moveItem", () => {
+/** Queues and projects a Move the way the Item command does. */
+async function move(
+	repo: VaultRepository,
+	sourceVaultId: string,
+	targetVaultId: string,
+): Promise<void> {
+	const item = repo.getById("item_1");
+	if (!item) throw new Error("Missing test item");
+	const encrypted = await repo.encryptWithVaultKey(
+		targetVaultId,
+		{ title: "Item" },
+		{ itemId: item.id, version: item.version + 1, userId: USER_ID },
+	);
+	await repo.applyItemCommand({
+		accountId: ACCOUNT_ID,
+		id: `move-to-${targetVaultId}`,
+		type: "move",
+		entityId: item.id,
+		vaultId: sourceVaultId,
+		targetVaultId,
+		encryptedPayload: toEncryptedPayload(encrypted),
+		attachments: await repo.resealAttachments(item.id, targetVaultId),
+		baseVersion: item.version,
+		timestamp: item.version,
+		retryCount: 0,
+	});
+}
+
+describe("a moved Item with a file", () => {
 	beforeEach(() => {
 		resetTravelModeEnforcerForTests();
 	});
 
-	it("moves the item into the target vault", async () => {
+	it("opens its uploaded file in every Vault it moves to", async () => {
 		const { repo, vaultCrypto, crypto } = await setup();
-		await repo.upsertEncrypted(
-			await cachedItem(vaultCrypto, crypto, "vault_1", 1),
-			ACCOUNT_ID,
-		);
-
-		const payload = {
-			ciphertext: "not-read-by-moveItem",
-			iv: "aXY=",
-			algorithm: "AES-GCM",
-			encryptionVersion: 2,
-			encryptedByUserId: USER_ID,
+		const vaultKeyOf = async (vaultId: string) => {
+			const key = await vaultCrypto.getVaultKey({
+				vaultId,
+				accountId: ACCOUNT_ID,
+				userId: USER_ID,
+			});
+			if (!key) throw new Error("Missing test vault key");
+			return key;
 		};
-
-		await repo.moveItem("item_1", "vault_2", payload, { title: "Item" });
-
-		expect(repo.getById("item_1")?.vaultId).toBe("vault_2");
-		expect(repo.getById("item_1")?.version).toBe(2);
-	});
-
-	// The caller seals the payload against the item version it read, then awaits
-	// account resolution, key unwrapping and re-encryption. An inbound sync event
-	// landing in that window bumps the stored version, so a context re-derived at
-	// write time no longer matches the sealed one. Moving an item back into the
-	// vault it just came from is the common way to hit this: the first move's
-	// server echo arrives while the second move is still in flight.
-	it("survives a concurrent version bump between sealing and writing", async () => {
-		const { repo, vaultCrypto, crypto } = await setup();
-		await repo.upsertEncrypted(
-			await cachedItem(vaultCrypto, crypto, "vault_1", 1),
-			ACCOUNT_ID,
-		);
-
-		const payload = {
-			ciphertext: "not-read-by-moveItem",
-			iv: "aXY=",
-			algorithm: "AES-GCM",
-			encryptionVersion: 2,
-			encryptedByUserId: USER_ID,
+		const file = {
+			base64File: "ZmlsZQ==",
+			name: "secret.txt",
+			contentType: "text/plain",
 		};
-
+		const scope = {
+			vaultId: "vault_1",
+			blobVaultId: "vault_1",
+			attachmentId: "attachment_1",
+			userId: USER_ID,
+			envelopeVersion: 1,
+		};
+		const envelope = await createAttachmentKeyEnvelope(
+			vaultCrypto,
+			await vaultKeyOf("vault_1"),
+			scope,
+		);
+		const { blobEnvelope, ...metadata } = await encryptAttachmentParts(
+			vaultCrypto,
+			envelope.key,
+			scope,
+			file,
+		);
 		await repo.upsertEncrypted(
-			await cachedItem(vaultCrypto, crypto, "vault_1", 2),
+			{
+				...(await cachedItem(vaultCrypto, crypto, "vault_1", 1)),
+				attachments: [
+					{
+						id: "attachment_1",
+						itemId: "item_1",
+						vaultId: "vault_1",
+						blobVaultId: "vault_1",
+						storageKey: "object_1",
+						fileSize: 4,
+						uploadedBy: USER_ID,
+						createdAt: "2026-08-01T00:00:00.000Z",
+						...envelope.encryptedAttachmentKey,
+						...metadata,
+					},
+				],
+			},
 			ACCOUNT_ID,
 		);
 
-		await repo.moveItem("item_1", "vault_2", payload, { title: "Item" });
-
-		expect(repo.getById("item_1")?.vaultId).toBe("vault_2");
+		for (const [source, target] of [
+			["vault_1", "vault_2"],
+			["vault_2", "vault_1"],
+		] as const) {
+			await move(repo, source, target);
+			const attachment = repo.getById("item_1")?.attachments?.[0];
+			if (!attachment) throw new Error("The moved Item lost its file");
+			expect(attachment).toMatchObject({
+				vaultId: target,
+				blobVaultId: "vault_1",
+				storageKey: "object_1",
+			});
+			const moved = storedAttachmentScope(attachment);
+			const key = await unwrapAttachmentKey(
+				vaultCrypto,
+				await vaultKeyOf(target),
+				moved,
+				attachment,
+			);
+			expect(
+				await decryptAttachmentParts(vaultCrypto, key, moved, {
+					...attachment,
+					blobEnvelope,
+				}),
+			).toEqual(file);
+		}
 	});
 });

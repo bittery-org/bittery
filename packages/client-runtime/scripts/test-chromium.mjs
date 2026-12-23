@@ -5,12 +5,9 @@ import { join } from "node:path";
 
 const allSuites = [
 	"tests/web-device-timer.chromium.test.ts",
-	"tests/web-account-lease.chromium.test.ts",
 	"tests/web-binary-transfer.chromium.test.ts",
 	"tests/web-attachment-download-sink.chromium.test.ts",
 	"tests/web-attachment-upload.chromium.test.ts",
-	"tests/web-attachment-artifact-recovery.chromium.test.ts",
-	"tests/web-attachment-sweep-close.chromium.test.ts",
 	"tests/opfs-upload-spool.chromium.test.ts",
 	"tests/web-vault-image-artifact.chromium.test.ts",
 	"tests/web-vault-image-http.chromium.test.ts",
@@ -25,13 +22,6 @@ const selectors = new Map([
 		["tests/web-attachment-download-sink.chromium.test.ts"],
 	],
 	["attachment-upload", ["tests/web-attachment-upload.chromium.test.ts"]],
-	[
-		"attachment-artifact",
-		[
-			"tests/web-attachment-artifact-recovery.chromium.test.ts",
-			"tests/web-attachment-sweep-close.chromium.test.ts",
-		],
-	],
 	["vault-image-artifact", ["tests/web-vault-image-artifact.chromium.test.ts"]],
 	["vault-image-http", ["tests/web-vault-image-http.chromium.test.ts"]],
 	["create-vault", ["tests/web-create-vault.chromium.test.ts"]],
@@ -46,7 +36,7 @@ const suites =
 
 if (suites === undefined) {
 	console.error(
-		"Usage: node ./scripts/test-chromium.mjs [device-timer|binary-transfer|attachment-download-sink|attachment-upload|attachment-artifact|vault-image-artifact|vault-image-http|create-vault]",
+		"Usage: node ./scripts/test-chromium.mjs [device-timer|binary-transfer|attachment-download-sink|attachment-upload|vault-image-artifact|vault-image-http|create-vault]",
 	);
 	process.exit(2);
 }
@@ -57,8 +47,6 @@ if (
 		[
 			"tests/web-device-timer.chromium.test.ts",
 			"tests/web-attachment-upload.chromium.test.ts",
-			"tests/web-attachment-artifact-recovery.chromium.test.ts",
-			"tests/web-attachment-sweep-close.chromium.test.ts",
 			"tests/web-create-vault.chromium.test.ts",
 		].includes(suite),
 	)

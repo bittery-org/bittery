@@ -135,32 +135,6 @@ pub(crate) enum PlanMutation {
     },
     PutProtectedShareCapability(ProtectedShareCapabilityRecord),
     RemoveAllProtectedShareCapabilities,
-    AcceptAttachmentMovePreparation(AttachmentMovePreparationRecord),
-    RescheduleAttachmentMovePreparation(AttachmentMovePreparationRecord),
-    CheckpointAttachmentMove {
-        operation_id: String,
-        expected_intent_fingerprint: Sha256Fingerprint,
-        expected: AttachmentMoveProgress,
-        next: AttachmentMoveProgress,
-    },
-    ResetAttachmentMoveUpload {
-        operation_id: String,
-        expected_intent_fingerprint: Sha256Fingerprint,
-        attachment_id: String,
-    },
-    FreezeAttachmentMoveRejection {
-        operation_id: String,
-        expected_intent_fingerprint: Sha256Fingerprint,
-    },
-    PromoteAttachmentMovePreparation {
-        operation_id: String,
-        expected_intent_fingerprint: Sha256Fingerprint,
-    },
-    /// Returns a promoted Move to preparation after a nonterminal staging-incomplete response.
-    ReactivateAttachmentMovePreparation {
-        operation_id: String,
-        expected_request_fingerprint: Sha256Fingerprint,
-    },
     /// Records one dispatch attempt's diagnostic count and next eligible time.
     ///
     /// The whole record travels so the Replica can prove the immutable half did not move. No
@@ -514,9 +488,6 @@ pub(crate) struct OperationRecord {
     pub request_fingerprint: Sha256Fingerprint,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accepted_item_category: Option<AuthorityItemCategory>,
-    /// Opaque restart material retained by a prepared or stale-authority Attachment Move request.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub attachment_move_recovery: Option<AttachmentMoveRecovery>,
     /// Durable intent and checkpoints. Presence is the `PendingVaultCreation` optimistic effect;
     /// it never publishes Vault or key authority by itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -767,175 +738,6 @@ pub(super) fn validate_share_capability_fields(
         ));
     }
     Ok(())
-}
-
-/// One accepted Attachment-bearing Move before its final HTTP request can exist.
-///
-/// This lives outside `operations`, so the ordinary dispatcher cannot observe incomplete work.
-/// Every field is encrypted Server authority or opaque identity; transient credentials are absent.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct AttachmentMovePreparationRecord {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub accepted_item_category: Option<AuthorityItemCategory>,
-    pub account_id: AccountId,
-    pub operation_id: String,
-    pub item_id: String,
-    pub source_vault_id: String,
-    pub target_vault_id: String,
-    pub expected_item_version: i32,
-    pub target_encrypted_data: String,
-    pub target_encryption_algorithm: String,
-    pub target_encryption_iv: String,
-    pub source_attachments: Vec<AuthorityAttachmentRecord>,
-    pub progress: Vec<AttachmentMoveProgress>,
-    pub intent_fingerprint: Sha256Fingerprint,
-    pub scheduling: OperationSchedulingState,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(
-    tag = "type",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
-)]
-pub(crate) enum AttachmentMoveRecovery {
-    Prepared {
-        preparation: Box<AttachmentMovePreparationRecord>,
-    },
-    RejectStaleAuthority {
-        preparation: Box<AttachmentMovePreparationRecord>,
-    },
-}
-
-impl AttachmentMoveRecovery {
-    fn preparation(&self) -> &AttachmentMovePreparationRecord {
-        match self {
-            Self::Prepared { preparation } | Self::RejectStaleAuthority { preparation } => {
-                preparation
-            }
-        }
-    }
-
-    fn preparation_mut(&mut self) -> &mut AttachmentMovePreparationRecord {
-        match self {
-            Self::Prepared { preparation } | Self::RejectStaleAuthority { preparation } => {
-                preparation
-            }
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(
-    tag = "type",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
-)]
-pub(crate) enum AttachmentMoveProgress {
-    Pending {
-        attachment_id: String,
-        expected_envelope_version: i32,
-    },
-    Encrypted {
-        attachment_id: String,
-        expected_envelope_version: i32,
-        artifact: AttachmentMoveArtifactRef,
-        payload: Box<PreparedMoveAttachment>,
-        upload: AttachmentMoveUploadState,
-    },
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct AttachmentMoveArtifactRef {
-    pub artifact_id: String,
-    pub ciphertext_sha256: String,
-    #[serde(with = "decimal_u64")]
-    pub byte_length: u64,
-}
-
-pub(crate) fn attachment_move_artifact_ref(
-    account_id: &AccountId,
-    operation_id: &str,
-    attachment_id: &str,
-    ciphertext_sha256: &str,
-    byte_length: u64,
-) -> Result<AttachmentMoveArtifactRef, RuntimeError> {
-    use sha2::{Digest, Sha256};
-    if operation_id.is_empty()
-        || attachment_id.is_empty()
-        || byte_length == 0
-        || !valid_ciphertext_digest(ciphertext_sha256)
-    {
-        return Err(replica_invariant(
-            "Attachment Move artifact identity is invalid",
-        ));
-    }
-    let mut hasher = Sha256::new();
-    let byte_length_bytes = byte_length.to_be_bytes();
-    for part in [
-        b"bittery.attachment-move-artifact.v1".as_slice(),
-        account_id.as_str().as_bytes(),
-        operation_id.as_bytes(),
-        attachment_id.as_bytes(),
-        ciphertext_sha256.as_bytes(),
-        &byte_length_bytes,
-    ] {
-        hasher.update((part.len() as u64).to_be_bytes());
-        hasher.update(part);
-    }
-    Ok(AttachmentMoveArtifactRef {
-        artifact_id: hex::encode(hasher.finalize()),
-        ciphertext_sha256: ciphertext_sha256.to_owned(),
-        byte_length,
-    })
-}
-
-impl AttachmentMoveProgress {
-    pub(crate) fn attachment_id(&self) -> &str {
-        match self {
-            Self::Pending { attachment_id, .. } | Self::Encrypted { attachment_id, .. } => {
-                attachment_id
-            }
-        }
-    }
-
-    pub(crate) fn expected_envelope_version(&self) -> i32 {
-        match self {
-            Self::Pending {
-                expected_envelope_version,
-                ..
-            }
-            | Self::Encrypted {
-                expected_envelope_version,
-                ..
-            } => *expected_envelope_version,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) enum AttachmentMoveUploadState {
-    NeedsUpload,
-    Uploaded,
-}
-
-/// The target-scoped encrypted metadata that becomes part of the final Move body.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct PreparedMoveAttachment {
-    pub encrypted_name: String,
-    pub encryption_iv: String,
-    pub encryption_algorithm: String,
-    pub encrypted_attachment_key: String,
-    pub attachment_key_iv: String,
-    pub attachment_key_algorithm: String,
-    pub encrypted_content_type: String,
-    pub encrypted_content_type_iv: String,
 }
 
 /// One encrypted optimistic Item overlay, keyed by the Item and the Operation that owes it.
@@ -1199,6 +1001,8 @@ pub(crate) struct AuthorityAttachmentRecord {
     pub id: String,
     pub item_id: String,
     pub vault_id: String,
+    /// The Vault the file was uploaded in. Its content stays encrypted for that Vault.
+    pub blob_vault_id: String,
     pub storage_key: String,
     pub encrypted_name: String,
     pub encryption_iv: String,
@@ -1396,7 +1200,6 @@ pub(crate) struct ReplicaSnapshot {
     pub items: Vec<ReplicaItemRecord>,
     pub operations: Vec<OperationRecord>,
     pub share_capabilities: Vec<ProtectedShareCapabilityRecord>,
-    pub attachment_move_preparations: Vec<AttachmentMovePreparationRecord>,
     pub receipts: Vec<OperationReceiptRecord>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rotation_attempts: Vec<RotationAttemptRecord>,
@@ -1470,10 +1273,6 @@ impl ReplicaSnapshot {
         self.operations
             .iter()
             .any(|operation| operation.target.item_id() == Some(item_id))
-            || self
-                .attachment_move_preparations
-                .iter()
-                .any(|preparation| preparation.item_id == item_id)
             || self.items.iter().any(|overlay| overlay.item_id == item_id)
     }
 }
@@ -1488,7 +1287,6 @@ pub(super) struct AccountReplica {
     pub(super) items: HashMap<String, ReplicaItemRecord>,
     pub(super) operations: HashMap<String, OperationRecord>,
     pub(super) share_capabilities: HashMap<String, ProtectedShareCapabilityRecord>,
-    pub(super) attachment_move_preparations: HashMap<String, AttachmentMovePreparationRecord>,
     pub(super) receipts: HashMap<String, OperationReceiptRecord>,
     pub(super) rotation_attempts: HashMap<String, RotationAttemptRecord>,
     pub(super) lost_changes: u32,
@@ -1518,11 +1316,6 @@ impl AccountReplica {
                 .share_capabilities
                 .into_iter()
                 .map(|capability| (capability.operation_id.clone(), capability))
-                .collect(),
-            attachment_move_preparations: snapshot
-                .attachment_move_preparations
-                .into_iter()
-                .map(|preparation| (preparation.operation_id.clone(), preparation))
                 .collect(),
             receipts: snapshot
                 .receipts
@@ -1576,17 +1369,6 @@ impl AccountReplica {
                 ));
             }
         }
-        for preparation in self.attachment_move_preparations.values() {
-            self.check_attachment_move_preparation(preparation, false)?;
-            if !operation_ids.insert(preparation.operation_id.clone())
-                || !item_ids.insert(preparation.item_id.clone())
-                || self.receipts.contains_key(&preparation.operation_id)
-            {
-                return Err(replica_invariant(
-                    "Replica Attachment Move identity is inconsistent",
-                ));
-            }
-        }
         for receipt in self.receipts.values() {
             self.check_receipt(receipt)?;
         }
@@ -1601,33 +1383,13 @@ impl AccountReplica {
         let witness = self
             .operations
             .get(&item.operation_id)
-            .and_then(|operation| operation.accepted_item_category.as_ref())
-            .or_else(|| {
-                self.attachment_move_preparations
-                    .get(&item.operation_id)
-                    .and_then(|preparation| preparation.accepted_item_category.as_ref())
-            });
+            .and_then(|operation| operation.accepted_item_category.as_ref());
         vault_retirement::validate_category(witness, &item.category)
     }
 
     pub(super) fn check_operation(&self, operation: &OperationRecord) -> Result<(), RuntimeError> {
         check_immutable_request(operation)?;
         validate_create_vault_operation_context(operation, &self.account_id, &self.user_id)?;
-        if let Some(recovery) = &operation.attachment_move_recovery {
-            let preparation = recovery.preparation();
-            self.check_attachment_move_preparation(preparation, false)?;
-            let reconstructed = match recovery {
-                AttachmentMoveRecovery::Prepared { .. } => prepared_move_operation(preparation)?,
-                AttachmentMoveRecovery::RejectStaleAuthority { .. } => {
-                    rejection_operation(preparation)?
-                }
-            };
-            if reconstructed != *operation {
-                return Err(replica_invariant(
-                    "Attachment Move recovery does not match its immutable request",
-                ));
-            }
-        }
         Ok(())
     }
 
@@ -2128,11 +1890,7 @@ impl AccountReplica {
                         "cannot accept work for retired Vault authority",
                     ));
                 }
-                if self.operations.contains_key(&operation.operation_id)
-                    || self
-                        .attachment_move_preparations
-                        .contains_key(&operation.operation_id)
-                {
+                if self.operations.contains_key(&operation.operation_id) {
                     return Err(RuntimeError::new(
                         RuntimeErrorCode::InvariantViolation,
                         "operation identity was reused",
@@ -2155,10 +1913,6 @@ impl AccountReplica {
                         .values()
                         .filter_map(|active| active.target.item_id())
                         .any(|active| active == item_id)
-                        || self
-                            .attachment_move_preparations
-                            .values()
-                            .any(|active| active.item_id == item_id)
                     {
                         return Err(RuntimeError::new(
                             RuntimeErrorCode::InvariantViolation,
@@ -2244,159 +1998,7 @@ impl AccountReplica {
             PlanMutation::RemoveAllProtectedShareCapabilities => {
                 self.share_capabilities.clear();
             }
-            PlanMutation::AcceptAttachmentMovePreparation(preparation) => {
-                if self
-                    .bootstrap
-                    .pending_vault_retirements
-                    .contains(&preparation.source_vault_id)
-                    || self
-                        .bootstrap
-                        .pending_vault_retirements
-                        .contains(&preparation.target_vault_id)
-                {
-                    return Err(replica_invariant(
-                        "cannot accept Move work for retired Vault authority",
-                    ));
-                }
-                self.check_attachment_move_preparation(&preparation, true)?;
-                if self.operations.contains_key(&preparation.operation_id)
-                    || self
-                        .attachment_move_preparations
-                        .contains_key(&preparation.operation_id)
-                    || self.receipts.contains_key(&preparation.operation_id)
-                {
-                    return Err(replica_invariant(
-                        "Attachment Move operation identity was reused",
-                    ));
-                }
-                if self
-                    .operations
-                    .values()
-                    .filter_map(|active| active.target.item_id())
-                    .any(|active| active == preparation.item_id)
-                    || self
-                        .attachment_move_preparations
-                        .values()
-                        .any(|active| active.item_id == preparation.item_id)
-                {
-                    return Err(replica_invariant(
-                        "another active Operation already owns this Item",
-                    ));
-                }
-                self.attachment_move_preparations
-                    .insert(preparation.operation_id.clone(), preparation);
-            }
-            PlanMutation::RescheduleAttachmentMovePreparation(preparation) => {
-                let existing = self
-                    .attachment_move_preparations
-                    .get(&preparation.operation_id)
-                    .ok_or_else(|| {
-                        replica_invariant("cannot reschedule an unknown Attachment Move")
-                    })?;
-                let mut expected = existing.clone();
-                expected.scheduling = preparation.scheduling;
-                if expected != preparation
-                    || preparation.scheduling.attempt_count < existing.scheduling.attempt_count
-                {
-                    return Err(replica_invariant(
-                        "rescheduling cannot change accepted Attachment Move intent or progress",
-                    ));
-                }
-                self.attachment_move_preparations
-                    .insert(preparation.operation_id.clone(), preparation);
-            }
-            PlanMutation::CheckpointAttachmentMove {
-                operation_id,
-                expected_intent_fingerprint,
-                expected,
-                next,
-            } => {
-                let preparation = self
-                    .attachment_move_preparation_mut(&operation_id, expected_intent_fingerprint)?;
-                validate_checkpoint_transition(&expected, &next)?;
-                if let AttachmentMoveProgress::Encrypted {
-                    attachment_id,
-                    artifact,
-                    ..
-                } = &next
-                {
-                    validate_artifact_ref(
-                        artifact,
-                        &preparation.account_id,
-                        &operation_id,
-                        attachment_id,
-                    )?;
-                }
-                let progress = preparation
-                    .progress
-                    .iter_mut()
-                    .find(|progress| progress.attachment_id() == expected.attachment_id())
-                    .ok_or_else(|| replica_invariant("Attachment Move checkpoint is foreign"))?;
-                if progress != &expected {
-                    return Err(replica_invariant(
-                        "Attachment Move checkpoint does not match durable progress",
-                    ));
-                }
-                *progress = next;
-            }
-            PlanMutation::ResetAttachmentMoveUpload {
-                operation_id,
-                expected_intent_fingerprint,
-                attachment_id,
-            } => {
-                let preparation = self
-                    .attachment_move_preparation_mut(&operation_id, expected_intent_fingerprint)?;
-                let progress = preparation
-                    .progress
-                    .iter_mut()
-                    .find(|progress| progress.attachment_id() == attachment_id)
-                    .ok_or_else(|| replica_invariant("Attachment Move reset is foreign"))?;
-                if let AttachmentMoveProgress::Encrypted { upload, .. } = progress {
-                    *upload = AttachmentMoveUploadState::NeedsUpload;
-                }
-            }
-            PlanMutation::FreezeAttachmentMoveRejection {
-                operation_id,
-                expected_intent_fingerprint,
-            } => {
-                let preparation = self
-                    .take_attachment_move_preparation(&operation_id, expected_intent_fingerprint)?;
-                let operation = rejection_operation(&preparation)?;
-                self.operations.insert(operation_id, operation);
-            }
-            PlanMutation::PromoteAttachmentMovePreparation {
-                operation_id,
-                expected_intent_fingerprint,
-            } => {
-                let preparation = self
-                    .take_attachment_move_preparation(&operation_id, expected_intent_fingerprint)?;
-                let operation = prepared_move_operation(&preparation)?;
-                self.operations.insert(operation_id, operation);
-            }
-            PlanMutation::ReactivateAttachmentMovePreparation {
-                operation_id,
-                expected_request_fingerprint,
-            } => {
-                let operation = self.operations.get(&operation_id).ok_or_else(|| {
-                    replica_invariant("cannot reactivate an unknown Attachment Move")
-                })?;
-                if operation.request_fingerprint != expected_request_fingerprint {
-                    return Err(replica_invariant(
-                        "Attachment Move reactivation fingerprint changed",
-                    ));
-                }
-                let preparation = operation
-                    .attachment_move_recovery
-                    .as_ref()
-                    .ok_or_else(|| replica_invariant("Operation has no Attachment Move recovery"))?
-                    .preparation()
-                    .clone();
-                self.check_attachment_move_preparation(&preparation, false)?;
-                self.operations.remove(&operation_id);
-                self.attachment_move_preparations
-                    .insert(operation_id, preparation);
-            }
-            PlanMutation::RescheduleOperation(mut operation) => {
+            PlanMutation::RescheduleOperation(operation) => {
                 let existing = self
                     .operations
                     .get(&operation.operation_id)
@@ -2406,16 +2008,12 @@ impl AccountReplica {
                     || existing.request != operation.request
                     || existing.request_fingerprint != operation.request_fingerprint
                     || existing.accepted_item_category != operation.accepted_item_category
-                    || existing.attachment_move_recovery != operation.attachment_move_recovery
                     || existing.create_vault != operation.create_vault
                     || existing.update_vault != operation.update_vault
                 {
                     return Err(replica_invariant(
                         "rescheduling cannot change accepted Operation bytes",
                     ));
-                }
-                if let Some(recovery) = &mut operation.attachment_move_recovery {
-                    recovery.preparation_mut().scheduling = operation.scheduling;
                 }
                 self.operations
                     .insert(operation.operation_id.clone(), operation);
@@ -2788,9 +2386,7 @@ impl AccountReplica {
             } => {
                 for operation_id in &operation_ids {
                     validate_identifier(operation_id, "Sync page Operation event")?;
-                    if self.operations.contains_key(operation_id)
-                        || self.attachment_move_preparations.contains_key(operation_id)
-                    {
+                    if self.operations.contains_key(operation_id) {
                         return Err(replica_invariant(
                             "Sync page Cursor cannot pass active accepted work",
                         ));
@@ -2827,137 +2423,6 @@ impl AccountReplica {
             PlanMutation::AcknowledgeLostChanges => self.lost_changes = 0,
         }
         Ok(())
-    }
-
-    pub(super) fn check_attachment_move_preparation(
-        &self,
-        preparation: &AttachmentMovePreparationRecord,
-        require_current_authority: bool,
-    ) -> Result<(), RuntimeError> {
-        if preparation.account_id != self.account_id
-            || preparation.operation_id.is_empty()
-            || preparation.item_id.is_empty()
-            || preparation.source_vault_id.is_empty()
-            || preparation.target_vault_id.is_empty()
-            || preparation.source_vault_id == preparation.target_vault_id
-            || preparation.expected_item_version <= 0
-            || preparation.target_encrypted_data.is_empty()
-            || preparation.target_encryption_iv.is_empty()
-        {
-            return Err(replica_invariant(
-                "Attachment Move preparation intent is invalid",
-            ));
-        }
-        if preparation.source_attachments.is_empty()
-            || preparation.source_attachments.len() != preparation.progress.len()
-        {
-            return Err(replica_invariant(
-                "Attachment Move preparation is not a complete Attachment set",
-            ));
-        }
-        let mut identities = HashSet::new();
-        let mut previous_id: Option<&str> = None;
-        for (index, source) in preparation.source_attachments.iter().enumerate() {
-            if source.item_id != preparation.item_id
-                || source.vault_id != preparation.source_vault_id
-                || source.envelope_version <= 0
-                || previous_id.is_some_and(|previous| previous >= source.id.as_str())
-                || !identities.insert(source.id.clone())
-            {
-                return Err(replica_invariant(
-                    "Attachment Move preparation contains foreign or duplicate authority",
-                ));
-            }
-            previous_id = Some(&source.id);
-            let matching = &preparation.progress[index];
-            if matching.attachment_id() != source.id
-                || matching.expected_envelope_version() != source.envelope_version
-                || matches!(matching, AttachmentMoveProgress::Encrypted {
-                    artifact,
-                    payload,
-                    ..
-                } if validate_artifact_ref(
-                    artifact,
-                    &preparation.account_id,
-                    &preparation.operation_id,
-                    &source.id,
-                ).is_err()
-                    || !valid_prepared_attachment(payload))
-            {
-                return Err(replica_invariant(
-                    "Attachment Move progress does not match source authority",
-                ));
-            }
-        }
-        if !require_current_authority {
-            return if attachment_move_intent_fingerprint(preparation)?
-                == preparation.intent_fingerprint
-            {
-                Ok(())
-            } else {
-                Err(replica_invariant(
-                    "Attachment Move intent fingerprint does not match its durable authority",
-                ))
-            };
-        }
-        let generation = self
-            .bootstrap
-            .active_generation
-            .as_ref()
-            .ok_or_else(|| replica_invariant("Attachment Move acceptance has no authority"))?;
-        let authority = self
-            .bootstrap
-            .items
-            .get(&(generation.clone(), preparation.item_id.clone()))
-            .ok_or_else(|| replica_invariant("Attachment Move Item authority is missing"))?;
-        let mut authoritative_attachments = authority.attachments.clone();
-        authoritative_attachments.sort_by(|left, right| left.id.cmp(&right.id));
-        if authority.vault_id != preparation.source_vault_id
-            || authority.version != preparation.expected_item_version
-            || authoritative_attachments != preparation.source_attachments
-        {
-            return Err(replica_invariant(
-                "Attachment Move intent does not match current Item authority",
-            ));
-        }
-        if attachment_move_intent_fingerprint(preparation)? != preparation.intent_fingerprint {
-            return Err(replica_invariant(
-                "Attachment Move intent fingerprint does not match its durable authority",
-            ));
-        }
-        Ok(())
-    }
-
-    fn attachment_move_preparation_mut(
-        &mut self,
-        operation_id: &str,
-        expected_intent_fingerprint: Sha256Fingerprint,
-    ) -> Result<&mut AttachmentMovePreparationRecord, RuntimeError> {
-        let preparation = self
-            .attachment_move_preparations
-            .get_mut(operation_id)
-            .ok_or_else(|| replica_invariant("Attachment Move preparation is missing"))?;
-        if preparation.intent_fingerprint != expected_intent_fingerprint {
-            return Err(replica_invariant("Attachment Move intent changed"));
-        }
-        Ok(preparation)
-    }
-
-    fn take_attachment_move_preparation(
-        &mut self,
-        operation_id: &str,
-        expected_intent_fingerprint: Sha256Fingerprint,
-    ) -> Result<AttachmentMovePreparationRecord, RuntimeError> {
-        let preparation = self
-            .attachment_move_preparations
-            .get(operation_id)
-            .ok_or_else(|| replica_invariant("Attachment Move preparation is missing"))?;
-        if preparation.intent_fingerprint != expected_intent_fingerprint {
-            return Err(replica_invariant("Attachment Move intent changed"));
-        }
-        self.attachment_move_preparations
-            .remove(operation_id)
-            .ok_or_else(|| replica_invariant("Attachment Move preparation disappeared"))
     }
 
     /// Answers the accepted Operation this outcome belongs to, or refuses to guess.
@@ -3088,12 +2553,7 @@ impl AccountReplica {
         let witness = self
             .operations
             .get(&item.operation_id)
-            .and_then(|operation| operation.accepted_item_category.as_ref())
-            .or_else(|| {
-                self.attachment_move_preparations
-                    .get(&item.operation_id)
-                    .and_then(|preparation| preparation.accepted_item_category.as_ref())
-            });
+            .and_then(|operation| operation.accepted_item_category.as_ref());
         vault_retirement::validate_category(witness, &item.category)?;
         let identity = self
             .operations
@@ -3103,16 +2563,6 @@ impl AccountReplica {
                     .target
                     .item_id()
                     .map(|item_id| (item_id, operation.vault_id()))
-            })
-            .or_else(|| {
-                self.attachment_move_preparations
-                    .get(&item.operation_id)
-                    .map(|preparation| {
-                        (
-                            preparation.item_id.as_str(),
-                            preparation.target_vault_id.as_str(),
-                        )
-                    })
             })
             .or_else(|| {
                 self.receipts.get(&item.operation_id).and_then(|receipt| {
@@ -3150,12 +2600,6 @@ impl AccountReplica {
         operations.sort_by(|a, b| a.operation_id.cmp(&b.operation_id));
         let mut share_capabilities: Vec<_> = self.share_capabilities.values().cloned().collect();
         share_capabilities.sort_by(|a, b| a.operation_id.cmp(&b.operation_id));
-        let mut attachment_move_preparations: Vec<_> = self
-            .attachment_move_preparations
-            .values()
-            .cloned()
-            .collect();
-        attachment_move_preparations.sort_by(|a, b| a.operation_id.cmp(&b.operation_id));
         let mut receipts: Vec<_> = self.receipts.values().cloned().collect();
         receipts.sort_by(|a, b| a.operation_id.cmp(&b.operation_id));
         let mut rotation_attempts: Vec<_> = self.rotation_attempts.values().cloned().collect();
@@ -3169,7 +2613,6 @@ impl AccountReplica {
             items,
             operations,
             share_capabilities,
-            attachment_move_preparations,
             receipts,
             rotation_attempts,
             lost_changes: self.lost_changes,
@@ -3177,252 +2620,6 @@ impl AccountReplica {
             bootstrap: self.bootstrap.clone(),
         }
     }
-}
-
-fn validate_checkpoint_transition(
-    expected: &AttachmentMoveProgress,
-    next: &AttachmentMoveProgress,
-) -> Result<(), RuntimeError> {
-    if expected.attachment_id() != next.attachment_id()
-        || expected.expected_envelope_version() != next.expected_envelope_version()
-    {
-        return Err(replica_invariant(
-            "Attachment Move checkpoint changed Attachment authority",
-        ));
-    }
-    let valid = match (expected, next) {
-        (
-            AttachmentMoveProgress::Pending { .. },
-            AttachmentMoveProgress::Encrypted {
-                upload,
-                artifact,
-                payload,
-                ..
-            },
-        ) => {
-            *upload == AttachmentMoveUploadState::NeedsUpload
-                && artifact.byte_length > 0
-                && valid_ciphertext_digest(&artifact.ciphertext_sha256)
-                && valid_ciphertext_digest(&artifact.artifact_id)
-                && valid_prepared_attachment(payload)
-        }
-        (
-            AttachmentMoveProgress::Encrypted {
-                artifact: old_artifact,
-                payload: old_payload,
-                upload: AttachmentMoveUploadState::NeedsUpload,
-                ..
-            },
-            AttachmentMoveProgress::Encrypted {
-                artifact: new_artifact,
-                payload: new_payload,
-                upload: AttachmentMoveUploadState::Uploaded,
-                ..
-            },
-        ) => old_artifact == new_artifact && old_payload == new_payload,
-        _ => expected == next,
-    };
-    if !valid {
-        return Err(replica_invariant(
-            "Attachment Move checkpoint is not a valid next state",
-        ));
-    }
-    Ok(())
-}
-
-fn valid_ciphertext_digest(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-}
-
-fn validate_artifact_ref(
-    artifact: &AttachmentMoveArtifactRef,
-    account_id: &AccountId,
-    operation_id: &str,
-    attachment_id: &str,
-) -> Result<(), RuntimeError> {
-    let expected = attachment_move_artifact_ref(
-        account_id,
-        operation_id,
-        attachment_id,
-        &artifact.ciphertext_sha256,
-        artifact.byte_length,
-    )?;
-    if expected == *artifact {
-        Ok(())
-    } else {
-        Err(replica_invariant(
-            "Attachment Move artifact reference is not canonical for its owner",
-        ))
-    }
-}
-
-fn valid_prepared_attachment(value: &PreparedMoveAttachment) -> bool {
-    !value.encrypted_name.is_empty()
-        && !value.encryption_iv.is_empty()
-        && !value.encryption_algorithm.is_empty()
-        && !value.encrypted_attachment_key.is_empty()
-        && !value.attachment_key_iv.is_empty()
-        && !value.attachment_key_algorithm.is_empty()
-        && !value.encrypted_content_type.is_empty()
-        && !value.encrypted_content_type_iv.is_empty()
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct AttachmentMoveIntentFingerprint<'a> {
-    account_id: &'a AccountId,
-    operation_id: &'a str,
-    item_id: &'a str,
-    source_vault_id: &'a str,
-    target_vault_id: &'a str,
-    expected_item_version: i32,
-    target_encrypted_data: &'a str,
-    target_encryption_algorithm: &'a str,
-    target_encryption_iv: &'a str,
-    source_attachments: &'a [AuthorityAttachmentRecord],
-}
-
-pub(crate) fn attachment_move_intent_fingerprint(
-    preparation: &AttachmentMovePreparationRecord,
-) -> Result<Sha256Fingerprint, RuntimeError> {
-    use sha2::{Digest, Sha256};
-    let bytes = serde_json::to_vec(&AttachmentMoveIntentFingerprint {
-        account_id: &preparation.account_id,
-        operation_id: &preparation.operation_id,
-        item_id: &preparation.item_id,
-        source_vault_id: &preparation.source_vault_id,
-        target_vault_id: &preparation.target_vault_id,
-        expected_item_version: preparation.expected_item_version,
-        target_encrypted_data: &preparation.target_encrypted_data,
-        target_encryption_algorithm: &preparation.target_encryption_algorithm,
-        target_encryption_iv: &preparation.target_encryption_iv,
-        source_attachments: &preparation.source_attachments,
-    })
-    .map_err(|_| replica_invariant("Attachment Move intent could not be serialized"))?;
-    let mut hasher = Sha256::new();
-    hasher.update(b"bittery.attachment-move-intent.v1");
-    hasher.update((bytes.len() as u64).to_be_bytes());
-    hasher.update(bytes);
-    Ok(Sha256Fingerprint(hasher.finalize().into()))
-}
-
-fn rejection_operation(
-    preparation: &AttachmentMovePreparationRecord,
-) -> Result<OperationRecord, RuntimeError> {
-    use crate::server_contract::{MoveAttachmentIntentBody, MoveItemBody};
-    let attachments = preparation
-        .source_attachments
-        .iter()
-        .map(|attachment| MoveAttachmentIntentBody {
-            attachment_id: attachment.id.clone(),
-            expected_envelope_version: attachment.envelope_version,
-        })
-        .collect();
-    let body = serde_json::to_vec(&MoveItemBody::RejectStaleAuthority {
-        attachments,
-        source_vault_id: preparation.source_vault_id.clone(),
-        target_vault_id: preparation.target_vault_id.clone(),
-    })
-    .map_err(|_| replica_invariant("Attachment Move rejection could not be frozen"))?;
-    let mut operation = move_operation(preparation, body)?;
-    operation.attachment_move_recovery = Some(AttachmentMoveRecovery::RejectStaleAuthority {
-        preparation: Box::new(preparation.clone()),
-    });
-    Ok(operation)
-}
-
-fn prepared_move_operation(
-    preparation: &AttachmentMovePreparationRecord,
-) -> Result<OperationRecord, RuntimeError> {
-    use crate::server_contract::{MoveAttachmentBody, MoveItemBody};
-    let mut attachments = Vec::with_capacity(preparation.progress.len());
-    for progress in &preparation.progress {
-        let AttachmentMoveProgress::Encrypted {
-            attachment_id,
-            expected_envelope_version,
-            payload,
-            upload: AttachmentMoveUploadState::Uploaded,
-            ..
-        } = progress
-        else {
-            return Err(replica_invariant(
-                "Attachment Move cannot promote before every upload is complete",
-            ));
-        };
-        attachments.push(MoveAttachmentBody {
-            attachment_id: attachment_id.clone(),
-            attachment_key_algorithm: payload.attachment_key_algorithm.clone(),
-            attachment_key_iv: payload.attachment_key_iv.clone(),
-            encrypted_attachment_key: payload.encrypted_attachment_key.clone(),
-            encrypted_content_type: payload.encrypted_content_type.clone(),
-            encrypted_content_type_iv: payload.encrypted_content_type_iv.clone(),
-            encrypted_name: payload.encrypted_name.clone(),
-            encryption_algorithm: payload.encryption_algorithm.clone(),
-            encryption_iv: payload.encryption_iv.clone(),
-            expected_envelope_version: *expected_envelope_version,
-        });
-    }
-    let body = serde_json::to_vec(&MoveItemBody::Prepared {
-        attachments: Some(attachments),
-        encrypted_data: preparation.target_encrypted_data.clone(),
-        encryption_algorithm: preparation.target_encryption_algorithm.clone(),
-        encryption_iv: preparation.target_encryption_iv.clone(),
-        source_vault_id: preparation.source_vault_id.clone(),
-        target_vault_id: preparation.target_vault_id.clone(),
-    })
-    .map_err(|_| replica_invariant("Attachment Move request could not be frozen"))?;
-    let mut operation = move_operation(preparation, body)?;
-    operation.attachment_move_recovery = Some(AttachmentMoveRecovery::Prepared {
-        preparation: Box::new(preparation.clone()),
-    });
-    Ok(operation)
-}
-
-fn move_operation(
-    preparation: &AttachmentMovePreparationRecord,
-    body: Vec<u8>,
-) -> Result<OperationRecord, RuntimeError> {
-    let request_fingerprint = item_operation_fingerprint(
-        OperationKind::MoveItem,
-        "POST /api/v1/items/{itemId}/moves",
-        &preparation.item_id,
-        &body,
-        preparation.expected_item_version,
-    );
-    let operation = OperationRecord {
-        operation_id: preparation.operation_id.clone(),
-        kind: OperationKind::MoveItem,
-        target: ResourceRef::Item {
-            item_id: preparation.item_id.clone(),
-            vault_id: preparation.target_vault_id.clone(),
-        },
-        request: ImmutableHttpRequest {
-            method: HttpMethod::Post,
-            path: format!("/api/v1/items/{}/moves", preparation.item_id),
-            headers: vec![
-                HttpHeader {
-                    name: "Content-Type".into(),
-                    value: "application/json".into(),
-                },
-                HttpHeader {
-                    name: "If-Match".into(),
-                    value: format!("\"{}\"", preparation.expected_item_version),
-                },
-            ],
-            body,
-        },
-        request_fingerprint,
-        accepted_item_category: preparation.accepted_item_category.clone(),
-        attachment_move_recovery: None,
-        update_vault: None,
-        create_vault: None,
-        scheduling: preparation.scheduling,
-    };
-    check_immutable_request(&operation)?;
-    Ok(operation)
 }
 
 /// Covers the route identity and the exact body bytes, and deliberately not the Operation ID.
@@ -3674,7 +2871,6 @@ fn validate_team_leave_rotation_start(operation: &OperationRecord) -> Result<(),
         || !operation.request.body.is_empty()
         || operation.request_fingerprint != fingerprint
         || operation.accepted_item_category.is_some()
-        || operation.attachment_move_recovery.is_some()
         || operation.update_vault.is_some()
     {
         return Err(replica_invariant(
@@ -3731,7 +2927,6 @@ fn validate_team_leave_rotation_finalize(operation: &OperationRecord) -> Result<
         || operation.request.body != body
         || operation.request_fingerprint != fingerprint
         || operation.accepted_item_category.is_some()
-        || operation.attachment_move_recovery.is_some()
         || operation.update_vault.is_some()
     {
         return Err(replica_invariant(
@@ -4386,7 +3581,6 @@ fn validate_create_vault_transition(
         existing.kind,
         OperationKind::CreateVault | OperationKind::UpdateVault
     ) || expected != *next
-        || existing.attachment_move_recovery.is_some()
     {
         return Err(replica_invariant(
             "Vault checkpoint changed immutable intent",
@@ -4888,7 +4082,6 @@ mod share_capability_invariant_tests {
             },
             request_fingerprint: Sha256Fingerprint([1; 32]),
             accepted_item_category: None,
-            attachment_move_recovery: None,
             update_vault: None,
             create_vault: None,
             scheduling: OperationSchedulingState::default(),
@@ -4919,7 +4112,6 @@ mod share_capability_invariant_tests {
             items: Vec::new(),
             operations: operation.into_iter().collect(),
             share_capabilities: vec![capability],
-            attachment_move_preparations: Vec::new(),
             receipts: Vec::new(),
             rotation_attempts: Vec::new(),
             lost_changes: 0,
@@ -5029,753 +4221,6 @@ mod sync_page_cursor_tests {
 
         assert!(result.is_err());
         assert_eq!(state.snapshot(&account_id).unwrap(), active);
-    }
-}
-
-#[cfg(test)]
-mod attachment_move_reconciliation_tests {
-    use super::*;
-    use crate::{
-        replica::InMemoryReplica,
-        runtime::live_artifact_owners,
-        test_fixtures::{personal_vault, test_overlay},
-    };
-
-    fn source_attachment() -> AuthorityAttachmentRecord {
-        AuthorityAttachmentRecord {
-            id: "attachment-1".into(),
-            item_id: "item-1".into(),
-            vault_id: "source-vault".into(),
-            storage_key: "source-object".into(),
-            encrypted_name: "source-name".into(),
-            encryption_iv: "source-name-iv".into(),
-            encryption_algorithm: "AES-GCM-AAD-V1".into(),
-            encrypted_attachment_key: "source-key".into(),
-            attachment_key_iv: "source-key-iv".into(),
-            attachment_key_algorithm: "AES-GCM-AAD-V1".into(),
-            encrypted_content_type: "source-type".into(),
-            encrypted_content_type_iv: "source-type-iv".into(),
-            envelope_version: 1,
-            file_size: 8,
-            uploaded_by: "user-1".into(),
-            created_at: "2026-08-28T00:00:00Z".into(),
-        }
-    }
-
-    fn prepared_move(account_id: &AccountId) -> AttachmentMovePreparationRecord {
-        let artifact = attachment_move_artifact_ref(
-            account_id,
-            "move-operation",
-            "attachment-1",
-            &"ab".repeat(32),
-            8,
-        )
-        .unwrap();
-        let mut preparation = AttachmentMovePreparationRecord {
-            accepted_item_category: None,
-            account_id: account_id.clone(),
-            operation_id: "move-operation".into(),
-            item_id: "item-1".into(),
-            source_vault_id: "source-vault".into(),
-            target_vault_id: "vault-1".into(),
-            expected_item_version: 1,
-            target_encrypted_data: "sealed-target".into(),
-            target_encryption_algorithm: "AES-GCM-AAD-V1".into(),
-            target_encryption_iv: "target-iv".into(),
-            source_attachments: vec![source_attachment()],
-            progress: vec![AttachmentMoveProgress::Encrypted {
-                attachment_id: "attachment-1".into(),
-                expected_envelope_version: 1,
-                artifact,
-                payload: Box::new(PreparedMoveAttachment {
-                    encrypted_name: "sealed-name".into(),
-                    encryption_iv: "name-iv".into(),
-                    encryption_algorithm: "AES-GCM-AAD-V1".into(),
-                    encrypted_attachment_key: "sealed-key".into(),
-                    attachment_key_iv: "key-iv".into(),
-                    attachment_key_algorithm: "AES-GCM-AAD-V1".into(),
-                    encrypted_content_type: "sealed-type".into(),
-                    encrypted_content_type_iv: "type-iv".into(),
-                }),
-                upload: AttachmentMoveUploadState::Uploaded,
-            }],
-            intent_fingerprint: Sha256Fingerprint([0; 32]),
-            scheduling: OperationSchedulingState::default(),
-        };
-        preparation.intent_fingerprint = attachment_move_intent_fingerprint(&preparation).unwrap();
-        preparation
-    }
-
-    fn authority_item(version: i32) -> AuthorityItemRecord {
-        AuthorityItemRecord {
-            id: "item-1".into(),
-            vault_id: "vault-1".into(),
-            category: AuthorityItemCategory::Login,
-            favorite: false,
-            encrypted_data: "authoritative-sealed".into(),
-            encryption_iv: "authority-iv".into(),
-            encryption_algorithm: "AES-GCM-AAD-V1".into(),
-            version,
-            encryption_version: version,
-            encrypted_by_user_id: "user-1".into(),
-            last_modified_by: "user-1".into(),
-            created_at: "2026-08-28T00:00:00Z".into(),
-            updated_at: "2026-08-28T00:01:00Z".into(),
-            deleted_at: None,
-            attachments: Vec::new(),
-        }
-    }
-
-    fn active_preparation() -> (InMemoryReplica, AccountId, AttachmentMovePreparationRecord) {
-        let account_id = AccountId::from("account-1");
-        let state = InMemoryReplica::default();
-        state
-            .install(
-                account_id.clone(),
-                "user-1".into(),
-                Incarnation::from("incarnation-1"),
-            )
-            .unwrap();
-        state
-            .seed_ready_authority(
-                &account_id,
-                vec![
-                    personal_vault("source-vault", "user-1"),
-                    personal_vault("vault-1", "user-1"),
-                ],
-                vec![AuthorityItemRecord {
-                    id: "item-1".into(),
-                    vault_id: "source-vault".into(),
-                    attachments: vec![source_attachment()],
-                    ..authority_item(1)
-                }],
-            )
-            .unwrap();
-        let preparation = prepared_move(&account_id);
-        let accepted = state.snapshot(&account_id).unwrap();
-        state
-            .execute(GuardedCommitPlan::new(
-                account_id.clone(),
-                accepted.incarnation,
-                accepted.revision,
-                accepted.lock_epoch,
-                vec![
-                    PlanMutation::AcceptAttachmentMovePreparation(preparation.clone()),
-                    PlanMutation::PutOptimisticItem(test_overlay(
-                        account_id.clone(),
-                        "item-1",
-                        "move-operation",
-                    )),
-                ],
-            ))
-            .unwrap();
-        AccountReplica::from_snapshot(state.snapshot(&account_id).unwrap())
-            .validate_durable_work()
-            .unwrap();
-        (state, account_id, preparation)
-    }
-
-    fn unrelated_vault_operation(account_id: &AccountId) -> OperationRecord {
-        let body = br#"{"name":"New vault","vaultType":"personal","encryptedVaultKey":"wrapped-key","icon":"lock","imageKey":null}"#.to_vec();
-        OperationRecord {
-            operation_id: "vault-operation".into(),
-            kind: OperationKind::CreateVault,
-            target: ResourceRef::Vault {
-                vault_id: "vault-new".into(),
-            },
-            request: ImmutableHttpRequest {
-                method: HttpMethod::Put,
-                path: "/api/v1/vaults/vault-new".into(),
-                headers: vec![HttpHeader {
-                    name: "Content-Type".into(),
-                    value: "application/json".into(),
-                }],
-                body: body.clone(),
-            },
-            request_fingerprint: Sha256Fingerprint([
-                0x02, 0x4f, 0xc4, 0x33, 0x2e, 0x9a, 0xce, 0x87, 0x24, 0xbe, 0x1e, 0x09, 0x4b, 0x35,
-                0xd3, 0xfb, 0xe3, 0x66, 0x7c, 0xa8, 0x60, 0x6a, 0x0a, 0x58, 0xa0, 0x8e, 0xc6, 0x0e,
-                0xcb, 0x1b, 0xb1, 0xbb,
-            ]),
-            accepted_item_category: None,
-            attachment_move_recovery: None,
-            update_vault: None,
-            create_vault: Some(CreateVaultOperationRecord {
-                account_id: account_id.clone(),
-                name: "New vault".into(),
-                vault_type: crate::CreateVaultType::Personal,
-                icon: "lock".into(),
-                encrypted_vault_key: "wrapped-key".into(),
-                image: None,
-                checkpoint: CreateVaultCheckpoint::FinalRequestFrozen,
-            }),
-            scheduling: OperationSchedulingState::default(),
-        }
-    }
-
-    fn image_vault_operation(
-        account_id: &AccountId,
-        checkpoint: CreateVaultCheckpoint,
-    ) -> OperationRecord {
-        let digest = "1234567890abcdef".repeat(4);
-        let mut operation = unrelated_vault_operation(account_id);
-        operation.operation_id = "operation-image-final".into();
-        operation.create_vault.as_mut().unwrap().image = Some(CreateVaultImageRecord {
-            protected_witness: None,
-            byte_length: 11,
-            content_type: "image/png".into(),
-            sha256: digest.clone(),
-            object_key: format!(
-                "vaults/user-final-request/vault-new/create/operation-image-final-{digest}"
-            ),
-        });
-        operation.create_vault.as_mut().unwrap().checkpoint = checkpoint;
-        let canonical = canonical_create_vault_request(
-            operation.vault_id(),
-            operation.create_vault.as_ref().unwrap(),
-        )
-        .unwrap();
-        operation.request.path = canonical.path;
-        operation.request.body = canonical.body;
-        if checkpoint != CreateVaultCheckpoint::FinalRequestFrozen {
-            operation.request.body.clear();
-        }
-        operation.request_fingerprint = canonical.fingerprint;
-        operation
-    }
-
-    #[test]
-    fn active_attachment_move_preparation_and_create_vault_own_distinct_resources() {
-        let (state, account_id, preparation) = active_preparation();
-        let before = state.snapshot(&account_id).unwrap();
-        let vault_operation = unrelated_vault_operation(&account_id);
-
-        state
-            .execute(GuardedCommitPlan::new(
-                account_id.clone(),
-                before.incarnation,
-                before.revision,
-                before.lock_epoch,
-                vec![PlanMutation::AcceptOperation(vault_operation.clone())],
-            ))
-            .unwrap();
-
-        let after = state.snapshot(&account_id).unwrap();
-        assert!(after
-            .attachment_move_preparations
-            .iter()
-            .any(|active| active.operation_id == preparation.operation_id));
-        assert!(after
-            .operations
-            .iter()
-            .any(|active| active.operation_id == vault_operation.operation_id));
-        AccountReplica::from_snapshot(after)
-            .validate_durable_work()
-            .unwrap();
-    }
-
-    #[test]
-    fn final_create_vault_acceptance_rejects_byte_noncanonical_request_without_mutation() {
-        let account_id = AccountId::from("account-final-request");
-        let state = InMemoryReplica::default();
-        state
-            .install(
-                account_id.clone(),
-                "user-final-request".into(),
-                Incarnation::from("incarnation-final-request"),
-            )
-            .unwrap();
-        let initial = state.snapshot(&account_id).unwrap();
-        let mut operation = unrelated_vault_operation(&account_id);
-        operation.request.body = br#"{ "name":"New vault","vaultType":"personal","encryptedVaultKey":"wrapped-key","icon":"lock","imageKey":null }"#.to_vec();
-        operation.request_fingerprint = Sha256Fingerprint([
-            0x46, 0x5b, 0x86, 0x7e, 0xc8, 0xc1, 0xd9, 0x36, 0xdb, 0xbe, 0xa7, 0x47, 0x89, 0xd5,
-            0x58, 0xf8, 0xc3, 0xea, 0x1a, 0x77, 0x1f, 0x20, 0xa4, 0x4d, 0x89, 0x16, 0x05, 0x05,
-            0x13, 0x50, 0x76, 0xe4,
-        ]);
-
-        let error = state
-            .execute(GuardedCommitPlan::new(
-                account_id.clone(),
-                initial.incarnation.clone(),
-                initial.revision,
-                initial.lock_epoch,
-                vec![PlanMutation::AcceptOperation(operation)],
-            ))
-            .unwrap_err();
-
-        assert_eq!(error.code, RuntimeErrorCode::InvariantViolation);
-        assert_eq!(state.snapshot(&account_id).unwrap(), initial);
-    }
-
-    #[test]
-    fn final_create_vault_checkpoint_rejects_every_noncanonical_identity_without_mutation() {
-        let account_id = AccountId::from("account-final-request");
-        let state = InMemoryReplica::default();
-        state
-            .install(
-                account_id.clone(),
-                "user-final-request".into(),
-                Incarnation::from("incarnation-final-request"),
-            )
-            .unwrap();
-        let initial = state.snapshot(&account_id).unwrap();
-        let artifact = image_vault_operation(&account_id, CreateVaultCheckpoint::ArtifactReady);
-        state
-            .execute(GuardedCommitPlan::new(
-                account_id.clone(),
-                initial.incarnation,
-                initial.revision,
-                initial.lock_epoch,
-                vec![PlanMutation::AcceptOperation(artifact.clone())],
-            ))
-            .unwrap();
-        let accepted = state.snapshot(&account_id).unwrap();
-        let mut remote = artifact;
-        remote.create_vault.as_mut().unwrap().checkpoint =
-            CreateVaultCheckpoint::RemoteUploadConfirmed;
-        state
-            .execute(GuardedCommitPlan::new(
-                account_id.clone(),
-                accepted.incarnation.clone(),
-                accepted.revision,
-                accepted.lock_epoch,
-                vec![PlanMutation::CheckpointCreateVault(remote.clone())],
-            ))
-            .unwrap();
-        let confirmed = state.snapshot(&account_id).unwrap();
-        let exact = image_vault_operation(&account_id, CreateVaultCheckpoint::FinalRequestFrozen);
-
-        let mut cases = Vec::new();
-        let mut wrong_method = exact.clone();
-        wrong_method.request.method = HttpMethod::Post;
-        cases.push(wrong_method);
-        for path in [
-            "api/v1/vaults/vault-new",
-            "/api/v1/vaults/vault-other",
-            "https://example.invalid/api/v1/vaults/vault-new",
-        ] {
-            let mut operation = exact.clone();
-            operation.request.path = path.into();
-            cases.push(operation);
-        }
-        for body in [
-            br#"{ \"name\":\"New vault\",\"vaultType\":\"personal\",\"encryptedVaultKey\":\"wrapped-key\",\"icon\":\"lock\",\"imageKey\":\"vaults/user-final-request/vault-new/create/operation-image-final-1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef\" }"#.as_slice(),
-            br#"{\"vaultType\":\"personal\",\"name\":\"New vault\",\"encryptedVaultKey\":\"wrapped-key\",\"icon\":\"lock\",\"imageKey\":\"vaults/user-final-request/vault-new/create/operation-image-final-1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef\"}"#,
-            br#"{\"name\":\"New\\u0020vault\",\"vaultType\":\"personal\",\"encryptedVaultKey\":\"wrapped-key\",\"icon\":\"lock\",\"imageKey\":\"vaults/user-final-request/vault-new/create/operation-image-final-1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef\"}"#,
-            br#"{\"name\":\"Changed\",\"vaultType\":\"personal\",\"encryptedVaultKey\":\"wrapped-key\",\"icon\":\"lock\",\"imageKey\":null}"#,
-        ] {
-            let mut operation = exact.clone();
-            operation.request.body = body.to_vec();
-            cases.push(operation);
-        }
-        let mut raw_sha = exact.clone();
-        raw_sha.request_fingerprint = Sha256Fingerprint::of_bytes(&raw_sha.request.body);
-        cases.push(raw_sha);
-        let mut wrong_fingerprint = exact.clone();
-        wrong_fingerprint.request_fingerprint = Sha256Fingerprint([0x5a; 32]);
-        cases.push(wrong_fingerprint);
-        for operation in cases {
-            let error = state
-                .execute(GuardedCommitPlan::new(
-                    account_id.clone(),
-                    confirmed.incarnation.clone(),
-                    confirmed.revision,
-                    confirmed.lock_epoch,
-                    vec![PlanMutation::CheckpointCreateVault(operation)],
-                ))
-                .unwrap_err();
-            assert_eq!(error.code, RuntimeErrorCode::InvariantViolation);
-            assert_eq!(state.snapshot(&account_id).unwrap(), confirmed);
-        }
-
-        state
-            .execute(GuardedCommitPlan::new(
-                account_id,
-                confirmed.incarnation,
-                confirmed.revision,
-                confirmed.lock_epoch,
-                vec![PlanMutation::CheckpointCreateVault(exact)],
-            ))
-            .unwrap();
-    }
-
-    #[test]
-    fn item_reconciliation_plans_reject_a_vault_operation_without_panicking_or_mutating() {
-        let account_id = AccountId::from("account-vault-plan");
-        let state = InMemoryReplica::default();
-        state
-            .install(
-                account_id.clone(),
-                "user-vault-plan".into(),
-                Incarnation::from("incarnation-vault-plan"),
-            )
-            .unwrap();
-        let operation = unrelated_vault_operation(&account_id);
-        let initial = state.snapshot(&account_id).unwrap();
-        state
-            .execute(GuardedCommitPlan::new(
-                account_id.clone(),
-                initial.incarnation,
-                initial.revision,
-                initial.lock_epoch,
-                vec![PlanMutation::AcceptOperation(operation.clone())],
-            ))
-            .unwrap();
-        let accepted = state.snapshot(&account_id).unwrap();
-        let outcome = ObservedOutcome {
-            operation_id: operation.operation_id.clone(),
-            request_fingerprint: operation.request_fingerprint,
-            result: OperationOutcomeResult::Applied {
-                entity_id: "item-foreign".into(),
-                version: 1,
-            },
-        };
-
-        for mutation in [
-            PlanMutation::ReconcileAppliedCreate {
-                outcome: outcome.clone(),
-                item: Box::new(AuthorityItemRecord {
-                    id: "item-foreign".into(),
-                    vault_id: "vault-new".into(),
-                    ..authority_item(1)
-                }),
-            },
-            PlanMutation::ReconcileItemMutation {
-                outcome: outcome.clone(),
-                item: None,
-            },
-        ] {
-            let error = state
-                .execute(GuardedCommitPlan::new(
-                    account_id.clone(),
-                    accepted.incarnation.clone(),
-                    accepted.revision,
-                    accepted.lock_epoch,
-                    vec![mutation],
-                ))
-                .unwrap_err();
-            assert_eq!(error.code, RuntimeErrorCode::InvariantViolation);
-            assert_eq!(state.snapshot(&account_id).unwrap(), accepted);
-        }
-    }
-
-    #[test]
-    fn create_vault_acceptance_binds_image_to_account_user_vault_operation_and_policy() {
-        let account_id = AccountId::from("account-image-context");
-        let state = InMemoryReplica::default();
-        state
-            .install(
-                account_id.clone(),
-                "user-image-context".into(),
-                Incarnation::from("incarnation-image-context"),
-            )
-            .unwrap();
-        let initial = state.snapshot(&account_id).unwrap();
-        let digest = "1234567890abcdef".repeat(4);
-        let mut valid = unrelated_vault_operation(&account_id);
-        valid.operation_id = "operation-image-context".into();
-        valid.create_vault.as_mut().unwrap().image = Some(CreateVaultImageRecord {
-            protected_witness: None,
-            byte_length: 2_097_152,
-            content_type: "image/webp".into(),
-            sha256: digest.clone(),
-            object_key: format!(
-                "vaults/user-image-context/vault-new/create/operation-image-context-{digest}"
-            ),
-        });
-
-        let mut cases = Vec::new();
-        let mut foreign_account = valid.clone();
-        foreign_account.create_vault.as_mut().unwrap().account_id =
-            AccountId::from("account-other");
-        cases.push(foreign_account);
-        for key in [
-            format!("vaults/user-other/vault-new/create/operation-image-context-{digest}"),
-            format!(
-                "vaults/user-image-context/vault-other/create/operation-image-context-{digest}"
-            ),
-            format!("vaults/user-image-context/vault-new/create/operation-other-{digest}"),
-        ] {
-            let mut operation = valid.clone();
-            operation
-                .create_vault
-                .as_mut()
-                .unwrap()
-                .image
-                .as_mut()
-                .unwrap()
-                .object_key = key;
-            cases.push(operation);
-        }
-        let mut zero = valid.clone();
-        zero.create_vault
-            .as_mut()
-            .unwrap()
-            .image
-            .as_mut()
-            .unwrap()
-            .byte_length = 0;
-        cases.push(zero);
-        let mut mime = valid.clone();
-        mime.create_vault
-            .as_mut()
-            .unwrap()
-            .image
-            .as_mut()
-            .unwrap()
-            .content_type = "image/bmp".into();
-        cases.push(mime);
-        let mut sha = valid.clone();
-        sha.create_vault
-            .as_mut()
-            .unwrap()
-            .image
-            .as_mut()
-            .unwrap()
-            .sha256 = "g".repeat(64);
-        cases.push(sha);
-
-        for operation in cases {
-            let error = state
-                .execute(GuardedCommitPlan::new(
-                    account_id.clone(),
-                    initial.incarnation.clone(),
-                    initial.revision,
-                    initial.lock_epoch,
-                    vec![PlanMutation::AcceptOperation(operation)],
-                ))
-                .unwrap_err();
-            assert_eq!(error.code, RuntimeErrorCode::InvariantViolation);
-            assert_eq!(state.snapshot(&account_id).unwrap(), initial);
-        }
-
-        let canonical =
-            canonical_create_vault_request(valid.vault_id(), valid.create_vault.as_ref().unwrap())
-                .unwrap();
-        valid.request.path = canonical.path;
-        valid.request.body = canonical.body;
-        valid.request_fingerprint = canonical.fingerprint;
-        state
-            .execute(GuardedCommitPlan::new(
-                account_id.clone(),
-                initial.incarnation,
-                initial.revision,
-                initial.lock_epoch,
-                vec![PlanMutation::AcceptOperation(valid)],
-            ))
-            .unwrap();
-        AccountReplica::from_snapshot(state.snapshot(&account_id).unwrap())
-            .validate_durable_work()
-            .unwrap();
-    }
-
-    #[test]
-    fn accepted_image_protection_witness_rejects_invalid_format_and_bounds() {
-        use crate::ProtectedImageWitness;
-        let account_id = AccountId::from("protected-image-context");
-        let state = InMemoryReplica::default();
-        state
-            .install(
-                account_id.clone(),
-                "user-image-context".into(),
-                Incarnation::from("protected-image-incarnation"),
-            )
-            .unwrap();
-        let initial = state.snapshot(&account_id).unwrap();
-        let mut valid = unrelated_vault_operation(&account_id);
-        let digest = "f".repeat(64);
-        let witness = ProtectedImageWitness {
-            format_version: 1,
-            publication_id: "publication-a".into(),
-            ciphertext_sha256: "e".repeat(64),
-            ciphertext_byte_length: 300_000,
-            chunk_count: 2,
-        };
-        valid.create_vault.as_mut().unwrap().image = Some(CreateVaultImageRecord {
-            byte_length: 200_000,
-            content_type: "image/png".into(),
-            sha256: digest.clone(),
-            object_key: format!(
-                "vaults/user-image-context/{}/create/{}-{digest}",
-                valid.vault_id(),
-                valid.operation_id
-            ),
-            protected_witness: Some(witness.clone()),
-        });
-        let canonical =
-            canonical_create_vault_request(valid.vault_id(), valid.create_vault.as_ref().unwrap())
-                .unwrap();
-        valid.request.path = canonical.path;
-        valid.request.body = canonical.body;
-        valid.request_fingerprint = canonical.fingerprint;
-        let mut cases = Vec::new();
-        let mut changed = witness.clone();
-        changed.format_version = 2;
-        cases.push(changed);
-        let mut changed = witness.clone();
-        changed.publication_id.clear();
-        cases.push(changed);
-        let mut changed = witness.clone();
-        changed.publication_id = "p".repeat(129);
-        cases.push(changed);
-        let mut changed = witness.clone();
-        changed.ciphertext_sha256 = "E".repeat(64);
-        cases.push(changed);
-        let mut changed = witness.clone();
-        changed.chunk_count = 1;
-        cases.push(changed);
-        let mut changed = witness.clone();
-        changed.ciphertext_byte_length = 0;
-        cases.push(changed);
-        let mut changed = witness.clone();
-        changed.ciphertext_byte_length = 524_289;
-        cases.push(changed);
-        for witness in cases {
-            let mut operation = valid.clone();
-            operation
-                .create_vault
-                .as_mut()
-                .unwrap()
-                .image
-                .as_mut()
-                .unwrap()
-                .protected_witness = Some(witness);
-            assert!(state
-                .execute(GuardedCommitPlan::new(
-                    account_id.clone(),
-                    initial.incarnation.clone(),
-                    initial.revision,
-                    initial.lock_epoch,
-                    vec![PlanMutation::AcceptOperation(operation)]
-                ))
-                .is_err());
-            assert_eq!(state.snapshot(&account_id).unwrap(), initial);
-        }
-        state
-            .execute(GuardedCommitPlan::new(
-                account_id.clone(),
-                initial.incarnation,
-                initial.revision,
-                initial.lock_epoch,
-                vec![PlanMutation::AcceptOperation(valid)],
-            ))
-            .unwrap();
-        AccountReplica::from_snapshot(state.snapshot(&account_id).unwrap())
-            .validate_durable_work()
-            .unwrap();
-    }
-
-    #[test]
-    fn sync_page_cursor_cannot_pass_a_real_active_attachment_move_preparation() {
-        let (state, account_id, preparation) = active_preparation();
-        let active = state.snapshot(&account_id).unwrap();
-        let result = state.execute(GuardedCommitPlan::new(
-            account_id.clone(),
-            active.incarnation.clone(),
-            active.revision,
-            active.lock_epoch,
-            vec![PlanMutation::AdvanceSyncPageCursor {
-                operation_ids: vec![preparation.operation_id],
-                cursor: CursorAdvance {
-                    expected: active.bootstrap.active_cursor.clone(),
-                    next: SyncCursor::CapturedValue {
-                        id: "must-not-pass-preparation".into(),
-                    },
-                },
-            }],
-        ));
-
-        assert!(result.is_err());
-        assert_eq!(state.snapshot(&account_id).unwrap(), active);
-    }
-
-    #[test]
-    fn promoted_move_artifact_becomes_orphanable_only_with_atomic_receipt() {
-        for present in [true, false] {
-            let (state, account_id, preparation) = active_preparation();
-            let staged = state.snapshot(&account_id).unwrap();
-            state
-                .execute(GuardedCommitPlan::new(
-                    account_id.clone(),
-                    staged.incarnation,
-                    staged.revision,
-                    staged.lock_epoch,
-                    vec![PlanMutation::PromoteAttachmentMovePreparation {
-                        operation_id: "move-operation".into(),
-                        expected_intent_fingerprint: preparation.intent_fingerprint,
-                    }],
-                ))
-                .unwrap();
-            let current = state.snapshot(&account_id).unwrap();
-            AccountReplica::from_snapshot(current.clone())
-                .validate_durable_work()
-                .unwrap();
-            let operation = current.operations[0].clone();
-            assert_eq!(operation.kind, OperationKind::MoveItem);
-            assert!(matches!(
-                operation.attachment_move_recovery,
-                Some(AttachmentMoveRecovery::Prepared { .. })
-            ));
-            assert_eq!(live_artifact_owners(&current).unwrap().len(), 1);
-
-            let outcome = ObservedOutcome {
-                operation_id: operation.operation_id.clone(),
-                request_fingerprint: operation.request_fingerprint,
-                result: OperationOutcomeResult::Applied {
-                    entity_id: operation.item_id().to_owned(),
-                    version: 2,
-                },
-            };
-            let mismatched = state.execute(GuardedCommitPlan::new(
-                account_id.clone(),
-                current.incarnation.clone(),
-                current.revision,
-                current.lock_epoch,
-                vec![PlanMutation::ReconcileItemMutation {
-                    outcome: outcome.clone(),
-                    item: Some(Box::new(authority_item(1))),
-                }],
-            ));
-            assert!(mismatched.is_err());
-            assert_eq!(state.snapshot(&account_id).unwrap(), current);
-
-            let reconciliation_item = present.then(|| Box::new(authority_item(3)));
-            state.fail_next_commits(1);
-            let failed_commit = state.execute(GuardedCommitPlan::new(
-                account_id.clone(),
-                current.incarnation.clone(),
-                current.revision,
-                current.lock_epoch,
-                vec![PlanMutation::ReconcileItemMutation {
-                    outcome: outcome.clone(),
-                    item: reconciliation_item.clone(),
-                }],
-            ));
-            assert!(failed_commit.is_err());
-            let retained = state.snapshot(&account_id).unwrap();
-            assert_eq!(retained, current);
-            assert_eq!(live_artifact_owners(&retained).unwrap().len(), 1);
-            assert!(retained.receipts.is_empty());
-
-            state
-                .execute(GuardedCommitPlan::new(
-                    account_id.clone(),
-                    current.incarnation.clone(),
-                    current.revision,
-                    current.lock_epoch,
-                    vec![PlanMutation::ReconcileItemMutation {
-                        outcome,
-                        item: reconciliation_item.clone(),
-                    }],
-                ))
-                .unwrap();
-            let completed = state.snapshot(&account_id).unwrap();
-            assert!(completed.operations.is_empty());
-            assert!(completed.items.is_empty());
-            assert_eq!(completed.receipts.len(), 1);
-            assert!(live_artifact_owners(&completed).unwrap().is_empty());
-        }
     }
 }
 

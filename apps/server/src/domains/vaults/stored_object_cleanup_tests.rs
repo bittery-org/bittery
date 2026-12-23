@@ -127,6 +127,7 @@ async fn deleting_leaves_no_stored_file_behind() {
 #[tokio::test]
 async fn object_storage_is_asked_outside_the_write_order() {
     let register = json!({
+        "vaultId": "vault_main_team_vault",
         "fileSize": 4,
         "encryptedAttachmentKey": "key", "attachmentKeyIv": "iv",
         "attachmentKeyAlgorithm": "AES-GCM-AAD-V1", "envelopeVersion": 1,
@@ -167,7 +168,7 @@ async fn object_storage_is_asked_outside_the_write_order() {
                             Method::POST,
                             "/api/v1/items/vault_active_item/attachment-uploads",
                             Some(json!({
-                                "fileName": "file", "contentType": "application/octet-stream",
+                                "vaultId": "vault_main_team_vault", "fileName": "file", "contentType": "application/octet-stream",
                                 "fileSize": 4
                             })),
                             headers.clone(),

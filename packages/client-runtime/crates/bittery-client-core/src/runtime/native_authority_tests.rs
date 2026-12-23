@@ -156,7 +156,6 @@ async fn empty_sqlite_owner(
         )),
         Arc::new(HttpTransport::new(http)),
         Some(AuthClientConfig::new("native-test".into(), client_platform, "test".into()).unwrap()),
-        None,
         false,
         clock,
         Arc::new(SystemDeviceTimer),
@@ -1994,7 +1993,6 @@ async fn reopen_sqlite_owner(owner: &SqliteOwner) -> Arc<Runtime> {
             )
             .unwrap(),
         ),
-        None,
         false,
         Arc::new(FixedClock(NOW_MS)),
         Arc::new(SystemDeviceTimer),

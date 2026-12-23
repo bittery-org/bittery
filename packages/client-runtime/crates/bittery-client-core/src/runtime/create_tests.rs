@@ -9,12 +9,10 @@ use crate::{
     http_transport::{HttpHeader, HttpMethod, SerializedHttpExecutor},
     protocol::Incarnation,
     replica::{
-        attachment_move_artifact_ref, AttachmentMoveArtifactRef, AttachmentMoveProgress,
-        AttachmentMoveUploadState, AuthorityAttachmentRecord, AuthorityItemCategory,
-        AuthorityItemRecord, AuthorityVaultRole, AuthorityVaultType, BeginBootstrapPlan,
-        BootstrapGenerationId, BootstrapGuard, GuardedCommitPlan, InMemoryReplica,
-        MarkRefreshRequiredPlan, OperationKind, OperationRecord, PlanMutation,
-        PreparedMoveAttachment, ReplicaPersistence, ReplicaPersistenceRequest, ReplicaState,
+        AuthorityAttachmentRecord, AuthorityItemCategory, AuthorityItemRecord, AuthorityVaultRole,
+        AuthorityVaultType, BeginBootstrapPlan, BootstrapGenerationId, BootstrapGuard,
+        GuardedCommitPlan, InMemoryReplica, MarkRefreshRequiredPlan, OperationKind,
+        OperationRecord, PlanMutation, ReplicaPersistence, ReplicaPersistenceRequest, ReplicaState,
         SerializedReplicaExecutor,
     },
     server_contract::{CreateItemBody, ItemCategory},
@@ -171,13 +169,6 @@ impl RecordingExecutor {
         Self::seeded_item_with_attachments(
             deleted,
             with_attachment.then(attachment).into_iter().collect(),
-        )
-    }
-
-    fn seeded_with_two_attachments() -> Arc<Self> {
-        Self::seeded_item_with_attachments(
-            false,
-            vec![attachment(), attachment_named("attachment-2")],
         )
     }
 
@@ -394,6 +385,7 @@ fn attachment_named(attachment_id: &str) -> AuthorityAttachmentRecord {
         id: attachment_id.into(),
         item_id: "item-existing".into(),
         vault_id: TEST_VAULT_ID.into(),
+        blob_vault_id: TEST_VAULT_ID.into(),
         storage_key: "attachments/item-existing/file.enc".into(),
         encrypted_name: encrypted_name.ciphertext,
         encryption_iv: encrypted_name.iv,
@@ -2519,12 +2511,12 @@ struct ExpectedUpdateBody<'a> {
     encrypted_data: &'a str,
     encryption_algorithm: &'a str,
     encryption_iv: &'a str,
+    vault_id: &'a str,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ExpectedMoveBody<'a> {
-    mode: &'a str,
     attachments: &'a [()],
     encrypted_data: &'a str,
     encryption_algorithm: &'a str,
@@ -2950,6 +2942,7 @@ async fn remaining_item_kinds_are_durably_accepted_under_explicit_account_scope(
                         encrypted_data: &overlay.encrypted_data,
                         encryption_algorithm: &overlay.encryption_algorithm,
                         encryption_iv: &overlay.encryption_iv,
+                        vault_id: TEST_VAULT_ID,
                     })
                     .unwrap()
                 );
@@ -2970,7 +2963,6 @@ async fn remaining_item_kinds_are_durably_accepted_under_explicit_account_scope(
                 assert_eq!(
                     operation.request.body,
                     serde_json::to_vec(&ExpectedMoveBody {
-                        mode: "prepared",
                         attachments: &[],
                         encrypted_data: &overlay.encrypted_data,
                         encryption_algorithm: &overlay.encryption_algorithm,
@@ -3015,629 +3007,6 @@ async fn remaining_item_kinds_are_durably_accepted_under_explicit_account_scope(
         assert_eq!(restored.items, vec![overlay]);
         assert_remaining_projection(case, &visible(&restarted, &account_id));
     }
-}
-
-#[tokio::test]
-async fn attachment_bearing_move_is_accepted_offline_before_final_request_exists() {
-    let executor = RecordingExecutor::seeded_with_item(false);
-    let (runtime, account_id) = unlocked_runtime(executor.clone()).await;
-
-    let outcome = runtime
-        .request(
-            RuntimeRequest::MoveItem {
-                account_id: account_id.clone(),
-                item_id: "item-existing".into(),
-                target_vault_id: "vault-2".into(),
-            },
-            RequestCancellation::new(),
-        )
-        .await
-        .expect("an offline Attachment-bearing Move is durably accepted");
-
-    let (operation_id, item_id, _) = accepted(outcome);
-    let snapshot = runtime.replica().snapshot(&account_id).unwrap();
-    assert!(
-        snapshot.operations.is_empty(),
-        "preparation must not enter the dispatch-ready Operation collection"
-    );
-    assert_eq!(snapshot.attachment_move_preparations.len(), 1);
-    let preparation = &snapshot.attachment_move_preparations[0];
-    assert_eq!(preparation.account_id, account_id);
-    assert_eq!(preparation.operation_id, operation_id);
-    assert_eq!(preparation.item_id, item_id);
-    assert_eq!(preparation.source_vault_id, TEST_VAULT_ID);
-    assert_eq!(preparation.target_vault_id, "vault-2");
-    assert_eq!(preparation.expected_item_version, 1);
-    assert_eq!(preparation.source_attachments.len(), 1);
-    assert!(matches!(
-        preparation.progress.as_slice(),
-        [AttachmentMoveProgress::Pending { attachment_id, expected_envelope_version: 1 }]
-            if attachment_id == "attachment-1"
-    ));
-    assert_eq!(snapshot.items[0].vault_id, "vault-2");
-
-    let durable_json = executor.recorded().join("\n");
-    assert!(!durable_json.contains(ATTACHMENT_NAME));
-    assert!(!durable_json.contains(ATTACHMENT_CONTENT_TYPE));
-
-    drop(runtime);
-    let restarted = Runtime::with_serialized_replica_executor(executor);
-    restarted
-        .replica()
-        .load(&account_id)
-        .await
-        .unwrap()
-        .unwrap();
-    let restored = restarted.replica().snapshot(&account_id).unwrap();
-    assert_eq!(
-        restored.attachment_move_preparations,
-        snapshot.attachment_move_preparations
-    );
-    assert!(restored.operations.is_empty());
-}
-
-#[tokio::test]
-async fn attachment_move_restart_reports_reordered_durable_progress_as_lost() {
-    let executor = RecordingExecutor::seeded_with_two_attachments();
-    let (runtime, account_id) = unlocked_runtime(executor.clone()).await;
-    runtime
-        .request(
-            RemainingKindCase::Move.request(account_id.clone()),
-            RequestCancellation::new(),
-        )
-        .await
-        .unwrap();
-    drop(runtime);
-
-    executor
-        .reverse_preparation_progress_on_load
-        .store(true, Ordering::SeqCst);
-    let restarted = Runtime::with_serialized_replica_executor(executor);
-    let loaded = restarted
-        .replica()
-        .load(&account_id)
-        .await
-        .unwrap()
-        .unwrap();
-    assert!(loaded.attachment_move_preparations.is_empty());
-    assert!(
-        loaded.items.is_empty(),
-        "a lost Move no longer hides its source"
-    );
-    assert_eq!(loaded.lost_changes, 1);
-}
-
-fn prepared_attachment() -> PreparedMoveAttachment {
-    PreparedMoveAttachment {
-        encrypted_name: "target-encrypted-name".into(),
-        encryption_iv: "target-name-iv".into(),
-        encryption_algorithm: "AES-GCM-AAD-V1".into(),
-        encrypted_attachment_key: "target-wrapped-key".into(),
-        attachment_key_iv: "target-key-iv".into(),
-        attachment_key_algorithm: "AES-GCM-AAD-V1".into(),
-        encrypted_content_type: "target-encrypted-content-type".into(),
-        encrypted_content_type_iv: "target-content-type-iv".into(),
-    }
-}
-
-fn prepared_artifact(account_id: &AccountId, operation_id: &str) -> AttachmentMoveArtifactRef {
-    attachment_move_artifact_ref(
-        account_id,
-        operation_id,
-        "attachment-1",
-        "9f64a747e1b97f131fabb6b447296c9b6f0201e79fb3c5356e6c77e89b6a806a",
-        4,
-    )
-    .unwrap()
-}
-
-async fn commit_move_mutation(
-    runtime: &Runtime,
-    account_id: &AccountId,
-    mutation: PlanMutation,
-) -> Result<crate::replica::PlanResult, RuntimeError> {
-    let snapshot = runtime.replica().snapshot(account_id).unwrap();
-    runtime
-        .execute_plan(GuardedCommitPlan::new(
-            account_id.clone(),
-            snapshot.incarnation,
-            snapshot.revision,
-            snapshot.lock_epoch,
-            vec![mutation],
-        ))
-        .await
-}
-
-#[tokio::test]
-async fn attachment_move_checkpoints_reset_and_promote_without_rewriting_intent() {
-    let executor = RecordingExecutor::seeded_with_item(false);
-    let (runtime, account_id) = unlocked_runtime(executor.clone()).await;
-    let (operation_id, _, _) = accepted(
-        runtime
-            .request(
-                RemainingKindCase::Move.request(account_id.clone()),
-                RequestCancellation::new(),
-            )
-            .await
-            .unwrap(),
-    );
-    let accepted_preparation = runtime
-        .replica()
-        .snapshot(&account_id)
-        .unwrap()
-        .attachment_move_preparations[0]
-        .clone();
-    let pending = accepted_preparation.progress[0].clone();
-    let encrypted = AttachmentMoveProgress::Encrypted {
-        attachment_id: "attachment-1".into(),
-        expected_envelope_version: 1,
-        artifact: attachment_move_artifact_ref(
-            &account_id,
-            &operation_id,
-            "attachment-1",
-            "9f64a747e1b97f131fabb6b447296c9b6f0201e79fb3c5356e6c77e89b6a806a",
-            4,
-        )
-        .unwrap(),
-        payload: Box::new(prepared_attachment()),
-        upload: AttachmentMoveUploadState::NeedsUpload,
-    };
-    let mut wrong_digest = encrypted.clone();
-    let AttachmentMoveProgress::Encrypted { artifact, .. } = &mut wrong_digest else {
-        unreachable!()
-    };
-    artifact.ciphertext_sha256 = "G".repeat(64);
-    let invalid = commit_move_mutation(
-        &runtime,
-        &account_id,
-        PlanMutation::CheckpointAttachmentMove {
-            operation_id: operation_id.clone(),
-            expected_intent_fingerprint: accepted_preparation.intent_fingerprint,
-            expected: pending.clone(),
-            next: wrong_digest,
-        },
-    )
-    .await
-    .unwrap_err();
-    assert_eq!(invalid.code, RuntimeErrorCode::InvariantViolation);
-    commit_move_mutation(
-        &runtime,
-        &account_id,
-        PlanMutation::CheckpointAttachmentMove {
-            operation_id: operation_id.clone(),
-            expected_intent_fingerprint: accepted_preparation.intent_fingerprint,
-            expected: pending.clone(),
-            next: encrypted.clone(),
-        },
-    )
-    .await
-    .unwrap();
-
-    let after_encryption = runtime.replica().snapshot(&account_id).unwrap();
-    let durable_intent = &after_encryption.attachment_move_preparations[0];
-    assert_eq!(
-        durable_intent.intent_fingerprint,
-        accepted_preparation.intent_fingerprint
-    );
-    assert_eq!(
-        durable_intent.source_attachments,
-        accepted_preparation.source_attachments
-    );
-    assert_eq!(
-        durable_intent.progress[0], encrypted,
-        "the immutable artifact reference survives the checkpoint"
-    );
-    let AttachmentMoveProgress::Encrypted { artifact, .. } = &encrypted else {
-        unreachable!()
-    };
-    let durable_wire = executor.recorded().join("\n");
-    assert!(durable_wire.contains(&format!(r#"\"artifactId\":\"{}\""#, artifact.artifact_id)));
-    assert!(durable_wire.contains(r#"\"byteLength\":\"4\""#));
-    assert!(!durable_wire.contains("AQIDBA=="));
-    assert!(!durable_wire.contains(r#"\"encryptedBlob\""#));
-    assert!(!durable_wire.contains("[1,2,3,4]"));
-
-    drop(runtime);
-    let restarted = Runtime::with_serialized_replica_executor(executor.clone());
-    restarted
-        .replica()
-        .load(&account_id)
-        .await
-        .unwrap()
-        .unwrap();
-    restarted.unlock_account(&account_id).await.unwrap();
-    assert_eq!(
-        restarted
-            .replica()
-            .snapshot(&account_id)
-            .unwrap()
-            .attachment_move_preparations[0]
-            .progress[0],
-        encrypted,
-        "restart must retain the same complete-artifact reference committed before the crash"
-    );
-    let runtime = restarted;
-
-    let mismatch = commit_move_mutation(
-        &runtime,
-        &account_id,
-        PlanMutation::CheckpointAttachmentMove {
-            operation_id: operation_id.clone(),
-            expected_intent_fingerprint: accepted_preparation.intent_fingerprint,
-            expected: pending,
-            next: encrypted.clone(),
-        },
-    )
-    .await
-    .unwrap_err();
-    assert_eq!(mismatch.code, RuntimeErrorCode::InvariantViolation);
-    assert_eq!(
-        runtime.replica().snapshot(&account_id).unwrap(),
-        after_encryption
-    );
-
-    let premature = commit_move_mutation(
-        &runtime,
-        &account_id,
-        PlanMutation::PromoteAttachmentMovePreparation {
-            operation_id: operation_id.clone(),
-            expected_intent_fingerprint: accepted_preparation.intent_fingerprint,
-        },
-    )
-    .await
-    .unwrap_err();
-    assert_eq!(premature.code, RuntimeErrorCode::InvariantViolation);
-
-    let AttachmentMoveProgress::Encrypted {
-        attachment_id,
-        expected_envelope_version,
-        artifact,
-        payload,
-        ..
-    } = encrypted.clone()
-    else {
-        unreachable!()
-    };
-    let uploaded = AttachmentMoveProgress::Encrypted {
-        attachment_id,
-        expected_envelope_version,
-        artifact,
-        payload,
-        upload: AttachmentMoveUploadState::Uploaded,
-    };
-    commit_move_mutation(
-        &runtime,
-        &account_id,
-        PlanMutation::CheckpointAttachmentMove {
-            operation_id: operation_id.clone(),
-            expected_intent_fingerprint: accepted_preparation.intent_fingerprint,
-            expected: encrypted.clone(),
-            next: uploaded.clone(),
-        },
-    )
-    .await
-    .unwrap();
-    commit_move_mutation(
-        &runtime,
-        &account_id,
-        PlanMutation::ResetAttachmentMoveUpload {
-            operation_id: operation_id.clone(),
-            expected_intent_fingerprint: accepted_preparation.intent_fingerprint,
-            attachment_id: "attachment-1".into(),
-        },
-    )
-    .await
-    .unwrap();
-    assert_eq!(
-        runtime
-            .replica()
-            .snapshot(&account_id)
-            .unwrap()
-            .attachment_move_preparations[0]
-            .progress,
-        vec![encrypted.clone()],
-        "generation reset preserves the target artifact and only clears upload progress"
-    );
-    commit_move_mutation(
-        &runtime,
-        &account_id,
-        PlanMutation::CheckpointAttachmentMove {
-            operation_id: operation_id.clone(),
-            expected_intent_fingerprint: accepted_preparation.intent_fingerprint,
-            expected: encrypted,
-            next: uploaded.clone(),
-        },
-    )
-    .await
-    .unwrap();
-    commit_move_mutation(
-        &runtime,
-        &account_id,
-        PlanMutation::PromoteAttachmentMovePreparation {
-            operation_id: operation_id.clone(),
-            expected_intent_fingerprint: accepted_preparation.intent_fingerprint,
-        },
-    )
-    .await
-    .unwrap();
-
-    let promoted = runtime.replica().snapshot(&account_id).unwrap();
-    assert!(promoted.attachment_move_preparations.is_empty());
-    assert_eq!(promoted.operations.len(), 1);
-    assert_eq!(promoted.operations[0].operation_id, operation_id);
-    assert_eq!(promoted.items[0].operation_id, operation_id);
-    assert_eq!(
-        promoted.operations[0].request_fingerprint,
-        create::item_operation_fingerprint(
-            OperationKind::MoveItem,
-            "POST /api/v1/items/{itemId}/moves",
-            "item-existing",
-            &promoted.operations[0].request.body,
-            1,
-        )
-    );
-    let body: serde_json::Value =
-        serde_json::from_slice(&promoted.operations[0].request.body).unwrap();
-    assert_eq!(body["mode"], "prepared");
-    assert_eq!(body["attachments"][0]["attachmentId"], "attachment-1");
-
-    executor.fail_commits.store(true, Ordering::SeqCst);
-    assert!(commit_move_mutation(
-        &runtime,
-        &account_id,
-        PlanMutation::ReactivateAttachmentMovePreparation {
-            operation_id: operation_id.clone(),
-            expected_request_fingerprint: promoted.operations[0].request_fingerprint,
-        },
-    )
-    .await
-    .is_err());
-    assert_eq!(runtime.replica().snapshot(&account_id).unwrap(), promoted);
-    executor.fail_commits.store(false, Ordering::SeqCst);
-    commit_move_mutation(
-        &runtime,
-        &account_id,
-        PlanMutation::ReactivateAttachmentMovePreparation {
-            operation_id: operation_id.clone(),
-            expected_request_fingerprint: promoted.operations[0].request_fingerprint,
-        },
-    )
-    .await
-    .unwrap();
-    let reactivated = runtime.replica().snapshot(&account_id).unwrap();
-    assert!(reactivated.operations.is_empty());
-    assert_eq!(reactivated.attachment_move_preparations.len(), 1);
-    assert_eq!(
-        reactivated.attachment_move_preparations[0].progress,
-        vec![uploaded],
-        "nonterminal staging recovery retains the exact artifact reference and progress"
-    );
-}
-
-#[tokio::test]
-async fn stale_authority_freeze_uses_original_complete_intent() {
-    let executor = RecordingExecutor::seeded_with_item(false);
-    let (runtime, account_id) = unlocked_runtime(executor.clone()).await;
-    let (operation_id, _, _) = accepted(
-        runtime
-            .request(
-                RemainingKindCase::Move.request(account_id.clone()),
-                RequestCancellation::new(),
-            )
-            .await
-            .unwrap(),
-    );
-    let preparation = runtime
-        .replica()
-        .snapshot(&account_id)
-        .unwrap()
-        .attachment_move_preparations[0]
-        .clone();
-    commit_move_mutation(
-        &runtime,
-        &account_id,
-        PlanMutation::FreezeAttachmentMoveRejection {
-            operation_id: operation_id.clone(),
-            expected_intent_fingerprint: preparation.intent_fingerprint,
-        },
-    )
-    .await
-    .unwrap();
-    let snapshot = runtime.replica().snapshot(&account_id).unwrap();
-    assert!(snapshot.attachment_move_preparations.is_empty());
-    let operation = &snapshot.operations[0];
-    assert_eq!(operation.operation_id, operation_id);
-    let body: serde_json::Value = serde_json::from_slice(&operation.request.body).unwrap();
-    assert_eq!(body["mode"], "reject_stale_authority");
-    assert_eq!(body["sourceVaultId"], TEST_VAULT_ID);
-    assert_eq!(body["targetVaultId"], "vault-2");
-    assert_eq!(
-        body["attachments"],
-        serde_json::json!([{
-            "attachmentId": "attachment-1",
-            "expectedEnvelopeVersion": 1
-        }])
-    );
-
-    commit_move_mutation(
-        &runtime,
-        &account_id,
-        PlanMutation::ReactivateAttachmentMovePreparation {
-            operation_id: operation_id.clone(),
-            expected_request_fingerprint: operation.request_fingerprint,
-        },
-    )
-    .await
-    .unwrap();
-    let reactivated = runtime.replica().snapshot(&account_id).unwrap();
-    assert!(reactivated.operations.is_empty());
-    assert_eq!(reactivated.attachment_move_preparations, vec![preparation]);
-}
-
-#[tokio::test]
-async fn promoted_and_rejected_attachment_moves_reschedule_and_restart_with_recovery() {
-    for reject_stale in [false, true] {
-        let executor = RecordingExecutor::seeded_with_item(false);
-        let (runtime, account_id) = unlocked_runtime(executor.clone()).await;
-        let (operation_id, _, _) = accepted(
-            runtime
-                .request(
-                    RemainingKindCase::Move.request(account_id.clone()),
-                    RequestCancellation::new(),
-                )
-                .await
-                .unwrap(),
-        );
-        let preparation = runtime
-            .replica()
-            .snapshot(&account_id)
-            .unwrap()
-            .attachment_move_preparations[0]
-            .clone();
-        if reject_stale {
-            commit_move_mutation(
-                &runtime,
-                &account_id,
-                PlanMutation::FreezeAttachmentMoveRejection {
-                    operation_id: operation_id.clone(),
-                    expected_intent_fingerprint: preparation.intent_fingerprint,
-                },
-            )
-            .await
-            .unwrap();
-        } else {
-            let pending = preparation.progress[0].clone();
-            let needs_upload = AttachmentMoveProgress::Encrypted {
-                attachment_id: "attachment-1".into(),
-                expected_envelope_version: 1,
-                artifact: prepared_artifact(&account_id, &operation_id),
-                payload: Box::new(prepared_attachment()),
-                upload: AttachmentMoveUploadState::NeedsUpload,
-            };
-            let AttachmentMoveProgress::Encrypted {
-                attachment_id,
-                expected_envelope_version,
-                artifact,
-                payload,
-                ..
-            } = needs_upload.clone()
-            else {
-                unreachable!()
-            };
-            let uploaded = AttachmentMoveProgress::Encrypted {
-                attachment_id,
-                expected_envelope_version,
-                artifact,
-                payload,
-                upload: AttachmentMoveUploadState::Uploaded,
-            };
-            commit_move_mutation(
-                &runtime,
-                &account_id,
-                PlanMutation::CheckpointAttachmentMove {
-                    operation_id: operation_id.clone(),
-                    expected_intent_fingerprint: preparation.intent_fingerprint,
-                    expected: pending,
-                    next: needs_upload.clone(),
-                },
-            )
-            .await
-            .unwrap();
-            commit_move_mutation(
-                &runtime,
-                &account_id,
-                PlanMutation::CheckpointAttachmentMove {
-                    operation_id: operation_id.clone(),
-                    expected_intent_fingerprint: preparation.intent_fingerprint,
-                    expected: needs_upload,
-                    next: uploaded,
-                },
-            )
-            .await
-            .unwrap();
-            commit_move_mutation(
-                &runtime,
-                &account_id,
-                PlanMutation::PromoteAttachmentMovePreparation {
-                    operation_id: operation_id.clone(),
-                    expected_intent_fingerprint: preparation.intent_fingerprint,
-                },
-            )
-            .await
-            .unwrap();
-        }
-
-        let mut rescheduled =
-            runtime.replica().snapshot(&account_id).unwrap().operations[0].clone();
-        rescheduled.scheduling.attempt_count = 9;
-        rescheduled.scheduling.not_before_ms = 42_000;
-        commit_move_mutation(
-            &runtime,
-            &account_id,
-            PlanMutation::RescheduleOperation(rescheduled.clone()),
-        )
-        .await
-        .unwrap();
-        let durable_rescheduled =
-            runtime.replica().snapshot(&account_id).unwrap().operations[0].clone();
-        drop(runtime);
-
-        let restarted = Runtime::with_serialized_replica_executor(executor);
-        restarted
-            .replica()
-            .load(&account_id)
-            .await
-            .unwrap()
-            .unwrap();
-        restarted.unlock_account(&account_id).await.unwrap();
-        assert_eq!(
-            restarted
-                .replica()
-                .snapshot(&account_id)
-                .unwrap()
-                .operations,
-            vec![durable_rescheduled]
-        );
-    }
-}
-
-#[tokio::test]
-async fn attachment_move_acceptance_has_one_atomic_crash_boundary() {
-    let failed_executor = RecordingExecutor::seeded_with_item(false);
-    let (failed_runtime, account_id) = unlocked_runtime(failed_executor.clone()).await;
-    failed_executor.fail_commits.store(true, Ordering::SeqCst);
-    assert!(failed_runtime
-        .request(
-            RemainingKindCase::Move.request(account_id.clone()),
-            RequestCancellation::new(),
-        )
-        .await
-        .is_err());
-    let unchanged = failed_runtime.replica().snapshot(&account_id).unwrap();
-    assert!(unchanged.attachment_move_preparations.is_empty());
-    assert!(unchanged.operations.is_empty());
-    assert!(unchanged.items.is_empty());
-
-    let committed_executor = RecordingExecutor::seeded_with_item(false);
-    let (committed_runtime, account_id) = unlocked_runtime(committed_executor.clone()).await;
-    let cancellation = RequestCancellation::new();
-    *committed_executor.cancel_after_commit.lock().unwrap() = Some(cancellation.clone());
-    let error = committed_runtime
-        .request(
-            RemainingKindCase::Move.request(account_id.clone()),
-            cancellation,
-        )
-        .await
-        .unwrap_err();
-    assert_eq!(error.code, RuntimeErrorCode::Cancelled);
-    let committed = committed_runtime.replica().snapshot(&account_id).unwrap();
-    assert_eq!(committed.attachment_move_preparations.len(), 1);
-    assert!(committed.operations.is_empty());
-    assert_eq!(committed.items.len(), 1);
-    assert_eq!(
-        committed.items[0].operation_id,
-        committed.attachment_move_preparations[0].operation_id
-    );
 }
 
 #[tokio::test]
@@ -3687,6 +3056,23 @@ async fn existing_item_acceptance_refuses_an_exhausted_lock_epoch_without_writin
     let snapshot = runtime.replica().snapshot(&account_id).unwrap();
     assert!(snapshot.operations.is_empty());
     assert!(snapshot.items.is_empty());
+}
+
+async fn commit_mutation(
+    runtime: &Runtime,
+    account_id: &AccountId,
+    mutation: PlanMutation,
+) -> Result<crate::replica::PlanResult, RuntimeError> {
+    let snapshot = runtime.replica().snapshot(account_id).unwrap();
+    runtime
+        .execute_plan(GuardedCommitPlan::new(
+            account_id.clone(),
+            snapshot.incarnation,
+            snapshot.revision,
+            snapshot.lock_epoch,
+            vec![mutation],
+        ))
+        .await
 }
 
 #[tokio::test]
@@ -3788,8 +3174,7 @@ async fn attachment_bearing_move_accepts_without_mutating_source_authority() {
     let _ = accepted(response);
     let after = runtime.replica().snapshot(&account_id).unwrap();
     assert_eq!(after.bootstrap, before_snapshot.bootstrap);
-    assert_eq!(after.attachment_move_preparations.len(), 1);
-    assert!(after.operations.is_empty());
+    assert_eq!(after.operations.len(), 1);
     let pending = visible(&runtime, &account_id);
     assert_eq!(pending.items[0].vault_id, "vault-2");
     assert_eq!(pending.items[0].status, ItemProjectionStatus::Pending);

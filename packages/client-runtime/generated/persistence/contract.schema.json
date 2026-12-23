@@ -614,7 +614,6 @@
       "enum": [
         "optimisticItems",
         "operations",
-        "attachmentMovePreparations",
         "shareCapabilities",
         "operationReceipts",
         "rotationAttempts",

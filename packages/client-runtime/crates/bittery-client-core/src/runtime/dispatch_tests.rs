@@ -2304,7 +2304,6 @@ async fn retained_retry_history_waits_for_its_deadline_then_replays_the_exact_re
             body,
         },
         accepted_item_category: Some(base.category),
-        attachment_move_recovery: None,
         create_vault: None,
         update_vault: None,
         scheduling: OperationSchedulingState {

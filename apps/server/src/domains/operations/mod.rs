@@ -677,6 +677,7 @@ pub(crate) async fn reject_operation(
 
 pub(crate) async fn execute_item_operation(
     pool: &PgPool,
+    deployment_mode: DeploymentMode,
     input: ItemOperationInput,
 ) -> Result<OperationResolution, AppError> {
     let ItemOperationInput {
@@ -723,7 +724,7 @@ pub(crate) async fn execute_item_operation(
             vaults::apply_restore_item(&mut transaction, &user_id, input).await?
         }
         ItemOperationEffect::Move(input) => {
-            vaults::apply_move_item(&mut transaction, &user_id, input).await?
+            vaults::apply_move_item(&mut transaction, deployment_mode, &user_id, input).await?
         }
         ItemOperationEffect::PermanentlyDelete(input) => {
             vaults::apply_permanently_delete_item(&mut transaction, &user_id, input).await?

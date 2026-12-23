@@ -36,11 +36,6 @@ fn enable_native_account_removal(owner: &SqliteOwner) -> Arc<EmptyNativeHostClea
         .platform
         .allow_teardown_prefixes
         .store(true, Ordering::SeqCst);
-    *owner.runtime.attachment_move_lifecycle.lock().unwrap() =
-        Some(Arc::new(AttachmentMoveLifecycle::new(
-            Arc::new(attachment_move_lifecycle::TestAccountLeasePort),
-            Arc::new(crate::SqliteAttachmentArtifactStore::open(":memory:").unwrap()),
-        )));
     let host = Arc::new(EmptyNativeHostCleanup::default());
     owner.runtime.install_teardown_host_cleanup(host.clone());
     host

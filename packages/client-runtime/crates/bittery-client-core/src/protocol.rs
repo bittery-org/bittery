@@ -2333,7 +2333,6 @@ pub enum ServerAccountDeletionOutcome {
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum TeardownPhase {
-    AttachmentArtifacts,
     HostCleanup,
     PlatformStorage,
     Replica,

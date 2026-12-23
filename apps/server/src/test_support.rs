@@ -84,60 +84,6 @@ pub(crate) fn fail_vault_image_database_boundary(
 }
 
 #[derive(Default)]
-pub(crate) struct AttachmentMovePreflightControl {
-    claimed: std::sync::atomic::AtomicBool,
-    entered: tokio::sync::Notify,
-    release: tokio::sync::Notify,
-}
-
-impl AttachmentMovePreflightControl {
-    pub(crate) async fn wait_until_entered(&self) {
-        self.entered.notified().await;
-    }
-
-    pub(crate) fn release(&self) {
-        self.release.notify_one();
-    }
-}
-
-static ATTACHMENT_MOVE_PREFLIGHT_HOOKS: std::sync::LazyLock<
-    std::sync::Mutex<
-        std::collections::HashMap<String, std::sync::Arc<AttachmentMovePreflightControl>>,
-    >,
-> = std::sync::LazyLock::new(Default::default);
-
-pub(crate) fn install_attachment_move_preflight_hook(
-    operation_id: &str,
-) -> std::sync::Arc<AttachmentMovePreflightControl> {
-    let control = std::sync::Arc::new(AttachmentMovePreflightControl::default());
-    ATTACHMENT_MOVE_PREFLIGHT_HOOKS
-        .lock()
-        .expect("Attachment Move preflight hooks lock")
-        .insert(operation_id.to_string(), control.clone());
-    control
-}
-
-pub(crate) async fn pause_attachment_move_preflight(operation_id: &str) {
-    let control = ATTACHMENT_MOVE_PREFLIGHT_HOOKS
-        .lock()
-        .expect("Attachment Move preflight hooks lock")
-        .get(operation_id)
-        .cloned();
-    let Some(control) = control else { return };
-    if !control
-        .claimed
-        .swap(true, std::sync::atomic::Ordering::SeqCst)
-    {
-        control.entered.notify_one();
-        control.release.notified().await;
-        ATTACHMENT_MOVE_PREFLIGHT_HOOKS
-            .lock()
-            .expect("Attachment Move preflight hooks lock")
-            .remove(operation_id);
-    }
-}
-
-#[derive(Default)]
 pub(crate) struct AccountDeletionBeforeCommitControl {
     claimed: std::sync::atomic::AtomicBool,
     entered: tokio::sync::Notify,

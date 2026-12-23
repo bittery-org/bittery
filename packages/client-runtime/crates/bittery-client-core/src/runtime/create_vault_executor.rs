@@ -209,7 +209,7 @@ impl Runtime {
             .commit_completion_fenced(
                 account_id,
                 &snapshot,
-                PlanMutation::ReconcileRetainedResult { outcome: observed },
+                vec![PlanMutation::ReconcileRetainedResult { outcome: observed }],
             )
             .await
         {

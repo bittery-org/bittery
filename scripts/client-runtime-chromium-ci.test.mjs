@@ -129,12 +129,9 @@ rmSync(lockPath);
 		invocations,
 		[
 			"tests/web-device-timer.chromium.test.ts",
-			"tests/web-account-lease.chromium.test.ts",
 			"tests/web-binary-transfer.chromium.test.ts",
 			"tests/web-attachment-download-sink.chromium.test.ts",
 			"tests/web-attachment-upload.chromium.test.ts",
-			"tests/web-attachment-artifact-recovery.chromium.test.ts",
-			"tests/web-attachment-sweep-close.chromium.test.ts",
 			"tests/opfs-upload-spool.chromium.test.ts",
 			"tests/web-vault-image-artifact.chromium.test.ts",
 			"tests/web-vault-image-http.chromium.test.ts",

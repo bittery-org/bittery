@@ -49,11 +49,7 @@ async function foreignDatabase(name: string): Promise<void> {
 	request.result.close();
 }
 
-for (const name of [
-	"bittery_replica",
-	"bittery_attachment_artifacts",
-	"bittery-vault-image-artifacts",
-])
+for (const name of ["bittery_replica", "bittery-vault-image-artifacts"])
 	test(`an unreadable ${name} stops the start and a reset replaces it`, async () => {
 		await foreignDatabase(name);
 		const storage = tab();
