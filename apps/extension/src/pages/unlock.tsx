@@ -1,4 +1,4 @@
-import { AccountAvatar, Button, toast, type VaultIconState } from "@bittery/ui";
+import { AccountAvatar, Button, toast } from "@bittery/ui";
 import {
 	IconEye,
 	IconEyeOff,
@@ -46,7 +46,9 @@ export function UnlockPage() {
 		}
 	};
 	const [showPassword, setShowPassword] = useState(false);
-	const [vaultState, setVaultState] = useState<VaultIconState>("locked");
+	const [vaultState, setVaultState] = useState<
+		"locked" | "unlocking" | "unlocked"
+	>("locked");
 	const hasAttemptedBiometric = useRef(false);
 
 	// Get all accounts
