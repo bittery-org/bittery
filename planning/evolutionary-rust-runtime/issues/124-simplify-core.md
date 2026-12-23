@@ -1,7 +1,7 @@
 # 124 — Make Core as simple as the product needs
 
 Status: ready-for-agent
-Blocked by: 125
+Blocked by: none
 
 At `75d6137b` Core has 80,785 lines of production Rust and 112,726 lines of tests. Every later host
 builds on it, so it is simplified before the Desktop cutover. The expected result is roughly 35,000

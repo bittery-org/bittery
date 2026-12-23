@@ -38,9 +38,7 @@ Finished tickets and older specifications are in Git under the tag `planning-arc
 
 ## Order
 
-1. Green build with fast tests, then current dependencies:
-   [125](issues/125-fast-tests.md), [109](issues/109-client-runtime-shared-presentation.md) to
-   [113](issues/113-web-admin-and-team-management.md)
+1. Current dependencies. The green build with fast tests is done.
 2. Review fixes and a simpler Core: [123](issues/123-server-review-fixes.md), [124](issues/124-simplify-core.md)
 3. Web: [118](issues/118-web-vault-writes-through-runtime.md), [119](issues/119-runtime-invitation-link-response.md),
    [117](issues/117-runtime-team-avatar.md), [107](issues/107-runtime-recipient-provisioning-and-rotation.md),
