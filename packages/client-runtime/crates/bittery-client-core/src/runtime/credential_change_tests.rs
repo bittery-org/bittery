@@ -507,52 +507,57 @@ async fn a_change_gives_up_when_the_vault_keys_keep_changing() {
     assert_eq!(device.access(), [AccountAccessState::Unlocked]);
 }
 
+/// The person changed the credentials here, or on another device and then unlocked here.
 #[tokio::test]
-async fn a_waiting_vault_creation_refuses_a_change_and_other_changes_survive_it() {
-    let (server, device, account_id, _, person) = open_account().await;
-    let before = device.runtime.require_snapshot(&account_id).unwrap();
-    let edit = crate::test_fixtures::test_operation("offline-edit", "item-1");
-    device
-        .runtime
-        .replica
-        .execute(GuardedCommitPlan::new(
-            account_id.clone(),
-            before.incarnation.clone(),
-            before.revision,
-            before.lock_epoch,
-            vec![PlanMutation::AcceptOperation(edit.clone())],
-        ))
-        .await
-        .unwrap();
-    let (change, after) = device.replacing_changes(&account_id, &person, 0).await;
-    assert_eq!(
-        device.change(&account_id, PASSWORD, change).await.unwrap(),
-        CHANGED
-    );
-    let snapshot = device.runtime.require_snapshot(&account_id).unwrap();
-    assert_eq!(snapshot.operations, [edit]);
+async fn unsent_changes_survive_and_a_waiting_vault_opens_with_the_new_credentials() {
+    for (index, changed_here) in [(0, true), (1, true), (2, true), (0, false)] {
+        let (server, device, account_id, _, before) = open_account().await;
+        let old = device.create_vault(&account_id).await;
+        let snapshot = device.runtime.require_snapshot(&account_id).unwrap();
+        let edit = crate::test_fixtures::test_operation("offline-edit", "item-1");
+        device
+            .runtime
+            .replica
+            .execute(GuardedCommitPlan::new(
+                account_id.clone(),
+                snapshot.incarnation.clone(),
+                snapshot.revision,
+                snapshot.lock_epoch,
+                vec![PlanMutation::AcceptOperation(edit.clone())],
+            ))
+            .await
+            .unwrap();
 
-    device
-        .request(RuntimeRequest::CreateVault {
-            account_id: account_id.clone(),
-            name: "Made offline".into(),
-            vault_type: crate::CreateVaultType::Personal,
-            icon: "lock".into(),
-        })
-        .await
-        .unwrap();
-    let refused = device
-        .change(
-            &account_id,
-            NEW_PASSWORD,
-            CredentialChange::MasterPassword {
-                new_master_password: PASSWORD.into(),
-            },
+        let (change, after) = device.replacing_changes(&account_id, &before, index).await;
+        if changed_here {
+            let changed = device.change(&account_id, PASSWORD, change).await;
+            assert_eq!(changed.unwrap(), CHANGED);
+        } else {
+            let (other, other_account) = before.sign_in(&server).await.unwrap();
+            let changed = other.change(&other_account, PASSWORD, change).await;
+            assert_eq!(changed.unwrap(), CHANGED);
+            device.lock(&account_id).await;
+            let unlocked = device.quick_unlock(&account_id, &after.password).await;
+            unlocked.unwrap();
+        }
+
+        let operations = device
+            .runtime
+            .require_snapshot(&account_id)
+            .unwrap()
+            .operations;
+        assert_eq!(operations.len(), 2);
+        assert!(operations.contains(&edit));
+        let new = device.waiting_vault(&account_id);
+        assert_eq!(new.target, old.target);
+        assert_eq!(new.accepted_as, Some(old.operation_id));
+        decrypt_vault_key_with_muk(
+            &sent_key(&new),
+            &after.master_unlock_key(&server),
+            &VaultKeyWrapContext::new(new.vault_id(), &server.user().id, 1),
         )
-        .await;
-    assert_eq!(refused.unwrap(), RuntimeResponse::VaultCreationPending);
-    assert_eq!(server.submissions(), 1);
-    after.master_unlock_key(&server);
+        .expect("the waiting Vault opens with the new credentials");
+    }
 }
 
 #[tokio::test]

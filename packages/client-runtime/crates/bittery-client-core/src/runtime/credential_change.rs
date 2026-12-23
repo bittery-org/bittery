@@ -21,7 +21,6 @@ use crate::{
     auth_http::{CredentialChangeRequest, SubmissionAnswer},
     authentication::try_authenticate,
     platform_storage::{AccountMetadataDocument, QuickUnlockDocument},
-    replica::OperationKind,
     server_contract::{
         AuthVaultKeyResponse, EmailChangeRequest, ErrorCode, PasswordChangeRequest,
         RecoveryKeyRequest, SecretKeyRotationRequest,
@@ -213,13 +212,6 @@ impl Runtime {
         execution: tokio::sync::MutexGuard<'_, ()>,
     ) -> Result<RuntimeResponse, RuntimeError> {
         let snapshot = &installed.snapshot;
-        if snapshot
-            .operations
-            .iter()
-            .any(|operation| operation.kind == OperationKind::CreateVault)
-        {
-            return Ok(RuntimeResponse::VaultCreationPending);
-        }
         let current = installed.credentials(current_master_password);
         let mut next = Credentials {
             email: current.email.clone(),
@@ -396,9 +388,6 @@ impl Runtime {
         self.biometric.retire(account_id);
         let verified = verified.ok_or_else(outcome_unknown)?;
         let prepared = prepare_quick_unlock(verified, metadata, quick_unlock, false, &SystemClock)?;
-        let snapshot = self
-            .require_current_vault_keys(snapshot, &prepared.master_unlock_key)
-            .await?;
         self.commit_quick_unlock(snapshot, prepared, execution)
             .await
     }

@@ -104,12 +104,12 @@ export function NewKeyDialog({
 	};
 
 	const handleConfirm = async () => {
-		const result = await change({
+		const isChanged = await change({
 			accountId,
 			currentMasterPassword: currentPassword,
 			change: { type: kind },
 		});
-		if (result === "credentialsChanged") handleOpenChange(false);
+		if (isChanged) handleOpenChange(false);
 	};
 
 	return (

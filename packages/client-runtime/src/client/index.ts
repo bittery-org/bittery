@@ -169,7 +169,7 @@ export type ChangeCredentialsInput = Omit<
 export type RuntimeCredentialChange = Extract<
 	RuntimeResponse,
 	{
-		type: "credentialsChanged" | "vaultCreationPending";
+		type: "credentialsChanged";
 	}
 >;
 export type QuickUnlockInput = Omit<
@@ -1305,7 +1305,7 @@ export function createRuntimeClient(
 		changeCredentials(input, callOptions) {
 			return call(
 				{ type: "changeCredentials", ...input },
-				["credentialsChanged", "vaultCreationPending"] as const,
+				"credentialsChanged",
 				callOptions,
 			);
 		},

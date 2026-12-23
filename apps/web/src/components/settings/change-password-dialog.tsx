@@ -45,12 +45,12 @@ export function ChangePasswordDialog({ accountId }: { accountId: string }) {
 			toast.error(m.settings_change_password_dialog_toast_password_mismatch());
 			return;
 		}
-		const result = await change({
+		const isChanged = await change({
 			accountId,
 			currentMasterPassword: currentPassword,
 			change: { type: "masterPassword", newMasterPassword: newPassword },
 		});
-		if (result === "credentialsChanged") handleOpenChange(false);
+		if (isChanged) handleOpenChange(false);
 	};
 
 	return (

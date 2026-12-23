@@ -17,7 +17,7 @@ interface CredentialChangeTexts {
 	unknown: string;
 }
 
-/** Sends one credential change and tells the person what became of it. */
+/** Sends one credential change and tells the person what became of it. Answers whether it was made. */
 export function useCredentialChange(texts: CredentialChangeTexts) {
 	const { m } = useI18n();
 	const runtime = useRuntimeClient();
@@ -30,20 +30,16 @@ export function useCredentialChange(texts: CredentialChangeTexts) {
 		setIsChanging(true);
 		setNotice(null);
 		try {
-			const result = await runtime.changeCredentials(input);
-			if (result.type === "vaultCreationPending") {
-				toast.error(m.settings_common_toast_vault_pending());
-			} else {
-				if (result.unlocked) toast.success(texts.changed);
-				else toast.warning(m.settings_common_toast_changed_unlock_again());
-				// Most changes remove the Recovery Key, which Settings reads from the Server.
-				void queryClient.invalidateQueries();
-			}
-			return result.type;
+			const { unlocked } = await runtime.changeCredentials(input);
+			if (unlocked) toast.success(texts.changed);
+			else toast.warning(m.settings_common_toast_changed_unlock_again());
+			// Most changes remove the Recovery Key, which Settings reads from the Server.
+			void queryClient.invalidateQueries();
+			return true;
 		} catch (error) {
 			if (mayHaveBeenApplied(error)) setNotice(texts.unknown);
 			else toast.error(errorText(error, texts.refused));
-			return "failed";
+			return false;
 		} finally {
 			setIsChanging(false);
 		}

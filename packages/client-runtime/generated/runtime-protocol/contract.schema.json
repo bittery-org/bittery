@@ -6820,20 +6820,6 @@
           ]
         },
         {
-          "description": "A new Vault still waits to be sent, and its key belongs to the current credentials. Nothing\nchanged.",
-          "type": "object",
-          "properties": {
-            "type": {
-              "type": "string",
-              "const": "vaultCreationPending"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type"
-          ]
-        },
-        {
           "description": "The Server has the new credentials. Without `unlocked` this Device could not open the Account\nwith them and has locked it.",
           "type": "object",
           "properties": {

@@ -55,12 +55,12 @@ export function ChangeEmailDialog({
 			toast.error(m.settings_change_email_dialog_toast_email_must_differ());
 			return;
 		}
-		const result = await change({
+		const isChanged = await change({
 			accountId,
 			currentMasterPassword: currentPassword,
 			change: { type: "email", newEmail },
 		});
-		if (result === "credentialsChanged") handleOpenChange(false);
+		if (isChanged) handleOpenChange(false);
 	};
 
 	return (

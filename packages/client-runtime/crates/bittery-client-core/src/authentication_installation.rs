@@ -1,5 +1,6 @@
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use bittery_crypto_core::{decrypt, encrypt, EncryptedData};
+use std::collections::HashSet;
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 use zeroize::Zeroizing;
 
@@ -63,6 +64,8 @@ pub(crate) struct PreparedQuickUnlock {
     pub(crate) biometric_unlock: Option<BiometricUnlockDocument>,
     pub(crate) current_session: CurrentSessionDocument,
     pub(crate) master_unlock_key: Zeroizing<[u8; MASTER_UNLOCK_KEY_BYTES]>,
+    /// Hidden ones included.
+    pub(crate) vaults_on_server: HashSet<String>,
 }
 
 /// The one clock capability Account installation needs.
@@ -273,6 +276,11 @@ pub(crate) fn prepare_quick_unlock(
             "Authenticated Account evidence does not match the installed Account",
         ));
     }
+    let vaults_on_server = verified
+        .vault_keys
+        .iter()
+        .map(|key| key.vault_id.clone())
+        .collect();
     let mut authenticated =
         validate_authenticated_session(verified, Some(&metadata.pinned_kdf_profile), clock)?;
 
@@ -320,6 +328,7 @@ pub(crate) fn prepare_quick_unlock(
     )?;
 
     Ok(PreparedQuickUnlock {
+        vaults_on_server,
         metadata: updated_metadata,
         quick_unlock: updated_quick_unlock,
         biometric_unlock,

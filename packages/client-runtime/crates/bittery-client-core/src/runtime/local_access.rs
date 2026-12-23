@@ -236,9 +236,6 @@ impl Runtime {
         // Every remote and local equality check is complete. Cancellation no longer owns
         // the accepted session installation; it must finish or fence this exact generation.
         accepted();
-        let snapshot = self
-            .require_current_vault_keys(snapshot, &prepared.master_unlock_key)
-            .await?;
         self.commit_quick_unlock(snapshot, prepared, execution_guard)
             .await
     }

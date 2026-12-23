@@ -1713,7 +1713,6 @@
 	"settings_common_action_copy": "Kopieren",
 	"settings_common_action_download_kit": "Kit herunterladen",
 	"settings_common_action_saving": "Wird gespeichert...",
-	"settings_common_toast_vault_pending": "Ein neuer Tresor ist noch nicht gespeichert. Versuche es erneut, sobald er gespeichert ist.",
 	"settings_common_toast_changed_unlock_again": "Die Änderung ist gespeichert. Entsperre Bittery mit deinem Master-Passwort.",
 	"settings_common_warning": "Warnung:",
 	"settings_delete_account_dialog_action_deleting": "Wird gelöscht...",

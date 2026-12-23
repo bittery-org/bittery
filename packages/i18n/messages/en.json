@@ -1713,7 +1713,6 @@
 	"settings_common_action_copy": "Copy",
 	"settings_common_action_download_kit": "Download Kit",
 	"settings_common_action_saving": "Saving...",
-	"settings_common_toast_vault_pending": "A new vault has not been saved yet. Try again once it is saved.",
 	"settings_common_toast_changed_unlock_again": "The change is saved. Unlock Bittery with your master password.",
 	"settings_common_warning": "Warning:",
 	"settings_delete_account_dialog_action_deleting": "Deleting...",

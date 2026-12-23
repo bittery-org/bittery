@@ -261,8 +261,6 @@ type: "accountSetupDiscarded"
 key: string
 type: "accountKeyPrepared"
 } | {
-type: "vaultCreationPending"
-} | {
 type: "credentialsChanged"
 unlocked: boolean
 } | {

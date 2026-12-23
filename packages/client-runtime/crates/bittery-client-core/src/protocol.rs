@@ -2302,9 +2302,6 @@ pub enum RuntimeResponse {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         key: crate::SecretString,
     },
-    /// A new Vault still waits to be sent, and its key belongs to the current credentials. Nothing
-    /// changed.
-    VaultCreationPending,
     /// The Server has the new credentials. Without `unlocked` this Device could not open the Account
     /// with them and has locked it.
     CredentialsChanged {

@@ -644,6 +644,27 @@ impl Runtime {
     ) -> Result<RuntimeResponse, RuntimeError> {
         let account_id = snapshot.account_id.clone();
         let user_id = snapshot.user_id.clone();
+        // The credentials may be new, and with them the master unlock key. Nothing that is sealed
+        // under the old one may be sent or read after the publication below.
+        let snapshot = self
+            .require_current_vault_keys(snapshot, &prepared.master_unlock_key)
+            .await?;
+        let snapshot = self
+            .reseal_waiting_vault_creations(
+                snapshot,
+                &super::vault_key::VaultKeyMaterial {
+                    master_unlock_key: prepared.master_unlock_key.clone(),
+                    encrypted_private_key: Some(
+                        prepared.current_session.encrypted_private_key.clone(),
+                    ),
+                },
+                &prepared.vaults_on_server,
+            )
+            .await?;
+        {
+            let _publication = self.publication.lock().expect("publication lock poisoned");
+            self.replica.cache(snapshot.clone());
+        }
 
         if let Err(error) = self
             .platform_storage
