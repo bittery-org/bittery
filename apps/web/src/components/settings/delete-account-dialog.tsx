@@ -178,6 +178,11 @@ export function DeleteAccountDialog({
 			setDeletion({ phase: "browserDataCleared" });
 			return;
 		}
+		if ("reason" in result && result.reason === "blocked") {
+			setDeletion(CONFIRMING);
+			toast.error(m.settings_delete_account_dialog_toast_blocked());
+			return;
+		}
 		// Never a success toast and never a navigation: the Server, the Runtime or this
 		// browser still holds something the user asked to be gone.
 		const attempts = (previous?.attempts ?? 0) + 1;
@@ -362,9 +367,6 @@ export function DeleteAccountDialog({
 								<ul className="list-inside list-disc space-y-1 text-sm">
 									<li>
 										{m.settings_delete_account_dialog_list_remove_vaults()}
-									</li>
-									<li>
-										{m.settings_delete_account_dialog_list_remove_teams()}
 									</li>
 									<li>
 										{m.settings_delete_account_dialog_list_delete_sessions()}

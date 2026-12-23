@@ -220,7 +220,7 @@ A Member ceasing to belong to a Team, either by leaving voluntarily or by being 
 _Avoid_: removal (when the departure is voluntary), leave (when the departure is administrative), membership change
 
 **Role**:
-The permission level a member holds. A team role is owner, admin or member; a vault role adds read-only. The two are separate — a team admin is not automatically in a vault.
+The permission level a member holds. A team role is owner, admin or member; a vault role adds read-only. The two are separate — a team admin is not automatically in a vault. Every vault has exactly one owner. When the owner leaves the team, the remaining member with the highest role takes the vault over, and a vault nobody else is in leaves with its owner as a personal vault.
 _Avoid_: permission, access level, tier
 
 **Invitation**:

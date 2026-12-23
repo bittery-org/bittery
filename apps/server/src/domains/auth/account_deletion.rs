@@ -5,10 +5,7 @@ use subtle::ConstantTimeEq;
 use uuid::Uuid;
 
 use crate::{
-    db::{
-        enums::TeamType,
-        events::{generate_resource_id, hash_token, insert_audit_event},
-    },
+    db::events::{generate_resource_id, hash_token, insert_audit_event},
     http::{error::ApiError, error_code::ErrorCode},
     shared::{
         rate_limit::{account_mutation_limit, SCOPE_DELETE_ACCOUNT_USER},
@@ -129,13 +126,15 @@ pub(crate) async fn delete_server_account(
         )
         .await
         .map_err(ApiError::from)?;
-        // Finish the existing owned-Vault cascade while the Item authors still exist.
-        // Deleting the User first can check those author references before the cascade.
-        query("DELETE FROM vault WHERE created_by_id = $1")
-            .bind(&authority.user_id)
-            .execute(&mut *transaction)
-            .await
-            .map_err(|error| database_error(error, "Failed to delete owned Account Vaults"))?;
+        query(
+            "DELETE FROM vault v USING vault_key own WHERE own.vault_id = v.id AND own.user_id = $1 AND NOT EXISTS (SELECT 1 FROM vault_key other WHERE other.vault_id = v.id AND other.user_id <> $1)",
+        )
+        .bind(&authority.user_id)
+        .execute(&mut *transaction)
+        .await
+        .map_err(|error| {
+            database_error(error, "Failed to delete the Vaults only this Account can open")
+        })?;
         query("DELETE FROM \"user\" WHERE id = $1")
             .bind(&authority.user_id)
             .execute(&mut *transaction)
@@ -284,33 +283,24 @@ async fn decide_outcome(
     if normalize_email(&authority.email) != normalized_email {
         return Ok(AccountDeletionOutcome::ConfirmationEmailMismatch);
     }
-    if let Some(team_id) = authority.team_id.as_deref() {
-        let team = query_as::<_, (String, TeamType)>(
-            "SELECT owner_id, type::text FROM team WHERE id = $1",
+    // Leaving a Team replaces the keys the User knows. Deleting the Account must not skip that.
+    let blocked = query_scalar::<_, bool>(
+        r#"
+        SELECT EXISTS(
+            SELECT 1 FROM team t
+            WHERE t.id = $1 AND t.type <> 'personal'
+              AND (EXISTS(SELECT 1 FROM "user" u WHERE u.team_id = t.id AND u.id <> $2)
+                   OR EXISTS(SELECT 1 FROM vault v WHERE v.team_id = t.id))
         )
-        .bind(team_id)
-        .fetch_optional(&mut **transaction)
-        .await
-        .map_err(|error| database_error(error, "Failed to load Team deletion authority"))?;
-        if team.as_ref().is_some_and(|(owner_id, team_type)| {
-            owner_id == &authority.user_id && *team_type != TeamType::Personal
-        }) {
-            let members =
-                query_scalar::<_, i64>("SELECT COUNT(*)::bigint FROM \"user\" WHERE team_id = $1")
-                    .bind(team_id)
-                    .fetch_one(&mut **transaction)
-                    .await
-                    .map_err(|error| database_error(error, "Failed to load Team members"))?;
-            let vaults =
-                query_scalar::<_, i64>("SELECT COUNT(*)::bigint FROM vault WHERE team_id = $1")
-                    .bind(team_id)
-                    .fetch_one(&mut **transaction)
-                    .await
-                    .map_err(|error| database_error(error, "Failed to load Team Vaults"))?;
-            if members > 1 || vaults > 0 {
-                return Ok(AccountDeletionOutcome::Blocked);
-            }
-        }
+        "#,
+    )
+    .bind(authority.team_id.as_deref())
+    .bind(&authority.user_id)
+    .fetch_one(&mut **transaction)
+    .await
+    .map_err(|error| database_error(error, "Failed to load Team deletion authority"))?;
+    if blocked {
+        return Ok(AccountDeletionOutcome::Blocked);
     }
     Ok(AccountDeletionOutcome::Deleted)
 }

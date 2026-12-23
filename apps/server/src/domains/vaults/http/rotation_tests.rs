@@ -879,3 +879,65 @@ async fn rotation_empty_voluntary_departure_preserves_unpaid_policy_and_secret_r
     })
     .await;
 }
+
+/// The one who leaves may own the Vault. The remaining Member with the highest role takes it over.
+/// A Vault that nobody else can open goes with them.
+#[tokio::test]
+async fn a_departing_vault_owner_hands_the_vault_over() {
+    for (others, expected) in [
+        (
+            vec![("rotation-owner", "member"), ("rotation-outsider", "admin")],
+            "rotation-outsider",
+        ),
+        (
+            vec![("rotation-outsider", "read-only")],
+            "rotation-outsider",
+        ),
+        (vec![], "rotation-member"),
+    ] {
+        with_api_test_app("rotation_owner_handover", |app| async move {
+            seed(&app.pool).await;
+            assign_user_to_team(&app.pool, "rotation-outsider", "rotation-team", "member").await;
+            for change in [
+                "DELETE FROM vault WHERE id = 'rotation-vault-b'",
+                "DELETE FROM vault_key WHERE user_id <> 'rotation-member'",
+                "UPDATE vault_key SET role = 'owner'",
+            ] {
+                query(change).execute(&app.pool).await.unwrap();
+            }
+            for (user, role) in &others {
+                seed_vault_key(&app.pool, user, "rotation-vault-a", user, "wrapped", role).await;
+            }
+            let plans = prepare(&app, Ceremony::Leave, true).await;
+            assert_eq!(plans.len(), others.len().min(1), "nobody else, no new key");
+            let session = app.issue_session("rotation-member").await;
+
+            let left = app
+                .api_json(
+                    Method::POST,
+                    "/api/v1/teams/rotation-team/leave-rotation-plans/finalize",
+                    Some(json!({ "planIds": plans })),
+                    headers(&session.token, "leave"),
+                )
+                .await;
+
+            assert_eq!(left.body["result"]["status"], "applied", "{}", left.body);
+            let owners: Vec<(String, String, Option<String>)> = query_as(
+                "SELECT vk.user_id, v.type::text, v.team_id FROM vault v JOIN vault_key vk ON vk.vault_id = v.id WHERE vk.role = 'owner'",
+            )
+            .fetch_all(&app.pool)
+            .await
+            .unwrap();
+            let shared = !others.is_empty();
+            assert_eq!(
+                owners,
+                [(
+                    expected.to_owned(),
+                    if shared { "team" } else { "personal" }.to_owned(),
+                    shared.then(|| "rotation-team".to_owned()),
+                )]
+            );
+        })
+        .await;
+    }
+}

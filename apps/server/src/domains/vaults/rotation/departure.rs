@@ -11,7 +11,13 @@ use uuid::Uuid;
 
 use crate::{
     config::DeploymentMode,
-    db::enums::{BillingPlan, BillingStatus, KeyRotationReason, TeamRole, TeamType},
+    db::{
+        enums::{
+            BillingPlan, BillingStatus, KeyRotationReason, SyncEntityType, SyncEventType, TeamRole,
+            TeamType,
+        },
+        events::insert_sync_event,
+    },
     domains::billing::entitlements::team_management_enabled,
     shared::transaction::{
         acquire_team_authority_lock, acquire_user_authority_lock, database_error,
@@ -115,6 +121,61 @@ fn authorize_entitlement(
     }
 }
 
+/// The Team Vaults that somebody else keeps after the departure. Only these need a new key.
+async fn shared_vault_ids(
+    tx: &mut Transaction<'_, Postgres>,
+    team_id: &str,
+    target_id: &str,
+) -> Result<Vec<String>, RotationFailure> {
+    Ok(query_scalar("SELECT v.id FROM vault v JOIN vault_key vk ON vk.vault_id=v.id WHERE v.team_id=$1 AND vk.user_id=$2 AND EXISTS(SELECT 1 FROM vault_key other WHERE other.vault_id=v.id AND other.user_id<>$2) ORDER BY v.id")
+        .bind(team_id).bind(target_id).fetch_all(&mut **tx).await.map_err(|error| database_error(error, "Member departure operation failed"))?)
+}
+
+async fn assert_actor_manages_all_vaults(
+    tx: &mut Transaction<'_, Postgres>,
+    team_id: &str,
+    actor_id: &str,
+    target_id: &str,
+) -> Result<(), RotationFailure> {
+    let unmanaged: bool = query_scalar("SELECT EXISTS(SELECT 1 FROM vault v JOIN vault_key target_key ON target_key.vault_id=v.id AND target_key.user_id=$2 LEFT JOIN vault_key actor_key ON actor_key.vault_id=v.id AND actor_key.user_id=$3 WHERE v.team_id=$1 AND (actor_key.role IS NULL OR actor_key.role NOT IN ('owner','admin')))")
+        .bind(team_id).bind(target_id).bind(actor_id).fetch_one(&mut **tx).await.map_err(|error| database_error(error, "Member departure operation failed"))?;
+    if unmanaged {
+        return Err(RotationFailure::rejected(Code::VaultManagementIncomplete));
+    }
+    Ok(())
+}
+
+/// Every Vault keeps an owner. The remaining Member with the highest role follows a departed owner,
+/// and a Vault that nobody else can open leaves the Team together with its owner.
+async fn hand_over_vaults(
+    tx: &mut Transaction<'_, Postgres>,
+    team_id: &str,
+    target_id: &str,
+    rotations: &[RotationResult],
+) -> Result<(), RotationFailure> {
+    let rotated: Vec<&str> = rotations.iter().map(|r| r.vault_id.as_str()).collect();
+    // The enum order of `vault_role` runs from owner down to read-only.
+    query("UPDATE vault_key SET role='owner' WHERE id IN (SELECT DISTINCT ON (vault_id) id FROM vault_key WHERE vault_id=ANY($1) ORDER BY vault_id,role,created_at,id)")
+        .bind(&rotated).execute(&mut **tx).await.map_err(|error| database_error(error, "Failed to hand over departed Vaults"))?;
+    let taken: Vec<String> = query_scalar("UPDATE vault SET type='personal',team_id=NULL,updated_at=now() WHERE team_id=$1 AND id IN (SELECT vault_id FROM vault_key WHERE user_id=$2) RETURNING id")
+        .bind(team_id).bind(target_id).fetch_all(&mut **tx).await.map_err(|error| database_error(error, "Failed to detach departed Vaults"))?;
+    for vault_id in taken {
+        insert_sync_event(
+            tx,
+            SyncEventType::VaultUpdated,
+            &vault_id,
+            SyncEntityType::Vault,
+            &vault_id,
+            target_id,
+            1,
+            None,
+            None,
+        )
+        .await?;
+    }
+    Ok(())
+}
+
 pub(crate) async fn create_plans_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
     deployment_mode: DeploymentMode,
@@ -142,14 +203,9 @@ pub(crate) async fn create_plans_in_transaction(
     )?;
     authorize_entitlement(deployment_mode, intent, billing_plan, billing_status)?;
     if intent == Intent::Administrative {
-        let has_unmanaged_vault: bool = query_scalar("SELECT EXISTS(SELECT 1 FROM vault v JOIN vault_key target_key ON target_key.vault_id=v.id AND target_key.user_id=$2 LEFT JOIN vault_key actor_key ON actor_key.vault_id=v.id AND actor_key.user_id=$3 WHERE v.team_id=$1 AND (actor_key.role IS NULL OR actor_key.role NOT IN ('owner','admin')))")
-            .bind(team_id).bind(target_id).bind(actor_id).fetch_one(&mut **tx).await.map_err(|error| database_error(error, "Member departure operation failed"))?;
-        if has_unmanaged_vault {
-            return Err(RotationFailure::rejected(Code::VaultManagementIncomplete));
-        }
+        assert_actor_manages_all_vaults(tx, team_id, actor_id, target_id).await?;
     }
-    let vault_ids: Vec<String> = query_scalar("SELECT v.id FROM vault v JOIN vault_key vk ON vk.vault_id=v.id WHERE v.team_id=$1 AND vk.user_id=$2 ORDER BY v.id")
-        .bind(team_id).bind(target_id).fetch_all(&mut **tx).await.map_err(|error| database_error(error, "Member departure operation failed"))?;
+    let vault_ids = shared_vault_ids(tx, team_id, target_id).await?;
     let mut plans = Vec::with_capacity(vault_ids.len());
     for vault_id in vault_ids {
         plans.push(
@@ -227,14 +283,12 @@ pub(crate) async fn finalize_in_transaction(
         team_type,
     )?;
     authorize_entitlement(deployment_mode, intent, billing_plan, billing_status)?;
-    let expected: HashSet<String> = query_scalar("SELECT v.id FROM vault v JOIN vault_key vk ON vk.vault_id=v.id WHERE v.team_id=$1 AND vk.user_id=$2")
-        .bind(team_id).bind(target_id).fetch_all(&mut **tx).await.map_err(|error| database_error(error, "Member departure operation failed"))?.into_iter().collect();
+    let expected: HashSet<String> = shared_vault_ids(tx, team_id, target_id)
+        .await?
+        .into_iter()
+        .collect();
     if intent == Intent::Administrative {
-        let managed: HashSet<String> = query_scalar("SELECT v.id FROM vault v JOIN vault_key target_key ON target_key.vault_id=v.id AND target_key.user_id=$2 JOIN vault_key actor_key ON actor_key.vault_id=v.id AND actor_key.user_id=$3 WHERE v.team_id=$1 AND actor_key.role IN ('owner','admin')")
-            .bind(team_id).bind(target_id).bind(actor_id).fetch_all(&mut **tx).await.map_err(|error| database_error(error, "Member departure operation failed"))?.into_iter().collect();
-        if managed != expected {
-            return Err(RotationFailure::rejected(Code::VaultManagementIncomplete));
-        }
+        assert_actor_manages_all_vaults(tx, team_id, actor_id, target_id).await?;
     }
     let mut policies = Vec::with_capacity(plan_ids.len());
     for plan_id in plan_ids {
@@ -274,6 +328,8 @@ pub(crate) async fn finalize_in_transaction(
                 .map_err(|error| RotationFailure::finalize(plan_id, error))?,
         );
     }
+
+    hand_over_vaults(tx, team_id, target_id, &rotations).await?;
 
     let session_ids: Vec<String> =
         query_scalar("SELECT id FROM session WHERE user_id=$1 FOR UPDATE")

@@ -1429,102 +1429,156 @@ async fn account_deletion_removes_populated_personal_ownership_and_replays() {
     .await;
 }
 
-#[tokio::test]
-async fn account_deletion_preserves_foreign_vault_references_and_rolls_back_owned_data() {
-    with_api_test_app("account_deletion_foreign_reference", |app| async move {
-        seed_user(
-            &app.pool,
-            "usr_delete_foreign_author",
-            "Author",
-            "author@example.com",
+async fn delete_account(app: &ApiTestApp, user_id: &str, request_id: &'static str) -> StatusCode {
+    let session = app.issue_session(user_id).await;
+    let response = app
+        .api_json(
+            Method::DELETE,
+            "/api/v1/users/me",
+            Some(json!({ "confirmEmail": format!("{user_id}@example.com") })),
+            account_deletion_headers(&session.token, request_id),
         )
         .await;
-        seed_user(
-            &app.pool,
-            "usr_delete_foreign_owner",
-            "Owner",
-            "owner@example.com",
+    response.assert_contract_status();
+    response.status
+}
+
+/// Bob created the shared Vault, Alice owns the Team and Carol is a member of both.
+async fn seed_shared_vault_created_by_bob(pool: &PgPool) {
+    for user in ["alice", "bob", "carol"] {
+        seed_user(pool, user, user, &format!("{user}@example.com")).await;
+    }
+    seed_team(
+        pool,
+        "team",
+        "Team",
+        "alice",
+        "organization",
+        "team",
+        "active",
+    )
+    .await;
+    assign_user_to_team(pool, "alice", "team", "owner").await;
+    assign_user_to_team(pool, "bob", "team", "member").await;
+    assign_user_to_team(pool, "carol", "team", "member").await;
+    seed_vault(pool, "shared", "Shared", "team", "bob", Some("team")).await;
+    seed_vault(pool, "private", "Private", "personal", "bob", None).await;
+    for (vault, user, role) in [
+        ("shared", "bob", "owner"),
+        ("shared", "carol", "read-only"),
+        ("shared", "alice", "admin"),
+        ("private", "bob", "owner"),
+    ] {
+        seed_vault_key(
+            pool,
+            &format!("{vault}-{user}"),
+            vault,
+            user,
+            "wrapped",
+            role,
         )
         .await;
-        seed_vault(
-            &app.pool,
-            "vault_delete_author",
-            "Author Vault",
-            "personal",
-            "usr_delete_foreign_author",
-            None,
-        )
-        .await;
-        seed_vault(
-            &app.pool,
-            "vault_delete_foreign",
-            "Foreign Vault",
-            "personal",
-            "usr_delete_foreign_owner",
-            None,
-        )
-        .await;
-        crate::test_support::seed_item(
-            &app.pool,
-            "item_delete_author",
-            "vault_delete_author",
-            "login",
-            "owned-ciphertext",
-            "own-iv",
-            "usr_delete_foreign_author",
-        )
-        .await;
-        crate::test_support::seed_item(
-            &app.pool,
-            "item_delete_foreign",
-            "vault_delete_foreign",
-            "login",
-            "foreign-ciphertext",
-            "foreign-iv",
-            "usr_delete_foreign_author",
-        )
-        .await;
-        let session = app.issue_session("usr_delete_foreign_author").await;
-        let request = "018f05c4-7b6a-4a89-9237-2e612fa96d02";
-        let response = app
-            .api_json(
-                Method::DELETE,
-                "/api/v1/users/me",
-                Some(json!({"confirmEmail":"author@example.com"})),
-                account_deletion_headers(&session.token, request),
-            )
+    }
+    for (item, vault, author) in [
+        ("item-bob", "shared", "bob"),
+        ("item-carol", "shared", "carol"),
+        ("item-private", "private", "bob"),
+    ] {
+        crate::test_support::seed_item(pool, item, vault, "login", "ciphertext", "iv", author)
             .await;
-        assert_eq!(response.status, StatusCode::INTERNAL_SERVER_ERROR);
-        for (item, ciphertext) in [
-            ("item_delete_author", "owned-ciphertext"),
-            ("item_delete_foreign", "foreign-ciphertext"),
-        ] {
-            assert_eq!(
-                query_scalar::<_, String>("SELECT encrypted_data FROM item WHERE id = $1")
-                    .bind(item)
-                    .fetch_one(&app.pool)
-                    .await
-                    .unwrap(),
-                ciphertext
-            );
-        }
-        let retained = query_scalar::<_, i64>(
-            "SELECT COUNT(*)::bigint FROM account_deletion_outcome WHERE request_id = $1::uuid",
-        )
-        .bind(request)
-        .fetch_one(&app.pool)
+    }
+}
+
+async fn item_ids(pool: &PgPool) -> Vec<String> {
+    query_scalar("SELECT id FROM item ORDER BY id")
+        .fetch_all(pool)
         .await
-        .unwrap();
-        assert_eq!(retained, 0);
-        let user = app
+        .unwrap()
+}
+
+/// Leaving first is what rotates the Vault keys, so a deletion must not skip it.
+#[tokio::test]
+async fn a_team_member_has_to_leave_the_team_before_deleting_the_account() {
+    with_api_test_app("account_deletion_team_member", |app| async move {
+        seed_shared_vault_created_by_bob(&app.pool).await;
+
+        let status = delete_account(&app, "bob", "018f05c4-7b6a-4a89-9237-2e612fa96d11").await;
+
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(
+            item_ids(&app.pool).await,
+            ["item-bob", "item-carol", "item-private"]
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_shared_vault_survives_its_creators_account() {
+    with_api_test_app("account_deletion_departed_creator", |app| async move {
+        seed_shared_vault_created_by_bob(&app.pool).await;
+        // Bob has left the Team: his wrapper is gone and he has a Team of his own.
+        query("DELETE FROM vault_key WHERE vault_id = 'shared' AND user_id = 'bob'")
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        seed_team(
+            &app.pool, "bobs-team", "Bob", "bob", "personal", "free", "none",
+        )
+        .await;
+        assign_user_to_team(&app.pool, "bob", "bobs-team", "owner").await;
+        query("INSERT INTO sync_event (id, event_type, entity_id, entity_type, vault_id, user_id, version) VALUES ('event', 'item_updated', 'item-bob', 'item', 'shared', 'bob', 1)")
+            .execute(&app.pool)
+            .await
+            .unwrap();
+
+        let status = delete_account(&app, "bob", "018f05c4-7b6a-4a89-9237-2e612fa96d12").await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(item_ids(&app.pool).await, ["item-bob", "item-carol"]);
+        let author: String =
+            query_scalar("SELECT encrypted_by_user_id FROM item WHERE id = 'item-bob'")
+                .fetch_one(&app.pool)
+                .await
+                .unwrap();
+        assert_eq!(author, "bob", "the encryption context keeps its author");
+        let events: i64 = query_scalar("SELECT COUNT(*) FROM sync_event WHERE user_id = 'bob'")
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
+        assert_eq!(events, 1, "the others still have to receive his last change");
+        let carol = app.issue_session("carol").await;
+        let page = app
             .api_json(
                 Method::GET,
-                "/api/v1/users/me",
+                "/api/v1/vaults/shared/items",
                 None,
-                authenticated_json_headers(&session.token),
+                authenticated_json_headers(&carol.token),
             )
             .await;
-        assert_eq!(user.status, StatusCode::OK);
+        assert_eq!(page.body["items"].as_array().unwrap().len(), 2);
+    })
+    .await;
+}
+
+/// The creator is history. A Vault that became someone else's private one is theirs.
+#[tokio::test]
+async fn deleting_an_account_keeps_a_private_vault_that_now_belongs_to_someone_else() {
+    with_api_test_app("account_deletion_converted_vault", |app| async move {
+        for user in ["alice", "bob"] {
+            seed_user(&app.pool, user, user, &format!("{user}@example.com")).await;
+        }
+        seed_vault(&app.pool, "converted", "Vault", "personal", "bob", None).await;
+        seed_vault_key(&app.pool, "key", "converted", "alice", "wrapped", "owner").await;
+
+        let status = delete_account(&app, "bob", "018f05c4-7b6a-4a89-9237-2e612fa96d13").await;
+
+        assert_eq!(status, StatusCode::OK);
+        let vaults: i64 = query_scalar("SELECT COUNT(*) FROM vault")
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
+        assert_eq!(vaults, 1);
     })
     .await;
 }
@@ -1612,6 +1666,10 @@ async fn account_deletion_block_is_retained_across_team_state_changes() {
         assert_eq!(replay.body, blocked.body);
         assert_eq!(replay.headers["idempotency-replayed"], "true");
 
+        query("UPDATE \"user\" SET team_id = NULL WHERE id = 'usr_delete_owner'")
+            .execute(&app.pool)
+            .await
+            .expect("the former owner should leave the Team");
         let corrected = app
             .api_json(
                 Method::DELETE,
