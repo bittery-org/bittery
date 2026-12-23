@@ -13,11 +13,16 @@ import {
 	DialogHeader,
 	DialogTitle,
 	Label,
+	toast,
 } from "@bittery/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { SecretInput } from "@/components/secret-input";
 import { useI18n } from "@/providers/i18n-provider";
+
+const rejection = (error: Error) =>
+	error instanceof RuntimeRequestError ? error.code : undefined;
 
 /**
  * Says that changes wait on this device, and lets the person go on without leaving the page.
@@ -29,6 +34,7 @@ export function SessionEndedNotice() {
 	const client = useRuntimeClient();
 	const session = useRuntimeSession();
 	const queryClient = useQueryClient();
+	const router = useRouter();
 	const [asking, setAsking] = useState(false);
 	const ended =
 		session.state === "unlocked" &&
@@ -45,6 +51,13 @@ export function SessionEndedNotice() {
 			setAsking(false);
 			// What the Server refused in the meantime can be read again.
 			void queryClient.invalidateQueries();
+		},
+		onError: (error) => {
+			if (rejection(error) !== "ACCOUNT_DELETED") return;
+			// Nothing is left to go on with. The guard of the app leads to the sign-in.
+			toast.error(errorText(error));
+			queryClient.clear();
+			void router.invalidate();
 		},
 	});
 
@@ -109,8 +122,7 @@ export function SessionEndedNotice() {
 							/>
 							{unlock.isError && (
 								<p role="alert" className="text-destructive text-sm">
-									{unlock.error instanceof RuntimeRequestError &&
-									unlock.error.code === "CREDENTIALS_REJECTED"
+									{rejection(unlock.error) === "CREDENTIALS_REJECTED"
 										? m.session_ended_error_rejected()
 										: errorText(unlock.error)}
 								</p>
