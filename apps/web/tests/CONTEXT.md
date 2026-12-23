@@ -31,20 +31,3 @@ be told apart from one that passed only because the helper absorbed a
 
 `E2E_STRICT_ROUTES=1` drops the retries and asserts on the first attempt, which
 is how the papering-over gets switched off to see the raw truth.
-
-## `sync.spec.ts` outlived the loop it tests
-
-The Web cutover (ticket 22) deleted Web's transitional Sync ownership: there is
-no `useWebSync`, no assembled `SyncSource` and no SSE stream in the browser any
-more, because the Runtime owns Sync ownership for the Accounts it signs in and
-two active writers for one Account are forbidden. Live cross-device propagation
-is therefore a capability the Web host does not currently have, so this file
-cannot pass until the Runtime owns live Sync. It is kept, not deleted, because
-what it asserts is still what the product promises; the two client ids it pins
-are still minted, one per tab for the transitional REST calls and one per device
-for the Runtime.
-
-The same holds for the write kinds ticket 22 left transitional. Update, delete,
-favorite, move and share still apply to the repository the vault pages no longer
-read, so the specs that assert their result are red by construction until ticket
-28 routes them through the Runtime.

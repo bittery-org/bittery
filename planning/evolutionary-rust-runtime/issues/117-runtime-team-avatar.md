@@ -3,11 +3,11 @@
 Status: ready-for-agent
 Blocked by: none
 
-Core reads the granted image, uploads it and sets `imageKey`; clearing it is an explicit command. No
-upload URL reaches the host. Reuse the Vault image upload with its type list and the 5 MB limit.
-Caller: `components/teams/team-settings.tsx`.
+The same single request as a Vault image (step 6 of 124): Core sends the picture to the Server, which
+stores it and sets the key. No client names an object key. The limit stays 5 MB. Removing the picture is an
+explicit command. Caller: `components/teams/team-settings.tsx`.
 
-The Server queues a replaced or removed avatar in `stored_object_cleanup`, as it does for Vault images.
+The Server queues a replaced or removed picture in `stored_object_cleanup`, as it does for Vault images.
 
 ## Done when
 
