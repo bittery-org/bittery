@@ -82,6 +82,9 @@ impl Runtime {
             let Some(active) = &account.active_incarnation else {
                 continue;
             };
+            if account.removal_pending {
+                continue;
+            }
             let metadata = self
                 .platform_storage
                 .load_account_metadata(&account.account_id, active)
@@ -145,7 +148,8 @@ impl Runtime {
         {
             return Err(unreadable_local_data());
         }
-        for account in &catalog.accounts {
+        // Without its Replica an interrupted removal is finished by the start that follows.
+        for account in catalog.accounts.iter().filter(|it| !it.removal_pending) {
             let Some(active) = &account.active_incarnation else {
                 continue;
             };

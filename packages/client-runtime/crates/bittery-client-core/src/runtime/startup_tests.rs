@@ -164,6 +164,14 @@ impl SerializedPlatformStorageExecutor for MemoryPlatformExecutor {
                 self.deletes.lock().unwrap().push(key);
                 Ok(zeroize::Zeroizing::new(json!({"type": "done"}).to_string()))
             }
+            "deletePrefix" => {
+                let prefix = request["prefix"].as_str().unwrap();
+                self.values
+                    .lock()
+                    .unwrap()
+                    .retain(|(stored, key), _| stored != &area || !key.starts_with(prefix));
+                Ok(zeroize::Zeroizing::new(json!({"type": "done"}).to_string()))
+            }
             _ => unreachable!(),
         }
     }

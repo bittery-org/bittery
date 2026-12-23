@@ -1192,7 +1192,7 @@ pub(super) fn replica_invariant(message: impl Into<String>) -> RuntimeError {
 
 pub(super) const BOOTSTRAP_METADATA_ID: &str = "bootstrap";
 pub(super) const VAULT_RETIREMENTS_METADATA_ID: &str = "vault-retirements";
-const LOST_CHANGES_METADATA_ID: &str = "lost-changes";
+pub(super) const LOST_CHANGES_METADATA_ID: &str = "lost-changes";
 
 /// Unsent changes whose rows could not be read. It stays until the person has seen it.
 #[derive(Serialize, Deserialize)]
