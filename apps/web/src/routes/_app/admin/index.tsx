@@ -207,6 +207,7 @@ function getEventActionLabel(action: string, m: AdminMessageCatalog) {
 		team_member_removed: m.admin_page_event_action_team_member_removed,
 		vault_created: m.admin_page_event_action_vault_created,
 		vault_deleted: m.admin_page_event_action_vault_deleted,
+		vault_key_rotated: m.admin_page_event_action_vault_key_rotated,
 		vault_member_added: m.admin_page_event_action_vault_member_added,
 		vault_member_removed: m.admin_page_event_action_vault_member_removed,
 		vault_member_role_changed:

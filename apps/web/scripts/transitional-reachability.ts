@@ -285,11 +285,6 @@ export const TRANSITIONAL_SURFACE: readonly TransitionalEntry[] = [
 		symbol: "createVaultRuntime",
 		kind: "store",
 	},
-	{
-		module: "@bittery/core/services/vault-key-rotation",
-		symbol: "createVaultKeyRotationCeremony",
-		kind: "store",
-	},
 	{ module: "@bittery/storage", symbol: "createAccountStore", kind: "store" },
 	{ module: "@bittery/storage", symbol: "createItemCache", kind: "store" },
 	{

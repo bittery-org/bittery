@@ -48,6 +48,7 @@ import { ItemDetailPane } from "@/components/vault/item-detail-pane";
 import { ItemList } from "@/components/vault/item-list";
 import { ItemListState } from "@/components/vault/item-list-state";
 import { AddMemberDialog } from "@/components/vaults/add-member-dialog";
+import { VaultKeyNotice } from "@/components/vaults/vault-key-notice";
 import { VaultMemberList } from "@/components/vaults/vault-member-list";
 import { useAcceptItem } from "@/hooks/use-accept-item";
 import {
@@ -367,6 +368,10 @@ function VaultDetailPage() {
 						)}
 					</div>
 				</div>
+
+				{vault.needsNewKey && (
+					<VaultKeyNotice vaultId={vaultId} members={membersQuery.data ?? []} />
+				)}
 
 				{/* Item list */}
 				<div className="flex min-h-0 flex-1 flex-col overflow-hidden py-1">
