@@ -243,8 +243,7 @@ export interface CheckEmailResult {
 
 /**
  * The user as a *ceremony result* carries them, which is not what any one endpoint sends.
- * Sign-in and Quick Unlock fill it from `FinishLoginResponse["user"]`, while signup uses
- * `SignupResponse["user"]` — so `name`, `teamName` and
+ * Sign-in and Quick Unlock fill it from `FinishLoginResponse["user"]`. `name`, `teamName` and
  * `teamAvatarUrl` are optional because a source may not report them, not because a user may
  * lack a team. Every user has one; a stored account that predates the badge simply has none
  * recorded yet, which is why the unlock path merges rather than overwrites.

@@ -15,7 +15,7 @@ mod failure_scope_tests;
 mod vault_retirement_dispatch_tests;
 
 use super::outcome::{CompletionResult, OutcomeResolutionAuthBudget, SemanticAnswer};
-use super::reseal::{CreatedVaultKey, Resealed};
+use super::reseal::Resealed;
 use super::*;
 use crate::{
     auth_http::AuthenticatedOutcome,
@@ -1030,18 +1030,9 @@ impl Runtime {
         let account_id = &snapshot.account_id;
         let mut auth_budget = OutcomeResolutionAuthBudget::default();
 
-        let rewrapped = if operation.kind == OperationKind::CreateVault {
-            match self.created_vault_key(snapshot, operation) {
-                CreatedVaultKey::Opens => None,
-                CreatedVaultKey::Rewrapped(work) => Some(work),
-                CreatedVaultKey::Locked => return AttemptOutcome::Parked,
-            }
-        } else {
-            None
-        };
         // Lookup safely handles both an undecided attempt and an answer this Device never saw;
         // replay below proves the exact immutable request in either case.
-        if operation.scheduling.attempt_count > 0 || rewrapped.is_some() {
+        if operation.scheduling.attempt_count > 0 {
             match self
                 .lookup_operation_outcome(
                     account_id,
@@ -1059,24 +1050,8 @@ impl Runtime {
                 SemanticAnswer::IdentityReused => {
                     return self.fail_dispatch_at_snapshot(snapshot, operation).await;
                 }
-                // Nothing was decided yet, so the identical bytes still have to go, unless nobody
-                // could open the Vault that they would create.
-                SemanticAnswer::Undecided => {
-                    if let Some(work) = rewrapped {
-                        let mutation = PlanMutation::ReplaceSealedOperation {
-                            operation_id: operation.operation_id.clone(),
-                            operation: work,
-                            overlay: None,
-                        };
-                        return match self
-                            .commit_completion_fenced(account_id, snapshot, vec![mutation])
-                            .await
-                        {
-                            CompletionResult::Completed => AttemptOutcome::Progressed,
-                            _ => self.retry_later(snapshot, operation).await,
-                        };
-                    }
-                }
+                // Nothing was decided yet, so the identical bytes still have to go.
+                SemanticAnswer::Undecided => {}
                 SemanticAnswer::Transient => return self.retry_later(snapshot, operation).await,
                 SemanticAnswer::ReauthenticationRequired => return AttemptOutcome::Parked,
             }

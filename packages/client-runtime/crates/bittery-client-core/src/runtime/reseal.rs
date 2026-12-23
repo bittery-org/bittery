@@ -12,12 +12,11 @@ use super::create::{
     create_item_fingerprint, item_operation_fingerprint, rfc3339, ExistingItemIntent,
     UPDATE_ITEM_ROUTE,
 };
-use super::vault_key::{
-    is_owner_wrapped, open_sealing_key, unwrap_vault_key, wrap_sealing_key, VaultKeyMaterial,
-};
+use super::vault_key::{open_sealing_key, unwrap_vault_key, wrap_sealing_key, VaultKeyMaterial};
 use super::*;
+use crate::account_keys::{is_owner_vault_key, open_owner_vault_key};
 use crate::replica::{
-    create_vault_fingerprint, create_vault_request, import_items_fingerprint,
+    create_vault_fingerprint, import_items_fingerprint, rewrapped_vault_creation,
     AuthorityItemCategory, AuthorityItemRecord, AuthorityVaultRecord, ImmutableHttpRequest,
     OperationKind, OperationSchedulingState, ReplicaItemRecord, SealedUnder, Sha256Fingerprint,
 };
@@ -33,15 +32,6 @@ pub(super) enum Resealed {
     NotYet,
     /// The new key is not confirmed, or the content does not open. Failed overlays keep it visible.
     Unsaved(Vec<ReplicaItemRecord>),
-}
-
-/// What became of the key that a new Vault was created with.
-pub(super) enum CreatedVaultKey {
-    Opens,
-    /// The master unlock key changed since. The same key, wrapped again, as new work.
-    Rewrapped(Box<OperationRecord>),
-    /// Nobody can say without the live keys.
-    Locked,
 }
 
 struct Keys {
@@ -211,56 +201,69 @@ impl Runtime {
             .collect()
     }
 
-    /// The owner of a new Vault could never open it if its key arrived wrapped under a master
-    /// unlock key that has been replaced.
-    pub(super) fn created_vault_key(
+    /// A Vault creation that waits to be sent carries its key wrapped under the master unlock key of
+    /// that time. The Server would accept it after the credentials changed, and nobody could ever open
+    /// that Vault. So every sign-in wraps the key again when it does not open.
+    pub(super) async fn reseal_waiting_vault_creations(
         &self,
-        snapshot: &ReplicaSnapshot,
-        operation: &OperationRecord,
-    ) -> CreatedVaultKey {
-        let Some(material) =
-            self.copy_live_vault_key_material(&snapshot.account_id, &snapshot.incarnation)
-        else {
-            return CreatedVaultKey::Locked;
-        };
-        let context = VaultKeyWrapContext::new(operation.vault_id(), &snapshot.user_id, 1);
-        let body: Value = serde_json::from_slice(&operation.request.body).unwrap_or_default();
-        let field = |name: &str| body[name].as_str().unwrap_or_default().to_owned();
-        if bittery_crypto_core::decrypt_vault_key_with_muk(
-            &field("encryptedVaultKey"),
-            &*material.master_unlock_key,
-            &context,
-        )
-        .map(Zeroizing::new)
-        .is_ok()
-        {
-            return CreatedVaultKey::Opens;
-        }
-        let rewrapped = || {
-            let key = open_sealing_key(operation.sealed_under.as_ref()?, &material).ok()?;
-            let wrapped =
-                encrypt_vault_key_with_muk(&key, &*material.master_unlock_key, &context).ok()?;
-            let vault_type = match field("vaultType").as_str() {
-                "team" => crate::CreateVaultType::Shared,
-                _ => crate::CreateVaultType::Personal,
-            };
-            let request = create_vault_request(
-                operation.vault_id(),
-                &field("name"),
-                vault_type,
-                &field("icon"),
-                &wrapped,
-            )
-            .ok()?;
-            Some(OperationRecord {
-                request_fingerprint: create_vault_fingerprint(&request.path, &request.body),
-                request,
-                ..renewed(operation)
+        snapshot: ReplicaSnapshot,
+        material: &VaultKeyMaterial,
+        vaults_on_server: &HashSet<String>,
+    ) -> Result<ReplicaSnapshot, RuntimeError> {
+        let mutations: Vec<_> = snapshot
+            .operations
+            .iter()
+            .filter(|operation| operation.kind == OperationKind::CreateVault)
+            // The Server applied this one, and whoever changed the credentials wrapped its key again.
+            .filter(|operation| !vaults_on_server.contains(operation.vault_id()))
+            .filter_map(|operation| {
+                let request = rewrapped_vault_creation(operation, |encrypted_vault_key| {
+                    let opened = open_owner_vault_key(
+                        encrypted_vault_key,
+                        operation.vault_id(),
+                        &snapshot.user_id,
+                        &material.master_unlock_key,
+                    );
+                    if opened.is_ok() {
+                        return None;
+                    }
+                    let key = open_sealing_key(operation.sealed_under.as_ref()?, material).ok()?;
+                    encrypt_vault_key_with_muk(
+                        &key,
+                        &*material.master_unlock_key,
+                        &VaultKeyWrapContext::new(operation.vault_id(), &snapshot.user_id, 1),
+                    )
+                    .ok()
+                })?;
+                Some(PlanMutation::ReplaceSealedOperation {
+                    operation_id: operation.operation_id.clone(),
+                    operation: Box::new(OperationRecord {
+                        request_fingerprint: create_vault_fingerprint(&request.path, &request.body),
+                        request,
+                        ..renewed(operation)
+                    }),
+                    overlay: None,
+                })
             })
-        };
-        match rewrapped() {
-            Some(work) => CreatedVaultKey::Rewrapped(Box::new(work)),
-            None => CreatedVaultKey::Locked,
+            .collect();
+        if mutations.is_empty() {
+            return Ok(snapshot);
+        }
+        match self
+            .replica
+            .execute_recomputing(GuardedCommitPlan::new(
+                snapshot.account_id,
+                snapshot.incarnation,
+                snapshot.revision,
+                snapshot.lock_epoch,
+                mutations,
+            ))
+            .await?
+        {
+            RecomputedPlanResult::Applied { snapshot } => Ok(snapshot),
+            RecomputedPlanResult::Missing | RecomputedPlanResult::Fenced { .. } => Err(
+                startup_invariant("Account changed while its waiting work was sealed again"),
+            ),
         }
     }
 }
@@ -331,7 +334,8 @@ fn confirmed_keys(
         std::cmp::Ordering::Less => false,
         std::cmp::Ordering::Equal => keys.old == keys.new,
         std::cmp::Ordering::Greater => {
-            is_owner_wrapped(vault) || opens_the_same_items(snapshot, &vault.id, &keys)
+            is_owner_vault_key(&vault.encrypted_vault_key)
+                || opens_the_same_items(snapshot, &vault.id, &keys)
         }
     };
     confirmed.then_some(keys)

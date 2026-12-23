@@ -101,16 +101,6 @@ impl ServerState {
                     }
                 },
             ),
-            ["vaults", vault_id] => {
-                self.vaults.push(AuthorityVaultRecord {
-                    encrypted_vault_key: body["encryptedVaultKey"].as_str().unwrap().into(),
-                    ..personal_vault(vault_id, USER)
-                });
-                (
-                    "create_vault",
-                    json!({ "status": "applied", "vaultId": vault_id }),
-                )
-            }
             ["items", item_id, ref action @ ..] => {
                 let (kind, vault_id, version) = match action {
                     ["moves"] => (
@@ -984,38 +974,6 @@ impl Setup {
             ),
         );
     }
-
-    async fn accept_vault(&self) -> (String, String) {
-        let answer = self
-            .request(RuntimeRequest::CreateVault {
-                account_id: self.seed.account_id.clone(),
-                name: "Offline".into(),
-                vault_type: crate::CreateVaultType::Personal,
-                icon: "lock".into(),
-            })
-            .await
-            .unwrap();
-        match answer {
-            RuntimeResponse::VaultCreationAccepted {
-                operation_id,
-                vault_id,
-                ..
-            } => (operation_id, vault_id),
-            other => panic!("expected acceptance, got {other:?}"),
-        }
-    }
-
-    fn vault_opens_with(&self, vault_id: &str, master_unlock_key: &[u8; 32]) -> bool {
-        let state = self.state();
-        let mut vaults = state.vaults.iter();
-        let vault = vaults.find(|vault| vault.id == vault_id).unwrap();
-        decrypt_vault_key_with_muk(
-            &vault.encrypted_vault_key,
-            master_unlock_key,
-            &VaultKeyWrapContext::new(vault_id, USER, 1),
-        )
-        .is_ok()
-    }
 }
 
 #[tokio::test]
@@ -1031,58 +989,4 @@ async fn a_password_change_on_another_device_leaves_accepted_work_readable() {
         assert_eq!(setup.resolution(&given), OperationResolution::Applied);
         assert!(setup.stored(&items[0], &NEW_KEY).contains("Offline"));
     }
-}
-
-#[tokio::test]
-async fn a_new_vault_opens_after_the_password_changed_before_it_was_sent() {
-    let setup = setup(Holds::AsOwner).await;
-    let (given, vault_id) = setup.accept_vault().await;
-    setup.sign_in_with_the_new_password();
-
-    setup.deliver().await;
-
-    assert_eq!(setup.resolution(&given), OperationResolution::Applied);
-    assert!(setup.vault_opens_with(&vault_id, &NEW_MASTER_UNLOCK_KEY));
-    let state = setup.state();
-    assert_eq!(state.applied.len(), 1);
-    assert_ne!(state.applied[0], given, "the old request was never sent");
-    assert_eq!(state.writes.len(), 1);
-}
-
-/// Another device wrapped the key of the Vault again, because it knew the Vault already.
-#[tokio::test]
-async fn a_new_vault_that_arrived_before_the_password_changed_is_left_alone() {
-    let setup = setup(Holds::AsOwner).await;
-    let (given, vault_id) = setup.accept_vault().await;
-    setup.state().lose_replies = 1;
-    setup.runtime.dispatch_eligible_operations().await;
-    setup.sign_in_with_the_new_password();
-
-    setup.deliver().await;
-
-    assert_eq!(setup.resolution(&given), OperationResolution::Applied);
-    assert_eq!(setup.state().applied, [given]);
-    assert!(setup.vault_opens_with(&vault_id, &NEW_MASTER_UNLOCK_KEY));
-}
-
-#[tokio::test]
-async fn a_new_vault_waits_while_nobody_can_tell_whether_it_would_open() {
-    let setup = setup(Holds::AsOwner).await;
-    setup.accept_vault().await;
-    setup
-        .runtime
-        .mark_account_locked(&setup.seed.account_id)
-        .await
-        .unwrap();
-
-    setup.runtime.dispatch_eligible_operations().await;
-    assert!(setup.state().writes.is_empty());
-
-    setup
-        .runtime
-        .unlock_account(&setup.seed.account_id)
-        .await
-        .unwrap();
-    setup.deliver().await;
-    assert_eq!(setup.state().applied.len(), 1);
 }

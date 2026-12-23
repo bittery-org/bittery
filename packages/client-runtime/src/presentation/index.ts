@@ -8,6 +8,7 @@ export {
 	deriveAccountIdentity,
 	deriveActiveAccountDisplayIdentity,
 } from "./account-identity";
+export { mayHaveBeenApplied } from "./account-setup";
 export {
 	BILLING_SERVER_READS,
 	billingBytes,

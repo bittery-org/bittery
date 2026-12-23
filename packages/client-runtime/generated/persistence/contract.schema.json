@@ -652,6 +652,16 @@
           ]
         },
         {
+          "description": "The answer to a request was lost, and the Server then proved that it did not apply it.",
+          "type": "string",
+          "const": "NOT_APPLIED"
+        },
+        {
+          "description": "The answer to a request was lost, and Core could not find out whether the Server applied it.",
+          "type": "string",
+          "const": "OUTCOME_UNKNOWN"
+        },
+        {
           "description": "An online-only foreground read or command could not reach the Server. Nothing is queued;\nthe host shows it as unavailable offline, distinct from a failed or absent answer.",
           "type": "string",
           "const": "CONNECTION_REQUIRED"

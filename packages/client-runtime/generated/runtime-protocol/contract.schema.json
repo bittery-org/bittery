@@ -3152,6 +3152,16 @@
           ]
         },
         {
+          "description": "The answer to a request was lost, and the Server then proved that it did not apply it.",
+          "type": "string",
+          "const": "NOT_APPLIED"
+        },
+        {
+          "description": "The answer to a request was lost, and Core could not find out whether the Server applied it.",
+          "type": "string",
+          "const": "OUTCOME_UNKNOWN"
+        },
+        {
           "description": "An online-only foreground read or command could not reach the Server. Nothing is queued;\nthe host shows it as unavailable offline, distinct from a failed or absent answer.",
           "type": "string",
           "const": "CONNECTION_REQUIRED"
@@ -4368,6 +4378,150 @@
             "masterPassword",
             "secretKey",
             "insecureTransportConfirmed"
+          ]
+        },
+        {
+          "description": "Creates the two keys for the Emergency Kit. Core keeps them until the signup ends, and answers\nwith them only here.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "prepareSignup"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Registers the prepared Account and opens it. Every error but `OutcomeUnknown` means that no\nAccount was created, and every error ends the prepared signup.",
+          "type": "object",
+          "properties": {
+            "email": {
+              "type": "string"
+            },
+            "insecureTransportConfirmed": {
+              "type": "boolean"
+            },
+            "invitationToken": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "masterPassword": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "organizationName": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "plan": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SignupPlan"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "serverUrl": {
+              "type": "string"
+            },
+            "signupVerificationToken": {
+              "description": "Empty on a Server that does not verify the email address.",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "completeSignup"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "serverUrl",
+            "email",
+            "name",
+            "masterPassword",
+            "signupVerificationToken",
+            "invitationToken",
+            "plan",
+            "organizationName",
+            "insecureTransportConfirmed"
+          ]
+        },
+        {
+          "description": "Proves the email address of a recovery with the emailed code.",
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string"
+            },
+            "email": {
+              "type": "string"
+            },
+            "insecureTransportConfirmed": {
+              "type": "boolean"
+            },
+            "serverUrl": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "verifyRecovery"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "serverUrl",
+            "email",
+            "code",
+            "insecureTransportConfirmed"
+          ]
+        },
+        {
+          "description": "Opens the Account with its Recovery Key and gives it a new master password and Secret Key. Every\nerror but `OutcomeUnknown` means that the old credentials stay. After `ConnectionRequired` and\n`RetryableTransport` the host may ask again; every other error ends the recovery.",
+          "type": "object",
+          "properties": {
+            "newMasterPassword": {
+              "type": "string"
+            },
+            "recoveryKey": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "recoverAccount"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "recoveryKey",
+            "newMasterPassword"
+          ]
+        },
+        {
+          "description": "Forgets a prepared signup or recovery. The Server keeps what it already applied.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "discardAccountSetup"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
           ]
         },
         {
@@ -6403,6 +6557,117 @@
           ]
         },
         {
+          "type": "object",
+          "properties": {
+            "recoveryKey": {
+              "type": "string"
+            },
+            "secretKey": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "signupPrepared"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "secretKey",
+            "recoveryKey"
+          ]
+        },
+        {
+          "description": "The Account exists. Without an `account_id` this Device could not open it, and the person has\nto sign in.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "signupCompleted"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "accepted": {
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "recoveryCodeChecked"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accepted"
+          ]
+        },
+        {
+          "description": "This Recovery Key does not open the Account. The recovery goes on with another one.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "recoveryKeyRejected"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "The Account has the new credentials. `account_id` as in `SignupCompleted`.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "secretKey": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "accountRecovered"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "secretKey"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "accountSetupDiscarded"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
           "description": "The Account access state this Device holds after a `Lock` or `SignOut`. An Account this\nDevice does not have answers `SignedOut`, because that is what it is.",
           "type": "object",
           "properties": {
@@ -7056,6 +7321,16 @@
         "readOnly",
         "notInPlan",
         "limitReached"
+      ]
+    },
+    "SignupPlan": {
+      "description": "The plan a cloud signup starts with. The checkout of a paid one follows the signup.",
+      "type": "string",
+      "enum": [
+        "free",
+        "personal",
+        "family",
+        "team"
       ]
     },
     "TeamAdminData": {

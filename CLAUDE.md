@@ -43,6 +43,6 @@ moved yet; new code does not copy their patterns.
   its `generate:*` script.
 - A new Server route needs the `write-openapi` binary, `pnpm --filter @bittery/api-contract generate`
   and the new counts in `apps/server/src/http/openapi.rs`. `pnpm contracts:check` shows what is stale.
-- A new Rust version or a changed Rust lockfile changes the generated WASM bindings. Run
+- Changed Core or crypto code, a new Rust version or a changed lockfile changes the WASM bindings. Run
   `pnpm build:crypto-wasm` and commit the result.
 - Create migrations with `pnpm run db:create -- <name>`. A merged migration is frozen.

@@ -13,7 +13,11 @@ import { runE2eSql } from "../fixtures/e2e-database";
 import { readOutbox } from "../fixtures/mail-outbox";
 import { uiText } from "../fixtures/messages";
 import { inviteMember, memberRow, openTeamPage } from "../fixtures/team";
-import { gotoRoute, VAULT_READY_TIMEOUT_MS } from "../fixtures/vault";
+import {
+	gotoRoute,
+	reloadRoute,
+	VAULT_READY_TIMEOUT_MS,
+} from "../fixtures/vault";
 
 /**
  * Registration on a self-hosted server: the bootstrap admin, the wall that
@@ -261,8 +265,14 @@ test("an invited account signs up through its link and lands in the team", async
 		await inviteeContext.close();
 	}
 
-	// And the administrator sees the same membership from their own session.
-	await openTeamPage(adminPage);
+	// And the administrator sees the same membership from their own session. Their page still shows
+	// the Team as it was read before, so it is loaded again.
+	await reloadRoute(
+		adminPage,
+		"/team",
+		admin.password,
+		adminPage.getByRole("tab", { name: uiText("team_page_tab_members") }),
+	);
 	await expect(memberRow(adminPage, invitee.email)).toBeVisible({
 		timeout: VAULT_READY_TIMEOUT_MS,
 	});

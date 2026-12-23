@@ -518,6 +518,20 @@ pub(crate) fn create_vault_request(
     })
 }
 
+/// The same Vault creation with its key wrapped again. `None` means that the key opens as it is, or
+/// that nothing opens it any more.
+pub(crate) fn rewrapped_vault_creation(
+    operation: &OperationRecord,
+    rewrap: impl FnOnce(&str) -> Option<String>,
+) -> Option<ImmutableHttpRequest> {
+    let mut body: CreateVaultBody = serde_json::from_slice(&operation.request.body).ok()?;
+    body.encrypted_vault_key = rewrap(&body.encrypted_vault_key)?;
+    Some(ImmutableHttpRequest {
+        body: serde_json::to_vec(&body).ok()?,
+        ..operation.request.clone()
+    })
+}
+
 /// One encrypted optimistic Item overlay, keyed by the Item and the Operation that owes it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

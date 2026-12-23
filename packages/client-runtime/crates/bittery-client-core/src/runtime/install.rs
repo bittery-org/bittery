@@ -231,6 +231,11 @@ impl Runtime {
         clock: &dyn Clock,
         entropy: &dyn InstallationEntropy,
     ) -> Result<RuntimeResponse, RuntimeError> {
+        let vaults_on_server = verified
+            .vault_keys
+            .iter()
+            .map(|key| key.vault_id.clone())
+            .collect();
         let catalog_guard = self.catalog_transition.lock().await;
         self.ensure_open()?;
         self.require_native_identity_local_unlock_allowed(
@@ -357,6 +362,26 @@ impl Runtime {
                 },
             )
             .await;
+        // Before the publication below, so that nothing sends this work with its old key.
+        let installed = match installed {
+            Ok(snapshot) => self
+                .reseal_waiting_vault_creations(
+                    snapshot.clone(),
+                    &super::vault_key::VaultKeyMaterial {
+                        master_unlock_key: prepared.master_unlock_key.clone(),
+                        encrypted_private_key: Some(
+                            prepared.current_session.encrypted_private_key.clone(),
+                        ),
+                    },
+                    &vaults_on_server,
+                )
+                .await
+                .map_err(|error| InstallationCommitFailure::AfterReplica {
+                    error,
+                    snapshot: Some(Box::new(snapshot)),
+                }),
+            Err(failure) => Err(failure),
+        };
         let installed_snapshot = match installed {
             Ok(snapshot) => snapshot,
             Err(InstallationCommitFailure::BeforeReplica(error)) => {

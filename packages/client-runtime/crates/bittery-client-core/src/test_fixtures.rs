@@ -26,14 +26,12 @@ pub(crate) const TEST_VAULT_ID: &str = "vault-1";
 
 /// An RSA identity shared by the whole test process. Generating 4096-bit keys takes seconds, and no
 /// test that only needs a recipient cares which one it gets.
-#[cfg(test)]
 pub(crate) fn rsa_identity() -> &'static bittery_crypto_core::RsaKeyPair {
     static KEY: std::sync::OnceLock<bittery_crypto_core::RsaKeyPair> = std::sync::OnceLock::new();
     KEY.get_or_init(|| bittery_crypto_core::generate_rsa_key_pair().unwrap())
 }
 
 /// The private key of `rsa_identity`, as an Account keeps it.
-#[cfg(test)]
 pub(crate) fn encrypted_private_key() -> &'static str {
     static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     KEY.get_or_init(|| {

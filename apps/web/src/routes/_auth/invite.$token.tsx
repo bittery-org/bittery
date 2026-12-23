@@ -11,11 +11,12 @@ import {
 	IconUsers as Users,
 	IconX as X,
 } from "@bittery/ui/icons";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import SignInForm from "@/components/sign-in-form";
 import SignUpForm from "@/components/sign-up-form";
+import { SIGNUP_MUTATION_KEY } from "@/hooks/use-signup-form";
 import { useI18n } from "@/providers/i18n-provider";
 
 export const Route = createFileRoute("/_auth/invite/$token")({
@@ -88,7 +89,9 @@ function InvitationPage() {
 	const { m } = useI18n();
 	const sessionMode = invitationSessionMode(useRuntimeSession());
 	const [view, setView] = useState<"signup" | "signin" | null>(null);
-	const authenticated = sessionMode === "signedIn";
+	// The Account opens before its signup has left this page, and the signup accepts the invitation.
+	const signingUp = useIsMutating({ mutationKey: SIGNUP_MUTATION_KEY }) > 0;
+	const authenticated = sessionMode === "signedIn" && !signingUp;
 
 	// Get invitation details
 	const invitationQuery = useQuery({
@@ -233,7 +236,9 @@ function InvitationPage() {
 
 	// Not authenticated - show signup/signin forms
 	if (!authenticated) {
-		const authView = invitationAuthView(sessionMode, view);
+		const authView = signingUp
+			? "signup"
+			: invitationAuthView(sessionMode, view);
 		return (
 			<div className="w-full">
 				{authView === "signup" ? (

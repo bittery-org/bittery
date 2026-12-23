@@ -139,6 +139,7 @@ impl Runtime {
         account_id: &AccountId,
         retirement: AccessRetirement,
     ) -> Result<AccountAccessState, RuntimeError> {
+        self.discard_account_setup();
         self.retire_account_access_guarded(account_id, retirement, None, None)
             .await
     }

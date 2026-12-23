@@ -1,7 +1,7 @@
 # 128 — Native Android app
 
 Status: ready-for-agent
-Blocked by: 116, 124
+Blocked by: 124
 
 Kotlin and Jetpack Compose on the shared Runtime. The first version only reads: sign in, unlock with
 password or biometrics, browse and search offline, copy fields and codes, Lock, Sign out and Remove.

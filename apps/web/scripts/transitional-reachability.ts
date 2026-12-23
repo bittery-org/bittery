@@ -220,16 +220,6 @@ export const TRANSITIONAL_SURFACE: readonly TransitionalEntry[] = [
 		kind: "account",
 	},
 	{
-		module: "@bittery/core/services/auth-service",
-		symbol: "storeLoginSessionOwned",
-		kind: "account",
-	},
-	{
-		module: "@bittery/core/services/vault-crypto",
-		symbol: "createAccountKeys",
-		kind: "account",
-	},
-	{
 		module: "@bittery/core/services/vault-crypto",
 		symbol: "changeAccountEmail",
 		kind: "account",
@@ -246,22 +236,12 @@ export const TRANSITIONAL_SURFACE: readonly TransitionalEntry[] = [
 	},
 	{
 		module: "@bittery/core/services/vault-crypto",
-		symbol: "recoverAccount",
-		kind: "account",
-	},
-	{
-		module: "@bittery/core/services/vault-crypto",
 		symbol: "regenerateAccountSecretKey",
 		kind: "account",
 	},
 	{
 		module: "@bittery/core/services/vault-crypto",
 		symbol: "InvalidAccountPasswordError",
-		kind: "account",
-	},
-	{
-		module: "@bittery/core/services/vault-crypto",
-		symbol: "InvalidRecoveryKeyError",
 		kind: "account",
 	},
 	{

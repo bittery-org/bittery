@@ -22,10 +22,7 @@ import { useForm } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useMemo, useRef, useState } from "react";
-import {
-	gateLocalTeardown,
-	gateRuntimeAuthentication,
-} from "@/lib/account-deletion";
+import { gateLocalTeardown } from "@/lib/account-deletion";
 import {
 	type AccountRemovalArea,
 	forgetBrowserSessionOnly,
@@ -35,6 +32,7 @@ import {
 	type SessionRetirementIncomplete,
 	type SessionRetirementResult,
 } from "@/lib/account-removal";
+import { assertRuntimeAuthenticationAllowed } from "@/lib/runtime-authentication";
 import {
 	forgetAccountSession,
 	getTransitionalAccountId,
@@ -244,19 +242,6 @@ function SignInFormContent({
 	// The browser-only terminal outcome is authoritative for this form even when a
 	// closed/wedged Runtime can no longer publish a fresh Session projection.
 	const quickUnlockActive = isQuickUnlock && !browserSessionForgotten;
-	const assertRuntimeAuthenticationAllowed = () => {
-		if (
-			gateRuntimeAuthentication({
-				readMarker: readAccountDeletionMarker,
-				writeMarker: writeAccountDeletionMarker,
-			}) === "recoveryRequired"
-		) {
-			throw new RuntimeRequestError(
-				"AUTHENTICATION_UNAVAILABLE",
-				"Account deletion recovery must finish before authentication.",
-			);
-		}
-	};
 
 	// The last report, held across attempts. Both names were resolved at the first press,
 	// and re-resolving is unsafe: a half-failed sweep leaves the transitional store with an

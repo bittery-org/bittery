@@ -85,24 +85,13 @@ type WireFinishLoginResponse = Schema<"FinishLoginResponse">;
 export type FinishLoginResponse = Omit<WireFinishLoginResponse, "vaultKeys"> & {
 	vaultKeys: ApiPage<AuthVaultKey>;
 };
-export type RecoverySessionInput = Schema<"RecoverySessionRequest">;
-export type RecoveryData = Schema<"RecoveryDataResponse">;
-export type ResetPasswordInput = Schema<"ResetPasswordRequest">;
-export type ResetPasswordResponse = Schema<"ResetPasswordResponse">;
 export type RecoveryVerificationInput = Schema<"RecoveryVerificationRequest">;
 export type RenameSessionInput = Schema<"RenameSessionRequest">;
-export type VerifyRecoveryInput = Schema<"VerifyRecoveryRequest">;
-export type VerifyRecoveryResponse = Schema<"VerifyRecoveryResponse">;
 export type SignupVerificationInput = Schema<"SignupVerificationRequest">;
 export type VerifySignupVerificationInput =
 	Schema<"VerifySignupVerificationRequest">;
 export type VerifySignupVerificationResponse =
 	Schema<"VerifySignupVerificationResponse">;
-export type SignupInput = Schema<"SignupRequest">;
-type WireSignupResponse = Schema<"SignupResponse">;
-export type SignupResponse = Omit<WireSignupResponse, "vaultKeys"> & {
-	vaultKeys: readonly AuthVaultKey[];
-};
 export type AuthUser = Schema<"MeResponse">;
 export type DeleteAccountInput = Schema<"DeleteAccountRequest">;
 export type DeleteAccountResponse = Schema<"DeleteAccountResponse">;

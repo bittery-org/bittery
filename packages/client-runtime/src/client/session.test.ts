@@ -132,6 +132,47 @@ describe("active Account reconciliation", () => {
 		expect(storage.read()).toBe("account-new");
 		release();
 	});
+
+	test("a signup or recovery moves the pointer only to an Account it opened", async () => {
+		const storage = createMemoryActiveAccountStorage("account-before");
+		const { client, transport, release } = await openSession(storage);
+
+		const signingUp = client.completeSignup({
+			serverUrl: "https://server.test",
+			email: "a@b.test",
+			name: "A",
+			masterPassword: "password",
+			signupVerificationToken: "",
+			invitationToken: null,
+			plan: null,
+			organizationName: null,
+			insecureTransportConfirmed: false,
+		});
+		await transport.settled();
+		transport.answer({
+			type: "succeeded",
+			value: { type: "signupCompleted", accountId: null },
+		});
+		expect(await signingUp).toEqual({ accountId: null });
+		expect(storage.read()).toBe("account-before");
+
+		const recovering = client.recoverAccount({
+			recoveryKey: "R1-KEY",
+			newMasterPassword: "password",
+		});
+		await transport.settled();
+		transport.answer({
+			type: "succeeded",
+			value: {
+				type: "accountRecovered",
+				accountId: "account-new",
+				secretKey: "A3-NEW",
+			},
+		});
+		await recovering;
+		expect(storage.read()).toBe("account-new");
+		release();
+	});
 });
 
 describe("Device session states", () => {

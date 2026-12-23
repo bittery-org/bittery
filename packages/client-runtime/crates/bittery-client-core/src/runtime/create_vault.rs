@@ -82,12 +82,18 @@ impl Runtime {
             &VaultKeyWrapContext::new(&vault_id, &snapshot.user_id, 1),
         )
         .map_err(|_| invalid_request("Vault key could not be wrapped"))?;
-        let sealed_under = wrap_for_this_account(vault_key.as_slice(), &master_unlock_key).map(
-            |encrypted_vault_key| SealedUnder {
-                key_version: 1,
-                encrypted_vault_key,
-            },
-        );
+        // A sign-in with other credentials wraps the key again from this copy. Without it, nobody
+        // could open a Vault that is sent after the password changed.
+        let sealed_under = SealedUnder {
+            key_version: 1,
+            encrypted_vault_key: wrap_for_this_account(vault_key.as_slice(), &master_unlock_key)
+                .ok_or_else(|| {
+                    RuntimeError::new(
+                        RuntimeErrorCode::AuthenticationRequired,
+                        "the private key of the selected Account is not available",
+                    )
+                })?,
+        };
         drop(master_unlock_key);
         drop(vault_key);
 
@@ -102,7 +108,7 @@ impl Runtime {
             request_fingerprint: create_vault_fingerprint(&request.path, &request.body),
             request,
             accepted_item_category: None,
-            sealed_under,
+            sealed_under: Some(sealed_under),
             superseded: false,
             accepted_as: None,
             scheduling: OperationSchedulingState::default(),

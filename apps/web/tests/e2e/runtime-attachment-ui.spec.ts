@@ -4,9 +4,11 @@ import { expect, generateTestUser, signUp, test } from "../fixtures/auth";
 import { activateTeamPlan } from "../fixtures/billing";
 import { uiText } from "../fixtures/messages";
 import {
+	appShell,
 	createItem,
 	createVault,
 	openItem,
+	reloadRoute,
 	VAULT_READY_TIMEOUT_MS,
 } from "../fixtures/vault";
 
@@ -15,10 +17,10 @@ test("foreground Attachment upload, download, rename and delete use the live Run
 }) => {
 	test.setTimeout(240000);
 	const user = generateTestUser();
-	// The app keeps the plan's limits it read once, so the plan has to be there first.
-	await signUp(page, user, {
-		beforeRuntimeSignIn: async () => activateTeamPlan(user.email),
-	});
+	await signUp(page, user);
+	activateTeamPlan(user.email);
+	// The app keeps the plan's limits it read once. A new document reads them again.
+	await reloadRoute(page, "/home", user.password, appShell(page));
 	const title = `Attachment Item ${nanoid(6)}`;
 	await createVault(page, `Attachment Vault ${nanoid(6)}`);
 	await createItem(page, "login", async (sheet) => {

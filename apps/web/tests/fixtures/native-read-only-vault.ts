@@ -1,9 +1,9 @@
 import { writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { BrowserContext, Page } from "@playwright/test";
-import { generateTestUser, readSecretKey, signIn, type TestUser } from "./auth";
+import { generateTestUser, signIn, type TestUser } from "./auth";
 import type { RecipientIdentity } from "./native-member-device";
-import { registerFromInvite } from "./team";
+import { signUpFromInvite } from "./team";
 import { createVault } from "./vault";
 
 interface FixtureAccount {
@@ -31,7 +31,6 @@ export function nativeReadOnlyVault(
 	let account: FixtureAccount | undefined;
 	let identity: RecipientIdentity | undefined;
 	let signupStarted = false;
-	let credentialCapture: Promise<void> | undefined;
 	const save = (phase: string) =>
 		writeFile(
 			credentials,
@@ -83,30 +82,19 @@ export function nativeReadOnlyVault(
 			context = await browser.newContext();
 			ownerPage = await context.newPage();
 			const member = ownerPage;
-			// Capture credentials as soon as signup commits, including if later app readiness
-			// fails. The protected file is retained whenever scoped User cleanup is unproved.
-			member.on("response", (response) => {
-				if (
-					response.request().method() === "POST" &&
-					new URL(response.url()).pathname === "/api/v1/auth/signups" &&
-					response.status() === 201 &&
-					!credentialCapture
-				) {
-					credentialCapture = (async () => {
-						owner.secretKey = await readSecretKey(member);
-						await save("signup-committed");
-					})();
-					void credentialCapture.catch(() => undefined);
-				}
-			});
-			signupStarted = true;
-			owner = await registerFromInvite(
+			// The credentials are on disk before the User exists. The protected file is retained
+			// whenever scoped User cleanup is unproved.
+			owner = await signUpFromInvite(
 				member,
 				new URL(`/invite/${encodeURIComponent(invitation.token)}`, page.url())
 					.href,
 				owner,
+				async (registered) => {
+					owner = registered;
+					signupStarted = true;
+					await save("signup-prepared");
+				},
 			);
-			await credentialCapture;
 			await save("signup-ready");
 			await signInOwner();
 			const runtimeOwner = ownerPage;
@@ -156,9 +144,6 @@ export function nativeReadOnlyVault(
 			let deleted = !signupStarted;
 			try {
 				if (signupStarted && ownerPage) {
-					await credentialCapture?.catch(() => undefined);
-					if (!owner.secretKey)
-						owner.secretKey = await readSecretKey(ownerPage);
 					await save("cleanup-started");
 					if (!account) await signInOwner();
 					if (!ownerPage || !account)

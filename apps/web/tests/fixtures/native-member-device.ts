@@ -4,6 +4,7 @@ import {
 	storeLoginSessionOwned,
 } from "@bittery/core/services/auth-service";
 import { createVaultCrypto } from "@bittery/core/services/vault-crypto";
+import type { KeyRef } from "@bittery/crypto-port";
 import {
 	createAccountApiClient,
 	createApiClientForServer,
@@ -22,6 +23,8 @@ interface FixtureDevice {
 	accountId: string;
 	userId: string;
 	vaultCrypto: ReturnType<typeof createVaultCrypto>;
+	masterUnlockKey: KeyRef;
+	encryptedPrivateKey: string;
 }
 
 export interface RecipientIdentity {
@@ -66,6 +69,8 @@ async function withFixtureDevice<T>(
 			user.email,
 			{ serverUrl, insecureTransportConfirmed: true },
 		);
+		const masterUnlockKey = await storage.getMasterUnlockKey(accountId);
+		if (!masterUnlockKey) throw new Error("Fixture Device has no live keys");
 		return await action({
 			api: createAccountApiClient(
 				login.token,
@@ -77,6 +82,8 @@ async function withFixtureDevice<T>(
 			accountId,
 			userId: login.user.id,
 			vaultCrypto: createVaultCrypto({ crypto, storage }),
+			masterUnlockKey,
+			encryptedPrivateKey: login.user.encryptedPrivateKey ?? "",
 		});
 	} finally {
 		// This fixture never mirrors a Core Session. Public User deletion in the outer
@@ -90,6 +97,34 @@ async function withFixtureDevice<T>(
 		}
 		await storage.clearAllStoredData();
 	}
+}
+
+/**
+ * Signs in and opens every key of the Account with the TypeScript crypto that Desktop and the
+ * Extension still use. Answers how many Vault keys it opened.
+ */
+export async function openWithTypeScriptCrypto(
+	user: TestUser,
+): Promise<number> {
+	return withFixtureDevice(user, async (device) => {
+		const privateKey = await device.vaultCrypto.decryptPrivateKey(
+			device.encryptedPrivateKey,
+			device.masterUnlockKey,
+		);
+		if (!privateKey.startsWith("-----BEGIN PRIVATE KEY-----"))
+			throw new Error("The private key did not open");
+		const { data: vaults } = await device.api.vaults.list();
+		for (const { id } of vaults) {
+			const key = await device.vaultCrypto.getVaultKey({
+				vaultId: id,
+				accountId: device.accountId,
+				userId: device.userId,
+			});
+			if (!key) throw new Error("A Vault key is missing");
+			await crypto.destroyKey(key);
+		}
+		return vaults.length;
+	});
 }
 
 function failure(phase: string, error: unknown) {
