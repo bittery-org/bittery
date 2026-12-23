@@ -38,12 +38,19 @@ export function MemberList({
 		removal.mutate(
 			{ teamId, userId },
 			{
-				onSuccess: async ({ vaultIdsDue }) => {
+				onSuccess: async ({ vaultIdsDue, vaultsDueForOthers }) => {
+					const due = [
+						vaultIdsDue.length > 0 && m.team_members_toast_keys_due(),
+						vaultsDueForOthers === 1 &&
+							m.team_members_toast_keys_due_others_single(),
+						vaultsDueForOthers > 1 &&
+							m.team_members_toast_keys_due_others_plural({
+								count: vaultsDueForOthers,
+							}),
+					].filter(Boolean);
 					toast.success(
 						m.team_members_toast_remove_success(),
-						vaultIdsDue.length > 0
-							? { description: m.team_members_toast_keys_due() }
-							: undefined,
+						due.length > 0 ? { description: due.join(" ") } : undefined,
 					);
 					await invalidator.invalidateTeam();
 				},

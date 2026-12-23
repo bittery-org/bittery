@@ -74,10 +74,10 @@ export function VaultMemberList({
 		removal.mutate(
 			{ vaultId, userId },
 			{
-				onSuccess: async ({ vaultIdsDue }) => {
+				onSuccess: async ({ vaultIdsDue, vaultsDueForOthers }) => {
 					toast.success(
 						m.vaults_member_list_toast_member_removed(),
-						vaultIdsDue.length > 0
+						vaultIdsDue.length + vaultsDueForOthers > 0
 							? { description: m.vaults_member_list_toast_key_due() }
 							: undefined,
 					);

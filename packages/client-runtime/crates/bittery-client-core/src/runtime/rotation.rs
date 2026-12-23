@@ -3,6 +3,9 @@
 //! Both are online commands a person waits for; nothing is queued. Losing access never depends on
 //! keys. After a removal Core replaces the key of every affected Vault this Account manages. A
 //! Vault where that fails stays due, which its owners and admins see.
+//!
+//! What the current key does not open is sealed under a key that only somebody else has. Replacing
+//! the key would take it from them too, so that happens only when the person has agreed to it.
 use super::foreground_server::{
     AttemptFuture, ForegroundServerErrors, ForegroundServerFlow, ServerCommandAttempt,
 };
@@ -37,6 +40,8 @@ const PAGE_RECORDS: usize = 100;
 enum Replacement {
     Replaced,
     Unverified(Vec<UnverifiedVaultMember>),
+    /// This many entries do not open, which is more than the person has agreed to.
+    Unreadable(u32),
     /// The Vault changed while its content was sealed again.
     Stale,
 }
@@ -48,6 +53,12 @@ struct RotationCommand<'a, T> {
 
 impl<T: DeserializeOwned + Send> ServerCommandAttempt for RotationCommand<'_, T> {
     type Output = T;
+    fn reports_after_lock(&self) -> bool {
+        matches!(
+            self.route,
+            RotationRoute::RemoveTeamMember { .. } | RotationRoute::RemoveVaultMember { .. }
+        )
+    }
     fn attempt<'s>(
         &'s self,
         http: &'s AuthHttpClient<'s>,
@@ -143,7 +154,7 @@ impl Runtime {
                 )
                 .await?
                 .map_or_else(Vec::new, |answer| answer.shared_vault_ids);
-                self.finish_removal(&mut flow, affected).await
+                Ok(self.finish_removal(&mut flow, &member_id, affected).await)
             }
             RuntimeRequest::RemoveVaultMember {
                 vault_id,
@@ -160,17 +171,29 @@ impl Runtime {
                     },
                 )
                 .await?;
-                self.finish_removal(&mut flow, vec![vault_id]).await
+                Ok(self
+                    .finish_removal(&mut flow, &member_id, vec![vault_id])
+                    .await)
             }
-            RuntimeRequest::ReplaceVaultKey { vault_id, .. } => {
+            RuntimeRequest::ReplaceVaultKey {
+                vault_id,
+                accepted_unreadable,
+                ..
+            } => {
                 require_identifier(&vault_id)?;
-                let response = match self.replace_vault_key(&mut flow, &vault_id).await? {
+                let response = match self
+                    .replace_vault_key(&mut flow, &vault_id, accepted_unreadable, None)
+                    .await?
+                {
                     Replacement::Replaced => {
                         flow.refresh_authority().await;
                         RuntimeResponse::VaultKeyReplaced { vault_id }
                     }
                     Replacement::Unverified(members) => {
                         RuntimeResponse::VaultKeyNeedsVerification { vault_id, members }
+                    }
+                    Replacement::Unreadable(count) => {
+                        RuntimeResponse::VaultKeyLeavesUnreadable { vault_id, count }
                     }
                     Replacement::Stale => {
                         return Err(RuntimeError::new(
@@ -185,27 +208,35 @@ impl Runtime {
         }
     }
 
-    /// The removal is done. Whatever happens to the keys from here on is not its failure.
+    /// The Server has confirmed the removal. Nothing that happens to the keys, the Session or the
+    /// lock from here on turns that into a failure.
     async fn finish_removal(
         &self,
         flow: &mut ForegroundServerFlow<'_>,
+        removed_user_id: &str,
         affected: Vec<String>,
-    ) -> Result<RuntimeResponse, RuntimeError> {
-        let mut vault_ids_due = Vec::new();
+    ) -> RuntimeResponse {
+        let mut due = Vec::new();
         for vault_id in affected {
-            if self.managed_vault(&flow.expected, &vault_id).is_none() {
-                continue;
-            }
-            if !matches!(
-                self.replace_vault_key(flow, &vault_id).await,
-                Ok(Replacement::Replaced)
-            ) {
-                vault_ids_due.push(vault_id);
+            let replaced = self.managed_vault(&flow.expected, &vault_id).is_some()
+                && matches!(
+                    self.replace_vault_key(flow, &vault_id, 0, Some(removed_user_id))
+                        .await,
+                    Ok(Replacement::Replaced)
+                );
+            if !replaced {
+                due.push(vault_id);
             }
         }
         flow.refresh_authority().await;
-        flow.publish(RuntimeResponse::MemberRemoved { vault_ids_due }, true)
-            .await
+        // The removal may have handed a Vault over to this Account, so its role counts as it is now.
+        let (vault_ids_due, others): (Vec<_>, Vec<_>) = due
+            .into_iter()
+            .partition(|vault_id| self.managed_vault(&flow.expected, vault_id).is_some());
+        RuntimeResponse::MemberRemoved {
+            vault_ids_due,
+            vaults_due_for_others: u32::try_from(others.len()).unwrap_or(u32::MAX),
+        }
     }
 
     /// A Vault hidden by Travel mode is not visible, so its key stays as it is.
@@ -229,10 +260,13 @@ impl Runtime {
             })
     }
 
+    /// `removed_user_id` is somebody who has just lost access and must not get the new key.
     async fn replace_vault_key(
         &self,
         flow: &mut ForegroundServerFlow<'_>,
         vault_id: &str,
+        accepted_unreadable: u32,
+        removed_user_id: Option<&str>,
     ) -> Result<Replacement, RuntimeError> {
         let vault = self
             .managed_vault(&flow.expected, vault_id)
@@ -258,7 +292,16 @@ impl Runtime {
             .await?
             .ok_or_else(authentication_required)?;
         for _ in 0..MAX_PLANS {
-            match self.run_plan(flow, &vault, &metadata).await? {
+            match self
+                .run_plan(
+                    flow,
+                    &vault,
+                    &metadata,
+                    accepted_unreadable,
+                    removed_user_id,
+                )
+                .await?
+            {
                 Replacement::Stale => {}
                 settled => return Ok(settled),
             }
@@ -271,6 +314,8 @@ impl Runtime {
         flow: &mut ForegroundServerFlow<'_>,
         vault: &AuthorityVaultRecord,
         metadata: &AccountMetadataDocument,
+        accepted_unreadable: u32,
+        removed_user_id: Option<&str>,
     ) -> Result<Replacement, RuntimeError> {
         let plan: RotationPlan = plan_step(
             flow,
@@ -310,7 +355,7 @@ impl Runtime {
         };
 
         let outputs = match self
-            .wrap_for_members(flow, &plan.id, &user_id, &keys, metadata)
+            .wrap_for_members(flow, &plan.id, &user_id, &keys, metadata, removed_user_id)
             .await?
         {
             Some(Ok(outputs)) => outputs,
@@ -322,7 +367,7 @@ impl Runtime {
                 return Ok(Replacement::Stale);
             }
         }
-        let (mut opened, mut unreadable) = (0_usize, 0_usize);
+        let (mut opened, mut unreadable) = (0_u32, 0_u32);
         for kind in ["item", "attachment"] {
             let mut cursor = None;
             loop {
@@ -336,8 +381,8 @@ impl Runtime {
                     } else {
                         rewrap_attachment(record, &vault.id, &keys)?
                     };
-                    opened += usize::from(sealed.opened);
-                    unreadable += usize::from(!sealed.opened);
+                    opened += u32::from(sealed.opened);
+                    unreadable += u32::from(!sealed.opened);
                     outputs.push(output(record.id.clone(), sealed.payload));
                 }
                 if !outputs.is_empty() && !stage(flow, &plan.id, kind, outputs).await? {
@@ -350,10 +395,13 @@ impl Runtime {
             }
         }
 
-        // What nobody can open keeps nobody from replacing the key. If nothing opens at all, the old
-        // key is not the key of this Vault, and a new one would lock everybody out.
+        // If nothing opens at all, the old key is not the key of this Vault, and a new one would lock
+        // everybody out.
         if unreadable > 0 && opened == 0 {
             return Err(sealing_failed());
+        }
+        if unreadable > accepted_unreadable {
+            return Ok(Replacement::Unreadable(unreadable));
         }
 
         let Some(result) =
@@ -370,7 +418,7 @@ impl Runtime {
 
     /// Wraps the new key for every Member, or names those whose key has to be verified first.
     /// `None` means that the plan is stale.
-    #[allow(clippy::type_complexity)]
+    #[allow(clippy::type_complexity, clippy::too_many_arguments)]
     async fn wrap_for_members(
         &self,
         flow: &mut ForegroundServerFlow<'_>,
@@ -378,6 +426,7 @@ impl Runtime {
         user_id: &str,
         keys: &VaultKeys,
         metadata: &AccountMetadataDocument,
+        removed_user_id: Option<&str>,
     ) -> Result<Option<Result<Vec<StagedOutput>, Vec<UnverifiedVaultMember>>>, RuntimeError> {
         let verified = self
             .platform_storage
@@ -395,6 +444,9 @@ impl Runtime {
                 let member: MemberInput = parse(&record)?;
                 if member.user_id != record.id {
                     return Err(invalid_answer("The rotation plan names another Member"));
+                }
+                if Some(member.user_id.as_str()) == removed_user_id {
+                    return Err(invalid_answer("The rotation plan names the removed Member"));
                 }
                 let wrapped = if member.user_id == user_id {
                     own_key = true;
@@ -531,7 +583,7 @@ async fn stage(
     Ok(stored.is_some())
 }
 
-/// An output for one record. Content that was damaged before stays as it is.
+/// An output for one record. Content that does not open stays as it is.
 struct Sealed {
     payload: serde_json::Value,
     opened: bool,
