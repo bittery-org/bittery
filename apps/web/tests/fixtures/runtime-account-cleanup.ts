@@ -3,11 +3,11 @@ import type { TestUser } from "./auth";
 
 export async function captureFixtureAccount(page: Page, user: TestUser) {
 	return page.evaluate(async ({ email, password }) => {
-		const cryptoPath = "/src/lib/crypto.ts";
+		const runtimePath = "/src/lib/runtime.ts";
 		const serverPath = "/src/lib/auth-server.ts";
 		const { runtimeClient } = (await import(
-			cryptoPath
-		)) as typeof import("../../src/lib/crypto");
+			runtimePath
+		)) as typeof import("../../src/lib/runtime");
 		const { getServerUrl } = (await import(
 			serverPath
 		)) as typeof import("../../src/lib/auth-server");
@@ -47,10 +47,10 @@ export async function deleteFixtureUser(
 		{ timeout: 30_000 },
 	);
 	const deletion = page.evaluate(async (account) => {
-		const path = "/src/lib/crypto.ts";
+		const path = "/src/lib/runtime.ts";
 		const { runtimeClient } = (await import(
 			path
-		)) as typeof import("../../src/lib/crypto");
+		)) as typeof import("../../src/lib/runtime");
 		const current = runtimeClient
 			.session()
 			.getSnapshot()

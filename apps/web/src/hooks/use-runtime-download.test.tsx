@@ -11,7 +11,7 @@ let sink: AtomicAttachmentDownloadSink | undefined;
 let releasedUploads = 0;
 let releasedDownloads = 0;
 const currentSink = () => sink;
-mock.module("@/lib/crypto", () => ({
+mock.module("@/lib/runtime", () => ({
 	attachmentDownloadSinks: {
 		captureScope: () => ({}),
 		release: async () => {

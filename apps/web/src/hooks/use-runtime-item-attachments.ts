@@ -8,7 +8,10 @@ import type { AtomicAttachmentUploadSource } from "@bittery/client-runtime/web";
 import type { AttachmentItem } from "@bittery/ui";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { createAttachmentDownloadBuffer } from "@/lib/attachment-download-buffer";
-import { attachmentDownloadSinks, attachmentUploadSources } from "@/lib/crypto";
+import {
+	attachmentDownloadSinks,
+	attachmentUploadSources,
+} from "@/lib/runtime";
 
 export { createAttachmentDownloadBuffer } from "@/lib/attachment-download-buffer";
 

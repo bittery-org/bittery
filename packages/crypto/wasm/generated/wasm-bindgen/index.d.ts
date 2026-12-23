@@ -47,6 +47,16 @@ export class WebClientRuntime {
   ): WebClientRuntime;
 }
 
+/**
+ * Opens what a share link carries, or answers with nothing. The page of a link calls this without a
+ * Runtime, because whoever opens one has no Account.
+ */
+export function openSharedItem(
+  share_key: string,
+  encrypted_item_data: string,
+  encryption_iv: string,
+): string | undefined;
+
 export function ubrn_ffi_bittery_crypto_api_rust_future_cancel_f32(
   handle: bigint,
 ): void;
@@ -1006,6 +1016,14 @@ export interface InitOutput {
   readonly __wbg_rustcallstatus_free: (a: number, b: number) => void;
   readonly __wbg_set_rustcallstatus_code: (a: number, b: number) => void;
   readonly __wbg_webclientruntime_free: (a: number, b: number) => void;
+  readonly openSharedItem: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number,
+  ) => [number, number];
   readonly rustcallstatus_error_buf: (a: number) => [number, number];
   readonly rustcallstatus_new: () => number;
   readonly rustcallstatus_set_error_buf: (

@@ -74,6 +74,23 @@ describe("locale persistence", () => {
 		expect(runtimeCalls).toEqual(["de"]);
 	});
 
+	test("initializeLocale stores nothing, because nobody chose the language", async () => {
+		const stored: string[] = [];
+		const locale = await initializeLocale({
+			runtime: { getLocale: () => "en", setLocale: () => undefined },
+			storage: {
+				getItem: () => null,
+				setItem: (_key, value) => {
+					stored.push(value);
+				},
+			},
+			detectLocale: () => "de-DE",
+		});
+
+		expect(locale).toBe("de");
+		expect(stored).toEqual([]);
+	});
+
 	test("initializeLocale falls back to detected locale when no stored locale", async () => {
 		const locale = await initializeLocale({
 			runtime: {

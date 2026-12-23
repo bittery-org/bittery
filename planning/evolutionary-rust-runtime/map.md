@@ -42,8 +42,7 @@ Finished tickets and older specifications are in Git under the tag `planning-arc
 
 1. Done: a green build with fast tests, and current dependencies.
 2. Review fixes and a simpler Core: [124](issues/124-simplify-core.md)
-3. Web: [114](issues/114-web-legacy-client-removal.md)
-   Then [136](issues/136-new-design.md), the new look, before the other clients take over the shared components, and
+3. Web: done. Then [136](issues/136-new-design.md), the new look, before the other clients take over the shared components, and
    [137](issues/137-data-leaks.md), the check for data leaks, and [138](issues/138-vault-short-form.md), a short form for
    Vaults that the import finds, and [139](issues/139-share-links-say-who-sends.md), share links that say who sends them.
 4. Desktop: [66](issues/66-desktop-cutover.md), [73](issues/73-desktop-acceptance.md)

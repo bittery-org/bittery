@@ -1,10 +1,7 @@
 import type { WebVaultCapabilityScope } from "../web-vault-capability-scopes";
 /**
- * The Web main-thread composition root: one Worker, one owner, every channel.
- *
- * A second owner would mean a second Worker and therefore a second Crypto key table, and a
- * `KeyRef` minted by one table is rejected by the other. The host keeps exactly one of these
- * at module scope, above React, and hands out this owner's channels.
+ * The Web main-thread composition root. The host keeps exactly one of these at module scope, above
+ * React, because each one is a Worker and a Runtime of its own.
  *
  * Nothing here starts the Worker. `createSharedWorkerOwner` spawns it on the first request,
  * which is what lets the Web build prerender its HTML without a Worker global.
@@ -40,7 +37,6 @@ import {
 	createSharedWorkerOwner,
 	type SharedWorkerHandle,
 	type SharedWorkerOwner,
-	type WorkerRpcChannel,
 } from "../worker/owner";
 import { createWorkerRuntime, type WorkerRuntime } from "../worker-runtime";
 import { createAttachmentRuntimeIncarnationTransitions } from "./attachment-runtime-incarnation";
@@ -69,8 +65,6 @@ export interface WebClientRuntimeDeps {
 
 export interface WebClientRuntime {
 	runtime: WorkerRuntime;
-	/** The Crypto channel. The host wraps it in a `CryptoPort`; ticket 22 removes it. */
-	cryptoChannel: WorkerRpcChannel;
 	attachmentDownloadSinks: AttachmentDownloadSinkGrants;
 	/**
 	 * The only Upload-source authority a JavaScript host receives. Runtime-incarnation,
@@ -221,7 +215,6 @@ export function createWebClientRuntime(
 		workerOwner,
 		attachmentDownloadSinks,
 		attachmentUploadSources,
-		cryptoChannel: workerOwner.channel("crypto"),
 		runtime,
 		onChangeInAnotherTab: (listener) =>
 			onChangeInAnotherTab(() => tab, listener),

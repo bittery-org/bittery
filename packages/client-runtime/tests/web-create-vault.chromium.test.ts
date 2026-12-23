@@ -219,27 +219,9 @@ describe("create-Vault joined production path in actual Chromium", () => {
 					{
 						name: "joined-import-host-boundaries",
 						setup(build) {
-							build.onResolve({ filter: /^\.\/crypto$/ }, ({ importer }) =>
-								importer.endsWith("/src/lib/web-runtime-client.ts")
-									? {
-											path: "joined-runtime-client",
-											namespace: "joined-import",
-										}
-									: undefined,
-							);
-							build.onResolve({ filter: /^@bittery\/core\/hooks$/ }, () => ({
-								path: "core-hooks",
-								namespace: "joined-import",
-							}));
-							build.onResolve(
-								{ filter: /^@bittery\/core\/services\/account-resolver$/ },
-								() => ({ path: "legacy-resolver", namespace: "joined-import" }),
-							);
 							for (const [filter, path] of [
 								[/^@\/lib\/import$/, "import-provider"],
-								[/^@\/lib\/storage$/, "storage"],
 								[/^@\/providers\/i18n-provider$/, "i18n"],
-								[/^@\/providers\/transitional-sync-provider$/, "invalidator"],
 							] as const) {
 								build.onResolve({ filter }, () => ({
 									path,
@@ -765,7 +747,6 @@ describe("create-Vault joined production path in actual Chromium", () => {
 				summary: null,
 				targetVaultId: null,
 			});
-			expect(imported.legacyCalls).toBe(0);
 			expect(imported.items).toHaveLength(5);
 			expect(
 				imported.items
@@ -838,7 +819,6 @@ describe("create-Vault joined production path in actual Chromium", () => {
 				expect(
 					result.items.filter((item: { favorite: boolean }) => item.favorite),
 				).toHaveLength(1);
-				expect(result.legacyCalls).toBe(0);
 				expect(state.putEffects).toBe(1);
 				expect(state.importEffects).toBe(1);
 				expect(state.importedItems).toHaveLength(expectedCount);
@@ -904,33 +884,6 @@ describe("create-Vault joined production path in actual Chromium", () => {
 
 function joinedImportModule(path: string): string {
 	switch (path) {
-		case "joined-runtime-client":
-			return `
-				const forward = (property) => (...args) => globalThis.__joinedRuntimeClient[property](...args);
-				export const runtimeClient = Object.fromEntries([
-					"signIn", "quickUnlock", "lock", "signOut", "removeAccount",
-					"deleteAccount", "wipe", "createVault", "createItem", "importItems", "operations",
-					"updateItem", "setItemFavorite", "trashItem", "restoreItem",
-					"moveItem", "permanentlyDeleteItem", "renameAttachment",
-					"deleteAttachment", "downloadAttachment", "uploadAttachment",
-					"createShare", "items",
-					"writableVaults", "status", "session",
-					"selectAccount",
-				].map((property) => [property, forward(property)]));
-			`;
-		case "core-hooks":
-			return `
-				import { useSyncExternalStore } from "react";
-				export const useAccountSwitcher = () => ({ activeAccount: useSyncExternalStore(
-					(listener) => { globalThis.__runtimeImportAccountListeners.add(listener); return () => globalThis.__runtimeImportAccountListeners.delete(listener); },
-					() => globalThis.__runtimeImportActiveAccount,
-					() => null,
-				) });
-				export const useCoreContext = () => ({ accounts: {}, vaultRepository: {}, vaultCrypto: {} });
-				export const usePlatformCrypto = () => ({});
-			`;
-		case "legacy-resolver":
-			return `export const getClientForAccount = async () => { globalThis.__runtimeImportLegacyCalls += 1; throw new Error("legacy continuation reached"); };`;
 		case "import-provider":
 			return `
 				export class ImportProviderError extends Error {}
@@ -940,16 +893,12 @@ function joinedImportModule(path: string): string {
 					toDecryptedItemData: item => item,
 				}) : null;
 			`;
-		case "storage":
-			return "export const itemCache = {}; export const storage = {};";
 		case "i18n":
 			return `export const useI18n = () => ({ m: {
 				vaults_import_source_vault_no_folder: () => "No folder",
 				vaults_import_source_vault_chrome_passwords: () => "Chrome passwords",
 				vaults_import_source_vault_no_group: () => "No group",
 			} });`;
-		case "invalidator":
-			return "export const useQueryInvalidator = () => ({});";
 		default:
 			throw new Error(`unknown joined Import module: ${path}`);
 	}
@@ -1193,7 +1142,7 @@ function archiveAcceptanceScripts() {
 						setup(build) {
 							build.onResolve({ filter: /^@\// }, ({ path }) => ({
 								path:
-									path === "@/lib/crypto"
+									path === "@/lib/runtime"
 										? new URL(
 												"web-vault-archive-composition.ts",
 												import.meta.url,

@@ -63,15 +63,6 @@ const TEST_BUDGET_MS = 180000;
 const CREDENTIAL_CHANGE_BUDGET_MS = 300000;
 
 const RUNTIME_STORAGE_PREFIX = "bittery:runtime:platform-storage:";
-const TRANSITIONAL_CREDENTIAL_SUFFIXES = [
-	"session_data",
-	"jwt_token",
-	"vault_keys",
-	"encrypted_private_key",
-	"secret_key",
-	"pinned_kdf_params",
-	"last_biometric_auth",
-].map((name) => `_${name}`);
 
 /** Rewritten in place by each credential test; later tests sign in with it. */
 let user: TestUser;
@@ -108,28 +99,6 @@ async function openSettingsTab(
 	const trigger = page.getByTestId(`settings-tab-${tab}`);
 	await trigger.click();
 	await expect(trigger).toHaveAttribute("data-state", "active");
-}
-
-/** The accountId every per-account storage key is built from. */
-async function activeAccountId(page: Page): Promise<string> {
-	const { accountId, runtimeAccountId, webAccountId } = await page.evaluate(
-		() => ({
-			accountId: localStorage.getItem("bittery_active_account"),
-			runtimeAccountId: localStorage.getItem("bittery_runtime_account_id"),
-			webAccountId: localStorage.getItem("bittery_web_account_id"),
-		}),
-	);
-	if (!accountId) {
-		throw new Error(
-			"No active account on this device; the sign-in never finished.",
-		);
-	}
-	if (!webAccountId || !runtimeAccountId || accountId === runtimeAccountId) {
-		throw new Error(
-			`The signed-in browser must name distinct transitional and Runtime Accounts: active=${accountId}, web=${webAccountId ?? "null"}, runtime=${runtimeAccountId ?? "null"}.`,
-		);
-	}
-	return accountId;
 }
 
 /** Open the deletion dialog and fill in everything it asks for. */
@@ -235,8 +204,7 @@ test("the account tab shows the identity signup created, and offers no way to re
 		.first();
 	await expect(nameCard.getByRole("button")).toHaveCount(0);
 
-	// Runtime Sign-in leaves no legacy credential; nothing on the page may call the
-	// Server without the Runtime's Session.
+	// Nothing on the page may call the Server without the Runtime's Session.
 	expect(unauthorized).toEqual([]);
 });
 
@@ -276,8 +244,7 @@ test("the devices tab lists every session, renames this one and revokes another"
 	// Two SRP handshakes: this device, plus the session to revoke.
 	test.setTimeout(CREDENTIAL_CHANGE_BUDGET_MS);
 	await signIn(page, user);
-	// The list, rename and revoke go through the Runtime's own Session: after a Runtime
-	// Sign-in there is no legacy token, so a legacy caller would answer 401 here.
+	// The list, rename and revoke go through the Runtime's own Session.
 	const sessionResponses: string[] = [];
 	page.context().on("response", (response) => {
 		const { pathname } = new URL(response.url());
@@ -1034,13 +1001,6 @@ test("deleting the account destroys it on the server and removes it from the dev
 }) => {
 	test.setTimeout(CREDENTIAL_CHANGE_BUDGET_MS);
 	await signIn(page, user);
-	const accountId = await activeAccountId(page);
-	const removedRuntimeAccountId = await page.evaluate(() =>
-		localStorage.getItem("bittery_runtime_account_id"),
-	);
-	if (!removedRuntimeAccountId) {
-		throw new Error("Sign-in did not persist the Runtime Account id.");
-	}
 	await openSettings(page);
 	await openSettingsTab(page, "general");
 
@@ -1069,73 +1029,16 @@ test("deleting the account destroys it on the server and removes it from the dev
 	await expectAccountDeleted(page);
 	// `/` bounces an unauthenticated visitor to `/login`.
 	await page.waitForURL("**/login", { timeout: VAULT_READY_TIMEOUT_MS });
-	const removedShape = await page.evaluate(
-		({
-			forbiddenSuffixes,
-			removedAccountId,
-			runtimeAccountId,
-			runtimePrefix,
-		}) => {
-			const rawAccounts = localStorage.getItem("bittery_accounts_list");
-			const accounts = rawAccounts
-				? (JSON.parse(rawAccounts) as {
-						version?: number;
-						accounts?: Array<{ accountId: string }>;
-					})
-				: null;
-			const accountPrefix = `bittery_account_${removedAccountId}_`;
-			const runtimeAccountPrefix = `${runtimePrefix}account:${new TextEncoder().encode(runtimeAccountId).byteLength}:${runtimeAccountId}:`;
-			const matchingKeys = (store: Storage, prefix: string) =>
-				Object.keys(store)
-					.filter((key) => key.startsWith(prefix))
-					.sort();
-			const transitionalCredentialKeys = (store: Storage) =>
-				Object.keys(store)
-					.filter((key) => key.startsWith("bittery_account_"))
-					.filter((key) =>
-						forbiddenSuffixes.some((suffix) => key.endsWith(suffix)),
-					)
-					.sort();
-			return {
-				activeAccountId: localStorage.getItem("bittery_active_account"),
-				accounts,
-				webAccountId: localStorage.getItem("bittery_web_account_id"),
-				runtimeAccountId: localStorage.getItem("bittery_runtime_account_id"),
-				localAccountKeys: matchingKeys(localStorage, accountPrefix),
-				sessionAccountKeys: matchingKeys(sessionStorage, accountPrefix),
-				localRuntimeAccountKeys: matchingKeys(
-					localStorage,
-					runtimeAccountPrefix,
+	expect(
+		await page.evaluate(
+			(prefix) =>
+				[...Object.keys(localStorage), ...Object.keys(sessionStorage)].filter(
+					(key) =>
+						key === "bittery_runtime_account_id" || key.startsWith(prefix),
 				),
-				sessionRuntimeAccountKeys: matchingKeys(
-					sessionStorage,
-					runtimeAccountPrefix,
-				),
-				localTransitionalCredentialKeys:
-					transitionalCredentialKeys(localStorage),
-				sessionTransitionalCredentialKeys:
-					transitionalCredentialKeys(sessionStorage),
-			};
-		},
-		{
-			forbiddenSuffixes: TRANSITIONAL_CREDENTIAL_SUFFIXES,
-			removedAccountId: accountId,
-			runtimeAccountId: removedRuntimeAccountId,
-			runtimePrefix: RUNTIME_STORAGE_PREFIX,
-		},
-	);
-	expect(removedShape).toEqual({
-		activeAccountId: null,
-		accounts: { version: 2, accounts: [] },
-		webAccountId: null,
-		runtimeAccountId: null,
-		localAccountKeys: [],
-		sessionAccountKeys: [],
-		localRuntimeAccountKeys: [],
-		sessionRuntimeAccountKeys: [],
-		localTransitionalCredentialKeys: [],
-		sessionTransitionalCredentialKeys: [],
-	});
+			`${RUNTIME_STORAGE_PREFIX}account:`,
+		),
+	).toEqual([]);
 
 	// The account is gone on the server too, so even a device that never held it
 	// cannot sign in.

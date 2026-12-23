@@ -117,6 +117,7 @@ mod vault_mutation;
 mod vault_mutation_tests;
 
 use crate::AccountUnlockCapabilities;
+pub use create_share::open_shared_item;
 use dispatch::DispatchLeases;
 pub use local_data::{LocalDatabases, Turn};
 use lock::AccessRetirement;

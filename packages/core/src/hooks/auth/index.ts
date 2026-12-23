@@ -42,8 +42,3 @@ export {
 	type UseQuickUnlockAllOptions,
 	useQuickUnlockAll,
 } from "./use-quick-unlock-all";
-// Session state hook
-export {
-	type UseSessionStateOptions,
-	useSessionState,
-} from "./use-session-state";

@@ -194,6 +194,19 @@ fn http_invoke_error(_reason: &str, _cause: Option<&JsValue>) -> core::RuntimeEr
     }
 }
 
+/// Opens what a share link carries, or answers with nothing. The page of a link calls this without a
+/// Runtime, because whoever opens one has no Account.
+#[wasm_bindgen(js_name = openSharedItem)]
+pub fn open_shared_item(
+    share_key: String,
+    encrypted_item_data: String,
+    encryption_iv: String,
+) -> Option<String> {
+    let share_key = Zeroizing::new(share_key);
+    core::open_shared_item(&share_key, encrypted_item_data, encryption_iv)
+        .map(|mut item| std::mem::take(&mut *item))
+}
+
 #[wasm_bindgen]
 pub struct WebClientRuntime {
     inner: Arc<core::Runtime>,

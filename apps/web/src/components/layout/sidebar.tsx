@@ -47,18 +47,10 @@ import { useRef, useState } from "react";
 import { ImportOnboardingCard } from "@/components/import/import-onboarding-card";
 import { appNavItems, filterNavItems } from "@/components/layout/nav-config";
 import {
-	type AccountRemovalDeps,
-	type AccountRemovalResult,
-	clearBrowserStoredDataOnly,
+	type AccountLeftovers,
+	leftoverLabel,
 	removeAccountFromDevice,
 } from "@/lib/account-removal";
-import {
-	clearActiveAccountData,
-	forgetWebAccountId,
-	getTransitionalAccountId,
-} from "@/lib/storage";
-import { getTeardownAreaLabel } from "@/lib/teardown-areas";
-import { useAccountRuntime } from "@/providers/account-runtime-provider";
 import { useI18n } from "@/providers/i18n-provider";
 
 function getNavLabel(path: string, m: ReturnType<typeof useI18n>["m"]) {
@@ -81,7 +73,6 @@ function getNavLabel(path: string, m: ReturnType<typeof useI18n>["m"]) {
 }
 
 function UserNav() {
-	const { manager } = useAccountRuntime();
 	const runtimeClient = useRuntimeClient();
 	const { m } = useI18n();
 	const queryClient = useQueryClient();
@@ -98,101 +89,25 @@ function UserNav() {
 				.slice(0, 2)
 		: "??";
 
-	// Logging out of web removes the whole account: the secret tier is plain
-	// `localStorage`, so leaving `secret_key` behind on a shared machine is worse, and web
-	// has no UI to manage a left-behind account. That is irreversible, so it asks first.
-	//
-	// `RemoveAccount`, not `SignOut`. The Runtime is the destruction authority: it fences
-	// every runner, revokes the live master unlock key and the plaintext leases, and only
-	// then destroys the Replica, the platform state, the Attachment artifacts and the
-	// upload spool. It answers the whole outcome, and anything short of `complete` leaves
-	// named data on the device — so the app reports it and stays put instead of navigating
-	// away and looking signed out over surviving material.
-	const [removal, setRemoval] = useState<LogOutState>(CLOSED);
+	const [isLogOutOpen, setIsLogOutOpen] = useState(false);
+	const [isRemoving, setIsRemoving] = useState(false);
+	/** Outlives a closed dialog, so that the next attempt removes the same Account. */
+	const [leftovers, setLeftovers] = useState<AccountLeftovers | null>(null);
 
-	// The last report, held outside the dialog state on purpose. Closing the dialog — "Not
-	// now", or Escape while nothing is running — must not throw the report away: the next
-	// gesture would then re-resolve both names, and the transitional store answers `null`
-	// once a half-failed sweep emptied its pointer. It also keeps the attempt count, so a
-	// wedged Device does not hide the escape hatch again after every close.
-	const lastIncompleteReport = useRef<LogOutReport | null>(null);
-
-	// Two stores hold this Account and each has its own name for it. The Runtime knows its
-	// `AccountId`. The transitional store knows whichever id it is pointed at: the synthetic
-	// `bittery_web_account_id` before the first sign-in, and the id sign-in minted for the
-	// (server, user) pair after one. The module resolves both once and carries them.
-	const removalDeps: AccountRemovalDeps = {
-		resolveRuntimeAccountId: () => runtimeClient.resolveAccount(),
-		resolveTransitionalAccountId: getTransitionalAccountId,
-		removeAccount: (accountId: string) =>
-			runtimeClient.removeAccount(accountId),
-		selectAccount: (accountId: string | null) =>
-			runtimeClient.selectAccount(accountId),
-		clearTransitionalAccountData: (accountId: string) =>
-			clearActiveAccountData(accountId, () => manager.refresh()),
-		forgetTransitionalAccountId: forgetWebAccountId,
-	};
-
-	// One driver for both actions: neither may navigate away or close over data it did not
-	// destroy, and every decision about which of the two happened belongs to the module.
-	const runRemoval = async (
-		action: LogOutAction,
-		previous: LogOutReport | null,
-		attempt: () => Promise<AccountRemovalResult>,
-	): Promise<void> => {
-		// The running phase carries the report it retries, so the dialog keeps saying what
-		// survived instead of falling back to the confirmation copy mid-request.
-		setRemoval({ phase: "removing", action, previous });
-		const result = await attempt();
-		if (result.status === "removed") {
-			lastIncompleteReport.current = null;
-			setRemoval(CLOSED);
-			try {
-				queryClient.clear();
-				await navigate({ to: "/login" });
-			} catch {
-				// The Account is gone from this Device. A cache reset or a router that
-				// throws must not leave the user on a page whose data no longer exists,
-				// and must not become an unhandled rejection out of this driver.
-				window.location.assign("/login");
-			}
-			return;
+	// Logging out of the browser removes the Account from it. A shared computer must not keep the
+	// Secret Key, and the Web app has no place that shows Accounts nobody is signed in to.
+	const handleLogOut = async () => {
+		const accountId = leftovers?.accountId ?? runtimeClient.resolveAccount();
+		if (accountId !== null) {
+			setIsRemoving(true);
+			const left = await removeAccountFromDevice(runtimeClient, accountId);
+			setIsRemoving(false);
+			setLeftovers(left);
+			if (left !== null) return;
 		}
-		if (result.status === "browserDataCleared") {
-			// No navigation: the Account was not removed, so the session is untouched and
-			// pretending otherwise is the lie this dialog exists to avoid. The cache still
-			// goes, because it holds the decrypted Items this button was pressed to hide.
-			queryClient.clear();
-			setRemoval({ phase: "browserDataCleared" });
-			return;
-		}
-		// Deliberately no attempt limit. A platform-namespace failure forbids the Replica
-		// phase, so a converging device can need a third attempt.
-		lastIncompleteReport.current = result;
-		setRemoval({ phase: "incomplete", result });
-	};
-
-	// A retry hands the previous report back, so both account names are the ones the first
-	// attempt resolved. Re-resolving is unsafe in either store: see `account-removal.ts`.
-	// A closed dialog is only a closed dialog, so the held report drives that gesture too.
-	const handleLogOut = () => {
-		const previous =
-			removal.phase === "incomplete"
-				? removal.result
-				: lastIncompleteReport.current;
-		void runRemoval("remove", previous, () =>
-			removeAccountFromDevice(previous, removalDeps),
-		);
-	};
-
-	const handleClearBrowserData = () => {
-		if (removal.phase !== "incomplete") {
-			return;
-		}
-		const previous = removal.result;
-		void runRemoval("clearBrowserData", previous, () =>
-			clearBrowserStoredDataOnly(previous, removalDeps),
-		);
+		setIsLogOutOpen(false);
+		queryClient.clear();
+		await navigate({ to: "/login" });
 	};
 
 	// The layout leaves the page as soon as Core says that the Account is locked.
@@ -259,7 +174,7 @@ function UserNav() {
 						</DropdownMenuItem>
 						<DropdownMenuSeparator />
 						<DropdownMenuItem
-							onClick={() => setRemoval({ phase: "confirming" })}
+							onClick={() => setIsLogOutOpen(true)}
 							className="cursor-pointer text-destructive"
 							data-testid="sign-out-button"
 						>
@@ -269,151 +184,87 @@ function UserNav() {
 					</DropdownMenuContent>
 				</DropdownMenu>
 				<LogOutDialog
-					state={removal}
-					onOpenChange={(open) => {
-						if (!open) setRemoval(CLOSED);
-					}}
-					onConfirm={handleLogOut}
-					onClearBrowserData={handleClearBrowserData}
+					open={isLogOutOpen}
+					onOpenChange={setIsLogOutOpen}
+					busy={isRemoving}
+					leftovers={leftovers}
+					onConfirm={() => void handleLogOut()}
 				/>
 			</SidebarMenuItem>
 		</SidebarMenu>
 	);
 }
 
-/** Closed, confirming, running, reporting what survived, or reporting the escape hatch. */
-type LogOutState =
-	| { readonly phase: "closed" }
-	| { readonly phase: "confirming" }
-	| {
-			readonly phase: "removing";
-			readonly action: LogOutAction;
-			readonly previous: LogOutReport | null;
-	  }
-	| { readonly phase: "incomplete"; readonly result: LogOutReport }
-	| { readonly phase: "browserDataCleared" };
-
-/** What a log out that did not finish told the user. */
-type LogOutReport = Extract<AccountRemovalResult, { status: "incomplete" }>;
-
-/** Removing the Account, or the browser-only escape hatch. Never the same thing. */
-type LogOutAction = "remove" | "clearBrowserData";
-
-const CLOSED: LogOutState = { phase: "closed" };
-
 function LogOutDialog({
-	state,
+	open,
 	onOpenChange,
+	busy,
+	leftovers,
 	onConfirm,
-	onClearBrowserData,
 }: {
-	state: LogOutState;
+	open: boolean;
 	onOpenChange: (open: boolean) => void;
+	busy: boolean;
+	leftovers: AccountLeftovers | null;
 	onConfirm: () => void;
-	onClearBrowserData: () => void;
 }) {
 	const { m } = useI18n();
-	const busy = state.phase === "removing";
-	const clearingBrowserData =
-		state.phase === "removing" && state.action === "clearBrowserData";
-	const report =
-		state.phase === "incomplete"
-			? state.result
-			: state.phase === "removing"
-				? state.previous
-				: null;
-	// A terminal report of the escape hatch. It is not a removal, so it says so and
-	// offers no retry: the Account is still there and nothing here can reach it.
-	const cleared = state.phase === "browserDataCleared";
-
 	return (
-		// Not `ConfirmDialog`: `AlertDialogAction` closes on click, and this dialog has to
-		// survive the request so it can report a teardown that did not finish.
+		// Not `ConfirmDialog`: that one closes on a click, and this one stays to say what is left.
 		<AlertDialog
-			open={state.phase !== "closed"}
-			// A running destroy cannot be dismissed out from under itself. Reopening the
-			// dialog later to report what survived would be worse than holding it here.
-			onOpenChange={(open) => {
-				if (!busy) onOpenChange(open);
+			open={open}
+			onOpenChange={(next) => {
+				if (!busy) onOpenChange(next);
 			}}
 		>
 			<AlertDialogContent
 				data-testid="log-out-dialog"
-				data-teardown-status={cleared ? "browserDataCleared" : undefined}
 				onEscapeKeyDown={(event) => {
 					if (busy) event.preventDefault();
 				}}
 			>
 				<AlertDialogHeader>
 					<AlertDialogTitle>
-						{cleared
-							? m.nav_log_out_browser_cleared_title()
-							: report
-								? m.nav_log_out_incomplete_title()
-								: m.nav_log_out_confirm_title()}
+						{leftovers
+							? m.nav_log_out_incomplete_title()
+							: m.nav_log_out_confirm_title()}
 					</AlertDialogTitle>
 					<AlertDialogDescription>
-						{cleared
-							? m.nav_log_out_browser_cleared_description()
-							: report
-								? report.code !== null
-									? m.nav_log_out_incomplete_refused()
-									: m.nav_log_out_incomplete_description()
-								: m.nav_log_out_confirm_description()}
+						{leftovers === null
+							? m.nav_log_out_confirm_description()
+							: leftovers.areas.length > 0
+								? m.nav_log_out_incomplete_description()
+								: m.nav_log_out_incomplete_refused()}
 					</AlertDialogDescription>
 				</AlertDialogHeader>
-				{report && report.areas.length > 0 ? (
+				{leftovers && leftovers.areas.length > 0 ? (
 					<ul
 						className="list-disc space-y-1 pl-5 text-muted-foreground text-sm"
 						data-testid="log-out-incomplete-areas"
 					>
-						{report.areas.map((area) => (
-							<li key={area}>{getTeardownAreaLabel(area, m)}</li>
+						{leftovers.areas.map((area) => (
+							<li key={area}>{leftoverLabel(area, m)}</li>
 						))}
 					</ul>
 				) : null}
-				{report?.canClearBrowserDataOnly ? (
-					// Set apart from the footer on purpose. It must not read as a second way
-					// to press "Try again": it clears this browser only and removes nothing.
-					<div className="space-y-2 rounded-md border border-border/60 p-3">
-						<p className="text-muted-foreground text-sm">
-							{m.nav_log_out_clear_browser_data_hint()}
-						</p>
-						<Button
-							variant="outline"
-							size="sm"
-							onClick={onClearBrowserData}
-							disabled={busy}
-							data-testid="log-out-clear-browser-data"
-						>
-							{clearingBrowserData
-								? m.nav_log_out_clear_browser_data_busy()
-								: m.nav_log_out_clear_browser_data()}
-						</Button>
-					</div>
-				) : null}
 				<AlertDialogFooter>
 					<AlertDialogCancel disabled={busy} data-testid="log-out-cancel">
-						{cleared
-							? m.nav_log_out_browser_cleared_close()
-							: report
-								? m.nav_log_out_incomplete_close()
-								: m.nav_log_out_confirm_cancel()}
+						{leftovers
+							? m.nav_log_out_incomplete_close()
+							: m.nav_log_out_confirm_cancel()}
 					</AlertDialogCancel>
-					{cleared ? null : (
-						<Button
-							variant="destructive"
-							onClick={onConfirm}
-							disabled={busy}
-							data-testid="log-out-confirm"
-						>
-							{busy && !clearingBrowserData
-								? m.nav_log_out_busy()
-								: report
-									? m.nav_log_out_incomplete_retry()
-									: m.nav_log_out_confirm_action()}
-						</Button>
-					)}
+					<Button
+						variant="destructive"
+						onClick={onConfirm}
+						disabled={busy}
+						data-testid="log-out-confirm"
+					>
+						{busy
+							? m.nav_log_out_busy()
+							: leftovers
+								? m.nav_log_out_incomplete_retry()
+								: m.nav_log_out_confirm_action()}
+					</Button>
 				</AlertDialogFooter>
 			</AlertDialogContent>
 		</AlertDialog>

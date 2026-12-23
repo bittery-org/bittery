@@ -1,1 +1,0 @@
-new Worker(new URL("./named-alias.fixture.txt", import.meta.url), { type: "module" });

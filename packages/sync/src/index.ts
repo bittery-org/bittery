@@ -58,7 +58,6 @@ export type {
 } from "./use-sync";
 export {
 	generateClientId,
-	getOrCreateClientId,
 	useSync,
 } from "./use-sync";
 export { useSyncCapability } from "./use-sync-capability";

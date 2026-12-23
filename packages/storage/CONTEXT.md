@@ -14,7 +14,7 @@ AccountStore      ItemCache          deep modules; ALL policy lives here
    |                  |
 PlatformPort      RecordPort         seams; dumb, total, zero optional members
    |                  |
-tauri rn chrome web                  pure mapping, no policy
+  tauri chrome                       pure mapping, no policy
 ```
 
 A `PlatformPort` / `RecordPort` primitive takes a `string` and returns `string | null`. No
@@ -43,7 +43,7 @@ deriveScope(valueClass, sessionSurvivesRestart): "session" | "device"
 
 A `session-bound` value on a platform whose session dies with the process gets scope
 `session`. Everything else gets `device`. `sessionSurvivesRestart` is declared once per
-adapter: `false` on web and the extension, `true` on desktop.
+adapter: `false` on the extension, `true` on desktop.
 
 Routing, in `AccountStore` and nowhere else:
 
@@ -65,10 +65,9 @@ is the security-review answer, and it must stay honest:
 | platform | `secretBacking` |
 | --- | --- |
 | desktop | OS keychain (macOS Keychain / Windows Credential Manager / libsecret) via Tauri `keychain_*` commands |
-| web | `localStorage` — **no** at-rest separation from the plain tier; the browser profile is the trust boundary |
 | extension | `chrome.storage.local` — **no** at-rest separation from the plain tier; the browser profile is the trust boundary |
 
-Web and the extension honour `secret` by mapping it onto their only store and saying so
+The extension honours `secret` by mapping it onto its only store and saying so
 loudly rather than pretending otherwise. `assertTiersHonoured` runs at startup so a port
 that declares it *cannot* honour a tier fails immediately instead of silently demoting.
 
@@ -76,9 +75,9 @@ Size never decides placement.
 
 ### The plaintext master unlock key is never persisted
 
-On any platform. In normal web flows it also stays out of main-thread JavaScript.
+On any platform.
 `AccountStore` caches the MUK as an opaque `KeyRef`: the material behind it lives in the
-crypto adapter — a WASM key table inside web's worker thread or the extension's JavaScript
+crypto adapter — a WASM key table inside desktop's worker thread or the extension's JavaScript
 context, and a boxed `Uint8Array` that `destroyKey` zeroizes on desktop — so what
 this package holds is an identity token with no readable members. The cache is session-bound
 by construction, which is why `STORAGE_TIERS` has no row for it. What *is* persisted is
@@ -99,7 +98,7 @@ explicit call: `tryRestoreSession`, `tryRestoreSessionWithoutPrompt`, `unlockWit
 `unlockAllAccountsWithBiometric` or `setMasterUnlockKey`. The reason is not tidiness — the
 read is on the vault-key unwrap path, once per item, so a read that could restore the
 session raised one OS biometric prompt per cached item on a locked account. A JS context
-with its own cache (a web page load, the extension popup, an app launch) therefore restores
+with its own cache (the extension popup, an app launch) therefore restores
 at boot with `tryRestoreSessionWithoutPrompt`, which resumes only where no user interaction
 is due and otherwise leaves the account locked for an unlock flow to handle.
 
