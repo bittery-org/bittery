@@ -200,7 +200,20 @@ impl<'a> InvitationFlow<'a> {
             .await
     }
 
+    /// Inviting somebody needs a plan with Team management.
     async fn require_team_authority(&mut self, team_id: &str) -> Result<(), RuntimeError> {
+        self.require_team_role(team_id).await?;
+        let billing: server_contract::BillingEntitlementsResponse = self
+            .read(TeamPageHttpRoute::Entitlements)
+            .await?
+            .ok_or_else(invitation_authority_missing)?;
+        if !billing.entitlements.team_management {
+            return Err(invitation_access_denied());
+        }
+        Ok(())
+    }
+
+    async fn require_team_role(&mut self, team_id: &str) -> Result<(), RuntimeError> {
         let user: server_contract::MeResponse = self
             .read(TeamPageHttpRoute::User)
             .await?
@@ -226,13 +239,6 @@ impl<'a> InvitationFlow<'a> {
             details.user_role,
             server_contract::TeamRole::Owner | server_contract::TeamRole::Admin
         ) {
-            return Err(invitation_access_denied());
-        }
-        let billing: server_contract::BillingEntitlementsResponse = self
-            .read(TeamPageHttpRoute::Entitlements)
-            .await?
-            .ok_or_else(invitation_authority_missing)?;
-        if !billing.entitlements.team_management {
             return Err(invitation_access_denied());
         }
         Ok(())
@@ -290,7 +296,7 @@ impl<'a> InvitationFlow<'a> {
         if invitation_id.is_empty() {
             return Err(invitation_authority_missing());
         }
-        self.require_team_authority(team_id).await?;
+        self.require_team_role(team_id).await?;
         let invitations: Vec<server_contract::InvitationListResponse> =
             self.pages(team_id, TeamPageListKind::Invitations).await?;
         if invitations
@@ -342,6 +348,7 @@ impl<'a> InvitationFlow<'a> {
         team_id: &str,
         invitation_id: &str,
     ) -> Result<RuntimeResponse, RuntimeError> {
+        self.require_team_authority(team_id).await?;
         self.require_admin_invitation(team_id, invitation_id)
             .await?;
         let answer = self

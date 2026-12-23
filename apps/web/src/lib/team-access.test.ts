@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { getTeamPageAccess } from "./team-access.ts";
 
-test("personal owner stays read-only when team management entitlement is disabled", () => {
+test("without a plan an owner invites nobody and can still take access away", () => {
 	const access = getTeamPageAccess({
 		userRole: "owner",
 		entitlements: { teamManagement: false },
@@ -12,7 +12,7 @@ test("personal owner stays read-only when team management entitlement is disable
 		canEditProfile: true,
 		teamManagementEnabled: false,
 		canManageTeam: false,
-		canViewInvitations: false,
+		canEndAccess: true,
 	});
 });
 
@@ -26,7 +26,7 @@ test("family or team owner can manage the team when team management entitlement 
 		canEditProfile: true,
 		teamManagementEnabled: true,
 		canManageTeam: true,
-		canViewInvitations: true,
+		canEndAccess: true,
 	});
 });
 
@@ -40,7 +40,7 @@ test("team members stay read-only even when the entitlement is enabled", () => {
 		canEditProfile: false,
 		teamManagementEnabled: true,
 		canManageTeam: false,
-		canViewInvitations: false,
+		canEndAccess: false,
 	});
 });
 
@@ -54,6 +54,6 @@ test("self-hosted owners can manage the team when the entitlement is enabled", (
 		canEditProfile: true,
 		teamManagementEnabled: true,
 		canManageTeam: true,
-		canViewInvitations: true,
+		canEndAccess: true,
 	});
 });

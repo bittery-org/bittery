@@ -7,14 +7,16 @@ import { withVerifiedRecipientKeys } from "@/lib/recipient-key-verification";
 globalThis.Event = window.Event;
 globalThis.CustomEvent = window.CustomEvent;
 
-let settle: (failure?: Error) => void = () => {};
+let settle: (failure?: Error | object) => void = () => {};
 const replaceVaultKey = mock(
 	(_input: object) =>
 		new Promise<object>((resolve, reject) => {
-			settle = (failure) =>
-				failure
-					? reject(failure)
-					: resolve({ type: "vaultKeyReplaced", vaultId: "vault-1" });
+			settle = (outcome) =>
+				outcome instanceof Error
+					? reject(outcome)
+					: resolve(
+							outcome ?? { type: "vaultKeyReplaced", vaultId: "vault-1" },
+						);
 		}),
 );
 const session = { state: "unlocked", accountId: "account-1" };
@@ -86,6 +88,41 @@ describe("The notice that a Vault needs a new key", () => {
 				.getByRole("button", { name: "vault_key_notice_action_replace" })
 				.hasAttribute("disabled"),
 		).toBe(false);
+	});
+
+	test("entries that do not open are named before the key is replaced", async () => {
+		const view = await replace();
+		settle({ type: "vaultKeyLeavesUnreadable", vaultId: "vault-1", count: 2 });
+		await view.findByText("vault_key_unreadable_description_plural");
+		expect(replaceVaultKey).toHaveBeenCalledTimes(1);
+
+		fireEvent.click(view.getByText("vault_key_unreadable_action_confirm"));
+		await waitFor(() => expect(replaceVaultKey).toHaveBeenCalledTimes(2));
+		expect(replaceVaultKey.mock.calls[1]?.[0]).toMatchObject({
+			acceptedUnreadable: 2,
+		});
+		settle();
+		await waitFor(() =>
+			expect(success).toHaveBeenCalledWith("vault_key_notice_toast_replaced"),
+		);
+	});
+
+	test("keeping the key ends the replacement without a message", async () => {
+		const view = await replace();
+		settle({ type: "vaultKeyLeavesUnreadable", vaultId: "vault-1", count: 1 });
+		fireEvent.click(
+			await view.findByText("vault_key_unreadable_action_cancel"),
+		);
+		await waitFor(() =>
+			expect(
+				view
+					.getByRole("button", { name: "vault_key_notice_action_replace" })
+					.hasAttribute("disabled"),
+			).toBe(false),
+		);
+		expect(replaceVaultKey).toHaveBeenCalledTimes(1);
+		expect(success).not.toHaveBeenCalled();
+		expect(failed).not.toHaveBeenCalled();
 	});
 
 	test("a cancelled verification needs no message", async () => {

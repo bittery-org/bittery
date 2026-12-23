@@ -3442,6 +3442,12 @@
         {
           "type": "object",
           "properties": {
+            "acceptedUnreadable": {
+              "description": "How many entries that do not open the person has agreed to leave behind.",
+              "type": "integer",
+              "maximum": 4294967295,
+              "minimum": 0
+            },
             "accountId": {
               "type": "string"
             },
@@ -3457,7 +3463,8 @@
           "required": [
             "type",
             "accountId",
-            "vaultId"
+            "vaultId",
+            "acceptedUnreadable"
           ]
         },
         {
@@ -5358,7 +5365,7 @@
           ]
         },
         {
-          "description": "The Member has lost access. The named Vaults, which this Account manages, still need a new\nkey.",
+          "description": "The Member has lost access. The named Vaults, which this Account manages, still need a new\nkey. The other affected Vaults wait for their own owners and admins.",
           "type": "object",
           "properties": {
             "type": {
@@ -5370,12 +5377,18 @@
               "items": {
                 "type": "string"
               }
+            },
+            "vaultsDueForOthers": {
+              "type": "integer",
+              "maximum": 4294967295,
+              "minimum": 0
             }
           },
           "additionalProperties": false,
           "required": [
             "type",
-            "vaultIdsDue"
+            "vaultIdsDue",
+            "vaultsDueForOthers"
           ]
         },
         {
@@ -5418,6 +5431,30 @@
             "type",
             "vaultId",
             "members"
+          ]
+        },
+        {
+          "description": "Nothing was replaced. The key of this Account does not open some entries, and nobody could\nopen them after a replacement. Another Member may still be able to.",
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer",
+              "maximum": 4294967295,
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "vaultKeyLeavesUnreadable"
+            },
+            "vaultId": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "vaultId",
+            "count"
           ]
         },
         {

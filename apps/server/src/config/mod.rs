@@ -106,6 +106,7 @@ pub struct RateLimitConfig {
     pub recovery_request: i64,
     pub auth_ip: i64,
     pub account_mutation: i64,
+    pub key_rotation: i64,
     pub device_revoke: i64,
     pub device_rename: i64,
     pub share_link_daily: i64,
@@ -355,6 +356,7 @@ impl Config {
                 recovery_request: positive_i64(&mut lookup, "RATE_LIMIT_RECOVERY_REQUEST", 5)?,
                 auth_ip: positive_i64(&mut lookup, "RATE_LIMIT_AUTH_IP", 30)?,
                 account_mutation: positive_i64(&mut lookup, "RATE_LIMIT_ACCOUNT_MUTATION", 5)?,
+                key_rotation: positive_i64(&mut lookup, "RATE_LIMIT_KEY_ROTATION", 100)?,
                 device_revoke: positive_i64(&mut lookup, "RATE_LIMIT_DEVICE_REVOKE", 10)?,
                 device_rename: positive_i64(&mut lookup, "RATE_LIMIT_DEVICE_RENAME", 30)?,
                 share_link_daily: positive_i64(&mut lookup, "SHARE_LINK_DAILY_LIMIT", 50)?,
@@ -555,6 +557,7 @@ mod tests {
         assert_eq!(config.rate_limit.adapter, RateLimitAdapter::Auto);
         assert_eq!(config.rate_limit.login_ip, 20);
         assert_eq!(config.rate_limit.account_mutation, 5);
+        assert_eq!(config.rate_limit.key_rotation, 100);
         assert_eq!(config.rate_limit.device_revoke, 10);
         assert_eq!(config.rate_limit.device_rename, 30);
         assert_eq!(config.storage.attachment_upload_secret, "test-jwt-secret");
@@ -583,6 +586,7 @@ mod tests {
             ("DATABASE_ACQUIRE_TIMEOUT_SECONDS", "later"),
             ("RATE_LIMIT_LOGIN_IP", "-1"),
             ("RATE_LIMIT_ACCOUNT_MUTATION", "0"),
+            ("RATE_LIMIT_KEY_ROTATION", "0"),
             ("RATE_LIMIT_DEVICE_REVOKE", "-1"),
             ("RATE_LIMIT_DEVICE_RENAME", "0"),
             ("RATE_LIMIT_ADAPTER", "memory"),

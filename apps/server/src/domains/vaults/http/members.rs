@@ -119,7 +119,6 @@ pub(super) async fn remove_member(
 ) -> Result<Json<SuccessResponse>, ApiError> {
     let result = vault::remove_vault_member(
         &state.db_pool,
-        state.config.server.mode,
         &auth.session.user_id,
         auth.effective_client_id().as_deref(),
         vault::RemoveVaultMemberInput { vault_id, user_id },

@@ -1,6 +1,6 @@
 import { isConnectionRequired } from "@bittery/client-runtime/presentation";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
-import { Button, toast } from "@bittery/ui";
+import { Button, ConfirmDialog, toast } from "@bittery/ui";
 import { IconKey as Key } from "@bittery/ui/icons";
 import { useState } from "react";
 import { replaceVaultKey } from "@/lib/replace-vault-key";
@@ -17,6 +17,10 @@ export function VaultKeyNotice({ vaultId, members }: VaultKeyNoticeProps) {
 	const client = useRuntimeClient();
 	const verification = useRecipientKeyVerification();
 	const [isReplacing, setIsReplacing] = useState(false);
+	const [unreadable, setUnreadable] = useState<{
+		count: number;
+		answer: (leave: boolean) => void;
+	} | null>(null);
 	const { m } = useI18n();
 
 	// The notice disappears as soon as the Vault has its new key, before the answer arrives. The
@@ -24,13 +28,23 @@ export function VaultKeyNotice({ vaultId, members }: VaultKeyNoticeProps) {
 	const handleReplace = async () => {
 		setIsReplacing(true);
 		try {
-			await replaceVaultKey(
+			const replaced = await replaceVaultKey(
 				client,
 				verification,
 				vaultId,
 				(userId) => members.find((member) => member.userId === userId)?.email,
+				(count) =>
+					new Promise((resolve) => {
+						setUnreadable({
+							count,
+							answer: (leave) => {
+								setUnreadable(null);
+								resolve(leave);
+							},
+						});
+					}),
 			);
-			toast.success(m.vault_key_notice_toast_replaced());
+			if (replaced) toast.success(m.vault_key_notice_toast_replaced());
 		} catch (error) {
 			if (isCancelled(error)) return;
 			toast.error(
@@ -66,6 +80,25 @@ export function VaultKeyNotice({ vaultId, members }: VaultKeyNoticeProps) {
 						? m.vault_key_notice_action_replacing()
 						: m.vault_key_notice_action_replace()}
 				</Button>
+				<ConfirmDialog
+					open={unreadable !== null}
+					onOpenChange={(open) => {
+						if (!open) unreadable?.answer(false);
+					}}
+					title={m.vault_key_unreadable_title()}
+					description={
+						unreadable?.count === 1
+							? m.vault_key_unreadable_description_single()
+							: m.vault_key_unreadable_description_plural({
+									count: unreadable?.count ?? 0,
+								})
+					}
+					cancelLabel={m.vault_key_unreadable_action_cancel()}
+					confirmLabel={m.vault_key_unreadable_action_confirm()}
+					onConfirm={() => unreadable?.answer(true)}
+					destructive
+					testId="vault-key-unreadable"
+				/>
 			</div>
 		</div>
 	);

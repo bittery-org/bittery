@@ -18,7 +18,8 @@ impl std::ops::Deref for VaultKeyMaterial {
     }
 }
 
-/// RSA member wrappers are bare base64; owner wrappers are JSON with authenticated context.
+/// RSA member wrappers are bare base64; owner wrappers are JSON with authenticated context. That
+/// context names the version of the key, so an outdated one cannot pass for the current key.
 /// The caller already holds current verified Vault authority for this Account incarnation.
 pub(super) fn unwrap_vault_key(
     vault: &AuthorityVaultRecord,
@@ -30,6 +31,9 @@ pub(super) fn unwrap_vault_key(
             .map_err(|_| invalid("wrapped Vault key is invalid"))?;
         if wrapped.context.vault_id != vault.id || wrapped.context.user_id != user_id {
             return Err(invalid("wrapped Vault key context does not match"));
+        }
+        if i32::try_from(wrapped.context.key_version) != Ok(vault.key_version) {
+            return Err(invalid("wrapped Vault key belongs to another version"));
         }
         return decrypt_vault_key_with_muk(
             &vault.encrypted_vault_key,

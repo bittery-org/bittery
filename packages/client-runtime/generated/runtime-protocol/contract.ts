@@ -64,12 +64,17 @@ type: "teamLeft"
 } | {
 type: "memberRemoved"
 vaultIdsDue: string[]
+vaultsDueForOthers: number
 } | {
 type: "vaultKeyReplaced"
 vaultId: string
 } | {
 members: UnverifiedVaultMember[]
 type: "vaultKeyNeedsVerification"
+vaultId: string
+} | {
+count: number
+type: "vaultKeyLeavesUnreadable"
 vaultId: string
 } | {
 invitations: MyTeamInvitation[]
@@ -471,6 +476,10 @@ type: "removeVaultMember"
 userId: string
 vaultId: string
 } | {
+/**
+ * How many entries that do not open the person has agreed to leave behind.
+ */
+acceptedUnreadable: number
 accountId: string
 type: "replaceVaultKey"
 vaultId: string

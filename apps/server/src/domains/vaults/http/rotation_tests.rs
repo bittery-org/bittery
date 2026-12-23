@@ -6,7 +6,8 @@ use sqlx::{query, query_as, query_scalar, PgPool};
 use crate::http::limits::ITEM_CIPHERTEXT_BYTES;
 use crate::test_support::{
     assign_user_to_team, authenticated_json_headers, overtaken_by, seed_item, seed_team, seed_user,
-    seed_vault, seed_vault_key, with_api_test_app, ApiTestApp, ApiTestResponse,
+    seed_vault, seed_vault_key, with_api_test_app, with_api_test_app_state, with_test_config,
+    ApiTestApp, ApiTestResponse,
 };
 
 /// Alice owns the Team and its Vault. Each of the others is named after their role in the Vault.
@@ -252,6 +253,8 @@ async fn a_write_ahead_of_the_finalization_makes_the_plan_stale() {
         "INSERT INTO vault_key (id, vault_id, user_id, encrypted_vault_key, role) VALUES ('late', 'vault', 'outsider', 'old-key', 'member')",
         "WITH gone AS (DELETE FROM vault_key WHERE user_id = 'member') UPDATE vault SET key_rotation_due = true",
         "UPDATE vault_key SET role = 'read-only' WHERE user_id = 'member'",
+        // Alice changed her password. Her new wrapped key must not be replaced by one under the old.
+        "UPDATE vault_key SET encrypted_vault_key = 'rewrapped' WHERE user_id = 'alice'",
     ] {
         with_api_test_app("rotation_stale", |app| async move {
             seed(&app.pool).await;
@@ -399,5 +402,192 @@ async fn outputs_must_fit_the_plan() {
             assert_eq!(answer.status, expected, "{kind}: {}", answer.body);
         }
     })
+    .await;
+}
+
+/// A rotation sends content that nobody can open back as it is. What fits no plan is not stored.
+#[tokio::test]
+async fn content_that_would_block_a_rotation_is_not_stored() {
+    let long = "x".repeat(65);
+    for (field, value) in [
+        ("encryptedData", ""),
+        ("encryptionIv", ""),
+        ("encryptionIv", long.as_str()),
+        ("encryptionAlgorithm", ""),
+        ("encryptionAlgorithm", long.as_str()),
+    ] {
+        with_api_test_app("rotation_unfit_content", |app| async move {
+            seed(&app.pool).await;
+            let before = vault_content(&app.pool).await;
+            let mut sealed = json!({ "encryptedData": "data", "encryptionIv": "iv", "encryptionAlgorithm": "a" });
+            sealed[field] = json!(value);
+            let mut created = sealed.clone();
+            created["category"] = json!("login");
+            let mut imported = created.clone();
+            imported["itemId"] = json!("item_imported");
+            let mut moved = sealed.clone();
+            moved["mode"] = json!("prepared");
+            moved["sourceVaultId"] = json!("vault");
+            moved["targetVaultId"] = json!("vault");
+            for (method, path, body) in [
+                (Method::PUT, "/api/v1/vaults/vault/items/item_created", created),
+                (Method::PATCH, "/api/v1/items/item", sealed),
+                (
+                    Method::POST,
+                    "/api/v1/vaults/vault/item-imports",
+                    json!({ "items": [imported] }),
+                ),
+                (Method::POST, "/api/v1/items/item/moves", moved),
+            ] {
+                let session = app.issue_session("member").await;
+                let mut headers = authenticated_json_headers(&session.token);
+                headers.insert("idempotency-key", path.parse().unwrap());
+                headers.insert("if-match", "\"1\"".parse().unwrap());
+                let answer = app.api_json(method, path, Some(body), headers).await;
+                assert_eq!(
+                    answer.body["result"],
+                    json!({ "status": "rejected", "code": "invalid_ciphertext" }),
+                    "{path} with {field}: {}",
+                    answer.body
+                );
+            }
+            assert_eq!(vault_content(&app.pool).await, before);
+        })
+        .await;
+    }
+}
+
+#[tokio::test]
+async fn an_item_id_that_no_client_would_choose_is_refused() {
+    with_api_test_app("rotation_item_ids", |app| async move {
+        seed(&app.pool).await;
+        let sealed = json!({ "category": "login", "encryptedData": "data", "encryptionIv": "iv", "encryptionAlgorithm": "a" });
+        let mut imported = sealed.clone();
+        imported["itemId"] = json!("a b");
+        for (method, path, body) in [
+            (Method::PUT, "/api/v1/vaults/vault/items/a%20b", sealed),
+            (
+                Method::POST,
+                "/api/v1/vaults/vault/item-imports",
+                json!({ "items": [imported] }),
+            ),
+        ] {
+            let session = app.issue_session("member").await;
+            let mut headers = authenticated_json_headers(&session.token);
+            headers.insert("idempotency-key", "op".parse().unwrap());
+            let answer = app.api_json(method, path, Some(body), headers).await;
+            assert_eq!(answer.status, StatusCode::BAD_REQUEST, "{path}: {}", answer.body);
+        }
+    })
+    .await;
+}
+
+/// Rows from before the check still get a new key, and pages are in the byte order Core expects.
+#[tokio::test]
+async fn items_that_already_exist_pass_in_byte_order() {
+    with_api_test_app("rotation_existing_items", |app| async move {
+        seed(&app.pool).await;
+        for id in ["B", "a", "C", "_"] {
+            seed_item(&app.pool, id, "vault", "login", "", "", "member").await;
+        }
+        query("UPDATE item_attachment SET encrypted_attachment_key = '', attachment_key_iv = '', attachment_key_algorithm = ''")
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        let plan = staged_plan(&app, "alice").await;
+        let mut seen = Vec::new();
+        let mut query = String::from("item?limit=2");
+        loop {
+            let page = read(&app, "alice", &plan, &query).await;
+            for record in page.body["records"].as_array().unwrap() {
+                seen.push(record["id"].as_str().unwrap().to_owned());
+            }
+            match page.body["nextCursor"].as_str() {
+                Some(next) => query = format!("item?limit=2&cursor={next}"),
+                None => break,
+            }
+        }
+        assert_eq!(seen, ["B", "C", "_", "a", "item"]);
+        let empty = json!({ "encryptedData": "", "encryptionIv": "", "encryptionAlgorithm": "" });
+        for id in ["B", "a", "C", "_"] {
+            let stored = stage(&app, "alice", &plan, "item", output(id, empty.clone())).await;
+            assert_eq!(stored.status, StatusCode::NO_CONTENT, "{}", stored.body);
+        }
+        assert_eq!(finalize(&app, "alice", &plan).await.status, StatusCode::OK);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_new_plan_replaces_the_open_one_of_the_same_user_and_vault() {
+    with_api_test_app("rotation_one_plan", |app| async move {
+        seed(&app.pool).await;
+        seed_vault(&app.pool, "second", "Second", "personal", "alice", None).await;
+        seed_vault_key(&app.pool, "second-key", "second", "alice", "key", "owner").await;
+        let done = staged_plan(&app, "alice").await;
+        finalize(&app, "alice", &done).await;
+        let elsewhere = send(
+            &app,
+            "alice",
+            Method::POST,
+            "/api/v1/vaults/second/key-rotation-plans",
+            None,
+        )
+        .await;
+        let of_admin = create(&app, "admin").await;
+        let first = create(&app, "alice").await;
+
+        let second = create(&app, "alice").await;
+
+        let mut left: Vec<String> = query_scalar("SELECT id FROM vault_key_rotation_plan")
+            .fetch_all(&app.pool)
+            .await
+            .unwrap();
+        left.sort();
+        let id = |answer: &ApiTestResponse| answer.body["id"].as_str().unwrap().to_owned();
+        let mut expected = vec![done, id(&elsewhere), id(&of_admin), id(&second)];
+        expected.sort();
+        assert_eq!(left, expected);
+        let stale = read(&app, "alice", &id(&first), "item").await;
+        assert_eq!(stale.status, StatusCode::NOT_FOUND);
+    })
+    .await;
+}
+
+/// Copying a large Vault takes long. It must not hold up every other write on the Server.
+#[tokio::test]
+async fn creating_a_plan_does_not_wait_for_other_writes() {
+    with_api_test_app("rotation_plan_order", |app| async move {
+        seed(&app.pool).await;
+        let ahead = crate::db::events::begin_sync_event_transaction(&app.pool)
+            .await
+            .unwrap();
+        let created =
+            tokio::time::timeout(std::time::Duration::from_secs(5), create(&app, "alice"))
+                .await
+                .expect("a plan needs no turn");
+        assert_eq!(created.status, StatusCode::OK, "{}", created.body);
+        drop(ahead);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn plans_are_limited_for_each_user() {
+    with_api_test_app_state(
+        "rotation_plan_limit",
+        |state| with_test_config(state, &[("RATE_LIMIT_KEY_ROTATION", "2")]),
+        |app| async move {
+            seed(&app.pool).await;
+            for expected in [
+                StatusCode::OK,
+                StatusCode::OK,
+                StatusCode::TOO_MANY_REQUESTS,
+            ] {
+                assert_eq!(create(&app, "alice").await.status, expected);
+            }
+            assert_eq!(create(&app, "admin").await.status, StatusCode::OK);
+        },
+    )
     .await;
 }

@@ -1,11 +1,11 @@
 //! The one place where a User loses the Vaults that others keep using.
 use serde_json::json;
-use sqlx::{query, Postgres, Transaction};
+use sqlx::{query, query_as, Postgres, Transaction};
 
 use crate::{
     db::{
         enums::{SyncEntityType, SyncEventType},
-        events::insert_sync_event,
+        events::{generate_resource_id, insert_audit_event, insert_sync_event},
     },
     error::AppError,
     shared::transaction::database_error,
@@ -38,11 +38,23 @@ pub(crate) async fn end_vault_access(
         .map_err(|error| database_error(error, "Failed to end share links"))?;
     // Every Vault keeps an owner: the one who stays, or else the Member with the highest role. The
     // enum order of `vault_role` runs from owner down to read-only.
-    query("UPDATE vault_key SET role = 'owner' WHERE id IN (SELECT DISTINCT ON (vault_id) id FROM vault_key WHERE vault_id = ANY($1) ORDER BY vault_id, role, created_at, id)")
+    let handovers: Vec<(String, String)> = query_as("UPDATE vault_key SET role = 'owner' WHERE role <> 'owner' AND id IN (SELECT DISTINCT ON (vault_id) id FROM vault_key WHERE vault_id = ANY($1) ORDER BY vault_id, role, created_at, id) RETURNING vault_id, user_id")
         .bind(vault_ids)
-        .execute(&mut **transaction)
+        .fetch_all(&mut **transaction)
         .await
         .map_err(|error| database_error(error, "Failed to hand over Vaults"))?;
+    for (vault_id, new_owner_id) in handovers {
+        insert_audit_event(
+            &mut **transaction,
+            &generate_resource_id("audit"),
+            actor_id,
+            "vault_ownership_transferred",
+            "vault",
+            &vault_id,
+            Some(json!({ "previousOwnerId": user_id, "newOwnerId": new_owner_id })),
+        )
+        .await?;
+    }
     query("UPDATE vault SET key_rotation_due = true WHERE id = ANY($1)")
         .bind(vault_ids)
         .execute(&mut **transaction)

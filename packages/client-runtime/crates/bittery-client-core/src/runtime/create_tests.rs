@@ -945,7 +945,7 @@ async fn create_acceptance_preserves_each_category_in_personal_and_writable_shar
             vault.encrypted_vault_key = bittery_crypto_core::encrypt_vault_key_with_muk(
                 &key,
                 &TEST_MASTER_UNLOCK_KEY,
-                &bittery_crypto_core::VaultKeyWrapContext::new(TEST_VAULT_ID, USER, 2),
+                &bittery_crypto_core::VaultKeyWrapContext::new(TEST_VAULT_ID, USER, 1),
             )
             .unwrap();
             let executor = RecordingExecutor::seeded_vault(vault);
@@ -1463,7 +1463,7 @@ async fn shared_vault_create_refuses_foreign_wrappers_and_a_stale_account_key() 
         vault.encrypted_vault_key = bittery_crypto_core::encrypt_vault_key_with_muk(
             &[23; 32],
             &muk,
-            &bittery_crypto_core::VaultKeyWrapContext::new(vault_id, user_id, 2),
+            &bittery_crypto_core::VaultKeyWrapContext::new(vault_id, user_id, 1),
         )
         .unwrap();
         let executor = RecordingExecutor::seeded_vault(vault);

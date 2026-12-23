@@ -164,8 +164,6 @@ async fn only_the_right_people_end_a_team_membership() {
             .execute(&app.pool)
             .await
             .unwrap();
-        let unpaid = remove_from_team(&app, "alice", "bob").await;
-        assert_eq!(unpaid.status, StatusCode::FORBIDDEN);
         assert_eq!(vaults(&app.pool).await, before);
         // Nobody has to stay because somebody else did not pay.
         let left = remove_from_team(&app, "bob", "bob").await;
@@ -352,6 +350,204 @@ async fn nobody_can_be_invited_as_a_second_team_owner() {
                 .await;
             answer.assert_contract_status();
             assert_eq!(answer.status, StatusCode::BAD_REQUEST, "{}", answer.body);
+        }
+    })
+    .await;
+}
+
+async fn send_json(
+    app: &ApiTestApp,
+    user: &str,
+    method: Method,
+    path: &str,
+    body: Value,
+) -> ApiTestResponse {
+    let session = app.issue_session(user).await;
+    let headers = authenticated_json_headers(&session.token);
+    let answer = app.api_json(method, path, Some(body), headers).await;
+    answer.assert_contract_status();
+    answer
+}
+
+async fn invite(pool: &PgPool, id: &str, inviter: &str, status: &str, keys: Option<&str>) {
+    query("INSERT INTO team_invitation (id, team_id, email, role, invited_by_id, token_hash, status, pending_vault_keys, expires_at) VALUES ($1, 'team', $1 || '@example.com', 'admin', $2, $1, $3::invitation_status, $4, now() + interval '7 days')")
+        .bind(id)
+        .bind(inviter)
+        .bind(status)
+        .bind(keys)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+/// Taking access away works without a paid plan. Giving more access does not.
+#[tokio::test]
+async fn an_unpaid_plan_stops_nobody_from_taking_access_away() {
+    with_api_test_app("departure_unpaid", |app| async move {
+        seed(&app.pool).await;
+        seed_user(&app.pool, "dave", "dave", "dave@example.com").await;
+        assign_user_to_team(&app.pool, "dave", "team", "member").await;
+        invite(&app.pool, "open", "alice", "pending", None).await;
+        query("UPDATE team SET billing_status = 'past_due'")
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        let members = "/api/v1/vaults/managed/members";
+        let role = |role: &str| json!({ "role": role });
+        for (method, path, body, expected) in [
+            (
+                Method::PATCH,
+                format!("{members}/adam"),
+                Some(role("member")),
+                StatusCode::OK,
+            ),
+            (
+                Method::PATCH,
+                format!("{members}/adam"),
+                Some(role("admin")),
+                StatusCode::FORBIDDEN,
+            ),
+            (
+                Method::PATCH,
+                format!("{members}/carol"),
+                Some(role("member")),
+                StatusCode::FORBIDDEN,
+            ),
+            (
+                Method::PUT,
+                format!("{members}/dave"),
+                Some(json!({ "role": "member", "encryptedVaultKey": "wrapped" })),
+                StatusCode::FORBIDDEN,
+            ),
+            (
+                Method::GET,
+                "/api/v1/vaults/managed/available-team-members".into(),
+                None,
+                StatusCode::FORBIDDEN,
+            ),
+            (
+                Method::DELETE,
+                format!("{members}/carol"),
+                None,
+                StatusCode::OK,
+            ),
+            (
+                Method::GET,
+                "/api/v1/teams/team/invitations".into(),
+                None,
+                StatusCode::OK,
+            ),
+            (
+                Method::POST,
+                "/api/v1/teams/team/invitations/open/resend".into(),
+                None,
+                StatusCode::FORBIDDEN,
+            ),
+            (
+                Method::DELETE,
+                "/api/v1/teams/team/invitations/open".into(),
+                None,
+                StatusCode::OK,
+            ),
+            (
+                Method::DELETE,
+                "/api/v1/teams/team/members/bob".into(),
+                None,
+                StatusCode::OK,
+            ),
+        ] {
+            let answer = match body {
+                Some(body) => send_json(&app, "alice", method.clone(), &path, body).await,
+                None => send(&app, "alice", method.clone(), &path).await,
+            };
+            assert_eq!(answer.status, expected, "{method} {path}: {}", answer.body);
+        }
+        assert_eq!(
+            vaults(&app.pool).await[0],
+            vault("managed", Some("team"), true, "adam:member alice:owner")
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_handover_is_in_the_audit_log() {
+    with_api_test_app("departure_handover", |app| async move {
+        seed(&app.pool).await;
+
+        remove_from_team(&app, "alice", "bob").await;
+
+        let entries: Vec<(String, String, Value)> = query_as(
+            "SELECT user_id, entity_id, metadata::jsonb FROM audit_log WHERE action = 'vault_ownership_transferred'",
+        )
+        .fetch_all(&app.pool)
+        .await
+        .unwrap();
+        // Bob owned only this one of the Vaults that others keep using.
+        assert_eq!(
+            entries,
+            [(
+                "alice".to_owned(),
+                "shared".to_owned(),
+                json!({ "previousOwnerId": "bob", "newOwnerId": "carol" })
+            )]
+        );
+    })
+    .await;
+}
+
+/// Whoever resends an Invitation answers for it, so it goes when they go.
+#[tokio::test]
+async fn a_resent_invitation_belongs_to_the_person_who_resent_it() {
+    with_api_test_app("departure_resend", |app| async move {
+        seed(&app.pool).await;
+        for (id, status, expected) in [
+            ("open", "pending", StatusCode::OK),
+            ("old", "expired", StatusCode::OK),
+            ("used", "accepted", StatusCode::NOT_FOUND),
+            ("refused", "declined", StatusCode::NOT_FOUND),
+        ] {
+            invite(&app.pool, id, "alice", status, None).await;
+            let path = format!("/api/v1/teams/team/invitations/{id}/resend");
+            let answer = send(&app, "adam", Method::POST, &path).await;
+            assert_eq!(answer.status, expected, "{status}: {}", answer.body);
+        }
+
+        remove_from_team(&app, "alice", "adam").await;
+
+        let left: Vec<(String, String)> =
+            query_as("SELECT id, status::text FROM team_invitation ORDER BY id")
+                .fetch_all(&app.pool)
+                .await
+                .unwrap();
+        let entry = |id: &str, status: &str| (id.to_owned(), status.to_owned());
+        assert_eq!(
+            left,
+            [entry("refused", "declined"), entry("used", "accepted")]
+        );
+    })
+    .await;
+}
+
+/// The Vaults of an Invitation are given by its sender.
+#[tokio::test]
+async fn an_invitation_to_a_vault_is_resent_only_by_its_managers() {
+    with_api_test_app("departure_resend_vaults", |app| async move {
+        seed(&app.pool).await;
+        let keys = |vault: &str| format!(r#"[{{"vaultId":"{vault}","encryptedVaultKey":"key"}}]"#);
+        invite(
+            &app.pool,
+            "both",
+            "alice",
+            "pending",
+            Some(&keys("managed")),
+        )
+        .await;
+        invite(&app.pool, "bobs", "bob", "pending", Some(&keys("shared"))).await;
+        for (id, expected) in [("both", StatusCode::OK), ("bobs", StatusCode::FORBIDDEN)] {
+            let path = format!("/api/v1/teams/team/invitations/{id}/resend");
+            let answer = send(&app, "adam", Method::POST, &path).await;
+            assert_eq!(answer.status, expected, "{id}: {}", answer.body);
         }
     })
     .await;

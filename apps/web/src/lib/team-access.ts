@@ -10,8 +10,10 @@ interface GetTeamPageAccessInput {
 export interface TeamPageAccess {
 	canEditProfile: boolean;
 	teamManagementEnabled: boolean;
+	/** Invite somebody. Needs a plan. */
 	canManageTeam: boolean;
-	canViewInvitations: boolean;
+	/** Remove somebody or withdraw an Invitation. Never needs a plan. */
+	canEndAccess: boolean;
 }
 
 export function getTeamPageAccess({
@@ -26,6 +28,6 @@ export function getTeamPageAccess({
 		canEditProfile,
 		teamManagementEnabled,
 		canManageTeam,
-		canViewInvitations: canManageTeam,
+		canEndAccess: canEditProfile,
 	};
 }

@@ -37,6 +37,7 @@ use crate::{
         create_attachment_shape, item_shape, update_vault_shape, vault_available_member_shape,
         vault_details_shape, vault_list_entry_shape, vault_member_shape,
     },
+    shared::validate_resource_id,
     AppState,
 };
 
@@ -336,7 +337,8 @@ impl From<vault::VaultItemDetailsResponse> for ItemResponseDto {
     }
 }
 
-/// The one Import refusal that is not a retained decision.
+/// The Import refusals that are not a retained decision. An Item ID that no client would choose is
+/// one of them: it only comes from a broken client.
 ///
 /// A batch beyond the published Item bound is malformed, not state-dependent: retrying the same
 /// bytes can never make it valid, and no closed Import rejection code describes it. It is also
@@ -351,6 +353,9 @@ fn check_bulk_import(body: &BulkImportBody) -> Result<(), ApiError> {
         return Err(ApiError::payload_too_large(format!(
             "Bulk imports cannot contain more than {BULK_IMPORT_ITEMS} items."
         )));
+    }
+    for item in &body.items {
+        validate_resource_id(&item.item_id)?;
     }
     Ok(())
 }
@@ -649,7 +654,7 @@ mod tests {
 
     fn item(ciphertext: String) -> BulkImportItemInput {
         BulkImportItemInput {
-            item_id: "item_test".to_string(),
+            item_id: "item_number_0".to_string(),
             category: ItemCategory::Login,
             favorite: None,
             encrypted_data: ciphertext,
@@ -686,7 +691,7 @@ mod tests {
             items: (0..count)
                 .map(|index| {
                     let mut value = item("ciphertext".to_string());
-                    value.item_id = format!("item_{index}");
+                    value.item_id = format!("item_number_{index}");
                     value
                 })
                 .collect(),

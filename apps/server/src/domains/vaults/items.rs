@@ -10,6 +10,7 @@ use super::{
         load_vault_access,
     },
     attachments::load_item_attachments,
+    key::{is_storable_ciphertext, ENCRYPTED_VAULT_KEY_MAX_BYTES},
     pagination::{bounded_page_ids, ByteBoundedPage, ItemPageWeight, ITEM_PAGE_QUERY_BYTES},
 };
 use super::{
@@ -157,7 +158,11 @@ pub(crate) async fn apply_create_item(
     user_id: &str,
     input: CreateItemEffectInput,
 ) -> Result<ItemEffect, AppError> {
-    let mut rejection = if input.encrypted_data.len() > input.ciphertext_limit {
+    let mut rejection = if !is_storable_ciphertext(
+        &input.encrypted_data,
+        input.ciphertext_limit,
+        [&input.encryption_iv, &input.encryption_algorithm],
+    ) {
         Some(OperationRejectionCode::InvalidCiphertext)
     } else {
         writable_vault_rejection(
@@ -272,11 +277,13 @@ async fn apply_import_items(
     user_id: &str,
     input: &ImportItemsOperationInput,
 ) -> Result<Decision, AppError> {
-    let mut rejection = if input
-        .items
-        .iter()
-        .any(|item| oversized(Some(&item.encrypted_data), input.ciphertext_limit))
-    {
+    let mut rejection = if !input.items.iter().all(|item| {
+        is_storable_ciphertext(
+            &item.encrypted_data,
+            input.ciphertext_limit,
+            [&item.encryption_iv, &item.encryption_algorithm],
+        )
+    }) {
         Some(OperationRejectionCode::InvalidCiphertext)
     } else {
         writable_vault_rejection(
@@ -392,7 +399,15 @@ pub(crate) async fn apply_update_item(
     input: UpdateItemEffectInput,
 ) -> Result<ItemEffect, AppError> {
     const REJECTED: &str = "item_update_rejected";
-    if oversized(input.encrypted_data.as_deref(), input.ciphertext_limit) {
+    // A field that is left out keeps its stored value.
+    if !is_storable_ciphertext(
+        input.encrypted_data.as_deref().unwrap_or("kept"),
+        input.ciphertext_limit,
+        [
+            input.encryption_iv.as_deref().unwrap_or("kept"),
+            input.encryption_algorithm.as_deref().unwrap_or("kept"),
+        ],
+    ) {
         return reject_item_operation(
             transaction,
             REJECTED,
@@ -898,6 +913,36 @@ pub(crate) async fn apply_move_item(
     })
 }
 
+fn is_storable_move(input: &MoveItemEffectInput) -> bool {
+    is_storable_ciphertext(
+        &input.encrypted_data,
+        input.ciphertext_limit,
+        [&input.encryption_iv, &input.encryption_algorithm],
+    ) && input.attachments.iter().all(|file| {
+        [
+            (
+                &file.encrypted_attachment_key,
+                &file.attachment_key_iv,
+                &file.attachment_key_algorithm,
+            ),
+            (
+                &file.encrypted_name,
+                &file.encryption_iv,
+                &file.encryption_algorithm,
+            ),
+            (
+                &file.encrypted_content_type,
+                &file.encrypted_content_type_iv,
+                &file.encryption_algorithm,
+            ),
+        ]
+        .into_iter()
+        .all(|(data, iv, algorithm)| {
+            is_storable_ciphertext(data, ENCRYPTED_VAULT_KEY_MAX_BYTES, [iv, algorithm])
+        })
+    })
+}
+
 /// Why this Move cannot happen, and the Vault that refused it. Only the Item version is left for
 /// the update itself to check.
 async fn move_rejection(
@@ -906,7 +951,7 @@ async fn move_rejection(
     user_id: &str,
     input: &MoveItemEffectInput,
 ) -> Result<Option<(Option<String>, OperationRejectionCode)>, AppError> {
-    if oversized(Some(&input.encrypted_data), input.ciphertext_limit) {
+    if !is_storable_move(input) {
         return Ok(Some((None, OperationRejectionCode::InvalidCiphertext)));
     }
     let Some(item) = find_item_row(&mut **transaction, &input.item_id).await? else {

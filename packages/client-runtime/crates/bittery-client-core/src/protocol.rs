@@ -125,6 +125,9 @@ pub enum RuntimeRequest {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         vault_id: String,
+        /// How many entries that do not open the person has agreed to leave behind.
+        #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
+        accepted_unreadable: u32,
     },
     ListMyTeamInvitations {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
@@ -1925,9 +1928,11 @@ pub enum RuntimeResponse {
         team_id: String,
     },
     /// The Member has lost access. The named Vaults, which this Account manages, still need a new
-    /// key.
+    /// key. The other affected Vaults wait for their own owners and admins.
     MemberRemoved {
         vault_ids_due: Vec<String>,
+        #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
+        vaults_due_for_others: u32,
     },
     VaultKeyReplaced {
         vault_id: String,
@@ -1936,6 +1941,13 @@ pub enum RuntimeResponse {
     VaultKeyNeedsVerification {
         vault_id: String,
         members: Vec<UnverifiedVaultMember>,
+    },
+    /// Nothing was replaced. The key of this Account does not open some entries, and nobody could
+    /// open them after a replacement. Another Member may still be able to.
+    VaultKeyLeavesUnreadable {
+        vault_id: String,
+        #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
+        count: u32,
     },
     MyTeamInvitations {
         invitations: Vec<MyTeamInvitation>,

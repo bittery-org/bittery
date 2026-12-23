@@ -74,6 +74,7 @@ pub(super) async fn create_item(
     Path((vault_id, item_id)): Path<(String, String)>,
     ApiJsonBytes { value: body, bytes }: ApiJsonBytes<CreateItemBody, ITEM_BODY_LIMIT_BYTES>,
 ) -> Result<Json<OperationOutcome>, ApiError> {
+    validate_resource_id(&item_id)?;
     let client_id = auth.effective_client_id();
     run_item_operation(
         &state,

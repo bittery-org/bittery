@@ -28,16 +28,25 @@ describe("Runtime client requests", () => {
 		});
 		transport.answer({
 			type: "succeeded",
-			value: { type: "memberRemoved", vaultIdsDue: ["vault-1"] },
+			value: {
+				type: "memberRemoved",
+				vaultIdsDue: ["vault-1"],
+				vaultsDueForOthers: 2,
+			},
 		});
 		expect((await removing).vaultIdsDue).toEqual(["vault-1"]);
 
-		const replacing = client.replaceVaultKey({ accountId, vaultId: "vault-1" });
+		const replacing = client.replaceVaultKey({
+			accountId,
+			vaultId: "vault-1",
+			acceptedUnreadable: 0,
+		});
 		await transport.settled();
 		expect(transport.pendingRequests()[0]?.request).toEqual({
 			type: "replaceVaultKey",
 			accountId,
 			vaultId: "vault-1",
+			acceptedUnreadable: 0,
 		});
 		const unverified = {
 			type: "vaultKeyNeedsVerification" as const,

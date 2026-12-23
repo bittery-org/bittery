@@ -191,6 +191,59 @@ async fn a_move_names_exactly_the_files_the_item_has() {
 }
 
 #[tokio::test]
+async fn a_move_stores_only_content_that_a_rotation_can_carry() {
+    with_api_test_app("item_move_storable", |app| async move {
+        let fixture = build_vault_router_fixture(&app.pool).await;
+        let (item, source) = (&fixture.movable_item_id, &fixture.main_vault_id);
+        seed_attachment(&app.pool, FILE, item, source, &fixture.owner_user_id).await;
+        let session = app.issue_session(&fixture.owner_user_id).await;
+        let whole = move_body(source, &fixture.target_vault_id, &[(FILE, 1)]);
+        let fields = |value: &Value| {
+            let keys = value.as_object().unwrap().keys().cloned();
+            keys.filter(|key| key.starts_with("encrypt") || key.starts_with("attachmentKey"))
+                .collect::<Vec<_>>()
+        };
+        let (of_item, of_file) = (fields(&whole), fields(&whole["attachments"][0]));
+        assert_eq!((of_item.len(), of_file.len()), (3, 8));
+        for (pointer, field) in of_item
+            .iter()
+            .map(|field| ("", field))
+            .chain(of_file.iter().map(|field| ("/attachments/0", field)))
+        {
+            let is_label = !field.starts_with("encrypted") || field.ends_with("Iv");
+            let too_long = "x".repeat(if is_label { 65 } else { 1024 * 1024 + 1 });
+            for bad in ["", &too_long] {
+                // So much for one file does not fit into the request at all.
+                if !is_label && !bad.is_empty() && !pointer.is_empty() {
+                    continue;
+                }
+                let mut body = whole.clone();
+                body.pointer_mut(pointer).unwrap()[field] = json!(bad);
+                let operation: &'static str = format!("storable-{field}{pointer}-{}", bad.len())
+                    .replace('/', "-")
+                    .leak();
+                let answer = app
+                    .api_json(
+                        Method::POST,
+                        &format!("/api/v1/items/{item}/moves"),
+                        Some(body),
+                        idempotent_item_headers(&session.token, 1, operation),
+                    )
+                    .await;
+                assert_rejected(&answer.body, "move_item", "invalid_ciphertext");
+            }
+        }
+        let vault: String = query_scalar("SELECT vault_id FROM item WHERE id = $1")
+            .bind(item)
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
+        assert_eq!(&vault, source);
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn a_move_uses_the_authority_at_its_turn() {
     const SOURCE_LOST: &str = "DELETE FROM vault_key WHERE user_id = 'vault_owner_user' AND vault_id = 'vault_main_team_vault'";
     const TARGET_LOST: &str = "DELETE FROM vault_key WHERE user_id = 'vault_owner_user' AND vault_id = 'vault_target_team_vault'";
