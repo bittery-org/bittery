@@ -501,7 +501,7 @@ mod tests {
                         PlatformStorageResponse::Value { value: None }
                     }
                     PlatformStorageRequest::DeletePrefix { area, .. } => {
-                        if *area == PlatformStorageArea::DevicePlain {
+                        if *area == PlatformStorageArea::DeviceSecret {
                             self.entered.notify_one();
                             self.release.notified().await;
                         }

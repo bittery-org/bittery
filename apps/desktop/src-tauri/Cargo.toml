@@ -46,6 +46,7 @@ ts-rs = { version = "12.0.1", features = ["no-serde-warnings"] }
 
 [dev-dependencies]
 tauri = { version = "2", features = ["test"] }
+bittery-client-core = { path = "../../../packages/client-runtime/crates/bittery-client-core", features = ["binding-test-harness"] }
 
 # OS keychain access (macOS Keychain, Windows Credential Manager, Linux Secret Service)
 # Platform-specific features must be enabled for actual keychain storage
