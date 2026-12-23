@@ -80,7 +80,7 @@ impl Runtime {
 }
 
 /// The Items of a batch are not shown before the Server has them. The waiting work is the progress.
-fn prepare_import(
+pub(super) fn prepare_import(
     state: &AccountState,
     material: &VaultKeyMaterial,
     vault_id: &str,
@@ -138,6 +138,7 @@ fn prepare_import(
     let operation = OperationRecord {
         operation_id: bittery_crypto_core::generate_uuid(),
         accepted_as: None,
+        stands_for: Vec::new(),
         accepted_at: accepted_at.to_owned(),
         kind: OperationKind::ImportItems,
         target: ResourceRef::ImportBatch {

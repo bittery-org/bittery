@@ -6,8 +6,10 @@ use super::reseal::decrypt_overlay;
 use super::vault_key::{unwrap_vault_key, VaultKeyMaterial};
 use super::*;
 use crate::{
-    protocol::{DuplicateSourceGuard, ItemDuplicateGuard, ItemEditGuard, PublicItemDraft},
-    replica::{ItemOverlay, OperationKind, RejectionCode},
+    protocol::{
+        DuplicateSourceGuard, ItemDuplicateGuard, ItemEditGuard, PublicItemDraft, UnsavedMark,
+    },
+    replica::ItemOverlay,
 };
 use std::collections::BTreeMap;
 
@@ -23,39 +25,46 @@ type VaultKeys<'a> = HashMap<&'a str, Option<Zeroizing<Vec<u8>>>>;
 
 /// One change on top of the confirmed Items.
 struct ShownChange<'a> {
+    item_id: String,
     operation: &'a Arc<OperationRecord>,
     overlay: std::borrow::Cow<'a, ItemOverlay>,
 }
 
-/// Whether the content of refused work is shown in the list. Nobody else has it.
-fn is_shown_as_failed(operation: &OperationRecord) -> bool {
-    match (operation.kind, operation.rejected) {
-        (OperationKind::CreateItem, Some(_)) => true,
-        (OperationKind::UpdateItem | OperationKind::ImportItems, Some(code)) => {
-            code == RejectionCode::VaultKeySuperseded
-        }
-        _ => false,
-    }
-}
-
-/// The change that is shown for each Item: the one that waits, or else the last one that failed.
+/// The changes in the list, by the identity of their entry. Of the changes that wait, the last one of
+/// an Item takes its place. A change that was not saved has an entry of its own while the Item is still
+/// there, because the person needs both to decide.
 fn shown_changes(state: &AccountState) -> BTreeMap<String, ShownChange<'_>> {
     let mut changes: BTreeMap<String, ShownChange<'_>> = BTreeMap::new();
     let mut operations: Vec<_> = state
         .operations
         .values()
-        .filter(|operation| operation.rejected.is_none() || is_shown_as_failed(operation))
+        .filter(|operation| operation.rejected.is_none() || operation.has_content())
         .filter(|operation| !state.is_hidden(operation))
         .collect();
-    operations.sort_by_key(|operation| (operation.rejected.is_none(), &operation.accepted_at));
+    operations.sort_by_key(|operation| (operation.rejected.is_some(), operation.position));
     for operation in operations {
+        let is_unsaved = operation.rejected.is_some();
         if let (Some(item_id), Some(overlay)) = (operation.target.item_id(), &operation.overlay) {
-            let overlay = std::borrow::Cow::Borrowed(overlay);
-            changes.insert(item_id.to_owned(), ShownChange { operation, overlay });
-        } else if operation.rejected.is_some() {
+            let is_taken = changes.contains_key(item_id) || state.items.contains_key(item_id);
+            let entry = if is_unsaved && is_taken {
+                operation.given_id()
+            } else {
+                item_id
+            };
+            let change = ShownChange {
+                item_id: item_id.to_owned(),
+                operation,
+                overlay: std::borrow::Cow::Borrowed(overlay),
+            };
+            changes.insert(entry.to_owned(), change);
+        } else if is_unsaved {
             for (item_id, overlay) in imported_overlays(operation, &state.user_id) {
-                let overlay = std::borrow::Cow::Owned(overlay);
-                changes.insert(item_id, ShownChange { operation, overlay });
+                let change = ShownChange {
+                    item_id: item_id.clone(),
+                    operation,
+                    overlay: std::borrow::Cow::Owned(overlay),
+                };
+                changes.insert(item_id, change);
             }
         }
     }
@@ -170,15 +179,16 @@ pub(super) fn open_shown_change(
     state: &AccountState,
     material: &VaultKeyMaterial,
     operation_id: &str,
-    item_id: &str,
+    entry_id: &str,
 ) -> Option<crate::ItemDraft> {
     let changes = shown_changes(state);
-    let change = changes.get(item_id).filter(|change| {
+    let change = changes.get(entry_id).filter(|change| {
         change.operation.operation_id == operation_id && !change.overlay.permanently_deleted
     })?;
     let mut keys = VaultKeys::new();
     let key = vault_key(&mut keys, state, material, change.operation.vault_id());
-    decrypt_overlay(material, key, change.operation, item_id, &change.overlay).ok()
+    let (operation, item_id) = (change.operation, &change.item_id);
+    decrypt_overlay(material, key, operation, item_id, &change.overlay).ok()
 }
 
 fn show(
@@ -225,16 +235,16 @@ fn show(
         }
         items.extend(shown);
     }
-    for (item_id, change) in &changes {
+    for (entry_id, change) in &changes {
         if change.overlay.permanently_deleted {
             continue;
         }
         let is_unchanged = changes_before
-            .get(item_id)
+            .get(entry_id)
             .is_some_and(|before| Arc::ptr_eq(before.operation, change.operation));
-        let shown = match known.remove(item_id).filter(|_| is_unchanged) {
+        let shown = match known.remove(entry_id).filter(|_| is_unchanged) {
             Some(shown) => Some(shown),
-            None => show_change(state, material, &mut keys, item_id, change),
+            None => show_change(state, material, &mut keys, entry_id, change),
         };
         items.extend(shown);
     }
@@ -297,6 +307,7 @@ fn show_confirmed<'a>(
         created_at: item.created_at.clone(),
         updated_at: item.updated_at.clone(),
         status: ItemProjectionStatus::Authoritative,
+        unsaved: None,
         edit_guard: Some(ItemEditGuard {
             account_id: account_id.clone(),
             incarnation: state.incarnation.clone(),
@@ -323,18 +334,18 @@ fn show_change<'a>(
     state: &'a AccountState,
     material: &VaultKeyMaterial,
     keys: &mut VaultKeys<'a>,
-    item_id: &str,
+    entry_id: &str,
     change: &ShownChange<'_>,
 ) -> Option<ItemProjection> {
     let (operation, overlay) = (change.operation, &*change.overlay);
     let vault_id = operation.vault_id();
     state.vault(vault_id)?;
     let key = vault_key(keys, state, material, vault_id);
-    let data = decrypt_overlay(material, key, operation, item_id, overlay).ok()?;
+    let data = decrypt_overlay(material, key, operation, &change.item_id, overlay).ok()?;
     let account_id = &state.account_id;
     Some(ItemProjection {
         account_id: account_id.clone(),
-        item_id: item_id.to_owned(),
+        item_id: entry_id.to_owned(),
         vault_id: vault_id.to_owned(),
         data: PublicItemDraft::from(&data),
         favorite: overlay.favorite,
@@ -348,12 +359,24 @@ fn show_change<'a>(
             None => ItemProjectionStatus::Pending,
             Some(_) => ItemProjectionStatus::Failed,
         },
-        edit_guard: None,
+        unsaved: operation.rejected.map(|code| UnsavedMark {
+            operation_id: operation.given_id().to_owned(),
+            rejection_code: spelled(code),
+        }),
+        // Its version is the one that the Item reaches with this change, and the next one builds on it.
+        edit_guard: operation.rejected.is_none().then(|| ItemEditGuard {
+            account_id: account_id.clone(),
+            incarnation: state.incarnation.clone(),
+            lock_epoch: state.lock_epoch,
+            item_id: change.item_id.clone(),
+            vault_id: vault_id.to_owned(),
+            item_version: overlay.version,
+        }),
         duplicate_source_guard: Some(ItemDuplicateGuard {
             account_id: account_id.clone(),
             incarnation_id: state.incarnation.clone(),
             lock_epoch: state.lock_epoch,
-            source_item_id: item_id.to_owned(),
+            source_item_id: entry_id.to_owned(),
             vault_id: vault_id.to_owned(),
             replica_revision: state.revision,
             source: DuplicateSourceGuard::AcceptedOverlay {

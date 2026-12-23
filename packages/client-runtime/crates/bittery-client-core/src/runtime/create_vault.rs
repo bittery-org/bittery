@@ -118,6 +118,7 @@ pub(super) fn vault_operation(
     OperationRecord {
         operation_id: bittery_crypto_core::generate_uuid(),
         accepted_as: None,
+        stands_for: Vec::new(),
         accepted_at: accepted_at.to_owned(),
         kind,
         target: ResourceRef::Vault {

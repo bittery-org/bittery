@@ -2281,6 +2281,17 @@
         "status": {
           "$ref": "#/$defs/ItemProjectionStatus"
         },
+        "unsaved": {
+          "description": "Only for a change that was not saved. It is then about this change and not about an Item.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UnsavedMark"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "updatedAt": {
           "type": "string"
         },
@@ -4483,7 +4494,32 @@
           ]
         },
         {
-          "description": "Deletes one of them for good.",
+          "description": "Deletes one of them for good.\nSaves the content of a change that was refused as new Items, and lets the change go.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "operationId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "saveUnsavedChange"
+            },
+            "vaultId": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "operationId",
+            "vaultId"
+          ]
+        },
+        {
           "type": "object",
           "properties": {
             "accountId": {
@@ -8329,7 +8365,7 @@
       ]
     },
     "UnreadableItem": {
-      "description": "An Item that a person may delete, and of which nothing can be shown.",
+      "description": "An Item of which nothing can be shown.",
       "type": "object",
       "properties": {
         "itemId": {
@@ -8351,6 +8387,10 @@
       "properties": {
         "acceptedAt": {
           "type": "string"
+        },
+        "hasContent": {
+          "description": "Whether the person wrote something that exists only here. Then it can be saved as new.",
+          "type": "boolean"
         },
         "items": {
           "description": "Empty when the change is about the Vault itself.",
@@ -8379,6 +8419,7 @@
         "vaultId",
         "acceptedAt",
         "rejectionCode",
+        "hasContent",
         "items"
       ]
     },
@@ -8400,6 +8441,23 @@
       "required": [
         "itemId",
         "title"
+      ]
+    },
+    "UnsavedMark": {
+      "description": "Which change was not saved, and why.",
+      "type": "object",
+      "properties": {
+        "operationId": {
+          "type": "string"
+        },
+        "rejectionCode": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operationId",
+        "rejectionCode"
       ]
     },
     "UnverifiedVaultMember": {

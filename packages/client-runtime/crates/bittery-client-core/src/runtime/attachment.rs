@@ -1120,8 +1120,6 @@ impl Runtime {
             file_size,
             source_capability_id: source_capability_id.clone(),
         })?;
-        let item_lock = self.item_mutation_lock(&account_id, &item_id);
-        let item_guard = tokio::select! { biased; () = cancellation.cancelled() => return Err(cancelled()), guard = item_lock.lock() => guard };
         let execution_lock = self.account_execution_lock(&account_id)?;
         let target = UploadTarget { account_id: &account_id, item_id: &item_id, scope: &prepared.scope, name: &name, content_type: &content_type };
         let (mut snapshot, mut vault, mut crypto_authority) = self.admit_upload(&target, &cancellation).await?;
@@ -1312,7 +1310,6 @@ impl Runtime {
             self.publish_all_unless_closed();
             Ok((grant.attachment_id, replica_revision))
         }.await;
-        drop(item_guard);
         let (attachment_id, replica_revision) = upload_result?;
         Ok(RuntimeResponse::AttachmentUploaded {
             attachment_id,
@@ -1385,12 +1382,6 @@ impl Runtime {
     ) -> Result<RuntimeResponse, RuntimeError> {
         let initial = self.require_snapshot(&account_id)?;
         let (item_id, vault_id) = find_attachment_address(&initial, &attachment_id)?;
-        let item_lock = self.item_mutation_lock(&account_id, &item_id);
-        let item_guard = tokio::select! {
-            biased;
-            () = cancellation.cancelled() => return Err(cancelled()),
-            guard = item_lock.lock() => guard,
-        };
         let execution_lock = self.account_execution_lock(&account_id)?;
         let execution_guard = tokio::select! {
             biased;
@@ -1516,7 +1507,6 @@ impl Runtime {
         };
         drop(execution_guard);
         drop(foreground_guard);
-        drop(item_guard);
         drop(teardown_admission);
         self.publish_all_unless_closed();
         Ok(response)

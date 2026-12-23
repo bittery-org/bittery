@@ -646,6 +646,20 @@ impl Setup {
         }
     }
 
+    /// The change that could not be saved has an entry of its own.
+    fn assert_unsaved(&self, title: &str, count: usize) {
+        let request = ObservationRequest::Items {
+            account_id: self.seed.account_id.clone(),
+        };
+        let RuntimeProjection::Items(items) = self.runtime.projection(&request).unwrap().projection
+        else {
+            panic!("expected Items");
+        };
+        let unsaved = items.items.iter().filter(|item| item.unsaved.is_some());
+        let titles = unsaved.map(|item| serde_json::to_string(&item.data).unwrap());
+        assert_eq!(titles.filter(|data| data.contains(title)).count(), count);
+    }
+
     fn assert_shown(&self, item_id: &str, title: &str, status: ItemProjectionStatus) {
         let shown = self.shown(item_id);
         let data = serde_json::to_value(&shown.data).unwrap();
@@ -880,9 +894,7 @@ async fn nothing_is_sealed_under_a_key_the_server_chose() {
                 .unlock_account(&setup.seed.account_id)
                 .await
                 .unwrap();
-            for item in &items {
-                setup.assert_shown(item, "Offline", ItemProjectionStatus::Failed);
-            }
+            setup.assert_unsaved("Offline", items.len());
         }
     }
 }
@@ -909,7 +921,7 @@ async fn a_change_that_could_not_be_saved_blocks_no_other_and_stays() {
     setup.deliver().await;
 
     assert_eq!(setup.state().applied.len(), 1);
-    setup.assert_shown("item-existing", "Offline", ItemProjectionStatus::Failed);
+    setup.assert_unsaved("Offline", 1);
 }
 
 /// Another person changed the Item as well. That is a conflict under the new key like under the old.

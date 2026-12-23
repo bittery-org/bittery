@@ -160,10 +160,7 @@ impl Runtime {
                 Resealed::NotYet => {}
                 Resealed::Work(work) => replace_work(state, &refused, *work),
                 Resealed::Impossible => {
-                    state.change_waiting(&refused.operation_id, |operation| {
-                        operation.superseded = false;
-                        operation.rejected = Some(RejectionCode::VaultKeySuperseded);
-                    });
+                    state.refuse(&refused.operation_id, RejectionCode::VaultKeySuperseded);
                 }
             }
         }
@@ -213,10 +210,10 @@ impl Runtime {
                 && target.confirmed_from <= sealed_under.key_version
         })?;
         let work = self
-            .prepare_existing_item_operation(
+            .prepare_change_of(
                 state,
                 material,
-                &item.id,
+                (item, None),
                 ExistingItemIntent::Move {
                     target_vault_id: body.target_vault_id,
                 },

@@ -1091,6 +1091,19 @@ impl Runtime {
             RuntimeRequest::ListUnsavedChanges { account_id } => {
                 return self.list_unsaved_changes(account_id);
             }
+            RuntimeRequest::SaveUnsavedChange {
+                account_id,
+                operation_id,
+                vault_id,
+            } => {
+                let _admission = self.teardown_admission.read().await;
+                self.reject_request_during_pending_teardown(&request)?;
+                let (account_id, vault_id) = (account_id.clone(), vault_id.clone());
+                let operation_id = operation_id.clone();
+                return self
+                    .save_unsaved_change(account_id, operation_id, vault_id, cancellation)
+                    .await;
+            }
             RuntimeRequest::DismissUnsavedChange {
                 account_id,
                 operation_id,
@@ -1554,6 +1567,7 @@ impl Runtime {
             | RuntimeRequest::ResetLocalData
             | RuntimeRequest::ListUnsavedChanges { .. }
             | RuntimeRequest::DismissUnsavedChange { .. }
+            | RuntimeRequest::SaveUnsavedChange { .. }
             | RuntimeRequest::AcknowledgeLostChanges { .. } => Err(RuntimeError::new(
                 RuntimeErrorCode::InvariantViolation,
                 "teardown and local data requests are handled before ordinary admission",
@@ -2425,7 +2439,7 @@ impl Runtime {
                 let mut operations: Vec<_> = snapshot
                     .operations
                     .values()
-                    .map(|operation| shown_operation(operation))
+                    .flat_map(|operation| shown_operations(operation))
                     .collect();
                 // The Server has these, so their rows are gone. A host may still wait for one.
                 operations.extend(snapshot.applied.iter().map(|applied| {
@@ -2747,6 +2761,26 @@ fn finish_generation_fence(token: Option<Arc<DeliveryToken>>) {
     }
 }
 
+/// In the spelling of the Server, which hosts turn into words.
+fn spelled(code: crate::replica::RejectionCode) -> String {
+    let code = serde_json::to_value(code).ok();
+    let code = code.as_ref().and_then(|code| code.as_str());
+    code.unwrap_or_default().to_owned()
+}
+
+/// One answer for every identity that a host was given.
+fn shown_operations(operation: &OperationRecord) -> Vec<crate::OperationProjection> {
+    let shown = shown_operation(operation);
+    let others = operation.stands_for.iter().map(|given_id| {
+        let operation_id = given_id.clone();
+        crate::OperationProjection {
+            operation_id,
+            ..shown.clone()
+        }
+    });
+    others.chain([shown.clone()]).collect()
+}
+
 fn shown_operation(operation: &OperationRecord) -> crate::OperationProjection {
     crate::OperationProjection {
         operation_id: operation.given_id().to_owned(),
@@ -2756,10 +2790,7 @@ fn shown_operation(operation: &OperationRecord) -> crate::OperationProjection {
             Some(_) => crate::OperationResolution::Rejected,
         },
         imported_count: None,
-        rejection_code: operation.rejected.and_then(|code| {
-            let code = serde_json::to_value(code).ok()?;
-            code.as_str().map(str::to_owned)
-        }),
+        rejection_code: operation.rejected.map(spelled),
     }
 }
 

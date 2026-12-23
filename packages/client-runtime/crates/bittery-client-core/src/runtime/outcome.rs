@@ -128,9 +128,7 @@ impl Runtime {
                                 | RejectionCode::AttachmentStateConflict
                         ) && self.repeat_changed_move(state, operation, material.as_ref());
                     if !is_repeated {
-                        state.change_waiting(operation_id, |operation| {
-                            operation.rejected = Some(code);
-                        });
+                        state.refuse(operation_id, code);
                     }
                     state.needs_refresh |= matches!(
                         operation.kind,

@@ -17,6 +17,10 @@ pub(crate) struct OperationRecord {
     /// The identity the host was given, when this work has been sealed again since.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accepted_as: Option<String>,
+    /// Refused together with this one, because they belong to the same Item. The last content of the
+    /// person is here, so this row answers for all of them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stands_for: Vec<String>,
     pub accepted_at: String,
     /// The order in which the person made the changes of this Account. It stays when work is sealed
     /// again.
@@ -170,6 +174,19 @@ impl OperationRecord {
     /// The identity that hosts follow. It stays when the work is sealed again.
     pub(crate) fn given_id(&self) -> &str {
         self.accepted_as.as_ref().unwrap_or(&self.operation_id)
+    }
+
+    /// Everything that a host may still ask about by its identity.
+    pub(crate) fn answers_for(&self, given_id: &str) -> bool {
+        self.given_id() == given_id || self.stands_for.iter().any(|id| id == given_id)
+    }
+
+    /// Whether the person wrote something that exists nowhere else when this is refused.
+    pub(crate) fn has_content(&self) -> bool {
+        matches!(
+            self.kind,
+            OperationKind::CreateItem | OperationKind::UpdateItem | OperationKind::ImportItems
+        )
     }
 
     /// Every Vault this is about: both sides of a Move, otherwise one.

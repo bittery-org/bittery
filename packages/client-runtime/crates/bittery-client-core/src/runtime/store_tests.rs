@@ -311,10 +311,11 @@ async fn nothing_is_sent_under_a_key_that_the_device_cannot_confirm() {
             // The content stays on the Device, also through a restart.
             let device = device.crash_and_restart().await;
             device.unlock().await;
-            let shown = device.item(&accepted.item_ids[0]);
-            let shown = shown.unwrap_or_else(|| panic!("{work:?} is gone: {:?}", device.titles()));
-            assert_eq!(title(&shown.data), "Offline");
-            assert_eq!(shown.status, ItemProjectionStatus::Failed);
+            let mut unsaved = device.items().into_iter();
+            let unsaved = unsaved.find(|item| title(&item.data) == "Offline");
+            let unsaved = unsaved.unwrap_or_else(|| panic!("{work:?} is gone"));
+            assert_eq!(unsaved.status, ItemProjectionStatus::Failed);
+            assert_eq!(unsaved.unsaved.unwrap().operation_id, accepted.operation_id);
         }
     }
 }

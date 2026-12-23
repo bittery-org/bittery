@@ -705,6 +705,11 @@ type: "listUnsavedChanges"
 } | {
 accountId: string
 operationId: string
+type: "saveUnsavedChange"
+vaultId: string
+} | {
+accountId: string
+operationId: string
 type: "dismissUnsavedChange"
 } | {
 email: string
@@ -1324,6 +1329,10 @@ teamName: (string | null)
 export interface UnsavedChange {
 acceptedAt: string
 /**
+ * Whether the person wrote something that exists only here. Then it can be saved as new.
+ */
+hasContent: boolean
+/**
  * Empty when the change is about the Vault itself.
  */
 items: UnsavedItem[]
@@ -1610,6 +1619,10 @@ editGuard?: (ItemEditGuard | null)
 favorite: boolean
 itemId: string
 status: ItemProjectionStatus
+/**
+ * Only for a change that was not saved. It is then about this change and not about an Item.
+ */
+unsaved?: (UnsavedMark | null)
 updatedAt: string
 vaultId: string
 }
@@ -1681,7 +1694,14 @@ lockEpoch: string
 vaultId: string
 }
 /**
- * An Item that a person may delete, and of which nothing can be shown.
+ * Which change was not saved, and why.
+ */
+export interface UnsavedMark {
+operationId: string
+rejectionCode: string
+}
+/**
+ * An Item of which nothing can be shown.
  */
 export interface UnreadableItem {
 itemId: string

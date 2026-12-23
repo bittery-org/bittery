@@ -343,6 +343,13 @@ pub enum RuntimeRequest {
         account_id: AccountId,
     },
     /// Deletes one of them for good.
+    /// Saves the content of a change that was refused as new Items, and lets the change go.
+    SaveUnsavedChange {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        operation_id: String,
+        vault_id: String,
+    },
     DismissUnsavedChange {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
@@ -851,6 +858,16 @@ impl fmt::Debug for RuntimeRequest {
                 .debug_struct("ListUnsavedChanges")
                 .field("account_id", account_id)
                 .finish(),
+            Self::SaveUnsavedChange {
+                account_id,
+                operation_id,
+                vault_id,
+            } => formatter
+                .debug_struct("SaveUnsavedChange")
+                .field("account_id", account_id)
+                .field("operation_id", operation_id)
+                .field("vault_id", vault_id)
+                .finish(),
             Self::DismissUnsavedChange {
                 account_id,
                 operation_id,
@@ -1182,6 +1199,7 @@ impl RuntimeRequest {
             Self::AcknowledgeLostChanges { account_id }
             | Self::ListUnsavedChanges { account_id }
             | Self::DismissUnsavedChange { account_id, .. }
+            | Self::SaveUnsavedChange { account_id, .. }
             | Self::PrepareAccountKey { account_id, .. }
             | Self::ChangeCredentials { account_id, .. } => Some(account_id),
             Self::SignIn { .. }
@@ -2898,13 +2916,25 @@ pub struct ItemProjection {
     pub created_at: String,
     pub updated_at: String,
     pub status: ItemProjectionStatus,
+    /// Only for a change that was not saved. It is then about this change and not about an Item.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unsaved: Option<UnsavedMark>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub edit_guard: Option<ItemEditGuard>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub duplicate_source_guard: Option<ItemDuplicateGuard>,
 }
 
-/// An Item that a person may delete, and of which nothing can be shown.
+/// Which change was not saved, and why.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UnsavedMark {
+    pub operation_id: String,
+    pub rejection_code: String,
+}
+
+/// An Item of which nothing can be shown.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -3438,6 +3468,8 @@ pub struct UnsavedChange {
     pub vault_id: String,
     pub accepted_at: String,
     pub rejection_code: String,
+    /// Whether the person wrote something that exists only here. Then it can be saved as new.
+    pub has_content: bool,
     /// Empty when the change is about the Vault itself.
     pub items: Vec<UnsavedItem>,
 }

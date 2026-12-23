@@ -176,14 +176,14 @@ impl Runtime {
     }
 
     /// Stores new work and tells the caller only afterwards. `prepare` seals it, and does so again
-    /// when another tab changed the Account in between.
+    /// when another tab changed the Account in between. It may also remove what the work replaces.
     pub(super) async fn accept_work<T>(
         &self,
         account_id: &AccountId,
         cancellation: &RequestCancellation,
         accepted: impl FnOnce(),
         mut prepare: impl FnMut(
-            &AccountState,
+            &mut AccountState,
             &VaultKeyMaterial,
             &str,
         ) -> Result<(OperationRecord, T), RuntimeError>,

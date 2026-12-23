@@ -2279,50 +2279,6 @@ async fn upload_claim_and_lifecycle_registration_precede_outer_admission_cancell
 }
 
 #[tokio::test]
-async fn upload_closes_its_claimed_source_when_cancelled_at_the_per_item_writer() {
-    let harness = seeded_attachment().await;
-    let claims = Arc::new(Mutex::new(Vec::new()));
-    let closed = Arc::new(AtomicUsize::new(0));
-    install_early_upload_source(&harness, Arc::clone(&claims), Arc::clone(&closed));
-    let item_lock = harness
-        .runtime
-        .item_mutation_lock(&harness.account_id, ITEM_ID);
-    let item_owner = item_lock.lock().await;
-    let cancellation = RequestCancellation::new();
-    let upload = tokio::spawn({
-        let runtime = Arc::clone(&harness.runtime);
-        let account_id = harness.account_id.clone();
-        let cancellation = cancellation.clone();
-        async move {
-            runtime
-                .request(
-                    RuntimeRequest::UploadAttachment {
-                        account_id,
-                        item_id: ITEM_ID.into(),
-                        name: "writer-wait.txt".into(),
-                        content_type: "text/plain".into(),
-                        file_size: 13,
-                        source_capability_id: "source-writer-wait".into(),
-                    },
-                    cancellation,
-                )
-                .await
-        }
-    });
-    until("Upload claims before per-Item writer", || {
-        claims.lock().unwrap().len() == 1
-    })
-    .await;
-    cancellation.cancel();
-    assert_eq!(
-        upload.await.unwrap().unwrap_err().code,
-        RuntimeErrorCode::Cancelled
-    );
-    assert_eq!(closed.load(Ordering::SeqCst), 1);
-    drop(item_owner);
-}
-
-#[tokio::test]
 async fn close_waits_for_retried_upload_source_cleanup_during_outer_admission_race() {
     let harness = seeded_attachment().await;
     let claims = Arc::new(Mutex::new(Vec::new()));
@@ -4372,63 +4328,6 @@ async fn active_item_operation_refuses_delete_before_transport() {
 
     assert_eq!(error.code, RuntimeErrorCode::RetryableTransport);
     assert_eq!(harness.server.delete_calls.load(Ordering::SeqCst), 0);
-}
-
-#[tokio::test]
-async fn delete_and_rename_share_the_same_item_writer() {
-    let harness = seeded_attachment().await;
-    harness.server.hold_delete.store(true, Ordering::SeqCst);
-    let delete = tokio::spawn({
-        let runtime = Arc::clone(&harness.runtime);
-        let account_id = harness.account_id.clone();
-        async move {
-            runtime
-                .request(
-                    RuntimeRequest::DeleteAttachment {
-                        account_id,
-                        attachment_id: ATTACHMENT_ID.into(),
-                    },
-                    RequestCancellation::new(),
-                )
-                .await
-        }
-    });
-    until("Delete owns the Item writer", || {
-        harness.server.delete_calls.load(Ordering::SeqCst) == 1
-    })
-    .await;
-
-    let rename = tokio::spawn({
-        let runtime = Arc::clone(&harness.runtime);
-        let account_id = harness.account_id.clone();
-        async move {
-            runtime
-                .request(
-                    RuntimeRequest::RenameAttachment {
-                        account_id,
-                        attachment_id: ATTACHMENT_ID.into(),
-                        name: "must-wait.txt".into(),
-                    },
-                    RequestCancellation::new(),
-                )
-                .await
-        }
-    });
-    settle().await;
-    assert!(!rename.is_finished());
-    assert_eq!(harness.server.patch_calls.load(Ordering::SeqCst), 0);
-
-    harness.server.hold_delete.store(false, Ordering::SeqCst);
-    harness.server.delete_release.add_permits(1);
-    assert!(matches!(
-        delete.await.unwrap().unwrap(),
-        RuntimeResponse::AttachmentDeleted { .. }
-    ));
-    assert_eq!(
-        rename.await.unwrap().unwrap_err().code,
-        RuntimeErrorCode::AuthorityMissing
-    );
-    assert_eq!(harness.server.patch_calls.load(Ordering::SeqCst), 0);
 }
 
 #[tokio::test]
