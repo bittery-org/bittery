@@ -317,6 +317,11 @@ impl HttpTransport {
         Self { executor, timer }
     }
 
+    /// Measures the deadline of everything that goes over the network.
+    pub(crate) fn timer(&self) -> &dyn DeviceTimer {
+        &*self.timer
+    }
+
     pub(crate) fn unavailable() -> Self {
         Self::new(Arc::new(UnavailableHttpExecutor))
     }

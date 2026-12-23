@@ -308,7 +308,6 @@ impl Drop for UploadSourceOwner {
 
 struct UploadBinaryOwner {
     upload: Option<Box<dyn AttachmentUploadBinary>>,
-    written: u64,
     timer: Arc<dyn DeviceTimer>,
     lifecycle: Option<super::foreground_attachment_lifecycle::ForegroundAttachmentGuard>,
 }
@@ -320,7 +319,6 @@ impl UploadBinaryOwner {
     ) -> Self {
         Self {
             upload: Some(upload),
-            written: 0,
             timer,
             lifecycle: Some(lifecycle),
         }
@@ -330,7 +328,6 @@ impl UploadBinaryOwner {
         bytes: &[u8],
         cancellation: RequestCancellation,
     ) -> Result<(), AttachmentTransferError> {
-        self.written += bytes.len() as u64;
         self.upload
             .as_mut()
             .expect("Upload binary armed")
@@ -342,15 +339,12 @@ impl UploadBinaryOwner {
         ciphertext_sha256: &str,
         cancellation: RequestCancellation,
     ) -> Result<AttachmentUploadBinaryOutcome, AttachmentTransferError> {
-        let sending = self
+        let result = self
             .upload
             .as_mut()
             .expect("Upload binary armed")
-            .finish(ciphertext_sha256, cancellation);
-        // The file may have arrived all the same.
-        let result = within(&*self.timer, upload_ms(self.written), sending)
-            .await
-            .unwrap_or(Ok(AttachmentUploadBinaryOutcome::Ambiguous));
+            .finish(ciphertext_sha256, cancellation)
+            .await;
         if matches!(result, Ok(AttachmentUploadBinaryOutcome::Uploaded { .. })) {
             self.upload.take();
             self.lifecycle.take();
@@ -944,14 +938,14 @@ impl Runtime {
             let mut first = tokio::select! {
                 biased;
                 () = cancellation.cancelled() => return Err(cancelled()),
-                value = arriving(&*self.device_timer, facade.transfer.open(request())) => value?,
+                value = arriving(self.http_transport.timer(), facade.transfer.open(request())) => value?,
             };
             let mut scanner = AttachmentEnvelopeScanner::new();
             loop {
                 let chunk = tokio::select! {
                     biased;
                     () = cancellation.cancelled() => return Err(cancelled()),
-                    value = arriving(&*self.device_timer, first.next_chunk()) => value?,
+                    value = arriving(self.http_transport.timer(), first.next_chunk()) => value?,
                 };
                 let Some(chunk) = chunk else { break };
                 scanner
@@ -974,14 +968,14 @@ impl Runtime {
             let mut second = tokio::select! {
                 biased;
                 () = cancellation.cancelled() => return Err(cancelled()),
-                value = arriving(&*self.device_timer, facade.transfer.open(request())) => value?,
+                value = arriving(self.http_transport.timer(), facade.transfer.open(request())) => value?,
             };
             let mut plaintext_bytes = 0_u64;
             loop {
                 let chunk = tokio::select! {
                     biased;
                     () = cancellation.cancelled() => return Err(cancelled()),
-                    value = arriving(&*self.device_timer, second.next_chunk()) => value?,
+                    value = arriving(self.http_transport.timer(), second.next_chunk()) => value?,
                 };
                 let Some(chunk) = chunk else { break };
                 let plaintext = Zeroizing::new(
@@ -1253,9 +1247,11 @@ impl Runtime {
                             upload_transfer_error(error)
                         }
                     })?;
-                let finish_result = upload
-                    .finish(&finish.ciphertext_sha256, cancellation.clone())
-                    .await;
+                let sending = upload.finish(&finish.ciphertext_sha256, cancellation.clone());
+                // The file may have arrived all the same.
+                let finish_result = within(self.http_transport.timer(), upload_ms(envelope_bytes), sending)
+                    .await
+                    .unwrap_or(Ok(AttachmentUploadBinaryOutcome::Ambiguous));
                 Ok::<_, RuntimeError>((finish, finish_result))
             }.await;
             let (finish, finish_result) = match streamed {
