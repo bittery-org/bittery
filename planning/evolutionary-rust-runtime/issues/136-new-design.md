@@ -26,6 +26,8 @@ It comes before 66, because Web, Desktop and Extension share `packages/ui`. It c
 4. Desktop and Extension take it over with their cutover (66 and 76), the native apps with 128 and 129. The
    marketing site follows last.
 
+The maintainer decided on 2026-12-23 that no code is written before the prototype is finished and they say so.
+
 ## Done when
 
 The maintainer has approved each group of pages in light and dark, on a desktop and on a phone, with few and with
