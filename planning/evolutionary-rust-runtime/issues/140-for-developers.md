@@ -3,8 +3,9 @@
 Status: needs-info
 Blocked by: 66, 78
 
-The maintainer wants this later (2026-12-23). It is written down now so that the Core, the Desktop app and the new look
-do not stand in its way. Each part becomes a ticket of its own with a design and a security review before it starts.
+The maintainer wants this later (2026-12-23): not before the Core and the new look are done, in pull requests of its own,
+and planned with them in detail first. It is written down now only so that nothing stands in its way. Apps with their
+environments are a separate area beside the Vaults, not another kind of entry in them.
 
 1. **SSH keys.** A new kind of Item that holds a key pair, made here or imported. The Desktop app is an SSH agent: Git and
    `ssh` ask it to sign, the person allows it with Touch ID or a click, and the private key never leaves Core.
