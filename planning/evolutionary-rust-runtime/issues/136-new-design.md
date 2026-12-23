@@ -7,8 +7,8 @@ The maintainer wants Bittery to be the best looking password manager: modern, cl
 explanation. They chose the third prototype (`c2-sheet.html`) on 2026-12-23: dark character, search first, open entry,
 copying and unlock as they are there. The other prototypes and the redesign of today's app are out.
 
-Still open is the layout on a desktop: Vaults and tags in a column with the entry opening in the list, or the list on
-the left with the entry beside it. The prototype shows both and gets the remaining pages next, in small reviewed rounds.
+On a desktop, Vaults and tags stand in a calm column on the left and the entry opens in the list ("Spalte" in the
+prototype). The remaining pages follow there, in small reviewed rounds.
 
 It comes after 135, because the billing pages are gone then, and before 66, because Web, Desktop and Extension
 share `packages/ui`. It changes views, tokens and texts, not Core.
