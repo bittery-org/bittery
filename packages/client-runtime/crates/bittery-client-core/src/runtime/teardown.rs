@@ -505,10 +505,7 @@ impl Runtime {
         match (scope, incarnation) {
             (TeardownScope::Account { account_id }, Some(incarnation)) => {
                 self.platform_storage
-                    .remove_quick_unlock(account_id, incarnation)
-                    .await?;
-                self.platform_storage
-                    .remove_current_session(account_id, incarnation)
+                    .remove_unlock_material(account_id, incarnation)
                     .await
             }
             // Nothing is installed; the namespace goes with the rest.

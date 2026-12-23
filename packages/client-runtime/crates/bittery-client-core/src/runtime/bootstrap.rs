@@ -1,6 +1,7 @@
 use super::outcome::{CompletionResult, OutcomeResolutionAuthBudget};
 use super::vault_key::{unwrap_vault_key, VaultKeyMaterial};
 use crate::{
+    account_keys::{is_owner_vault_key, open_owner_vault_key},
     auth_http::{AuthHttpClient, AuthenticatedOutcome},
     authentication_installation::parse_session_expiry_ms,
     platform_storage::CurrentSessionDocument,
@@ -1106,6 +1107,48 @@ impl Runtime {
             .before_plaintext_commit
             .lock()
             .expect("before plaintext commit hook lock poisoned") = hook;
+    }
+
+    /// Another Device may have changed the credentials, and with them the master unlock key. The Vault
+    /// keys stored here then no longer open and no Sync event names them, so all authority has to be
+    /// fetched again. The caller holds Account execution.
+    pub(super) async fn require_current_vault_keys(
+        &self,
+        snapshot: ReplicaSnapshot,
+        master_unlock_key: &[u8; 32],
+    ) -> Result<ReplicaSnapshot, RuntimeError> {
+        let bootstrap = &snapshot.bootstrap;
+        let outdated = bootstrap.vaults.iter().any(|((generation, _), vault)| {
+            (bootstrap.active_generation.as_ref() == Some(generation)
+                || bootstrap.staging_generation.as_ref() == Some(generation))
+                && is_owner_vault_key(&vault.encrypted_vault_key)
+                && open_owner_vault_key(
+                    &vault.encrypted_vault_key,
+                    &vault.id,
+                    &snapshot.user_id,
+                    master_unlock_key,
+                )
+                .is_err()
+        });
+        if !outdated {
+            return Ok(snapshot);
+        }
+        let account_id = &snapshot.account_id;
+        self.abandon_staging(account_id).await?;
+        let current = self.require_snapshot(account_id)?;
+        if current.bootstrap.state == ReplicaState::Ready {
+            match self
+                .replica
+                .mark_refresh_required(MarkRefreshRequiredPlan {
+                    guard: guard_from(&current),
+                })
+                .await?
+            {
+                PlanResult::Applied { .. } => {}
+                PlanResult::Stale { .. } | PlanResult::Missing => return Err(replica_busy()),
+            }
+        }
+        self.require_snapshot(account_id)
     }
 
     pub(super) async fn abandon_staging(&self, account_id: &AccountId) -> Result<(), RuntimeError> {

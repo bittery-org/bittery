@@ -121,15 +121,15 @@ use crate::{
     auth_http::{AuthClientConfig, AuthHttpClient},
     authentication::{authenticate, AuthenticationInput, VerifiedAuthentication},
     authentication_installation::{
-        prepare_authenticated_installation, prepare_quick_unlock, unwrap_master_unlock_key,
-        AuthenticationInstallationEvidence, Clock, InstallationEntropy, PreparedQuickUnlock,
-        SystemClock, SystemInstallationEntropy,
+        prepare_authenticated_installation, prepare_quick_unlock, seal_biometric_unlock,
+        unwrap_master_unlock_key, AuthenticationInstallationEvidence, Clock, InstallationEntropy,
+        PreparedQuickUnlock, SystemClock, SystemInstallationEntropy,
     },
     device_timer::{DeviceTimer, SystemDeviceTimer},
     http_transport::{HttpTransport, SerializedHttpExecutor},
     platform_storage::{
-        DeviceCatalogAccount, DeviceCatalogDocument, DeviceKeyDocument,
-        PendingAccountInstallIntent, PlatformStorage, SerializedPlatformStorageExecutor,
+        DeviceCatalogAccount, DeviceCatalogDocument, PendingAccountInstallIntent, PlatformStorage,
+        SerializedPlatformStorageExecutor,
     },
     replica::{
         AuthorityVaultRole, AuthorityVaultType, GuardedCommitPlan, InMemoryReplica,
@@ -2245,7 +2245,6 @@ impl Runtime {
                 "A3".into(),
                 1_777_500_000_000,
                 1_777_500_000_000,
-                false,
                 true,
                 bittery_crypto_core::current_kdf_profile(),
                 None,
@@ -2357,7 +2356,6 @@ impl Runtime {
                 "A3".into(),
                 1_777_500_000_000,
                 1_777_500_000_000,
-                false,
                 true,
                 bittery_crypto_core::current_kdf_profile(),
                 None,
@@ -2439,7 +2437,6 @@ impl Runtime {
         self.platform_storage
             .store_device_catalog(&catalog.with_accounts(catalog_accounts)?)
             .await?;
-        self.ensure_device_key(&SystemInstallationEntropy).await?;
         Ok(())
     }
 

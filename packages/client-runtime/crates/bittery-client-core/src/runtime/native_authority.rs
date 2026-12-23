@@ -3,7 +3,6 @@ use super::*;
 use crate::platform_storage::{CurrentSessionDocument, SecretBytes32, SessionProvenance};
 use crate::Incarnation;
 use serde::{Deserialize, Serialize};
-use subtle::ConstantTimeEq;
 
 #[path = "native_independent_revalidation.rs"]
 mod independent_revalidation;
@@ -251,7 +250,6 @@ pub struct NativeAccountProfile {
     )]
     #[serde(with = "crate::wire::decimal_u64")]
     pub last_active_at_ms: u64,
-    pub biometric_enabled: bool,
     pub pinned_kdf_profile: bittery_crypto_core::KdfProfile,
 }
 
@@ -274,7 +272,6 @@ impl NativeAccountProfile {
             self.secret_key_hint.clone(),
             self.added_at_ms,
             self.last_active_at_ms,
-            self.biometric_enabled,
             insecure_transport_confirmed,
             self.pinned_kdf_profile.clone(),
             Some(crate::platform_storage::VerifiedTravelModePolicy {
@@ -826,8 +823,7 @@ impl Drop for NativeCeremonyLease<'_> {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct TransferMaterial {
-    encrypted_master_unlock_key: bittery_crypto_core::EncryptedData,
-    device_key: SecretBytes32,
+    master_unlock_key: SecretBytes32,
     session: CurrentSessionDocument,
 }
 
@@ -2015,18 +2011,6 @@ impl NativeAuthorityFacade {
         let _execution = lock.lock().await;
         self.runtime.require_native_scope(&challenge.source, true)?;
         self.require_source_channel(&challenge)?;
-        let quick = self
-            .runtime
-            .platform_storage
-            .load_quick_unlock(&challenge.source.account_id, &challenge.source.incarnation)
-            .await?
-            .ok_or_else(native_retired)?;
-        let device = self
-            .runtime
-            .platform_storage
-            .load_device_key()
-            .await?
-            .ok_or_else(native_retired)?;
         let session = self
             .runtime
             .platform_storage
@@ -2034,8 +2018,6 @@ impl NativeAuthorityFacade {
             .await?
             .ok_or_else(native_retired)?;
         require_usable_session(&session, self.runtime.clock.now_ms()?)?;
-        let stored_key =
-            unwrap_master_unlock_key(&quick.encrypted_master_unlock_key, &device.key_bytes)?;
         let live_key = self
             .runtime
             .copy_live_master_unlock_key(
@@ -2043,9 +2025,6 @@ impl NativeAuthorityFacade {
                 &challenge.source.incarnation,
             )
             .ok_or_else(native_retired)?;
-        if !bool::from(stored_key.as_slice().ct_eq(live_key.as_slice())) {
-            return Err(native_retired());
-        }
         self.require_source_channel(&challenge)?;
         self.runtime.require_native_scope(&challenge.source, true)?;
         let metadata = self
@@ -2075,12 +2054,10 @@ impl NativeAuthorityFacade {
             secret_key_hint: metadata.secret_key_hint,
             added_at_ms: metadata.added_at_ms,
             last_active_at_ms: metadata.last_active_at_ms,
-            biometric_enabled: metadata.biometric_enabled,
             pinned_kdf_profile: metadata.pinned_kdf_profile,
         };
         let material = TransferMaterial {
-            encrypted_master_unlock_key: quick.encrypted_master_unlock_key.clone(),
-            device_key: device.key_bytes.clone(),
+            master_unlock_key: SecretBytes32::new(*live_key),
             session,
         };
         let encoded = serde_json::to_string(&material).map_err(|_| native_retired())?;
@@ -2207,8 +2184,7 @@ impl NativeAuthorityFacade {
             return Err(native_retired());
         }
         require_usable_session(&material.session, self.runtime.clock.now_ms()?)?;
-        let key =
-            unwrap_master_unlock_key(&material.encrypted_master_unlock_key, &material.device_key)?;
+        let key = Zeroizing::new(*material.master_unlock_key);
         let mut session = CurrentSessionDocument::new(
             challenge.destination.account_id.clone(),
             challenge.destination.incarnation.clone(),
@@ -2301,9 +2277,6 @@ impl NativeAuthorityFacade {
                 }
             }
             require_usable_session(&session, self.runtime.clock.now_ms()?)?;
-            self.runtime
-                .ensure_device_key(&SystemInstallationEntropy)
-                .await?;
             metadata.verified_travel_mode = Some(policy.clone());
             let installed = self
                 .runtime
@@ -2313,6 +2286,7 @@ impl NativeAuthorityFacade {
                     super::installation_commit::InstallationDocuments {
                         metadata: &metadata,
                         quick_unlock: None,
+                        biometric_unlock: None,
                         current_session: None,
                     },
                 )

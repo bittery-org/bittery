@@ -191,15 +191,13 @@ impl Runtime {
             .load_quick_unlock_for_authentication(&account_id, &snapshot.incarnation)
             .await?
             .ok_or_else(quick_unlock_material_required)?;
-        let device_key = self
-            .platform_storage
-            .load_device_key_for_authentication()
-            .await?
-            .ok_or_else(quick_unlock_material_required)?;
-        let stored_master_unlock_key = unwrap_master_unlock_key(
-            &quick_unlock.encrypted_master_unlock_key,
-            &device_key.key_bytes,
-        )?;
+        // A copy that cannot be read counts as off. The password is enough without it.
+        let biometric_unlock = matches!(
+            self.platform_storage
+                .load_biometric_unlock(&account_id, &snapshot.incarnation)
+                .await,
+            Ok(Some(_))
+        );
         let normalized_email = bittery_crypto_core::normalize_email(&metadata.email);
         let http = AuthHttpClient::new(
             &self.http_transport,
@@ -223,10 +221,9 @@ impl Runtime {
             verified,
             metadata,
             quick_unlock,
-            &stored_master_unlock_key,
+            biometric_unlock,
             &SystemClock,
         )?;
-        drop(stored_master_unlock_key);
         before_acceptance();
         self.ensure_not_closed()?;
         if cancellation.is_cancelled() {
@@ -239,6 +236,9 @@ impl Runtime {
         // Every remote and local equality check is complete. Cancellation no longer owns
         // the accepted session installation; it must finish or fence this exact generation.
         accepted();
+        let snapshot = self
+            .require_current_vault_keys(snapshot, &prepared.master_unlock_key)
+            .await?;
         self.commit_quick_unlock(snapshot, prepared, execution_guard)
             .await
     }

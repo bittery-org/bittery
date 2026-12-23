@@ -1355,7 +1355,6 @@ pub(super) async fn store_session(runtime: &Runtime, account_id: &AccountId, tok
                 START_MS,
                 START_MS,
                 false,
-                false,
                 bittery_crypto_core::current_kdf_profile(),
                 None,
             )

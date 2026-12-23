@@ -117,25 +117,14 @@ async fn refused_retained_session_locks_without_forgetting_quick_unlock_or_accep
     let quick = crate::platform_storage::QuickUnlockDocument::new(
         harness.account_id.clone(),
         Incarnation::from(INCARNATION),
-        bittery_crypto_core::EncryptedData {
-            ciphertext: "ciphertext".into(),
-            iv: "iv".into(),
-            algorithm: "AES-GCM-AAD-V1".into(),
-        },
         "A3-ABCDEF-GHIJKL-MNOPQ-RSTUV-WXYZ2".into(),
         START_MS,
         Some(START_MS),
-        true,
     )
     .unwrap();
     runtime
         .platform_storage
         .store_quick_unlock(&quick)
-        .await
-        .unwrap();
-    runtime
-        .platform_storage
-        .store_device_key(&DeviceKeyDocument::new([7; 32]))
         .await
         .unwrap();
     runtime
@@ -812,15 +801,9 @@ async fn stale_refusal_waiting_for_lifecycle_cannot_fence_new_device_setup_discl
     let quick = crate::platform_storage::QuickUnlockDocument::new(
         h.account_id.clone(),
         incarnation,
-        bittery_crypto_core::EncryptedData {
-            ciphertext: "ciphertext".into(),
-            iv: "iv".into(),
-            algorithm: "AES-GCM-AAD-V1".into(),
-        },
         "A3-ABCDEF-GHIJKL-MNOPQ-RSTUV-WXYZ2".into(),
         START_MS,
         Some(START_MS),
-        true,
     )
     .unwrap();
     runtime

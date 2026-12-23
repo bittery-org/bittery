@@ -109,8 +109,9 @@ pub fn encrypt_master_key(
     }
 
     let mut encryption_key = derive_recovery_encryption_key(recovery_key, email)?;
-    let encoded_master_key = BASE64.encode(master_key);
+    let mut encoded_master_key = BASE64.encode(master_key);
     let result = encrypt(&encoded_master_key, &encryption_key);
+    encoded_master_key.zeroize();
     encryption_key.zeroize();
     result
 }

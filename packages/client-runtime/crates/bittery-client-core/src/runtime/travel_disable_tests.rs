@@ -205,22 +205,9 @@ async fn check_disable_password(password: &str, accepted: bool) {
     assert_eq!(quick.account_id, original_quick.account_id);
     assert_eq!(quick.incarnation, original_quick.incarnation);
     assert_eq!(quick.created_at_ms, original_quick.created_at_ms);
-    assert_eq!(quick.biometric_enabled, original_quick.biometric_enabled);
     assert_eq!(
         quick.last_master_password_entry_ms,
         original_quick.last_master_password_entry_ms
-    );
-    assert_eq!(
-        quick.encrypted_master_unlock_key.ciphertext,
-        original_quick.encrypted_master_unlock_key.ciphertext
-    );
-    assert_eq!(
-        quick.encrypted_master_unlock_key.iv,
-        original_quick.encrypted_master_unlock_key.iv
-    );
-    assert_eq!(
-        quick.encrypted_master_unlock_key.algorithm,
-        original_quick.encrypted_master_unlock_key.algorithm
     );
     runtime.close().await;
 }
