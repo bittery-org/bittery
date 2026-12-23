@@ -334,6 +334,39 @@ async fn protected_share_handlers_require_authentication() {
     .await;
 }
 
+/// Whatever fits into an Item can be shared.
+#[tokio::test]
+async fn an_item_of_the_largest_size_can_be_shared() {
+    with_api_test_app("share_largest_item", |app| async move {
+        let fixture = build_share_router_fixture(&app.pool).await;
+        let session = app.issue_session(&fixture.owner_user_id).await;
+        let mut headers = authenticated_json_headers(&session.token);
+        headers.insert("idempotency-key", "largest-share".parse().unwrap());
+
+        let response = app
+            .api_json(
+                Method::POST,
+                &format!("/api/v1/items/{}/share-links", fixture.item_id),
+                Some(json!({
+                    "tokenHash": "a".repeat(64),
+                    "accessMode": "anyone",
+                    "isOneTimeUse": false,
+                    "expiresIn": "1day",
+                    "encryptedItemData": "a".repeat(crate::http::limits::ITEM_CIPHERTEXT_BYTES as usize),
+                    "encryptionIv": FIXTURE_ENCRYPTION_IV,
+                    "encryptedShareKey": FIXTURE_ENCRYPTED_SHARE_KEY,
+                    "shareKeyIv": FIXTURE_SHARE_KEY_IV
+                })),
+                headers,
+            )
+            .await;
+
+        assert_eq!(response.status.as_u16(), 200, "{}", response.body);
+        assert_eq!(response.body["result"]["status"], "applied");
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn share_handlers_reject_malformed_params() {
     with_api_test_app("share_handlers_reject_malformed_params", |app| async move {

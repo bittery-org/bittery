@@ -9,7 +9,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
     db::enums::ShareLinkAccessMode,
-    domains::shares as share,
+    domains::{shares as share, vaults::http::ITEM_BODY_LIMIT_BYTES},
     shapes::{
         allowed_email_shape, email_verification_shape, public_share_access_shape,
         public_share_info_shape, share_access_log_shape, share_link_list_entry_shape,
@@ -226,7 +226,7 @@ async fn create_share_link(
     Path(item_id): Path<String>,
     ApiJsonBytes { value: body, bytes }: ApiJsonBytes<
         CreateShareLinkRequest,
-        ORDINARY_API_BODY_LIMIT_BYTES,
+        ITEM_BODY_LIMIT_BYTES,
     >,
 ) -> Result<Json<crate::domains::operations::OperationOutcome>, ApiError> {
     let operation_id = crate::domains::operations::http::required_operation_id(&headers)?;
@@ -470,8 +470,11 @@ async fn verify_email_and_access(
 }
 
 pub(crate) fn router() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new()
+    // A Share carries a copy of the Item, so it may be as large as one.
+    let create = OpenApiRouter::new()
         .routes(routes!(create_share_link))
+        .route_layer(DefaultBodyLimit::max(ITEM_BODY_LIMIT_BYTES));
+    OpenApiRouter::new()
         .routes(routes!(list_share_links))
         .routes(routes!(revoke_share_link))
         .routes(routes!(access_logs))
@@ -480,6 +483,7 @@ pub(crate) fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(request_email_verification))
         .routes(routes!(verify_email_and_access))
         .route_layer(DefaultBodyLimit::max(ORDINARY_API_BODY_LIMIT_BYTES))
+        .merge(create)
 }
 
 #[cfg(test)]

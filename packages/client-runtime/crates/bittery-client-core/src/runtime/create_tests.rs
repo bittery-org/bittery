@@ -2191,6 +2191,46 @@ async fn personal_and_shared_read_only_vaults_are_refused() {
     }
 }
 
+/// The Server refuses a larger Item without an Operation outcome, so an accepted one would be sent
+/// forever and never exist on another Device.
+#[tokio::test]
+async fn an_item_the_server_cannot_store_is_refused_before_acceptance() {
+    let (runtime, account_id) =
+        unlocked_runtime(RecordingExecutor::seeded_attachment_free_item(false)).await;
+    let before = runtime.replica().snapshot(&account_id).unwrap();
+    let guard = visible(&runtime, &account_id).items[0]
+        .edit_guard
+        .clone()
+        .unwrap();
+    let mut large = draft();
+    let ItemDraft::Login(login) = &mut large else {
+        panic!("the fixture draft is a Login")
+    };
+    login.notes = Some("n".repeat(900 * 1024));
+
+    for request in [
+        RuntimeRequest::CreateItem {
+            account_id: account_id.clone(),
+            vault_id: TEST_VAULT_ID.into(),
+            draft: large.clone(),
+        },
+        RuntimeRequest::UpdateItem {
+            account_id: account_id.clone(),
+            item_id: "item-existing".into(),
+            guard,
+            draft: large,
+        },
+    ] {
+        let error = runtime
+            .request(request, RequestCancellation::new())
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, RuntimeErrorCode::SizeRejected);
+    }
+    let after = runtime.replica().snapshot(&account_id).unwrap();
+    assert_eq!(after.revision, before.revision);
+}
+
 #[tokio::test]
 async fn shared_vault_create_refuses_foreign_wrappers_and_a_stale_account_key() {
     for (vault_id, user_id, muk, expected) in [

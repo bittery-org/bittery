@@ -36,10 +36,6 @@ use bittery_crypto_core::{encrypt_with_aad, AadContext};
 /// not something this constant quietly assumes away.
 pub(super) const SERVER_IMPORT_BODY_BYTES: usize = 16 * 1024 * 1024;
 
-/// Mirrors the Server's `ITEM_CIPHERTEXT_BYTES` for offline acceptance. The contract test
-/// compares it to the generated Import input schema, whose limit comes from that constant.
-pub(super) const SERVER_ITEM_CIPHERTEXT_BYTES: usize = 1024 * 1024;
-
 /// The existing offline Import body bound leaves one MiB below the Server's 16 MiB limit.
 /// Item-count and per-Item ciphertext limits alone could admit an unsendable 200 MiB request.
 /// Keep this accepted-product bound unchanged when reconciliation stops fetching old Item pages.
@@ -215,14 +211,8 @@ impl Runtime {
                 },
             )
             .map_err(|_| invalid_request("Import Item draft could not be encrypted"))?;
-            // The Server refuses the whole batch if any individual ciphertext is oversized.
-            // Refuse before acceptance so the host can split out that Item and retain siblings.
-            if sealed.ciphertext.len() > SERVER_ITEM_CIPHERTEXT_BYTES {
-                return Err(RuntimeError::new(
-                    RuntimeErrorCode::SizeRejected,
-                    "an Import Item exceeds its ciphertext byte bound",
-                ));
-            }
+            // One oversized Item refuses the batch, so the host can split it out and keep the rest.
+            super::create::require_storable_item(&sealed.ciphertext)?;
             items.push(ImportRequestItem {
                 item_id: item_id.clone(),
                 category: super::create::server_item_category(draft.draft.category()),

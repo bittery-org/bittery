@@ -421,6 +421,7 @@ impl Runtime {
                 "the shared Item payload could not be encrypted",
             )
         })?;
+        require_storable_item(&encrypted_item.ciphertext)?;
         let encrypted_share_key =
             encrypt(&share_key_base64, share_key.as_slice()).map_err(|_| {
                 RuntimeError::new(
@@ -1087,6 +1088,7 @@ impl Runtime {
                 "Login draft could not be encrypted",
             )
         })?;
+        require_storable_item(&sealed.ciphertext)?;
         drop(plaintext);
         drop(vault_key);
 
@@ -1420,6 +1422,7 @@ impl Runtime {
                         "Login draft could not be encrypted",
                     )
                 })?;
+                require_storable_item(&sealed.ciphertext)?;
                 overlay.encrypted_data = sealed.ciphertext.clone();
                 overlay.encryption_iv = sealed.iv.clone();
                 overlay.encryption_algorithm = sealed.algorithm.clone();
@@ -1650,6 +1653,21 @@ impl Runtime {
             overlay,
         })
     }
+}
+
+/// The Server's `ITEM_CIPHERTEXT_BYTES`. A contract test compares it to the published schema.
+pub(super) const SERVER_ITEM_CIPHERTEXT_BYTES: usize = 1024 * 1024;
+
+/// The Server refuses a larger Item without an Operation outcome, so accepted work would be sent
+/// forever.
+pub(super) fn require_storable_item(ciphertext: &str) -> Result<(), RuntimeError> {
+    if ciphertext.len() > SERVER_ITEM_CIPHERTEXT_BYTES {
+        return Err(RuntimeError::new(
+            RuntimeErrorCode::SizeRejected,
+            "the Item is larger than the Server can store",
+        ));
+    }
+    Ok(())
 }
 
 pub(super) fn item_plaintext(draft: &ItemDraft) -> Result<String, serde_json::Error> {

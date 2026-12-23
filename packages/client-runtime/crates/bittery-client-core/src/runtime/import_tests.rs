@@ -1566,7 +1566,7 @@ async fn a_batch_past_the_byte_bound_is_refused_before_it_becomes_durable() {
         .snapshot(&measurement_account)
         .unwrap();
     let body = super::import::decode_import_request(&measurement.operations[0]).unwrap();
-    assert!(body.items[0].encrypted_data.len() <= super::import::SERVER_ITEM_CIPHERTEXT_BYTES);
+    assert!(body.items[0].encrypted_data.len() <= super::create::SERVER_ITEM_CIPHERTEXT_BYTES);
     let measured_batch = super::import::ImportRequestBody {
         items: vec![body.items[0].clone(); 20],
     };
@@ -1611,7 +1611,7 @@ fn import_item_ciphertext_bound_matches_the_generated_server_input_contract() {
         .as_u64()
         .expect("the Server publishes its Import Item ciphertext bound");
     assert_eq!(
-        super::import::SERVER_ITEM_CIPHERTEXT_BYTES as u64,
+        super::create::SERVER_ITEM_CIPHERTEXT_BYTES as u64,
         published
     );
 }
