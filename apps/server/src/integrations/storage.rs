@@ -8,6 +8,7 @@ use reqwest::{
 };
 use serde::Serialize;
 use sha2::{Digest, Sha256};
+use time::OffsetDateTime;
 use url::Url;
 
 type HmacSha256 = Hmac<Sha256>;
@@ -380,6 +381,17 @@ fn object_url(config: &S3StorageConfig, key: &str) -> Result<Url, StorageError> 
     Ok(url)
 }
 
+/// The time of a signature as `YYYYMMDDTHHMMSSZ`. Its first eight characters are the signing date.
+fn amz_date(now: OffsetDateTime) -> String {
+    let (hour, minute, second) = now.to_hms();
+    format!(
+        "{:04}{:02}{:02}T{hour:02}{minute:02}{second:02}Z",
+        now.year(),
+        u8::from(now.month()),
+        now.day(),
+    )
+}
+
 fn presigned_url(
     config: &S3StorageConfig,
     method: &str,
@@ -388,9 +400,8 @@ fn presigned_url(
     expires_in: Duration,
 ) -> Result<String, StorageError> {
     let mut url = object_url(config, key)?;
-    let now = chrono::Utc::now();
-    let date = now.format("%Y%m%d").to_string();
-    let amz_date = now.format("%Y%m%dT%H%M%SZ").to_string();
+    let amz_date = amz_date(OffsetDateTime::now_utc());
+    let date = amz_date[..8].to_owned();
     let scope = credential_scope(&date, &config.region);
 
     let mut headers = vec![("host".to_string(), host_header(&url)?)];
@@ -469,9 +480,8 @@ fn signed_request(
     checksum_mode: bool,
 ) -> Result<reqwest::RequestBuilder, StorageError> {
     let url = object_url(config, key)?;
-    let now = chrono::Utc::now();
-    let date = now.format("%Y%m%d").to_string();
-    let amz_date = now.format("%Y%m%dT%H%M%SZ").to_string();
+    let amz_date = amz_date(OffsetDateTime::now_utc());
+    let date = amz_date[..8].to_owned();
     let scope = credential_scope(&date, &config.region);
     let payload_hash = hex::encode(Sha256::digest([]));
     let mut headers = vec![
@@ -747,13 +757,19 @@ mod tests {
     };
 
     use super::{
-        canonical_request, create_team_image_key, create_vault_image_key,
+        amz_date, canonical_request, create_team_image_key, create_vault_image_key,
         object_storage_from_config, ObjectStorage, StorageError, UnavailableObjectStorage,
         UNSIGNED_PAYLOAD,
     };
     use crate::config::{S3Config, StorageConfig};
 
     const ATTACHMENT_TEST_SECRET: &str = "attachment-test-secret";
+
+    #[test]
+    fn the_signing_time_is_padded_utc_and_starts_with_the_signing_date() {
+        let time = time::macros::datetime!(2026-01-02 03:04:05.987 UTC);
+        assert_eq!(amz_date(time), "20260102T030405Z");
+    }
 
     fn storage(endpoint: &str) -> std::sync::Arc<dyn ObjectStorage> {
         object_storage_from_config(&StorageConfig {

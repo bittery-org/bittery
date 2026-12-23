@@ -24,8 +24,6 @@ required-features = ["acceptance-adapter"]
 async-stream = "0.3"
 async-trait = "0.1"
 axum = "0.8"
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
-cron = "0.17"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 sqlx = { version = "0.8", features = ["macros", "postgres", "runtime-tokio-rustls", "time"] }
@@ -35,7 +33,7 @@ tower-http = { version = "0.7", features = ["catch-panic", "timeout", "trace"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 time = { version = "0.3", features = ["formatting", "macros", "parsing"] }
-utoipa = { version = "=5.5.0", features = ["chrono"] }
+utoipa = "=5.5.0"
 utoipa-axum = "=0.2.0"
 fred = { version = "10", features = ["subscriber-client", "i-hashes", "i-keys", "i-scripts", "i-pubsub", "sha-1"] }
 dotenvy = "0.15"

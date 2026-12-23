@@ -1,6 +1,5 @@
 use std::fmt;
 
-use chrono::Utc;
 use hmac::{Hmac, KeyInit, Mac};
 use rand::random;
 use serde::Deserialize;
@@ -397,7 +396,7 @@ fn verify_stripe_signature(
         webhook_secret,
         raw_body,
         signature_header,
-        Utc::now().timestamp(),
+        OffsetDateTime::now_utc().unix_timestamp(),
     )
 }
 

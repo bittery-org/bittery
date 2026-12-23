@@ -562,6 +562,10 @@ async fn insert_registered_attachment(
     Ok(())
 }
 
+fn now_unix_ms() -> i64 {
+    (OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000) as i64
+}
+
 fn create_attachment_key(
     signing_secret: &str,
     user_id: &str,
@@ -570,7 +574,7 @@ fn create_attachment_key(
 ) -> Result<String, storage::StorageError> {
     let safe_name = storage::sanitize_file_name(file_name);
     let upload_id = random_uuid_like();
-    let expires_at_ms = chrono::Utc::now().timestamp_millis() + ATTACHMENT_UPLOAD_KEY_TTL_MS;
+    let expires_at_ms = now_unix_ms() + ATTACHMENT_UPLOAD_KEY_TTL_MS;
     let signature = sign_attachment_upload_intent(
         signing_secret,
         &format!("{user_id}:{item_id}:{upload_id}:{expires_at_ms}"),
@@ -607,7 +611,7 @@ fn is_valid_attachment_upload_key(
     else {
         return Ok(false);
     };
-    if expires_at_ms < now_ms.unwrap_or_else(|| chrono::Utc::now().timestamp_millis()) {
+    if expires_at_ms < now_ms.unwrap_or_else(now_unix_ms) {
         return Ok(false);
     }
     let upload_id = captures
@@ -988,7 +992,8 @@ async fn load_attachment_access(
 #[cfg(test)]
 mod capability_token_tests {
     use super::{
-        create_attachment_key, is_valid_attachment_upload_key, sign_attachment_upload_intent,
+        create_attachment_key, is_valid_attachment_upload_key, now_unix_ms,
+        sign_attachment_upload_intent,
     };
 
     const ATTACHMENT_TEST_SECRET: &str = "attachment-test-secret";
@@ -1025,7 +1030,7 @@ mod capability_token_tests {
     fn attachment_upload_key_signature_checks_accept_only_the_expected_tag() {
         const UPLOAD_ID: &str = "00000000-0000-0000-0000-000000000000";
 
-        let now_ms = chrono::Utc::now().timestamp_millis();
+        let now_ms = now_unix_ms();
         let expires_at_ms = now_ms + 60_000;
         let build_key = |signature: &str| {
             format!(

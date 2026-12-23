@@ -251,7 +251,7 @@ mod tests {
         event: Value,
     ) -> (StatusCode, Value) {
         let body = event.to_string();
-        let timestamp = chrono::Utc::now().timestamp();
+        let timestamp = time::OffsetDateTime::now_utc().unix_timestamp();
         let mut mac = TestHmacSha256::new_from_slice(secret.as_bytes())
             .expect("test webhook secret should be valid");
         mac.update(format!("{timestamp}.{body}").as_bytes());

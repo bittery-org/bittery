@@ -70,7 +70,7 @@ impl ServerRuntime {
             pool,
             state.object_storage.clone(),
             state.remote_documents.clone(),
-        )?;
+        );
         let redis_dispatch = redis_sync_pubsub
             .and_then(|sync_pubsub| sync_pubsub.start_dispatch(job_runner.shutdown_receiver()));
         let app = create_app(state, edge_config);
