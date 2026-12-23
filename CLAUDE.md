@@ -1,6 +1,7 @@
 # Bittery
 
-Zero-knowledge password manager: a Rust Server with Web, Desktop, Extension and Mobile clients.
+Zero-knowledge password manager: a Rust Server with Web, Desktop and Extension clients. Native mobile
+apps follow.
 Client behaviour is moving into one shared Rust Runtime, `packages/client-runtime`. The TypeScript
 owners in `packages/core`, `packages/storage` and `packages/sync` stay live for clients that have not
 moved yet; new code does not copy their patterns.
