@@ -293,8 +293,7 @@ test("a replaced Runtime renders bootstrapped encrypted authority after transpor
 			)
 			.toBe(true);
 		// A fresh browser profile can only learn the Runtime-created Item through the
-		// bounded Rust Bootstrap. It has neither the seed profile's Replica nor its
-		// transitional record database.
+		// bounded Rust Bootstrap. It does not have the seed profile's Replica.
 		let page = await authorityContext.newPage();
 		page.on("console", (message) => consoleMessages.push(message.text()));
 		await signIn(page, user);

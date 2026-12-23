@@ -1,8 +1,11 @@
 # Every TypeScript client shares `packages/core`, and platform capabilities arrive by injection
 
-Web, desktop and the extension all drive the same vault logic, so it lives once in
+> The Web app has left this layer: [ADR 0014](0014-evolve-the-existing-product-around-a-shared-rust-runtime.md)
+> gives its Session, keys, cache and Sync to the Rust Runtime. Desktop and the extension follow.
+
+Desktop and the extension drive the same vault logic, so it lives once in
 `@bittery/core`, and nothing in that package imports a platform module. Each app instead wraps its root in
-`PlatformProvider` (`apps/{web,desktop,extension}/src/providers/platform-provider.tsx`)
+`PlatformProvider` (`apps/{desktop,extension}/src/providers/platform-provider.tsx`)
 and injects its `AccountStore`, `ItemCache`, `ICrypto`, sync and autolock implementations;
 `createCoreContext` wires the services from those. Divergent copies of unlock, sharing
 and item mutation was the alternative, and in a password manager a behavioural drift between

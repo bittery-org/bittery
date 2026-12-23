@@ -93,14 +93,13 @@ The three production adapters and the in-memory fake share the same contract:
 
 | consumer | adapter | material behind a `KeyRef` |
 | --- | --- | --- |
-| web and desktop | `wasm-worker` | a generated UniFFI `KeyHandle` in the crypto worker; the main thread holds only its own opaque token |
+| desktop | `wasm-worker` | a generated UniFFI `KeyHandle` in the crypto worker; the main thread holds only its own opaque token |
 | browser extension | `wasm-static` | a WASM key-table handle in the same JavaScript context, loaded without dynamic `import()` |
 | tests | `in-memory-crypto` | an in-process boxed value behind the same ref table; its cipher is deliberately not secure |
 
-On web, port arguments cross the main-thread/worker boundary as worker handles, not key
-bytes. When a Rust binding itself requires base64 key material, that conversion stays inside
-the worker. `decryptMany` is one worker round trip for the whole batch. Desktop uses the same
-worker adapter inside its WebView. The
+On desktop, port arguments cross the boundary between the WebView's main thread and the worker as
+worker handles, not key bytes. When a Rust binding itself requires base64 key material, that conversion
+stays inside the worker. `decryptMany` is one worker round trip for the whole batch. The
 extension has no worker boundary: its ref maps directly to a handle in its same-context WASM
 table.
 
@@ -113,8 +112,8 @@ distinguish a device-key ref from a MUK ref and cannot stop a caller exporting e
 The operation exists because a platform has to persist its root device key and nothing on
 that device can wrap the root.
 
-The statement that a plaintext MUK stays out of web's main-thread JavaScript is therefore a
-convention, not a structural guarantee: it holds because no production web caller invokes
+The statement that a plaintext MUK stays out of desktop's main-thread JavaScript is therefore a
+convention, not a structural guarantee: it holds because no production caller invokes
 `exportKey` on a MUK. The worker boundary and the opaque token make accidental access harder,
 but the total port member remains available.
 
@@ -137,13 +136,13 @@ checks over a doubled backend; the fake is the fourth subject.
 
 ## 6. What conformance does not prove
 
-No real production backend loads under `bun:test`: web and desktop use browser-built WASM,
+No real production backend loads under `bun:test`: desktop uses browser-built WASM,
 and the extension requires its MV3 runtime. A green adapter suite can therefore miss a defect shared by an adapter and its double. It does not prove an algorithm,
 the bytes of a ciphertext, native linking, backend startup and teardown, performance, or
 cross-platform interoperability. Those belong to Rust tests and format vectors, native
 build/device checks, and a manual test that one platform can open a vault key wrapped by
 another.
 
-In particular, no automated test executes web's production worker construction:
+In particular, no automated test executes desktop's production worker construction:
 `new Worker(new URL("../wasm.worker.ts", import.meta.url), { type: "module" })`. The form is
-consumed by Vite only when the real web app loads it, so the web smoke test remains required.
+consumed by Vite only when the real app loads it.

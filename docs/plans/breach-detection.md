@@ -133,7 +133,7 @@ Returns:
 }
 ```
 
-**`packages/core/src/hooks/use-password-security.ts`**
+**`packages/shared/src/password-analysis.ts`** (`reportPasswordSecurity`)
 
 - Accept an optional `breachResults: Map<string, BreachResult>` parameter
 - Compute `breachedItems` from the map; include in the returned `PasswordSecurityReport`
@@ -184,12 +184,11 @@ Returns:
 |---|---|
 | [apps/web/src/components/dashboard/security-dashboard.tsx](../../../apps/web/src/components/dashboard/security-dashboard.tsx) | Main Sentinel UI — add 4th card + tab |
 | [apps/web/src/routes/_app/security.tsx](../../../apps/web/src/routes/_app/security.tsx) | Sentinel page entry point |
-| [packages/core/src/hooks/use-password-security.ts](../../../packages/core/src/hooks/use-password-security.ts) | Security report hook to extend |
 | [packages/core/src/hooks/use-breach-check.ts](../../../packages/core/src/hooks/use-breach-check.ts) | UI hook — reads cache, subscribes to live updates |
 | [packages/core/src/services/breach-checker.ts](../../../packages/core/src/services/breach-checker.ts) | Background orchestrator — starts after vault unlock |
 | [packages/core/src/services/breach-worker.ts](../../../packages/core/src/services/breach-worker.ts) | Web Worker — SHA-1 hashing off the main thread |
 | [packages/core/src/services/breach-cache.ts](../../../packages/core/src/services/breach-cache.ts) | IndexedDB cache — stores check outcomes only |
-| [packages/shared/src/password-analysis.ts](../../../packages/shared/src/password-analysis.ts) | Shared types + score constants |
+| [packages/shared/src/password-analysis.ts](../../../packages/shared/src/password-analysis.ts) | The security report to extend |
 | [packages/api/src/routers/index.ts](../../../packages/api/src/routers/index.ts) | Router registration |
 | [packages/rate-limit/](../../../packages/rate-limit/) | Rate limiting primitives to reuse |
 | [packages/i18n/messages/en.json](../../../packages/i18n/messages/en.json) | i18n strings |

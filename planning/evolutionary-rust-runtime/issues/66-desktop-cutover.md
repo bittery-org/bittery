@@ -1,7 +1,7 @@
 # 66 — Desktop runs on the Runtime
 
 Status: ready-for-agent
-Blocked by: 114, 124
+Blocked by: 124
 
 `runtime_host` is built and tested but nothing starts it. Switch startup, every renderer caller and
 the native messaging source in one change. There is no profile to carry over.

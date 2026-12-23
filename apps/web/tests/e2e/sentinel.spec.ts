@@ -23,7 +23,7 @@ import {
  * ONE signup for the whole file, in `beforeAll` on a throwaway context, which
  * also seeds the vault.
  *
- * Sentinel runs entirely on the client (`packages/core/src/hooks/use-password-security.ts`):
+ * Sentinel runs entirely on the client (`packages/shared/src/password-analysis.ts`):
  * zxcvbn scores every login item's password, identical passwords are reused, and
  * anything older than `OLD_PASSWORD_THRESHOLD_DAYS` is aging. Only the last of
  * the three cannot be reached through the product - the UI has no way to make an
