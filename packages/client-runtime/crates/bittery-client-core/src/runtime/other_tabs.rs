@@ -4,9 +4,11 @@
 //!
 //! No tab can overwrite what another one stored: a change starts again when the Account changed in
 //! between, and it is refused after a Lock. This module only makes a tab notice earlier.
-use super::changes::AccountScope;
+use super::reseal::take_newly_wrapped_keys;
+use super::vault_key::VaultKeyMaterial;
 use super::*;
 use crate::account_keys::{is_owner_vault_key, open_owner_vault_key};
+use crate::authentication_installation::KeysOnServer;
 use subtle::ConstantTimeEq;
 
 /// One Account as this Runtime holds it, and as it is stored now. `None` when that is another one.
@@ -159,13 +161,17 @@ impl Runtime {
 
     /// New credentials bring a new master unlock key, and the other tabs keep working with the one
     /// they opened with. The next lock number makes each of them lock before it stores anything.
+    /// The Vault keys come in the same step, because a tab that opens later looks at them to see
+    /// whether this has happened already.
     ///
     /// The caller holds Account execution and publishes the new key afterwards.
     pub(super) async fn lock_other_tabs_for_a_new_key(
         &self,
         held: Arc<AccountState>,
-        master_unlock_key: &[u8; 32],
+        material: &VaultKeyMaterial,
+        keys_on_server: &KeysOnServer,
     ) -> Result<Arc<AccountState>, RuntimeError> {
+        let master_unlock_key = &*material.master_unlock_key;
         if !self.shares_stored_data() {
             return Ok(held);
         }
@@ -192,6 +198,7 @@ impl Runtime {
                 if is_open || !knows_master_unlock_key(state, master_unlock_key) {
                     state.lock_epoch = state.lock_epoch.saturating_add(1);
                 }
+                take_newly_wrapped_keys(state, keys_on_server, material);
                 Ok(())
             })
             .await?;
@@ -222,7 +229,7 @@ impl Runtime {
             .load_account_metadata(&account_id, &stored.incarnation)
             .await?;
         self.replica.cache(stored.clone());
-        self.follow_a_lock_of_another_tab(&AccountScope::from(&held), Some(&stored));
+        self.follow_a_lock_of_another_tab(&account_id, Some(&stored));
         {
             let _publication = self.publication.lock().expect("publication lock poisoned");
             if let Some(metadata) = &metadata {

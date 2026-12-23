@@ -216,11 +216,7 @@ impl Runtime {
         clock: &dyn Clock,
         entropy: &dyn InstallationEntropy,
     ) -> Result<RuntimeResponse, RuntimeError> {
-        let vaults_on_server = verified
-            .vault_keys
-            .iter()
-            .map(|key| key.vault_id.clone())
-            .collect();
+        let keys_on_server = crate::authentication_installation::keys_on_server(&verified);
         let catalog_guard = self.catalog_transition.lock().await;
         self.ensure_open()?;
         self.require_native_identity_local_unlock_allowed(
@@ -369,7 +365,7 @@ impl Runtime {
                             prepared.current_session.encrypted_private_key.clone(),
                         ),
                     },
-                    &vaults_on_server,
+                    &keys_on_server,
                     None,
                 )
                 .await
@@ -651,19 +647,18 @@ impl Runtime {
         // The credentials may be new, and with them the master unlock key. Nothing that is sealed
         // under the old one may be sent or read after the publication below, and nothing of a Vault
         // that Travel mode hides.
+        let material = super::vault_key::VaultKeyMaterial {
+            master_unlock_key: prepared.master_unlock_key.clone(),
+            encrypted_private_key: Some(prepared.current_session.encrypted_private_key.clone()),
+        };
         let snapshot = self
-            .lock_other_tabs_for_a_new_key(snapshot, &prepared.master_unlock_key)
+            .lock_other_tabs_for_a_new_key(snapshot, &material, &prepared.keys_on_server)
             .await?;
         let snapshot = self
             .adopt_master_unlock_key(
                 &snapshot,
-                &super::vault_key::VaultKeyMaterial {
-                    master_unlock_key: prepared.master_unlock_key.clone(),
-                    encrypted_private_key: Some(
-                        prepared.current_session.encrypted_private_key.clone(),
-                    ),
-                },
-                &prepared.vaults_on_server,
+                &material,
+                &prepared.keys_on_server,
                 Some(&prepared.travel_policy),
             )
             .await?;

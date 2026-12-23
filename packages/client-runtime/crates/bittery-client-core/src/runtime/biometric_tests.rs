@@ -1308,7 +1308,7 @@ async fn background_session_refresh_does_not_count_as_user_activity() {
 }
 
 #[tokio::test]
-async fn inactivity_receipt_timestamp_precedes_waiting_for_account_execution() {
+async fn activity_counts_from_its_input_and_waits_for_no_other_work() {
     let clock = Arc::new(BiometricClock(AtomicU64::new(NOW_MS)));
     let (runtime, _, _) =
         biometric_harness_with_clock(Arc::new(OfflineTravel::default()), clock.clone()).await;
@@ -1322,13 +1322,12 @@ async fn inactivity_receipt_timestamp_precedes_waiting_for_account_execution() {
         RequestCancellation::new(),
     ));
     std::future::poll_fn(|cx| {
-        assert!(std::future::Future::poll(activity.as_mut(), cx).is_pending());
+        assert!(std::future::Future::poll(activity.as_mut(), cx).is_ready());
         std::task::Poll::Ready(())
     })
     .await;
-    clock.0.store(NOW_MS + 600_000, Ordering::SeqCst);
     drop(guard);
-    activity.await.unwrap();
+    clock.0.store(NOW_MS + 600_000, Ordering::SeqCst);
     runtime.evaluate_inactivity().await.unwrap();
     assert_eq!(
         runtime_status(&runtime).accounts[0].access,

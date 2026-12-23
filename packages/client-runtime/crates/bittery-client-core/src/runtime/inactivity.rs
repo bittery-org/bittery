@@ -10,12 +10,10 @@ struct Activity {
     account_id: AccountId,
     incarnation: Incarnation,
     received_at_ms: u64,
-    revision: u64,
 }
 #[derive(Default)]
 pub(super) struct InactivityState {
     activity: Mutex<Option<Activity>>,
-    receipt_sequence: AtomicU64,
     pub(super) wake: tokio::sync::Notify,
 }
 
@@ -31,20 +29,10 @@ impl Runtime {
             .clone();
         self.ensure_open()?;
         let expected = self.require_snapshot(&account_id)?;
-        // Input after the time was over must not extend it, for example after the computer slept.
         if matches!(&request, RuntimeRequest::RecordActivity { .. }) {
-            self.evaluate_inactivity().await?;
+            self.reject_request_during_pending_teardown(&request)?;
+            return self.record_activity(&expected).await;
         }
-        let receipt = if matches!(&request, RuntimeRequest::RecordActivity { .. }) {
-            Some((
-                self.clock.now_ms()?,
-                self.inactivity
-                    .receipt_sequence
-                    .fetch_add(1, Ordering::SeqCst),
-            ))
-        } else {
-            None
-        };
         let _admission = self.teardown_admission.read().await;
         let execution = self.account_execution_lock(&account_id)?;
         let _execution = execution.lock().await;
@@ -58,35 +46,12 @@ impl Runtime {
             ));
         }
         if cancellation.is_cancelled() {
-            return Err(activity_cancelled());
+            return Err(RuntimeError::new(
+                RuntimeErrorCode::Cancelled,
+                "Local security input was cancelled",
+            ));
         }
         match request {
-            RuntimeRequest::RecordActivity { .. } => {
-                let (received_at_ms, revision) =
-                    receipt.expect("activity receipt captured before lifecycle waits");
-                {
-                    let mut current = self
-                        .inactivity
-                        .activity
-                        .lock()
-                        .expect("activity lock poisoned");
-                    if current
-                        .as_ref()
-                        .is_some_and(|activity| activity.revision > revision)
-                    {
-                        return Ok(RuntimeResponse::ActivityRecorded);
-                    }
-                    *current = Some(Activity {
-                        account_id: account_id.clone(),
-                        incarnation: snapshot.incarnation.clone(),
-                        received_at_ms,
-                        revision,
-                    });
-                }
-                self.share_activity(&account_id, received_at_ms).await?;
-                self.inactivity.wake.notify_waiters();
-                Ok(RuntimeResponse::ActivityRecorded)
-            }
             RuntimeRequest::SetInactivityTimeout { timeout_ms, .. } => {
                 self.platform_storage
                     .store_inactivity_timeout(&account_id, timeout_ms)
@@ -99,6 +64,27 @@ impl Runtime {
             }
             _ => unreachable!("only local security commands are routed here"),
         }
+    }
+
+    /// Waits for no other work on the Account. A Sync may take longer than the time after which the
+    /// Account locks, and somebody who works meanwhile must not be locked out.
+    async fn record_activity(&self, used: &AccountState) -> Result<RuntimeResponse, RuntimeError> {
+        // Input after the time was over must not extend it, for example after the computer slept.
+        self.evaluate_inactivity().await?;
+        let received_at_ms = self.clock.now_ms()?;
+        *self
+            .inactivity
+            .activity
+            .lock()
+            .expect("activity lock poisoned") = Some(Activity {
+            account_id: used.account_id.clone(),
+            incarnation: used.incarnation.clone(),
+            received_at_ms,
+        });
+        self.share_activity(&used.account_id, received_at_ms)
+            .await?;
+        self.inactivity.wake.notify_waiters();
+        Ok(RuntimeResponse::ActivityRecorded)
     }
 
     async fn local_security_settings(
@@ -168,15 +154,10 @@ impl Runtime {
                     || self.replica.snapshot(&activity.account_id).is_none()
             });
             if replace {
-                let revision = self
-                    .inactivity
-                    .receipt_sequence
-                    .fetch_add(1, Ordering::SeqCst);
                 *state = Some(Activity {
                     account_id: account_id.clone(),
                     incarnation: snapshot.incarnation.clone(),
                     received_at_ms,
-                    revision,
                 });
             }
         }
@@ -330,10 +311,4 @@ impl Runtime {
             }
         }
     }
-}
-fn activity_cancelled() -> RuntimeError {
-    RuntimeError::new(
-        RuntimeErrorCode::Cancelled,
-        "Local security input was cancelled",
-    )
 }

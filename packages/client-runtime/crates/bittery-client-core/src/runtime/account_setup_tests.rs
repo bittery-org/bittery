@@ -84,6 +84,8 @@ struct SetupState {
     next_key: Option<(String, String, u64)>,
     requests: Vec<(String, Value)>,
     offline: bool,
+    /// Sign-ins are answered, and what follows them is not.
+    no_refresh: bool,
     /// The tokens that still open a Session.
     sessions: Vec<String>,
     items: Vec<Value>,
@@ -152,6 +154,9 @@ impl SetupServer {
             return Some((401, problem(401, "Session expired")));
         };
         let email = state.users.keys().next().unwrap().clone();
+        if state.no_refresh && path.starts_with("sync/") {
+            return Some((503, json!({})));
+        }
         if let Some(query) = path.strip_prefix("sync/bootstrap?") {
             let vaults: Vec<_> = state.users[&email]
                 .vault_keys

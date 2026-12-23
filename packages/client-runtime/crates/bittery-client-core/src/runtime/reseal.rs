@@ -14,6 +14,7 @@ use super::item_content::{decode_item_plaintext, open_sealed_item, SealedItem};
 use super::vault_key::{open_sealing_key, unwrap_vault_key, wrap_sealing_key, VaultKeyMaterial};
 use super::*;
 use crate::account_keys::{is_owner_vault_key, open_owner_vault_key};
+use crate::authentication_installation::KeysOnServer;
 use crate::replica::{
     AuthorityItemRecord, AuthorityVaultRecord, ItemOverlay, OperationKind,
     OperationSchedulingState, RejectionCode, SealedUnder,
@@ -327,30 +328,26 @@ impl Runtime {
     /// that time. The Server would accept it after the credentials changed, and nobody could ever open
     /// that Vault. So every sign-in wraps the key again when it does not open.
     ///
-    /// The Vault keys stored here may no longer open either, and no event names them. Then everything
-    /// is fetched again.
+    /// The Vault keys stored here may no longer open either, and no event names them. The sign-in
+    /// answered them as they are wrapped now. If one still does not open, everything is fetched again.
     pub(super) async fn adopt_master_unlock_key(
         &self,
         state: &AccountState,
         material: &VaultKeyMaterial,
-        vaults_on_server: &HashSet<String>,
+        keys_on_server: &KeysOnServer,
         travel_policy: Option<&crate::platform_storage::VerifiedTravelModePolicy>,
     ) -> Result<Arc<AccountState>, RuntimeError> {
         self.change_account(&AccountScope::from(state), |state| {
             if let Some(policy) = travel_policy {
                 state.apply_travel_policy(policy.clone());
             }
-            let is_outdated = |vault: &AuthorityVaultRecord| {
-                is_owner_vault_key(&vault.encrypted_vault_key)
-                    && unwrap_vault_key(vault, &state.user_id, material).is_err()
-            };
-            state.needs_refresh |= state.vaults.values().any(|vault| is_outdated(vault));
+            state.needs_refresh |= !take_newly_wrapped_keys(state, keys_on_server, material);
             let creations: Vec<_> = state
                 .waiting()
                 .filter(|operation| operation.kind == OperationKind::CreateVault)
                 // The Server applied this one, and whoever changed the credentials wrapped its key
                 // again.
-                .filter(|operation| !vaults_on_server.contains(operation.vault_id()))
+                .filter(|operation| !keys_on_server.contains_key(operation.vault_id()))
                 .cloned()
                 .collect();
             for creation in creations {
@@ -363,6 +360,33 @@ impl Runtime {
         .await?;
         self.require_snapshot(&state.account_id)
     }
+}
+
+/// Answers whether every own Vault opens now. A key of another version came with other Items, so only
+/// a refresh may bring it.
+pub(super) fn take_newly_wrapped_keys(
+    state: &mut AccountState,
+    keys_on_server: &KeysOnServer,
+    material: &VaultKeyMaterial,
+) -> bool {
+    let opens = |vault: &AuthorityVaultRecord| {
+        !is_owner_vault_key(&vault.encrypted_vault_key)
+            || unwrap_vault_key(vault, &state.user_id, material).is_ok()
+    };
+    let mut open_all = true;
+    for vault in state.vaults.values_mut().filter(|vault| !opens(vault)) {
+        let wrapped_now = keys_on_server
+            .get(&vault.id)
+            .map(|key| AuthorityVaultRecord {
+                encrypted_vault_key: key.clone(),
+                ..vault.as_ref().clone()
+            });
+        match wrapped_now.filter(|now| is_owner_vault_key(&now.encrypted_vault_key) && opens(now)) {
+            Some(now) => *vault = Arc::new(now),
+            None => open_all = false,
+        }
+    }
+    open_all
 }
 
 fn replace_work(state: &mut AccountState, refused: &OperationRecord, work: OperationRecord) {

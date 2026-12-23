@@ -162,6 +162,50 @@ async fn activity_in_one_tab_keeps_every_tab_open_until_nobody_uses_any() {
     }
 }
 
+/// A Sync, an import or a transfer may take longer than the time after which the Account locks.
+#[tokio::test]
+async fn activity_counts_while_a_tab_works_or_waits_for_its_turn() {
+    let (first, second) = two_tabs().await;
+    let turn = Arc::clone(&first.disk.turn).lock_owned().await;
+    second.accept(create(VAULT, "One")).await;
+    second.settle().await;
+
+    first.advance(400_000).await;
+    let mut used = Box::pin(second.use_the_page());
+    assert!(!is_pending(&mut used).await);
+    first.advance(400_000).await;
+
+    for tab in [&first, &second] {
+        tab.runtime.evaluate_inactivity().await.unwrap();
+        assert_eq!(access(tab), AccountAccessState::Unlocked);
+    }
+    drop(turn);
+}
+
+/// A transfer may end after new credentials raised the lock number for the other tabs.
+#[tokio::test]
+async fn a_tab_does_not_take_its_own_lock_number_for_a_lock_of_another_tab() {
+    let (first, _second) = two_tabs().await;
+    let before = first.runtime.require_snapshot(&account()).unwrap();
+    let material = super::vault_key::VaultKeyMaterial {
+        master_unlock_key: zeroize::Zeroizing::new([9; 32]),
+        encrypted_private_key: None,
+    };
+    first
+        .runtime
+        .lock_other_tabs_for_a_new_key(before.clone(), &material, &HashMap::new())
+        .await
+        .unwrap();
+
+    let late = first
+        .runtime
+        .change_account(&before.as_ref().into(), |_| Ok(()))
+        .await;
+
+    assert!(late.is_err());
+    assert_eq!(access(&first), AccountAccessState::Unlocked);
+}
+
 #[tokio::test]
 async fn input_after_the_time_was_over_locks_instead_of_extending_it() {
     let (first, _second) = two_tabs().await;

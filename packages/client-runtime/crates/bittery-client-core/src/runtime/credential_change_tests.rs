@@ -689,6 +689,37 @@ async fn opening_a_tab_after_a_change_leaves_the_open_one_alone() {
     }
 }
 
+/// The Server answers the change, and the connection is bad afterwards. The sign-in itself brings the
+/// Vault keys as they are wrapped now, so nothing here waits for a refresh.
+#[tokio::test]
+async fn new_credentials_open_every_tab_before_a_refresh() {
+    let (server, _, _, _, before) = open_account().await;
+    let replica = Arc::new(InstallationReplica::new(Arc::default()));
+    let storage = Arc::new(InstallationPlatform::default());
+    let first = Device::tab(&server, &replica, &storage).await;
+    let signed_in = first.sign_in(&before.password, &before.secret_key).await;
+    let RuntimeResponse::SignedIn { account_id, .. } = signed_in.unwrap() else {
+        panic!("a sign-in must answer with the Account")
+    };
+    let second = Device::tab(&server, &replica, &storage).await;
+    second.quick_unlock(&account_id, PASSWORD).await.unwrap();
+
+    server.state.lock().unwrap().no_refresh = true;
+    let (change, after) = first.replacing_changes(&account_id, &before, 0).await;
+    let changed = first.change(&account_id, PASSWORD, change).await;
+    assert_eq!(changed.unwrap(), CHANGED);
+    second.recheck().await;
+    assert_eq!(second.access(), [AccountAccessState::Locked]);
+    let unlocked = second.quick_unlock(&account_id, &after.password).await;
+    unlocked.unwrap();
+    first.recheck().await;
+
+    for tab in [&first, &second] {
+        assert_eq!(tab.access(), [AccountAccessState::Unlocked]);
+        assert_eq!(items(&tab.runtime, &account_id).len(), 1);
+    }
+}
+
 #[tokio::test]
 async fn no_secret_of_a_change_leaves_core_except_the_new_key() {
     let (server, device, account_id, kit, person) = open_account().await;

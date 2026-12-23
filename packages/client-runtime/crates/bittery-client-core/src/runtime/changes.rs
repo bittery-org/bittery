@@ -82,7 +82,7 @@ impl Runtime {
             })
             .await;
         let after = self.replica.snapshot(&scope.account_id);
-        self.follow_a_lock_of_another_tab(scope, after.as_deref());
+        self.follow_a_lock_of_another_tab(&scope.account_id, after.as_deref());
         if before != after {
             self.decrypt_visible_items(&scope.account_id)?;
             self.device_revision.fetch_add(1, Ordering::SeqCst);
@@ -98,38 +98,54 @@ impl Runtime {
             == Some(&AccountAccessState::Unlocked)
     }
 
-    /// A tab that missed the Lock of another one finds it in the stored lock number.
+    /// Whether this Runtime knows the sign-in and the lock number of this state.
+    pub(super) fn is_opened_as(&self, state: &AccountState) -> bool {
+        let knows_lock_number = self
+            .account_lock_epochs
+            .lock()
+            .expect("Account lock epoch lock poisoned")
+            .get(&state.account_id)
+            .is_none_or(|epoch| *epoch == state.lock_epoch);
+        knows_lock_number
+            && self
+                .live_master_unlock_keys
+                .lock()
+                .expect("live master unlock key lock poisoned")
+                .contains_key(&(state.account_id.clone(), state.incarnation.clone()))
+    }
+
+    /// A tab that missed the Lock of another one finds it in the stored lock number. A number that
+    /// this tab raised itself for new credentials is none of them.
     pub(super) fn follow_a_lock_of_another_tab(
         &self,
-        scope: &AccountScope,
+        account_id: &AccountId,
         stored: Option<&AccountState>,
     ) {
-        let is_covered = stored.is_some_and(|stored| scope.covers(stored));
-        if is_covered || !self.is_unlocked(&scope.account_id) {
+        let is_opened = stored.is_some_and(|stored| self.is_opened_as(stored));
+        if is_opened || !self.is_unlocked(account_id) {
             return;
         }
         let invalidated = {
             let _publication = self.publication.lock().expect("publication lock poisoned");
-            self.clear_live_master_unlock_keys_for_account(&scope.account_id);
+            self.clear_live_master_unlock_keys_for_account(account_id);
             self.unlocked_items
                 .lock()
                 .expect("unlocked projection lock poisoned")
-                .remove(&scope.account_id);
+                .remove(account_id);
             self.account_access
                 .lock()
                 .expect("Account access lock poisoned")
-                .insert(scope.account_id.clone(), AccountAccessState::Locked);
+                .insert(account_id.clone(), AccountAccessState::Locked);
             if let Some(stored) = stored {
                 self.account_lock_epochs
                     .lock()
                     .expect("Account lock epoch lock poisoned")
-                    .insert(scope.account_id.clone(), stored.lock_epoch);
+                    .insert(account_id.clone(), stored.lock_epoch);
             }
             self.device_revision.fetch_add(1, Ordering::SeqCst);
-            self.invalidate_delivery(&scope.account_id)
+            self.invalidate_delivery(account_id)
         };
-        self.foreground_attachments
-            .end_running_work(&scope.account_id);
+        self.foreground_attachments.end_running_work(account_id);
         finish_generation_fence(invalidated);
         self.publish_all_unless_closed();
     }
