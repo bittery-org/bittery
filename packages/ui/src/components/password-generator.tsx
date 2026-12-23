@@ -1,9 +1,5 @@
-import {
-	copyToClipboard,
-	generatePassword,
-	type PasswordOptions,
-} from "@bittery/shared/password";
-import { Check, Copy, RefreshCw } from "lucide-react";
+import { generatePassword, type PasswordOptions } from "@bittery/shared/password";
+import { RefreshCw } from "lucide-react";
 import { useCallback, useState } from "react";
 import { Button } from "./button";
 import { Input } from "./input";
@@ -15,17 +11,14 @@ interface PasswordGeneratorProps {
 	onPasswordGenerated?: (password: string) => void;
 	defaultOptions?: PasswordOptions;
 	triggerButton?: React.ReactNode;
-	showCopyButton?: boolean;
 }
 
 export function PasswordGenerator({
 	onPasswordGenerated,
 	defaultOptions,
 	triggerButton,
-	showCopyButton = true,
 }: PasswordGeneratorProps) {
 	const [password, setPassword] = useState("");
-	const [copied, setCopied] = useState(false);
 	const [isOpen, setIsOpen] = useState(false);
 	const [options, setOptions] = useState<PasswordOptions>({
 		length: defaultOptions?.length ?? 20,
@@ -42,14 +35,6 @@ export function PasswordGenerator({
 			onPasswordGenerated(newPassword);
 		}
 	}, [options, onPasswordGenerated]);
-
-	const handleCopy = async () => {
-		if (password) {
-			await copyToClipboard(password);
-			setCopied(true);
-			setTimeout(() => setCopied(false), 2000);
-		}
-	};
 
 	const handleUse = () => {
 		if (onPasswordGenerated && password) {
@@ -125,7 +110,6 @@ export function PasswordGenerator({
 					return;
 				}
 				setPassword("");
-				setCopied(false);
 			}}
 		>
 			<PopoverTrigger asChild>
@@ -165,17 +149,6 @@ export function PasswordGenerator({
 							>
 								<RefreshCw size={16} />
 							</Button>
-							{showCopyButton && (
-								<Button
-									type="button"
-									variant="outline"
-									size="icon"
-									onClick={handleCopy}
-									title="Copy to clipboard"
-								>
-									{copied ? <Check size={16} /> : <Copy size={16} />}
-								</Button>
-							)}
 						</div>
 					</div>
 

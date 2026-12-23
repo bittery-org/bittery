@@ -114,6 +114,7 @@ export function SessionEndedNotice() {
 								{m.auth_signin_label_password()}
 							</Label>
 							<SecretInput
+								label={m.auth_signin_label_password()}
 								id="session-ended-password"
 								name="masterPassword"
 								autoComplete="current-password"

@@ -1,4 +1,3 @@
-import type { CompiledMessages } from "@bittery/i18n";
 import { useI18n } from "@bittery/i18n/react";
 import { generateTotp, type TotpResult } from "@bittery/shared/totp";
 import type { TotpAlgorithm, TotpDigits } from "@bittery/shared/types";
@@ -15,18 +14,6 @@ interface InlineTotpDisplayProps {
 	totpAlgorithm?: TotpAlgorithm;
 	totpDigits?: TotpDigits;
 	totpPeriod?: number;
-}
-
-async function handleCopy(
-	value: string | undefined,
-	label: string,
-	m: CompiledMessages,
-) {
-	await copyWithToast(value, label, {
-		successMessage: m.vaults_detail_items_copy_toast_success({ label }),
-		emptyErrorMessage: m.vaults_detail_items_copy_toast_empty({ label }),
-		copyErrorMessage: m.vaults_detail_items_copy_toast_failed(),
-	});
 }
 
 function formatCode(code: string) {
@@ -71,7 +58,11 @@ export function InlineTotpDisplay({
 	}, [generateCode]);
 
 	const handleCopyCode = () => {
-		handleCopy(totpResult?.code, m.vaults_detail_items_copy_label_code(), m);
+		void copyWithToast(
+			totpResult?.code,
+			m.vaults_detail_items_copy_label_code(),
+			m,
+		);
 	};
 
 	// progress is elapsed percent — the ring drains from full to empty over the period
@@ -84,6 +75,9 @@ export function InlineTotpDisplay({
 			actions={
 				<DetailFieldActionButton
 					onClick={handleCopyCode}
+					aria-label={m.vaults_detail_items_detail_action_copy_field({
+						label: m.vaults_detail_items_copy_label_code(),
+					})}
 					disabled={!totpResult?.code}
 				>
 					<IconCopy className="size-4" />

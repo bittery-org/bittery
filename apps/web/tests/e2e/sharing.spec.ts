@@ -11,7 +11,7 @@ import {
 } from "../fixtures/auth";
 import { activateTeamPlan } from "../fixtures/billing";
 import { mailOutboxNow, waitForCode } from "../fixtures/mail-outbox";
-import { uiText } from "../fixtures/messages";
+import { uiText, uiTextIn } from "../fixtures/messages";
 import {
 	confirmAlertDialog,
 	copyShareLink,
@@ -26,6 +26,7 @@ import {
 	createVault,
 	gotoRoute,
 	openItem,
+	revealValue,
 	toastWithText,
 	VAULT_READY_TIMEOUT_MS,
 } from "../fixtures/vault";
@@ -47,25 +48,20 @@ import {
 /** One SRP handshake, a vault, an item, a share link and a recipient context. */
 const TEST_BUDGET_MS = 180000;
 
-/**
- * `apps/web/src/routes/share.$token.tsx` renders these strings inline instead
- * of through `packages/i18n/messages/en.json`, so `uiText()` cannot reach them
- * and the literal is the only selector available. See the i18n gap in the
- * step report.
- */
+/** What the recipient page says. */
 const RECIPIENT_COPY = {
-	notFoundTitle: "Share Link Not Found",
-	expiredTitle: "Link Expired",
-	revokedTitle: "Link Revoked",
-	exhaustedTitle: "Link Already Used",
+	notFoundTitle: uiText("share_access_not_found_title"),
+	expiredTitle: uiText("share_access_expired_title"),
+	revokedTitle: uiText("share_access_revoked_title"),
+	exhaustedTitle: uiText("share_access_exhausted_title"),
 	decryptionFailedTitle: uiText("share_access_error_title"),
 	missingKey: uiText("share_access_error_missing_key"),
-	emailGateTitle: "Email Verification Required",
-	sendCode: "Send Verification Code",
-	verifyAndAccess: "Verify & Access",
-	fieldWebsite: "Website",
-	fieldUsername: "Username",
-	fieldPassword: "Password",
+	emailGateTitle: uiText("share_access_email_title"),
+	sendCode: uiText("share_access_email_action_send_code"),
+	verifyAndAccess: uiText("share_access_email_action_verify"),
+	fieldWebsite: uiText("vaults_detail_items_detail_login_field_website"),
+	fieldUsername: uiText("vaults_detail_items_detail_login_field_username"),
+	fieldPassword: uiText("vaults_detail_items_detail_login_field_password"),
 };
 
 // The dialog's copy button is the only way to clear its uncopied-link guard,
@@ -85,11 +81,7 @@ test.beforeAll(async ({ browser }) => {
 	activateTeamPlan(user.email);
 });
 
-/**
- * One field of the revealed item. The recipient page binds no label to its
- * inputs and gives them no id, so the field's label text is what identifies the
- * row that holds it.
- */
+/** The row of the revealed item that holds one field. */
 function sharedField(page: Page, label: string): Locator {
 	return page
 		.locator("div.space-y-1")
@@ -133,8 +125,9 @@ async function openAsRecipient(
 	browser: Browser,
 	url: string,
 	ready: (page: Page) => Locator,
+	locale?: string,
 ): Promise<{ page: Page; close: () => Promise<void> }> {
-	const context = await browser.newContext();
+	const context = await browser.newContext({ locale });
 	const page = await context.newPage();
 	await gotoRoute(page, url, ready(page));
 	return { page, close: () => context.close() };
@@ -217,11 +210,44 @@ test("a share link only decrypts with its fragment key, and reveals the item", a
 		const password = sharedField(view, RECIPIENT_COPY.fieldPassword);
 		await expect(password.locator("input")).toHaveAttribute("type", "password");
 		await expect(password.locator("input")).toHaveValue(item.password);
-		await password.locator("button:has(svg.lucide-eye)").click();
+		await revealValue(password);
 		await expect(password.locator("input")).toHaveAttribute("type", "text");
+	} finally {
+		await recipient.close();
+	}
+});
+
+test("a German browser gets the recipient page in German", async ({
+	page,
+	browser,
+}) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	const { item } = await signInWithItem(page);
+	const shareUrl = await createShareLink(page);
+	const german = (key: string) => uiTextIn("de", key);
+
+	const recipient = await openAsRecipient(
+		browser,
+		shareUrl,
+		(view) =>
+			view.getByText(german("share_access_gate_title"), { exact: true }),
+		"de-DE",
+	);
+	try {
+		const view = recipient.page;
+		await view.getByTestId("share-reveal-button").click();
 		await expect(
-			password.locator("button:has(svg.lucide-eye-off)"),
-		).toHaveCount(1);
+			sharedField(
+				view,
+				german("vaults_detail_items_detail_login_field_username"),
+			).locator("input"),
+		).toHaveValue(item.username, { timeout: VAULT_READY_TIMEOUT_MS });
+		await expect(
+			view.getByText(german("share_access_item_encrypted")),
+		).toBeVisible();
+		await expect(
+			view.getByRole("button", { name: "Passwort kopieren", exact: true }),
+		).toBeVisible();
 	} finally {
 		await recipient.close();
 	}
@@ -508,6 +534,8 @@ test("a share link needs a connection, and one whose answer was lost can be revo
 		await expect(page.getByTestId("share-link-value")).toHaveCount(0);
 	};
 
+	// Only an item that the Server has confirmed can be shared.
+	await expect(page.getByTestId("item-detail-status-pending")).toHaveCount(0);
 	await context.setOffline(true);
 	await requestLink();
 	await context.setOffline(false);

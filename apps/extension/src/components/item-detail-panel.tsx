@@ -4,15 +4,7 @@ import type {
 	TotpAlgorithm,
 	TotpDigits,
 } from "@bittery/shared/types";
-import {
-	Button,
-	Card,
-	cn,
-	handleCopy as copyLocalizedField,
-	copyWithToast,
-	Label,
-	toast,
-} from "@bittery/ui";
+import { Button, Card, cn, copyWithToast, Label, toast } from "@bittery/ui";
 import {
 	IconCopy,
 	IconEye,
@@ -32,8 +24,6 @@ const getItemNotes = (item: DecryptedItem) => item.notes || item.note || "";
 
 const normalizeUrl = (url: string) =>
 	url.includes("://") ? url : `https://${url}`;
-
-const handleCopy = copyWithToast;
 
 interface ItemDetailPanelProps {
 	item: DecryptedItem;
@@ -139,12 +129,7 @@ function InlineTotpRow({
 	}, [generateCode]);
 
 	const handleCopyCode = () =>
-		copyLocalizedField(
-			totpResult?.code,
-			m.vaults_detail_items_copy_label_code(),
-			m,
-			{ showAutoClearMessage: false },
-		);
+		copyWithToast(totpResult?.code, m.vaults_detail_items_copy_label_code(), m);
 
 	const progress = totpResult?.progress ?? 0;
 	const circumference = 2 * Math.PI * 6;
@@ -308,7 +293,13 @@ function LoginItemDetail({
 							<>
 								<FieldAction
 									label={m.ext_detail_action_copy()}
-									onClick={() => handleCopy(item.url, "URL")}
+									onClick={() =>
+										copyWithToast(
+											item.url,
+											m.vaults_detail_items_copy_label_url(),
+											m,
+										)
+									}
 								>
 									<IconCopy className="size-3.5" />
 								</FieldAction>
@@ -333,7 +324,13 @@ function LoginItemDetail({
 						actions={
 							<FieldAction
 								label={m.ext_detail_action_copy()}
-								onClick={() => handleCopy(item.username, "Username")}
+								onClick={() =>
+									copyWithToast(
+										item.username,
+										m.vaults_detail_items_copy_label_username(),
+										m,
+									)
+								}
 							>
 								<IconCopy className="size-3.5" />
 							</FieldAction>
@@ -366,7 +363,13 @@ function LoginItemDetail({
 								</FieldAction>
 								<FieldAction
 									label={m.ext_detail_action_copy()}
-									onClick={() => handleCopy(item.password, "Password")}
+									onClick={() =>
+										copyWithToast(
+											item.password,
+											m.vaults_detail_items_copy_label_password(),
+											m,
+										)
+									}
 								>
 									<IconCopy className="size-3.5" />
 								</FieldAction>
@@ -403,7 +406,13 @@ function LoginItemDetail({
 						actions={
 							<FieldAction
 								label={m.ext_detail_passkey_copy_id()}
-								onClick={() => handleCopy(passkey.credentialId, "Passkey ID")}
+								onClick={() =>
+									copyWithToast(
+										passkey.credentialId,
+										m.vaults_detail_items_copy_label_passkey_id(),
+										m,
+									)
+								}
 							>
 								<IconCopy className="size-3.5" />
 							</FieldAction>

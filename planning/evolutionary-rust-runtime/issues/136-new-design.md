@@ -10,6 +10,10 @@ copying and unlock as they are there. The other prototypes and the redesign of t
 On a desktop, Vaults and tags stand in a calm column on the left and the entry opens in the list ("Spalte" in the
 prototype). The remaining pages follow there, in small reviewed rounds.
 
+The maintainer's company has about 50 Vaults, and more to come. Every place where somebody chooses a Vault, a tag or a
+person has to work with 60 Vaults and 1,500 Items as well as with five Vaults, also in the code: a list of that size
+must stay quick.
+
 It comes after 135, because the billing pages are gone then, and before 66, because Web, Desktop and Extension
 share `packages/ui`. It changes views, tokens and texts, not Core.
 
@@ -23,5 +27,5 @@ share `packages/ui`. It changes views, tokens and texts, not Core.
 
 ## Done when
 
-The maintainer has approved each group of pages in light and dark, on a desktop and on a phone, and the browser
-suite passes without screenshots as tests.
+The maintainer has approved each group of pages in light and dark, on a desktop and on a phone, with few and with
+many Vaults, and the browser suite passes without screenshots as tests.

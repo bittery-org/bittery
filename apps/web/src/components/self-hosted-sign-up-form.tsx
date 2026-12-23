@@ -189,6 +189,7 @@ export default function SelfHostedSignUpForm({
 											{m.auth_signup_form_master_password()}
 										</Label>
 										<SecretInput
+											label={m.auth_signup_form_master_password()}
 											id={field.name}
 											name={field.name}
 											value={field.state.value}

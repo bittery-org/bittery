@@ -1,19 +1,17 @@
-# 133 — Small faults on the Web and the marketing site
+# 133 — Small faults on the Web, second part
 
 Status: ready-for-agent
-Blocked by: none
+Blocked by: 135
 
-- A revealed password stays revealed when the person opens the next login. The state belongs to the entry.
-- The clipboard is often not cleared after 30 seconds: browsers refuse it while another tab has the focus, which is
-  the usual case after copying. Clear it when the person comes back, and never claim that it is empty if it is not.
-- The buttons for showing and copying a value have no name for screen readers.
-- The public share page is in English only, apart from its errors.
-- An Invitation link to a self-hosted Server over plain HTTP on another host cannot be read, because the
-  page has no place to confirm the insecure connection.
-- The download page of the marketing site renders another platform on the server than in the browser.
-- `manage-devices.mdx`, `terms.tsx` and `roadmap.tsx` still speak of a mobile app that is gone.
-- `docs/openapi-breaking-changes.md` lacks the routes and fields that this branch removes.
+- The public share page leaves out what it has no place for: own fields, further websites, addresses, phone numbers
+  and passport data. Whoever shares an Item believes that all of it arrives. Show everything that was shared.
+- The password generator is in English only.
+- An Invitation link to a Server over plain HTTP on another host cannot be read. Look at it again after 135, because
+  the Web app then uses the Server it was loaded from, and the question may be gone.
+- The authenticator test in `items-crud.spec.ts` failed 2 of 10 times once. Find out why, do not repeat it until it passes.
+- The CI check `openapi-diff` reports about 5,000 new error codes as breaking changes. Clients ship with the Server
+  and nobody uses the old ones, so it should look only at what a Client of the same version would notice.
 
 ## Done when
 
-Each point is fixed, the first three with a browser test.
+Each point is fixed or shown to be gone, the first two with a browser test, and `openapi-diff` passes against `main`.

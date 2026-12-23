@@ -153,6 +153,7 @@ export function NewKeyDialog({
 							<div className="grid gap-2">
 								<Label htmlFor="currentPassword">{texts.passwordLabel}</Label>
 								<SecretInput
+									label={texts.passwordLabel}
 									id="currentPassword"
 									className="h-8"
 									value={currentPassword}
@@ -205,11 +206,7 @@ export function NewKeyDialog({
 								<Button
 									type="button"
 									variant="outline"
-									onClick={() =>
-										copyWithToast(newKey, texts.copyLabel, {
-											showAutoClearMessage: false,
-										})
-									}
+									onClick={() => copyWithToast(newKey, texts.copyLabel, m)}
 								>
 									<Copy size={16} className="mr-2" />
 									{m.settings_common_action_copy()}

@@ -526,9 +526,7 @@ export function InviteDialog({ teamId }: InviteDialogProps) {
 												copyWithToast(
 													inviteLink,
 													m.team_invite_dialog_invite_link_copy_label(),
-													{
-														showAutoClearMessage: false,
-													},
+													m,
 												)
 											}
 										>

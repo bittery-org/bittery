@@ -19,3 +19,45 @@ blocked by CI.
 - GET /api/v1/teams/{teamId}/members/{userId}/removal-rotation-data api path removed without deprecation
 - DELETE /api/v1/vaults/{vaultId}/members/{userId} api removed without deprecation
 - GET /api/v1/vaults/{vaultId}/members/{userId}/removal-rotation-data api path removed without deprecation
+
+## Rust Client Core
+
+Routes and fields that are gone since Clients read through Sync and write through Operations. The
+Clients ship with the Server, so the old contract is not kept.
+
+- GET /api/v1/items api path removed without deprecation
+- GET /api/v1/items/trashed api path removed without deprecation
+- DELETE /api/v1/items/{itemId} removed the required property `success` from the response with the `200` status
+- PATCH /api/v1/items/{itemId} removed the required property `success` from the response with the `200` status
+- PATCH /api/v1/items/{itemId} removed the required property `version` from the response with the `200` status
+- PATCH /api/v1/items/{itemId}/favorite removed the required property `success` from the response with the `200` status
+- POST /api/v1/items/{itemId}/moves removed the required property `success` from the response with the `200` status
+- POST /api/v1/items/{itemId}/moves removed the required property `version` from the response with the `200` status
+- DELETE /api/v1/items/{itemId}/permanent removed the required property `success` from the response with the `200` status
+- POST /api/v1/items/{itemId}/restore removed the required property `success` from the response with the `200` status
+- POST /api/v1/items/{itemId}/share-links removed the success response with the status `201`
+- PATCH /api/v1/teams/{teamId} removed the request property `imageKey`
+- POST /api/v1/teams/{teamId}/image-uploads api path removed without deprecation
+- POST /api/v1/teams/{teamId}/leave-rotation-plans api path removed without deprecation
+- POST /api/v1/teams/{teamId}/leave-rotation-plans/finalize api path removed without deprecation
+- POST /api/v1/teams/{teamId}/members/{userId}/removal-rotation-plans api path removed without deprecation
+- POST /api/v1/teams/{teamId}/members/{userId}/removal-rotation-plans/finalize api path removed without deprecation
+- DELETE /api/v1/users/me removed the required property `success` from the response with the `200` status
+- DELETE /api/v1/vault-key-rotation-plans/{planId} api path removed without deprecation
+- GET /api/v1/vault-stats api path removed without deprecation
+- PATCH /api/v1/vaults/{vaultId} removed the request property `imageKey`
+- PUT /api/v1/vaults/{vaultId} removed the request property `imageKey`
+- PUT /api/v1/vaults/{vaultId} removed the required property `vaultId` from the response with the `200` status
+- POST /api/v1/vaults/{vaultId}/image-uploads api path removed without deprecation
+- POST /api/v1/vaults/{vaultId}/item-imports removed the required property `importedCount` from the response with the `200` status
+- POST /api/v1/vaults/{vaultId}/item-imports removed the required property `itemIds` from the response with the `200` status
+- POST /api/v1/vaults/{vaultId}/item-imports removed the required property `success` from the response with the `200` status
+- GET /api/v1/vaults/{vaultId}/items/trashed api path removed without deprecation
+- PUT /api/v1/vaults/{vaultId}/items/{itemId} removed the required property `id` from the response with the `200` status
+- PUT /api/v1/vaults/{vaultId}/items/{itemId} removed the required property `itemId` from the response with the `200` status
+- POST /api/v1/vaults/{vaultId}/members/{userId}/removal-rotation-plans api path removed without deprecation
+- POST /api/v1/vaults/{vaultId}/members/{userId}/removal-rotation-plans/finalize api path removed without deprecation
+- POST /api/v1/vaults/{vaultId}/type-conversions removed the request property `personalEncryptedVaultKey`
+- POST /api/v1/vaults/{vaultId}/type-conversions removed the required property `newType` from the response with the `200` status
+- POST /api/v1/vaults/{vaultId}/type-conversions removed the required property `previousType` from the response with the `200` status
+- POST /api/v1/vaults/{vaultId}/type-conversions removed the required property `vaultId` from the response with the `200` status

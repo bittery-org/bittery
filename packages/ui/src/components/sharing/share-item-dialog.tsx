@@ -178,10 +178,8 @@ export function ShareItemDialog({
 		const copied = await copyWithToast(
 			generatedLink,
 			m.sharing_common_link_label(),
-			{
-				autoClearMs: 0,
-				showAutoClearMessage: false,
-			},
+			m,
+			{ staysOnClipboard: true },
 		);
 		if (copied) {
 			setHasCopiedLink(true);

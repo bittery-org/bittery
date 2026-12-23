@@ -279,9 +279,7 @@ export function PendingInvitationsList({
 										copyWithToast(
 											resentLink.url,
 											m.team_invitations_copy_label(),
-											{
-												showAutoClearMessage: false,
-											},
+											m,
 										)
 									}
 								>

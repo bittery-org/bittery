@@ -272,7 +272,6 @@ export function LoginForm({
 										</InputGroupButton>
 										<PasswordGenerator
 											onPasswordGenerated={handleGeneratePassword}
-											showCopyButton={false}
 											triggerButton={
 												<InputGroupButton
 													type="button"

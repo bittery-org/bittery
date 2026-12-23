@@ -11,7 +11,7 @@ import {
 	getDefaultServerUrl,
 } from "@bittery/shared/api-client-factory";
 import { isRemoteHttpServer } from "@bittery/shared/server-transport-policy";
-import { Button, cn, Input, Label, toast } from "@bittery/ui";
+import { Button, cn, copyWithToast, Input, Label, toast } from "@bittery/ui";
 import {
 	IconCheck as Check,
 	IconCopy as Copy,
@@ -280,6 +280,7 @@ function RecoverRouteComponent() {
 							>
 								<SecretInput
 									id="recoveryKey"
+									label={m.auth_recover_form_recovery_key_label()}
 									placeholder={m.auth_recover_form_recovery_key_placeholder()}
 									value={recoveryKey}
 									onChange={(e) => setRecoveryKey(e.target.value.toUpperCase())}
@@ -307,6 +308,7 @@ function RecoverRouteComponent() {
 							>
 								<SecretInput
 									id="newPassword"
+									label={m.auth_recover_form_password_new_label()}
 									value={newPassword}
 									onChange={(e) => setNewPassword(e.target.value)}
 									placeholder={m.auth_recover_form_password_new_placeholder()}
@@ -319,6 +321,7 @@ function RecoverRouteComponent() {
 							>
 								<SecretInput
 									id="confirmPassword"
+									label={m.auth_recover_form_password_confirm_label()}
 									value={confirmPassword}
 									onChange={(e) => setConfirmPassword(e.target.value)}
 									placeholder={m.auth_recover_form_password_confirm_placeholder()}
@@ -486,14 +489,14 @@ function NewSecretKey({
 	};
 
 	const copySecretKey = async () => {
-		try {
-			await navigator.clipboard.writeText(secretKey);
-			setHasCopiedKey(true);
-			toast.success(m.auth_recover_toast_secret_key_copied());
-			setTimeout(() => setHasCopiedKey(false), 2000);
-		} catch {
-			toast.error(m.auth_recover_toast_copy_failed());
-		}
+		const isCopied = await copyWithToast(
+			secretKey,
+			m.auth_recover_kit_entry_secret_key_label(),
+			m,
+		);
+		if (!isCopied) return;
+		setHasCopiedKey(true);
+		setTimeout(() => setHasCopiedKey(false), 2000);
 	};
 
 	return (
@@ -524,6 +527,9 @@ function NewSecretKey({
 						size="icon"
 						className="h-8 w-8 shrink-0"
 						onClick={copySecretKey}
+						aria-label={m.vaults_detail_items_detail_action_copy_field({
+							label: m.auth_recover_kit_entry_secret_key_label(),
+						})}
 					>
 						{hasCopiedKey ? <Check size={14} /> : <Copy size={14} />}
 					</Button>

@@ -7,8 +7,6 @@ import type {
 	SecureNoteDisplayData,
 	TotpDisplayData,
 } from "@bittery/shared/types";
-import type { CompiledMessages } from "@bittery/i18n";
-import { type CopyWithToastOptions, copyWithToast } from "../../clipboard";
 
 export type {
 	CreditCardDisplayData,
@@ -51,28 +49,4 @@ export interface CategoryDetailProps<T> {
 	availableTags?: string[];
 	isUpdatingTags?: boolean;
 	onOpenUrl?: (url: string) => void;
-}
-
-export function handleCopy(
-	text: string | null | undefined,
-	label: string,
-	m: CompiledMessages,
-	options: Pick<
-		CopyWithToastOptions,
-		"autoClearMs" | "showAutoClearMessage"
-	> = {},
-) {
-	const autoClearMs = options.autoClearMs ?? 30000;
-	const showAutoClearMessage = options.showAutoClearMessage ?? true;
-
-	return copyWithToast(text, label, {
-		autoClearMs,
-		showAutoClearMessage,
-		successMessage:
-			showAutoClearMessage && autoClearMs > 0
-				? m.vaults_detail_items_copy_toast_success_auto_clear({ label })
-				: m.vaults_detail_items_copy_toast_success({ label }),
-		emptyErrorMessage: m.vaults_detail_items_copy_toast_empty({ label }),
-		copyErrorMessage: m.vaults_detail_items_copy_toast_failed(),
-	});
 }
