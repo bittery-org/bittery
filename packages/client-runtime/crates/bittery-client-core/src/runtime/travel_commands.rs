@@ -77,7 +77,7 @@ impl Runtime {
     ) -> Result<RuntimeResponse, RuntimeError> {
         self.ensure_open()?;
         let execution = self.account_execution_lock(&account_id)?;
-        let _execution = execution.lock().await;
+        let execution = execution.lock().await;
         let mut command = self.begin_travel_command(&account_id).await?;
         let mut renewal = outcome::OutcomeResolutionAuthBudget::default();
         let policy = self
@@ -89,7 +89,8 @@ impl Runtime {
                 &mut renewal,
             )
             .await;
-        self.finish_travel_command(command, policy, |_| true).await
+        self.finish_travel_command(command, execution, policy, |_| true)
+            .await
     }
 
     pub(super) async fn change_travel_mode_selection(
@@ -106,7 +107,7 @@ impl Runtime {
             return Err(denied("Enabling Travel mode requires a selected Vault"));
         }
         let execution = self.account_execution_lock(&account_id)?;
-        let _execution = execution.lock().await;
+        let execution = execution.lock().await;
         let mut command = self.begin_travel_command(&account_id).await?;
         let is_enabled = command
             .state
@@ -145,7 +146,7 @@ impl Runtime {
         let policy = self
             .settle_travel_answer(&mut command, answer, cancellation)
             .await;
-        self.finish_travel_command(command, policy, |policy| {
+        self.finish_travel_command(command, execution, policy, |policy| {
             policy.enabled == (action == TravelSelectionAction::Enable)
                 && policy.hidden_vault_ids.len() == hidden_vault_ids.len()
                 && hidden_vault_ids
@@ -163,7 +164,7 @@ impl Runtime {
     ) -> Result<RuntimeResponse, RuntimeError> {
         self.ensure_open()?;
         let execution = self.account_execution_lock(&account_id)?;
-        let _execution = execution.lock().await;
+        let execution = execution.lock().await;
         let mut command = self.begin_travel_command(&account_id).await?;
         let quick = self
             .platform_storage
@@ -204,7 +205,7 @@ impl Runtime {
         let policy = self
             .settle_travel_answer(&mut command, answer, cancellation)
             .await;
-        self.finish_travel_command(command, policy, |policy| !policy.enabled)
+        self.finish_travel_command(command, execution, policy, |policy| !policy.enabled)
             .await
     }
 
@@ -240,9 +241,11 @@ impl Runtime {
         }
     }
 
+    /// Answers only when no host holds anything of a hidden Vault any more.
     async fn finish_travel_command(
         &self,
         command: TravelCommand<'_>,
+        execution: tokio::sync::MutexGuard<'_, ()>,
         policy: Result<VerifiedTravelModePolicy, RuntimeError>,
         is_what_was_asked: impl FnOnce(&VerifiedTravelModePolicy) -> bool,
     ) -> Result<RuntimeResponse, RuntimeError> {
@@ -276,6 +279,10 @@ impl Runtime {
             }
             Err(error) => return Err(error),
         };
+        drop(execution);
+        self.foreground_attachments
+            .ended_work_is_gone(&account_id)
+            .await;
         Ok(RuntimeResponse::TravelMode { account_id, result })
     }
 }

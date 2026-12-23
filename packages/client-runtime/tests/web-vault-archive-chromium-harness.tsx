@@ -223,14 +223,15 @@ async function captureEncryptedAuthority() {
 	);
 	if (!validateReplicaPersistenceResponse(loaded) || loaded.type !== "loaded")
 		throw new Error("Missing fixture authority");
-	return {
-		vaults: loaded.rows
-			.filter((row) => row.store === "authorityVaults")
-			.map((row) => JSON.parse(row.payloadJson)),
-		items: loaded.rows
-			.filter((row) => row.store === "authorityItems")
-			.map((row) => JSON.parse(row.payloadJson)),
-	};
+	const rows = (kind: "vault" | "item") =>
+		loaded.rows
+			.filter((row) => row.kind === kind)
+			.map((row) => {
+				// What this Device noted about the key is not part of the Server's answer.
+				const { confirmedFrom: _, ...sent } = JSON.parse(row.payload);
+				return sent;
+			});
+	return { vaults: rows("vault"), items: rows("item") };
 }
 function queueAction(kind: "start" | "download") {
 	activeTaskSettled = false;

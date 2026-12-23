@@ -148,16 +148,19 @@ async fn an_export_ends_when_travel_mode_hides_its_vault() {
             .unwrap(),
         ),
     }));
-    setup
-        .runtime
-        .request(
-            RuntimeRequest::RefreshTravelMode {
-                account_id: setup.account.clone(),
-            },
-            RequestCancellation::new(),
-        )
-        .await
-        .unwrap();
+    let refresh = tokio::spawn({
+        let runtime = setup.runtime.clone();
+        let account_id = setup.account.clone();
+        async move {
+            runtime
+                .request(
+                    RuntimeRequest::RefreshTravelMode { account_id },
+                    RequestCancellation::new(),
+                )
+                .await
+        }
+    });
+    permit(&sink.retired).await;
     assert_eq!(
         *sink.controls.lock().unwrap(),
         vec![crate::ObservationControl::VaultExportRetired {
@@ -181,8 +184,13 @@ async fn an_export_ends_when_travel_mode_hides_its_vault() {
     assert!(unaffected.0.lock().unwrap().iter().any(|projection| matches!(projection,
         RuntimeProjection::Items(items) if items.vaults.iter().any(|vault| vault.vault_id == "vault-2"))));
     // Real host ACK follows disposal of the frozen snapshot, ZIP builder and ready output.
+    assert!(
+        !refresh.is_finished(),
+        "the host still holds the plaintext of a hidden Vault"
+    );
     sink.snapshots.lock().unwrap().clear();
     handle.close();
+    refresh.await.unwrap().unwrap();
     assert_eq!(sink.controls.lock().unwrap().len(), 1);
     assert!(handle.begin_vault_export_output().is_err());
     setup.runtime.close().await;
@@ -377,20 +385,23 @@ async fn an_export_of_a_waiting_move_ends_when_its_source_is_hidden() {
             .unwrap(),
         ),
     }));
-    setup
-        .runtime
-        .request(
-            RuntimeRequest::RefreshTravelMode {
-                account_id: setup.account.clone(),
-            },
-            RequestCancellation::new(),
-        )
-        .await
-        .unwrap();
+    let refresh = tokio::spawn({
+        let runtime = setup.runtime.clone();
+        let account_id = setup.account.clone();
+        async move {
+            runtime
+                .request(
+                    RuntimeRequest::RefreshTravelMode { account_id },
+                    RequestCancellation::new(),
+                )
+                .await
+        }
+    });
     permit(&sink.retired).await;
     assert!(handle.begin_vault_export_output().is_err());
     sink.snapshots.lock().unwrap().clear();
     handle.close();
+    refresh.await.unwrap().unwrap();
     assert_eq!(
         setup
             .runtime

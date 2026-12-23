@@ -44,7 +44,8 @@ pub(super) struct ForegroundAttachmentRegistry {
 #[derive(Default)]
 struct RegistryState {
     scopes: HashMap<ScopeKey, Arc<ForegroundAttachmentScope>>,
-    /// Cancelled because the visible Vaults changed. Lock still waits until they are gone.
+    /// Cancelled because the visible Vaults changed. Lock and a Travel command wait until they are
+    /// gone.
     ended: Vec<(AccountId, Arc<ForegroundAttachmentScope>)>,
     invitation_leases: HashMap<String, InvitationContinuationLease>,
     account_fences: HashMap<AccountId, usize>,
@@ -462,6 +463,23 @@ impl ForegroundAttachmentRegistry {
         };
         cancel_scopes(&scopes);
         notify_retirement(&scopes);
+    }
+
+    /// Waits until the hosts gave back everything that `end_running_work` ended, such as the file of
+    /// an Export. The caller must not hold Account execution, because such work may need it to end.
+    pub(super) async fn ended_work_is_gone(&self, account_id: &AccountId) {
+        let ended: Vec<_> = {
+            let registry = self
+                .state
+                .lock()
+                .expect("foreground Attachment registry lock poisoned");
+            let ended = registry.ended.iter();
+            ended
+                .filter(|(account, _)| account == account_id)
+                .map(|(_, scope)| Arc::clone(scope))
+                .collect()
+        };
+        drain_scopes(&ended).await;
     }
 
     pub(super) fn begin_account_retirement(
