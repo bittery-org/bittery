@@ -2,7 +2,7 @@ import type { RuntimeClient } from "@bittery/client-runtime/client";
 
 type Client = Pick<
 	RuntimeClient,
-	"session" | "recheckDevice" | "recordActivity"
+	"session" | "recheckDevice" | "networkReturned" | "recordActivity"
 >;
 
 /** Core needs no more than this to tell use from no use. The shortest time is one minute. */
@@ -42,6 +42,10 @@ export function keepTabCurrent(
 	// The next change or the next return asks again, so a failure needs no answer here.
 	const recheckSoon = () => void recheck().catch(() => {});
 	onChangeInAnotherTab(recheckSoon);
+
+	window.addEventListener("online", () => {
+		void client.networkReturned().catch(() => {});
+	});
 
 	const isUnlocked = () => client.session().getSnapshot().state === "unlocked";
 	document.addEventListener("visibilitychange", () => {

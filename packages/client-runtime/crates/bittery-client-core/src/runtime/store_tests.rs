@@ -615,10 +615,7 @@ async fn a_refresh_of_a_locked_account_keeps_what_waiting_work_needs() {
         }
         device.lock().await;
         device.server.change(|state| state.offline = false);
-        let _ = device
-            .runtime
-            .bootstrap_account(&account(), RequestCancellation::new())
-            .await;
+        let _ = device.runtime.fetch_here(&account()).await;
 
         device.unlock().await;
         device.wait_a_while().await;

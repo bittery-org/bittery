@@ -19,7 +19,6 @@ function account(accountId: string): AccountStatus {
 	return {
 		accountId,
 		access: "unlocked",
-		failure: null,
 		replicaRevision: "1",
 		unlockCapabilities: { password: false, desktop: false, signIn: false },
 		displayIdentity: { ...identity, email: `${accountId}@example.test` },

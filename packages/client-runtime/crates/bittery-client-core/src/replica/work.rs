@@ -18,6 +18,10 @@ pub(crate) struct OperationRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accepted_as: Option<String>,
     pub accepted_at: String,
+    /// The order in which the person made the changes of this Account. It stays when work is sealed
+    /// again.
+    #[serde(with = "decimal_u64")]
+    pub position: u64,
     pub kind: OperationKind,
     pub target: ResourceRef,
     pub request: ImmutableHttpRequest,
@@ -34,7 +38,6 @@ pub(crate) struct OperationRecord {
     /// The final answer. The row stays until the person decides what happens to it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rejected: Option<RejectionCode>,
-    pub scheduling: OperationSchedulingState,
 }
 
 /// The closed set of changes that are stored before they are sent.
@@ -106,18 +109,17 @@ pub(crate) struct SealedUnder {
     pub encrypted_vault_key: String,
 }
 
-/// There is no attempt limit. Only an answer of the Server ends accepted work.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// Accepted work that the Server applied. Its row is gone, and a host may still wait for the answer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct OperationSchedulingState {
-    #[serde(with = "decimal_u64")]
-    pub attempt_count: u64,
-    /// The next attempt starts no earlier. Zero means now.
-    #[serde(with = "decimal_u64")]
-    pub not_before_ms: u64,
+pub(crate) struct AppliedOperation {
+    pub given_id: String,
+    pub kind: OperationKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub imported_count: Option<u16>,
 }
 
-/// Every reason the Server gives for refusing accepted work, in its own spelling.
+/// Why accepted work was refused, in the spelling of the Server.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum RejectionCode {
@@ -139,6 +141,8 @@ pub(crate) enum RejectionCode {
     TeamMembershipRequired,
     VaultSharingEntitlementDenied,
     SharedVaultLimitReached,
+    /// The Server took none of it and gave no reason of its own.
+    Refused,
 }
 
 impl ResourceRef {

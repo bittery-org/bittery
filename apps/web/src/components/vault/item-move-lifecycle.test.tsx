@@ -117,7 +117,6 @@ for (const departure of ["projection", "lock", "account", "unmount"] as const)
 						{
 							accountId,
 							access,
-							failure: null,
 							replicaRevision: "1",
 							unlockCapabilities: {
 								password: false,

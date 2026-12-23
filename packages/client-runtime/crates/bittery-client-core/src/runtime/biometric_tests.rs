@@ -43,7 +43,6 @@ impl crate::BiometricPort for TestBiometry {
 #[derive(Default)]
 struct OfflineTravel {
     strict: AtomicBool,
-    allow_account_refresh: AtomicBool,
     responses: Mutex<VecDeque<String>>,
 }
 #[async_trait]
@@ -57,11 +56,7 @@ impl SerializedHttpExecutor for OfflineTravel {
                 "biometrics must not create or refresh a Session"
             );
             let url = request["url"].as_str().unwrap();
-            assert!(
-                url.ends_with("/travel-mode")
-                    || (self.allow_account_refresh.load(Ordering::SeqCst)
-                        && url.ends_with("/users/me"))
-            );
+            assert!(url.ends_with("/travel-mode"));
         }
         Ok(self
             .responses
@@ -1068,8 +1063,10 @@ async fn device_setup_conversion_uses_the_existing_plaintext_delivery_drain() {
 #[tokio::test]
 async fn password_unlock_all_rechecks_its_captured_scope_after_waiting_for_execution() {
     let (runtime, platform, _) = biometric_harness().await;
-    let lock = runtime.account_execution_lock(&"account-1".into()).unwrap();
-    let guard = lock.lock().await;
+    let account_id = AccountId::from("account-1");
+    let nobody = RequestCancellation::new();
+    let other = runtime.begin_signing_in(&account_id, &nobody);
+    let guard = other.await.unwrap();
     let mut request = Box::pin(runtime.request(
         RuntimeRequest::QuickUnlockAccounts {
             account_ids: vec!["account-1".into()],
@@ -1191,8 +1188,8 @@ async fn inactivity_uses_selected_account_never_and_preserves_preferences_across
 async fn inactivity_driver_survives_observer_detach_and_stops_with_runtime_owner() {
     let clock = Arc::new(BiometricClock(AtomicU64::new(NOW_MS)));
     let http = Arc::new(OfflineTravel::default());
-    http.allow_account_refresh.store(true, Ordering::SeqCst);
-    let (runtime, _, _) = biometric_harness_with_clock(http, clock.clone()).await;
+    let (runtime, _, _) = biometric_harness_with_clock(http.clone(), clock.clone()).await;
+    http.strict.store(false, Ordering::SeqCst);
     biometric_request(
         &runtime,
         RuntimeRequest::RecordActivity {
@@ -1207,11 +1204,11 @@ async fn inactivity_driver_survives_observer_detach_and_stops_with_runtime_owner
             Arc::new(Sink::default()),
         )
         .unwrap();
-    let driver = tokio::spawn(runtime.clone().run_operation_dispatch());
+    let driver = tokio::spawn(runtime.clone().run_background_work());
     tokio::task::yield_now().await;
     observer.close();
     clock.0.store(NOW_MS + 600_000, Ordering::SeqCst);
-    runtime.wake_dispatch();
+    runtime.wake_workers();
     tokio::time::timeout(std::time::Duration::from_secs(2), async {
         while runtime_status(&runtime).accounts[0].access != AccountAccessState::Locked {
             tokio::task::yield_now().await;

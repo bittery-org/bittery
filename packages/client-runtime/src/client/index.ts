@@ -814,6 +814,8 @@ export interface RuntimeClient {
 	): Promise<number>;
 	/** Decides again what this page may show, by the clock and by what is stored now. */
 	recheckDevice(options?: RuntimeCallOptions): Promise<RuntimeDeviceRecheck>;
+	/** The browser is online again, so whatever waits for its next attempt goes at once. */
+	networkReturned(options?: RuntimeCallOptions): Promise<void>;
 	/** Destroys every Account and all Runtime state on this Device. Irreversible. */
 	wipe(options?: RuntimeCallOptions): Promise<RuntimeTeardown>;
 	/** What each Account would lose in a reset. Works while local data cannot be read. */
@@ -1418,6 +1420,13 @@ export function createRuntimeClient(
 				callOptions,
 			);
 			return { restartRequired, behind };
+		},
+		async networkReturned(callOptions) {
+			await call(
+				{ type: "networkReturned" },
+				"networkReturnNoted",
+				callOptions,
+			);
 		},
 		async wipe(callOptions) {
 			return teardownOutcome(

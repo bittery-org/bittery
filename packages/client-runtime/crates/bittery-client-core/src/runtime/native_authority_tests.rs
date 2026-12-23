@@ -35,7 +35,10 @@ impl crate::http_transport::SerializedHttpExecutor for InitialNativePolicyHttp {
             method: &'a str,
             url: &'a str,
         }
-        let target: Target<'_> = serde_json::from_str(&request).unwrap();
+        // It has no event stream.
+        let Ok(target) = serde_json::from_str::<Target<'_>>(&request) else {
+            return Ok(json!({ "type": "networkFailure" }).to_string());
+        };
         if target.method == "GET" && target.url.ends_with("/travel-mode") {
             let policy = self.policy.lock().unwrap().clone();
             if let Some(policy) = policy {
@@ -199,6 +202,11 @@ async fn existing_account_transfer_preserves_independent_session_and_pending_sql
     destination.runtime.edit_account(&account, |state| {
         state.accept(pending.clone()).unwrap();
     });
+    let accepted = destination.runtime.require_snapshot(&account).unwrap();
+    let pending = accepted
+        .operation("accepted-before-transfer")
+        .unwrap()
+        .clone();
     let source_control = source.runtime.native_authority();
     let destination_control = destination.runtime.native_authority();
     let crate::NativeAuthorityResponse::Source {
@@ -276,76 +284,6 @@ async fn existing_account_transfer_preserves_independent_session_and_pending_sql
         effective.provenance,
         crate::platform_storage::SessionProvenance::Borrowed { .. }
     ));
-    let renewed = destination
-        .runtime
-        .store_renewed_effective_session(
-            &effective,
-            crate::server_contract::RefreshSessionResponse {
-                token: "desktop-S2-renewed".into(),
-                session_id: "S2-renewed".into(),
-                expires_at: "2030-01-02T00:00:00Z".into(),
-            },
-        )
-        .await
-        .unwrap();
-    assert_eq!(renewed.token.as_ref(), "desktop-S2-renewed");
-    assert_eq!(
-        destination
-            .runtime
-            .effective_session(&account, &incarnation)
-            .await
-            .unwrap()
-            .unwrap()
-            .token
-            .as_ref(),
-        "desktop-S2-renewed"
-    );
-    let mut invalid_replacement = renewed.clone();
-    invalid_replacement.provenance = crate::platform_storage::SessionProvenance::Independent;
-    assert!(destination
-        .runtime
-        .replace_borrowed_session(&renewed, invalid_replacement)
-        .is_err());
-    let mut invalid_replacement = renewed.clone();
-    invalid_replacement.account_id = AccountId::from("another-account");
-    assert!(destination
-        .runtime
-        .replace_borrowed_session(&renewed, invalid_replacement)
-        .is_err());
-    let mut invalid_replacement = renewed.clone();
-    invalid_replacement.incarnation = Incarnation::from("replacement-generation");
-    assert!(destination
-        .runtime
-        .replace_borrowed_session(&renewed, invalid_replacement)
-        .is_err());
-    let mut newer = renewed.clone();
-    newer.token = "desktop-S2-newer".to_owned().into();
-    destination
-        .runtime
-        .replace_borrowed_session(&renewed, newer)
-        .unwrap();
-    let stale_refresh = destination
-        .runtime
-        .store_renewed_effective_session(
-            &renewed,
-            crate::server_contract::RefreshSessionResponse {
-                token: "late-desktop-S2-refresh".into(),
-                session_id: "late-S2".into(),
-                expires_at: "2030-01-03T00:00:00Z".into(),
-            },
-        )
-        .await;
-    assert_eq!(
-        stale_refresh.err().unwrap().code,
-        RuntimeErrorCode::Cancelled
-    );
-    let current = destination
-        .runtime
-        .effective_session(&account, &incarnation)
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(current.token.as_ref(), "desktop-S2-newer");
     let stored = destination
         .runtime
         .platform_storage
@@ -387,7 +325,6 @@ async fn existing_account_transfer_preserves_independent_session_and_pending_sql
         panic!("unexpected unlock response")
     };
     assert_eq!(accounts.len(), 1);
-    assert_eq!(accounts[0].failure, None);
     let standalone = destination
         .runtime
         .effective_session(&account, &incarnation)
@@ -1083,7 +1020,7 @@ async fn native_retirement_intent_discards_borrowed_material_even_if_caller_drop
                 .is_err(),
             "pending native retirement must reject a previously prepared key publication"
         );
-        let driver = tokio::spawn(destination.runtime.clone().run_operation_dispatch());
+        let driver = tokio::spawn(destination.runtime.clone().run_background_work());
         drop(held);
         tokio::time::timeout(std::time::Duration::from_secs(5), async {
             while destination
@@ -1201,7 +1138,7 @@ async fn later_native_retirement_progresses_while_another_account_is_still_drain
     })
     .await;
     drop(retiring_first);
-    let driver = tokio::spawn(destination.runtime.clone().run_operation_dispatch());
+    let driver = tokio::spawn(destination.runtime.clone().run_background_work());
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
         while !destination
             .runtime
@@ -2256,16 +2193,14 @@ async fn desktop_attach_after_quick_unlock_preflight_fences_final_local_publicat
         .require_native_local_unlock_allowed(&account)
         .unwrap();
     let snapshot = destination.runtime.require_snapshot(&account).unwrap();
-    let execution = destination
-        .runtime
-        .account_execution_lock(&account)
-        .unwrap();
-    let guard = execution.lock().await;
     let pause = Pause::new(PersistenceStep::CurrentSession);
     destination.platform.pause_at(pause.clone());
+    let nobody = RequestCancellation::new();
+    let signing_in = destination.runtime.begin_signing_in(&account, &nobody);
+    let signing_in = signing_in.await.unwrap();
     let unlock = destination
         .runtime
-        .commit_quick_unlock(snapshot, prepared, guard);
+        .commit_quick_unlock(snapshot, prepared, signing_in);
     tokio::pin!(unlock);
     tokio::select! {
         result = &mut unlock => panic!("unlock completed before held Session write: {result:?}"),

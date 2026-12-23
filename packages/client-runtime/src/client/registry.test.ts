@@ -272,8 +272,6 @@ test("Operations observations share identity, isolate Accounts and retain termin
 				{
 					operationId: "import-1",
 					kind: "importItems",
-					attemptCount: "1",
-					nextAttemptAtMs: "1000",
 					resolution: "pending",
 					importedCount: null,
 					rejectionCode: null,
@@ -292,8 +290,6 @@ test("Operations observations share identity, isolate Accounts and retain termin
 				{
 					operationId: "import-1",
 					kind: "importItems",
-					attemptCount: null,
-					nextAttemptAtMs: null,
 					resolution: "applied",
 					importedCount: 200,
 					rejectionCode: null,

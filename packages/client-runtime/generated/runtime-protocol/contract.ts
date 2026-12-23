@@ -202,6 +202,8 @@ type: "travelMode"
 } | {
 type: "activityRecorded"
 } | {
+type: "networkReturnNoted"
+} | {
 /**
  * This Runtime was busy with an Account that has newer data. Ask again soon.
  */
@@ -389,7 +391,7 @@ lastVerifiedPolicy: (TravelModePolicy | null)
 type: "uncertain"
 })
 export type TravelModeEnforcement = ("unverified" | "ready" | "refreshing")
-export type RuntimeErrorCode = (("RECIPIENT_KEY_UNVERIFIED" | "RECIPIENT_KEY_CHANGED" | "RECIPIENT_FINGERPRINT_MISMATCH" | "RUNTIME_CLOSED" | "CANCELLED" | "ACCOUNT_MISSING" | "ACCOUNT_ALREADY_INSTALLED" | "ACCOUNT_FAILED" | "AUTHENTICATION_REQUIRED" | "AUTHENTICATION_UNAVAILABLE" | "CREDENTIAL_UNAVAILABLE" | "STORAGE_UNAVAILABLE" | "RETRYABLE_TRANSPORT" | "VERSION_EVIDENCE_UNAVAILABLE" | "AUTHORITY_MISSING" | "ACCESS_DENIED" | "READ_ONLY" | "QUOTA_EXCEEDED" | "SIZE_REJECTED" | "SOURCE_FAILURE" | "SINK_FAILURE" | "INVARIANT_VIOLATION") | "CREDENTIALS_REJECTED" | "ACCOUNT_DELETED" | "NOT_APPLIED" | "OUTCOME_UNKNOWN" | "CONNECTION_REQUIRED" | "VAULT_KEY_SUPERSEDED")
+export type RuntimeErrorCode = (("RECIPIENT_KEY_UNVERIFIED" | "RECIPIENT_KEY_CHANGED" | "RECIPIENT_FINGERPRINT_MISMATCH" | "RUNTIME_CLOSED" | "CANCELLED" | "ACCOUNT_MISSING" | "ACCOUNT_ALREADY_INSTALLED" | "AUTHENTICATION_REQUIRED" | "AUTHENTICATION_UNAVAILABLE" | "CREDENTIAL_UNAVAILABLE" | "STORAGE_UNAVAILABLE" | "RETRYABLE_TRANSPORT" | "VERSION_EVIDENCE_UNAVAILABLE" | "AUTHORITY_MISSING" | "ACCESS_DENIED" | "READ_ONLY" | "QUOTA_EXCEEDED" | "SIZE_REJECTED" | "SOURCE_FAILURE" | "SINK_FAILURE" | "INVARIANT_VIOLATION") | "CREDENTIALS_REJECTED" | "ACCOUNT_DELETED" | "NOT_APPLIED" | "OUTCOME_UNKNOWN" | "CONNECTION_REQUIRED" | "VAULT_KEY_SUPERSEDED")
 export type BiometricFailure = ("unavailable" | "notEnrolled" | "notEnabled" | "passwordRequired" | "cancelled" | "failed" | "lockedOut" | "accountChanged" | "travelUnverified" | "storageUnavailable")
 export type BiometricKind = ("touchId" | "faceId" | "windowsHello" | "fingerprint" | "face" | "other")
 export type OperationProjectionKind = ("createVault" | "updateVault" | "deleteVault" | "createItem" | "updateItem" | "setItemFavorite" | "trashItem" | "restoreItem" | "moveItem" | "permanentlyDeleteItem" | "importItems")
@@ -780,6 +782,8 @@ kind: ActivityKind
 type: "recordActivity"
 } | {
 type: "recheckDevice"
+} | {
+type: "networkReturned"
 } | {
 accountId: string
 type: "deviceSetup"
@@ -1585,6 +1589,10 @@ accountId: string
 items: ItemProjection[]
 replicaRevision: string
 /**
+ * Items that no key of this Device opens, although everything here is up to date.
+ */
+unreadable?: UnreadableItem[]
+/**
  * The Vaults these Items live in, so a host can name one and can tell a reader from a
  * writer without asking a second source. Present for the first slice's create affordance;
  * full Vault metadata still belongs to the read path that owns it.
@@ -1673,6 +1681,13 @@ lockEpoch: string
 vaultId: string
 }
 /**
+ * An Item that a person may delete, and of which nothing can be shown.
+ */
+export interface UnreadableItem {
+itemId: string
+vaultId: string
+}
+/**
  * Non-secret progress of accepted Operations. An applied one is named until the Runtime ends.
  */
 export interface OperationsProjection {
@@ -1681,13 +1696,8 @@ operations: OperationProjection[]
 replicaRevision: string
 }
 export interface OperationProjection {
-/**
- * Only for work that still waits.
- */
-attemptCount: (string | null)
 importedCount: (number | null)
 kind: OperationProjectionKind
-nextAttemptAtMs: (string | null)
 operationId: string
 rejectionCode: (string | null)
 resolution: OperationResolution
@@ -1702,7 +1712,6 @@ export interface AccountStatus {
 access: AccountAccessState
 accountId: string
 displayIdentity?: (AccountDisplayIdentity | null)
-failure: (RuntimeErrorCode | null)
 /**
  * Unsent changes that could not be read any more, until the person has seen the notice.
  */

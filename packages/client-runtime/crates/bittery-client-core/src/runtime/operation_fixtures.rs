@@ -98,6 +98,8 @@ impl DeviceTimer for TestTimer {
         if self.hold.load(Ordering::SeqCst) {
             self.released.notified().await;
         } else {
+            // Whatever else is ready goes first, or a loop that only waits would never let go.
+            tokio::task::yield_now().await;
             self.clock.advance(milliseconds);
         }
     }
@@ -182,10 +184,6 @@ impl PlainReplica {
         self.pending_commit_failures
             .fetch_add(count, Ordering::SeqCst);
     }
-
-    pub(super) fn failed_commits(&self) -> usize {
-        self.failed_commits.load(Ordering::SeqCst)
-    }
 }
 
 #[async_trait]
@@ -238,13 +236,6 @@ impl RecordedRequest {
 #[derive(Clone, Copy)]
 pub(super) enum Fault {
     NetworkFailure,
-    Status(u16),
-}
-
-#[derive(Clone)]
-pub(super) enum RefreshBehavior {
-    Renews(&'static str),
-    Unauthorized,
 }
 
 /// What the Server retained for one `(User, Operation ID)`. Final only, exactly like the real row.
@@ -318,7 +309,6 @@ pub(super) struct FakeServer {
     /// Drops the create response *after* the Server committed, which is response loss.
     pub(super) lose_responses: AtomicUsize,
     pub(super) accepted_tokens: Mutex<Vec<String>>,
-    pub(super) refresh: Mutex<RefreshBehavior>,
     pub(super) create_calls: AtomicUsize,
     pub(super) share_calls: AtomicUsize,
     pub(super) created_share_links: Mutex<Vec<String>>,
@@ -346,7 +336,6 @@ impl FakeServer {
             rejections: Mutex::new(VecDeque::new()),
             lose_responses: AtomicUsize::new(0),
             accepted_tokens: Mutex::new(vec![FIRST_TOKEN.to_owned()]),
-            refresh: Mutex::new(RefreshBehavior::Unauthorized),
             create_calls: AtomicUsize::new(0),
             share_calls: AtomicUsize::new(0),
             created_share_links: Mutex::new(Vec::new()),
@@ -363,10 +352,6 @@ impl FakeServer {
         self.faults.lock().unwrap().extend(faults);
     }
 
-    pub(super) fn script_item_faults(&self, faults: impl IntoIterator<Item = Fault>) {
-        self.item_faults.lock().unwrap().extend(faults);
-    }
-
     pub(super) fn reject_next(&self, code: &'static str) {
         self.rejections.lock().unwrap().push_back(code);
     }
@@ -380,26 +365,8 @@ impl FakeServer {
         self.lose_responses.fetch_add(1, Ordering::SeqCst);
     }
 
-    pub(super) fn creates(&self) -> usize {
-        self.create_calls.load(Ordering::SeqCst)
-    }
-
     pub(super) fn shares(&self) -> usize {
         self.share_calls.load(Ordering::SeqCst)
-    }
-
-    pub(super) fn outcome_lookups(&self) -> usize {
-        self.outcome_calls.load(Ordering::SeqCst)
-    }
-
-    pub(super) fn create_requests(&self) -> Vec<RecordedRequest> {
-        self.requests
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|request| request.method == "PUT")
-            .cloned()
-            .collect()
     }
 
     pub(super) fn existing_item_mutation_requests(&self) -> Vec<RecordedRequest> {
@@ -413,15 +380,6 @@ impl FakeServer {
                     && !request.url.ends_with("/share-links")
             })
             .cloned()
-            .collect()
-    }
-
-    pub(super) fn created_items(&self) -> Vec<String> {
-        self.created_items
-            .lock()
-            .unwrap()
-            .iter()
-            .map(|item| item.id.clone())
             .collect()
     }
 
@@ -445,7 +403,6 @@ impl FakeServer {
         if let Some(fault) = self.faults.lock().unwrap().pop_front() {
             return match fault {
                 Fault::NetworkFailure => json!({ "type": "networkFailure" }),
-                Fault::Status(status) => completed(status, b"{}".to_vec()),
             };
         }
         let Some(operation_id) = request.header("idempotency-key") else {
@@ -525,7 +482,6 @@ impl FakeServer {
         if let Some(fault) = self.faults.lock().unwrap().pop_front() {
             return match fault {
                 Fault::NetworkFailure => json!({ "type": "networkFailure" }),
-                Fault::Status(status) => completed(status, b"{}".to_vec()),
             };
         }
         let Some(operation_id) = request.header("idempotency-key") else {
@@ -604,7 +560,6 @@ impl FakeServer {
         if let Some(fault) = self.faults.lock().unwrap().pop_front() {
             return match fault {
                 Fault::NetworkFailure => json!({ "type": "networkFailure" }),
-                Fault::Status(status) => completed(status, b"{}".to_vec()),
             };
         }
         let Some(operation_id) = request.header("idempotency-key") else {
@@ -808,7 +763,6 @@ impl FakeServer {
         if let Some(fault) = self.outcome_faults.lock().unwrap().pop_front() {
             return match fault {
                 Fault::NetworkFailure => json!({ "type": "networkFailure" }),
-                Fault::Status(status) => completed(status, b"{}".to_vec()),
             };
         }
         let operation_id = request.url.rsplit('/').next().unwrap();
@@ -827,7 +781,6 @@ impl FakeServer {
         if let Some(fault) = self.item_faults.lock().unwrap().pop_front() {
             return match fault {
                 Fault::NetworkFailure => json!({ "type": "networkFailure" }),
-                Fault::Status(status) => completed(status, b"{}".to_vec()),
             };
         }
         let item_id = request.url.rsplit('/').next().unwrap();
@@ -879,32 +832,6 @@ impl FakeServer {
         )
     }
 
-    /// Publishes the `operation_resolved` event the real Server writes in the same transaction.
-    pub(super) fn script_operation_event(&self, operation_id: &str, cursor: &str) {
-        self.sync_events.lock().unwrap().push(json!({
-            "id": cursor,
-            "type": "operation_resolved",
-            "entityType": "operation",
-            "entityId": operation_id,
-            "userId": self.user_id,
-            "vaultId": null,
-            "clientId": null,
-            "metadata": null,
-            "timestamp": "1700000000000",
-            "version": 1,
-        }));
-        *self.sync_cursor.lock().unwrap() = Some(cursor.to_owned());
-    }
-
-    pub(super) fn script_sync_page(&self, events: Vec<Value>, cursor: &str, has_more: bool) {
-        self.sync_pages.lock().unwrap().push_back(json!({
-            "events": events,
-            "cursor": { "id": cursor },
-            "hasMore": has_more,
-            "requiresFullRefresh": false,
-        }));
-    }
-
     pub(super) fn handle_sync_changes(&self, request: &RecordedRequest) -> Value {
         if !self.authorized(request) {
             return completed(401, b"{}".to_vec());
@@ -931,32 +858,30 @@ impl FakeServer {
         )
     }
 
-    pub(super) fn handle_refresh(&self, request: &RecordedRequest) -> Value {
+    /// It knows no Session that could be renewed.
+    pub(super) fn handle_refresh(&self) -> Value {
         self.refresh_calls.fetch_add(1, Ordering::SeqCst);
-        match self.refresh.lock().unwrap().clone() {
-            RefreshBehavior::Unauthorized => completed(401, b"{}".to_vec()),
-            RefreshBehavior::Renews(token) => {
-                let _ = request;
-                self.accepted_tokens.lock().unwrap().push(token.to_owned());
-                completed(
-                    200,
-                    serde_json::to_vec(&json!({
-                        "token": token,
-                        "sessionId": "session-1",
-                        "expiresAt": "2099-01-01T00:00:00Z",
-                    }))
-                    .unwrap(),
-                )
-            }
-        }
+        completed(401, b"{}".to_vec())
     }
 }
 
+/// A refusal without a reason of its own carries the problem that the real Server writes.
 pub(super) fn completed(status: u16, body: Vec<u8>) -> Value {
+    let has_reason =
+        serde_json::from_slice::<Value>(&body).is_ok_and(|body| body["code"].is_string());
+    if status >= 400 && !has_reason {
+        let code = match status {
+            401 => "UNAUTHORIZED",
+            403 => "FORBIDDEN",
+            404 => "NOT_FOUND",
+            _ => "INTERNAL_ERROR",
+        };
+        return super::test_server::problem(status, code);
+    }
     json!({
         "type": "completed",
         "status": status,
-        "headers": [{ "name": "content-type", "value": "application/json" }],
+        "headers": [{"name": "content-type", "value": "application/json"}],
         "body": body,
     })
 }
@@ -1038,6 +963,10 @@ impl crate::http_transport::SerializedHttpExecutor for FakeServer {
         request_json: zeroize::Zeroizing<String>,
     ) -> Result<String, RuntimeError> {
         let value: Value = serde_json::from_str(&request_json).unwrap();
+        if value["method"].is_null() {
+            // It has no event stream.
+            return Ok(json!({ "type": "networkFailure" }).to_string());
+        }
         let request = RecordedRequest {
             method: value["method"].as_str().unwrap().to_owned(),
             url: value["url"].as_str().unwrap().to_owned(),
@@ -1061,7 +990,7 @@ impl crate::http_transport::SerializedHttpExecutor for FakeServer {
         };
         self.requests.lock().unwrap().push(request.clone());
         let response = if request.url.ends_with("/api/v1/sessions/current/refresh") {
-            self.handle_refresh(&request)
+            self.handle_refresh()
         } else if request.method == "PUT" {
             self.handle_create(&request)
         } else if request.method == "POST" && request.url.ends_with("/share-links") {
@@ -1350,29 +1279,6 @@ pub(super) fn draft() -> ItemDraft {
 }
 
 impl Harness {
-    pub(super) async fn accept_create(&self) -> (String, String) {
-        match self
-            .runtime
-            .request(
-                RuntimeRequest::CreateItem {
-                    account_id: self.account_id.clone(),
-                    vault_id: TEST_VAULT_ID.to_owned(),
-                    draft: draft(),
-                },
-                RequestCancellation::new(),
-            )
-            .await
-            .unwrap()
-        {
-            RuntimeResponse::Accepted {
-                operation_id,
-                item_id,
-                ..
-            } => (operation_id, item_id),
-            other => panic!("expected Accepted, got {other:?}"),
-        }
-    }
-
     pub(super) async fn accept_existing(&self, request: RuntimeRequest) -> (String, String) {
         match self
             .runtime
@@ -1398,20 +1304,6 @@ impl Harness {
             .values()
             .next()
             .map(|operation| OperationRecord::clone(operation))
-    }
-
-    pub(super) fn waiting_reason(&self) -> Option<AccountWaitingReason> {
-        match self
-            .runtime
-            .projection(&ObservationRequest::RuntimeStatus {
-                account_id: Some(self.account_id.clone()),
-            })
-            .unwrap()
-            .projection
-        {
-            RuntimeProjection::RuntimeStatus(status) => status.accounts[0].waiting_reason,
-            other => panic!("expected a RuntimeStatus projection, got {other:?}"),
-        }
     }
 }
 

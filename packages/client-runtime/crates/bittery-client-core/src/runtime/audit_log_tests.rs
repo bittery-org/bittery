@@ -22,7 +22,6 @@ enum AuditScenario {
     OversizedPage,
     NetworkFailure,
     Forbidden,
-    RefreshOnce,
     HoldFirstPage,
     /// One full page whose `nextCursor` is empty: the end of the log.
     EmptyFinalCursor,
@@ -101,7 +100,6 @@ impl SerializedHttpExecutor for AuditServer {
         let request: Value = serde_json::from_str(&request).unwrap();
         let url = url(&request);
         self.requests.lock().unwrap().push(request);
-        let total = self.requests.lock().unwrap().len();
         if url.path() == REFRESH {
             let body = json!({
                 "token": SECOND_TOKEN, "sessionId": "session-1", "expiresAt": "2099-01-01T00:00:00Z"
@@ -135,20 +133,6 @@ impl SerializedHttpExecutor for AuditServer {
                 response["headers"][0]["value"] = json!("application/problem+json");
                 return Ok(response.to_string());
             }
-            AuditScenario::RefreshOnce if total == 1 => {
-                let mut response = completed(
-                    401,
-                    serde_json::to_vec(&json!({
-                        "type": "https://bittery.com/problems/unauthorized",
-                        "title": "Unauthorized", "status": 401, "code": "UNAUTHORIZED",
-                        "detail": "Session expired", "instance": AUDIT,
-                        "requestId": "request-401", "retryable": false
-                    }))
-                    .unwrap(),
-                );
-                response["headers"][0]["value"] = json!("application/problem+json");
-                return Ok(response.to_string());
-            }
             AuditScenario::RepeatedCursor => json!({"events": [event(0)], "nextCursor": "same"}),
             AuditScenario::OversizedCursor => {
                 json!({"events": [event(0)], "nextCursor": "x".repeat(1_025)})
@@ -176,7 +160,7 @@ impl SerializedHttpExecutor for AuditServer {
                     json!({"events": events})
                 }
             }
-            AuditScenario::RefreshOnce | AuditScenario::HoldFirstPage => {
+            AuditScenario::HoldFirstPage => {
                 json!({"events": [event(0)]})
             }
         };
@@ -464,15 +448,6 @@ async fn a_refusal_keeps_the_typed_server_problem() {
     let problem = error.team_page_problem.unwrap();
     assert_eq!(problem.code, ErrorCode::Forbidden);
     assert_eq!(problem.message, "Team administrator access required");
-    runtime.close().await;
-}
-
-#[tokio::test]
-async fn a_rejected_session_is_renewed_once() {
-    let (runtime, account, server) = setup(AuditScenario::RefreshOnce).await;
-    let log = audit_log(&runtime, &account, query(50)).await.unwrap();
-    assert_eq!(log.events.len(), 1);
-    assert_eq!(server.paths(), vec![AUDIT, REFRESH, AUDIT]);
     runtime.close().await;
 }
 

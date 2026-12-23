@@ -3,9 +3,10 @@
 //! A row is JSON that only Core reads. An adapter compares one mark and writes; it never looks into
 //! a row and never decides anything.
 use super::account::{invariant, AccountState, SyncCursor};
+use super::work::AppliedOperation;
 use crate::{
     platform_storage::VerifiedTravelModePolicy, protocol::Incarnation, wire::decimal_u64,
-    AccountId, RuntimeError, RuntimeErrorCode,
+    AccountId, RuntimeError,
 };
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::Arc};
@@ -138,11 +139,11 @@ struct Head {
     revision: u64,
     #[serde(with = "decimal_u64")]
     lock_epoch: u64,
-    failure: Option<RuntimeErrorCode>,
     cursor: SyncCursor,
     needs_refresh: bool,
     travel_policy: Option<VerifiedTravelModePolicy>,
     lost_changes: u32,
+    applied: Vec<AppliedOperation>,
 }
 
 pub(super) fn mark(state: &AccountState) -> String {
@@ -165,11 +166,11 @@ pub(super) fn difference(
                 incarnation: after.incarnation.clone(),
                 revision: after.revision,
                 lock_epoch: after.lock_epoch,
-                failure: after.failure,
                 cursor: after.cursor.clone(),
                 needs_refresh: after.needs_refresh,
                 travel_policy: after.travel_policy.clone(),
                 lost_changes: after.lost_changes,
+                applied: after.applied.clone(),
             })?,
         },
         put: Vec::new(),
@@ -218,11 +219,11 @@ pub(super) fn read_head(account_id: &AccountId, stored: &StoredHead) -> Option<A
     let state = AccountState {
         revision: head.revision,
         lock_epoch: head.lock_epoch,
-        failure: head.failure,
         cursor: head.cursor,
         needs_refresh: head.needs_refresh,
         travel_policy: head.travel_policy,
         lost_changes: head.lost_changes,
+        applied: head.applied,
         ..AccountState::new(account_id.clone(), head.user_id, head.incarnation)
     };
     (mark(&state) == stored.mark).then_some(state)

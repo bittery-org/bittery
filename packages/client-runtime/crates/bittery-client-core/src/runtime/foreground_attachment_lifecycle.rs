@@ -313,14 +313,6 @@ impl ForegroundAttachmentRegistry {
 
     /// Background admission must also observe the fence while lifecycle is draining current work,
     /// before the later Account access/teardown state has been published.
-    pub(super) fn is_retiring(&self, account_id: &AccountId) -> bool {
-        let registry = self
-            .state
-            .lock()
-            .expect("foreground Attachment registry lock poisoned");
-        registry.is_retiring(account_id)
-    }
-
     pub(super) fn register(
         &self,
         account_id: &AccountId,

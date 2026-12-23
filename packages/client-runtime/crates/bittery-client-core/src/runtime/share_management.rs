@@ -30,12 +30,6 @@ impl Runtime {
         self.ensure_open()?;
         let snapshot = self.require_snapshot(&account_id)?;
         self.ensure_share_admission(&account_id, &cancellation)?;
-        if snapshot.failure.is_some() {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::AccountFailed,
-                "Account is unavailable",
-            ));
-        }
         let item_id = match &request {
             RuntimeRequest::ListItemShareLinks { item_id, .. }
             | RuntimeRequest::ListShareAccessLogs { item_id, .. }
@@ -141,7 +135,6 @@ impl Runtime {
             _ => None,
         };
         let mut membership_proven = required_parent.is_none();
-        let mut renewed = false;
         let mut logs = Vec::new();
         let mut cursor = None::<String>;
         let mut seen_cursors = HashSet::new();
@@ -215,31 +208,9 @@ impl Runtime {
                     ));
                 }
                 AuthenticatedOutcome::ReauthenticationRequired => {
-                    if renewed {
-                        self.mark_reauthentication_required(account_id);
-                        return Err(authentication_required());
-                    }
-                    renewed = true;
                     session = self
-                        .renew_session(account_id, &session, &http, cancellation.clone())
-                        .await
-                        .map_err(|error| {
-                            if error.code == RuntimeErrorCode::AuthenticationRequired {
-                                self.mark_reauthentication_required(account_id);
-                                error
-                            } else if (error.code == RuntimeErrorCode::AuthenticationUnavailable
-                                && error.message == "Server request failed")
-                                || (error.code == RuntimeErrorCode::InvariantViolation
-                                    && error.message == "Session refresh failed")
-                            {
-                                RuntimeError::new(
-                                    RuntimeErrorCode::RetryableTransport,
-                                    "Session renewal failed",
-                                )
-                            } else {
-                                error
-                            }
-                        })?;
+                        .newer_session(account_id, incarnation, &session.token, &cancellation)
+                        .await?;
                     continue;
                 }
             };

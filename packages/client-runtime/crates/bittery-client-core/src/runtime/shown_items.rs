@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 pub(super) struct ShownItems {
     pub(super) state: Option<Arc<AccountState>>,
     pub(super) items: Vec<ItemProjection>,
+    pub(super) unreadable: Vec<crate::UnreadableItem>,
 }
 
 type VaultKeys<'a> = HashMap<&'a str, Option<Zeroizing<Vec<u8>>>>;
@@ -200,6 +201,7 @@ fn show(
     let changes_before = before.as_deref().map(shown_changes).unwrap_or_default();
     let mut keys = VaultKeys::new();
     let mut items = Vec::with_capacity(state.items.len() + changes.len());
+    let mut unreadable = Vec::new();
 
     for (item_id, item) in &state.items {
         if changes.contains_key(item_id) {
@@ -214,6 +216,13 @@ fn show(
             Some(shown) => Some(shown),
             None => show_confirmed(state, material, &mut keys, item),
         };
+        // While a refresh is due, its key may only be older than the Item.
+        if shown.is_none() && !state.needs_refresh {
+            unreadable.push(crate::UnreadableItem {
+                item_id: item_id.clone(),
+                vault_id: item.vault_id.clone(),
+            });
+        }
         items.extend(shown);
     }
     for (item_id, change) in &changes {
@@ -242,6 +251,7 @@ fn show(
     ShownItems {
         state: Some(state.clone()),
         items,
+        unreadable,
     }
 }
 

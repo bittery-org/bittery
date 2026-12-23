@@ -119,20 +119,17 @@ async fn both_tabs_edit_and_every_change_is_sent_once() {
     }
 }
 
-/// An import into a new Vault relies on the Sync before it, also while another tab has the turn.
 #[tokio::test]
-async fn a_request_does_not_overtake_the_work_that_waits_for_its_turn() {
+async fn a_save_never_waits_for_the_turn_of_another_tab() {
     let (first, _second) = two_tabs().await;
     let other_tab = Arc::clone(&first.disk.turn).lock_owned().await;
-    first.accept(create(VAULT, "One")).await;
-    first.settle().await;
 
-    let mut request = Box::pin(first.accept(create(VAULT, "Two")));
-    for _ in 0..50 {
-        assert!(is_pending(&mut request).await);
-    }
+    first.accept(create(VAULT, "One")).await;
+    first.accept(create(VAULT, "Two")).await;
+    assert_eq!(first.items().len(), 3);
+    assert!(first.server.writes().is_empty());
+
     drop(other_tab);
-    request.await;
     first.settle().await;
     assert_eq!(first.server.writes().len(), 2);
 }

@@ -41,8 +41,6 @@ pub(crate) struct TeamPageHttpPage<T> {
 }
 
 impl AuthHttpClient<'_> {
-    /// `unreachable` is the code for a Server that could not be reached: online-only
-    /// foreground reads report `ConnectionRequired`, distinct from a failed answer.
     pub(crate) async fn read_server_resource<T: DeserializeOwned>(
         &self,
         token: &str,
@@ -162,7 +160,8 @@ impl AuthHttpClient<'_> {
                 body,
             } => {
                 let problem = server_problem(&headers, &body);
-                if status == 401 {
+                // Somebody else on the way to the Server may ask for a sign-in too.
+                if status == 401 && problem.is_some() {
                     return Ok(TeamPageHttpAnswer::ReauthenticationRequired(problem));
                 }
                 Err(refused_server_answer(

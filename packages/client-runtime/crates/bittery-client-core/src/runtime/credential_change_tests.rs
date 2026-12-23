@@ -543,6 +543,8 @@ async fn unsent_changes_survive_and_a_waiting_vault_opens_with_the_new_credentia
         device.runtime.edit_account(&account_id, |state| {
             state.accept(edit.clone()).unwrap();
         });
+        let waiting = device.runtime.require_snapshot(&account_id).unwrap();
+        let edit = waiting.operation("offline-edit").unwrap().clone();
 
         let (change, after) = device.replacing_changes(&account_id, &before, index).await;
         if changed_here {
@@ -584,11 +586,7 @@ async fn another_device_opens_with_the_new_master_password() {
     let (change, _) = device.replacing_changes(&account_id, &person, 0).await;
     device.change(&account_id, PASSWORD, change).await.unwrap();
 
-    let error = other
-        .runtime
-        .bootstrap_account(&other_account, RequestCancellation::new())
-        .await
-        .unwrap_err();
+    let error = other.runtime.fetch_here(&other_account).await.unwrap_err();
     assert_eq!(error.code, RuntimeErrorCode::AuthenticationRequired);
     other.lock(&other_account).await;
     let rejected = other.quick_unlock(&other_account, PASSWORD).await;

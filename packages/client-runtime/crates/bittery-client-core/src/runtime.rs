@@ -8,9 +8,6 @@ pub use attachment::{
     AttachmentUploadBinaryOutcome, AttachmentUploadFacade, AttachmentUploadSource,
     AttachmentUploadSourceError, AttachmentUploadSourcePort, AttachmentUploadTransferPort,
 };
-mod account_refresh;
-#[cfg(test)]
-mod account_refresh_tests;
 mod account_setup;
 mod biometric;
 mod changes;
@@ -52,11 +49,10 @@ mod current_user_tests;
 mod device_sessions;
 #[cfg(test)]
 mod device_sessions_tests;
-mod dispatch;
-#[cfg(test)]
-mod dispatch_tests;
+mod failure;
 mod foreground_attachment_lifecycle;
 mod foreground_server;
+mod hints;
 mod import;
 #[cfg(test)]
 mod import_tests;
@@ -68,9 +64,6 @@ mod invitations;
 mod item_content;
 #[cfg(test)]
 mod item_move_tests;
-mod live_sync;
-#[cfg(test)]
-mod live_sync_tests;
 mod lock;
 #[cfg(test)]
 mod my_invitation_tests;
@@ -81,8 +74,11 @@ mod other_tabs;
 #[cfg(test)]
 mod other_tabs_tests;
 mod outcome;
+#[cfg(test)]
+mod policy_tests;
 mod private_item_commands;
 mod recipient_keys;
+mod renewal;
 mod reseal;
 #[cfg(test)]
 mod reseal_tests;
@@ -115,9 +111,11 @@ mod vault_members;
 mod vault_mutation;
 #[cfg(test)]
 mod vault_mutation_tests;
+mod worker;
+#[cfg(test)]
+mod worker_tests;
 
 use crate::AccountUnlockCapabilities;
-use dispatch::DispatchLeases;
 pub use local_data::{LocalDatabases, Turn};
 use lock::AccessRetirement;
 pub use teardown::{TeardownHostCleanup, TeardownHostCleanupRequest, TeardownHostCleanupResponse};
@@ -634,15 +632,9 @@ pub struct Runtime {
     biometric: biometric::BiometricState,
     native_authority: native_authority::NativeAuthorityState,
     inactivity: inactivity::InactivityState,
-    account_refresh_active: AtomicBool,
     clock: Arc<dyn Clock>,
     device_timer: Arc<dyn DeviceTimer>,
-    /// Wakes the dispatcher when something that can change eligibility happened: work was
-    /// accepted, a Session arrived, or the Runtime is closing.
-    dispatch_wake: tokio::sync::Notify,
-    live_sync_wake: tokio::sync::Notify,
-    live_sync_active: AtomicBool,
-    dispatch_leases: Arc<DispatchLeases>,
+    work: worker::ServerWork,
     teardown_admission: tokio::sync::RwLock<()>,
     teardown_host_cleanup: Mutex<Arc<dyn TeardownHostCleanup>>,
     local_databases: Mutex<Option<Arc<dyn LocalDatabases>>>,
@@ -885,14 +877,10 @@ impl Runtime {
             attachment_upload: Mutex::new(None),
             clock,
             device_timer,
-            dispatch_wake: tokio::sync::Notify::new(),
-            live_sync_wake: tokio::sync::Notify::new(),
-            live_sync_active: AtomicBool::new(false),
-            dispatch_leases: Arc::new(DispatchLeases::default()),
+            work: worker::ServerWork::default(),
             biometric: biometric::BiometricState::default(),
             native_authority: native_authority::NativeAuthorityState::default(),
             inactivity: inactivity::InactivityState::default(),
-            account_refresh_active: AtomicBool::new(false),
             teardown_admission: tokio::sync::RwLock::new(()),
             teardown_host_cleanup: Mutex::new(Arc::new(teardown::UnavailableTeardownHostCleanup)),
             local_databases: Mutex::new(None),
@@ -1088,6 +1076,11 @@ impl Runtime {
                 return self.wipe_device().await;
             }
             RuntimeRequest::RecheckDevice => return Box::pin(self.recheck_device()).await,
+            RuntimeRequest::NetworkReturned => {
+                self.ensure_open()?;
+                self.note_network_returned();
+                return Ok(RuntimeResponse::NetworkReturnNoted);
+            }
             RuntimeRequest::InspectLocalData => return self.inspect_local_data().await,
             RuntimeRequest::ResetLocalData => return self.reset_local_data().await,
             RuntimeRequest::AcknowledgeLostChanges { account_id } => {
@@ -1556,6 +1549,7 @@ impl Runtime {
             RuntimeRequest::RemoveAccount { .. }
             | RuntimeRequest::Wipe
             | RuntimeRequest::RecheckDevice
+            | RuntimeRequest::NetworkReturned
             | RuntimeRequest::InspectLocalData
             | RuntimeRequest::ResetLocalData
             | RuntimeRequest::ListUnsavedChanges { .. }
@@ -1590,11 +1584,6 @@ impl Runtime {
             let cursor = crate::replica::SyncCursor::CapturedEmpty;
             state.replace_cache(vec![vault], Vec::new(), cursor);
         });
-    }
-
-    #[cfg(test)]
-    pub(crate) fn fail_account(&self, account_id: &AccountId, code: RuntimeErrorCode) {
-        self.edit_account(account_id, |state| state.failure = Some(code));
     }
 
     #[cfg_attr(
@@ -1661,7 +1650,7 @@ impl Runtime {
     }
 
     pub(crate) fn publish_all(&self) {
-        self.live_sync_wake.notify_waiters();
+        self.work.wake.notify_waiters();
         let subscriptions: Vec<_> = self
             .observers
             .lock()
@@ -1695,7 +1684,7 @@ impl Runtime {
         self.native_authority.retire_all();
         self.discard_account_setup();
         if already_closed {
-            self.wake_dispatch();
+            self.wake_workers();
             let reentrant_delivery = ActiveRuntimeDelivery::is_active(self.identity());
             loop {
                 let finished = self.close_finished.notified();
@@ -1707,7 +1696,7 @@ impl Runtime {
                 finished.await;
             }
         } else {
-            self.wake_dispatch();
+            self.wake_workers();
             self.foreground_attachments.fence_all_and_drain().await;
             self.retire_all_attachment_downloads().await;
             self.retire_all_attachment_uploads().await;
@@ -1866,7 +1855,6 @@ impl Runtime {
             && self.ready.load(Ordering::SeqCst)
             && !self.account_teardown_is_pending(&snapshot.account_id)
             && !self.account_access_retirement_is_pending(&snapshot.account_id)
-            && snapshot.failure.is_none()
             && self
                 .account_access
                 .lock()
@@ -1877,8 +1865,7 @@ impl Runtime {
                 .replica
                 .snapshot(&snapshot.account_id)
                 .is_some_and(|current| {
-                    current.failure.is_none()
-                        && current.incarnation == snapshot.incarnation
+                    current.incarnation == snapshot.incarnation
                         && current.lock_epoch == snapshot.lock_epoch
                 })
     }
@@ -1957,7 +1944,7 @@ impl Runtime {
             .lock()
             .expect("Account lock epoch lock poisoned")
             .insert(account_id.clone(), snapshot.lock_epoch);
-        self.wake_dispatch();
+        self.wake_workers();
     }
 
     /// Seeds only the authority that C's joined generated-Upload browser proof needs. The real
@@ -2441,12 +2428,10 @@ impl Runtime {
                     .map(|operation| shown_operation(operation))
                     .collect();
                 // The Server has these, so their rows are gone. A host may still wait for one.
-                operations.extend(self.replica.applied(account_id).into_iter().map(|applied| {
+                operations.extend(snapshot.applied.iter().map(|applied| {
                     crate::OperationProjection {
-                        operation_id: applied.given_id,
+                        operation_id: applied.given_id.clone(),
                         kind: applied.kind.into(),
-                        attempt_count: None,
-                        next_attempt_at_ms: None,
                         resolution: crate::OperationResolution::Applied,
                         imported_count: applied.imported_count,
                         rejection_code: None,
@@ -2502,6 +2487,9 @@ impl Runtime {
                 shown
                     .items
                     .retain(|item| snapshot.vaults.contains_key(&item.vault_id));
+                shown
+                    .unreadable
+                    .retain(|item| snapshot.vaults.contains_key(&item.vault_id));
                 let state = shown.state.unwrap_or_else(|| snapshot.clone());
                 let mut vaults = visible_vaults(&state);
                 vaults.retain(|vault| snapshot.vaults.contains_key(&vault.vault_id));
@@ -2510,6 +2498,7 @@ impl Runtime {
                         account_id: account_id.clone(),
                         replica_revision: state.revision,
                         items: shown.items,
+                        unreadable: shown.unreadable,
                         vaults,
                     }),
                     generation: Some(generation),
@@ -2560,7 +2549,6 @@ impl Runtime {
                             account_id: value.account_id.clone(),
                             replica_revision: value.revision,
                             lost_changes: value.lost_changes,
-                            failure: value.failure,
                         }
                     })
                     .collect();
@@ -2585,7 +2573,6 @@ impl Runtime {
                             display_identity: None,
                             waiting_reason: None,
                             lost_changes: 0,
-                            failure: None,
                         }),
                 );
                 if let Some(requested) = account_id {
@@ -2761,13 +2748,9 @@ fn finish_generation_fence(token: Option<Arc<DeliveryToken>>) {
 }
 
 fn shown_operation(operation: &OperationRecord) -> crate::OperationProjection {
-    let is_waiting = operation.rejected.is_none();
-    let scheduling = operation.scheduling;
     crate::OperationProjection {
         operation_id: operation.given_id().to_owned(),
         kind: operation.kind.into(),
-        attempt_count: is_waiting.then(|| scheduling.attempt_count.to_string()),
-        next_attempt_at_ms: is_waiting.then(|| scheduling.not_before_ms.to_string()),
         resolution: match operation.rejected {
             None => crate::OperationResolution::Pending,
             Some(_) => crate::OperationResolution::Rejected,

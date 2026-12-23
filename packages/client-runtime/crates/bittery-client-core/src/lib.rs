@@ -85,9 +85,9 @@ pub use protocol::{
     ShareAccessMode, ShareAllowedEmail, ShareExpiration, ShareLinkStatus, ShareLinkSummary,
     ShareRefusal, SignupPlan, TeardownPhase, TeardownScope, TeardownStatus, TotpAlgorithm,
     TotpDigits, TravelModeCommandResult, TravelModeEnforcement, TravelModePolicy,
-    TravelModeProjection, UnsavedChange, UnsavedItem, UnverifiedVaultMember, VaultExportItem,
-    VaultExportProjection, VaultExportRetirementReason, VaultIconPatch, VaultProjection,
-    VaultProjectionRole, VaultProjectionType, WritableVaultCatalogProjection,
+    TravelModeProjection, UnreadableItem, UnsavedChange, UnsavedItem, UnverifiedVaultMember,
+    VaultExportItem, VaultExportProjection, VaultExportRetirementReason, VaultIconPatch,
+    VaultProjection, VaultProjectionRole, VaultProjectionType, WritableVaultCatalogProjection,
     WritableVaultProjection,
 };
 

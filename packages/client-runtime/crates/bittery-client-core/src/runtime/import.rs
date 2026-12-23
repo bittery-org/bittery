@@ -11,9 +11,7 @@ use super::vault_key::{unwrap_vault_key, wrap_sealing_key, VaultKeyMaterial};
 use super::*;
 use crate::{
     http_transport::{HttpHeader, HttpMethod},
-    replica::{
-        ImmutableHttpRequest, OperationKind, OperationRecord, OperationSchedulingState, ResourceRef,
-    },
+    replica::{ImmutableHttpRequest, OperationKind, OperationRecord, ResourceRef},
     ImportItemDraft,
 };
 use bittery_crypto_core::{encrypt_with_aad, AadContext};
@@ -158,7 +156,7 @@ fn prepare_import(
         sealed_under: wrap_sealing_key(vault, &vault_key, material),
         superseded: false,
         rejected: None,
-        scheduling: OperationSchedulingState::default(),
+        position: 0,
     };
     Ok((operation, item_ids))
 }

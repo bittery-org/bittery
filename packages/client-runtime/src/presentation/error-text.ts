@@ -17,7 +17,6 @@ const TEXTS: Record<RuntimeErrorCode, () => string> = {
 	CANCELLED: m.error_interrupted,
 	ACCOUNT_MISSING: m.error_account_unavailable,
 	ACCOUNT_ALREADY_INSTALLED: m.error_account_already_here,
-	ACCOUNT_FAILED: m.error_account_unavailable,
 	AUTHENTICATION_REQUIRED: m.error_unlock_again,
 	AUTHENTICATION_UNAVAILABLE: m.error_unexpected,
 	CREDENTIALS_REJECTED: m.error_master_password_wrong,

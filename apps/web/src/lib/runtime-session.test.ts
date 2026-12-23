@@ -65,7 +65,6 @@ describe("waiting for the Device to answer", () => {
 					{
 						accountId: "account-1",
 						access: "unlocked",
-						failure: null,
 						replicaRevision: "1",
 						unlockCapabilities: {
 							password: false,

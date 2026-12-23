@@ -37,7 +37,6 @@ async function fixture() {
 					{
 						accountId,
 						access,
-						failure: null,
 						replicaRevision: "1",
 						unlockCapabilities: {
 							password: false,

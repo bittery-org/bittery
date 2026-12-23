@@ -4,10 +4,7 @@ use super::vault_key::{wrap_for_this_account, VaultKeyMaterial};
 use super::*;
 use crate::{
     http_transport::{HttpHeader, HttpMethod},
-    replica::{
-        ImmutableHttpRequest, OperationKind, OperationRecord, OperationSchedulingState,
-        ResourceRef, SealedUnder,
-    },
+    replica::{ImmutableHttpRequest, OperationKind, OperationRecord, ResourceRef, SealedUnder},
     CreateVaultType,
 };
 use bittery_crypto_core::{
@@ -139,7 +136,7 @@ pub(super) fn vault_operation(
         sealed_under,
         superseded: false,
         rejected: None,
-        scheduling: OperationSchedulingState::default(),
+        position: 0,
     }
 }
 

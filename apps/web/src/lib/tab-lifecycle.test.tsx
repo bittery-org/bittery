@@ -35,6 +35,7 @@ function client(state: RuntimeSessionState) {
 			restartRequired: false,
 			behind: false,
 		})),
+		networkReturned: mock(async () => {}),
 		recordActivity: mock(async () => {}),
 	};
 }
@@ -93,6 +94,13 @@ test("a busy Core is asked again once, however many changes came", async () => {
 	}
 	await Bun.sleep(1_100);
 	expect(runtime.recheckDevice).toHaveBeenCalledTimes(4);
+});
+
+test("Core hears at once that the browser is online again", () => {
+	const runtime = client("locked");
+	keepTabCurrent(runtime, () => {});
+	window.dispatchEvent(new window.Event("online"));
+	expect(runtime.networkReturned).toHaveBeenCalledTimes(1);
 });
 
 test("input is reported every few seconds, and only while the Account is open", () => {

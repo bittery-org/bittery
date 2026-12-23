@@ -3036,65 +3036,6 @@ async fn download_discards_truncated_and_oversized_ciphertext_without_publicatio
 }
 
 #[tokio::test]
-async fn download_renews_once_then_fetches_one_authoritative_grant_without_replaying_bytes() {
-    let harness = seeded_attachment().await;
-    let plaintext = b"forty-two plaintext bytes for atomic sink!";
-    let (transfer, sink) = install_download(&harness, plaintext);
-    harness
-        .server
-        .unauthorized_download_grants
-        .store(1, Ordering::SeqCst);
-
-    harness
-        .runtime
-        .request(
-            RuntimeRequest::DownloadAttachment {
-                account_id: harness.account_id.clone(),
-                attachment_id: ATTACHMENT_ID.into(),
-                sink_capability_id: "sink-renewed".into(),
-            },
-            RequestCancellation::new(),
-        )
-        .await
-        .unwrap();
-
-    assert_eq!(
-        harness.server.download_grant_calls.load(Ordering::SeqCst),
-        2
-    );
-    assert_eq!(harness.server.refresh_calls.load(Ordering::SeqCst), 1);
-    assert_eq!(transfer.opens.load(Ordering::SeqCst), 2);
-    assert_eq!(
-        sink.lock().unwrap().published.as_deref(),
-        Some(plaintext.as_slice())
-    );
-    let grants = harness
-        .server
-        .requests
-        .lock()
-        .unwrap()
-        .iter()
-        .filter(|request| request.url.ends_with("/download-urls"))
-        .cloned()
-        .collect::<Vec<_>>();
-    assert_eq!(grants.len(), 2);
-    assert!(grants
-        .iter()
-        .all(|request| request.method == "POST" && request.body.is_empty()));
-    assert!(grants[0]
-        .headers
-        .iter()
-        .any(|(name, value)| name == "Authorization" && value == &format!("Bearer {FIRST_TOKEN}")));
-    assert!(
-        grants[1]
-            .headers
-            .iter()
-            .any(|(name, value)| name == "Authorization"
-                && value == &format!("Bearer {SECOND_TOKEN}"))
-    );
-}
-
-#[tokio::test]
 async fn download_sink_write_and_commit_failures_never_publish_partial_plaintext() {
     for failure in ["begin", "write", "commit"] {
         let harness = seeded_attachment().await;
@@ -4342,45 +4283,10 @@ async fn finite_multipage_absence_removes_only_the_target_and_publishes_once() {
 }
 
 #[tokio::test]
-async fn delete_renews_once_then_replays_the_exact_bodyless_request() {
-    let harness = seeded_attachment().await;
-    harness
-        .server
-        .unauthorized_deletes
-        .store(1, Ordering::SeqCst);
-
-    harness
-        .runtime
-        .request(
-            RuntimeRequest::DeleteAttachment {
-                account_id: harness.account_id.clone(),
-                attachment_id: ATTACHMENT_ID.into(),
-            },
-            RequestCancellation::new(),
-        )
-        .await
-        .unwrap();
-
-    assert_eq!(harness.server.refresh_calls.load(Ordering::SeqCst), 1);
-    let deletes = harness.server.deletes();
-    assert_eq!(deletes.len(), 2);
-    assert_eq!(deletes[0].url, deletes[1].url);
-    assert!(deletes.iter().all(|delete| delete.body.is_empty()));
-    assert_eq!(
-        deletes[0].header("authorization"),
-        Some("Bearer session-token-1")
-    );
-    assert_eq!(
-        deletes[1].header("authorization"),
-        Some("Bearer session-token-2")
-    );
-}
-
-#[tokio::test]
 async fn malformed_foreign_and_transient_delete_authority_never_manufactures_success() {
     for (stage, fault, expected) in [
         ("item-network", 1usize, RuntimeErrorCode::RetryableTransport),
-        ("item-malformed", 3, RuntimeErrorCode::InvariantViolation),
+        ("item-malformed", 3, RuntimeErrorCode::RetryableTransport),
         ("item-foreign", 4, RuntimeErrorCode::InvariantViolation),
         (
             "attachment-network",
@@ -5128,8 +5034,7 @@ async fn transient_failure_at_each_authority_probe_is_retryable_without_resend_o
 #[tokio::test]
 async fn malformed_and_foreign_authority_fail_closed_without_resend_or_publication() {
     for (stage, fault) in [
-        ("item-malformed", 3usize),
-        ("item-foreign", 4),
+        ("item-foreign", 4usize),
         ("attachment-malformed", 3),
         ("attachment-foreign-item", 4),
         ("attachment-foreign-vault", 5),
@@ -5238,145 +5143,6 @@ async fn oversized_attachment_authority_aggregate_fails_without_publication() {
             .name,
         "original.txt"
     );
-}
-
-#[tokio::test]
-async fn rename_renews_at_most_once_and_replays_exact_bytes_only_after_unauthorized() {
-    let harness = seeded_attachment().await;
-    harness
-        .server
-        .unauthorized_patches
-        .store(1, Ordering::SeqCst);
-
-    harness
-        .runtime
-        .request(
-            RuntimeRequest::RenameAttachment {
-                account_id: harness.account_id.clone(),
-                attachment_id: ATTACHMENT_ID.into(),
-                name: "after-renewal.txt".into(),
-            },
-            RequestCancellation::new(),
-        )
-        .await
-        .unwrap();
-
-    let patches = harness.server.patches();
-    assert_eq!(patches.len(), 2);
-    assert_eq!(patches[0].body, patches[1].body);
-    assert_eq!(
-        patches[0].header("authorization"),
-        Some("Bearer session-token-1")
-    );
-    assert_eq!(
-        patches[1].header("authorization"),
-        Some("Bearer session-token-2")
-    );
-    assert_eq!(harness.server.refresh_calls.load(Ordering::SeqCst), 1);
-
-    let harness = seeded_attachment().await;
-    harness
-        .server
-        .unauthorized_patches
-        .store(2, Ordering::SeqCst);
-    let error = harness
-        .runtime
-        .request(
-            RuntimeRequest::RenameAttachment {
-                account_id: harness.account_id.clone(),
-                attachment_id: ATTACHMENT_ID.into(),
-                name: "still-unauthorized.txt".into(),
-            },
-            RequestCancellation::new(),
-        )
-        .await
-        .unwrap_err();
-    assert_eq!(error.code, RuntimeErrorCode::AuthenticationRequired);
-    assert_eq!(harness.server.patch_calls.load(Ordering::SeqCst), 2);
-    assert_eq!(harness.server.refresh_calls.load(Ordering::SeqCst), 1);
-}
-
-#[tokio::test]
-async fn lock_cancels_and_drains_a_hung_session_refresh_without_resubmission() {
-    let harness = seeded_attachment().await;
-    harness
-        .server
-        .unauthorized_patches
-        .store(1, Ordering::SeqCst);
-    harness.server.refresh_mode.store(1, Ordering::SeqCst);
-    let rename_runtime = Arc::clone(&harness.runtime);
-    let rename_account = harness.account_id.clone();
-    let rename = tokio::spawn(async move {
-        rename_runtime
-            .request(
-                RuntimeRequest::RenameAttachment {
-                    account_id: rename_account,
-                    attachment_id: ATTACHMENT_ID.into(),
-                    name: "cancelled-refresh.txt".into(),
-                },
-                RequestCancellation::new(),
-            )
-            .await
-    });
-    until("Rename reaches Session refresh", || {
-        harness.server.refresh_calls.load(Ordering::SeqCst) == 1
-    })
-    .await;
-
-    let lock_runtime = Arc::clone(&harness.runtime);
-    let lock_account = harness.account_id.clone();
-    let lock = tokio::spawn(async move { lock_runtime.mark_account_locked(&lock_account).await });
-    until("Lock cancels and drains the held Session refresh", || {
-        lock.is_finished() && rename.is_finished()
-    })
-    .await;
-
-    assert_eq!(
-        rename.await.unwrap().unwrap_err().code,
-        RuntimeErrorCode::Cancelled
-    );
-    lock.await.unwrap().unwrap();
-    assert_eq!(harness.server.patch_calls.load(Ordering::SeqCst), 1);
-    assert_eq!(harness.server.refresh_calls.load(Ordering::SeqCst), 1);
-    assert_eq!(harness.server.cancel_calls.load(Ordering::SeqCst), 1);
-    assert!(!harness
-        .runtime
-        .unlocked_items
-        .lock()
-        .unwrap()
-        .contains_key(&harness.account_id));
-}
-
-#[tokio::test]
-async fn renewal_maps_only_transport_failure_to_retryable() {
-    for (mode, expected) in [
-        (2usize, RuntimeErrorCode::RetryableTransport),
-        (3, RuntimeErrorCode::AuthenticationUnavailable),
-    ] {
-        let harness = seeded_attachment().await;
-        harness
-            .server
-            .unauthorized_patches
-            .store(1, Ordering::SeqCst);
-        harness.server.refresh_mode.store(mode, Ordering::SeqCst);
-
-        let error = harness
-            .runtime
-            .request(
-                RuntimeRequest::RenameAttachment {
-                    account_id: harness.account_id.clone(),
-                    attachment_id: ATTACHMENT_ID.into(),
-                    name: format!("refresh-class-{mode}.txt"),
-                },
-                RequestCancellation::new(),
-            )
-            .await
-            .unwrap_err();
-
-        assert_eq!(error.code, expected, "refresh mode {mode}");
-        assert_eq!(harness.server.patch_calls.load(Ordering::SeqCst), 1);
-        assert_eq!(harness.server.refresh_calls.load(Ordering::SeqCst), 1);
-    }
 }
 
 #[tokio::test]

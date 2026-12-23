@@ -13,8 +13,6 @@ enum UserScenario {
     Forbidden,
     ServerError,
     NetworkFailure,
-    RefreshOnce,
-    RefreshRefused,
     Hold,
 }
 
@@ -85,11 +83,6 @@ impl SerializedHttpExecutor for CurrentUserServer {
         let url = url::Url::parse(request["url"].as_str().unwrap()).unwrap();
         let path = url.path().to_owned();
         self.requests.lock().unwrap().push(request);
-        let count = self
-            .paths()
-            .iter()
-            .filter(|candidate| candidate.as_str() == path.as_str())
-            .count();
         if path == "/api/v1/sessions/current/refresh" {
             let body = json!({"token":SECOND_TOKEN,"sessionId":"session-1","expiresAt":"2099-01-01T00:00:00Z"});
             return Ok(completed(200, serde_json::to_vec(&body).unwrap()).to_string());
@@ -123,18 +116,6 @@ impl SerializedHttpExecutor for CurrentUserServer {
                         "type":"https://bittery.com/problems/unavailable", "title":"Unavailable", "status":503,
                         "code":"SERVICE_UNAVAILABLE", "detail":"Try again", "instance":"/api/v1/users/me",
                         "requestId":"request-503", "retryable":true
-                    }),
-                ));
-            }
-            UserScenario::RefreshOnce | UserScenario::RefreshRefused
-                if count == 1 || self.scenario == UserScenario::RefreshRefused =>
-            {
-                return Ok(problem(
-                    401,
-                    json!({
-                        "type":"https://bittery.com/problems/unauthorized", "title":"Unauthorized", "status":401,
-                        "code":"UNAUTHORIZED", "detail":"Session expired", "instance":"/api/v1/users/me",
-                        "requestId":format!("request-401-{count}"), "retryable":false
                     }),
                 ));
             }
@@ -264,55 +245,6 @@ async fn maps_typed_problems_and_an_unreachable_server_to_connection_required() 
     assert_eq!(offline.code, RuntimeErrorCode::ConnectionRequired);
     assert!(offline.team_page_problem.is_none());
     assert_eq!(server.paths(), vec!["/api/v1/users/me".to_owned()]);
-    runtime.close().await;
-}
-
-#[tokio::test]
-async fn renews_the_account_session_at_most_once() {
-    let (runtime, account, server) = setup(UserScenario::RefreshOnce).await;
-    let RuntimeResponse::CurrentUser { user } = runtime
-        .request(request(account), RequestCancellation::new())
-        .await
-        .unwrap()
-    else {
-        panic!("Current User result");
-    };
-    assert!(user.has_recovery_key);
-    assert_eq!(
-        server.paths(),
-        vec![
-            "/api/v1/users/me".to_owned(),
-            "/api/v1/sessions/current/refresh".to_owned(),
-            "/api/v1/users/me".to_owned(),
-        ]
-    );
-    assert_eq!(
-        server.authorizations("/api/v1/users/me"),
-        vec![
-            format!("Bearer {FIRST_TOKEN}"),
-            format!("Bearer {SECOND_TOKEN}")
-        ]
-    );
-    runtime.close().await;
-
-    let (runtime, account, server) = setup(UserScenario::RefreshRefused).await;
-    let failure = runtime
-        .request(request(account), RequestCancellation::new())
-        .await
-        .unwrap_err();
-    assert_eq!(failure.code, RuntimeErrorCode::AuthenticationRequired);
-    assert_eq!(
-        server
-            .paths()
-            .iter()
-            .filter(|path| path.ends_with("/refresh"))
-            .count(),
-        1
-    );
-    assert_eq!(
-        failure.team_page_problem.unwrap().request_id,
-        "request-401-2"
-    );
     runtime.close().await;
 }
 

@@ -24,7 +24,6 @@ enum BillingScenario {
     Forbidden,
     BadRequest,
     UnknownMode,
-    RefreshOnce,
     Hold(&'static str),
 }
 
@@ -107,11 +106,6 @@ impl SerializedHttpExecutor for BillingServer {
         let request: Value = serde_json::from_str(&request).unwrap();
         let path = path(&request);
         self.requests.lock().unwrap().push(request);
-        let count = self
-            .paths()
-            .iter()
-            .filter(|candidate| candidate.as_str() == path.as_str())
-            .count();
         if matches!(self.scenario, BillingScenario::Hold(held) if held == path) {
             self.entered.add_permits(1);
             self.release.acquire().await.unwrap().forget();
@@ -135,14 +129,6 @@ impl SerializedHttpExecutor for BillingServer {
                         "BAD_REQUEST",
                         "Subscription is already active for this plan",
                         "request-400",
-                    ));
-                }
-                BillingScenario::RefreshOnce if count == 1 => {
-                    return Ok(problem(
-                        401,
-                        "UNAUTHORIZED",
-                        "Session expired",
-                        "request-401",
                     ));
                 }
                 _ => {}
@@ -505,46 +491,6 @@ async fn an_unknown_deployment_mode_is_an_invalid_answer() {
             .await
             .unwrap_err();
         assert_eq!(error.code, RuntimeErrorCode::AuthenticationUnavailable);
-    }
-    runtime.close().await;
-}
-
-#[tokio::test]
-async fn a_rejected_session_is_renewed_at_most_once_per_request() {
-    let (runtime, account, server) = setup(BillingScenario::RefreshOnce, PROVIDER_URL).await;
-    let RuntimeResponse::BillingEntitlements { .. } = runtime
-        .request(
-            RuntimeRequest::ReadEntitlements {
-                account_id: account.clone(),
-            },
-            RequestCancellation::new(),
-        )
-        .await
-        .unwrap()
-    else {
-        panic!("Billing entitlements result");
-    };
-    assert_eq!(server.paths(), vec![ENTITLEMENTS, REFRESH, ENTITLEMENTS]);
-    runtime.close().await;
-
-    let (runtime, account, server) = setup(BillingScenario::RefreshOnce, PROVIDER_URL).await;
-    let url = redirect(
-        &runtime,
-        RuntimeRequest::StartBillingCheckout {
-            account_id: account,
-            plan: BillingCheckoutPlan::Team,
-        },
-    )
-    .await
-    .unwrap();
-    assert_eq!(url, PROVIDER_URL);
-    assert_eq!(server.paths(), vec![CHECKOUT, REFRESH, CHECKOUT]);
-    {
-        let requests = server.requests.lock().unwrap();
-        assert_eq!(
-            header(&requests[2], "Authorization"),
-            Some(format!("Bearer {SECOND_TOKEN}").as_str())
-        );
     }
     runtime.close().await;
 }

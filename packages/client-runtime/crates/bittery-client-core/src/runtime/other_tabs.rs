@@ -120,8 +120,17 @@ impl Runtime {
             .expect("pending lock epoch lock poisoned")
             .insert(held.account_id.clone(), lock_epoch);
         match self.retire_account_generation(held).await {
-            // This tab locked at the same moment.
-            Err(error) if error.code == RuntimeErrorCode::Cancelled => Ok(()),
+            // This tab locked at the same moment, so nobody else takes the number out again.
+            Err(error) if error.code == RuntimeErrorCode::Cancelled => {
+                let mut pending = self
+                    .lock_epoch_pending
+                    .lock()
+                    .expect("pending lock epoch lock poisoned");
+                if pending.get(&held.account_id) == Some(&lock_epoch) {
+                    pending.remove(&held.account_id);
+                }
+                Ok(())
+            }
             other => other.map(|_| ()),
         }
     }
@@ -140,10 +149,8 @@ impl Runtime {
     }
 
     /// One tab at a time sends and syncs, and it starts with what the one before it stored. So a
-    /// change is sent once, although every tab knows it.
-    ///
-    /// The caller holds Account execution, and has it before it waits here. Otherwise a request
-    /// could overtake the Sync that prepares the data for it, such as an import into a new Vault.
+    /// change is sent once, although every tab knows it. The browser keeps the turn of a tab that
+    /// sleeps, so nobody waits for it for long.
     pub(super) async fn take_turn(&self, account_id: &AccountId) -> Option<Turn> {
         let turn = self.local_databases()?.turn(account_id).await?;
         // The work itself reports storage that cannot be read.
@@ -152,6 +159,9 @@ impl Runtime {
     }
 
     async fn follow_other_tabs(&self, account_id: &AccountId) -> Result<(), RuntimeError> {
+        // Nothing of this tab may be stored in between, or the older state would replace it here.
+        let execution = self.account_execution_lock(account_id)?;
+        let _execution = execution.lock().await;
         let held = self.require_snapshot(account_id)?;
         match self.stored_generation(&held).await? {
             // After a lock of another tab the next change finds it and ends the access here.
@@ -280,7 +290,7 @@ impl Runtime {
         }
         self.decrypt_visible_items(&account_id)?;
         self.publish_all_unless_closed();
-        self.wake_dispatch();
+        self.wake_workers();
         Ok(())
     }
 }

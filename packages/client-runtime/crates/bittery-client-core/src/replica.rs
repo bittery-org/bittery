@@ -34,8 +34,8 @@ pub(crate) use rows::{ReplicaPersistenceRequest, ReplicaPersistenceResponse};
 #[cfg(not(target_arch = "wasm32"))]
 pub use sqlite::SqliteReplica;
 pub(crate) use work::{
-    ImmutableHttpRequest, ItemOverlay, OperationKind, OperationRecord, OperationSchedulingState,
-    RejectionCode, ResourceRef, SealedUnder, MAX_IMPORT_ITEMS,
+    ImmutableHttpRequest, ItemOverlay, OperationKind, OperationRecord, RejectionCode, ResourceRef,
+    SealedUnder, MAX_IMPORT_ITEMS,
 };
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -95,18 +95,9 @@ impl ReplicaPersistence for SerializedReplicaPersistence {
     }
 }
 
-/// Accepted work that got its answer while this Runtime was running.
-#[derive(Clone, Debug)]
-pub(crate) struct AppliedOperation {
-    pub given_id: String,
-    pub kind: OperationKind,
-    pub imported_count: Option<u16>,
-}
-
 pub(crate) struct Replica {
     persistence: Arc<dyn ReplicaPersistence>,
     accounts: Mutex<HashMap<AccountId, Arc<AccountState>>>,
-    applied: Mutex<HashMap<AccountId, Vec<AppliedOperation>>>,
     /// Only saves work: two changes of one Runtime would otherwise repeat each other.
     writing: tokio::sync::Mutex<()>,
 }
@@ -116,7 +107,6 @@ impl Replica {
         Self {
             persistence,
             accounts: Mutex::default(),
-            applied: Mutex::default(),
             writing: tokio::sync::Mutex::new(()),
         }
     }
@@ -186,7 +176,6 @@ impl Replica {
                     revision: stored.revision + 1,
                     incarnation: incarnation.clone(),
                     lock_epoch: 0,
-                    failure: None,
                     needs_refresh: true,
                     ..AccountState::clone(stored)
                 },
@@ -337,49 +326,8 @@ impl Replica {
         accounts
     }
 
-    /// What was applied since this Runtime started. A host may still wait for one of these answers.
-    pub(crate) fn applied(&self, account_id: &AccountId) -> Vec<AppliedOperation> {
-        let applied = self.applied.lock().expect("applied work lock poisoned");
-        applied.get(account_id).cloned().unwrap_or_default()
-    }
-
-    /// Accepted work leaves the store only when the Server applied it, or when the person let a
-    /// rejected one go.
-    fn note_applied(&self, before: &AccountState, after: &AccountState) {
-        let is_gone = |operation: &&Arc<OperationRecord>| {
-            !after.operations.contains_key(&operation.operation_id)
-                && !after
-                    .operations
-                    .values()
-                    .any(|other| other.given_id() == operation.given_id())
-        };
-        let applied: Vec<_> = before
-            .waiting()
-            .filter(is_gone)
-            .map(|operation| AppliedOperation {
-                given_id: operation.given_id().to_owned(),
-                kind: operation.kind,
-                imported_count: operation
-                    .imported()
-                    .and_then(|body| u16::try_from(body.items.len()).ok()),
-            })
-            .collect();
-        if !applied.is_empty() {
-            let mut known = self.applied.lock().expect("applied work lock poisoned");
-            known
-                .entry(after.account_id.clone())
-                .or_default()
-                .extend(applied);
-        }
-    }
-
     pub(crate) fn cache(&self, state: Arc<AccountState>) {
-        let before = self
-            .accounts()
-            .insert(state.account_id.clone(), state.clone());
-        if let Some(before) = before {
-            self.note_applied(&before, &state);
-        }
+        self.accounts().insert(state.account_id.clone(), state);
     }
 
     pub(crate) fn replace_cache(&self, states: &[Arc<AccountState>]) {
@@ -387,18 +335,10 @@ impl Replica {
             .iter()
             .map(|state| (state.account_id.clone(), state.clone()))
             .collect();
-        self.applied
-            .lock()
-            .expect("applied work lock poisoned")
-            .clear();
     }
 
     pub(crate) fn remove_cached(&self, account_id: &AccountId) {
         self.accounts().remove(account_id);
-        self.applied
-            .lock()
-            .expect("applied work lock poisoned")
-            .remove(account_id);
     }
 
     fn accounts(&self) -> std::sync::MutexGuard<'_, HashMap<AccountId, Arc<AccountState>>> {

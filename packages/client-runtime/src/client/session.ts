@@ -39,7 +39,7 @@ export interface RuntimeSessionSnapshot {
 	readonly accounts: readonly AccountStatus[];
 	readonly waitingReason: AccountWaitingReason | null;
 	/**
-	 * The semantic code the UI branches on: the observation's failure, or the Account's.
+	 * The semantic code the UI branches on when the observation failed.
 	 * The Rust `message` never travels with it; it is diagnostic text and is not localized.
 	 */
 	readonly code: RuntimeErrorCode | null;
@@ -148,7 +148,6 @@ export function deriveSession(
 		accountId,
 		accounts,
 		waitingReason: account?.waitingReason ?? null,
-		code: account?.failure ?? null,
 	});
 }
 

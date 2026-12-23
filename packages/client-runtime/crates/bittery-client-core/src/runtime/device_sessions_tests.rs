@@ -21,7 +21,6 @@ enum SessionScenario {
     MutationOffline,
     MutationForbidden,
     MutationServerError,
-    MutationRefreshOnce,
     HoldList,
     HoldMutation,
 }
@@ -157,11 +156,6 @@ impl SerializedHttpExecutor for SessionServer {
             self.entered.add_permits(1);
             self.release.acquire().await.unwrap().forget();
         }
-        let mutations = self
-            .calls()
-            .iter()
-            .filter(|call| call.starts_with("PATCH") || call.starts_with("DELETE"))
-            .count();
         let answer = match self.scenario {
             SessionScenario::MutationOffline => json!({"type":"networkFailure"}).to_string(),
             SessionScenario::MutationForbidden => {
@@ -169,9 +163,6 @@ impl SerializedHttpExecutor for SessionServer {
             }
             SessionScenario::MutationServerError => {
                 problem(503, "INTERNAL_ERROR", "Try again", "request-503")
-            }
-            SessionScenario::MutationRefreshOnce if mutations == 1 => {
-                problem(401, "UNAUTHORIZED", "Session expired", "request-401")
             }
             _ => ok_json(json!({"success": true})),
         };
@@ -524,40 +515,6 @@ async fn mutation_problems_stay_typed() {
         .unwrap_err();
     assert_eq!(failure.code, RuntimeErrorCode::RetryableTransport);
     assert_eq!(failure.team_page_problem.unwrap().request_id, "request-503");
-    runtime.close().await;
-}
-
-#[tokio::test]
-async fn a_rejected_session_is_renewed_once_and_the_command_repeated() {
-    let (runtime, account, server) = setup(SessionScenario::MutationRefreshOnce).await;
-    let answer = runtime
-        .request(revoke(account, "session-2"), RequestCancellation::new())
-        .await
-        .unwrap();
-    assert!(matches!(
-        answer,
-        RuntimeResponse::DeviceSessionRevoked { .. }
-    ));
-    let calls = server.calls();
-    assert_eq!(
-        calls
-            .iter()
-            .filter(|call| call.ends_with("/current/refresh"))
-            .count(),
-        1
-    );
-    assert_eq!(
-        calls
-            .iter()
-            .filter(|call| call.starts_with("DELETE"))
-            .count(),
-        2
-    );
-    let last = server.request(calls.len() - 1);
-    assert_eq!(
-        header(&last, "Authorization"),
-        Some(format!("Bearer {SECOND_TOKEN}").as_str())
-    );
     runtime.close().await;
 }
 

@@ -967,6 +967,10 @@ fn routing_request_body(request: &Value) -> Value {
 }
 
 fn routing_completed(status: u16, body: Value) -> String {
+    if status >= 400 && !body["code"].is_string() {
+        let refusal = operation_fixtures::completed(status, serde_json::to_vec(&body).unwrap());
+        return refusal.to_string();
+    }
     json!({
         "type": "completed",
         "status": status,
@@ -1691,10 +1695,11 @@ async fn cancelled_waiter_and_close_cannot_publish_a_stale_quick_unlock() {
     install_quick_unlock_account(&runtime, &platform).await;
     http.clear_requests();
     platform.clear_events();
-    let lock = runtime
-        .account_execution_lock(&AccountId::from("account-1"))
-        .unwrap();
-    let guard = lock.lock().await;
+    let account_id = AccountId::from("account-1");
+    // Somebody else proves the master password of the same Account at this moment.
+    let nobody = RequestCancellation::new();
+    let other = runtime.begin_signing_in(&account_id, &nobody);
+    let other = other.await.unwrap();
     let cancellation = RequestCancellation::new();
     let waiting = {
         let runtime = runtime.clone();
@@ -1707,7 +1712,7 @@ async fn cancelled_waiter_and_close_cannot_publish_a_stale_quick_unlock() {
     };
     tokio::task::yield_now().await;
     cancellation.cancel();
-    drop(guard);
+    drop(other);
     assert_eq!(
         waiting.await.unwrap().unwrap_err().code,
         RuntimeErrorCode::Cancelled
@@ -1715,6 +1720,7 @@ async fn cancelled_waiter_and_close_cannot_publish_a_stale_quick_unlock() {
     assert_eq!(platform.invocation_count(), 0);
     assert!(http.requests().is_empty());
 
+    let lock = runtime.account_execution_lock(&account_id).unwrap();
     let guard = lock.lock().await;
     let waiting = {
         let runtime = runtime.clone();
@@ -2356,7 +2362,6 @@ async fn unreadable_replica_outcomes_remain_visible_signed_out_without_a_usable_
             display_identity: None,
             waiting_reason: None,
             lost_changes: 0,
-            failure: None,
         }]
     );
     assert!(runtime
@@ -2927,111 +2932,6 @@ async fn pages_of_different_moments_are_never_put_together() {
 }
 
 #[tokio::test]
-async fn session_refresh_installs_a_usable_token() {
-    let http = Arc::new(RoutingAuthHttp::new(
-        current_kdf_profile(),
-        RoutingAuthBehavior::Success,
-        None,
-    ));
-    let (runtime, _replica, _platform) = routing_harness(http.clone()).await;
-    let RuntimeResponse::SignedIn { account_id, .. } = runtime
-        .request(
-            sign_in_request(NORMALIZED_EMAIL),
-            RequestCancellation::new(),
-        )
-        .await
-        .unwrap()
-    else {
-        panic!("expected SignedIn");
-    };
-    http.clear_requests();
-    http.unauthorized_sync_once.store(true, Ordering::SeqCst);
-    runtime
-        .bootstrap_account(&account_id, RequestCancellation::new())
-        .await
-        .unwrap();
-    let urls: Vec<String> = http
-        .requests()
-        .iter()
-        .map(|request| request["url"].as_str().unwrap().to_owned())
-        .collect();
-    assert!(urls
-        .iter()
-        .any(|url| url.contains("/sessions/current/refresh")));
-    let refresh_index = http
-        .requests()
-        .iter()
-        .position(|request| {
-            request["url"]
-                .as_str()
-                .unwrap()
-                .contains("/sessions/current/refresh")
-        })
-        .unwrap();
-    let later = &http.requests()[refresh_index + 1];
-    let headers = later["headers"].as_array().unwrap();
-    assert!(headers.iter().any(|header| {
-        header["name"] == "Authorization" && header["value"] == "Bearer refreshed-token"
-    }));
-}
-
-#[tokio::test]
-async fn session_refresh_installs_a_usable_token_and_401_preserves_operations() {
-    let http = Arc::new(RoutingAuthHttp::new(
-        current_kdf_profile(),
-        RoutingAuthBehavior::Success,
-        None,
-    ));
-    // The first Bootstrap has to publish the personal Vault the accepted create writes into.
-    let (_wrapped, item) = sealed_login_item("item-1", "Bank", "secret-password");
-    *http.bootstrap_pages.lock().unwrap() = vec![json!({
-        "hasMore": false,
-        "items": [item],
-        "nextCursor": null,
-        "syncCursor": { "id": "evt-1" }
-    })];
-    let (runtime, _replica, platform) = routing_harness(http.clone()).await;
-    let RuntimeResponse::SignedIn { account_id, .. } = runtime
-        .request(
-            sign_in_request(NORMALIZED_EMAIL),
-            RequestCancellation::new(),
-        )
-        .await
-        .unwrap()
-    else {
-        panic!("expected SignedIn");
-    };
-    runtime
-        .request(
-            create_request(account_id.as_str()),
-            RequestCancellation::new(),
-        )
-        .await
-        .unwrap();
-    *http.refresh_status.lock().unwrap() = Some(401);
-    *http.bootstrap_pages.lock().unwrap() = vec![json!({
-        "hasMore": false,
-        "items": [],
-        "nextCursor": null,
-        "syncCursor": { "id": "evt-2" }
-    })];
-    http.state.lock().unwrap().bootstrap_index = 0;
-    let error = runtime
-        .bootstrap_account(&account_id, RequestCancellation::new())
-        .await
-        .unwrap_err();
-    assert_eq!(error.code, RuntimeErrorCode::AuthenticationRequired);
-    let status = runtime_status(&runtime);
-    assert_eq!(
-        status.accounts[0].waiting_reason,
-        Some(AccountWaitingReason::ReauthenticationRequired)
-    );
-    let snapshot = runtime.replica.snapshot(&account_id).unwrap();
-    assert!(!snapshot.operations.is_empty());
-    let _ = platform;
-}
-
-#[tokio::test]
 async fn restart_from_durable_replica_reads_offline_after_online_unlock() {
     let http = Arc::new(RoutingAuthHttp::new(
         current_kdf_profile(),
@@ -3175,11 +3075,7 @@ async fn the_old_items_stay_readable_while_everything_is_fetched_again() {
     let running = {
         let runtime = runtime.clone();
         let account_id = account_id.clone();
-        tokio::spawn(async move {
-            runtime
-                .bootstrap_account(&account_id, RequestCancellation::new())
-                .await
-        })
+        tokio::spawn(async move { runtime.fetch_here(&account_id).await })
     };
     pause.wait_until_reached().await;
     assert!(runtime.replica.snapshot(&account_id).unwrap().needs_refresh);
@@ -3201,7 +3097,7 @@ async fn the_old_items_stay_readable_while_everything_is_fetched_again() {
 }
 
 #[tokio::test]
-async fn lock_during_bootstrap_publishes_no_plaintext() {
+async fn a_lock_does_not_wait_for_the_first_sync_and_nothing_is_shown_afterwards() {
     let http = Arc::new(RoutingAuthHttp::new(
         current_kdf_profile(),
         RoutingAuthBehavior::Success,
@@ -3244,17 +3140,10 @@ async fn lock_during_bootstrap_publishes_no_plaintext() {
         let account_id = account_id.clone();
         async move { runtime.mark_account_locked(&account_id).await }
     });
-    while !runtime.account_access_retirement_is_pending(&account_id) {
-        tokio::task::yield_now().await;
-    }
-    assert!(
-        !locking.is_finished(),
-        "Lock must wait while Bootstrap owns the Account execution fence"
-    );
+    // The Server still has not answered.
+    locking.await.unwrap().unwrap();
     pause.release();
-    let (signed_in, locked) = tokio::join!(running, locking);
-    signed_in.unwrap().unwrap();
-    locked.unwrap().unwrap();
+    running.await.unwrap().unwrap();
     let published: Vec<_> = sink.0.lock().unwrap().clone();
     for projection in published {
         let RuntimeProjection::Items(items) = projection else {
@@ -3311,6 +3200,7 @@ async fn lock_at_the_final_bootstrap_boundary_publishes_no_plaintext() {
         let runtime = runtime.clone();
         move || {
             tokio::runtime::Builder::new_current_thread()
+                .enable_time()
                 .build()
                 .unwrap()
                 .block_on(runtime.request(
@@ -3376,73 +3266,6 @@ async fn lock_at_the_final_bootstrap_boundary_publishes_no_plaintext() {
 }
 
 #[tokio::test]
-async fn cancelled_lock_waiter_does_not_fence_bootstrap_decryption() {
-    let http = Arc::new(RoutingAuthHttp::new(
-        current_kdf_profile(),
-        RoutingAuthBehavior::Success,
-        None,
-    ));
-    let (_wrapped, item) = sealed_login_item("item-1", "Bank", "secret-password");
-    *http.bootstrap_pages.lock().unwrap() = vec![json!({
-        "hasMore": false,
-        "items": [item],
-        "nextCursor": null,
-        "syncCursor": { "id": "evt-1" }
-    })];
-    let pause = HttpPause::new(HttpPauseStep::Bootstrap);
-    http.pause_at(pause.clone());
-    let (runtime, _replica, _platform) = routing_harness(http).await;
-    let signing_in = tokio::spawn({
-        let runtime = runtime.clone();
-        async move {
-            runtime
-                .request(
-                    sign_in_request(NORMALIZED_EMAIL),
-                    RequestCancellation::new(),
-                )
-                .await
-        }
-    });
-    wait_while_running(
-        || pause.reached.load(Ordering::SeqCst),
-        || signing_in.is_finished(),
-    )
-    .await;
-    let account_id = runtime.replica.snapshots()[0].account_id.clone();
-    let locking = tokio::spawn({
-        let runtime = runtime.clone();
-        let account_id = account_id.clone();
-        async move { runtime.mark_account_locked(&account_id).await }
-    });
-    wait_while_running(
-        || runtime.account_access_retirement_is_pending(&account_id),
-        || locking.is_finished(),
-    )
-    .await;
-
-    locking.abort();
-    assert!(locking.await.unwrap_err().is_cancelled());
-    assert!(!runtime.account_access_retirement_is_pending(&account_id));
-    pause.release();
-    signing_in.await.unwrap().unwrap();
-
-    let sink = Arc::new(Sink::default());
-    let _items = runtime
-        .observe(
-            ObservationRequest::Items {
-                account_id: account_id.clone(),
-            },
-            sink.clone(),
-        )
-        .unwrap();
-    let RuntimeProjection::Items(projection) = sink.0.lock().unwrap().last().cloned().unwrap()
-    else {
-        panic!("expected Items");
-    };
-    assert_eq!(projection.items[0].data.password(), Some("secret-password"));
-}
-
-#[tokio::test]
 async fn a_failed_fetch_leaves_the_items_and_the_cursor() {
     let http = Arc::new(RoutingAuthHttp::new(
         current_kdf_profile(),
@@ -3487,10 +3310,7 @@ async fn a_failed_fetch_leaves_the_items_and_the_cursor() {
     })];
     http.state.lock().unwrap().changes_index = 0;
     *http.item_status.lock().unwrap() = Some(503);
-    runtime
-        .bootstrap_account(&account_id, RequestCancellation::new())
-        .await
-        .unwrap();
+    runtime.fetch_here(&account_id).await.unwrap_err();
     let after = runtime.replica.snapshot(&account_id).unwrap();
     assert_eq!(after, before);
     assert_eq!(
@@ -3500,10 +3320,7 @@ async fn a_failed_fetch_leaves_the_items_and_the_cursor() {
     // The same page can advance only after an authoritative response; 404 proves absence.
     *http.item_status.lock().unwrap() = None;
     http.state.lock().unwrap().changes_index = 0;
-    runtime
-        .bootstrap_account(&account_id, RequestCancellation::new())
-        .await
-        .unwrap();
+    runtime.fetch_here(&account_id).await.unwrap();
     let replayed = runtime.replica.snapshot(&account_id).unwrap();
     assert_eq!(replayed.items, before.items);
     assert_eq!(
@@ -3567,10 +3384,7 @@ async fn a_failed_commit_leaves_the_items_and_the_cursor() {
     })];
     http.state.lock().unwrap().changes_index = 0;
     replica.fail_next_commit();
-    assert!(runtime
-        .bootstrap_account(&account_id, RequestCancellation::new())
-        .await
-        .is_err());
+    assert!(runtime.fetch_here(&account_id).await.is_err());
     let after = runtime.replica.snapshot(&account_id).unwrap();
     assert_eq!(after, before);
     assert_eq!(
@@ -3583,10 +3397,7 @@ async fn a_failed_commit_leaves_the_items_and_the_cursor() {
         "the authority commit fault must be reached"
     );
     http.state.lock().unwrap().changes_index = 0;
-    runtime
-        .bootstrap_account(&account_id, RequestCancellation::new())
-        .await
-        .unwrap();
+    runtime.fetch_here(&account_id).await.unwrap();
     let replayed = runtime.replica.snapshot(&account_id).unwrap();
     assert_eq!(
         replayed.cursor,
@@ -3967,7 +3778,7 @@ async fn live_sync_held_stream_does_not_block_real_second_account_sign_in_or_mut
     };
     assert!(!runtime.replica.snapshot(&first).unwrap().needs_refresh);
     assert_eq!(runtime.replica.snapshot(&first).unwrap().items.len(), 1);
-    let runner = tokio::spawn(runtime.clone().run_live_sync());
+    let runner = tokio::spawn(runtime.clone().run_background_work());
     tokio::time::timeout(std::time::Duration::from_secs(2), http.opened.acquire())
         .await
         .unwrap()

@@ -4,7 +4,7 @@ use crate::{
     http_transport::{HttpHeader, HttpMethod},
     replica::{
         AuthorityItemCategory, AuthorityVaultRecord, AuthorityVaultRole, ImmutableHttpRequest,
-        ItemOverlay, OperationKind, OperationSchedulingState, ResourceRef,
+        ItemOverlay, OperationKind, ResourceRef,
     },
     server_contract::{
         CreateItemBody, FavoriteBody, ItemCategory, MoveAttachmentBody, MoveItemBody,
@@ -646,7 +646,7 @@ impl Runtime {
             sealed_under,
             superseded: false,
             rejected: None,
-            scheduling: OperationSchedulingState::default(),
+            position: 0,
         })
     }
 }
@@ -734,7 +734,7 @@ fn prepare_create(
         sealed_under: wrap_sealing_key(vault, &vault_key, material),
         superseded: false,
         rejected: None,
-        scheduling: OperationSchedulingState::default(),
+        position: 0,
     })
 }
 

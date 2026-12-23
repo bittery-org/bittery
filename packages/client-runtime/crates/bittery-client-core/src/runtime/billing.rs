@@ -22,6 +22,7 @@ use serde::de::DeserializeOwned;
 const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
     cancelled: billing_cancelled,
     authentication_required: billing_authentication_required,
+    unreachable: RuntimeErrorCode::ConnectionRequired,
 };
 
 impl Runtime {
@@ -41,29 +42,26 @@ impl Runtime {
                     read(&mut flow, TeamPageHttpRoute::Entitlements).await?;
                 let entitlements = Box::new(entitlements(value)?);
                 flow.publish(RuntimeResponse::BillingEntitlements { entitlements })
-                    .await
             }
             RuntimeRequest::ReadBillingStatus { .. } => {
                 let value: server_contract::BillingStatusResponse =
                     read(&mut flow, TeamPageHttpRoute::BillingStatus).await?;
                 let status = Box::new(status(value)?);
                 flow.publish(RuntimeResponse::BillingStatus { status })
-                    .await
             }
             RuntimeRequest::ReadAttachmentUsage { .. } => {
                 let value: server_contract::AttachmentUsageResponse =
                     read(&mut flow, TeamPageHttpRoute::AttachmentUsage).await?;
                 let usage = attachment_usage(value)?;
                 flow.publish(RuntimeResponse::AttachmentUsage { usage })
-                    .await
             }
             RuntimeRequest::StartBillingCheckout { plan, .. } => {
                 let url = redirect(&mut flow, BillingRedirectRoute::Checkout(plan)).await?;
-                flow.publish(RuntimeResponse::BillingRedirect { url }).await
+                flow.publish(RuntimeResponse::BillingRedirect { url })
             }
             RuntimeRequest::OpenBillingPortal { .. } => {
                 let url = redirect(&mut flow, BillingRedirectRoute::Portal).await?;
-                flow.publish(RuntimeResponse::BillingRedirect { url }).await
+                flow.publish(RuntimeResponse::BillingRedirect { url })
             }
             _ => unreachable!("only Billing requests enter this module"),
         }
@@ -88,7 +86,7 @@ async fn redirect(
     flow: &mut ForegroundServerFlow<'_>,
     route: BillingRedirectRoute,
 ) -> Result<String, RuntimeError> {
-    match flow.send_with_one_renewal(&route).await? {
+    match flow.send(&route).await? {
         Some(url) => billing_redirect_url(&url),
         None => unreachable!("a Billing redirect never answers absent"),
     }

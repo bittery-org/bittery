@@ -158,12 +158,6 @@ impl Runtime {
         self.ensure_open()?;
         let refused = |code, message| Err(RuntimeError::new(code, message));
         let state = self.require_snapshot(account_id)?;
-        if state.failure.is_some() {
-            return refused(
-                RuntimeErrorCode::AccountFailed,
-                "the selected Account module has failed",
-            );
-        }
         let is_locking = self.account_access_retirement_is_pending(account_id)
             || self
                 .lock_epoch_pending
@@ -219,7 +213,7 @@ impl Runtime {
         drop(execution_guard);
         self.publish_all_unless_closed();
         let work = work?;
-        self.wake_dispatch();
+        self.wake_workers();
         require_not_cancelled(cancellation, "caller cancelled after durable acceptance")?;
         Ok(work)
     }

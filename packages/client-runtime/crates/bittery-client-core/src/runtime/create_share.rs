@@ -24,6 +24,7 @@ use sha2::Digest;
 const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
     cancelled,
     authentication_required,
+    unreachable: RuntimeErrorCode::ConnectionRequired,
 };
 
 #[derive(Serialize)]
@@ -75,10 +76,10 @@ impl Runtime {
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
         validate_share_draft(&draft)?;
-        let mut flow = ForegroundServerFlow::open(self, &account_id, &cancellation, ERRORS).await?;
+        let flow = ForegroundServerFlow::open(self, &account_id, &cancellation, ERRORS).await?;
         let (vault_id, command, link_key) = self.seal_share(&flow.expected, &item_id, draft)?;
         let answer = flow
-            .send_with_one_renewal(&command)
+            .send(&command)
             .await?
             .ok_or_else(|| invalid("the share link answer is empty"))?;
         // A Vault that Travel mode hid in the meantime keeps its Items to itself.
@@ -112,7 +113,7 @@ impl Runtime {
                 },
             },
         };
-        flow.publish(response).await
+        flow.publish(response)
     }
 
     /// The Vault of the Item, the request, and the end of the link: the token and the share key.

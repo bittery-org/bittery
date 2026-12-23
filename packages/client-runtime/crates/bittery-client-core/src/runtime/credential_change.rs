@@ -5,14 +5,15 @@
 //! submission Core signs in with the new credentials, and with the current ones if that fails, so that
 //! a lost reply does not leave open which of them count.
 //!
-//! The Account then opens like after a Quick unlock: same generation, same unsent changes. A change
-//! holds Account execution from start to end, so no other work of this Account runs into a Session that
-//! the change has ended. Lock and removal cancel its requests instead of waiting for them.
+//! The Account then opens like after a Quick unlock: same generation, same unsent changes. The worker
+//! rests from start to end, so it does not run into a Session that the change has ended. The person can
+//! go on meanwhile. Lock and removal cancel its requests instead of waiting for them.
 
 use super::account_setup::{
     kdf_params, not_applied, outcome_unknown, require_not_cancelled, settle_submission,
     vault_keys_were_outdated, AccountSetup, SubmittedCredentials, MAX_SUBMISSIONS,
 };
+use super::worker::SigningIn;
 use super::*;
 use crate::{
     account_keys::{
@@ -79,8 +80,7 @@ impl Runtime {
         let response = {
             let _admission = self.teardown_admission.read().await;
             self.reject_request_during_pending_teardown(&request)?;
-            let lock = self.account_execution_lock(&account_id)?;
-            let execution = lock.lock().await;
+            let signing_in = self.begin_signing_in(&account_id, &cancellation).await?;
             let installed = self.installed_credentials(&account_id).await?;
             let lifetime = RequestCancellation::new();
             let _foreground = self.foreground_attachments.register(
@@ -119,7 +119,7 @@ impl Runtime {
                         change,
                         cancellation,
                         lifetime,
-                        execution,
+                        signing_in,
                     )
                     .await
                 }
@@ -209,7 +209,7 @@ impl Runtime {
         change: CredentialChange,
         cancellation: RequestCancellation,
         lifetime: RequestCancellation,
-        execution: tokio::sync::MutexGuard<'_, ()>,
+        signing_in: SigningIn<'_>,
     ) -> Result<RuntimeResponse, RuntimeError> {
         let snapshot = &installed.snapshot;
         let current = installed.credentials(current_master_password);
@@ -303,7 +303,7 @@ impl Runtime {
         self.replace_account_setup(None);
         Ok(RuntimeResponse::CredentialsChanged {
             unlocked: self
-                .open_with_new_credentials(installed, &next, &sealed, verified, execution)
+                .open_with_new_credentials(installed, &next, &sealed, verified, signing_in)
                 .await
                 .is_ok(),
         })
@@ -349,7 +349,7 @@ impl Runtime {
         next: &Credentials,
         sealed: &AccountCredentials,
         verified: Option<VerifiedAuthentication>,
-        execution: tokio::sync::MutexGuard<'_, ()>,
+        signing_in: SigningIn<'_>,
     ) -> Result<RuntimeResponse, RuntimeError> {
         let Installed {
             snapshot,
@@ -388,7 +388,7 @@ impl Runtime {
         self.biometric.retire(account_id);
         let verified = verified.ok_or_else(outcome_unknown)?;
         let prepared = prepare_quick_unlock(verified, metadata, quick_unlock, false, &SystemClock)?;
-        self.commit_quick_unlock(snapshot, prepared, execution)
+        self.commit_quick_unlock(snapshot, prepared, signing_in)
             .await
     }
 

@@ -1,5 +1,5 @@
 //! One Account as this Device stores it: what the Server last sent, and what waits to be sent.
-use super::work::OperationRecord;
+use super::work::{AppliedOperation, OperationKind, OperationRecord};
 use crate::{
     platform_storage::VerifiedTravelModePolicy, protocol::Incarnation, AccountId, RuntimeError,
     RuntimeErrorCode,
@@ -17,7 +17,6 @@ pub(crate) struct AccountState {
     pub revision: u64,
     /// Raised by every Lock, so a tab that missed one can no longer write.
     pub lock_epoch: u64,
-    pub failure: Option<RuntimeErrorCode>,
     /// Up to which change of the Server the Vaults and Items are complete.
     pub cursor: SyncCursor,
     /// The Vaults and Items have to be fetched again as a whole. They stay usable until then.
@@ -26,6 +25,8 @@ pub(crate) struct AccountState {
     pub travel_policy: Option<VerifiedTravelModePolicy>,
     /// Unsent changes that could not be read any more, until the person has seen the notice.
     pub lost_changes: u32,
+    /// The last answers of the Server, for every tab that waits for one.
+    pub applied: Vec<AppliedOperation>,
     pub vaults: BTreeMap<String, Arc<AuthorityVaultRecord>>,
     pub items: BTreeMap<String, Arc<AuthorityItemRecord>>,
     pub operations: BTreeMap<String, Arc<OperationRecord>>,
@@ -154,11 +155,11 @@ impl AccountState {
             incarnation,
             revision: 0,
             lock_epoch: 0,
-            failure: None,
             cursor: SyncCursor::Cold,
             needs_refresh: true,
             travel_policy: None,
             lost_changes: 0,
+            applied: Vec::new(),
             vaults: BTreeMap::new(),
             items: BTreeMap::new(),
             operations: BTreeMap::new(),
@@ -189,6 +190,43 @@ impl AccountState {
             .find(|operation| operation.target.item_id() == Some(item_id))
     }
 
+    /// Whether an earlier change has to arrive first. Changes of one Item, and those of a Vault and
+    /// what is in it, keep their order.
+    pub(crate) fn waits_for_another(&self, operation: &OperationRecord) -> bool {
+        let concerns_a_vault = |operation: &OperationRecord| {
+            matches!(
+                operation.kind,
+                OperationKind::UpdateVault | OperationKind::DeleteVault
+            )
+        };
+        self.waiting().any(|earlier| {
+            earlier.position < operation.position
+                && match (earlier.target.item_id(), operation.target.item_id()) {
+                    (Some(earlier), Some(item)) if earlier == item => true,
+                    _ => {
+                        (concerns_a_vault(earlier) || concerns_a_vault(operation))
+                            && earlier.vault_id() == operation.vault_id()
+                    }
+                }
+        })
+    }
+
+    /// The Server applied this work. Whoever waits for it finds the answer here.
+    pub(crate) fn end_applied(&mut self, operation_id: &str) {
+        const KEPT_ANSWERS: usize = 100;
+        let Some(operation) = self.operations.remove(operation_id) else {
+            return;
+        };
+        let imported = operation.imported().map(|body| body.items.len());
+        self.applied.push(AppliedOperation {
+            given_id: operation.given_id().to_owned(),
+            kind: operation.kind,
+            imported_count: imported.and_then(|count| u16::try_from(count).ok()),
+        });
+        let surplus = self.applied.len().saturating_sub(KEPT_ANSWERS);
+        self.applied.drain(..surplus);
+    }
+
     pub(crate) fn hidden_vault_ids(&self) -> &[String] {
         match &self.travel_policy {
             Some(policy) if policy.enabled => &policy.hidden_vault_ids,
@@ -215,13 +253,14 @@ impl AccountState {
     }
 
     /// Takes responsibility for a change. An Item has at most one that waits.
-    pub(crate) fn accept(&mut self, operation: OperationRecord) -> Result<(), RuntimeError> {
+    pub(crate) fn accept(&mut self, mut operation: OperationRecord) -> Result<(), RuntimeError> {
         self.require_vault_accepting_work(operation.vault_id())?;
         if let Some(item_id) = operation.target.item_id() {
             if self.waiting_change_of(item_id).is_some() {
                 return Err(invariant("another change of this Item waits to be sent"));
             }
         }
+        operation.position = self.revision + 1;
         self.operations
             .insert(operation.operation_id.clone(), Arc::new(operation));
         Ok(())

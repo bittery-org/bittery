@@ -89,14 +89,9 @@ impl NativeRuntime {
         }
         let mut runners = Vec::new();
         if startup_error.is_none() {
-            let dispatch_core = core.clone();
+            let background = core.clone();
             runners.push(tokio::spawn(async move {
-                dispatch_core.run_operation_dispatch().await;
-                Ok(())
-            }));
-            let sync_core = core.clone();
-            runners.push(tokio::spawn(async move {
-                sync_core.run_live_sync().await;
+                background.run_background_work().await;
                 Ok(())
             }));
         }
@@ -402,16 +397,6 @@ mod tests {
         else {
             return Err("Expected Runtime status projection".into());
         };
-        if let Some(failure) = status
-            .accounts
-            .iter()
-            .find(|account| account.account_id == *account_id)
-            .and_then(|account| account.failure)
-        {
-            return Err(format!(
-                "Installed Account is failed while checking {expected:?}: {failure:?}"
-            ));
-        }
         if status.accounts.len() != 1
             || status.accounts[0].account_id != *account_id
             || status.accounts[0].access != expected
@@ -462,8 +447,6 @@ mod tests {
                             .map(|operation| (
                                 operation.kind,
                                 operation.resolution,
-                                &operation.attempt_count,
-                                &operation.next_attempt_at_ms,
                                 &operation.rejection_code,
                             ))
                             .collect::<Vec<_>>()
@@ -801,11 +784,6 @@ mod tests {
             let attempted = operations.operations.iter().any(|op| {
                 op.operation_id == operation_id
                     && op.resolution == bittery_client_core::OperationResolution::Pending
-                    && op
-                        .attempt_count
-                        .as_ref()
-                        .and_then(|count| count.parse::<u64>().ok())
-                        .is_some_and(|count| count > 0)
             });
             let blocked_exact_request = std::fs::read_to_string(&credentials.network_blocked_move)
                 .is_ok_and(|observed| observed == operation_id);
@@ -1275,13 +1253,13 @@ mod tests {
             ObservationRequest::RuntimeStatus { account_id: None },
         ) {
             eprintln!(
-                "Native acceptance phase {:?} opened: startup={:?}, access/failure={:?}",
+                "Native acceptance phase {:?} opened: startup={:?}, access={:?}",
                 phase,
                 native.startup_error.as_ref().map(|error| error.code),
                 status
                     .accounts
                     .iter()
-                    .map(|account| (account.access, account.failure, account.waiting_reason))
+                    .map(|account| (account.access, account.waiting_reason))
                     .collect::<Vec<_>>(),
             );
         }
@@ -1349,12 +1327,12 @@ mod tests {
                 ObservationRequest::RuntimeStatus { account_id: None },
             ) {
                 eprintln!(
-                    "Native failed-phase diagnostics: startup={:?}, access/failure={:?}",
+                    "Native failed-phase diagnostics: startup={:?}, access={:?}",
                     native.startup_error.as_ref().map(|error| error.code),
                     status
                         .accounts
                         .iter()
-                        .map(|account| (account.access, account.failure, account.waiting_reason))
+                        .map(|account| (account.access, account.waiting_reason))
                         .collect::<Vec<_>>(),
                 );
             }

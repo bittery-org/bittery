@@ -213,7 +213,7 @@ async fn confirmed_accept_waits_for_full_bootstrap_and_catch_up_before_success()
             .iter()
             .filter(|path| path.ends_with("/sync/changes"))
             .count(),
-        1
+        2
     );
 }
 

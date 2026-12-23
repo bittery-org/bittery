@@ -68,15 +68,25 @@ impl Runtime {
         let Some(databases) = self.local_databases() else {
             return Ok(());
         };
-        if self.pending_local_data_reset().await?.is_some() {
-            databases.claim().await?;
-            // Another tab may have finished it, and accepted new work, while this one waited.
-            if let Some(catalog) = self.pending_local_data_reset().await? {
-                self.finish_local_data_reset(databases.as_ref(), &catalog)
-                    .await?;
+        loop {
+            if self.pending_local_data_reset().await?.is_some() {
+                databases.claim().await?;
+                // Another tab may have finished it, and accepted new work, while this one waited.
+                if let Some(catalog) = self.pending_local_data_reset().await? {
+                    self.finish_local_data_reset(databases.as_ref(), &catalog)
+                        .await?;
+                }
+            }
+            databases
+                .open()
+                .await
+                .map_err(|_| unreadable_local_data())?;
+            // Another tab may have begun one before this tab had the databases. Whatever is accepted
+            // now would be deleted by the next start. Once they are open, no other tab can begin.
+            if self.pending_local_data_reset().await?.is_none() {
+                return Ok(());
             }
         }
-        databases.open().await.map_err(|_| unreadable_local_data())
     }
 
     async fn pending_local_data_reset(
