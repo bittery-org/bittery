@@ -1280,36 +1280,32 @@ describe("Runtime client requests", () => {
 		});
 	});
 
-	test("deletes the named Server Account with caller-owned exact retry material", async () => {
+	test("deletes the named Account and answers what is left on this Device", async () => {
 		const transport = createFakeRuntimeTransport();
 		const client = createRuntimeClient({ transport });
-
-		const deleting = client.deleteServerAccount({
+		const input = {
 			accountId: "account-1",
+			masterPassword: "typed",
 			confirmEmail: "person@example.test",
-			requestId: "018f47a2-6f40-47da-8d53-a55e557dc723",
-		});
+		};
+
+		const deleting = client.deleteAccount(input);
 		await transport.settled();
 		expect(transport.pendingRequests()[0]?.request).toEqual({
-			type: "deleteServerAccount",
-			accountId: "account-1",
-			confirmEmail: "person@example.test",
-			requestId: "018f47a2-6f40-47da-8d53-a55e557dc723",
+			type: "deleteAccount",
+			...input,
 		});
 
 		transport.answer({
 			type: "succeeded",
 			value: {
-				type: "serverAccountDeletion",
-				accountId: "account-1",
-				requestId: "018f47a2-6f40-47da-8d53-a55e557dc723",
-				outcome: "deleted",
+				type: "accountDeletion",
+				outcome: { type: "deleted", failures: ["hostCleanup"] },
 			},
 		});
 		expect(await deleting).toEqual({
-			accountId: "account-1",
-			requestId: "018f47a2-6f40-47da-8d53-a55e557dc723",
-			outcome: "deleted",
+			type: "deleted",
+			failures: ["hostCleanup"],
 		});
 	});
 

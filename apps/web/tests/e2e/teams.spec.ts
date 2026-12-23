@@ -320,7 +320,7 @@ async function replaceVaultKey(
 	await expectKeyDue(page, false);
 }
 
-async function deleteAccount(page: Page, email: string): Promise<void> {
+async function deleteAccount(page: Page, user: TestUser): Promise<void> {
 	const trigger = page.getByRole("button", {
 		name: uiText("settings_delete_account_dialog_trigger"),
 	});
@@ -332,7 +332,8 @@ async function deleteAccount(page: Page, email: string): Promise<void> {
 	await page.getByRole("tab", { name: uiText("settings_tab_general") }).click();
 	await trigger.click();
 	const dialog = page.getByTestId("delete-account-dialog");
-	await dialog.locator("#confirmEmail").fill(email);
+	await dialog.locator("#confirmEmail").fill(user.email);
+	await dialog.locator("#deletePassword").fill(user.password);
 	await dialog
 		.locator("#confirmText")
 		.fill(uiText("settings_delete_account_dialog_confirm_phrase"));
@@ -966,7 +967,7 @@ test("leaving and deleting an account leave a Vault that asks its owner for a ne
 		);
 
 		// Deleting the account needs no departure first and has the same effect.
-		await deleteAccount(staying.memberPage, staying.invitee.email);
+		await deleteAccount(staying.memberPage, staying.invitee);
 		await expectKeyDue(other, true);
 		await replaceVaultKey(other);
 		const membersDialog = await openVaultMembers(other);

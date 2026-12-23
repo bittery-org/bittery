@@ -68,8 +68,6 @@ export interface WebClientRuntimeDeps {
 
 export interface WebClientRuntime {
 	runtime: WorkerRuntime;
-	/** Shared Rust identity normalization, executed by the existing Runtime Worker WASM. */
-	normalizeAccountEmail(value: string): Promise<string>;
 	/** The Crypto channel. The host wraps it in a `CryptoPort`; ticket 22 removes it. */
 	cryptoChannel: WorkerRpcChannel;
 	attachmentDownloadSinks: AttachmentDownloadSinkGrants;
@@ -212,7 +210,6 @@ export function createWebClientRuntime(
 		attachmentUploadSources,
 		cryptoChannel: workerOwner.channel("crypto"),
 		runtime,
-		normalizeAccountEmail: runtime.normalizeAccountEmail,
 		close: runtime.close,
 	};
 }

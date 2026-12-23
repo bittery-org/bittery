@@ -10,6 +10,7 @@ interface FixtureAccount {
 	accountId: string;
 	serverUrl: string;
 	email: string;
+	masterPassword: string;
 }
 
 /** Assigned before prepare: every partially created User retains the same scoped cleanup owner. */
@@ -17,7 +18,7 @@ export function nativeReadOnlyVault(
 	page: Page,
 	directory: string,
 	recipient: TestUser,
-	captureAccount: (page: Page, email: string) => Promise<FixtureAccount>,
+	captureAccount: (page: Page, user: TestUser) => Promise<FixtureAccount>,
 	deleteUser: (page: Page, account: FixtureAccount) => Promise<boolean>,
 ) {
 	const browser = page.context().browser();
@@ -42,7 +43,7 @@ export function nativeReadOnlyVault(
 		context = await browser.newContext({ baseURL: appOrigin });
 		ownerPage = await context.newPage();
 		await signIn(ownerPage, owner);
-		account = await captureAccount(ownerPage, owner.email);
+		account = await captureAccount(ownerPage, owner);
 		await save("account-captured");
 	};
 	return {

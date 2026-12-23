@@ -913,7 +913,7 @@ function joinedImportModule(path: string): string {
 				const forward = (property) => (...args) => globalThis.__joinedRuntimeClient[property](...args);
 				export const runtimeClient = Object.fromEntries([
 					"signIn", "quickUnlock", "lock", "signOut", "removeAccount",
-					"deleteServerAccount", "wipe", "createVault", "createItem", "importItems", "operations",
+					"deleteAccount", "wipe", "createVault", "createItem", "importItems", "operations",
 					"updateItem", "setItemFavorite", "trashItem", "restoreItem",
 					"moveItem", "permanentlyDeleteItem", "renameAttachment",
 					"deleteAttachment", "downloadAttachment", "uploadAttachment",
