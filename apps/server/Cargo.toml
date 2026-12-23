@@ -46,7 +46,7 @@ hex = "0.4"
 # verification codes, so the exact-uniform variant is the one we want.
 rand = { version = "0.10", features = ["unbiased"] }
 regex = "1"
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+reqwest = { version = "0.13", default-features = false, features = ["form", "query", "rustls"] }
 sha2 = "0.11"
 hmac = "0.13"
 subtle = "2"
