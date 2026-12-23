@@ -1,12 +1,12 @@
 use serde_json::json;
-use sqlx::{query, query_as, query_scalar, PgPool};
+use sqlx::{query, query_as, query_scalar, PgConnection, PgPool, Postgres, Transaction};
 use time::OffsetDateTime;
 
 use super::{
-    access::load_vault_access,
+    access::{find_vault_access, load_vault_access},
     catalog::{
         insert_vault_audit_log_with_metadata, insert_vault_member_sync_event,
-        resolve_vault_sharing_entitlement, DbVaultOwnerAccessRow,
+        insert_vault_updated_sync_event, resolve_vault_sharing_entitlement, DbVaultOwnerAccessRow,
     },
     AddVaultMemberInput, SuccessResponse, UpdateVaultMemberRoleInput, VaultAvailableMemberResponse,
     VaultIdInput, VaultMemberResponse,
@@ -26,7 +26,9 @@ use crate::{
         },
     },
     error::{AppError, AppErrorCode},
-    shared::transaction::database_error,
+    shared::transaction::{
+        acquire_team_authority_lock, acquire_user_authority_lock, database_error,
+    },
 };
 
 #[derive(Debug, sqlx::FromRow)]
@@ -35,11 +37,6 @@ struct DbVaultAvailableMemberRow {
     name: String,
     email: String,
     public_key: String,
-}
-
-#[derive(Debug, sqlx::FromRow)]
-struct DbVaultLookupUserRow {
-    team_id: Option<String>,
 }
 
 #[derive(Debug, sqlx::FromRow)]
@@ -80,8 +77,14 @@ pub(crate) async fn available_team_members(
     user_id: &str,
     input: VaultIdInput,
 ) -> Result<Vec<VaultAvailableMemberResponse>, AppError> {
+    let mut connection = pool
+        .acquire()
+        .await
+        .map_err(|error| database_error(error, "Failed to load team members"))?;
     let actor =
-        load_managed_team_vault_actor(pool, &input.vault_id, user_id, deployment_mode).await?;
+        load_managed_team_vault_actor(&mut connection, &input.vault_id, user_id, deployment_mode)
+            .await?;
+    drop(connection);
     let team_members = query_as::<_, DbVaultAvailableMemberRow>(
 			"SELECT id AS user_id, name, email, public_key FROM \"user\" WHERE team_id = $1 ORDER BY created_at ASC",
 		)
@@ -113,13 +116,20 @@ pub(crate) async fn update_vault_member_role(
     pool: &PgPool,
     deployment_mode: DeploymentMode,
     user_id: &str,
+    request_client_id: Option<&str>,
     input: UpdateVaultMemberRoleInput,
 ) -> Result<SuccessResponse, AppError> {
     let role = validate_vault_member_role(input.role)?;
-    let actor =
-        load_managed_team_vault_actor(pool, &input.vault_id, user_id, deployment_mode).await?;
     assert_role_change_not_self(input.user_id == user_id)?;
-    let target_access = load_vault_access(pool, &input.vault_id, &input.user_id)
+    let (mut transaction, actor) = begin_member_change(
+        pool,
+        deployment_mode,
+        &input.vault_id,
+        user_id,
+        &input.user_id,
+    )
+    .await?;
+    let target_access = load_vault_access(&mut *transaction, &input.vault_id, &input.user_id)
         .await
         .map_err(|error| {
             if error.code == AppErrorCode::Forbidden {
@@ -133,9 +143,28 @@ pub(crate) async fn update_vault_member_role(
         .bind(role)
         .bind(&input.vault_id)
         .bind(&input.user_id)
-        .execute(pool)
+        .execute(&mut *transaction)
         .await
         .map_err(|error| database_error(error, "Failed to update vault member role"))?;
+    insert_vault_updated_sync_event(
+        &mut transaction,
+        &input.vault_id,
+        user_id,
+        request_client_id,
+    )
+    .await?;
+    insert_vault_audit_log_with_metadata(
+        &mut *transaction,
+        "vault_member_role_changed",
+        &input.vault_id,
+        user_id,
+        json!({ "changedUserId": input.user_id, "role": role }),
+    )
+    .await?;
+    transaction
+        .commit()
+        .await
+        .map_err(|error| database_error(error, "Failed to commit vault member role"))?;
     Ok(SuccessResponse { success: true })
 }
 
@@ -148,35 +177,32 @@ pub(crate) async fn add_vault_member(
 ) -> Result<SuccessResponse, AppError> {
     validate_encrypted_vault_key(&input.encrypted_vault_key)?;
     let role = validate_vault_member_role(input.role)?;
-    let actor =
-        load_managed_team_vault_actor(pool, &input.vault_id, user_id, deployment_mode).await?;
-    let target_user = query_as::<_, DbVaultLookupUserRow>(
-        "SELECT id, name, email, public_key, team_id FROM \"user\" WHERE id = $1 LIMIT 1",
+    let (mut transaction, actor) = begin_member_change(
+        pool,
+        deployment_mode,
+        &input.vault_id,
+        user_id,
+        &input.user_id,
     )
-    .bind(&input.user_id)
-    .fetch_optional(pool)
-    .await
-    .map_err(|error| database_error(error, "Failed to load target user"))?
-    .ok_or_else(|| AppError::not_found("User not found"))?;
-    if target_user.team_id.as_deref() != actor.team_id.as_deref() {
+    .await?;
+    let target_team =
+        query_scalar::<_, Option<String>>("SELECT team_id FROM \"user\" WHERE id = $1")
+            .bind(&input.user_id)
+            .fetch_optional(&mut *transaction)
+            .await
+            .map_err(|error| database_error(error, "Failed to load target user"))?
+            .ok_or_else(|| AppError::not_found("User not found"))?;
+    if target_team != actor.team_id {
         return Err(AppError::bad_request(
             "User must belong to the same team as this vault",
         ));
     }
-    let existing_member = query_scalar::<_, String>(
-        "SELECT user_id FROM vault_key WHERE vault_id = $1 AND user_id = $2 LIMIT 1",
-    )
-    .bind(&input.vault_id)
-    .bind(&input.user_id)
-    .fetch_optional(pool)
-    .await
-    .map_err(|error| database_error(error, "Failed to load existing vault member"))?;
-    if existing_member.is_some() {
+    if find_vault_access(&mut *transaction, &input.vault_id, &input.user_id)
+        .await?
+        .is_some()
+    {
         return Err(AppError::conflict("User is already a member of this vault"));
     }
-    let mut transaction = begin_sync_event_transaction(pool)
-        .await
-        .map_err(|error| database_error(error, "Failed to start vault member add transaction"))?;
     query(
 			"INSERT INTO vault_key (id, vault_id, user_id, encrypted_vault_key, role, created_at) VALUES ($1, $2, $3, $4, $5::vault_role, $6)",
 		)
@@ -219,8 +245,36 @@ struct ManagedVaultActor {
     team_id: Option<String>,
 }
 
+/// Takes the locks of a membership change in their fixed order (Sync, Users, Team) and only then
+/// decides whether the actor may make it.
+async fn begin_member_change<'a>(
+    pool: &'a PgPool,
+    deployment_mode: DeploymentMode,
+    vault_id: &str,
+    actor_id: &str,
+    target_id: &str,
+) -> Result<(Transaction<'a, Postgres>, ManagedVaultActor), AppError> {
+    let mut transaction = begin_sync_event_transaction(pool)
+        .await
+        .map_err(|error| database_error(error, "Failed to start vault member change"))?;
+    let mut user_ids = [actor_id, target_id];
+    user_ids.sort_unstable();
+    for user_id in user_ids {
+        acquire_user_authority_lock(&mut transaction, user_id, "Failed to lock vault member")
+            .await?;
+    }
+    let actor =
+        load_managed_team_vault_actor(&mut transaction, vault_id, actor_id, deployment_mode)
+            .await?;
+    if let Some(team_id) = actor.team_id.as_deref() {
+        acquire_team_authority_lock(&mut *transaction, team_id, "Failed to lock vault team")
+            .await?;
+    }
+    Ok((transaction, actor))
+}
+
 async fn load_managed_team_vault_actor(
-    pool: &PgPool,
+    connection: &mut PgConnection,
     vault_id: &str,
     user_id: &str,
     deployment_mode: DeploymentMode,
@@ -230,12 +284,13 @@ async fn load_managed_team_vault_actor(
 		)
 		.bind(vault_id)
 		.bind(user_id)
-		.fetch_optional(pool)
+		.fetch_optional(&mut *connection)
 		.await
 		.map_err(|error| database_error(error, "Failed to load vault access"))?
 		.ok_or_else(|| AppError::forbidden("Access denied to this vault"))?;
     let billing =
-        load_team_billing_entitlement(pool, user_id, "Failed to load billing entitlements").await?;
+        load_team_billing_entitlement(connection, user_id, "Failed to load billing entitlements")
+            .await?;
     assert_vault_sharing_available(deployment_mode, billing.as_ref())?;
     if !actor.role.can_manage() {
         return Err(AppError::forbidden(

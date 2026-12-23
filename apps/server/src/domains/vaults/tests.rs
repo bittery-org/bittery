@@ -1964,7 +1964,7 @@ fn find_entry_by_id<'a>(values: &'a [Value], id: &str) -> &'a Value {
         .unwrap_or_else(|| panic!("entry {id} not found in {values:?}"))
 }
 
-struct VaultRouterFixture {
+pub(super) struct VaultRouterFixture {
     owner_user_id: String,
     admin_user_id: String,
     member_user_id: String,
@@ -1984,7 +1984,7 @@ struct VaultRouterFixture {
     attachment_id: String,
 }
 
-async fn build_vault_router_fixture(pool: &PgPool) -> VaultRouterFixture {
+pub(super) async fn build_vault_router_fixture(pool: &PgPool) -> VaultRouterFixture {
     let fixture = VaultRouterFixture {
         owner_user_id: "vault_owner_user".to_string(),
         admin_user_id: "vault_admin_user".to_string(),
@@ -9808,6 +9808,17 @@ async fn vault_member_handlers_manage_members() {
                 .await
                 .expect("updated vault role should load");
         assert_eq!(updated_role, "member");
+        let announced: Vec<String> = query_scalar(
+            "SELECT 'event ' || event_type::text FROM sync_event WHERE vault_id = $1 AND entity_type = 'vault' UNION ALL SELECT 'audit ' || action FROM audit_log WHERE entity_id = $1",
+        )
+        .bind(&fixture.main_vault_id)
+        .fetch_all(&app.pool)
+        .await
+        .expect("announcements should load");
+        assert_eq!(
+            announced,
+            ["event vault_updated", "audit vault_member_role_changed"]
+        );
 
         let add_member_response = app
             .api_json(

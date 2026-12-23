@@ -882,6 +882,7 @@
 	"admin_page_event_action_vault_deleted": "Vault deleted",
 	"admin_page_event_action_vault_member_added": "Vault member added",
 	"admin_page_event_action_vault_member_removed": "Vault member removed",
+	"admin_page_event_action_vault_member_role_changed": "Vault member role changed",
 	"admin_page_event_action_vault_updated": "Vault updated",
 	"admin_console_tab_people": "People",
 	"admin_console_tab_activity": "Activity",

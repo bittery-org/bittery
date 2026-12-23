@@ -612,6 +612,53 @@ async fn auth_invited_signup_handles_missing_and_valid_invitations() {
 }
 
 #[tokio::test]
+async fn an_invited_signup_checks_the_invitation_when_its_turn_comes() {
+    with_default_cloud_auth_config(async {
+        with_api_test_app("auth_invited_signup_order", |app| async move {
+            let fixture = build_auth_invitation_fixture(&app.pool, "order").await;
+            let signup_verification_token = issue_signup_verification_token(
+                &app,
+                &fixture.invited_email,
+                Some(&fixture.invitation_token),
+            )
+            .await;
+            let crypto = build_auth_crypto_fixture("invitation-order", "invite-order-pass");
+            let signup = app.api_json(
+                Method::POST,
+                "/api/v1/auth/signups",
+                Some(json!({
+                    "invitationToken": fixture.invitation_token,
+                    "email": fixture.invited_email,
+                    "signupVerificationToken": signup_verification_token,
+                    "name": "Invited User",
+                    "secretKeyHint": crypto.secret_key_hint,
+                    "srpSalt": crypto.srp_salt,
+                    "srpVerifier": crypto.srp_verifier,
+                    "publicKey": crypto.public_key,
+                    "encryptedPrivateKey": crypto.encrypted_private_key,
+                    "encryptedMasterKey": crypto.encrypted_master_key,
+                    "recoveryKeyHint": crypto.recovery_key_hint,
+                    "encryptedVaultKey": crypto.encrypted_vault_key,
+                    "kdfParams": floor_kdf_params_json(),
+                })),
+                unauthenticated_json_headers(),
+            );
+
+            let answer = crate::test_support::overtaken_by(
+                &app.pool,
+                "UPDATE vault_key SET role = 'read-only'",
+                signup,
+            )
+            .await;
+
+            assert_eq!(answer.status, StatusCode::FORBIDDEN, "{}", answer.body);
+        })
+        .await;
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn auth_recovery_flow_verifies_codes_returns_data_and_resets_password() {
     with_default_cloud_auth_config(async {
         with_api_test_app(

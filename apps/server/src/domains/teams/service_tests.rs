@@ -9,10 +9,10 @@ use crate::db::enums::{BillingPlan, BillingStatus, TeamRole};
 use crate::db::events::hash_token;
 use crate::error::AppErrorCode;
 use crate::test_support::{
-    assign_user_to_team, authenticated_json_headers, seed_team, seed_user, seed_vault,
-    seed_vault_key, with_api_test_app, with_api_test_app_state, RecordingObjectStorage,
+    assign_user_to_team, authenticated_json_headers, overtaken_by, seed_team, seed_user,
+    seed_vault, seed_vault_key, with_api_test_app, with_api_test_app_state, RecordingObjectStorage,
 };
-use axum::http::{header::CONTENT_TYPE, HeaderMap, HeaderValue, Method};
+use axum::http::{header::CONTENT_TYPE, HeaderMap, HeaderValue, Method, StatusCode};
 use serde_json::{json, Value};
 use sqlx::{query, query_scalar, PgPool};
 use std::{future::Future, sync::Arc};
@@ -1433,6 +1433,59 @@ async fn team_invitation_accept_and_decline_by_id_paths() {
         assert_eq!(declined_status, "declined");
     })
     .await;
+}
+
+/// The inviter may lose the Vault, or withdraw the Invitation, right before it is accepted.
+#[tokio::test]
+async fn accepting_an_invitation_checks_it_when_its_turn_comes() {
+    for (change, expected) in [
+        ("DELETE FROM team_invitation", StatusCode::NOT_FOUND),
+        (
+            "UPDATE vault_key SET role = 'read-only'",
+            StatusCode::FORBIDDEN,
+        ),
+    ] {
+        with_api_test_app("team_accept_order", |app| async move {
+            let fixture = build_team_router_fixture(&app.pool).await;
+            let owner = &fixture.owner_user_id;
+            seed_vault(&app.pool, "invite-vault", "Vault", "team", owner, Some(&fixture.team_id)).await;
+            seed_vault_key(&app.pool, "invite-key", "invite-vault", owner, "wrapped", "owner").await;
+            let owner_session = app.issue_session(owner).await;
+            let invitation = app
+                .api_json(
+                    Method::POST,
+                    &format!("/api/v1/teams/{}/invitations", fixture.team_id),
+                    Some(json!({
+                        "email": "team-accept@example.com",
+                        "pendingVaultKeys": [{ "vaultId": "invite-vault", "encryptedVaultKey": "wrapped" }]
+                    })),
+                    authenticated_json_headers(&owner_session.token),
+                )
+                .await;
+            let session = app.issue_session(&fixture.accept_user_id).await;
+            let path = format!(
+                "/api/v1/users/me/team-invitations/{}/accept",
+                invitation.body["invitationId"].as_str().unwrap()
+            );
+            let accept = app.api_json(
+                Method::POST,
+                &path,
+                None,
+                authenticated_json_headers(&session.token),
+            );
+
+            let answer = overtaken_by(&app.pool, change, accept).await;
+
+            assert_eq!(answer.status, expected, "{}", answer.body);
+            let keys: i64 = query_scalar("SELECT COUNT(*) FROM vault_key WHERE user_id = $1")
+                .bind(&fixture.accept_user_id)
+                .fetch_one(&app.pool)
+                .await
+                .unwrap();
+            assert_eq!(keys, 0);
+        })
+        .await;
+    }
 }
 
 #[tokio::test]

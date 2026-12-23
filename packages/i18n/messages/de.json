@@ -882,6 +882,7 @@
 	"admin_page_event_action_vault_deleted": "Tresor gelöscht",
 	"admin_page_event_action_vault_member_added": "Tresormitglied hinzugefügt",
 	"admin_page_event_action_vault_member_removed": "Tresormitglied entfernt",
+	"admin_page_event_action_vault_member_role_changed": "Rolle eines Tresormitglieds geändert",
 	"admin_page_event_action_vault_updated": "Tresor aktualisiert",
 	"admin_console_tab_people": "Personen",
 	"admin_console_tab_activity": "Aktivität",

@@ -99,6 +99,7 @@ pub(super) async fn update_member_role(
         pool,
         state.config.server.mode,
         &auth.session.user_id,
+        auth.effective_client_id().as_deref(),
         vault::UpdateVaultMemberRoleInput {
             vault_id,
             user_id,

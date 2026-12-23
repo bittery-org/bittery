@@ -209,6 +209,8 @@ function getEventActionLabel(action: string, m: AdminMessageCatalog) {
 		vault_deleted: m.admin_page_event_action_vault_deleted,
 		vault_member_added: m.admin_page_event_action_vault_member_added,
 		vault_member_removed: m.admin_page_event_action_vault_member_removed,
+		vault_member_role_changed:
+			m.admin_page_event_action_vault_member_role_changed,
 		vault_updated: m.admin_page_event_action_vault_updated,
 	};
 	return labels[action]?.() ?? humanizeIdentifier(action);

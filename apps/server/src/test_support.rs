@@ -1262,6 +1262,43 @@ pub(crate) async fn seed_item(
 	.expect("item should seed");
 }
 
+/// Commits `change` ahead of a `request` that already waits for its turn in the Server-wide write
+/// order. A request that answers without waiting is not overtaken.
+pub(crate) async fn overtaken_by<T>(
+    pool: &PgPool,
+    change: &'static str,
+    request: impl Future<Output = T>,
+) -> T {
+    let mut ahead = db::events::begin_sync_event_transaction(pool)
+        .await
+        .expect("the write order should be free");
+    let mut request = std::pin::pin!(request);
+    loop {
+        tokio::select! {
+            answer = &mut request => return answer,
+            () = tokio::time::sleep(std::time::Duration::from_millis(10)) => {}
+        }
+        let waiting: bool = query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM pg_locks WHERE NOT granted AND locktype = 'advisory' AND database = (SELECT oid FROM pg_database WHERE datname = current_database()))",
+        )
+        .fetch_one(&mut *ahead)
+        .await
+        .expect("waiting requests should load");
+        if waiting {
+            break;
+        }
+    }
+    query(change)
+        .execute(&mut *ahead)
+        .await
+        .expect("the change ahead should apply");
+    ahead
+        .commit()
+        .await
+        .expect("the change ahead should commit");
+    request.await
+}
+
 /// Provision an empty test database WITHOUT running migrations.
 ///
 /// Used by migration-level tests that need to apply the migration chain

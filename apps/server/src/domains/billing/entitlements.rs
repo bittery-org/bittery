@@ -36,14 +36,14 @@ pub(crate) struct AttachmentEntitlement {
     pub storage_bytes: Option<i64>,
 }
 
-pub(crate) async fn load_team_billing_entitlement(
-    pool: &PgPool,
+pub(crate) async fn load_team_billing_entitlement<'e>(
+    executor: impl sqlx::Executor<'e, Database = Postgres>,
     user_id: &str,
     error_message: &'static str,
 ) -> Result<Option<DbTeamBillingEntitlementRow>, AppError> {
     query_as::<_, DbTeamBillingEntitlementRow>(TEAM_BILLING_ENTITLEMENT_QUERY)
         .bind(user_id)
-        .fetch_optional(pool)
+        .fetch_optional(executor)
         .await
         .map_err(|error| database_error(error, error_message))
 }

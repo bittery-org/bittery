@@ -67,6 +67,8 @@ use attachments::{
 use items::oversized;
 
 #[cfg(test)]
+mod authority_order_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod vault_mutation_tests;

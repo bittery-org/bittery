@@ -1,13 +1,13 @@
 use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
-use sqlx::{query, query_as, query_scalar, PgPool};
+use sqlx::{query, query_as, query_scalar, PgConnection, PgPool};
 use time::OffsetDateTime;
 
 use crate::{
     config::{format_timestamp, DeploymentMode},
     db::enums::{InvitationStatus, TeamRole},
-    db::events::{generate_resource_id, hash_token},
+    db::events::{begin_sync_event_transaction, generate_resource_id, hash_token},
     db::models::*,
     domains::billing::sync_team_seats_best_effort,
     domains::vaults::key::validate_encrypted_vault_key,
@@ -251,13 +251,18 @@ pub(crate) async fn send_invitation(
     }
 
     let pending_vault_keys = normalize_pending_vault_keys(input.pending_vault_keys)?;
+    let mut connection = pool
+        .acquire()
+        .await
+        .map_err(|error| database_error(error, "Failed to validate pendingVaultKeys"))?;
     assert_invitation_pending_vault_keys_are_authorized(
-        pool,
+        &mut connection,
         &input.team_id,
         user_id,
         &pending_vault_keys,
     )
     .await?;
+    drop(connection);
 
     let invitation_id = generate_resource_id("team_invitation");
     let token = generate_secure_token();
@@ -298,14 +303,14 @@ pub(crate) async fn send_invitation(
 /// time. Only the SHA-256 digest is stored, so the caller's token is hashed
 /// before comparison, exactly as session tokens are.
 async fn load_pending_invitation_by_token(
-    pool: &PgPool,
+    connection: &mut PgConnection,
     token: &str,
 ) -> Result<DbTeamInvitationAcceptRow, AppError> {
     query_as::<_, DbTeamInvitationAcceptRow>(
-		"SELECT ti.id, ti.team_id, t.name AS team_name, ti.email, ti.role::text AS role, ti.invited_by_id, ti.expires_at, t.billing_plan::text AS billing_plan, t.billing_status::text AS billing_status, ti.pending_vault_keys FROM team_invitation ti INNER JOIN team t ON ti.team_id = t.id WHERE ti.token_hash = $1 AND ti.status = 'pending' LIMIT 1",
+		"SELECT ti.id, ti.team_id, t.name AS team_name, ti.email, ti.role::text AS role, ti.invited_by_id, ti.expires_at, t.billing_plan::text AS billing_plan, t.billing_status::text AS billing_status, ti.pending_vault_keys FROM team_invitation ti INNER JOIN team t ON ti.team_id = t.id WHERE ti.token_hash = $1 AND ti.status = 'pending' FOR UPDATE OF ti",
 	)
 	.bind(hash_token(token))
-	.fetch_optional(pool)
+	.fetch_optional(connection)
 	.await
 	.map_err(|error| database_error(error, "Failed to load invitation"))?
 	.ok_or_else(|| AppError::not_found("Invitation not found or already used"))
@@ -316,14 +321,14 @@ async fn load_pending_invitation_by_token(
 /// bearer credential: every caller re-checks that the invitation email matches
 /// the authenticated session user.
 async fn load_pending_invitation_by_id(
-    pool: &PgPool,
+    connection: &mut PgConnection,
     invitation_id: &str,
 ) -> Result<DbTeamInvitationAcceptRow, AppError> {
     query_as::<_, DbTeamInvitationAcceptRow>(
-		"SELECT ti.id, ti.team_id, t.name AS team_name, ti.email, ti.role::text AS role, ti.invited_by_id, ti.expires_at, t.billing_plan::text AS billing_plan, t.billing_status::text AS billing_status, ti.pending_vault_keys FROM team_invitation ti INNER JOIN team t ON ti.team_id = t.id WHERE ti.id = $1 AND ti.status = 'pending' LIMIT 1",
+		"SELECT ti.id, ti.team_id, t.name AS team_name, ti.email, ti.role::text AS role, ti.invited_by_id, ti.expires_at, t.billing_plan::text AS billing_plan, t.billing_status::text AS billing_status, ti.pending_vault_keys FROM team_invitation ti INNER JOIN team t ON ti.team_id = t.id WHERE ti.id = $1 AND ti.status = 'pending' FOR UPDATE OF ti",
 	)
 	.bind(invitation_id)
-	.fetch_optional(pool)
+	.fetch_optional(connection)
 	.await
 	.map_err(|error| database_error(error, "Failed to load invitation"))?
 	.ok_or_else(|| AppError::not_found("Invitation not found or already used"))
@@ -337,8 +342,17 @@ pub(crate) async fn accept_invitation(
     input: TokenInput,
 ) -> Result<AcceptInvitationResponse, AppError> {
     validate_token(&input.token)?;
-    let invitation = load_pending_invitation_by_token(pool, &input.token).await?;
-    accept_loaded_invitation(pool, deployment_mode, billing_gateway, user_id, invitation).await
+    let mut transaction = begin_invitation_change(pool, user_id).await?;
+    let invitation = load_pending_invitation_by_token(&mut transaction, &input.token).await?;
+    accept_loaded_invitation(
+        pool,
+        transaction,
+        deployment_mode,
+        billing_gateway,
+        user_id,
+        invitation,
+    )
+    .await
 }
 
 /// Accepts an invitation the signed-in user already sees in their pending list.
@@ -350,21 +364,58 @@ pub(crate) async fn accept_invitation_by_id(
     user_id: &str,
     input: InvitationIdInput,
 ) -> Result<AcceptInvitationResponse, AppError> {
-    let invitation = load_pending_invitation_by_id(pool, &input.invitation_id).await?;
-    accept_loaded_invitation(pool, deployment_mode, billing_gateway, user_id, invitation).await
+    let mut transaction = begin_invitation_change(pool, user_id).await?;
+    let invitation = load_pending_invitation_by_id(&mut transaction, &input.invitation_id).await?;
+    accept_loaded_invitation(
+        pool,
+        transaction,
+        deployment_mode,
+        billing_gateway,
+        user_id,
+        invitation,
+    )
+    .await
+}
+
+/// The Sync order comes first, then the User. Only then may the Invitation be read.
+async fn begin_invitation_change<'a>(
+    pool: &'a PgPool,
+    user_id: &str,
+) -> Result<sqlx::Transaction<'a, sqlx::Postgres>, AppError> {
+    let mut transaction = begin_sync_event_transaction(pool)
+        .await
+        .map_err(|error| database_error(error, "Failed to start invitation change"))?;
+    acquire_user_authority_lock(
+        &mut transaction,
+        user_id,
+        "Failed to lock invitation User authority",
+    )
+    .await?;
+    Ok(transaction)
 }
 
 async fn accept_loaded_invitation(
     pool: &PgPool,
+    mut transaction: sqlx::Transaction<'_, sqlx::Postgres>,
     deployment_mode: DeploymentMode,
     billing_gateway: Option<&dyn BillingGateway>,
     user_id: &str,
     invitation: DbTeamInvitationAcceptRow,
 ) -> Result<AcceptInvitationResponse, AppError> {
+    acquire_team_authority_lock(
+        &mut *transaction,
+        &invitation.team_id,
+        "Failed to lock Team invitation acceptance",
+    )
+    .await?;
     if invitation.expires_at < OffsetDateTime::now_utc() {
         query("UPDATE team_invitation SET status = 'expired' WHERE id = $1")
             .bind(&invitation.id)
-            .execute(pool)
+            .execute(&mut *transaction)
+            .await
+            .map_err(|error| database_error(error, "Failed to expire invitation"))?;
+        transaction
+            .commit()
             .await
             .map_err(|error| database_error(error, "Failed to expire invitation"))?;
 
@@ -377,7 +428,7 @@ async fn accept_loaded_invitation(
         invitation.billing_status,
     )?;
 
-    let current_user = load_team_membership_actor(pool, user_id)
+    let current_user = load_team_membership_actor(&mut *transaction, user_id)
         .await?
         .ok_or_else(|| AppError::not_found("User not found"))?;
 
@@ -391,7 +442,7 @@ async fn accept_loaded_invitation(
 
     let pending_keys = parse_pending_vault_keys(invitation.pending_vault_keys.as_deref())?;
     assert_invitation_pending_vault_keys_are_authorized(
-        pool,
+        &mut transaction,
         &invitation.team_id,
         &invitation.invited_by_id,
         &pending_keys,
@@ -399,23 +450,6 @@ async fn accept_loaded_invitation(
     .await?;
 
     let vault_role = invitation.role.vault_role();
-
-    let mut transaction = pool
-        .begin()
-        .await
-        .map_err(|error| database_error(error, "Failed to start transaction"))?;
-    acquire_user_authority_lock(
-        &mut transaction,
-        user_id,
-        "Failed to lock invitation User authority",
-    )
-    .await?;
-    acquire_team_authority_lock(
-        &mut *transaction,
-        &invitation.team_id,
-        "Failed to lock Team invitation acceptance",
-    )
-    .await?;
 
     query("UPDATE \"user\" SET team_id = $1, role = $2::team_role WHERE id = $3")
         .bind(&invitation.team_id)
@@ -483,8 +517,9 @@ pub(crate) async fn decline_invitation(
     input: TokenInput,
 ) -> Result<SuccessResponse, AppError> {
     validate_token(&input.token)?;
-    let invitation = load_pending_invitation_by_token(pool, &input.token).await?;
-    decline_loaded_invitation(pool, user_id, invitation).await
+    let mut transaction = begin_invitation_change(pool, user_id).await?;
+    let invitation = load_pending_invitation_by_token(&mut transaction, &input.token).await?;
+    decline_loaded_invitation(transaction, user_id, invitation).await
 }
 
 /// Declines an invitation the signed-in user already sees in their pending list.
@@ -494,16 +529,17 @@ pub(crate) async fn decline_invitation_by_id(
     user_id: &str,
     input: InvitationIdInput,
 ) -> Result<SuccessResponse, AppError> {
-    let invitation = load_pending_invitation_by_id(pool, &input.invitation_id).await?;
-    decline_loaded_invitation(pool, user_id, invitation).await
+    let mut transaction = begin_invitation_change(pool, user_id).await?;
+    let invitation = load_pending_invitation_by_id(&mut transaction, &input.invitation_id).await?;
+    decline_loaded_invitation(transaction, user_id, invitation).await
 }
 
 async fn decline_loaded_invitation(
-    pool: &PgPool,
+    mut transaction: sqlx::Transaction<'_, sqlx::Postgres>,
     user_id: &str,
     invitation: DbTeamInvitationAcceptRow,
 ) -> Result<SuccessResponse, AppError> {
-    let current_user = load_team_membership_actor(pool, user_id)
+    let current_user = load_team_membership_actor(&mut *transaction, user_id)
         .await?
         .ok_or_else(|| AppError::not_found("User not found"))?;
 
@@ -513,7 +549,11 @@ async fn decline_loaded_invitation(
 
     query("UPDATE team_invitation SET status = 'declined' WHERE id = $1")
         .bind(&invitation.id)
-        .execute(pool)
+        .execute(&mut *transaction)
+        .await
+        .map_err(|error| database_error(error, "Failed to decline invitation"))?;
+    transaction
+        .commit()
         .await
         .map_err(|error| database_error(error, "Failed to decline invitation"))?;
 
@@ -748,7 +788,7 @@ pub(crate) fn parse_pending_vault_keys(
 }
 
 pub(crate) async fn assert_invitation_pending_vault_keys_are_authorized(
-    pool: &PgPool,
+    connection: &mut PgConnection,
     team_id: &str,
     inviter_id: &str,
     pending_vault_keys: &[PendingVaultKeyEntry],
@@ -766,7 +806,7 @@ pub(crate) async fn assert_invitation_pending_vault_keys_are_authorized(
     )
     .bind(team_id)
     .bind(&vault_ids)
-    .fetch_one(pool)
+    .fetch_one(&mut *connection)
     .await
     .map_err(|error| database_error(error, "Failed to validate pendingVaultKeys vaults"))?;
     if team_vault_count != vault_ids.len() as i64 {
@@ -780,7 +820,7 @@ pub(crate) async fn assert_invitation_pending_vault_keys_are_authorized(
 	)
 	.bind(inviter_id)
 	.bind(&vault_ids)
-	.fetch_all(pool)
+	.fetch_all(connection)
 	.await
 	.map_err(|error| database_error(error, "Failed to validate inviter vault access"))?;
 

@@ -733,6 +733,39 @@ pub(crate) async fn get_attachment_download_url(
     })
 }
 
+/// Opens an Attachment for a change once everything ahead in the write order has committed. Its name
+/// and key are encrypted for one Vault and one envelope version, so a request that was made before
+/// a Move or a new Vault key does not apply afterwards.
+async fn begin_attachment_change<'a>(
+    pool: &'a PgPool,
+    deployment_mode: DeploymentMode,
+    user_id: &str,
+    attachment_id: &str,
+) -> Result<
+    (
+        sqlx::Transaction<'a, sqlx::Postgres>,
+        DbScopedAttachmentAccessRow,
+    ),
+    AppError,
+> {
+    let seen = load_attachment_access(pool, attachment_id, user_id).await?;
+    let mut transaction = begin_sync_event_transaction(pool)
+        .await
+        .map_err(|error| database_error(error, "Failed to start attachment change"))?;
+    acquire_item_attachment_writer_lock(
+        &mut *transaction,
+        &seen.item_id,
+        "Failed to lock Item Attachment writer",
+    )
+    .await?;
+    let _actor = load_attachment_actor(&mut *transaction, user_id, deployment_mode).await?;
+    let current = load_attachment_access(&mut *transaction, attachment_id, user_id).await?;
+    if (&current.vault_id, current.envelope_version) != (&seen.vault_id, seen.envelope_version) {
+        return Err(AppError::conflict("Attachment authority changed"));
+    }
+    Ok((transaction, current))
+}
+
 pub(crate) async fn update_vault_attachment(
     pool: &PgPool,
     deployment_mode: DeploymentMode,
@@ -740,18 +773,9 @@ pub(crate) async fn update_vault_attachment(
     request_client_id: Option<&str>,
     input: UpdateAttachmentInput,
 ) -> Result<SuccessResponse, AppError> {
-    let _actor = load_attachment_actor(pool, user_id, deployment_mode).await?;
-    let attachment = load_attachment_access(pool, &input.attachment_id, user_id).await?;
+    let (mut transaction, attachment) =
+        begin_attachment_change(pool, deployment_mode, user_id, &input.attachment_id).await?;
     assert_item_write_access(attachment.role, "Access denied")?;
-    let mut transaction = begin_sync_event_transaction(pool)
-        .await
-        .map_err(|error| database_error(error, "Failed to start attachment update transaction"))?;
-    acquire_item_attachment_writer_lock(
-        &mut *transaction,
-        &attachment.item_id,
-        "Failed to lock Item Attachment writer",
-    )
-    .await?;
     // Rename changes the Item's authoritative Attachment metadata, not either ciphertext AAD
     // version. Advance only its concurrency revision so an already prepared Move cannot overwrite
     // the new name. The Item and Attachment writes share this transaction and writer lock.
@@ -806,8 +830,8 @@ pub(crate) async fn delete_vault_attachment(
     request_client_id: Option<&str>,
     input: AttachmentIdInput,
 ) -> Result<SuccessResponse, AppError> {
-    let _actor = load_attachment_actor(pool, user_id, deployment_mode).await?;
-    let attachment = load_attachment_access(pool, &input.attachment_id, user_id).await?;
+    let (mut transaction, attachment) =
+        begin_attachment_change(pool, deployment_mode, user_id, &input.attachment_id).await?;
     match attachment.role {
         VaultRole::Owner | VaultRole::Admin => {}
         VaultRole::Member if attachment.uploaded_by == user_id => {}
@@ -825,16 +849,9 @@ pub(crate) async fn delete_vault_attachment(
             tracing::error!(error = %error, "Internal error");
             AppError::internal("An internal error occurred")
         })?;
-    let item_version = load_item_row(pool, &attachment.item_id).await?.version;
-    let mut transaction = begin_sync_event_transaction(pool)
-        .await
-        .map_err(|error| database_error(error, "Failed to start attachment delete transaction"))?;
-    acquire_item_attachment_writer_lock(
-        &mut *transaction,
-        &attachment.item_id,
-        "Failed to lock Item Attachment writer",
-    )
-    .await?;
+    let item_version = load_item_row(&mut *transaction, &attachment.item_id)
+        .await?
+        .version;
     let deleted =
         query("DELETE FROM item_attachment WHERE id = $1 AND vault_id = $2 AND storage_key = $3")
             .bind(&input.attachment_id)
@@ -892,13 +909,13 @@ pub(super) async fn load_item_attachments(
     Ok(grouped)
 }
 
-async fn load_attachment_actor(
-    pool: &PgPool,
+async fn load_attachment_actor<'e>(
+    executor: impl sqlx::Executor<'e, Database = sqlx::Postgres>,
     user_id: &str,
     deployment_mode: DeploymentMode,
 ) -> Result<AttachmentActor, AppError> {
     let actor =
-        load_team_billing_entitlement(pool, user_id, "Failed to load attachment entitlements")
+        load_team_billing_entitlement(executor, user_id, "Failed to load attachment entitlements")
             .await?;
     resolve_attachment_actor(actor, deployment_mode, user_id)
 }
@@ -973,8 +990,8 @@ pub(super) fn pending_attachment_upload_expiry(now: OffsetDateTime) -> OffsetDat
     now + time::Duration::minutes(15)
 }
 
-async fn load_attachment_access(
-    pool: &PgPool,
+async fn load_attachment_access<'e>(
+    executor: impl sqlx::Executor<'e, Database = sqlx::Postgres>,
     attachment_id: &str,
     user_id: &str,
 ) -> Result<DbScopedAttachmentAccessRow, AppError> {
@@ -983,7 +1000,7 @@ async fn load_attachment_access(
 	)
 	.bind(attachment_id)
 	.bind(user_id)
-	.fetch_optional(pool)
+	.fetch_optional(executor)
 	.await
 	.map_err(|error| database_error(error, "Failed to load attachment"))?
         .ok_or_else(|| AppError::not_found("Attachment not found"))

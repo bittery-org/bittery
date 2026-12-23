@@ -10,7 +10,7 @@ use bittery_crypto_core::normalize_email;
 use jsonwebtoken::{decode, Algorithm, DecodingKey, Validation};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sqlx::{query, query_as, query_scalar, FromRow, PgPool, Postgres};
+use sqlx::{query, query_as, query_scalar, FromRow, PgConnection, PgPool, Postgres};
 use time::{Duration, OffsetDateTime};
 use tracing::info;
 
@@ -21,7 +21,7 @@ use super::login::load_auth_vault_keys_page;
 
 use crate::{
     config::DeploymentMode,
-    db::events::{generate_resource_id, hash_token},
+    db::events::{begin_sync_event_transaction, generate_resource_id, hash_token},
     db::{
         enums::{BillingPlan, BillingStatus, TeamRole, TeamType},
         models::DbTeamInvitationAcceptRow,
@@ -382,13 +382,14 @@ pub(crate) async fn signup_with_invitation(
     )
     .await?;
     let normalized_email = normalize_email(&input.email);
-    let invitation = get_pending_signup_invitation(
-        pool,
-        app_state.config.server.mode.as_str(),
-        &input.token,
-        &normalized_email,
-    )
-    .await?;
+    let mode = app_state.config.server.mode.as_str();
+    // Without a valid Invitation nobody gets to occupy the Server-wide write order below.
+    let mut connection = pool
+        .acquire()
+        .await
+        .map_err(|error| database_error(error, "Failed to load invitation"))?;
+    get_pending_signup_invitation(&mut connection, mode, &input.token, &normalized_email).await?;
+    drop(connection);
 
     if requires_signup_email_verification(app_state.config.server.mode) {
         assert_valid_signup_verification_token(
@@ -401,11 +402,32 @@ pub(crate) async fn signup_with_invitation(
     }
     ensure_user_does_not_exist(pool, &normalized_email).await?;
 
+    let user_id = input
+        .user_id
+        .clone()
+        .unwrap_or_else(|| generate_resource_id("user"));
+    let personal_vault_id = input
+        .vault_id
+        .clone()
+        .unwrap_or_else(|| generate_resource_id("vault"));
+
+    let mut transaction = begin_sync_event_transaction(pool)
+        .await
+        .map_err(|error| database_error(error, "Failed to start invited signup transaction"))?;
+    let invitation =
+        get_pending_signup_invitation(&mut transaction, mode, &input.token, &normalized_email)
+            .await?;
+    acquire_team_authority_lock(
+        &mut *transaction,
+        &invitation.team_id,
+        "Failed to lock Team invitation signup",
+    )
+    .await?;
     if let Some(member_limit) = invitation.member_limit {
         let current_members =
             query_scalar::<_, i64>("SELECT COUNT(*)::bigint FROM \"user\" WHERE team_id = $1")
                 .bind(&invitation.team_id)
-                .fetch_one(pool)
+                .fetch_one(&mut *transaction)
                 .await
                 .map_err(|error| database_error(error, "Failed to load team members"))?;
         if current_members >= i64::from(member_limit) {
@@ -415,33 +437,13 @@ pub(crate) async fn signup_with_invitation(
 
     let pending_keys = parse_pending_vault_keys(invitation.pending_vault_keys.as_deref())?;
     assert_invitation_pending_vault_keys_are_authorized(
-        pool,
+        &mut transaction,
         &invitation.team_id,
         &invitation.invited_by_id,
         &pending_keys,
     )
     .await?;
-
-    let user_id = input
-        .user_id
-        .clone()
-        .unwrap_or_else(|| generate_resource_id("user"));
-    let personal_vault_id = input
-        .vault_id
-        .clone()
-        .unwrap_or_else(|| generate_resource_id("vault"));
     let vault_role = invitation.role.vault_role();
-
-    let mut transaction = pool
-        .begin()
-        .await
-        .map_err(|error| database_error(error, "Failed to start invited signup transaction"))?;
-    acquire_team_authority_lock(
-        &mut *transaction,
-        &invitation.team_id,
-        "Failed to lock Team invitation signup",
-    )
-    .await?;
 
     insert_user_account(
         &mut transaction,
@@ -664,16 +666,16 @@ async fn ensure_user_does_not_exist(pool: &PgPool, email: &str) -> Result<(), Ap
 }
 
 async fn get_pending_signup_invitation(
-    pool: &PgPool,
+    connection: &mut PgConnection,
     mode: &str,
     invitation_token: &str,
     normalized_email: &str,
 ) -> Result<DbSignupInvitationRow, AppError> {
     let invitation = query_as::<_, DbSignupInvitationRow>(
-        "SELECT ti.id, ti.team_id, t.name AS team_name, t.type::text AS team_type, t.image_key AS team_image_key, ti.email, ti.role::text AS role, ti.invited_by_id, ti.expires_at, t.member_limit, t.billing_plan::text AS billing_plan, t.billing_status::text AS billing_status, ti.pending_vault_keys FROM team_invitation ti INNER JOIN team t ON ti.team_id = t.id WHERE ti.token_hash = $1 AND ti.status = 'pending' LIMIT 1",
+        "SELECT ti.id, ti.team_id, t.name AS team_name, t.type::text AS team_type, t.image_key AS team_image_key, ti.email, ti.role::text AS role, ti.invited_by_id, ti.expires_at, t.member_limit, t.billing_plan::text AS billing_plan, t.billing_status::text AS billing_status, ti.pending_vault_keys FROM team_invitation ti INNER JOIN team t ON ti.team_id = t.id WHERE ti.token_hash = $1 AND ti.status = 'pending' FOR UPDATE OF ti",
     )
     .bind(hash_token(invitation_token))
-    .fetch_optional(pool)
+    .fetch_optional(connection)
     .await
     .map_err(|error| database_error(error, "Failed to load invitation"))?
     .ok_or_else(|| AppError::not_found("Invitation not found or already used"))?;

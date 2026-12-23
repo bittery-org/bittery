@@ -564,15 +564,15 @@ pub(super) fn ensure_team_admin(role: TeamRole) -> Result<(), AppError> {
     }
 }
 
-pub(super) async fn load_team_membership_actor(
-    pool: &PgPool,
+pub(super) async fn load_team_membership_actor<'e>(
+    executor: impl sqlx::Executor<'e, Database = sqlx::Postgres>,
     user_id: &str,
 ) -> Result<Option<DbTeamMembershipActorRow>, AppError> {
     query_as::<_, DbTeamMembershipActorRow>(
         "SELECT u.id, u.email, u.team_id, u.role::text AS role, t.billing_plan::text AS billing_plan, t.billing_status::text AS billing_status FROM \"user\" u LEFT JOIN team t ON u.team_id = t.id WHERE u.id = $1 LIMIT 1",
     )
     .bind(user_id)
-    .fetch_optional(pool)
+    .fetch_optional(executor)
     .await
     .map_err(|error| database_error(error, "Failed to load team membership"))
 }

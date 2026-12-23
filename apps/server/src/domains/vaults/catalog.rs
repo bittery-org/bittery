@@ -25,7 +25,7 @@ use crate::{
             BillingPlan, BillingStatus, OperationRejectionCode, SyncEntityType, SyncEventType,
             VaultRole, VaultType,
         },
-        models::DbVaultRoleRow,
+        models::{DbTeamBillingEntitlementRow, DbVaultRoleRow},
     },
     domains::{
         billing::entitlements::{
@@ -544,48 +544,48 @@ pub(crate) async fn convert_vault_type(
     if let Some(personal_key) = input.personal_encrypted_vault_key.as_deref() {
         validate_encrypted_vault_key(personal_key)?;
     }
-    let Some(owner_vault) = query_as::<_, DbVaultOwnerAccessRow>(
-		"SELECT vk.user_id, v.id AS vault_id, v.type::text AS vault_type, v.team_id, vk.role::text AS role FROM vault_key vk INNER JOIN vault v ON vk.vault_id = v.id WHERE vk.vault_id = $1 AND vk.user_id = $2 LIMIT 1",
+    let mut transaction = begin_sync_event_transaction(pool)
+        .await
+        .map_err(|error| database_error(error, "Failed to start vault conversion transaction"))?;
+    acquire_user_authority_lock(
+        &mut transaction,
+        user_id,
+        "Failed to lock Team Vault converter authority",
+    )
+    .await?;
+    let actor =
+        load_team_billing_entitlement(&mut *transaction, user_id, "Failed to load team membership")
+            .await?;
+    if let Some(team_id) = actor.as_ref().and_then(|actor| actor.team_id.as_deref()) {
+        acquire_team_authority_lock(
+            &mut *transaction,
+            team_id,
+            "Failed to lock Team Vault conversion authority",
+        )
+        .await?;
+    }
+    let previous_type = query_as::<_, DbVaultOwnerAccessRow>(
+		"SELECT v.type::text AS vault_type, v.team_id, vk.role::text AS role FROM vault_key vk INNER JOIN vault v ON vk.vault_id = v.id WHERE vk.vault_id = $1 AND vk.user_id = $2 LIMIT 1",
 	)
 	.bind(&input.vault_id)
 	.bind(user_id)
-	.fetch_optional(pool)
+	.fetch_optional(&mut *transaction)
 	.await
 	.map_err(|error| database_error(error, "Failed to load vault ownership"))?
-	else {
-		return Err(AppError::forbidden("Only the vault owner can convert vault type"));
-	};
-    if owner_vault.role != VaultRole::Owner {
-        return Err(AppError::forbidden(
-            "Only the vault owner can convert vault type",
-        ));
-    }
-    let previous_type = owner_vault.vault_type;
+    .filter(|vault| vault.role == VaultRole::Owner)
+	.ok_or_else(|| AppError::forbidden("Only the vault owner can convert vault type"))?
+    .vault_type;
     if previous_type == input.target_type {
         return Err(AppError::bad_request("Vault is already the requested type"));
     }
 
-    let mut target_team_id = owner_vault.team_id.clone();
-    let mut shared_vault_limit: Option<i64> = None;
-    if previous_type == VaultType::Personal && input.target_type == VaultType::Team {
-        let actor =
-            load_team_billing_entitlement(pool, user_id, "Failed to load team membership").await?;
-        let Some(actor) = actor else {
-            return Err(AppError::bad_request(
-                "You must belong to a team to convert to a shared vault",
-            ));
-        };
-        let Some(team_id) = actor.team_id else {
-            return Err(AppError::bad_request(
-                "You must belong to a team to convert to a shared vault",
-            ));
-        };
-        let Some(plan) = actor.billing_plan else {
-            return Err(AppError::bad_request(
-                "You must belong to a team to convert to a shared vault",
-            ));
-        };
-        let Some(status) = actor.billing_status else {
+    if input.target_type == VaultType::Team {
+        let Some(DbTeamBillingEntitlementRow {
+            team_id: Some(team_id),
+            billing_plan: Some(plan),
+            billing_status: Some(status),
+        }) = actor
+        else {
             return Err(AppError::bad_request(
                 "You must belong to a team to convert to a shared vault",
             ));
@@ -596,53 +596,24 @@ pub(crate) async fn convert_vault_type(
                 "Shared vaults are only available on Family or Team plans with active billing.",
             ));
         }
-        target_team_id = Some(team_id);
-        shared_vault_limit = entitlement.shared_vault_limit;
-    }
-
-    let mut transaction = begin_sync_event_transaction(pool)
-        .await
-        .map_err(|error| database_error(error, "Failed to start vault conversion transaction"))?;
-    if let Some(team_id) = target_team_id.as_deref() {
-        acquire_user_authority_lock(
-            &mut transaction,
-            user_id,
-            "Failed to lock Team Vault converter authority",
-        )
-        .await?;
-        acquire_team_authority_lock(
-            &mut *transaction,
-            team_id,
-            "Failed to lock Team Vault conversion authority",
-        )
-        .await?;
-    }
-    if previous_type == VaultType::Personal && input.target_type == VaultType::Team {
-        if let (Some(team_id), Some(limit)) = (target_team_id.as_deref(), shared_vault_limit) {
-            assert_shared_vault_quota(&mut transaction, team_id, limit).await?;
+        if let Some(limit) = entitlement.shared_vault_limit {
+            assert_shared_vault_quota(&mut transaction, &team_id, limit).await?;
         }
         query("UPDATE vault SET type = 'team'::vault_type, team_id = $1, updated_at = $2 WHERE id = $3")
-			.bind(target_team_id.as_deref())
+			.bind(&team_id)
 			.bind(OffsetDateTime::now_utc())
 			.bind(&input.vault_id)
 			.execute(&mut *transaction)
 			.await
 			.map_err(|error| database_error(error, "Failed to convert vault to team"))?;
-    } else if previous_type == VaultType::Team && input.target_type == VaultType::Personal {
-        let member_rows = query_as::<_, DbVaultRoleRow>(
-			"SELECT vault_id, role::text AS role FROM vault_key WHERE vault_id = $1 ORDER BY created_at ASC",
-		)
-		.bind(&input.vault_id)
-		.fetch_all(&mut *transaction)
-		.await
-		.map_err(|error| database_error(error, "Failed to load vault members"))?;
+    } else {
         let member_count: i64 =
             query_scalar("SELECT COUNT(*)::bigint FROM vault_key WHERE vault_id = $1")
                 .bind(&input.vault_id)
                 .fetch_one(&mut *transaction)
                 .await
                 .map_err(|error| database_error(error, "Failed to count vault members"))?;
-        if member_count != 1 || member_rows.first().map(|row| row.role) != Some(VaultRole::Owner) {
+        if member_count != 1 {
             return Err(AppError::bad_request(
                 "Team vault can only be converted to personal when the owner is the only member",
             ));
@@ -760,7 +731,7 @@ async fn insert_vault_created_audit_log<'e>(
     .await
 }
 
-async fn insert_vault_updated_sync_event(
+pub(super) async fn insert_vault_updated_sync_event(
     transaction: &mut Transaction<'_, Postgres>,
     vault_id: &str,
     user_id: &str,
