@@ -69,6 +69,10 @@ vaultsDueForOthers: number
 type: "vaultKeyReplaced"
 vaultId: string
 } | {
+accountId: string
+type: "vaultKeyConfirmed"
+vaultId: string
+} | {
 members: UnverifiedVaultMember[]
 type: "vaultKeyNeedsVerification"
 vaultId: string
@@ -389,7 +393,7 @@ lastVerifiedPolicy: (TravelModePolicy | null)
 type: "uncertain"
 })
 export type TravelModeEnforcement = ("unverified" | "ready" | "refreshing")
-export type RuntimeErrorCode = (("RECIPIENT_KEY_UNVERIFIED" | "RECIPIENT_KEY_CHANGED" | "RECIPIENT_FINGERPRINT_MISMATCH" | "RUNTIME_CLOSED" | "CANCELLED" | "ACCOUNT_MISSING" | "ACCOUNT_ALREADY_INSTALLED" | "ACCOUNT_FAILED" | "AUTHENTICATION_REQUIRED" | "AUTHENTICATION_UNAVAILABLE" | "CREDENTIAL_UNAVAILABLE" | "STORAGE_UNAVAILABLE" | "RETRYABLE_TRANSPORT" | "VERSION_EVIDENCE_UNAVAILABLE" | "AUTHORITY_MISSING" | "ACCESS_DENIED" | "READ_ONLY" | "QUOTA_EXCEEDED" | "SIZE_REJECTED" | "SOURCE_FAILURE" | "SINK_FAILURE" | "INVARIANT_VIOLATION") | "CREDENTIALS_REJECTED" | "ACCOUNT_DELETED" | "NOT_APPLIED" | "OUTCOME_UNKNOWN" | "CONNECTION_REQUIRED" | "VAULT_KEY_SUPERSEDED")
+export type RuntimeErrorCode = (("RECIPIENT_KEY_UNVERIFIED" | "RECIPIENT_KEY_CHANGED" | "RECIPIENT_FINGERPRINT_MISMATCH" | "RUNTIME_CLOSED" | "CANCELLED" | "ACCOUNT_MISSING" | "ACCOUNT_ALREADY_INSTALLED" | "ACCOUNT_FAILED" | "AUTHENTICATION_REQUIRED" | "AUTHENTICATION_UNAVAILABLE" | "CREDENTIAL_UNAVAILABLE" | "STORAGE_UNAVAILABLE" | "RETRYABLE_TRANSPORT" | "VERSION_EVIDENCE_UNAVAILABLE" | "AUTHORITY_MISSING" | "ACCESS_DENIED" | "READ_ONLY" | "QUOTA_EXCEEDED" | "SIZE_REJECTED" | "SOURCE_FAILURE" | "SINK_FAILURE" | "INVARIANT_VIOLATION") | "CREDENTIALS_REJECTED" | "ACCOUNT_DELETED" | "NOT_APPLIED" | "OUTCOME_UNKNOWN" | "CONNECTION_REQUIRED" | "VAULT_KEY_SUPERSEDED" | "VAULT_KEY_UNCONFIRMED")
 export type BiometricFailure = ("unavailable" | "notEnrolled" | "notEnabled" | "passwordRequired" | "cancelled" | "failed" | "lockedOut" | "accountChanged" | "travelUnverified" | "storageUnavailable")
 export type BiometricKind = ("touchId" | "faceId" | "windowsHello" | "fingerprint" | "face" | "other")
 export type OperationProjectionKind = ("createVault" | "updateVault" | "deleteVault" | "createItem" | "updateItem" | "setItemFavorite" | "trashItem" | "restoreItem" | "moveItem" | "permanentlyDeleteItem" | "importItems")
@@ -533,6 +537,11 @@ vaultId: string
 acceptedUnreadable: number
 accountId: string
 type: "replaceVaultKey"
+vaultId: string
+} | {
+accountId: string
+keyId: string
+type: "confirmVaultKey"
 vaultId: string
 } | {
 accountId: string
@@ -1555,6 +1564,11 @@ name: string
  * type as well.
  */
 role: ("owner" | "admin" | "member" | "read-only")
+/**
+ * Set while the Vault has a new key that Core could not check. The Vault can be read, and
+ * nothing is saved or shared in it until `ConfirmVaultKey` names this key.
+ */
+unconfirmedKeyId?: (string | null)
 vaultId: string
 vaultType: VaultProjectionType
 }

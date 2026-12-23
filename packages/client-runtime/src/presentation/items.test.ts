@@ -468,6 +468,21 @@ describe("the Vaults a create can use", () => {
 		expect(findRuntimeVault(vaults, "missing-1")).toBeNull();
 	});
 
+	test("a key that Bittery could not check is confirmed before it is replaced", () => {
+		const unconfirmed = VAULTS.map((vault) => ({
+			...vault,
+			unconfirmedKeyId: "key-2",
+		}));
+		const vaults = mapRuntimeVaults({ ...ONE_ITEM, vaults: unconfirmed });
+		expect(vaults.map((vault) => vault.unconfirmedKeyId)).toEqual([
+			"key-2",
+			// Somebody who only reads saves nothing under it.
+			null,
+			"key-2",
+		]);
+		expect(vaults.some((vault) => vault.needsNewKey)).toBe(false);
+	});
+
 	test("the nav sidebar reads the Runtime's Vaults, keys and all", () => {
 		expect(
 			vaultNavEntries(mapRuntimeVaults({ ...ONE_ITEM, vaults: VAULTS })),

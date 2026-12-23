@@ -77,14 +77,17 @@ network-contract change; unrelated Server schemas never enter this package autom
 The local store is `replica/` in Core. An Account is one head and three kinds of rows: `vault`, `item`
 and `operation`. `Replica::update` is the only way to change it: a change runs on a copy of the Account,
 and what differs afterwards is stored in one transaction. When another tab was faster, the change runs
-again on what is there now, so every check belongs into the change itself. SQLite and IndexedDB compare
-one mark and write rows; they never look into a row. All adapters run the cases in
+again on what is there now, so every check belongs into the change itself. The head also remembers
+which key this Device trusts for each Vault (`known_keys`), because that has to outlive the row of the
+Vault. SQLite and IndexedDB compare one mark and write rows; they never look into a row. All adapters run the cases in
 `replica-adapter-cases.json`. A database of another version is refused, and the person resets their local
 data.
 
 `runtime/changes.rs` adds what every change of an Account needs: it was not locked or replaced meanwhile,
 and what is stored is shown. A refresh (`runtime/sync.rs`) collects every page first and replaces the
-Vaults and Items at once, together with the Travel policy and the proof of a new Vault key.
+Vaults and Items at once, together with the Travel policy and the proof of a new Vault key
+(`runtime/confirmed_keys.rs`). Whatever seals or shares under a Vault key takes it from
+`vault_key::sealing_key`, which refuses one that is not confirmed. Reading uses `unwrap_vault_key`.
 
 Decrypted Items exist only at the external Runtime seam and in the unlocked projection in memory. Every
 row holds ciphertext, names of Vaults and what the Server needs to route a request.

@@ -55,6 +55,24 @@ describe("Runtime client requests", () => {
 		};
 		transport.answer({ type: "succeeded", value: unverified });
 		expect(await replacing).toEqual(unverified);
+
+		const confirming = client.confirmVaultKey({
+			accountId,
+			vaultId: "vault-1",
+			keyId: "key-2",
+		});
+		await transport.settled();
+		expect(transport.pendingRequests()[0]?.request).toEqual({
+			type: "confirmVaultKey",
+			accountId,
+			vaultId: "vault-1",
+			keyId: "key-2",
+		});
+		transport.answer({
+			type: "succeeded",
+			value: { type: "vaultKeyConfirmed", accountId, vaultId: "vault-1" },
+		});
+		await confirming;
 		await client.close();
 	});
 

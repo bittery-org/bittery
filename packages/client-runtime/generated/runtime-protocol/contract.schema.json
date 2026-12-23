@@ -3302,6 +3302,11 @@
           "description": "The Server holds a newer key of the Vault. It changed nothing.",
           "type": "string",
           "const": "VAULT_KEY_SUPERSEDED"
+        },
+        {
+          "description": "The Vault has a new key that this Device could not check. Nothing is sealed or shared under\nit until the person confirms it.",
+          "type": "string",
+          "const": "VAULT_KEY_UNCONFIRMED"
         }
       ]
     },
@@ -3613,6 +3618,32 @@
             "accountId",
             "vaultId",
             "acceptedUnreadable"
+          ]
+        },
+        {
+          "description": "The person asked whoever manages the Vault and trusts its new key. `key_id` is the\n`unconfirmed_key_id` they were shown, so no other key is confirmed by accident.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "keyId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "confirmVaultKey"
+            },
+            "vaultId": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "vaultId",
+            "keyId"
           ]
         },
         {
@@ -5803,6 +5834,27 @@
           "additionalProperties": false,
           "required": [
             "type",
+            "vaultId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "vaultKeyConfirmed"
+            },
+            "vaultId": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
             "vaultId"
           ]
         },
@@ -8560,6 +8612,13 @@
         "role": {
           "description": "This Account's membership in the Vault. A host derives \"may I write an Item here\"\nfrom it (anything but `ReadOnly`), and the manage affordances an Owner or Admin has\nand a Member does not. The first slice's narrower create rule filters on the Vault\ntype as well.",
           "$ref": "#/$defs/VaultProjectionRole"
+        },
+        "unconfirmedKeyId": {
+          "description": "Set while the Vault has a new key that Core could not check. The Vault can be read, and\nnothing is saved or shared in it until `ConfirmVaultKey` names this key.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "vaultId": {
           "type": "string"
