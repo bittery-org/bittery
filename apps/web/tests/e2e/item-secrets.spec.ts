@@ -18,6 +18,7 @@ import {
 	openItem,
 	reloadRoute,
 	revealValue,
+	VAULT_READY_TIMEOUT_MS,
 } from "../fixtures/vault";
 
 /** What happens to a secret after a person has shown or copied it. */
@@ -204,13 +205,11 @@ test("a copied value leaves the clipboard once the browser allows it", async ({
 
 	await test.step("Lock does not keep it there", async () => {
 		await copy(PASSWORD, item.password);
-		await page.evaluate(async () => {
-			const modulePath = "/src/lib/crypto.ts";
-			const { runtimeClient } = await import(/* @vite-ignore */ modulePath);
-			const session = runtimeClient.session().getSnapshot();
-			await runtimeClient.lock(session.accountId);
+		await page.getByTestId("user-menu").click();
+		await page.getByTestId("lock-button").click();
+		await expect(page.locator("#password")).toBeVisible({
+			timeout: VAULT_READY_TIMEOUT_MS,
 		});
-		await expect(page.getByTestId("vault-unlock-button")).toBeVisible();
 		await page.clock.fastForward(CLEAR_AFTER_MS);
 		await expect.poll(() => clipboardText(page)).toBe("");
 	});
