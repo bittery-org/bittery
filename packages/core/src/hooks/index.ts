@@ -102,11 +102,6 @@ export {
 } from "./team/use-team-avatar";
 // Data Hooks (read operations)
 export {
-	type AccountInfo,
-	type UseAccountsInfoOptions,
-	useAccountsInfo,
-} from "./use-accounts-info";
-export {
 	type UseAllVaultKeysOptions,
 	useAllVaultKeys,
 	type VaultKeyWithAccount,

@@ -13,60 +13,49 @@ import { WaitlistSection } from "@/components/landing/waitlist-section";
 import { seo } from "@/lib/seo";
 import { billingMarketingEnabled, siteUrl } from "@/lib/urls";
 
+function structuredData(data: Record<string, unknown>) {
+	return {
+		type: "application/ld+json",
+		children: JSON.stringify({ "@context": "https://schema.org", ...data }),
+	};
+}
+
 export const Route = createFileRoute("/")({
 	component: LandingPage,
 	head: () => ({
-		meta: [
-			...seo({
-				title: "Bittery — Zero-Knowledge Password Manager",
-				description:
-					"The password manager, redesigned. End-to-end encrypted with a Rust crypto core, source-available, and self-hostable. Import from 1Password, Bitwarden, or LastPass in minutes.",
+		meta: seo({
+			title: "Bittery — Zero-Knowledge Password Manager",
+			description:
+				"The password manager, redesigned. End-to-end encrypted with a Rust crypto core, source-available, and self-hostable. Import from 1Password, Bitwarden, or LastPass in minutes.",
+		}),
+		scripts: [
+			structuredData({
+				"@type": "Organization",
+				name: "Bittery",
+				url: siteUrl(),
+				logo: siteUrl("/logo.png"),
+				sameAs: [`https://github.com/${GITHUB_REPO}`],
 			}),
-			{
-				"script:ld+json": {
-					"@context": "https://schema.org",
-					"@type": "Organization",
-					name: "Bittery",
-					url: siteUrl(),
-					logo: siteUrl("/logo.png"),
-					sameAs: [`https://github.com/${GITHUB_REPO}`],
-				},
-			},
-			{
-				"script:ld+json": {
-					"@context": "https://schema.org",
-					"@type": "SoftwareApplication",
-					name: "Bittery",
-					url: siteUrl(),
-					applicationCategory: "SecurityApplication",
-					operatingSystem: "macOS, Windows, Linux, Web",
-					description:
-						"Zero-knowledge password manager with end-to-end encryption, a Rust crypto core, and apps for desktop, web, and browser extensions.",
-					...(billingMarketingEnabled()
-						? {
-								offers: {
-									"@type": "Offer",
-									price: "0",
-									priceCurrency: "USD",
-								},
-							}
-						: {}),
-				},
-			},
-			{
-				"script:ld+json": {
-					"@context": "https://schema.org",
-					"@type": "FAQPage",
-					mainEntity: faqs.map((faq) => ({
-						"@type": "Question",
-						name: faq.question,
-						acceptedAnswer: {
-							"@type": "Answer",
-							text: faq.answer,
-						},
-					})),
-				},
-			},
+			structuredData({
+				"@type": "SoftwareApplication",
+				name: "Bittery",
+				url: siteUrl(),
+				applicationCategory: "SecurityApplication",
+				operatingSystem: "macOS, Windows, Linux, Web",
+				description:
+					"Zero-knowledge password manager with end-to-end encryption, a Rust crypto core, and apps for desktop, web, and browser extensions.",
+				...(billingMarketingEnabled()
+					? { offers: { "@type": "Offer", price: "0", priceCurrency: "USD" } }
+					: {}),
+			}),
+			structuredData({
+				"@type": "FAQPage",
+				mainEntity: faqs.map((faq) => ({
+					"@type": "Question",
+					name: faq.question,
+					acceptedAnswer: { "@type": "Answer", text: faq.answer },
+				})),
+			}),
 		],
 	}),
 });

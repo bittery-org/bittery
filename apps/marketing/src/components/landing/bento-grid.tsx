@@ -12,7 +12,6 @@ import {
 	Plane,
 	Puzzle,
 	ShieldCheck,
-	Smartphone,
 	Terminal,
 } from "lucide-react";
 import { motion } from "motion/react";
@@ -377,8 +376,6 @@ const PLATFORMS: { label: string; icon: LucideIcon }[] = [
 	{ label: "macOS", icon: Laptop },
 	{ label: "Windows", icon: MonitorSmartphone },
 	{ label: "Linux", icon: Terminal },
-	{ label: "iOS", icon: Smartphone },
-	{ label: "Android", icon: Smartphone },
 	{ label: "Extension", icon: Puzzle },
 ];
 
@@ -484,7 +481,7 @@ export function BentoGrid() {
 						className="lg:col-span-6"
 						icon={Globe}
 						title="Everywhere you are — one vault, every device"
-						description="One encrypted vault on web, desktop and mobile, with autofill in your browser. Every change syncs across all of them in seconds."
+						description="One encrypted vault on web and desktop, with autofill in your browser. Every change syncs across all of them in seconds."
 					>
 						<PlatformsDemo />
 					</Tile>
