@@ -135,13 +135,13 @@ describe("binary transfer adapter in an actual MV3 service worker", () => {
 			]);
 			expect(secondState).toBe("blocked");
 
-			expect(
-				await worker.evaluate(() =>
-					globalThis.abortBinaryTransferUpload("first"),
-				),
-			).toEqual({ type: "cancelled" });
+			// Aborting also removes the spooled file, which waits for its turn after the second.
+			const aborted = worker.evaluate(() =>
+				globalThis.abortBinaryTransferUpload("first"),
+			);
 			await arrivalPromises.get("second");
 			releases.get("second")?.();
+			expect(await aborted).toEqual({ type: "cancelled" });
 			await secondStart;
 			expect(
 				await worker.evaluate(() =>
