@@ -25,10 +25,7 @@ import { useForm } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useMemo, useRef, useState } from "react";
-import {
-	gateLocalTeardown,
-	gateRuntimeAuthentication,
-} from "@/lib/account-deletion";
+import { gateRuntimeAuthentication } from "@/lib/account-deletion";
 import {
 	type AccountRemovalArea,
 	forgetBrowserSessionOnly,
@@ -38,6 +35,7 @@ import {
 	type SessionRetirementIncomplete,
 	type SessionRetirementResult,
 } from "@/lib/account-removal";
+import { signOutAccount } from "@/lib/sign-out-account";
 import {
 	forgetAccountSession,
 	getTransitionalAccountId,
@@ -276,25 +274,8 @@ function SignInFormContent({
 		resolveRuntimeAccountId: () =>
 			runtimeClient.resolveAccount(quickUnlockAccountId),
 		resolveTransitionalAccountId: getTransitionalAccountId,
-		signOutRuntimeAccount: async (accountId: string) => {
-			const transitionalAccountId = await getTransitionalAccountId();
-			if (
-				transitionalAccountId !== null &&
-				gateLocalTeardown(
-					{ runtimeAccountId: accountId, transitionalAccountId },
-					{
-						readMarker: readAccountDeletionMarker,
-						writeMarker: writeAccountDeletionMarker,
-					},
-				) === "recoveryRequired"
-			) {
-				throw new RuntimeRequestError(
-					"AUTHENTICATION_UNAVAILABLE",
-					"Account deletion recovery must finish before sign-out.",
-				);
-			}
-			await runtimeClient.signOut(accountId);
-		},
+		signOutRuntimeAccount: (accountId: string) =>
+			signOutAccount(runtimeClient, accountId),
 		forgetTransitionalSession: (accountId: string) =>
 			forgetAccountSession(accountId, () => manager.refresh()),
 		selectAccount: (accountId: string | null) =>

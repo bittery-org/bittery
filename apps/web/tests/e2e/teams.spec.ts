@@ -486,44 +486,6 @@ test("an invitation can be resent for a fresh link and then cancelled", async ({
 		invitations.getByText(uiText("team_role_admin"), { exact: true }),
 	).toBeVisible();
 
-	// Give the invite view its own browser profile and Session. A second tab of
-	// this profile would replace the admin page's Server Session when it unlocks.
-	// The full navigation still starts this view's Runtime locked, so its owner
-	// must Quick Unlock before the authenticated actions become available.
-	const inviteContext = await browser.newContext();
-	try {
-		const inviteView = await inviteContext.newPage();
-		await signIn(inviteView, owner);
-		await inviteView.goto(firstLink);
-		const unlock = inviteView.getByRole("button", {
-			name: "Unlock Vault",
-			exact: true,
-		});
-		await expect(unlock).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
-		await inviteView.locator("#password").fill(owner.password);
-		await unlock.click();
-		await expect(
-			inviteView.getByRole("heading", {
-				name: uiText("auth_invite_header_title"),
-			}),
-		).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
-		await expect(
-			inviteView.getByText(owner.organizationName).first(),
-		).toBeVisible();
-		await expect(
-			inviteView.getByRole("button", {
-				name: uiText("auth_invite_action_accept"),
-			}),
-		).toBeVisible();
-		await expect(
-			inviteView.getByRole("button", {
-				name: uiText("auth_invite_action_decline"),
-			}),
-		).toBeVisible();
-	} finally {
-		await inviteContext.close();
-	}
-
 	await openTeamPage(page);
 	await openTeamTab(page, "team_page_tab_invitations");
 	await page

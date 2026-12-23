@@ -261,7 +261,8 @@ export function InviteDialog({ teamId }: InviteDialogProps) {
 		e.preventDefault();
 		if (!email.trim()) return;
 		setUnprovisionedInvitationId(null);
-		inviteMutation.mutate({ teamId, email: email.trim(), role });
+		// Accounts keep their address in lower case, and an Invitation has to match it exactly.
+		inviteMutation.mutate({ teamId, email: email.trim().toLowerCase(), role });
 	};
 
 	const handleOpenChange = (nextOpen: boolean) => {
