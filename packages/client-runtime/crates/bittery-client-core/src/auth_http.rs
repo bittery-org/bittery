@@ -1755,10 +1755,6 @@ impl<'transport> AuthHttpClient<'transport> {
                 value: content_type.to_owned(),
             },
             HttpHeader {
-                name: "x-amz-content-sha256".into(),
-                value: sha256.to_owned(),
-            },
-            HttpHeader {
                 name: "x-amz-checksum-sha256".into(),
                 value: base64::engine::general_purpose::STANDARD.encode(digest),
             },
@@ -3520,7 +3516,7 @@ mod tests {
                     "attachmentId": attachment_id,
                     "storageKey": format!("attachments/staging/move-many/{attachment_id}"),
                     "uploadUrl": format!(
-                        "https://objects.example.test/attachments/staging/move-many/{attachment_id}?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential={}&X-Amz-Date=20260827T120000Z&X-Amz-Expires=300&X-Amz-SignedHeaders=content-length%3Bcontent-type%3Bhost%3Bx-amz-content-sha256&X-Amz-Signature={}",
+                        "https://objects.example.test/attachments/staging/move-many/{attachment_id}?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential={}&X-Amz-Date=20260827T120000Z&X-Amz-Expires=300&X-Amz-SignedHeaders=content-length%3Bcontent-type%3Bhost%3Bx-amz-checksum-sha256&X-Amz-Signature={}",
                         "credential-expansion".repeat(8),
                         "a".repeat(64),
                     )
@@ -4222,10 +4218,6 @@ mod tests {
                 value: "image/png".into(),
             },
             HttpHeader {
-                name: "x-amz-content-sha256".into(),
-                value: sha256.clone(),
-            },
-            HttpHeader {
                 name: "x-amz-checksum-sha256".into(),
                 value: "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo=".into(),
             },
@@ -4246,7 +4238,7 @@ mod tests {
         assert_eq!(request["body"], json!([120]));
         assert_eq!(request["headers"], serde_json::to_value(&exact).unwrap());
 
-        for wrong in [exact[..3].to_vec(), {
+        for wrong in [exact[..2].to_vec(), {
             let mut headers = exact.clone();
             headers[0].value = "2".into();
             headers

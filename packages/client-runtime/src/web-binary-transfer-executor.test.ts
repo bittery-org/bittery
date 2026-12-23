@@ -8,6 +8,7 @@ import {
 
 const digest123 =
 	"039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81";
+const checksum123 = "A5BYxvLAy0ksUzsKTRTvd8wPeKvMztUofYShogEc+4E=";
 const uploadScope = {
 	accountId: "account-a",
 	operationId: "operation-a",
@@ -166,7 +167,8 @@ test("foreground Attachment Upload uses the Account-scoped production PUT and Ru
 	expect(observedScope?.attachmentId).toBe("attachment-a");
 	const request = observedRequest;
 	if (request === undefined) throw new Error("foreground PUT was not observed");
-	expect(request.headers.get("x-amz-content-sha256")).toBe(digest123);
+	// An S3 service refuses every x-amz header that its URL does not sign.
+	expect([...request.headers.keys()]).toEqual(["content-type"]);
 	expect(Array.from(new Uint8Array(await request.arrayBuffer()))).toEqual([
 		1, 2, 3,
 	]);
@@ -686,7 +688,7 @@ test("a fire-and-forget generated cancel abandons an upload after begin or one c
 			url: "https://objects.example/upload?opaque=credential",
 			headers: [
 				{ name: "content-type", value: "application/octet-stream" },
-				{ name: "x-amz-content-sha256", value: digest123 },
+				{ name: "x-amz-checksum-sha256", value: checksum123 },
 			],
 			ciphertextSha256: digest123,
 			byteLength: "3",
@@ -736,7 +738,7 @@ test("generated cancel releases an unawaited upload open before replacement", as
 		url: "https://objects.example/upload?opaque=credential",
 		headers: [
 			{ name: "content-type", value: "application/octet-stream" },
-			{ name: "x-amz-content-sha256", value: digest123 },
+			{ name: "x-amz-checksum-sha256", value: checksum123 },
 		],
 		ciphertextSha256: digest123,
 		byteLength: "3",
@@ -809,7 +811,7 @@ test("an abandoned held File PUT cannot delete a same-id replacement upload", as
 		url: "https://objects.example/upload?opaque=credential",
 		headers: [
 			{ name: "content-type", value: "application/octet-stream" },
-			{ name: "x-amz-content-sha256", value: digest123 },
+			{ name: "x-amz-checksum-sha256", value: checksum123 },
 		],
 		ciphertextSha256: digest123,
 		byteLength: "3",
@@ -870,7 +872,7 @@ test("streams one hash-bound PUT with exact required headers and binary bytes", 
 	});
 	const headers = [
 		{ name: "content-type", value: "application/octet-stream" },
-		{ name: "x-amz-content-sha256", value: digest123 },
+		{ name: "x-amz-checksum-sha256", value: checksum123 },
 		{ name: "x-amz-security-token", value: "preserve-token" },
 	];
 	expect(
@@ -910,7 +912,7 @@ test("streams one hash-bound PUT with exact required headers and binary bytes", 
 	expect(uploaded).toEqual([1, 2, 3]);
 	expect(seen?.headers.get("content-length")).toBeNull();
 	expect(seen?.headers.get("content-type")).toBe("application/octet-stream");
-	expect(seen?.headers.get("x-amz-content-sha256")).toBe(digest123);
+	expect(seen?.headers.get("x-amz-checksum-sha256")).toBe(checksum123);
 	expect(seen?.headers.get("x-amz-security-token")).toBe("preserve-token");
 	expect(seen?.mode).toBe("cors");
 });
@@ -932,7 +934,7 @@ test("rejects malformed upload headers and same-length chunk corruption before a
 			url: "https://objects.example/upload",
 			headers: [
 				{ name: "content-type", value: "text/plain" },
-				{ name: "x-amz-content-sha256", value: digest123 },
+				{ name: "x-amz-checksum-sha256", value: checksum123 },
 			],
 			ciphertextSha256: digest123,
 			byteLength: "3",
@@ -949,11 +951,7 @@ test("rejects malformed upload headers and same-length chunk corruption before a
 			headers: [
 				{ name: "content-length", value: "4" },
 				{ name: "content-type", value: "application/octet-stream" },
-				{ name: "x-amz-content-sha256", value: digest123 },
-				{
-					name: "x-amz-checksum-sha256",
-					value: "A5BYxvLAy0ksUzsKTRTvd8wPeKvMztUofYShogEc+4E=",
-				},
+				{ name: "x-amz-checksum-sha256", value: checksum123 },
 			],
 			ciphertextSha256: digest123,
 			byteLength: "3",
@@ -962,14 +960,17 @@ test("rejects malformed upload headers and same-length chunk corruption before a
 	).rejects.toThrow("Binary transfer invocation failed");
 	expect(fetches).toBe(0);
 
-	for (const [transferId, extraHeaders] of [
-		[
-			"bad-provider-checksum",
-			[{ name: "x-amz-checksum-sha256", value: "incorrect" }],
-		],
+	const signedType = {
+		name: "content-type",
+		value: "application/octet-stream",
+	};
+	const signedChecksum = { name: "x-amz-checksum-sha256", value: checksum123 };
+	for (const [transferId, headers] of [
+		["missing-checksum", [signedType]],
+		["bad-checksum", [signedType, { ...signedChecksum, value: "incorrect" }]],
 		[
 			"duplicate-signed-type",
-			[{ name: "Content-Type", value: "application/octet-stream" }],
+			[signedType, signedChecksum, { ...signedType, name: "Content-Type" }],
 		],
 	] as const) {
 		await expect(
@@ -978,11 +979,7 @@ test("rejects malformed upload headers and same-length chunk corruption before a
 				transferId,
 				...uploadScope,
 				url: "https://objects.example/upload",
-				headers: [
-					{ name: "content-type", value: "application/octet-stream" },
-					{ name: "x-amz-content-sha256", value: digest123 },
-					...extraHeaders,
-				],
+				headers,
 				ciphertextSha256: digest123,
 				byteLength: "3",
 				maxChunkBytes: 3,
@@ -998,7 +995,7 @@ test("rejects malformed upload headers and same-length chunk corruption before a
 		url: "https://objects.example/upload",
 		headers: [
 			{ name: "content-type", value: "application/octet-stream" },
-			{ name: "x-amz-content-sha256", value: digest123 },
+			{ name: "x-amz-checksum-sha256", value: checksum123 },
 		],
 		ciphertextSha256: digest123,
 		byteLength: "3",
@@ -1059,7 +1056,7 @@ test("classifies a provider rejection of different same-length upload bytes with
 			// deployment release gate recorded in Ticket 28.
 			return new Response(null, {
 				status:
-					request.headers.get("x-amz-content-sha256") === digest123 &&
+					request.headers.get("x-amz-checksum-sha256") === checksum123 &&
 					bytes[2] === 3
 						? 200
 						: 403,
@@ -1073,7 +1070,7 @@ test("classifies a provider rejection of different same-length upload bytes with
 		url: "https://objects.example/hash-bound",
 		headers: [
 			{ name: "content-type", value: "application/octet-stream" },
-			{ name: "x-amz-content-sha256", value: digest123 },
+			{ name: "x-amz-checksum-sha256", value: checksum123 },
 		],
 		ciphertextSha256: digest123,
 		byteLength: "3",
@@ -1114,7 +1111,7 @@ test("classifies an upload network loss after the File PUT as retryable", async 
 		url: "https://objects.example/upload",
 		headers: [
 			{ name: "content-type", value: "application/octet-stream" },
-			{ name: "x-amz-content-sha256", value: digest123 },
+			{ name: "x-amz-checksum-sha256", value: checksum123 },
 		],
 		ciphertextSha256: digest123,
 		byteLength: "3",
@@ -1165,7 +1162,7 @@ test("termination aborts a held File PUT and a fresh executor can retry the same
 		url: "https://objects.example/upload",
 		headers: [
 			{ name: "content-type", value: "application/octet-stream" },
-			{ name: "x-amz-content-sha256", value: digest123 },
+			{ name: "x-amz-checksum-sha256", value: checksum123 },
 		],
 		ciphertextSha256: digest123,
 		byteLength: "3",
@@ -1293,7 +1290,7 @@ test("spools canonical chunks and lets the user agent own Content-Length for the
 		url: "https://objects.example/upload",
 		headers: [
 			{ name: "content-type", value: "application/octet-stream" },
-			{ name: "x-amz-content-sha256", value: digest123 },
+			{ name: "x-amz-checksum-sha256", value: checksum123 },
 		],
 		ciphertextSha256: digest123,
 		byteLength: "3",
@@ -1316,7 +1313,7 @@ test("spools canonical chunks and lets the user agent own Content-Length for the
 	expect(spoolCalls).toBe(1);
 	expect(scriptHeaderNames.sort()).toEqual([
 		"content-type",
-		"x-amz-content-sha256",
+		"x-amz-checksum-sha256",
 	]);
 });
 

@@ -242,21 +242,17 @@ async function browserOwnedHeaders(
 	const byName = new Map(
 		request.headers.map((header) => [header.name.toLowerCase(), header]),
 	);
-	const isSignedBinaryPut = [
-		"content-length",
-		"x-amz-content-sha256",
-		"x-amz-checksum-sha256",
-	].some((name) => byName.has(name));
+	const isSignedBinaryPut = ["content-length", "x-amz-checksum-sha256"].some(
+		(name) => byName.has(name),
+	);
 	if (!isSignedBinaryPut) return request.headers;
 	const contentLength = byName.get("content-length")?.value;
 	const contentType = byName.get("content-type")?.value;
-	const hexadecimalDigest = byName.get("x-amz-content-sha256")?.value;
 	const base64Digest = byName.get("x-amz-checksum-sha256")?.value;
 	if (
 		contentLength !== String(request.body.length) ||
 		contentType === undefined ||
 		contentType.length === 0 ||
-		hexadecimalDigest === undefined ||
 		base64Digest === undefined
 	) {
 		throw new HttpTransportInvocationError();
@@ -275,12 +271,9 @@ async function browserOwnedHeaders(
 		signal.removeEventListener("abort", wipe);
 	}
 	signal.throwIfAborted();
-	const actualHex = [...digest]
-		.map((byte) => byte.toString(16).padStart(2, "0"))
-		.join("");
 	let binary = "";
 	for (const byte of digest) binary += String.fromCharCode(byte);
-	if (hexadecimalDigest !== actualHex || base64Digest !== btoa(binary)) {
+	if (base64Digest !== btoa(binary)) {
 		throw new HttpTransportInvocationError();
 	}
 	return request.headers.filter(

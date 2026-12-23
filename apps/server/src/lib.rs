@@ -63,11 +63,11 @@ pub async fn exact_upload_chromium_acceptance_grant(endpoint: &str) -> Result<St
     )
     .map_err(|error| error.to_string())?;
     let grant = storage
-        .presign_exact_upload(
+        .presign_upload(
             "vaults/chromium-user/chromium-vault/create/chromium-operation-039058c6",
             "image/png",
-            3,
-            "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81",
+            Some(3),
+            Some("039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81"),
             Some(300),
         )
         .await

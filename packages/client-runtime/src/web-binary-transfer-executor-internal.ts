@@ -118,10 +118,8 @@ export class ConfigurableWebBinaryTransferExecutor {
 			artifactId: transferId,
 			generation: "1",
 			url,
-			headers: [
-				{ name: "content-type", value: "application/octet-stream" },
-				{ name: "x-amz-content-sha256", value: "0".repeat(64) },
-			],
+			// An S3 service refuses every x-amz header that its URL does not sign.
+			headers: [{ name: "content-type", value: "application/octet-stream" }],
 			ciphertextSha256: "0".repeat(64),
 			byteLength: String(expectedByteLength),
 			maxChunkBytes: 262_144,
@@ -178,11 +176,6 @@ export class ConfigurableWebBinaryTransferExecutor {
 		)
 			throw new BinaryTransferInvocationError();
 		session.request.ciphertextSha256 = ciphertextSha256;
-		session.request.headers = session.request.headers.map((header) =>
-			header.name === "x-amz-content-sha256"
-				? { ...header, value: ciphertextSha256 }
-				: header,
-		);
 		session.chunks.close();
 		const result = await session.result;
 		if (
@@ -833,13 +826,9 @@ function uploadHeaders(
 		),
 	);
 	if (
-		(values.has("content-length") &&
-			(values.get("content-length") !== byteLength ||
-				values.get("x-amz-checksum-sha256") !== checksum)) ||
-		(values.has("x-amz-checksum-sha256") &&
-			values.get("x-amz-checksum-sha256") !== checksum) ||
+		(values.get("content-length") ?? byteLength) !== byteLength ||
 		values.get("content-type") !== "application/octet-stream" ||
-		values.get("x-amz-content-sha256") !== digest
+		values.get("x-amz-checksum-sha256") !== checksum
 	) {
 		throw new BinaryTransferInvocationError();
 	}

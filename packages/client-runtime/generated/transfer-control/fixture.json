@@ -202,8 +202,8 @@
             "value": "application/octet-stream"
           },
           {
-            "name": "x-amz-content-sha256",
-            "value": "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81"
+            "name": "x-amz-checksum-sha256",
+            "value": "A5BYxvLAy0ksUzsKTRTvd8wPeKvMztUofYShogEc+4E="
           }
         ],
         "maxChunkBytes": 262144,

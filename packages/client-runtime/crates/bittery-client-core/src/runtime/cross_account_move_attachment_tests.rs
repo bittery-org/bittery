@@ -258,7 +258,6 @@ impl crate::http_transport::SerializedHttpExecutor for AttachmentHttp {
                         "uploadHeaders":[
                             {"name":"content-type", "value":"application/octet-stream"},
                             {"name":"content-length", "value":self.ciphertext_bytes.to_string()},
-                            {"name":"x-amz-content-sha256", "value":digest},
                             {"name":"x-amz-checksum-sha256", "value":digest_base64(digest)}
                         ]
                     }),
@@ -399,7 +398,7 @@ impl AttachmentMoveTransferPort for AttachmentBinary {
         assert_eq!(body["attachmentId"], grant.attachment_id);
         assert_eq!(body["storageKey"], grant.storage_key);
         let headers = grant.validated_headers(owner)?;
-        assert_eq!(headers.len(), 4);
+        assert_eq!(headers.len(), 3);
         self.uploads.fetch_add(1, Ordering::SeqCst);
         Ok(Box::new(AttachmentUploadChunks {
             owner: owner.clone(),
@@ -700,7 +699,7 @@ async fn nonempty_cross_account_move_admits_its_source_manifest_with_real_artifa
         uploaded.ciphertext, physical_ciphertext,
         "new SQLite backend reads the identical source-owned sealed bytes"
     );
-    assert_eq!(uploaded.headers.len(), 4);
+    assert_eq!(uploaded.headers.len(), 3);
     assert_eq!(target_attachments.len(), 1);
     let attachment: AuthorityAttachmentRecord =
         serde_json::from_value(target_attachments[0].clone()).unwrap();

@@ -57,7 +57,6 @@ impl SerializedHttpExecutor for HeldImageHttp {
             "uploadUrl":"https://objects.example.test/held-image", "uploadHeaders":[
                 {"name":"Content-Length","value":image.byte_length.to_string()},
                 {"name":"Content-Type","value":image.content_type},
-                {"name":"x-amz-content-sha256","value":image.sha256},
                 {"name":"x-amz-checksum-sha256","value":base64::engine::general_purpose::STANDARD.encode(sha2::Sha256::digest(b"image-bytes"))}
             ]})
         } else if url.ends_with("/held-image") {

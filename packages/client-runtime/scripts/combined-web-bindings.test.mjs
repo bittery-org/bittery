@@ -1000,8 +1000,10 @@ test("the feature-only WASM harness exercises the closed lease and transfer brid
 	assert.deepEqual(uploadOpened.headers, [
 		{ name: "content-type", value: "application/octet-stream" },
 		{
-			name: "x-amz-content-sha256",
-			value: uploadOpened.ciphertextSha256,
+			name: "x-amz-checksum-sha256",
+			value: Buffer.from(uploadOpened.ciphertextSha256, "hex").toString(
+				"base64",
+			),
 		},
 	]);
 	assert.equal(uploadOpened.storageKey, undefined);
@@ -1016,7 +1018,6 @@ test("the feature-only WASM harness exercises the closed lease and transfer brid
 	const durableHeaders = [
 		["Content-Type", "application/octet-stream"],
 		["Content-Length", "1"],
-		["x-amz-content-sha256", uploadOpened.ciphertextSha256],
 		[
 			"x-amz-checksum-sha256",
 			Buffer.from(uploadOpened.ciphertextSha256, "hex").toString("base64"),

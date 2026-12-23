@@ -115,7 +115,7 @@ Keep the bucket name, because the Caddy route and the volume depend on it.
 Set the same variables to the values of your provider and leave the `storage` profile off. Then:
 
 1. Create the bucket. In its CORS rules, allow `GET` and `PUT` from any origin with the headers
-   `Content-Type`, `x-amz-content-sha256` and `x-amz-checksum-sha256`.
+   `Content-Type` and `x-amz-checksum-sha256`.
 2. The web app may only connect to your own domain. Allow the storage host in the last `handle` block
    of the `Caddyfile`:
 

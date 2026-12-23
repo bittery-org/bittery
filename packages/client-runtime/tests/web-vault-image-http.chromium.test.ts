@@ -9,7 +9,7 @@ const ACCESS_KEY = "chromium-access-key";
 const SECRET_KEY = "chromium-secret-key";
 const REGION = "auto";
 const EXPECTED_SIGNED_HEADERS =
-	"content-length;content-type;host;x-amz-checksum-sha256;x-amz-content-sha256";
+	"content-length;content-type;host;x-amz-checksum-sha256";
 
 afterAll(() => {
 	for (const server of servers) server.stop(true);
@@ -74,11 +74,9 @@ async function verifySigV4Put(request: Request): Promise<void> {
 	if (ageSeconds < -30 || ageSeconds > 300) throw new Error("expired presign");
 
 	const bytes = new Uint8Array(await request.arrayBuffer());
-	const payloadHex = sha256(bytes).toString("hex");
 	const payloadChecksum = sha256(bytes).toString("base64");
 	if (
 		request.headers.get("content-length") !== String(bytes.byteLength) ||
-		request.headers.get("x-amz-content-sha256") !== payloadHex ||
 		request.headers.get("x-amz-checksum-sha256") !== payloadChecksum
 	) {
 		throw new Error("invalid payload authority");
@@ -107,7 +105,7 @@ async function verifySigV4Put(request: Request): Promise<void> {
 		canonicalQuery,
 		canonicalHeaders,
 		signedHeaders,
-		payloadHex,
+		"UNSIGNED-PAYLOAD",
 	].join("\n");
 	const stringToSign = [
 		"AWS4-HMAC-SHA256",
@@ -150,8 +148,7 @@ describe("Vault image signed PUT in actual Chromium", () => {
 				const cors = {
 					"access-control-allow-origin": "*",
 					"access-control-allow-methods": "PUT,OPTIONS",
-					"access-control-allow-headers":
-						"content-type,x-amz-content-sha256,x-amz-checksum-sha256",
+					"access-control-allow-headers": "content-type,x-amz-checksum-sha256",
 				};
 				if (request.method === "OPTIONS")
 					return new Response(null, { headers: cors });

@@ -258,7 +258,6 @@ impl SerializedHttpExecutor for ProductionVaultImageHttp {
                     "uploadHeaders": [
                         { "name": "Content-Length", "value": body["byteLength"].as_i64().unwrap().to_string() },
                         { "name": "Content-Type", "value": body["contentType"].as_str().unwrap() },
-                        { "name": "x-amz-content-sha256", "value": sha256 },
                         { "name": "x-amz-checksum-sha256", "value": checksum }
                     ],
                     "generation": 1,

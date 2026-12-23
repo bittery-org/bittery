@@ -287,11 +287,11 @@ pub(crate) async fn grant_vault_image_staging(
         .map_err(|error| database_error(error, "Failed to commit Vault image staging binding"))?;
 
     let upload = object_storage
-        .presign_exact_upload(
+        .presign_upload(
             &key,
             &binding.content_type,
-            binding.raw_length,
-            &binding.raw_sha256,
+            Some(binding.raw_length),
+            Some(&binding.raw_sha256),
             Some(300),
         )
         .await

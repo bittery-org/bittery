@@ -4,7 +4,7 @@ import { WebBinaryTransferExecutor } from "../src/web-binary-transfer-executor";
 declare global {
 	var runOpfsUploadSpoolNetworkTest: (
 		uploadUrl: string,
-		contentSha256: string,
+		checksumSha256: string,
 	) => Promise<{
 		fileSize: number;
 		scriptHeaderNames: string[];
@@ -27,7 +27,10 @@ const chromiumScope = {
 	generation: "chromium-generation",
 };
 
-globalThis.runOpfsUploadSpoolNetworkTest = async (uploadUrl, contentSha256) => {
+globalThis.runOpfsUploadSpoolNetworkTest = async (
+	uploadUrl,
+	checksumSha256,
+) => {
 	const root = await OpfsUploadSpoolRoot.open();
 	let fileSize = -1;
 	let scriptHeaderNames: string[] = [];
@@ -43,7 +46,7 @@ globalThis.runOpfsUploadSpoolNetworkTest = async (uploadUrl, contentSha256) => {
 			fileSize = file.size;
 			const headers = {
 				"content-type": "application/octet-stream",
-				"x-amz-content-sha256": contentSha256,
+				"x-amz-checksum-sha256": checksumSha256,
 			};
 			scriptHeaderNames = Object.keys(headers).sort();
 			const response = await fetch(uploadUrl, {

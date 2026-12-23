@@ -20,7 +20,6 @@ describe("binary transfer adapter in an actual MV3 service worker", () => {
 			body: number[];
 			contentLength: string | null;
 			contentType: string | null;
-			contentSha256: string | null;
 			checksumSha256: string | null;
 		};
 		const observed = new Map<string, Observed>();
@@ -46,7 +45,6 @@ describe("binary transfer adapter in an actual MV3 service worker", () => {
 					body: Array.from(new Uint8Array(await request.arrayBuffer())),
 					contentLength: request.headers.get("content-length"),
 					contentType: request.headers.get("content-type"),
-					contentSha256: request.headers.get("x-amz-content-sha256"),
 					checksumSha256: request.headers.get("x-amz-checksum-sha256"),
 				});
 				arrivals.get(id)?.();
@@ -148,7 +146,7 @@ describe("binary transfer adapter in an actual MV3 service worker", () => {
 			);
 			expect(completed).toEqual({
 				finish: { type: "uploadFinished" },
-				scriptHeaderNames: ["content-type", "x-amz-content-sha256"],
+				scriptHeaderNames: ["content-type", "x-amz-checksum-sha256"],
 			});
 			const foreground = worker.evaluate(
 				({ uploadUrl }) =>
@@ -171,27 +169,18 @@ describe("binary transfer adapter in an actual MV3 service worker", () => {
 					body: [1, 2, 3],
 					contentLength: "3",
 					contentType: "application/octet-stream",
-					contentSha256:
-						"039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81",
-					checksumSha256: null,
+					checksumSha256: "A5BYxvLAy0ksUzsKTRTvd8wPeKvMztUofYShogEc+4E=",
 				});
 			}
 			expect(observed.get("foreground")).toEqual({
 				body: [4, 5, 6],
 				contentLength: "3",
 				contentType: "application/octet-stream",
-				contentSha256:
-					"787c798e39a5bc1910355bae6d0cd87a36b2e10fd0202a83e3bb6b005da83472",
 				checksumSha256: null,
 			});
 			const durableHeaders = [
 				{ name: "Content-Length", value: "3" },
 				{ name: "Content-Type", value: "application/octet-stream" },
-				{
-					name: "x-amz-content-sha256",
-					value:
-						"039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81",
-				},
 				{
 					name: "x-amz-checksum-sha256",
 					value: "A5BYxvLAy0ksUzsKTRTvd8wPeKvMztUofYShogEc+4E=",
@@ -216,8 +205,7 @@ describe("binary transfer adapter in an actual MV3 service worker", () => {
 				body: [1, 2, 3],
 				contentLength: "3",
 				contentType: "application/octet-stream",
-				contentSha256: durableHeaders[2].value,
-				checksumSha256: durableHeaders[3].value,
+				checksumSha256: durableHeaders[2].value,
 			});
 		} finally {
 			releases.get("first")?.();

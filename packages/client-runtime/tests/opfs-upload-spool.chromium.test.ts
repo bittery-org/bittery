@@ -34,7 +34,7 @@ describe("OPFS upload spool in an actual MV3 service worker", () => {
 					body: number[];
 					contentLength: string | null;
 					contentType: string | null;
-					contentSha256: string | null;
+					checksumSha256: string | null;
 			  }
 			| undefined;
 		const server = Bun.serve({
@@ -53,7 +53,7 @@ describe("OPFS upload spool in an actual MV3 service worker", () => {
 					body: Array.from(new Uint8Array(await request.arrayBuffer())),
 					contentLength: request.headers.get("content-length"),
 					contentType: request.headers.get("content-type"),
-					contentSha256: request.headers.get("x-amz-content-sha256"),
+					checksumSha256: request.headers.get("x-amz-checksum-sha256"),
 				};
 				markUploadObserved();
 				await uploadResponseReleased;
@@ -105,12 +105,11 @@ describe("OPFS upload spool in an actual MV3 service worker", () => {
 				(await context.waitForEvent("serviceworker"));
 			const fixtureUrl = `http://127.0.0.1:${server.port}`;
 			const networkResult = worker.evaluate(
-				async ({ uploadUrl, contentSha256 }) =>
-					globalThis.runOpfsUploadSpoolNetworkTest(uploadUrl, contentSha256),
+				async ({ uploadUrl, checksumSha256 }) =>
+					globalThis.runOpfsUploadSpoolNetworkTest(uploadUrl, checksumSha256),
 				{
 					uploadUrl: `${fixtureUrl}/upload`,
-					contentSha256:
-						"7192385c3c0605de55bb9476ce1d90748190ecb32a8eed7f5207b30cf6a1fe89",
+					checksumSha256: "cZI4XDwGBd5Vu5R2zh2QdIGQ7LMqju1/UgezDPah/ok=",
 				},
 			);
 			await uploadObserved;
@@ -135,14 +134,13 @@ describe("OPFS upload spool in an actual MV3 service worker", () => {
 
 			expect(result).toEqual({
 				fileSize: 6,
-				scriptHeaderNames: ["content-type", "x-amz-content-sha256"],
+				scriptHeaderNames: ["content-type", "x-amz-checksum-sha256"],
 			});
 			expect(observed).toEqual({
 				body: [1, 2, 3, 4, 5, 6],
 				contentLength: "6",
 				contentType: "application/octet-stream",
-				contentSha256:
-					"7192385c3c0605de55bb9476ce1d90748190ecb32a8eed7f5207b30cf6a1fe89",
+				checksumSha256: "cZI4XDwGBd5Vu5R2zh2QdIGQ7LMqju1/UgezDPah/ok=",
 			});
 		} finally {
 			releaseUploadResponse();

@@ -56,10 +56,6 @@ function signedPutHeaders() {
 		{ name: "Content-Length", value: "3" },
 		{ name: "Content-Type", value: "image/png" },
 		{
-			name: "x-amz-content-sha256",
-			value: "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81",
-		},
-		{
 			name: "x-amz-checksum-sha256",
 			value: "A5BYxvLAy0ksUzsKTRTvd8wPeKvMztUofYShogEc+4E=",
 		},
@@ -157,10 +153,6 @@ describe("WebHttpTransportExecutor", () => {
 		expect([...(captured as Request).headers.entries()]).toEqual([
 			["content-type", "image/png"],
 			["x-amz-checksum-sha256", "A5BYxvLAy0ksUzsKTRTvd8wPeKvMztUofYShogEc+4E="],
-			[
-				"x-amz-content-sha256",
-				"039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81",
-			],
 		]);
 	});
 
@@ -176,11 +168,10 @@ describe("WebHttpTransportExecutor", () => {
 			exact.map((header) =>
 				header.name === "Content-Length" ? { ...header, value: "2" } : header,
 			),
-			exact.filter(({ name }) => name !== "x-amz-content-sha256"),
 			exact.filter(({ name }) => name !== "x-amz-checksum-sha256"),
 			exact.map((header) =>
-				header.name === "x-amz-content-sha256"
-					? { ...header, value: "0".repeat(64) }
+				header.name === "x-amz-checksum-sha256"
+					? { ...header, value: "incorrect" }
 					: header,
 			),
 		]) {

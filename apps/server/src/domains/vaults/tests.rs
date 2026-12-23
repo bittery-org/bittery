@@ -8679,7 +8679,6 @@ async fn vault_image_staging_grant_is_public_and_exactly_bound() {
             json!([
                 { "name": "Content-Length", "value": "1" },
                 { "name": "Content-Type", "value": "image/png" },
-                { "name": "x-amz-content-sha256", "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
                 { "name": "x-amz-checksum-sha256", "value": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo=" }
             ])
         );

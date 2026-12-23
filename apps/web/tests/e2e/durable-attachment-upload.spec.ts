@@ -84,7 +84,7 @@ test("durable Attachment grant retries and renews one encrypted object through t
 		const originalClaim = immutableClaim();
 		const upload = async (grant: typeof retried.upload) => {
 			const headers = grant.uploadHeaders;
-			expect(headers).toHaveLength(4);
+			expect(headers).toHaveLength(3);
 			if (!headers) throw new Error("Durable grant omitted signed headers");
 			const values = Object.fromEntries(
 				headers.map(({ name, value }) => [name.toLowerCase(), value]),
@@ -92,7 +92,6 @@ test("durable Attachment grant retries and renews one encrypted object through t
 			expect(values).toEqual({
 				"content-type": "application/octet-stream",
 				"content-length": String(ciphertext.byteLength),
-				"x-amz-content-sha256": prepared.digest,
 				"x-amz-checksum-sha256": createHash("sha256")
 					.update(ciphertext)
 					.digest("base64"),

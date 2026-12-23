@@ -203,7 +203,6 @@ export async function nativeCrossAccountMoveAcceptance(
 				headers: {
 					"content-type": "application/octet-stream",
 					"content-length": String(ciphertext.byteLength),
-					"x-amz-content-sha256": witness.artifact.sha256,
 					"x-amz-checksum-sha256": createHash("sha256")
 						.update(ciphertext)
 						.digest("base64"),

@@ -323,7 +323,7 @@ pub fn transfer_control_contract_fixture() -> serde_json::Value {
                     "url": "https://objects.example/target?opaque=credential",
                     "headers": [
                         { "name": "content-type", "value": "application/octet-stream" },
-                        { "name": "x-amz-content-sha256", "value": "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81" }
+                        { "name": "x-amz-checksum-sha256", "value": "A5BYxvLAy0ksUzsKTRTvd8wPeKvMztUofYShogEc+4E=" }
                     ],
                     "ciphertextSha256": "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81",
                     "byteLength": "3",

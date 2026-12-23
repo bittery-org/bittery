@@ -62,16 +62,6 @@ impl AttachmentMoveUploadGrant {
         &self,
         owner: &AttachmentArtifactOwner,
     ) -> Result<Vec<(String, String)>, AttachmentMoveTransferError> {
-        let mut expected = vec![
-            ("content-type".into(), "application/octet-stream".into()),
-            (
-                "x-amz-content-sha256".into(),
-                owner.ciphertext_sha256().into(),
-            ),
-        ];
-        if self.headers.is_empty() {
-            return Ok(expected);
-        }
         let digest = owner
             .ciphertext_sha256()
             .as_bytes()
@@ -85,8 +75,14 @@ impl AttachmentMoveUploadGrant {
                     .ok_or(AttachmentMoveTransferError::Invariant)
             })
             .collect::<Result<Vec<_>, _>>()?;
+        let mut expected = vec![
+            ("content-type".into(), "application/octet-stream".into()),
+            ("x-amz-checksum-sha256".into(), BASE64.encode(digest)),
+        ];
+        if self.headers.is_empty() {
+            return Ok(expected);
+        }
         expected.push(("content-length".into(), owner.byte_length().to_string()));
-        expected.push(("x-amz-checksum-sha256".into(), BASE64.encode(digest)));
         if self.headers.len() != expected.len()
             || expected.iter().any(|(name, value)| {
                 self.headers

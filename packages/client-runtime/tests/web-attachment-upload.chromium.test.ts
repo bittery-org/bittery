@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { launchHeadlessChromium } from "./support/chromium";
 
 const servers: Array<ReturnType<typeof Bun.serve>> = [];
@@ -96,7 +97,9 @@ describe("Attachment Upload joined production path in actual Chromium", () => {
 				if (url.pathname === "/binary-upload" && request.method === "PUT") {
 					routes.push("binary-put");
 					uploadedBytes = [...new Uint8Array(await request.arrayBuffer())];
-					uploadDigest = request.headers.get("x-amz-content-sha256") ?? "";
+					uploadDigest = createHash("sha256")
+						.update(Uint8Array.from(uploadedBytes))
+						.digest("hex");
 					return new Response(null, {
 						status: 200,
 						headers: { "access-control-allow-origin": "*" },

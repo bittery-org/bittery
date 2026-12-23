@@ -471,7 +471,7 @@ impl ObjectStorage for RecordingObjectStorage {
         key: &str,
         content_type: &str,
         content_length: Option<i64>,
-        payload_sha256: Option<&str>,
+        sha256: Option<&str>,
         _expires: Option<u64>,
     ) -> Result<PresignedUploadResult, StorageError> {
         self.upload_requests
@@ -481,9 +481,28 @@ impl ObjectStorage for RecordingObjectStorage {
                 key.into(),
                 content_type.into(),
                 content_length,
-                payload_sha256.map(str::to_owned),
+                sha256.map(str::to_owned),
             ));
         self.record(format!("presign_upload:{key}"))?;
+        let header =
+            |name: &str, value: String| crate::integrations::storage::PresignedUploadHeader {
+                name: name.to_owned(),
+                value,
+            };
+        let mut required_headers = Vec::new();
+        if let (Some(content_length), Some(sha256)) = (content_length, sha256) {
+            use base64::Engine as _;
+            let checksum = hex::decode(sha256)
+                .map_err(|error| StorageError::InvalidConfig(error.to_string()))?;
+            required_headers = vec![
+                header("Content-Length", content_length.to_string()),
+                header("Content-Type", content_type.to_owned()),
+                header(
+                    "x-amz-checksum-sha256",
+                    base64::engine::general_purpose::STANDARD.encode(checksum),
+                ),
+            ];
+        }
         Ok(PresignedUploadResult {
             key: self
                 .upload_key_override
@@ -491,55 +510,7 @@ impl ObjectStorage for RecordingObjectStorage {
                 .unwrap_or_else(|| key.to_owned()),
             upload_url: format!("https://upload.invalid/{key}"),
             public_url: self.public_url(key),
-            required_headers: Vec::new(),
-        })
-    }
-    async fn presign_exact_upload(
-        &self,
-        key: &str,
-        content_type: &str,
-        content_length: i64,
-        payload_sha256: &str,
-        _expires: Option<u64>,
-    ) -> Result<PresignedUploadResult, StorageError> {
-        use base64::Engine as _;
-        self.upload_requests
-            .lock()
-            .expect("storage upload requests lock")
-            .push((
-                key.into(),
-                content_type.into(),
-                Some(content_length),
-                Some(payload_sha256.to_owned()),
-            ));
-        self.record(format!("presign_upload:{key}"))?;
-        let checksum = hex::decode(payload_sha256)
-            .map_err(|error| StorageError::InvalidConfig(error.to_string()))?;
-        Ok(PresignedUploadResult {
-            key: self
-                .upload_key_override
-                .clone()
-                .unwrap_or_else(|| key.to_owned()),
-            upload_url: format!("https://upload.invalid/{key}"),
-            public_url: self.public_url(key),
-            required_headers: vec![
-                crate::integrations::storage::PresignedUploadHeader {
-                    name: "Content-Length".to_owned(),
-                    value: content_length.to_string(),
-                },
-                crate::integrations::storage::PresignedUploadHeader {
-                    name: "Content-Type".to_owned(),
-                    value: content_type.to_owned(),
-                },
-                crate::integrations::storage::PresignedUploadHeader {
-                    name: "x-amz-content-sha256".to_owned(),
-                    value: payload_sha256.to_owned(),
-                },
-                crate::integrations::storage::PresignedUploadHeader {
-                    name: "x-amz-checksum-sha256".to_owned(),
-                    value: base64::engine::general_purpose::STANDARD.encode(checksum),
-                },
-            ],
+            required_headers,
         })
     }
     async fn presign_download(

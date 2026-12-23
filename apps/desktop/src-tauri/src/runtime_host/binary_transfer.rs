@@ -126,7 +126,6 @@ impl UploadState {
             .put(self.url.clone())
             .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
             .header(reqwest::header::CONTENT_LENGTH, self.expected_bytes)
-            .header("x-amz-content-sha256", digest)
             .headers(self.headers.clone())
             .body(body)
             .build();
@@ -487,7 +486,8 @@ mod tests {
             assert!(headers.starts_with("PUT /upload?signed=opaque HTTP/1.1\r\n"));
             assert!(headers.contains("content-length: 3\r\n"));
             assert!(headers.contains("content-type: application/octet-stream\r\n"));
-            assert!(headers.contains(&format!("x-amz-content-sha256: {digest}\r\n")));
+            // An S3 service refuses every x-amz header that its URL does not sign.
+            assert!(!headers.contains("x-amz-"));
             let mut bytes = [0; 3];
             socket.read_exact(&mut bytes).await.unwrap();
             assert_eq!(bytes, [1, 2, 3]);
@@ -625,7 +625,6 @@ mod tests {
             headers: vec![
                 ("Content-Length".into(), "3".into()),
                 ("Content-Type".into(), "application/octet-stream".into()),
-                ("x-amz-content-sha256".into(), digest.into()),
                 (
                     "x-amz-checksum-sha256".into(),
                     "A5BYxvLAy0ksUzsKTRTvd8wPeKvMztUofYShogEc+4E=".into(),
@@ -646,7 +645,6 @@ mod tests {
         let server = tokio::spawn(async move {
             let (mut socket, _) = listener.accept().await.unwrap();
             let headers = request_headers(&mut socket).await;
-            assert!(headers.contains(&format!("x-amz-content-sha256: {digest}\r\n")));
             assert!(headers.contains("content-length: 3\r\n"));
             assert!(headers.contains("content-type: application/octet-stream\r\n"));
             assert!(headers.contains(

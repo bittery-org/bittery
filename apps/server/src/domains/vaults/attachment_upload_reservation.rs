@@ -329,26 +329,16 @@ pub(super) async fn grant(
             .map_err(|e| database_error(e, "Failed to retain Attachment reservation"))?;
         key
     };
-    let upload = tokio::time::timeout(std::time::Duration::from_secs(30), async {
-        if let Some(durable) = durable {
-            object_storage
-                .presign_exact_upload(
-                    &key,
-                    &input.content_type,
-                    i64::from(size),
-                    &durable.ciphertext_sha256,
-                    Some(300),
-                )
-                .await
-        } else {
-            object_storage
-                .presign_upload(&key, &input.content_type, Some(i64::from(size)), None, None)
-                .await
-        }
-    })
-    .await
-    .map_err(|_| AppError::retryable_conflict("Attachment upload signing timed out"))?
-    .map_err(|_| AppError::internal("Attachment upload signing failed"))?;
+    let upload = object_storage
+        .presign_upload(
+            &key,
+            &input.content_type,
+            Some(i64::from(size)),
+            durable.map(|durable| durable.ciphertext_sha256.as_str()),
+            Some(300),
+        )
+        .await
+        .map_err(|_| AppError::internal("Attachment upload signing failed"))?;
     if upload.key != key {
         return Err(AppError::internal(
             "Attachment upload signing returned another identity",

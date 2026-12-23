@@ -14,7 +14,7 @@ function setCorsHeaders(response) {
 	response.setHeader("access-control-allow-origin", "*");
 	response.setHeader(
 		"access-control-allow-headers",
-		"authorization, content-length, content-type, x-amz-content-sha256, x-amz-checksum-sha256, x-amz-date",
+		"authorization, content-length, content-type, x-amz-checksum-sha256, x-amz-date",
 	);
 	response.setHeader(
 		"access-control-allow-methods",
@@ -101,17 +101,26 @@ const server = createServer(async (request, response) => {
 			attempts: (objectUploadEvidence.get(key)?.attempts ?? 0) + 1,
 			last: {
 				headers: Object.fromEntries(
-					[
-						"content-type",
-						"content-length",
-						"x-amz-content-sha256",
-						"x-amz-checksum-sha256",
-					].map((name) => [name, request.headers[name] ?? null]),
+					["content-type", "content-length", "x-amz-checksum-sha256"].map(
+						(name) => [name, request.headers[name] ?? null],
+					),
 				),
 				byteLength: body.byteLength,
 				sha256: createHash("sha256").update(body).digest("hex"),
 			},
 		});
+		// S3 services refuse x-amz headers that the presigned URL does not sign.
+		const signed = (url.searchParams.get("X-Amz-SignedHeaders") ?? "").split(
+			";",
+		);
+		if (
+			Object.keys(request.headers).some(
+				(name) => name.startsWith("x-amz-") && !signed.includes(name),
+			)
+		) {
+			response.writeHead(403).end("Unsigned header");
+			return;
+		}
 		const providedChecksum = request.headers["x-amz-checksum-sha256"];
 		if (providedChecksum !== undefined && providedChecksum !== checksum) {
 			response.writeHead(400).end("Checksum mismatch");

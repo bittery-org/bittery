@@ -63,7 +63,7 @@ async fn durable_attachment_grant_lost_response_retries_the_same_identity_and_by
                 .unwrap(),
                 1
             );
-            assert_eq!(retried.body["uploadHeaders"].as_array().unwrap().len(), 4);
+            assert_eq!(retried.body["uploadHeaders"].as_array().unwrap().len(), 3);
             assert_eq!(observed_storage.calls().len(), 2);
             assert!(observed_storage
                 .calls()

@@ -91,14 +91,13 @@ test("object-store fixture verifies received bytes and exposes the exact S3 chec
 		const headers = {
 			"content-type": "image/png",
 			"content-length": String(body.length),
-			"x-amz-content-sha256": createHash("sha256").update(body).digest("hex"),
 			"x-amz-checksum-sha256": checksum,
 			authorization: "fixture-must-not-retain-this-header",
 		};
 		expect(
 			(
 				await fetch(
-					`${url}?X-Amz-Signature=fixture-query-must-not-be-retained`,
+					`${url}?X-Amz-SignedHeaders=x-amz-checksum-sha256&X-Amz-Signature=fixture-query-must-not-be-retained`,
 					{
 						method: "PUT",
 						headers,
@@ -114,7 +113,6 @@ test("object-store fixture verifies received bytes and exposes the exact S3 chec
 				headers: {
 					"content-type": "image/png",
 					"content-length": String(body.length),
-					"x-amz-content-sha256": headers["x-amz-content-sha256"],
 					"x-amz-checksum-sha256": checksum,
 				},
 				byteLength: body.length,
@@ -135,7 +133,7 @@ test("object-store fixture verifies received bytes and exposes the exact S3 chec
 		for (const target of [url, `${url}-absent`]) {
 			expect(
 				(
-					await fetch(target, {
+					await fetch(`${target}?X-Amz-SignedHeaders=x-amz-checksum-sha256`, {
 						method: "PUT",
 						headers: { ...headers, "content-length": String(different.length) },
 						body: different,
@@ -143,6 +141,10 @@ test("object-store fixture verifies received bytes and exposes the exact S3 chec
 				).status,
 			).toBe(400);
 		}
+		// A header that the URL does not sign is refused, as the real services do.
+		expect(
+			(await fetch(`${url}-unsigned`, { method: "PUT", headers, body })).status,
+		).toBe(403);
 		// The rejected checksum attempt still reached storage and must not be reported as no upload.
 		expect(await (await fetch(attemptsUrl)).json()).toEqual({ attempts: 2 });
 		expect(await uploadEvidence(url)).toMatchObject({
@@ -192,7 +194,6 @@ test("object-store fixture verifies received bytes and exposes the exact S3 chec
 				headers: {
 					"content-type": null,
 					"content-length": String(different.length),
-					"x-amz-content-sha256": null,
 					"x-amz-checksum-sha256": null,
 				},
 				byteLength: different.length,

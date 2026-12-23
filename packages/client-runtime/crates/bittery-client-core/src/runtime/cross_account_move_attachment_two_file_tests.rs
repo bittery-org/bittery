@@ -182,7 +182,6 @@ impl crate::http_transport::SerializedHttpExecutor for TwoFiles {
                         "uploadUrl":format!("{TARGET_UPLOAD_URL}/{id}"), "uploadHeaders":[
                             {"name":"content-type","value":"application/octet-stream"},
                             {"name":"content-length","value":file.envelope.len().to_string()},
-                            {"name":"x-amz-content-sha256","value":digest},
                             {"name":"x-amz-checksum-sha256","value":digest_base64(digest)}
                         ]
                     }),
@@ -323,7 +322,7 @@ impl AttachmentMoveTransferPort for TwoFiles {
         assert_eq!(body["attachmentId"], owner.attachment_id());
         assert_eq!(body["storageKey"], grant.storage_key);
         let headers = grant.validated_headers(owner)?;
-        assert_eq!(headers.len(), 4);
+        assert_eq!(headers.len(), 3);
         Ok(Box::new(AttachmentUploadChunks {
             owner: owner.clone(),
             ciphertext: Vec::new(),
@@ -636,7 +635,7 @@ async fn two_servers_shared_member_reopens_mixed_file_publications_and_completes
         let uploaded = file.objects.uploaded.lock().unwrap().clone().unwrap();
         assert_eq!(uploaded.owner, owners[index]);
         assert_eq!(uploaded.ciphertext, physical[index].1);
-        assert_eq!(uploaded.headers.len(), 4);
+        assert_eq!(uploaded.headers.len(), 3);
         let registration = file.objects.registration_requests.lock().unwrap();
         assert_eq!(registration.len(), 1);
         assert!(registration[0].url.starts_with(TARGET_ORIGIN));
