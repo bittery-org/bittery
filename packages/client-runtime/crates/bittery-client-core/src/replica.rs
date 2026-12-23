@@ -10,7 +10,6 @@ use std::{
 
 mod domain;
 pub(crate) mod persistence_contract;
-pub(crate) mod recovery;
 #[cfg(all(any(test, feature = "generators"), not(target_arch = "wasm32")))]
 pub(crate) mod replica_conformance;
 #[cfg(test)]

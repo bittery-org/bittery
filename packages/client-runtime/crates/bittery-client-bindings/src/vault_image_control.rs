@@ -40,7 +40,6 @@ impl VaultImageGenerationControl {
         let invalid = || core::RuntimeError {
             code: core::RuntimeErrorCode::InvariantViolation,
             message: "Vault image generation is invalid".into(),
-            recovery_bound: None,
             team_page_problem: None,
         };
         let scope = self.scope.into_core()?;

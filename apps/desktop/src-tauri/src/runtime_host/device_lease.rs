@@ -50,7 +50,6 @@ fn unavailable() -> RuntimeError {
     RuntimeError {
         code: RuntimeErrorCode::StorageUnavailable,
         message: "Native device storage lease is unavailable".into(),
-        recovery_bound: None,
         team_page_problem: None,
     }
 }

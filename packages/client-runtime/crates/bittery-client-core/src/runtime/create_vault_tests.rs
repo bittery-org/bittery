@@ -3271,34 +3271,11 @@ impl crate::VaultImageSourcePort for LifecyclePngSource {
         Ok(())
     }
 }
-struct BusyImageRecovery;
-#[async_trait]
-impl crate::SerializedRecoveryExecutor for BusyImageRecovery {
-    async fn invoke(
-        &self,
-        request: String,
-        _: Option<Vec<u8>>,
-    ) -> Result<(String, Option<Vec<u8>>), RuntimeError> {
-        use crate::recovery::control::{
-            RecoveryControlRequest as Request, RecoveryControlResponse as Response,
-            RecoveryUnavailableReason,
-        };
-        let response = match serde_json::from_str::<Request>(&request).unwrap() {
-            Request::EnterMaintenance { .. } => Response::Unavailable {
-                reason: RecoveryUnavailableReason::Busy,
-            },
-            Request::LeaveMaintenance { .. } => Response::MaintenanceLeft,
-            _ => panic!("busy recovery cannot access storage"),
-        };
-        Ok((serde_json::to_string(&response).unwrap(), None))
-    }
-}
 #[derive(Clone, Copy)]
 enum PreserveImageRetirement {
     Close,
     Lock,
     SignOut,
-    BusyRecovery,
 }
 async fn accepted_png_survives_retirement(action: PreserveImageRetirement) {
     use base64::Engine;
@@ -3318,9 +3295,6 @@ async fn accepted_png_survives_retirement(action: PreserveImageRetirement) {
         Arc::new(SystemDeviceTimer),
         Some(persistence.clone()),
     );
-    runtime
-        .set_recovery_executor(Arc::new(BusyImageRecovery))
-        .unwrap();
     runtime.open().await.unwrap();
     let account_id = AccountId::from("account-1");
     let incarnation = Incarnation::from("incarnation-1");
@@ -3442,26 +3416,6 @@ async fn accepted_png_survives_retirement(action: PreserveImageRetirement) {
                 .await
                 .unwrap();
         }
-        PreserveImageRetirement::BusyRecovery => {
-            let response = runtime
-                .request(
-                    RuntimeRequest::InspectRecovery {
-                        account_id: Some(account_id.clone()),
-                    },
-                    RequestCancellation::new(),
-                )
-                .await
-                .unwrap();
-            assert!(matches!(
-                response,
-                RuntimeResponse::RecoveryDiagnosed {
-                    diagnostics: crate::StorageRecoveryDiagnostics {
-                        maintenance: crate::RecoveryMaintenanceStatus::Busy,
-                        ..
-                    }
-                }
-            ));
-        }
     }
     let retained = persistence.snapshot(&account_id).unwrap();
     assert_eq!(retained.operations.len(), 1);
@@ -3499,10 +3453,6 @@ async fn accepted_png_survives_lock() {
 #[tokio::test]
 async fn accepted_png_survives_sign_out() {
     accepted_png_survives_retirement(PreserveImageRetirement::SignOut).await;
-}
-#[tokio::test]
-async fn accepted_png_survives_busy_recovery_admission() {
-    accepted_png_survives_retirement(PreserveImageRetirement::BusyRecovery).await;
 }
 
 #[tokio::test]

@@ -571,7 +571,6 @@ fn expect_source(
 }
 fn invariant() -> core::RuntimeError {
     core::RuntimeError {
-        recovery_bound: None,
         team_page_problem: None,
         code: core::RuntimeErrorCode::InvariantViolation,
         message: "Vault image host invocation failed".into(),

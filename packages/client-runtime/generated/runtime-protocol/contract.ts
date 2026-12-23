@@ -247,18 +247,6 @@ type: "biometricUnlock"
 periodMs: string
 type: "masterPasswordReentryPeriod"
 } | {
-diagnostics: StorageRecoveryDiagnostics
-type: "recoveryDiagnosed"
-} | {
-accountId: string
-byteLength: string
-classification: RecoveryClassification
-type: "recoveryExported"
-} | {
-accountId: string
-replicaRevision: string
-type: "recoveryRepaired"
-} | {
 accountId: string
 type: "signedIn"
 userId: string
@@ -391,11 +379,6 @@ export type TravelModeEnforcement = ("unverified" | "retiring" | "ready" | "refr
 export type RuntimeErrorCode = (("RECIPIENT_KEY_UNVERIFIED" | "RECIPIENT_KEY_CHANGED" | "RECIPIENT_FINGERPRINT_MISMATCH" | "RUNTIME_CLOSED" | "CANCELLED" | "ACCOUNT_MISSING" | "ACCOUNT_ALREADY_INSTALLED" | "ACCOUNT_FAILED" | "AUTHENTICATION_REQUIRED" | "AUTHENTICATION_UNAVAILABLE" | "CREDENTIAL_UNAVAILABLE" | "STORAGE_UNAVAILABLE" | "RETRYABLE_TRANSPORT" | "VERSION_EVIDENCE_UNAVAILABLE" | "AUTHORITY_MISSING" | "ACCESS_DENIED" | "READ_ONLY" | "QUOTA_EXCEEDED" | "SIZE_REJECTED" | "SOURCE_FAILURE" | "SINK_FAILURE" | "INVARIANT_VIOLATION") | "CONNECTION_REQUIRED")
 export type BiometricFailure = ("unavailable" | "notEnrolled" | "notEnabled" | "passwordRequired" | "cancelled" | "failed" | "lockedOut" | "accountChanged" | "travelUnverified" | "storageUnavailable")
 export type BiometricKind = ("touchId" | "faceId" | "windowsHello" | "fingerprint" | "face" | "other")
-export type RecoveryStorageState = ("ready" | "corrupt" | "missing" | "unknown" | "unreadable")
-export type RecoveryDeviceStatus = ("freshOrUnknown" | "knownAccounts" | "storageUnavailable")
-export type RecoveryMaintenanceStatus = ("available" | "unsupported" | "busy" | "unavailable")
-export type RecoverySchemaStatus = ("supported" | "unsupported" | "unknown")
-export type RecoveryClassification = ("complete" | "partial")
 export type AccountAccessState = ("signedOut" | "locked" | "unlocked")
 export type ServerAccountDeletionOutcome = ("deleted" | "confirmationEmailMismatch" | "blocked")
 export type ShareAccessMode = ("anyone" | "email-restricted")
@@ -411,10 +394,6 @@ type: "account"
 type: "device"
 })
 export type TeardownStatus = ("complete" | "incomplete")
-/**
- * Closed recovery implementation guards; these are not Account capacity limits.
- */
-export type RecoveryBound = ("recordBytes" | "archiveBytes" | "recordCount" | "artifactCount" | "reportBytes" | "summaryBytes" | "controlBytes" | "cursorBytes" | "chunkBytes")
 export type ErrorCode = ("INTERNAL_ERROR" | "BAD_REQUEST" | "NOT_FOUND" | "FORBIDDEN" | "UNAUTHORIZED" | "CONFLICT" | "RATE_LIMITED" | "PAYLOAD_TOO_LARGE" | "INVALID_REQUEST" | "UNSUPPORTED_MEDIA_TYPE" | "PRECONDITION_REQUIRED" | "VERSION_CONFLICT" | "API_ROUTE_NOT_FOUND" | "METHOD_NOT_ALLOWED" | "SERVICE_UNAVAILABLE" | "INVALID_QUERY" | "INVALID_PAGE_LIMIT" | "INVALID_LIMIT" | "INVALID_CURSOR" | "INVALID_IF_MATCH" | "INVALID_VERSION" | "INVALID_ITEM_STATE" | "INVALID_EMAIL" | "ACCOUNT_DELETION_CONFIRMATION_MISMATCH" | "ACCOUNT_DELETION_BLOCKED" | "FIELD_CANNOT_BE_CLEARED" | "SEARCH_TOO_LONG" | "TOO_MANY_HIDDEN_VAULTS" | "INVALID_IDEMPOTENCY_KEY" | "IDEMPOTENCY_NOT_ALLOWED" | "INVALID_OPERATION_ID" | "OPERATION_ID_REUSED" | "OPERATION_OUTCOME_NOT_FOUND" | "ATTACHMENT_STAGING_INCOMPLETE" | "ATTACHMENT_STAGING_MISMATCH" | "ATTACHMENT_STAGING_BUSY" | "ATTACHMENT_AUTHORITY_STALE" | "ATTACHMENT_QUOTA_EXCEEDED")
 export type RuntimeProjection = ({
 type: "vaultExport"
@@ -693,22 +672,6 @@ type: "setTravelModeHiddenVaults"
 } | {
 accountId: string
 type: "refreshTravelMode"
-} | {
-accountId: string
-type: "rebootstrapAccountRecovery"
-} | {
-accountId?: (string | null)
-type: "inspectRecovery"
-} | {
-accountId: string
-password: string
-sinkCapabilityId: string
-type: "exportAccountRecovery"
-} | {
-accountId: string
-password: string
-sourceCapabilityId: string
-type: "repairAccountRecovery"
 } | {
 email: string
 insecureTransportConfirmed: boolean
@@ -1291,26 +1254,6 @@ accountId: string
  */
 failure: (BiometricFailure | null)
 }
-export interface StorageRecoveryDiagnostics {
-accounts: StorageRecoveryAccount[]
-device: RecoveryDeviceStatus
-failure: (RuntimeErrorCode | null)
-maintenance: RecoveryMaintenanceStatus
-schema: RecoverySchemaStatus
-}
-export interface StorageRecoveryAccount {
-accountId: string
-canExport: boolean
-canRebootstrap: boolean
-canRepair: boolean
-email: (string | null)
-missingArtifacts: (number | null)
-operationCount: (number | null)
-receiptCount: (number | null)
-serverUrl: (string | null)
-state: RecoveryStorageState
-userId: (string | null)
-}
 export interface ShareLinkSummary {
 accessCount: number
 accessMode: ShareAccessMode
@@ -1339,7 +1282,6 @@ userAgent: (string | null)
 export interface RuntimeError {
 code: RuntimeErrorCode
 message: string
-recoveryBound?: (RecoveryBound | null)
 teamPageProblem?: (TeamPageProblem | null)
 }
 export interface TeamPageProblem {

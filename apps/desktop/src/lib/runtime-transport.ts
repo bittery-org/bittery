@@ -31,11 +31,7 @@ function nativeError(value: unknown): RuntimeRequestError {
 	if (value instanceof RuntimeRequestError) return value;
 	const outcome = { type: "failed", value };
 	if (validateRuntimeOutcome(outcome) && outcome.type === "failed") {
-		return new RuntimeRequestError(
-			outcome.value.code,
-			outcome.value.message,
-			outcome.value.recoveryBound ?? undefined,
-		);
+		return new RuntimeRequestError(outcome.value.code, outcome.value.message);
 	}
 	return error("INVARIANT_VIOLATION");
 }

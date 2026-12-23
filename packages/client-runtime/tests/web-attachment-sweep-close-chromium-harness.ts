@@ -18,7 +18,7 @@ import {
 } from "../src/web-attachment-upload-source";
 import { WebBinaryTransferExecutor } from "../src/web-binary-transfer-executor";
 import { WebPlatformStorageHost } from "../src/web-platform-storage-host";
-import { WebStorageFamily } from "../src/web-storage-family";
+import { WebStorage } from "../src/web-storage";
 import {
 	activateWebVaultImageSourceRegistry,
 	WebVaultImageSourceRegistry,
@@ -38,7 +38,7 @@ const orphan = {
 const leases = new WebAccountLeaseExecutor();
 const artifacts = new IndexedDbAttachmentArtifactExecutor();
 const images = new IndexedDbVaultImageArtifactExecutor();
-const family = new WebStorageFamily(() => images.close());
+const storage = new WebStorage(() => images.close());
 let runtime: SweepRuntime | undefined;
 let competitor: WebAccountLeaseHandle | null = null;
 let releaseDeletion!: () => void;
@@ -95,10 +95,8 @@ async function orphanRows() {
 }
 
 async function seedOrphan() {
-	const begun = await family.runNormal(() =>
-		artifacts.invoke(
-			JSON.stringify({ type: "beginProvisional", writer: orphan }),
-		),
+	const begun = await artifacts.invoke(
+		JSON.stringify({ type: "beginProvisional", writer: orphan }),
 	);
 	if (JSON.parse(begun.controlResponseJson).type !== "provisionalBegun")
 		throw new Error("Actual orphan Begin failed");
@@ -107,16 +105,14 @@ async function seedOrphan() {
 		new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
 		(byte) => byte.toString(16).padStart(2, "0"),
 	).join("");
-	const written = await family.runNormal(() =>
-		artifacts.invoke(
-			JSON.stringify({
-				type: "writeProvisionalChunk",
-				writer: orphan,
-				chunkIndex: 0,
-				chunkSha256,
-			}),
-			bytes,
-		),
+	const written = await artifacts.invoke(
+		JSON.stringify({
+			type: "writeProvisionalChunk",
+			writer: orphan,
+			chunkIndex: 0,
+			chunkSha256,
+		}),
+		bytes,
 	);
 	if (JSON.parse(written.controlResponseJson).type !== "chunkWritten")
 		throw new Error("Actual orphan bytes were not stored");
@@ -124,7 +120,7 @@ async function seedOrphan() {
 
 Object.assign(globalThis, {
 	async sweepCloseStart() {
-		await family.open();
+		await storage.open();
 		await seedOrphan();
 		const before = await orphanRows();
 		const bindingsUrl = "/real-core-bindings.js";
@@ -152,37 +148,36 @@ Object.assign(globalThis, {
 		await activateWebVaultImageSourceRegistry(imageSources, incarnation);
 		runtime = construct.call(
 			bindings.WebClientRuntime,
-			(json) => family.runNormal(() => replica.invoke(json)),
+			(json) => replica.invoke(json),
 			platform.invoke.bind(platform),
 			async () => '{"type":"networkFailure"}',
 			() => undefined,
 			{
-				invoke: (json: string, bytes?: Uint8Array) =>
-					family.runNormal(async () => {
-						const request = JSON.parse(json) as {
-							type: string;
-							token?: Partial<typeof orphan>;
-						};
-						if (
-							request.type === "deleteProvisionalGeneration" &&
-							Object.entries(orphan).every(
-								([key, value]) =>
-									request.token?.[key as keyof typeof orphan] === value,
-							) &&
-							!deletionEntered
-						) {
-							// The real Rust sweep has invoked this deletion. Only its host
-							// continuation is delayed; cancellation cannot undo this Promise.
-							deletionEntered = true;
-							await heldDeletion;
-							try {
-								return await artifacts.invoke(json, bytes);
-							} finally {
-								deletionSettled = true;
-							}
+				invoke: async (json: string, bytes?: Uint8Array) => {
+					const request = JSON.parse(json) as {
+						type: string;
+						token?: Partial<typeof orphan>;
+					};
+					if (
+						request.type === "deleteProvisionalGeneration" &&
+						Object.entries(orphan).every(
+							([key, value]) =>
+								request.token?.[key as keyof typeof orphan] === value,
+						) &&
+						!deletionEntered
+					) {
+						// The real Rust sweep has invoked this deletion. Only its host
+						// continuation is delayed; cancellation cannot undo this Promise.
+						deletionEntered = true;
+						await heldDeletion;
+						try {
+							return await artifacts.invoke(json, bytes);
+						} finally {
+							deletionSettled = true;
 						}
-						return artifacts.invoke(json, bytes);
-					}),
+					}
+					return artifacts.invoke(json, bytes);
+				},
 			},
 			new WebBinaryTransferExecutor(),
 			leases,
@@ -195,9 +190,7 @@ Object.assign(globalThis, {
 			takeFullOwnedUint8ArrayIntrinsic,
 			{
 				invoke: async (json, bytes) => {
-					const response = await family.runNormal(() =>
-						images.invoke(JSON.parse(json), bytes),
-					);
+					const response = await images.invoke(JSON.parse(json), bytes);
 					return { controlResponseJson: JSON.stringify(response) };
 				},
 			},
@@ -226,7 +219,7 @@ Object.assign(globalThis, {
 		if (runtime === undefined) throw new Error("Runtime is not installed");
 		closeTask ??= runtime
 			.close()
-			.then(() => family.close())
+			.then(() => storage.close())
 			.then(() => {
 				closeSettled = true;
 			});
@@ -238,7 +231,7 @@ Object.assign(globalThis, {
 		return { rows: await orphanRows(), deletionSettled, closeSettled, errors };
 	},
 	async sweepCloseOpenCompetitor() {
-		await family.open();
+		await storage.open();
 	},
 	async sweepCloseTryAcquire() {
 		competitor ??= await leases.acquire(accountId);
@@ -250,6 +243,6 @@ Object.assign(globalThis, {
 		competitor = null;
 		if (closeTask !== undefined) await closeTask;
 		else await runtime?.close();
-		await family.close();
+		await storage.close();
 	},
 });

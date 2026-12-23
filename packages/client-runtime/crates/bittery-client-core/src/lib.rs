@@ -21,7 +21,6 @@ mod device_timer;
 #[doc(hidden)]
 pub use device_timer::sleep_device_timer_for_test;
 mod protocol;
-mod recovery;
 mod replica;
 mod runtime;
 #[cfg(not(target_arch = "wasm32"))]
@@ -100,18 +99,16 @@ pub use protocol::{
     ObservationControl, ObservationRequest, ObservationSink, OperationProjection,
     OperationProjectionKind, OperationResolution, OperationsProjection, Passkey, PasskeyStatus,
     PasskeyStatusReason, PasswordHistoryEntry, PendingShareResult, PendingShareResultsProjection,
-    PhoneNumber, PublicItemDraft, PublicLoginItemData, PublicPasskey, RecoveryBound,
-    RecoveryClassification, RecoveryDeviceStatus, RecoveryMaintenanceStatus, RecoverySchemaStatus,
-    RecoveryStorageState, RequestCancellation, RotationCandidate, RotationFinalizeRejectionCode,
-    RotationIntent, RotationPlanSelection, RotationSelection, RotationStartRejectionCode,
-    RotationTerminalOutcome, RuntimeError, RuntimeErrorCode, RuntimeOutcome, RuntimeProjection,
-    RuntimeRequest, RuntimeResponse, RuntimeStatusProjection, SecureNoteItemData,
-    ServerAccountDeletionOutcome, ShareAccessLog, ShareAccessMode, ShareAllowedEmail,
-    ShareExpiration, ShareLinkStatus, ShareLinkSummary, StorageRecoveryAccount,
-    StorageRecoveryDiagnostics, TeamLeaveAttempt, TeardownPhase, TeardownScope, TeardownStatus,
-    TotpAlgorithm, TotpDigits, TravelModeCommandResult, TravelModeEnforcement, TravelModePolicy,
-    TravelModeProjection, VaultExportItem, VaultExportProjection, VaultExportRetirementReason,
-    VaultIconPatch, VaultImageChange, VaultImageSourceInput, VaultProjection, VaultProjectionRole,
+    PhoneNumber, PublicItemDraft, PublicLoginItemData, PublicPasskey, RequestCancellation,
+    RotationCandidate, RotationFinalizeRejectionCode, RotationIntent, RotationPlanSelection,
+    RotationSelection, RotationStartRejectionCode, RotationTerminalOutcome, RuntimeError,
+    RuntimeErrorCode, RuntimeOutcome, RuntimeProjection, RuntimeRequest, RuntimeResponse,
+    RuntimeStatusProjection, SecureNoteItemData, ServerAccountDeletionOutcome, ShareAccessLog,
+    ShareAccessMode, ShareAllowedEmail, ShareExpiration, ShareLinkStatus, ShareLinkSummary,
+    TeamLeaveAttempt, TeardownPhase, TeardownScope, TeardownStatus, TotpAlgorithm, TotpDigits,
+    TravelModeCommandResult, TravelModeEnforcement, TravelModePolicy, TravelModeProjection,
+    VaultExportItem, VaultExportProjection, VaultExportRetirementReason, VaultIconPatch,
+    VaultImageChange, VaultImageSourceInput, VaultProjection, VaultProjectionRole,
     VaultProjectionType, WritableVaultCatalogProjection, WritableVaultProjection,
 };
 
@@ -150,13 +147,6 @@ pub use vault_image::{
 };
 
 #[doc(hidden)]
-pub use recovery::control::{
-    RecoveryControlRequest, RecoveryControlResponse, RecoveryExpectedRow, RecoveryPhysicalSchemas,
-    RecoveryRecord, RecoveryUnavailableReason, SerializedRecoveryExecutor,
-};
-pub use recovery::limits::{RECOVERY_CHUNK_BYTES, RECOVERY_CONTROL_BYTES, RECOVERY_MAX_FILE_BYTES};
-#[cfg(not(target_arch = "wasm32"))]
-pub use recovery::sqlite::SqliteRecoveryStorage;
 pub use replica::persistence_contract::{ReplicaHead, ReplicaStore};
 
 #[doc(hidden)]
@@ -198,7 +188,4 @@ mod account_email_tests {
     }
 }
 
-#[cfg(feature = "generators")]
-#[doc(hidden)]
-pub use recovery::control::recovery_contract_schema;
 mod recipient_keys;

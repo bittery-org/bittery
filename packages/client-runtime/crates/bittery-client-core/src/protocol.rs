@@ -301,27 +301,6 @@ pub enum RuntimeRequest {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
-    RebootstrapAccountRecovery {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        account_id: AccountId,
-    },
-    InspectRecovery {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(feature = "generators", schemars(with = "Option<String>"))]
-        account_id: Option<AccountId>,
-    },
-    ExportAccountRecovery {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        account_id: AccountId,
-        password: String,
-        sink_capability_id: String,
-    },
-    RepairAccountRecovery {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        account_id: AccountId,
-        password: String,
-        source_capability_id: String,
-    },
     SignIn {
         server_url: String,
         email: String,
@@ -753,23 +732,6 @@ impl fmt::Debug for RuntimeRequest {
                 .debug_struct("RefreshTravelMode")
                 .field("account_id", account_id)
                 .finish(),
-            Self::RebootstrapAccountRecovery { .. } => {
-                formatter.write_str("RebootstrapAccountRecovery([redacted scope])")
-            }
-            Self::InspectRecovery { account_id } => formatter
-                .debug_struct("InspectRecovery")
-                .field("account_id", account_id)
-                .finish(),
-            Self::ExportAccountRecovery { account_id, .. } => formatter
-                .debug_struct("ExportAccountRecovery")
-                .field("account_id", account_id)
-                .field("password_and_capability", &"[redacted]")
-                .finish(),
-            Self::RepairAccountRecovery { account_id, .. } => formatter
-                .debug_struct("RepairAccountRecovery")
-                .field("account_id", account_id)
-                .field("password_and_capability", &"[redacted]")
-                .finish(),
             Self::SignIn {
                 server_url, email, ..
             } => formatter
@@ -1101,10 +1063,6 @@ impl RuntimeRequest {
             | Self::LocalSecuritySettings { account_id }
             | Self::SetInactivityTimeout { account_id, .. }
             | Self::RecordActivity { account_id, .. } => Some(account_id),
-            Self::RebootstrapAccountRecovery { account_id } => Some(account_id),
-            Self::InspectRecovery { account_id } => account_id.as_ref(),
-            Self::ExportAccountRecovery { account_id, .. }
-            | Self::RepairAccountRecovery { account_id, .. } => Some(account_id),
             Self::SignIn { .. }
             | Self::QuickUnlockAccounts { .. }
             | Self::BiometricAvailability { .. }
@@ -2222,30 +2180,6 @@ pub enum RuntimeResponse {
         )]
         period_ms: i64,
     },
-    RecoveryDiagnosed {
-        diagnostics: StorageRecoveryDiagnostics,
-    },
-    RecoveryExported {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        account_id: AccountId,
-        classification: RecoveryClassification,
-        #[serde(with = "decimal_u64")]
-        #[cfg_attr(
-            feature = "generators",
-            schemars(schema_with = "decimal_u64::json_schema")
-        )]
-        byte_length: u64,
-    },
-    RecoveryRepaired {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        account_id: AccountId,
-        #[serde(with = "decimal_u64")]
-        #[cfg_attr(
-            feature = "generators",
-            schemars(schema_with = "decimal_u64::json_schema")
-        )]
-        replica_revision: u64,
-    },
     SignedIn {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
@@ -3163,34 +3097,12 @@ pub enum RuntimeErrorCode {
     InvariantViolation,
 }
 
-/// Closed recovery implementation guards; these are not Account capacity limits.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub enum RecoveryBound {
-    RecordBytes,
-    ArchiveBytes,
-    RecordCount,
-    ArtifactCount,
-    ReportBytes,
-    SummaryBytes,
-    ControlBytes,
-    CursorBytes,
-    ChunkBytes,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[error("{code:?}: {message}")]
 pub struct RuntimeError {
     pub code: RuntimeErrorCode,
     pub message: String,
-    #[serde(
-        default,
-        rename = "recoveryBound",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub recovery_bound: Option<RecoveryBound>,
     #[serde(
         default,
         rename = "teamPageProblem",
@@ -3204,7 +3116,6 @@ impl RuntimeError {
         Self {
             code,
             message: message.into(),
-            recovery_bound: None,
             team_page_problem: None,
         }
     }
@@ -3572,93 +3483,6 @@ fn optional_import_count_schema(_: &mut schemars::SchemaGenerator) -> schemars::
 #[cfg(feature = "generators")]
 fn optional_plain_i32_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
     schemars::json_schema!({ "type": ["integer", "null"], "minimum": -2147483648_i64, "maximum": 2147483647_i64 })
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct StorageRecoveryDiagnostics {
-    pub failure: Option<RuntimeErrorCode>,
-    pub maintenance: RecoveryMaintenanceStatus,
-    pub schema: RecoverySchemaStatus,
-    pub device: RecoveryDeviceStatus,
-    pub accounts: Vec<StorageRecoveryAccount>,
-}
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct StorageRecoveryAccount {
-    pub email: Option<String>,
-    pub server_url: Option<String>,
-    pub user_id: Option<String>,
-    pub can_rebootstrap: bool,
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
-    pub account_id: AccountId,
-    pub state: RecoveryStorageState,
-    #[cfg_attr(
-        feature = "generators",
-        schemars(schema_with = "optional_plain_u32_schema")
-    )]
-    pub operation_count: Option<u32>,
-    #[cfg_attr(
-        feature = "generators",
-        schemars(schema_with = "optional_plain_u32_schema")
-    )]
-    pub receipt_count: Option<u32>,
-    #[cfg_attr(
-        feature = "generators",
-        schemars(schema_with = "optional_plain_u32_schema")
-    )]
-    pub missing_artifacts: Option<u32>,
-    pub can_export: bool,
-    pub can_repair: bool,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub enum RecoveryClassification {
-    Complete,
-    Partial,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub enum RecoveryMaintenanceStatus {
-    Available,
-    Unsupported,
-    Busy,
-    Unavailable,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub enum RecoverySchemaStatus {
-    Supported,
-    Unsupported,
-    Unknown,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub enum RecoveryDeviceStatus {
-    FreshOrUnknown,
-    KnownAccounts,
-    StorageUnavailable,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub enum RecoveryStorageState {
-    Ready,
-    Corrupt,
-    Missing,
-    Unknown,
-    Unreadable,
 }
 
 /// Transient setup disclosure: never part of an observation or persisted projection.

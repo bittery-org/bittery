@@ -126,10 +126,9 @@ fn empty_team_start_commits_its_receipt_and_attempt_in_one_replica_revision() {
 }
 
 #[test]
-fn applied_start_receipt_without_its_attempt_refuses_reload_and_complete_recovery() {
-    use crate::replica::{
-        persistence_contract::{reconstruct_snapshot, snapshot_rows, ReplicaHead, ReplicaStore},
-        recovery::RecoveryCoverage,
+fn applied_start_receipt_without_its_attempt_refuses_reload() {
+    use crate::replica::persistence_contract::{
+        reconstruct_snapshot, snapshot_rows, ReplicaHead, ReplicaStore,
     };
 
     let state = InMemoryReplica::default();
@@ -174,27 +173,13 @@ fn applied_start_receipt_without_its_attempt_refuses_reload_and_complete_recover
     };
     let rows = snapshot_rows(complete.clone()).unwrap();
     assert!(reconstruct_snapshot(&account, Some(head.clone()), rows.clone()).is_ok());
-    let mut intact = RecoveryCoverage::new(head.clone()).unwrap();
-    for row in &rows {
-        intact
-            .push_row(row.store, &row.key.record_id, &row.payload_json)
-            .unwrap();
-    }
-    intact.finish().unwrap();
 
     let missing_attempt: Vec<_> = rows
         .into_iter()
         .filter(|row| row.store != ReplicaStore::RotationAttempts)
         .collect();
     assert_eq!(missing_attempt.len(), 1);
-    assert!(reconstruct_snapshot(&account, Some(head.clone()), missing_attempt.clone()).is_err());
-    let mut recovery = RecoveryCoverage::new(head.clone()).unwrap();
-    for row in &missing_attempt {
-        recovery
-            .push_row(row.store, &row.key.record_id, &row.payload_json)
-            .unwrap();
-    }
-    assert!(recovery.finish().is_err());
+    assert!(reconstruct_snapshot(&account, Some(head.clone()), missing_attempt).is_err());
 
     let mut changed_fingerprint = snapshot_rows(complete.clone()).unwrap();
     let receipt_row = changed_fingerprint
@@ -208,9 +193,9 @@ fn applied_start_receipt_without_its_attempt_refuses_reload_and_complete_recover
     assert!(reconstruct_snapshot(&account, Some(head.clone()), changed_fingerprint).is_err());
 
     // A corrupt Vault receipt with the new Team target must be rejected as stored data,
-    // before any Vault-only accessor can panic during load or recovery capture.
+    // before any Vault-only accessor can panic during load.
     let mut wrong_kind = snapshot_rows(complete).unwrap();
-    let (record_id, payload_json) = {
+    {
         let receipt_row = wrong_kind
             .iter_mut()
             .find(|row| row.store == ReplicaStore::OperationReceipts)
@@ -222,16 +207,8 @@ fn applied_start_receipt_without_its_attempt_refuses_reload_and_complete_recover
             vault_id: "vault-1".into(),
         };
         receipt_row.payload_json = serde_json::to_string(&receipt).unwrap();
-        (
-            receipt_row.key.record_id.clone(),
-            receipt_row.payload_json.clone(),
-        )
-    };
-    assert!(reconstruct_snapshot(&account, Some(head.clone()), wrong_kind.clone()).is_err());
-    let mut recovery = RecoveryCoverage::new(head).unwrap();
-    assert!(recovery
-        .push_row(ReplicaStore::OperationReceipts, &record_id, &payload_json)
-        .is_err());
+    }
+    assert!(reconstruct_snapshot(&account, Some(head), wrong_kind).is_err());
 }
 
 #[test]

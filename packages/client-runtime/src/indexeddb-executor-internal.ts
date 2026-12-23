@@ -19,7 +19,7 @@ import {
 
 const DATABASE_NAME = "bittery_replica";
 /** Physical versions are independent of the Rust logical Replica/serialized contract. */
-const DATABASE_VERSION = 10;
+const DATABASE_VERSION = 11;
 const ACCOUNT_INDEX = "by_account";
 const MAX_U64 = 18_446_744_073_709_551_615n;
 export const REPLICA_STORE_MAP = {
@@ -37,8 +37,6 @@ export const REPLICA_STORE_MAP = {
 	authorityItems: "authority_items",
 } as const satisfies Record<ReplicaStore, string>;
 const STORE_NAMES = ["heads", ...Object.values(REPLICA_STORE_MAP)] as const;
-export const RECOVERY_INPUT_STORE = "recovery_input";
-const PHYSICAL_STORES = [...STORE_NAMES, RECOVERY_INPUT_STORE];
 
 type DatabaseStore = (typeof STORE_NAMES)[number];
 
@@ -133,25 +131,12 @@ function createSchema(
 		store.createIndex(ACCOUNT_INDEX, "accountId");
 		failure.afterWrite();
 	}
-	const recoveryInput = database.createObjectStore(RECOVERY_INPUT_STORE, {
-		keyPath: [
-			"accountId",
-			"recoveryId",
-			"kind",
-			"store",
-			"recordId",
-			"chunkIndex",
-		],
-	});
-	failure.afterWrite();
-	recoveryInput.createIndex(ACCOUNT_INDEX, "accountId");
-	failure.afterWrite();
 }
 
 function assertSchema(database: IDBDatabase, upgrade?: IDBTransaction): void {
 	if (
 		JSON.stringify([...database.objectStoreNames].sort()) !==
-		JSON.stringify([...PHYSICAL_STORES].sort())
+		JSON.stringify([...STORE_NAMES].sort())
 	)
 		throw new StorageUnavailableError("unsupported_version");
 	for (const storeName of STORE_NAMES) {
@@ -160,31 +145,10 @@ function assertSchema(database: IDBDatabase, upgrade?: IDBTransaction): void {
 			throw new Error(`IndexedDB schema is missing ${storeName}`);
 		}
 	}
-	const transaction =
-		upgrade ?? database.transaction(PHYSICAL_STORES, "readonly");
-	assertStoreLayouts(transaction, STORE_NAMES);
-	assertRecoveryInputLayout(transaction);
-}
-
-function assertRecoveryInputLayout(transaction: IDBTransaction): void {
-	const input = transaction.objectStore(RECOVERY_INPUT_STORE);
-	if (
-		JSON.stringify(input.keyPath) !==
-			JSON.stringify([
-				"accountId",
-				"recoveryId",
-				"kind",
-				"store",
-				"recordId",
-				"chunkIndex",
-			]) ||
-		input.autoIncrement ||
-		JSON.stringify([...input.indexNames]) !== JSON.stringify([ACCOUNT_INDEX]) ||
-		input.index(ACCOUNT_INDEX).keyPath !== "accountId" ||
-		input.index(ACCOUNT_INDEX).unique ||
-		input.index(ACCOUNT_INDEX).multiEntry
-	)
-		throw new StorageUnavailableError("unsupported_version");
+	assertStoreLayouts(
+		upgrade ?? database.transaction(STORE_NAMES, "readonly"),
+		STORE_NAMES,
+	);
 }
 
 function assertStoreLayouts(
@@ -419,12 +383,10 @@ async function deleteAccount(
 	failure: WriteFailureInjection,
 ): Promise<ReplicaPersistenceResponse> {
 	assertIdentifier(accountId, "delete Account");
-	const transaction = database.transaction(PHYSICAL_STORES, "readwrite");
+	const transaction = database.transaction(STORE_NAMES, "readwrite");
 	const completed = transactionDone(transaction);
 	try {
-		for (const storeName of PHYSICAL_STORES.filter(
-			(name) => name !== "heads",
-		)) {
+		for (const storeName of STORE_NAMES.filter((name) => name !== "heads")) {
 			const store = transaction.objectStore(storeName);
 			const keys = await requestResult(
 				store.index(ACCOUNT_INDEX).getAllKeys(accountId),
@@ -447,10 +409,10 @@ async function wipeDevice(
 	database: IDBDatabase,
 	failure: WriteFailureInjection,
 ): Promise<ReplicaPersistenceResponse> {
-	const transaction = database.transaction(PHYSICAL_STORES, "readwrite");
+	const transaction = database.transaction(STORE_NAMES, "readwrite");
 	const completed = transactionDone(transaction);
 	try {
-		for (const storeName of PHYSICAL_STORES) {
+		for (const storeName of STORE_NAMES) {
 			transaction.objectStore(storeName).clear();
 			failure.afterWrite();
 		}

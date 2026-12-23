@@ -370,7 +370,7 @@ mod tests {
 
     pub(super) fn coverage(
         response: &ReplicaPersistenceResponse,
-    ) -> Result<crate::replica::recovery::CoverageProof, RuntimeError> {
+    ) -> Result<crate::replica::ReplicaSnapshot, RuntimeError> {
         let ReplicaPersistenceResponse::Loaded {
             head: Some(head),
             rows,
@@ -378,11 +378,12 @@ mod tests {
         else {
             panic!("loaded rows");
         };
-        let mut coverage = crate::replica::recovery::RecoveryCoverage::new(head.clone())?;
-        for row in rows {
-            coverage.push_row(row.store, &row.key.record_id, &row.payload_json)?;
-        }
-        coverage.finish()
+        crate::replica::persistence_contract::reconstruct_snapshot(
+            &head.account_id,
+            Some(head.clone()),
+            rows.clone(),
+        )
+        .map(|snapshot| snapshot.expect("loaded head"))
     }
 
     #[tokio::test]
@@ -589,10 +590,10 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        let proof = coverage(&prepared_rows).unwrap();
-        assert!(proof
-            .accepted_rows()
-            .any(|row| row.store == ReplicaStore::CrossAccountMoves));
+        assert!(!coverage(&prepared_rows)
+            .unwrap()
+            .cross_account_moves
+            .is_empty());
         let mut contradictory_rejection = prepared_snapshot.cross_account_moves[0].clone();
         let trash = contradictory_rejection.children[1].item_mut().unwrap();
         trash.result = Some(ObservedOutcome {
@@ -637,10 +638,10 @@ mod tests {
         );
         assert!(retired.items.is_empty());
         let retired_rows = loaded(adapter.as_ref()).await;
-        assert!(coverage(&retired_rows)
+        assert!(!coverage(&retired_rows)
             .unwrap()
-            .accepted_rows()
-            .any(|row| row.store == ReplicaStore::CrossAccountMoves));
+            .cross_account_moves
+            .is_empty());
         let mut damaged = retired_rows.clone();
         let ReplicaPersistenceResponse::Loaded { rows, .. } = &mut damaged else {
             panic!("loaded rows");

@@ -8,8 +8,6 @@ use super::{
     files::NativeFiles,
     http::NativeHttpExecutor,
     lease::NativeAccountLeases,
-    recovery::NativeRecovery,
-    recovery_files::NativeRecoveryFiles,
     storage::{NativePlatformStorage, OpenedStorage},
     vault_image_source::NativeVaultImageSources,
 };
@@ -32,7 +30,6 @@ pub(super) struct NativeRuntime {
     leases: Option<Arc<NativeAccountLeases>>,
     file_capabilities: Arc<NativeFileCapabilities>,
     image_sources: Option<Arc<NativeVaultImageSources>>,
-    recovery_files: Arc<NativeRecoveryFiles>,
     startup_error: Option<RuntimeError>,
     device_gate: Arc<std::sync::Mutex<Option<NativeDeviceLease>>>,
 }
@@ -131,12 +128,6 @@ impl NativeRuntime {
             core.install_teardown_host_cleanup(files);
         }
         let device_gate = Arc::new(std::sync::Mutex::new(Some(device_lease)));
-        let recovery_files = Arc::new(NativeRecoveryFiles::default());
-        core.set_recovery_executor(Arc::new(NativeRecovery::new(
-            directory,
-            device_gate.clone(),
-            recovery_files.clone(),
-        )))?;
         if startup_error.is_none() {
             startup_error = core.open().await.err();
         }
@@ -161,7 +152,6 @@ impl NativeRuntime {
             leases,
             file_capabilities,
             image_sources,
-            recovery_files,
             startup_error,
             device_gate,
         })
@@ -229,7 +219,6 @@ impl NativeRuntime {
                                 failure.get_or_insert(RuntimeError {
                                     code: RuntimeErrorCode::InvariantViolation,
                                     message: "Native Runtime scheduling task failed".into(),
-                                    recovery_bound: None,
                                     team_page_problem: None,
                                 });
                             }
@@ -249,7 +238,6 @@ impl NativeRuntime {
                 Err(RuntimeError {
                     code: RuntimeErrorCode::InvariantViolation,
                     message: "Native Runtime shutdown failed".into(),
-                    recovery_bound: None,
                     team_page_problem: None,
                 })
             });
@@ -268,7 +256,6 @@ fn storage_unavailable() -> RuntimeError {
     RuntimeError {
         code: RuntimeErrorCode::StorageUnavailable,
         message: "Native Runtime storage is unavailable".into(),
-        recovery_bound: None,
         team_page_problem: None,
     }
 }
@@ -288,10 +275,6 @@ mod travel_settings_acceptance;
 #[cfg(test)]
 #[path = "native_travel_loss_acceptance.rs"]
 mod travel_loss_acceptance;
-
-#[cfg(test)]
-#[path = "native_recovery_acceptance.rs"]
-mod recovery_acceptance;
 
 #[cfg(test)]
 #[path = "native_cross_account_move_acceptance.rs"]
@@ -1504,9 +1487,7 @@ mod tests {
             };
             let result = loss
                 .and_then(|()| run("sign-in"))
-                .and_then(|()| run("repair"))
-                .and_then(|()| run("restore"))
-                .and_then(|()| run("rebootstrap-reopen"));
+                .and_then(|()| run("restore"));
             if let Err(error) = result {
                 if let Err(cleanup_error) = run("cleanup") {
                     let retained = directory.keep();
@@ -1584,59 +1565,21 @@ mod tests {
                 }
                 .await
             }
-            Some("sign-in") => match acceptance_sign_in(&native, &credentials, &directory).await {
-                Ok(()) => {
-                    super::recovery_acceptance::export_locked_and_damage(
-                        &native,
-                        &directory,
-                        credentials.password.as_ref(),
-                    )
-                    .await
-                }
-                Err(error) => Err(error),
-            },
-            Some("repair") => super::recovery_acceptance::repair_selected_archive(
-                &native,
-                &directory,
-                credentials.password.as_ref(),
-            )
-            .await
-            .and_then(|()| {
-                let account = AccountId::from(
-                    std::fs::read_to_string(directory.join("acceptance-account-id"))
-                        .map_err(|_| "Cannot read accepted Account identity")?,
-                );
-                super::vault_acceptance::verify_pending(&account, &directory)
-            }),
+            Some("sign-in") => acceptance_sign_in(&native, &credentials, &directory).await,
             Some("restore") => {
-                match super::recovery_acceptance::verify_reopened_artifacts(&directory) {
-                    Ok(()) => match acceptance_restore(&native, &credentials, &directory).await {
-                        Ok(()) => {
-                            super::recovery_acceptance::rebootstrap_after_convergence(
-                                &native, &directory,
-                            )
-                            .await
-                        }
-                        Err(error) => Err(error),
-                    },
-                    Err(error) => Err(error),
+                async {
+                    let account = AccountId::from(
+                        std::fs::read_to_string(directory.join("acceptance-account-id"))
+                            .map_err(|_| "Cannot read accepted Account identity")?,
+                    );
+                    super::vault_acceptance::verify_pending(&account, &directory)?;
+                    super::protected_image_acceptance::verify_pending(&account, &directory)?;
+                    acceptance_restore(&native, &credentials, &directory).await?;
+                    super::vault_acceptance::verify_final(&native, &account, &directory)?;
+                    super::protected_image_acceptance::verify_final(&account, &directory)
                 }
+                .await
             }
-            Some("rebootstrap-reopen") => super::recovery_acceptance::verify_rebootstrap_reopen(
-                &native,
-                &directory,
-                credentials.password.as_ref(),
-                &credentials.target_vault_id,
-            )
-            .await
-            .and_then(|()| {
-                let account = AccountId::from(
-                    std::fs::read_to_string(directory.join("acceptance-account-id"))
-                        .map_err(|_| "Cannot read accepted Account identity")?,
-                );
-                super::vault_acceptance::verify_final(&native, &account, &directory)?;
-                super::protected_image_acceptance::verify_final(&account, &directory)
-            }),
             Some("cleanup") => Ok(()),
             _ => Err("Unknown native acceptance child phase".into()),
         };
@@ -1657,13 +1600,12 @@ mod tests {
                 );
             }
         }
-        // Successful recovery phases retain the installed Account for the next real process.
-        let cleanup =
-            if (phase == "sign-in" || phase == "repair" || phase == "restore") && flow.is_ok() {
-                Ok(())
-            } else {
-                cleanup_acceptance_account(&native).await
-            };
+        // A successful sign-in keeps the installed Account for the next real process.
+        let cleanup = if phase == "sign-in" && flow.is_ok() {
+            Ok(())
+        } else {
+            cleanup_acceptance_account(&native).await
+        };
         let shutdown = native
             .shutdown()
             .await
@@ -1753,14 +1695,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn corrupt_normal_storage_keeps_one_core_available_for_explicit_recovery() {
+    async fn unreadable_replica_is_reported_and_left_unchanged() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("replica.sqlite");
-        let original = b"preserve corrupt physical bytes";
+        let original = b"not a database";
         std::fs::write(&path, original).unwrap();
         let native = NativeRuntime::open(directory.path(), config())
             .await
-            .expect("Failed normal open must retain the recovery-capable owner");
+            .expect("a failed open still answers the renderer");
         let connection = native.connection();
         assert_eq!(
             connection
@@ -1773,17 +1715,6 @@ mod tests {
                 .code,
             RuntimeErrorCode::StorageUnavailable
         );
-        let response = connection
-            .request("inspect".into(), r#"{"type":"inspectRecovery"}"#)
-            .await
-            .unwrap();
-        let outcome: bittery_client_core::RuntimeOutcome = serde_json::from_str(&response).unwrap();
-        assert!(matches!(
-            outcome,
-            bittery_client_core::RuntimeOutcome::Succeeded(
-                RuntimeResponse::RecoveryDiagnosed { .. }
-            )
-        ));
         assert_eq!(std::fs::read(path).unwrap(), original);
         native.shutdown().await.unwrap();
     }

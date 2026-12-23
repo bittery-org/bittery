@@ -77,7 +77,6 @@ fn unavailable() -> RuntimeError {
     RuntimeError {
         code: RuntimeErrorCode::StorageUnavailable,
         message: "Native ciphertext files are unavailable".into(),
-        recovery_bound: None,
         team_page_problem: None,
     }
 }

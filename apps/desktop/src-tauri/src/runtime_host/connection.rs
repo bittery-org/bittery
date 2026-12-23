@@ -58,7 +58,6 @@ fn failure(code: RuntimeErrorCode, message: &str) -> RuntimeError {
     RuntimeError {
         code,
         message: message.into(),
-        recovery_bound: None,
         team_page_problem: None,
     }
 }
@@ -121,14 +120,7 @@ impl RuntimeConnection {
             )
         })?;
         if let Some(error) = &self.startup_error {
-            if !matches!(
-                request,
-                RuntimeRequest::InspectRecovery { .. }
-                    | RuntimeRequest::ExportAccountRecovery { .. }
-                    | RuntimeRequest::RepairAccountRecovery { .. }
-                    | RuntimeRequest::RebootstrapAccountRecovery { .. }
-                    | RuntimeRequest::Wipe
-            ) {
+            if !matches!(request, RuntimeRequest::Wipe) {
                 return Err(error.clone());
             }
         }

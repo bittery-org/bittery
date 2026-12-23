@@ -211,7 +211,6 @@ async fn source(directory: &Path, prompt: Arc<HeldOsPrompt>) -> Arc<NativeRuntim
         leases: None,
         file_capabilities: Arc::new(NativeFileCapabilities::default()),
         image_sources: None,
-        recovery_files: Arc::new(NativeRecoveryFiles::default()),
         startup_error: None,
         device_gate: Arc::new(Mutex::new(None)),
     })

@@ -922,7 +922,6 @@ async fn corrupt_stored_authority_is_a_storage_failure_before_authentication_or_
 
     let error = runtime.open().await.unwrap_err();
     assert_eq!(error.code, RuntimeErrorCode::StorageUnavailable);
-    assert!(error.recovery_bound.is_none());
     assert!(!runtime.ready.load(Ordering::SeqCst));
     assert!(runtime.account_access.lock().unwrap().is_empty());
     assert!(runtime.replica.snapshots().is_empty());

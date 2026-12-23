@@ -5899,11 +5899,6 @@ mod attachment_move_reconciliation_tests {
     }
 }
 
-/// Check the same request fingerprints as acceptance without allocating rewritten body bytes.
-pub(super) fn verify_item_request(operation: &OperationRecord) -> Result<(), RuntimeError> {
-    verify_item_request_path(operation)
-}
-
 pub(crate) fn encode_component(value: &str) -> String {
     let mut encoded = String::new();
     for byte in value.bytes() {

@@ -91,7 +91,6 @@ mod outcome;
 mod outcome_tests;
 mod private_item_commands;
 mod recipient_keys;
-mod recovery;
 mod rotation;
 #[cfg(test)]
 mod rotation_start_tests;
@@ -715,7 +714,6 @@ pub struct Runtime {
     next_observer_id: AtomicU64,
     device_revision: AtomicU64,
     closed: AtomicBool,
-    storage_recovery: recovery::StorageRecovery,
     ready: AtomicBool,
     close_complete: AtomicBool,
     close_state_cleaned: AtomicBool,
@@ -1134,7 +1132,6 @@ impl Runtime {
             next_observer_id: AtomicU64::new(1),
             device_revision: AtomicU64::new(0),
             closed: AtomicBool::new(false),
-            storage_recovery: recovery::StorageRecovery::default(),
             ready: AtomicBool::new(ready),
             close_complete: AtomicBool::new(false),
             close_state_cleaned: AtomicBool::new(false),
@@ -1729,15 +1726,6 @@ impl Runtime {
     ) -> Result<RuntimeResponse, RuntimeError> {
         if matches!(
             &request,
-            RuntimeRequest::RebootstrapAccountRecovery { .. }
-                | RuntimeRequest::InspectRecovery { .. }
-                | RuntimeRequest::ExportAccountRecovery { .. }
-                | RuntimeRequest::RepairAccountRecovery { .. }
-        ) {
-            return self.request_storage_recovery(request, cancellation).await;
-        }
-        if matches!(
-            &request,
             RuntimeRequest::LocalSecuritySettings { .. }
                 | RuntimeRequest::SetInactivityTimeout { .. }
                 | RuntimeRequest::RecordActivity { .. }
@@ -1932,13 +1920,6 @@ impl Runtime {
             | RuntimeRequest::VerifiedRecipientKey { .. }) => {
                 self.request_recipient_key(request, cancellation).await
             }
-            RuntimeRequest::RebootstrapAccountRecovery { .. }
-            | RuntimeRequest::InspectRecovery { .. }
-            | RuntimeRequest::ExportAccountRecovery { .. }
-            | RuntimeRequest::RepairAccountRecovery { .. } => Err(RuntimeError::new(
-                RuntimeErrorCode::StorageUnavailable,
-                "Recovery executor is not installed",
-            )),
             RuntimeRequest::SignIn { .. } => {
                 unreachable!("Sign-in is handled before ordinary admission")
             }
@@ -2419,10 +2400,6 @@ impl Runtime {
     }
 
     pub async fn close(&self) {
-        self.close_with_recovery().await;
-    }
-
-    async fn close_normal_owner(&self) {
         let already_closed = self.closed.swap(true, Ordering::SeqCst);
         self.biometric.retire_all();
         self.native_authority.retire_all();

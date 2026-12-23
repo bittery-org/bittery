@@ -116,7 +116,6 @@ fn unavailable() -> RuntimeError {
     RuntimeError {
         code: RuntimeErrorCode::StorageUnavailable,
         message: "Native platform storage is unavailable".into(),
-        recovery_bound: None,
         team_page_problem: None,
     }
 }
@@ -183,7 +182,6 @@ impl SerializedPlatformStorageExecutor for NativePlatformStorage {
             serde_json::from_str(&request_json).map_err(|_| RuntimeError {
                 code: RuntimeErrorCode::InvariantViolation,
                 message: "Invalid native platform storage request".into(),
-                recovery_bound: None,
                 team_page_problem: None,
             })?;
         drop(request_json);
@@ -245,8 +243,7 @@ impl SerializedPlatformStorageExecutor for NativePlatformStorage {
     }
 }
 
-/// A failed physical open still supplies an executor to the same recovery-capable Core.
-/// It preserves the original error and never creates a replacement database.
+/// A failed open still supplies an executor that answers with the original error.
 pub(super) struct OpenedStorage<T>(pub(super) Result<T, RuntimeError>);
 
 #[async_trait]
