@@ -32,6 +32,7 @@ pub(crate) use invitations::InvitationMutationAnswer;
 pub(crate) use my_invitations::MyInvitationMutationAnswer;
 pub(crate) use rotation::RotationRoute;
 pub(crate) use team_admin::{AuditEventsFilter, TeamAdminMutationRoute};
+use team_page::{refused_server_answer, server_problem};
 pub(crate) use team_page::{TeamPageHttpAnswer, TeamPageHttpPage, TeamPageHttpRoute};
 
 const SMALL_AUTH_RESPONSE_BYTES: u32 = 64 * 1024;
@@ -1843,8 +1844,12 @@ impl<'transport> AuthHttpClient<'transport> {
                     RuntimeErrorCode::Cancelled,
                     "Authentication request was cancelled",
                 ),
-                HttpResponse::NetworkFailure | HttpResponse::ResponseTooLarge => {
-                    authentication_failure("Authentication Server request failed")
+                HttpResponse::NetworkFailure => RuntimeError::new(
+                    RuntimeErrorCode::ConnectionRequired,
+                    "Server is unreachable",
+                ),
+                HttpResponse::ResponseTooLarge => {
+                    authentication_failure("Authentication Server answer is too large")
                 }
                 HttpResponse::Completed { .. } => unreachable!(),
             });
@@ -1853,7 +1858,11 @@ impl<'transport> AuthHttpClient<'transport> {
             return Ok(None);
         }
         if status != expected_status {
-            return Err(unexpected_authentication_status());
+            return Err(refused_server_answer(
+                status,
+                server_problem(&headers, &body),
+                "Authentication Server returned an unexpected status",
+            ));
         }
         require_json_content_type(&headers)?;
         serde_json::from_slice(&body)
@@ -3518,27 +3527,47 @@ mod tests {
                     "serverPublicKey": "key"
                 }),
             ),
-            r#"{"type":"networkFailure"}"#.to_owned(),
             r#"{"type":"responseTooLarge"}"#.to_owned(),
         ] {
-            let executor = Arc::new(ScriptedExecutor::new(vec![response]));
-            let transport = HttpTransport::new(executor);
-            let client =
-                AuthHttpClient::new(&transport, "https://vault.example.test", false, metadata())
-                    .unwrap();
-            let error = expect_error(
-                client
-                    .start_login(
-                        &StartLoginRequest {
-                            client_public_key: "key".into(),
-                            email: "alice@example.test".into(),
-                        },
-                        RequestCancellation::new(),
-                    )
-                    .await,
-            );
+            let error = refused_start_login(response).await;
             assert_eq!(error.code, RuntimeErrorCode::AuthenticationUnavailable);
         }
+    }
+
+    /// A person can only act on the reason if a silent Server does not look like wrong credentials.
+    #[tokio::test]
+    async fn sign_in_tells_a_silent_or_failing_server_from_a_refusal() {
+        for (response, expected) in [
+            (
+                r#"{"type":"networkFailure"}"#.to_owned(),
+                RuntimeErrorCode::ConnectionRequired,
+            ),
+            (
+                completed(503, "application/json", json!({})),
+                RuntimeErrorCode::RetryableTransport,
+            ),
+        ] {
+            assert_eq!(refused_start_login(response).await.code, expected);
+        }
+    }
+
+    async fn refused_start_login(response: String) -> RuntimeError {
+        let executor = Arc::new(ScriptedExecutor::new(vec![response]));
+        let transport = HttpTransport::new(executor);
+        let client =
+            AuthHttpClient::new(&transport, "https://vault.example.test", false, metadata())
+                .unwrap();
+        expect_error(
+            client
+                .start_login(
+                    &StartLoginRequest {
+                        client_public_key: "key".into(),
+                        email: "alice@example.test".into(),
+                    },
+                    RequestCancellation::new(),
+                )
+                .await,
+        )
     }
 
     #[tokio::test]

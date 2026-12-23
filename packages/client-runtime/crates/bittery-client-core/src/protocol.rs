@@ -391,8 +391,9 @@ pub enum RuntimeRequest {
         current_master_password: crate::SecretString,
         kind: AccountKeyKind,
     },
-    /// Changes how an unlocked Account is opened. Online only and never queued. `NotApplied` means that
-    /// the current credentials still sign in, and `OutcomeUnknown` that nobody could find out which
+    /// Changes how an unlocked Account is opened. Online only and never queued. `CredentialsRejected`
+    /// means that the current master password is wrong, `NotApplied` that the current credentials still
+    /// sign in, and `OutcomeUnknown` that nobody could find out which
     /// credentials do. Both can be repeated, also when the first attempt did arrive.
     ChangeCredentials {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
@@ -2301,8 +2302,6 @@ pub enum RuntimeResponse {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         key: crate::SecretString,
     },
-    /// The current master password is wrong. Nothing changed.
-    CurrentPasswordRejected,
     /// A new Vault still waits to be sent, and its key belongs to the current credentials. Nothing
     /// changed.
     VaultCreationPending,
@@ -3197,6 +3196,9 @@ pub enum RuntimeErrorCode {
     AccountFailed,
     AuthenticationRequired,
     AuthenticationUnavailable,
+    /// These are not the credentials of an Account. The Server does not say which part is wrong, or
+    /// whether the email has an Account.
+    CredentialsRejected,
     /// The answer to a request was lost, and the Server then proved that it did not apply it.
     NotApplied,
     /// The answer to a request was lost, and Core could not find out whether the Server applied it.

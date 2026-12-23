@@ -45,10 +45,7 @@ impl Runtime {
             auth_config,
         )?;
         if !bittery_crypto_core::validate_secret_key(&secret_key) {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::AuthenticationUnavailable,
-                "Secret Key is invalid",
-            ));
+            return Err(credentials_rejected());
         }
         let pinned_kdf_profile = self
             .resolve_sign_in_kdf_pin(&http.normalized_server_url(), &normalized_email)

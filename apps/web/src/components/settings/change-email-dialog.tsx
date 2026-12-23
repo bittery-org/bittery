@@ -32,7 +32,7 @@ export function ChangeEmailDialog({
 	const [currentPassword, setCurrentPassword] = useState("");
 	const { change, isChanging, notice, clearNotice } = useCredentialChange({
 		changed: m.settings_change_email_dialog_toast_updated(),
-		failed: m.settings_change_email_dialog_toast_update_failed(),
+		refused: m.settings_change_email_dialog_toast_update_failed(),
 		unknown: m.settings_change_email_dialog_unknown(),
 	});
 

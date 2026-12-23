@@ -243,7 +243,8 @@ async fn a_change_replaces_the_credentials_and_keeps_the_account_open() {
             .await
             .unwrap();
         assert_eq!(items(&device.runtime, &account_id).len(), 1);
-        assert!(before.sign_in(&server).await.is_err());
+        let rejected = before.sign_in(&server).await.err().unwrap();
+        assert_eq!(rejected.code, RuntimeErrorCode::CredentialsRejected);
         let (other, other_account) = after.sign_in(&server).await.unwrap();
         assert_eq!(items(&other.runtime, &other_account).len(), 1);
     }
@@ -293,11 +294,17 @@ async fn a_wrong_master_password_changes_nothing() {
             kind: AccountKeyKind::SecretKey,
         })
         .await;
-    assert_eq!(rejected.unwrap(), RuntimeResponse::CurrentPasswordRejected);
+    assert_eq!(
+        rejected.unwrap_err().code,
+        RuntimeErrorCode::CredentialsRejected
+    );
     for index in 0..3 {
         let (change, _) = device.replacing_changes(&account_id, &person, index).await;
-        let rejected = device.change(&account_id, "wrong", change).await.unwrap();
-        assert_eq!(rejected, RuntimeResponse::CurrentPasswordRejected);
+        let rejected = device.change(&account_id, "wrong", change).await;
+        assert_eq!(
+            rejected.unwrap_err().code,
+            RuntimeErrorCode::CredentialsRejected
+        );
     }
     device
         .new_key(&account_id, AccountKeyKind::RecoveryKey)
@@ -305,7 +312,10 @@ async fn a_wrong_master_password_changes_nothing() {
     let rejected = device
         .change(&account_id, "wrong", CredentialChange::RecoveryKey)
         .await;
-    assert_eq!(rejected.unwrap(), RuntimeResponse::CurrentPasswordRejected);
+    assert_eq!(
+        rejected.unwrap_err().code,
+        RuntimeErrorCode::CredentialsRejected
+    );
 
     assert_eq!(server.submissions(), 0);
     assert_eq!(server.user().srp_verifier, before.srp_verifier);
@@ -527,7 +537,18 @@ async fn another_device_opens_with_the_new_master_password() {
         .unwrap_err();
     assert_eq!(error.code, RuntimeErrorCode::AuthenticationRequired);
     other.lock(&other_account).await;
-    assert!(other.quick_unlock(&other_account, PASSWORD).await.is_err());
+    let rejected = other.quick_unlock(&other_account, PASSWORD).await;
+    assert_eq!(
+        rejected.unwrap_err().code,
+        RuntimeErrorCode::CredentialsRejected
+    );
+    server.set_offline(true);
+    let silent = other.quick_unlock(&other_account, NEW_PASSWORD).await;
+    assert_eq!(
+        silent.unwrap_err().code,
+        RuntimeErrorCode::ConnectionRequired
+    );
+    server.set_offline(false);
     other
         .quick_unlock(&other_account, NEW_PASSWORD)
         .await

@@ -575,10 +575,7 @@ test("changing the master password keeps this device open and replaces the old o
 	await dialog.locator("#confirmPassword").fill(newPassword);
 	await submit.click();
 	await expect(
-		toastWithText(
-			page,
-			uiText("settings_common_toast_current_password_invalid"),
-		),
+		toastWithText(page, uiText("error_master_password_wrong")),
 	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 	await dialog.locator("#currentPassword").fill(user.password);
 	await submit.click();

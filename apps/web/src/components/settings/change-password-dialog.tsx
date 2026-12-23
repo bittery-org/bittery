@@ -26,7 +26,7 @@ export function ChangePasswordDialog({ accountId }: { accountId: string }) {
 	const [confirmPassword, setConfirmPassword] = useState("");
 	const { change, isChanging, notice, clearNotice } = useCredentialChange({
 		changed: m.settings_change_password_dialog_toast_changed(),
-		failed: m.settings_change_password_dialog_toast_change_failed(),
+		refused: m.settings_change_password_dialog_toast_change_failed(),
 		unknown: m.settings_change_password_dialog_unknown(),
 	});
 

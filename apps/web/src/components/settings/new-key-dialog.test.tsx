@@ -15,12 +15,14 @@ globalThis.CustomEvent = window.CustomEvent;
 globalThis.NodeFilter = window.NodeFilter;
 
 const calls: string[] = [];
-let prepared: string | null = "R1-NEW-KEY";
+let isPasswordRight = true;
 let outcome: () => Promise<unknown>;
 const client = {
 	prepareAccountKey: async (input: { currentMasterPassword: string }) => {
 		calls.push(`prepare ${input.currentMasterPassword}`);
-		return prepared;
+		if (!isPasswordRight)
+			throw new RuntimeRequestError("CREDENTIALS_REJECTED", "wrong");
+		return "R1-NEW-KEY";
 	},
 	changeCredentials: (input: { change: { type: string } }) => {
 		calls.push(`change ${input.change.type}`);
@@ -43,7 +45,7 @@ const { RecoveryKeyDialog } = await import("./recovery-key-dialog");
 afterEach(() => {
 	cleanup();
 	calls.length = 0;
-	prepared = "R1-NEW-KEY";
+	isPasswordRight = true;
 });
 
 const press = (name: string) =>
@@ -70,7 +72,7 @@ async function openAndSubmit(password: string) {
 const CONFIRM = "settings_recovery_key_regenerate_action_confirm";
 
 test("a wrong master password shows no key", async () => {
-	prepared = null;
+	isPasswordRight = false;
 	await openAndSubmit("wrong");
 	expect(screen.queryByTestId("new-key-value")).toBeNull();
 	expect(calls).toEqual(["prepare wrong"]);

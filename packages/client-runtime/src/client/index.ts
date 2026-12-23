@@ -169,10 +169,7 @@ export type ChangeCredentialsInput = Omit<
 export type RuntimeCredentialChange = Extract<
 	RuntimeResponse,
 	{
-		type:
-			| "credentialsChanged"
-			| "currentPasswordRejected"
-			| "vaultCreationPending";
+		type: "credentialsChanged" | "vaultCreationPending";
 	}
 >;
 export type QuickUnlockInput = Omit<
@@ -743,12 +740,12 @@ export interface RuntimeClient {
 	): Promise<RuntimeAccountRecovery>;
 	/**
 	 * Creates the key that the next change of its kind stores, so that the person can save it first.
-	 * Core answers with it only here. `null` means that the master password is wrong.
+	 * Core answers with it only here. `CREDENTIALS_REJECTED` means that the master password is wrong.
 	 */
 	prepareAccountKey(
 		input: PrepareAccountKeyInput,
 		options?: RuntimeCallOptions,
-	): Promise<string | null>;
+	): Promise<string>;
 	/**
 	 * Online only. An error after which the Server may have made the change is one that
 	 * `mayHaveBeenApplied` names. The same call can always be repeated.
@@ -1298,21 +1295,17 @@ export function createRuntimeClient(
 			return answer;
 		},
 		async prepareAccountKey(input, callOptions) {
-			const answer = await call(
+			const { key } = await call(
 				{ type: "prepareAccountKey", ...input },
-				["accountKeyPrepared", "currentPasswordRejected"] as const,
+				"accountKeyPrepared",
 				callOptions,
 			);
-			return answer.type === "accountKeyPrepared" ? answer.key : null;
+			return key;
 		},
 		changeCredentials(input, callOptions) {
 			return call(
 				{ type: "changeCredentials", ...input },
-				[
-					"credentialsChanged",
-					"currentPasswordRejected",
-					"vaultCreationPending",
-				] as const,
+				["credentialsChanged", "vaultCreationPending"] as const,
 				callOptions,
 			);
 		},

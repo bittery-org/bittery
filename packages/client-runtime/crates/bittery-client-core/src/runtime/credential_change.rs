@@ -186,7 +186,7 @@ impl Runtime {
             .copy_live_master_unlock_key(account_id, &installed.snapshot.incarnation)
             .is_some_and(|live| bool::from(live.ct_eq(&typed.master_unlock_key)));
         if !opens {
-            return Ok(RuntimeResponse::CurrentPasswordRejected);
+            return Err(credentials_rejected());
         }
         let key = Zeroizing::new(match kind {
             AccountKeyKind::SecretKey => generate_secret_key(),
@@ -255,7 +255,7 @@ impl Runtime {
                     Some(verified) if verified.user.id == snapshot.user_id => {
                         break Some(verified);
                     }
-                    _ => return Ok(RuntimeResponse::CurrentPasswordRejected),
+                    _ => return Err(credentials_rejected()),
                 }
             };
             let request = change_request(&change, &snapshot.user_id, &proof, &sealed, &next)?;
@@ -415,7 +415,7 @@ impl Runtime {
             .prove_current_credentials(&http, installed, &current, &lifetime)
             .await?
         else {
-            return Ok(RuntimeResponse::CurrentPasswordRejected);
+            return Err(credentials_rejected());
         };
         let request = CredentialChangeRequest::RecoveryKey(RecoveryKeyRequest {
             encrypted_master_key: seal_existing_for_recovery(

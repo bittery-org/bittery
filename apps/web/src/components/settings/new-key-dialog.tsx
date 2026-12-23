@@ -1,4 +1,5 @@
 import type { PrepareAccountKeyInput } from "@bittery/client-runtime/client";
+import { errorText } from "@bittery/client-runtime/presentation";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
 import {
 	Button,
@@ -39,7 +40,7 @@ interface NewKeyTexts {
 	acknowledgement: string;
 	confirm: string;
 	changed: string;
-	failed: string;
+	refused: string;
 	unknown: string;
 }
 
@@ -88,16 +89,15 @@ export function NewKeyDialog({
 		event.preventDefault();
 		setIsPreparing(true);
 		try {
-			const key = await runtime.prepareAccountKey({
-				accountId,
-				currentMasterPassword: currentPassword,
-				kind,
-			});
-			if (key === null)
-				toast.error(m.settings_common_toast_current_password_invalid());
-			setNewKey(key);
-		} catch {
-			toast.error(texts.failed);
+			setNewKey(
+				await runtime.prepareAccountKey({
+					accountId,
+					currentMasterPassword: currentPassword,
+					kind,
+				}),
+			);
+		} catch (error) {
+			toast.error(errorText(error, texts.refused));
 		} finally {
 			setIsPreparing(false);
 		}

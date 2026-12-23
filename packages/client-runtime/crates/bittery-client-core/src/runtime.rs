@@ -120,7 +120,9 @@ pub use teardown::{TeardownHostCleanup, TeardownHostCleanupRequest, TeardownHost
 use crate::replica::PlanResult;
 use crate::{
     auth_http::{AuthClientConfig, AuthHttpClient},
-    authentication::{authenticate, AuthenticationInput, VerifiedAuthentication},
+    authentication::{
+        authenticate, credentials_rejected, AuthenticationInput, VerifiedAuthentication,
+    },
     authentication_installation::{
         prepare_authenticated_installation, prepare_quick_unlock, seal_biometric_unlock,
         unwrap_master_unlock_key, AuthenticationInstallationEvidence, Clock, InstallationEntropy,

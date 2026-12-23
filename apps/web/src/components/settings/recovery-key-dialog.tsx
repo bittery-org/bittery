@@ -91,7 +91,7 @@ export function RecoveryKeyDialog({
 					m.settings_recovery_key_regenerate_display_acknowledgement(),
 				confirm: m.settings_recovery_key_regenerate_action_confirm(),
 				changed: m.settings_recovery_key_regenerate_toast_regenerated(),
-				failed: m.settings_recovery_key_regenerate_toast_regenerate_failed(),
+				refused: m.settings_recovery_key_regenerate_toast_regenerate_failed(),
 			}}
 		/>
 	) : (
@@ -113,7 +113,7 @@ export function RecoveryKeyDialog({
 					m.settings_recovery_key_setup_display_acknowledgement(),
 				confirm: m.settings_recovery_key_setup_action_confirm(),
 				changed: m.settings_recovery_key_setup_toast_configured(),
-				failed: m.settings_recovery_key_setup_toast_configure_failed(),
+				refused: m.settings_recovery_key_setup_toast_configure_failed(),
 			}}
 		/>
 	);

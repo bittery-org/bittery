@@ -3223,6 +3223,11 @@
           ]
         },
         {
+          "description": "These are not the credentials of an Account. The Server does not say which part is wrong, or\nwhether the email has an Account.",
+          "type": "string",
+          "const": "CREDENTIALS_REJECTED"
+        },
+        {
           "description": "The answer to a request was lost, and the Server then proved that it did not apply it.",
           "type": "string",
           "const": "NOT_APPLIED"
@@ -4622,7 +4627,7 @@
           ]
         },
         {
-          "description": "Changes how an unlocked Account is opened. Online only and never queued. `NotApplied` means that\nthe current credentials still sign in, and `OutcomeUnknown` that nobody could find out which\ncredentials do. Both can be repeated, also when the first attempt did arrive.",
+          "description": "Changes how an unlocked Account is opened. Online only and never queued. `CredentialsRejected`\nmeans that the current master password is wrong, `NotApplied` that the current credentials still\nsign in, and `OutcomeUnknown` that nobody could find out which\ncredentials do. Both can be repeated, also when the first attempt did arrive.",
           "type": "object",
           "properties": {
             "accountId": {
@@ -6805,20 +6810,6 @@
           "required": [
             "type",
             "key"
-          ]
-        },
-        {
-          "description": "The current master password is wrong. Nothing changed.",
-          "type": "object",
-          "properties": {
-            "type": {
-              "type": "string",
-              "const": "currentPasswordRejected"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type"
           ]
         },
         {

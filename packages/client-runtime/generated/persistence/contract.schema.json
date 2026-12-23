@@ -652,6 +652,11 @@
           ]
         },
         {
+          "description": "These are not the credentials of an Account. The Server does not say which part is wrong, or\nwhether the email has an Account.",
+          "type": "string",
+          "const": "CREDENTIALS_REJECTED"
+        },
+        {
           "description": "The answer to a request was lost, and the Server then proved that it did not apply it.",
           "type": "string",
           "const": "NOT_APPLIED"

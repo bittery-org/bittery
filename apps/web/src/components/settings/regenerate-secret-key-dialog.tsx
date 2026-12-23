@@ -83,7 +83,7 @@ export function RegenerateSecretKeyDialog({
 					m.settings_secret_key_regenerate_display_acknowledgement(),
 				confirm: m.settings_secret_key_regenerate_action_confirm(),
 				changed: m.settings_secret_key_regenerate_toast_regenerated(),
-				failed: m.settings_secret_key_regenerate_toast_regenerate_failed(),
+				refused: m.settings_secret_key_regenerate_toast_regenerate_failed(),
 				unknown: m.settings_secret_key_regenerate_unknown(),
 			}}
 		/>

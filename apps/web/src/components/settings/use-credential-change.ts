@@ -1,5 +1,8 @@
 import type { ChangeCredentialsInput } from "@bittery/client-runtime/client";
-import { mayHaveBeenApplied } from "@bittery/client-runtime/presentation";
+import {
+	errorText,
+	mayHaveBeenApplied,
+} from "@bittery/client-runtime/presentation";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { toast } from "@bittery/ui";
 import { useQueryClient } from "@tanstack/react-query";
@@ -8,8 +11,8 @@ import { useI18n } from "@/providers/i18n-provider";
 
 interface CredentialChangeTexts {
 	changed: string;
-	/** The change was certainly not made. */
-	failed: string;
+	/** The Server refused the change for a reason that has no code. */
+	refused: string;
 	/** Nobody could find out whether it was made, and what to do then. */
 	unknown: string;
 }
@@ -28,9 +31,7 @@ export function useCredentialChange(texts: CredentialChangeTexts) {
 		setNotice(null);
 		try {
 			const result = await runtime.changeCredentials(input);
-			if (result.type === "currentPasswordRejected") {
-				toast.error(m.settings_common_toast_current_password_invalid());
-			} else if (result.type === "vaultCreationPending") {
+			if (result.type === "vaultCreationPending") {
 				toast.error(m.settings_common_toast_vault_pending());
 			} else {
 				if (result.unlocked) toast.success(texts.changed);
@@ -41,7 +42,7 @@ export function useCredentialChange(texts: CredentialChangeTexts) {
 			return result.type;
 		} catch (error) {
 			if (mayHaveBeenApplied(error)) setNotice(texts.unknown);
-			else toast.error(texts.failed);
+			else toast.error(errorText(error, texts.refused));
 			return "failed";
 		} finally {
 			setIsChanging(false);
