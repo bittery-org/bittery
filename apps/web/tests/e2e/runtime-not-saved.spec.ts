@@ -1,4 +1,3 @@
-import type { Page } from "@playwright/test";
 import {
 	expect,
 	generateTestUser,
@@ -13,19 +12,10 @@ import {
 	itemRow,
 	openItem,
 	openVault,
+	renameItem,
 	toastWithText,
 	VAULT_READY_TIMEOUT_MS,
 } from "../fixtures/vault";
-
-async function rename(page: Page, from: string, to: string): Promise<void> {
-	await openItem(page, from);
-	await page.getByTestId("item-edit-button").click();
-	const sheet = page.getByTestId("edit-item-dialog");
-	await sheet.locator("#title").fill(to);
-	await sheet.getByTestId("item-form-submit-button").click();
-	await expect(sheet).toBeHidden();
-	await expect(itemRow(page, to)).toBeVisible();
-}
 
 /** One person with two devices. Both change the same Item while the first one is offline. */
 test("a change that another device was faster with is shown, and can be saved or discarded", async ({
@@ -50,19 +40,18 @@ test("a change that another device was faster with is shown, and can be saved or
 			await expect(itemRow(page, item)).toBeVisible({
 				timeout: VAULT_READY_TIMEOUT_MS,
 			});
-			await expect(
-				itemRow(page, item).getByTestId("item-status-pending"),
-			).toHaveCount(0);
+			await expect(page.getByTestId("item-status-pending")).toHaveCount(0);
 			await context.setOffline(true);
-			await rename(page, item, mine);
-			await rename(other, item, theirs);
+			await renameItem(page, item, mine);
+			await renameItem(other, item, theirs);
 			await expect(other.getByTestId("item-detail-status-pending")).toHaveCount(
 				0,
 			);
 			await context.setOffline(false);
-			await expect(
-				itemRow(page, mine).getByTestId("item-status-unsaved"),
-			).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+			await expect(page.getByTestId("item-status-unsaved")).toBeVisible({
+				timeout: VAULT_READY_TIMEOUT_MS,
+			});
+			await expect(itemRow(page, mine)).toBeEnabled();
 			await expect(itemRow(page, theirs)).toBeVisible();
 			await expect(notice).toContainText(uiText("unsaved_notice"));
 		};

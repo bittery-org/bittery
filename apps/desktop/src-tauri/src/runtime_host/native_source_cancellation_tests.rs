@@ -196,7 +196,7 @@ async fn source(directory: &Path, prompt: Arc<HeldOsPrompt>) -> Arc<NativeRuntim
         }));
         platform.put(PlatformStorageArea::DeviceSecret, format!("{base}:current-session"), json!({
             "version":1,"accountId":account,"incarnation":INCARNATION,"token":"synthetic-retained-session",
-            "sessionId":"synthetic-session","expiresAtMs":now+3_600_000,"serverExpiresAtMs":null,"encryptedPrivateKey":"opaque-fixture"
+            "sessionId":"synthetic-session","expiresAtMs":now+3_600_000,"serverExpiresAtMs":null,"renewAtMs":now+3_600_000,"encryptedPrivateKey":"opaque-fixture"
         }));
     }
     // The Server named its Travel policy once, so the Accounts can be opened offline.

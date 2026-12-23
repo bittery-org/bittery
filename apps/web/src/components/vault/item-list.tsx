@@ -282,10 +282,11 @@ function ItemRow({
 			}
 		: undefined;
 
+	const isDraggable = !selectionMode && !item.unsaved;
 	const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
 		id: `item-${item.id}`,
 		data: dragData,
-		disabled: selectionMode || Boolean(item.unsaved),
+		disabled: !isDraggable,
 	});
 
 	const setRowRef = useCallback(
@@ -302,8 +303,8 @@ function ItemRow({
 	return (
 		<VaultItemListRow
 			ref={setRowRef}
-			{...(!selectionMode ? listeners : {})}
-			{...(!selectionMode ? attributes : {})}
+			{...(isDraggable ? listeners : {})}
+			{...(isDraggable ? attributes : {})}
 			itemTitle={item.title}
 			ariaLabel={m.vaults_detail_items_list_item_action_select({
 				title: item.title,
