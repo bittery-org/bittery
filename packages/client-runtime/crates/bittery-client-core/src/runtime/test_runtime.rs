@@ -223,6 +223,7 @@ impl SerializedPlatformStorageExecutor for TestDisk {
 struct Seen {
     items: Mutex<Vec<crate::ItemProjection>>,
     unreadable: Mutex<Vec<crate::UnreadableItem>>,
+    unsaved: Mutex<Vec<crate::UnsavedChange>>,
     vaults: Mutex<Vec<VaultProjection>>,
     operations: Mutex<Vec<OperationProjection>>,
     status: Mutex<Option<AccountStatus>>,
@@ -234,6 +235,7 @@ impl ObservationSink for Seen {
             RuntimeProjection::Items(items) => {
                 *self.items.lock().unwrap() = items.items;
                 *self.unreadable.lock().unwrap() = items.unreadable;
+                *self.unsaved.lock().unwrap() = items.unsaved;
                 *self.vaults.lock().unwrap() = items.vaults;
             }
             RuntimeProjection::Operations(operations) => {
@@ -611,6 +613,11 @@ impl TestRuntime {
             .collect();
         titles.sort_by(|left, right| left.0.cmp(&right.0));
         titles
+    }
+
+    /// What the person still has to decide about.
+    pub(super) fn unsaved(&self) -> Vec<crate::UnsavedChange> {
+        self.seen.unsaved.lock().unwrap().clone()
     }
 
     /// The Items that are named without any content.

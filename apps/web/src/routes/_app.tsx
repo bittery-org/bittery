@@ -13,7 +13,7 @@ import { useEffect } from "react";
 import { AppSidebar } from "@/components/layout/sidebar";
 import { RevealLoader } from "@/components/loader";
 import { SessionEndedNotice } from "@/components/session-ended-notice";
-import { useRefusedVaultChanges } from "@/hooks/use-refused-vault-changes";
+import { UnsavedChangesNotice } from "@/components/unsaved-changes-notice";
 import { runtimeClient } from "@/lib/crypto";
 import {
 	evaluateRuntimeSessionAccess,
@@ -62,7 +62,6 @@ function LeaveLockedApp() {
 }
 
 function OpenApp() {
-	useRefusedVaultChanges();
 	const isLoading = useRouterState({ select: (s) => s.isLoading });
 	const isVaultsRoute = !!useMatch({
 		from: "/_app/vaults",
@@ -80,6 +79,7 @@ function OpenApp() {
 						</div>
 					</header>
 					<SessionEndedNotice />
+					<UnsavedChangesNotice />
 					<div
 						id="app-scroll-area"
 						className={cn(

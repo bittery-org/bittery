@@ -51,6 +51,66 @@ const ONE_ITEM: ItemsProjection = {
 	],
 };
 
+describe("what stands in which list", () => {
+	const [saved] = ONE_ITEM.items;
+	const refused = {
+		...saved,
+		itemId: "operation-1",
+		status: "failed" as const,
+		unsaved: {
+			operationId: "operation-1",
+			rejectionCode: "item_version_conflict",
+		},
+	} as ItemsProjection["items"][number];
+	const change = {
+		operationId: "operation-1",
+		kind: "updateItem" as const,
+		vaultId: "vault-1",
+		acceptedAt: "2026-08-23T00:00:00Z",
+		rejectionCode: "item_version_conflict",
+		hasContent: true,
+		items: [{ itemId: "item-1", title: "Bank" }],
+	};
+	const unlocked = session({ state: "unlocked", accountId: "account-1" });
+	const view = (value: ItemsProjection) =>
+		deriveRuntimeItemsView(unlocked, { state: "ready", value });
+	const ids = (items: { id: string }[]) => items.map(({ id }) => id);
+
+	test("a change that was refused is in the list, but counts as no Item", () => {
+		const shown = view({
+			...ONE_ITEM,
+			items: [...ONE_ITEM.items, refused],
+			unsaved: [change],
+		});
+		expect(ids(shown.listedItems)).toEqual(["item-1", "operation-1"]);
+		expect(ids(shown.items)).toEqual(["item-1"]);
+		expect(shown.unsaved).toEqual([change]);
+	});
+
+	test("it stays in the list if the person had also put the Item in the trash", () => {
+		const shown = view({
+			...ONE_ITEM,
+			items: [{ ...refused, deletedAt: "2026-08-24T00:00:00Z" }],
+		});
+		expect(ids(shown.listedItems)).toEqual(["operation-1"]);
+		expect(shown.trashedItems).toEqual([]);
+	});
+
+	test("an Item that does not open is named", () => {
+		const unreadable = [{ itemId: "item-2", vaultId: "vault-1" }];
+		expect(view({ ...ONE_ITEM, unreadable }).unreadable).toEqual(unreadable);
+	});
+
+	test("a locked Account shows none of it", () => {
+		const locked = deriveRuntimeItemsView(session({ state: "locked" }), {
+			state: "ready",
+			value: { ...ONE_ITEM, items: [refused], unsaved: [change] },
+		});
+		expect(locked.listedItems).toEqual([]);
+		expect(locked.unsaved).toEqual([]);
+	});
+});
+
 describe("Runtime Items projection mapping", () => {
 	test("preserves Runtime order and does not filter or sort", () => {
 		const mapped = mapRuntimeItemsProjection({

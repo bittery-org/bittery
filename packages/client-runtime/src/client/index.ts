@@ -265,6 +265,15 @@ export type RuntimeImportBatchAccepted = Omit<
 	Extract<RuntimeResponse, { type: "importBatchAccepted" }>,
 	"type"
 >;
+/** A change that the Server refused becomes new Items in the named Vault. */
+export type SaveUnsavedChangeInput = Omit<
+	Extract<RuntimeRequest, { type: "saveUnsavedChange" }>,
+	"type"
+>;
+export type DismissUnsavedChangeInput = Omit<
+	Extract<RuntimeRequest, { type: "dismissUnsavedChange" }>,
+	"type"
+>;
 export type ListItemShareLinksInput = Omit<
 	Extract<RuntimeRequest, { type: "listItemShareLinks" }>,
 	"type"
@@ -888,6 +897,16 @@ export interface RuntimeClient {
 		input: ImportItemsInput,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeImportBatchAccepted>;
+	/** The refused change goes and the new Items come in one step. */
+	saveUnsavedChange(
+		input: SaveUnsavedChangeInput,
+		options?: RuntimeCallOptions,
+	): Promise<void>;
+	/** The person lets a refused change go. Its content is gone afterwards. */
+	dismissUnsavedChange(
+		input: DismissUnsavedChangeInput,
+		options?: RuntimeCallOptions,
+	): Promise<void>;
 	listItemShareLinks(
 		input: ListItemShareLinksInput,
 		options?: RuntimeCallOptions,
@@ -1555,6 +1574,20 @@ export function createRuntimeClient(
 				callOptions,
 			);
 			return { operationId, vaultId, itemIds, replicaRevision };
+		},
+		async saveUnsavedChange(input, callOptions) {
+			await call(
+				{ type: "saveUnsavedChange", ...input },
+				"importBatchAccepted",
+				callOptions,
+			);
+		},
+		async dismissUnsavedChange(input, callOptions) {
+			await call(
+				{ type: "dismissUnsavedChange", ...input },
+				"unsavedChangeDismissed",
+				callOptions,
+			);
 		},
 		async listItemShareLinks(input, callOptions) {
 			const { type: _, ...result } = await call(

@@ -899,16 +899,6 @@ async fn an_item_can_be_edited_while_a_file_is_added_to_it() {
 
 // ------------------------------------------------------------------ what could not be saved
 
-async fn unsaved(device: &TestRuntime) -> Vec<crate::UnsavedChange> {
-    let request = RuntimeRequest::ListUnsavedChanges {
-        account_id: account(),
-    };
-    match device.request(request).await.unwrap() {
-        RuntimeResponse::UnsavedChanges { changes, .. } => changes,
-        other => panic!("expected the unsaved changes, got {other:?}"),
-    }
-}
-
 async fn save_as_new(device: &TestRuntime, operation_id: &str, vault_id: &str) -> Accepted {
     let save = RuntimeRequest::SaveUnsavedChange {
         account_id: account(),
@@ -933,7 +923,7 @@ async fn a_change_that_could_not_be_saved_becomes_a_new_item() {
     let mark = entry.unwrap().unsaved.unwrap();
     assert_eq!(mark.operation_id, work.operation_id);
     assert_eq!(mark.rejection_code, "item_version_conflict");
-    assert!(unsaved(&device).await[0].has_content);
+    assert!(device.unsaved()[0].has_content);
 
     let saved = save_as_new(&device, &mark.operation_id, WORK).await;
     device.deliver().await;
@@ -941,7 +931,7 @@ async fn a_change_that_could_not_be_saved_becomes_a_new_item() {
     assert!(applied(&device, &saved));
     assert!(stored(&device, &saved.item_ids[0]).contains("Mine"));
     assert!(stored(&device, "mail").contains("Theirs"));
-    assert!(unsaved(&device).await.is_empty());
+    assert!(device.unsaved().is_empty());
     let confirmed = ItemProjectionStatus::Authoritative;
     assert!(device
         .titles()
@@ -967,7 +957,7 @@ async fn an_import_that_could_not_be_saved_goes_into_another_vault() {
 
     assert_eq!(saved.item_ids.len(), 2);
     assert_eq!(device.server.contents().len(), 3);
-    assert!(unsaved(&device).await.is_empty());
+    assert!(device.unsaved().is_empty());
 }
 
 /// Saving it once more does not bring it back, whatever happens in between.

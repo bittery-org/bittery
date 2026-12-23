@@ -86,7 +86,8 @@ function VaultDetailPage() {
 	const [isMakePrivateDialogOpen, setIsMakePrivateDialogOpen] = useState(false);
 
 	const {
-		items: allItems,
+		listedItems: allItems,
+		unreadable,
 		accountId,
 		vaults,
 		state: itemsState,
@@ -392,6 +393,7 @@ function VaultDetailPage() {
 				<div className="flex min-h-0 flex-1 flex-col overflow-hidden py-1">
 					<ItemList
 						items={decryptedItems}
+						unreadable={unreadable.filter((item) => item.vaultId === vaultId)}
 						isLoading={false}
 						onItemSelect={handleItemSelect}
 						selectedItemId={selectedItemId ?? undefined}

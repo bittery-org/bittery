@@ -345,11 +345,6 @@ pub enum RuntimeRequest {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
-    /// The changes that the Server refused, and what they are about.
-    ListUnsavedChanges {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        account_id: AccountId,
-    },
     /// Deletes one of them for good.
     /// Saves the content of a change that was refused as new Items, and lets the change go.
     SaveUnsavedChange {
@@ -863,10 +858,6 @@ impl fmt::Debug for RuntimeRequest {
                 .debug_struct("AcknowledgeLostChanges")
                 .field("account_id", account_id)
                 .finish(),
-            Self::ListUnsavedChanges { account_id } => formatter
-                .debug_struct("ListUnsavedChanges")
-                .field("account_id", account_id)
-                .finish(),
             Self::SaveUnsavedChange {
                 account_id,
                 operation_id,
@@ -1207,7 +1198,6 @@ impl RuntimeRequest {
             | Self::SetInactivityTimeout { account_id, .. }
             | Self::RecordActivity { account_id, .. } => Some(account_id),
             Self::AcknowledgeLostChanges { account_id }
-            | Self::ListUnsavedChanges { account_id }
             | Self::DismissUnsavedChange { account_id, .. }
             | Self::SaveUnsavedChange { account_id, .. }
             | Self::PrepareAccountKey { account_id, .. }
@@ -2343,11 +2333,6 @@ pub enum RuntimeResponse {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
-    UnsavedChanges {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        account_id: AccountId,
-        changes: Vec<UnsavedChange>,
-    },
     UnsavedChangeDismissed {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
@@ -2807,6 +2792,10 @@ pub struct ItemsProjection {
     /// Items that no key of this Device opens, although everything here is up to date.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unreadable: Vec<UnreadableItem>,
+    /// Changes that the Server refused, until the person has decided about them. Also those that no
+    /// Item in the list shows, such as a change in a Vault that is gone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unsaved: Vec<UnsavedChange>,
     /// The Vaults these Items live in, so a host can name one and can tell a reader from a
     /// writer without asking a second source. Present for the first slice's create affordance;
     /// full Vault metadata still belongs to the read path that owns it.

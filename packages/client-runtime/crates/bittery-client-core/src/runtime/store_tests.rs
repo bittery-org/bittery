@@ -493,19 +493,6 @@ async fn everything_works_while_a_refresh_is_waiting() {
     }
 }
 
-fn unsaved(response: RuntimeResponse) -> Vec<crate::UnsavedChange> {
-    match response {
-        RuntimeResponse::UnsavedChanges { changes, .. } => changes,
-        other => panic!("not a list of changes: {other:?}"),
-    }
-}
-
-async fn list_unsaved(device: &TestRuntime) -> Vec<crate::UnsavedChange> {
-    let account_id = account();
-    let request = RuntimeRequest::ListUnsavedChanges { account_id };
-    unsaved(device.request(request).await.unwrap())
-}
-
 /// An edit that the Server refuses, because another Device changed the Item first.
 async fn device_with_a_refused_edit() -> (TestRuntime, Accepted) {
     let device = device().await;
@@ -527,7 +514,7 @@ async fn work_that_could_not_be_saved_stays_until_the_person_lets_it_go() {
     let device = device.crash_and_restart().await;
     device.unlock().await;
 
-    let changes = list_unsaved(&device).await;
+    let changes = device.unsaved();
     assert_eq!(changes.len(), 1);
     assert_eq!(changes[0].operation_id, refused.operation_id);
     assert_eq!(changes[0].rejection_code, "item_version_conflict");
@@ -539,10 +526,10 @@ async fn work_that_could_not_be_saved_stays_until_the_person_lets_it_go() {
         operation_id: refused.operation_id,
     };
     device.request(dismiss).await.unwrap();
-    assert!(list_unsaved(&device).await.is_empty());
+    assert!(device.unsaved().is_empty());
     let device = device.crash_and_restart().await;
     device.unlock().await;
-    assert!(list_unsaved(&device).await.is_empty());
+    assert!(device.unsaved().is_empty());
 }
 
 #[tokio::test]
@@ -557,7 +544,7 @@ async fn work_that_could_not_be_saved_blocks_no_other_change() {
         OperationResolution::Applied
     );
     assert!(device.server.contents()["mail"].contains("Second try"));
-    let changes = list_unsaved(&device).await;
+    let changes = device.unsaved();
     assert_eq!(changes.len(), 1);
     assert_eq!(changes[0].operation_id, refused.operation_id);
 }
@@ -574,7 +561,7 @@ async fn work_that_still_waits_cannot_be_let_go() {
     };
 
     assert!(device.request(dismiss).await.is_err());
-    assert!(list_unsaved(&device).await.is_empty());
+    assert!(device.unsaved().is_empty());
     assert!(device.has_pending_work());
 }
 
@@ -585,10 +572,10 @@ async fn nothing_about_a_hidden_vault_is_listed() {
     device.server.hide_vaults(&[HOME]);
     device.wait_a_while().await;
 
-    assert!(list_unsaved(&device).await.is_empty());
+    assert!(device.unsaved().is_empty());
     device.server.hide_vaults(&[]);
     device.wait_a_while().await;
-    assert_eq!(list_unsaved(&device).await.len(), 1);
+    assert_eq!(device.unsaved().len(), 1);
 }
 
 /// The other tab never hears about the Lock and finds it in the store.

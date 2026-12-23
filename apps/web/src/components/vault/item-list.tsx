@@ -1,4 +1,9 @@
-import type { ItemProjectionStatus } from "@bittery/client-runtime/protocol";
+import { unsavedReason } from "@bittery/client-runtime/presentation";
+import type {
+	ItemProjectionStatus,
+	UnreadableItem,
+	UnsavedMark,
+} from "@bittery/client-runtime/protocol";
 import { useItemListFilters } from "@bittery/core/hooks";
 import { detectCardBrand, maskCardNumber } from "@bittery/shared/credit-card";
 import type {
@@ -34,10 +39,14 @@ import { Favicon } from "./favicon";
 export type ItemListEntry = PublicDecryptedItem &
 	ItemContextMetadata & {
 		runtimeStatus?: ItemProjectionStatus;
+		/** Set when the entry is a change that the Server refused. */
+		unsaved?: UnsavedMark | null;
 	};
 
 interface ItemListProps {
 	items: ItemListEntry[];
+	/** Items of which only the existence is known. */
+	unreadable?: readonly UnreadableItem[];
 	isLoading: boolean;
 	onItemSelect?: (item: ItemListEntry) => void;
 	selectedItemId?: string;
@@ -48,6 +57,7 @@ interface ItemListProps {
 
 export function ItemList({
 	items,
+	unreadable = [],
 	isLoading,
 	onItemSelect,
 	selectedItemId,
@@ -89,6 +99,8 @@ export function ItemList({
 	}
 
 	// Handle selection toggle
+	const shownUnreadable = hasActiveFilters ? [] : unreadable;
+
 	const handleToggleSelection = (itemId: string) => {
 		if (!onSelectionChange) return;
 		if (selectedItemIds.includes(itemId)) {
@@ -147,7 +159,7 @@ export function ItemList({
 			)}
 
 			{/* Scrollable Items List */}
-			{filteredItems.length === 0 ? (
+			{filteredItems.length === 0 && shownUnreadable.length === 0 ? (
 				<div className="flex min-h-0 flex-1 flex-col items-center justify-center p-6 text-center">
 					<div className="mb-4 inline-flex rounded-full border bg-foreground/3 p-4">
 						<Key className="size-6 text-muted-foreground" />
@@ -216,6 +228,17 @@ export function ItemList({
 								))}
 							</>
 						)}
+
+						{shownUnreadable.map((item) => (
+							<div
+								key={item.itemId}
+								className="flex items-center gap-2 px-2 py-2 text-muted-foreground text-sm"
+								data-testid="item-unreadable"
+							>
+								<TriangleAlert className="size-4 shrink-0" />
+								{m.vaults_detail_items_unreadable()}
+							</div>
+						))}
 					</div>
 				</div>
 			)}
@@ -262,7 +285,7 @@ function ItemRow({
 	const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
 		id: `item-${item.id}`,
 		data: dragData,
-		disabled: selectionMode,
+		disabled: selectionMode || Boolean(item.unsaved),
 	});
 
 	const setRowRef = useCallback(
@@ -298,12 +321,14 @@ function ItemRow({
 							<Clock className="h-3 w-3 shrink-0 text-muted-foreground" />
 						</span>
 					)}
-					{item.runtimeStatus === "failed" && (
+					{item.unsaved && (
 						<span
-							title={m.vaults_detail_items_status_failed()}
-							data-testid="item-status-failed"
+							className="flex shrink-0 items-center gap-1 text-destructive text-xs"
+							title={unsavedReason(item.unsaved.rejectionCode)}
+							data-testid="item-status-unsaved"
 						>
-							<TriangleAlert className="h-3 w-3 shrink-0 text-destructive" />
+							<TriangleAlert className="h-3 w-3" />
+							{m.unsaved_status()}
 						</span>
 					)}
 					{item.category === "login" && item.totpSecret ? (

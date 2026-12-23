@@ -1091,9 +1091,6 @@ impl Runtime {
                 self.reject_request_during_pending_teardown(&request)?;
                 return self.acknowledge_lost_changes(account_id.clone()).await;
             }
-            RuntimeRequest::ListUnsavedChanges { account_id } => {
-                return self.list_unsaved_changes(account_id);
-            }
             RuntimeRequest::SaveUnsavedChange {
                 account_id,
                 operation_id,
@@ -1580,7 +1577,6 @@ impl Runtime {
             | RuntimeRequest::NetworkReturned
             | RuntimeRequest::InspectLocalData
             | RuntimeRequest::ResetLocalData
-            | RuntimeRequest::ListUnsavedChanges { .. }
             | RuntimeRequest::DismissUnsavedChange { .. }
             | RuntimeRequest::SaveUnsavedChange { .. }
             | RuntimeRequest::ConfirmVaultKey { .. }
@@ -2529,6 +2525,7 @@ impl Runtime {
                         replica_revision: state.revision,
                         items: shown.items,
                         unreadable: shown.unreadable,
+                        unsaved: shown.unsaved,
                         vaults,
                     }),
                     generation: Some(generation),

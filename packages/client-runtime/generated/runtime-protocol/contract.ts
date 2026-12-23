@@ -254,10 +254,6 @@ accountId: string
 type: "lostChangesAcknowledged"
 } | {
 accountId: string
-changes: UnsavedChange[]
-type: "unsavedChanges"
-} | {
-accountId: string
 operationId: string
 type: "unsavedChangeDismissed"
 } | {
@@ -398,7 +394,6 @@ export type TravelModeEnforcement = ("unverified" | "ready" | "refreshing")
 export type RuntimeErrorCode = (("RECIPIENT_KEY_UNVERIFIED" | "RECIPIENT_KEY_CHANGED" | "RECIPIENT_FINGERPRINT_MISMATCH" | "RUNTIME_CLOSED" | "CANCELLED" | "ACCOUNT_MISSING" | "ACCOUNT_ALREADY_INSTALLED" | "AUTHENTICATION_REQUIRED" | "AUTHENTICATION_UNAVAILABLE" | "CREDENTIAL_UNAVAILABLE" | "STORAGE_UNAVAILABLE" | "RETRYABLE_TRANSPORT" | "VERSION_EVIDENCE_UNAVAILABLE" | "AUTHORITY_MISSING" | "ACCESS_DENIED" | "READ_ONLY" | "QUOTA_EXCEEDED" | "SIZE_REJECTED" | "SOURCE_FAILURE" | "SINK_FAILURE" | "INVARIANT_VIOLATION") | "CREDENTIALS_REJECTED" | "ACCOUNT_DELETED" | "NOT_APPLIED" | "OUTCOME_UNKNOWN" | "CONNECTION_REQUIRED" | "VAULT_KEY_SUPERSEDED" | "VAULT_KEY_UNCONFIRMED")
 export type BiometricFailure = ("unavailable" | "notEnrolled" | "notEnabled" | "passwordRequired" | "cancelled" | "failed" | "lockedOut" | "accountChanged" | "travelUnverified" | "storageUnavailable")
 export type BiometricKind = ("touchId" | "faceId" | "windowsHello" | "fingerprint" | "face" | "other")
-export type OperationProjectionKind = ("createVault" | "updateVault" | "deleteVault" | "createItem" | "updateItem" | "setItemFavorite" | "trashItem" | "restoreItem" | "moveItem" | "permanentlyDeleteItem" | "importItems")
 export type AccountAccessState = ("signedOut" | "locked" | "unlocked")
 export type AccountDeletionOutcome = ({
 /**
@@ -502,6 +497,7 @@ type: "authoritative"
 operationId: string
 type: "acceptedOverlay"
 })
+export type OperationProjectionKind = ("createVault" | "updateVault" | "deleteVault" | "createItem" | "updateItem" | "setItemFavorite" | "trashItem" | "restoreItem" | "moveItem" | "permanentlyDeleteItem" | "importItems")
 export type OperationResolution = ("pending" | "applied" | "rejected")
 export type AccountWaitingReason = "reauthenticationRequired"
 export type RuntimeRequest = ({
@@ -708,9 +704,6 @@ type: "resetLocalData"
 } | {
 accountId: string
 type: "acknowledgeLostChanges"
-} | {
-accountId: string
-type: "listUnsavedChanges"
 } | {
 accountId: string
 operationId: string
@@ -1333,31 +1326,6 @@ teamAvatarUrl: (string | null)
 teamName: (string | null)
 }
 /**
- * A change that the Server refused for good. It is only on this Device.
- */
-export interface UnsavedChange {
-acceptedAt: string
-/**
- * Whether the person wrote something that exists only here. Then it can be saved as new.
- */
-hasContent: boolean
-/**
- * Empty when the change is about the Vault itself.
- */
-items: UnsavedItem[]
-kind: OperationProjectionKind
-operationId: string
-rejectionCode: string
-vaultId: string
-}
-export interface UnsavedItem {
-itemId: string
-/**
- * Absent when no key on this Device opens the content.
- */
-title: (string | null)
-}
-/**
  * A new share link. `share_url` opens the shared Item, and no other copy of it exists.
  */
 export interface CreatedShareLink {
@@ -1616,6 +1584,11 @@ replicaRevision: string
  */
 unreadable?: UnreadableItem[]
 /**
+ * Changes that the Server refused, until the person has decided about them. Also those that no
+ * Item in the list shows, such as a change in a Vault that is gone.
+ */
+unsaved?: UnsavedChange[]
+/**
  * The Vaults these Items live in, so a host can name one and can tell a reader from a
  * writer without asking a second source. Present for the first slice's create affordance;
  * full Vault metadata still belongs to the read path that owns it.
@@ -1720,6 +1693,31 @@ rejectionCode: string
 export interface UnreadableItem {
 itemId: string
 vaultId: string
+}
+/**
+ * A change that the Server refused for good. It is only on this Device.
+ */
+export interface UnsavedChange {
+acceptedAt: string
+/**
+ * Whether the person wrote something that exists only here. Then it can be saved as new.
+ */
+hasContent: boolean
+/**
+ * Empty when the change is about the Vault itself.
+ */
+items: UnsavedItem[]
+kind: OperationProjectionKind
+operationId: string
+rejectionCode: string
+vaultId: string
+}
+export interface UnsavedItem {
+itemId: string
+/**
+ * Absent when no key on this Device opens the content.
+ */
+title: (string | null)
 }
 /**
  * Non-secret progress of accepted Operations. An applied one is named until the Runtime ends.

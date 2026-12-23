@@ -7,27 +7,23 @@ use super::*;
 use super::{create::prepare_create, import::prepare_import};
 use crate::{replica::ItemOverlay, ImportItemDraft, UnsavedChange, UnsavedItem};
 
-impl Runtime {
-    pub(super) fn list_unsaved_changes(
-        &self,
-        account_id: &AccountId,
-    ) -> Result<RuntimeResponse, RuntimeError> {
-        let (state, material) = self.require_accepting_account(account_id)?;
-        let mut refused: Vec<_> = state
-            .operations
-            .values()
-            .filter(|operation| operation.rejected.is_some() && !state.is_hidden(operation))
-            .collect();
-        refused.sort_by_key(|operation| operation.position);
-        Ok(RuntimeResponse::UnsavedChanges {
-            account_id: account_id.clone(),
-            changes: refused
-                .into_iter()
-                .map(|operation| unsaved_change(&state, &material, operation))
-                .collect(),
-        })
-    }
+/// In the order in which the person made them. Nothing about a hidden Vault is among them.
+pub(super) fn unsaved_changes(
+    state: &AccountState,
+    material: &VaultKeyMaterial,
+) -> Vec<UnsavedChange> {
+    let operations = state.operations.values();
+    let mut refused: Vec<_> = operations
+        .filter(|operation| operation.rejected.is_some() && !state.is_hidden(operation))
+        .collect();
+    refused.sort_by_key(|operation| operation.position);
+    refused
+        .into_iter()
+        .map(|operation| unsaved_change(state, material, operation))
+        .collect()
+}
 
+impl Runtime {
     /// The person lets a refused change go. Work that still waits is never given up this way.
     pub(super) async fn dismiss_unsaved_change(
         &self,

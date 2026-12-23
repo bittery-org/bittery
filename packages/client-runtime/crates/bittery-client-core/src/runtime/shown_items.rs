@@ -19,6 +19,7 @@ pub(super) struct ShownItems {
     pub(super) state: Option<Arc<AccountState>>,
     pub(super) items: Vec<ItemProjection>,
     pub(super) unreadable: Vec<crate::UnreadableItem>,
+    pub(super) unsaved: Vec<crate::UnsavedChange>,
 }
 
 type VaultKeys<'a> = HashMap<&'a str, Option<Zeroizing<Vec<u8>>>>;
@@ -262,6 +263,7 @@ fn show(
         state: Some(state.clone()),
         items,
         unreadable,
+        unsaved: super::unsaved_changes::unsaved_changes(state, material),
     }
 }
 

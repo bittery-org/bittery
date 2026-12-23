@@ -2341,6 +2341,13 @@
             "$ref": "#/$defs/UnreadableItem"
           }
         },
+        "unsaved": {
+          "description": "Changes that the Server refused, until the person has decided about them. Also those that no\nItem in the list shows, such as a change in a Vault that is gone.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UnsavedChange"
+          }
+        },
         "vaults": {
           "description": "The Vaults these Items live in, so a host can name one and can tell a reader from a\nwriter without asking a second source. Present for the first slice's create affordance;\nfull Vault metadata still belongs to the read path that owns it.",
           "type": "array",
@@ -4498,24 +4505,6 @@
             "type": {
               "type": "string",
               "const": "acknowledgeLostChanges"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "accountId"
-          ]
-        },
-        {
-          "description": "The changes that the Server refused, and what they are about.",
-          "type": "object",
-          "properties": {
-            "accountId": {
-              "type": "string"
-            },
-            "type": {
-              "type": "string",
-              "const": "listUnsavedChanges"
             }
           },
           "additionalProperties": false,
@@ -6894,30 +6883,6 @@
           "required": [
             "type",
             "accountId"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "accountId": {
-              "type": "string"
-            },
-            "changes": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/UnsavedChange"
-              }
-            },
-            "type": {
-              "type": "string",
-              "const": "unsavedChanges"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "accountId",
-            "changes"
           ]
         },
         {

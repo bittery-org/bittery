@@ -54,7 +54,13 @@ function AllItemsPage() {
 	const { m } = useI18n();
 	const { itemId: selectedItemIdFromSearch } = Route.useSearch();
 
-	const { items, accountId, vaults, state: itemsState } = useRuntimeItemsView();
+	const {
+		listedItems: items,
+		unreadable,
+		accountId,
+		vaults,
+		state: itemsState,
+	} = useRuntimeItemsView();
 	const availableTags = useAvailableTags(items);
 	const acceptItem = useAcceptItem();
 	const updateItem = useUpdateItem();
@@ -164,6 +170,7 @@ function AllItemsPage() {
 					) : (
 						<ItemList
 							items={items}
+							unreadable={unreadable}
 							isLoading={false}
 							onItemSelect={handleItemSelect}
 							selectedItemId={selectedItemId ?? undefined}

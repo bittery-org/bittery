@@ -59,7 +59,7 @@ function TagPage() {
 	const tagColor = getTagColorFromName(tagName);
 
 	const {
-		items: allItems,
+		listedItems: allItems,
 		accountId,
 		vaults,
 		state: itemsState,
