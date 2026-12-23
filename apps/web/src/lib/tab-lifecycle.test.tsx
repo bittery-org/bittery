@@ -77,6 +77,24 @@ test("changes that arrive while Core looks are looked at once more, not one by o
 	expect(runtime.recheckDevice.mock.calls.length).toBeLessThanOrEqual(2);
 });
 
+test("a busy Core is asked again once, however many changes came", async () => {
+	const runtime = client("unlocked");
+	runtime.recheckDevice.mockImplementation(async () => ({
+		restartRequired: false,
+		behind: true,
+	}));
+	let changed = () => {};
+	keepTabCurrent(runtime, (listener) => {
+		changed = listener;
+	});
+	for (let change = 0; change < 3; change += 1) {
+		changed();
+		await Bun.sleep(0);
+	}
+	await Bun.sleep(1_100);
+	expect(runtime.recheckDevice).toHaveBeenCalledTimes(4);
+});
+
 test("input is reported every few seconds, and only while the Account is open", () => {
 	let time = 1_000_000;
 	Date.now = () => time;

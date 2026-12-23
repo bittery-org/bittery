@@ -69,6 +69,7 @@ impl core::SerializedHttpExecutor for JsSerializedHttpExecutor {
 
 #[wasm_bindgen]
 extern "C" {
+    #[derive(Clone)]
     pub type JsLocalDatabases;
     #[wasm_bindgen(method, catch)]
     async fn open(this: &JsLocalDatabases) -> Result<(), JsValue>;
@@ -103,8 +104,17 @@ impl core::LocalDatabases for LocalDatabases {
         self.0.recreate().await.map_err(local_data_unavailable)
     }
     async fn turn(&self, account_id: &core::AccountId) -> Option<core::Turn> {
-        let end = self.0.turn(account_id.as_str().to_owned()).await.ok()?;
-        Some(Box::new(JsTurn(end.dyn_into().ok()?)))
+        // Whoever waits may give up, and the browser grants the lock all the same. A turn that
+        // cannot be handed over is dropped, which ends it.
+        let (turn, granted) = tokio::sync::oneshot::channel();
+        let databases = self.0.clone();
+        let account_id = account_id.as_str().to_owned();
+        spawn_local(async move {
+            if let Ok(Ok(end)) = databases.turn(account_id).await.map(JsCast::dyn_into) {
+                let _ = turn.send(JsTurn(end));
+            }
+        });
+        Some(Box::new(granted.await.ok()?))
     }
 }
 

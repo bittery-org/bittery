@@ -21,6 +21,7 @@ export function keepTabCurrent(
 ): void {
 	let running: Promise<void> | undefined;
 	let again = false;
+	let retry: ReturnType<typeof setTimeout> | undefined;
 	const recheck = (): Promise<void> => {
 		again = true;
 		running ??= (async () => {
@@ -28,7 +29,10 @@ export function keepTabCurrent(
 				again = false;
 				const { restartRequired, behind } = await client.recheckDevice();
 				if (restartRequired) restart();
-				else if (behind) setTimeout(recheckSoon, RETRY_MS);
+				else if (behind) {
+					clearTimeout(retry);
+					retry = setTimeout(recheckSoon, RETRY_MS);
+				}
 			}
 		})().finally(() => {
 			running = undefined;
