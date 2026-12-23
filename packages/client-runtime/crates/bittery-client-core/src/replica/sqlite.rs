@@ -86,6 +86,10 @@ impl SqliteReplica {
 }
 
 fn prepare(mut connection: Connection) -> Result<Connection, RuntimeError> {
+    // SQLite would otherwise keep the bytes of deleted rows in the file.
+    connection
+        .pragma_update(None, "secure_delete", true)
+        .map_err(unavailable)?;
     let transaction = connection.transaction().map_err(unavailable)?;
     let stamp = |name| transaction.pragma_query_value(None, name, |row| row.get::<_, i32>(0));
     let stamps = (

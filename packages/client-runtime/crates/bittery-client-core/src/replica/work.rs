@@ -1,6 +1,9 @@
 //! Accepted work: one row with the request that is sent, what the person sees of it, and the key it
 //! is sealed under.
-use super::account::{AuthorityAttachmentRecord, AuthorityItemCategory};
+use super::account::{
+    AuthorityAttachmentRecord, AuthorityItemCategory, AuthorityVaultRecord, AuthorityVaultRole,
+    AuthorityVaultType,
+};
 use crate::{
     http_transport::{HttpHeader, HttpMethod},
     wire::{decimal_u64, import::ImportRequestBody},
@@ -176,6 +179,29 @@ impl OperationRecord {
             vault_ids.extend(body(&self.request.body).map(|body| body.source_vault_id));
         }
         vault_ids
+    }
+
+    /// The Vault that this creates, as its owner gets it from the Server.
+    pub(crate) fn created_vault(&self) -> Option<AuthorityVaultRecord> {
+        if self.kind != OperationKind::CreateVault {
+            return None;
+        }
+        let body: serde_json::Value = serde_json::from_slice(&self.request.body).ok()?;
+        let text = |name: &str| body[name].as_str().map(str::to_owned);
+        Some(AuthorityVaultRecord {
+            id: self.vault_id().to_owned(),
+            name: text("name")?,
+            vault_type: match text("vaultType")?.as_str() {
+                "team" => AuthorityVaultType::Team,
+                _ => AuthorityVaultType::Personal,
+            },
+            icon: text("icon"),
+            image_url: None,
+            encrypted_vault_key: text("encryptedVaultKey")?,
+            role: AuthorityVaultRole::Owner,
+            key_version: 1,
+            key_rotation_due: false,
+        })
     }
 
     /// The Items of an Import, which has no overlays while it waits.

@@ -555,6 +555,16 @@ impl TestRuntime {
         vaults.iter().map(|vault| vault.vault_id.clone()).collect()
     }
 
+    /// The new key of a Vault that this person is asked to confirm.
+    pub(super) fn unconfirmed_key(&self, vault_id: &str) -> Option<String> {
+        let vaults = self.seen.vaults.lock().unwrap();
+        let vault = vaults.iter().find(|vault| vault.vault_id == vault_id);
+        vault
+            .expect("the Vault is visible")
+            .unconfirmed_key_id
+            .clone()
+    }
+
     pub(super) fn operations(&self) -> Vec<OperationProjection> {
         self.seen.operations.lock().unwrap().clone()
     }

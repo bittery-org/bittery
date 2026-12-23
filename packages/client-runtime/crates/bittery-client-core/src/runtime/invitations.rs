@@ -701,9 +701,8 @@ impl<'a> InvitationFlow<'a> {
                 "Invitation exceeds the Server Vault wrapper limit",
             ));
         }
-        let mut current = self
-            .runtime
-            .require_snapshot(&self.expected.account_id)?
+        let state = self.runtime.require_snapshot(&self.expected.account_id)?;
+        let mut current = state
             .vaults
             .values()
             .filter(|vault| vault.vault_type == AuthorityVaultType::Team)
@@ -729,11 +728,7 @@ impl<'a> InvitationFlow<'a> {
             if wrapped != &local.encrypted_vault_key {
                 return Err(super::vault_key::outdated_here());
             }
-            let key = Zeroizing::new(super::vault_key::unwrap_vault_key(
-                &local,
-                &self.expected.user_id,
-                &material,
-            )?);
+            let key = super::vault_key::sealing_key(&state, &local, &material)?;
             let encrypted_vault_key = encrypt_vault_key_for_member(&key, public_key)
                 .map_err(|_| invitation_authority_missing())?;
             pending.push(server_contract::PendingVaultKeyRequest {

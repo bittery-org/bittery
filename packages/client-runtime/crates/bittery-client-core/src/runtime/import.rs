@@ -7,7 +7,7 @@
 //!
 //! It is sent like every other Operation.
 
-use super::vault_key::{unwrap_vault_key, wrap_sealing_key, VaultKeyMaterial};
+use super::vault_key::{sealing_key, wrap_sealing_key, VaultKeyMaterial};
 use super::*;
 use crate::{
     http_transport::{HttpHeader, HttpMethod},
@@ -93,7 +93,7 @@ fn prepare_import(
     let vault = state
         .vault(vault_id)
         .ok_or_else(|| invalid_request("the selected Vault is not visible"))?;
-    let vault_key = Zeroizing::new(unwrap_vault_key(vault, &state.user_id, material)?);
+    let vault_key = sealing_key(state, vault, material)?;
     let mut items = Vec::with_capacity(drafts.len());
     let mut item_ids = Vec::with_capacity(drafts.len());
     for draft in drafts {

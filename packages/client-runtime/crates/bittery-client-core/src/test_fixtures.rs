@@ -57,7 +57,6 @@ pub(crate) fn personal_vault(vault_id: &str, user_id: &str) -> AuthorityVaultRec
         encrypted_vault_key,
         role: AuthorityVaultRole::Owner,
         key_version: 1,
-        confirmed_from: 1,
         key_rotation_due: false,
     }
 }

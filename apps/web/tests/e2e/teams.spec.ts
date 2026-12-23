@@ -946,8 +946,19 @@ test("leaving and deleting an account leave a Vault that asks its owner for a ne
 		await expectKeyDue(other, true);
 		await replaceVaultKey(other, [staying.invitee.email]);
 
-		// It is sealed again under the new key before the owner can read it.
+		// One Item is too little to check the new key with, so the member is asked. Then the work is
+		// sealed again under the new key before the owner can read it.
 		await memberNetwork.setOffline(false);
+		const question = staying.memberPage.getByTestId("unconfirmed-key-notice");
+		await expect(question).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+		await expect(itemRow(staying.memberPage, itemTitle)).toBeVisible();
+		await expect(itemRow(other, writtenOffline)).toHaveCount(0);
+		await question
+			.getByRole("button", {
+				name: uiText("vault_key_unconfirmed_action_confirm"),
+			})
+			.click();
+		await expect(question).toHaveCount(0);
 		await expect(itemRow(other, writtenOffline)).toBeVisible({
 			timeout: VAULT_READY_TIMEOUT_MS,
 		});

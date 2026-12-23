@@ -280,7 +280,7 @@ async fn nothing_is_sent_under_a_key_that_the_device_cannot_confirm() {
         // The Items stay as they are and do not open.
         |_| {},
         // They open and say something else.
-        |state| state.reseal_items(&CHOSEN, |_| login("Made up")),
+        |state| state.reseal_items(HOME, &CHOSEN, |_| login("Made up")),
         // There is nothing to compare.
         |state| state.items.clear(),
     ];
@@ -301,20 +301,23 @@ async fn nothing_is_sent_under_a_key_that_the_device_cannot_confirm() {
             });
             device.wait_a_while().await;
 
-            assert_eq!(
-                device.resolution(&accepted.operation_id),
-                OperationResolution::Rejected
-            );
             let writes = device.server.writes();
             assert!(!writes.is_empty(), "{work:?}");
             assert!(writes.iter().all(|(id, _)| *id == accepted.operation_id));
-            // The content stays on the Device, also through a restart.
+            // The work waits on the Device, also through a restart.
             let device = device.crash_and_restart().await;
             device.unlock().await;
+            assert_eq!(
+                device.resolution(&accepted.operation_id),
+                OperationResolution::Pending
+            );
+            if work == Work::Import {
+                continue;
+            }
             let shown = device.item(&accepted.item_ids[0]);
             let shown = shown.unwrap_or_else(|| panic!("{work:?} is gone: {:?}", device.titles()));
             assert_eq!(title(&shown.data), "Offline");
-            assert_eq!(shown.status, ItemProjectionStatus::Failed);
+            assert_eq!(shown.status, ItemProjectionStatus::Pending);
         }
     }
 }

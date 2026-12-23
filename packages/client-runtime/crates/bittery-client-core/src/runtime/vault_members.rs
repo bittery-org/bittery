@@ -283,11 +283,8 @@ impl<'a> VaultMemberFlow<'a> {
             .runtime
             .copy_live_vault_key_material(&self.expected.account_id, &self.expected.incarnation)
             .ok_or_else(authentication_required)?;
-        let key = Zeroizing::new(super::vault_key::unwrap_vault_key(
-            &vault,
-            &self.expected.user_id,
-            &material,
-        )?);
+        let state = self.runtime.require_snapshot(&self.expected.account_id)?;
+        let key = super::vault_key::sealing_key(&state, &vault, &material)?;
         let encrypted =
             encrypt_vault_key_for_member(&key, &approved).map_err(|_| authority_missing())?;
         drop(key);

@@ -526,6 +526,10 @@ export interface RuntimeClient {
 		input: Omit<Extract<RuntimeRequest, { type: "replaceVaultKey" }>, "type">,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeVaultKeyReplacement>;
+	confirmVaultKey(
+		input: Omit<Extract<RuntimeRequest, { type: "confirmVaultKey" }>, "type">,
+		options?: RuntimeCallOptions,
+	): Promise<void>;
 	listMyTeamInvitations(
 		input: Omit<
 			Extract<RuntimeRequest, { type: "listMyTeamInvitations" }>,
@@ -1041,6 +1045,13 @@ export function createRuntimeClient(
 				] as const,
 				options,
 			),
+		confirmVaultKey: async (input, options) => {
+			await call(
+				{ type: "confirmVaultKey", ...input },
+				"vaultKeyConfirmed",
+				options,
+			);
+		},
 		listMyTeamInvitations: async (input, options) =>
 			(
 				await call(

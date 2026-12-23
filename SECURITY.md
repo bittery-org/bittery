@@ -224,7 +224,25 @@ Each vault that others still use is then due for a new key, because the person m
 
 Data written under the new key cannot be decrypted with a copy of the old one.
 
-Every request that carries something encrypted or wrapped with a vault key names the version of that key, and the server stores nothing under a replaced one. A change that was made offline under the old key is refused once. The web app then encrypts it again with the new key; the desktop app and the extension show it as failed instead. For a shared vault the server hands out your wrapped copy of the new key, so the web app first checks that this key opens items your device already had, with the same content. If it cannot confirm that, it keeps the change on your device and shows it as not saved.
+Every request that carries something encrypted or wrapped with a vault key names the version of that key, and the server stores nothing under a replaced one. A change that was made offline under the old key is refused once. The web app then encrypts it again with the new key; the desktop app and the extension show it as failed instead.
+
+#### Which vault key the web app uses
+
+For a shared vault the server hands out your wrapped copy of the key. The web app encrypts or shares something under a vault key only if it is the first key this device got for that vault, or a replacement that is confirmed. This covers new, edited, moved and imported items, files, invitations, adding a member and replacing the key again. A replacement is confirmed if:
+
+- it is encrypted with your own Master Unlock Key and is not older than the key your device trusts, or
+- it opens items your device already had, with the same content. At least two items and at least half of all that the vault had on this device have to agree, and none may differ, or
+- you confirm it yourself, after asking the person who manages the vault.
+
+Until then you can read the vault. New changes are refused, and changes you made before wait on your device. A vault you created starts with the key your device made. A vault that disappears and comes back is compared with the key it had.
+
+This does not cover everything:
+
+- **The first key.** A device that gets a vault for the first time, by an invitation or a new sign-in, has nothing to compare its key with and trusts it.
+- **Somebody who already knows the old content.** A person who had access before the replacement knows what the items say. Together with the server they could offer a key that passes the comparison.
+- **A replacement that the server does not report.** Your device then goes on with the key it trusts.
+- **Your own confirmation.** Bittery cannot check what the manager of the vault told you, so ask through a channel you trust.
+- **The desktop app and the extension.** They do not have this check yet.
 
 ## Secure Sharing (Share Links)
 

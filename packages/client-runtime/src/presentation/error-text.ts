@@ -33,6 +33,7 @@ const TEXTS: Record<RuntimeErrorCode, () => string> = {
 	ACCESS_DENIED: m.error_not_allowed,
 	READ_ONLY: m.error_read_only,
 	VAULT_KEY_SUPERSEDED: m.error_vault_key_replaced,
+	VAULT_KEY_UNCONFIRMED: m.error_vault_key_unconfirmed,
 	QUOTA_EXCEEDED: m.error_limit_reached,
 	SIZE_REJECTED: m.error_too_large,
 	SOURCE_FAILURE: m.error_file_unreadable,
