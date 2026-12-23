@@ -1,7 +1,7 @@
 /**
  * Platform Context Provider
  *
- * Provides platform-specific dependencies (storage, crypto, sync, autolock) to shared hooks.
+ * Provides platform-specific dependencies (storage, crypto, sync) to shared hooks.
  * Each app wraps its root with PlatformProvider, injecting platform-specific implementations.
  */
 
@@ -12,7 +12,6 @@ import { createContext, type ReactNode, useContext, useMemo } from "react";
 import { type CoreContext, createCoreContext } from "../core-context";
 import type { AccountSessionManager } from "../services/account-session-manager";
 import type { AccountVaultRuntime } from "../services/account-vault-runtime";
-import type { IAutolockService } from "../services/autolock";
 import type { VaultCrypto } from "../services/vault-crypto";
 
 /**
@@ -42,9 +41,6 @@ export interface PlatformContextValue {
 
 	/** Explicit account runtime when the app owns one. */
 	accountManager: AccountSessionManager;
-
-	/** Autolock service (optional - may not be available on all platforms) */
-	autolock?: IAutolockService;
 
 	/** Sync context with query invalidator (optional - may not be available on all platforms) */
 	sync?: ISyncContext;
@@ -76,9 +72,6 @@ export interface PlatformProviderProps {
 
 	/** Explicit account runtime when the app owns one. */
 	accountManager: AccountSessionManager;
-
-	/** Autolock service (optional) */
-	autolock?: IAutolockService;
 
 	/** Mutation-capable providers require a real outbound Sync queue. */
 	sync: ISyncContext;
@@ -126,7 +119,6 @@ export function PlatformProvider({
 	vaultCrypto,
 	vaultRuntime,
 	accountManager,
-	autolock,
 	sync,
 	children,
 }: PlatformProviderProps) {
@@ -150,10 +142,9 @@ export function PlatformProvider({
 			crypto,
 			core,
 			accountManager,
-			autolock,
 			sync,
 		}),
-		[storage, itemCache, crypto, core, accountManager, autolock, sync],
+		[storage, itemCache, crypto, core, accountManager, sync],
 	);
 
 	return (
@@ -167,7 +158,7 @@ export function PlatformProvider({
  * Hook to access the platform context.
  * Must be used within a PlatformProvider.
  *
- * @returns Platform context value containing storage, crypto, core, autolock, and sync
+ * @returns Platform context value containing storage, crypto, core and sync
  * @throws Error if used outside PlatformProvider
  */
 export function usePlatform(): PlatformContextValue {

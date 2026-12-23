@@ -1,4 +1,8 @@
-import { DEFAULT_AUTO_LOCK_TIMEOUT_MS } from "@bittery/storage";
+import { errorText } from "@bittery/client-runtime/presentation";
+import {
+	useRuntimeClient,
+	useRuntimeSession,
+} from "@bittery/client-runtime/react";
 import {
 	Select,
 	SelectContent,
@@ -7,13 +11,11 @@ import {
 	SelectValue,
 	toast,
 } from "@bittery/ui";
-import { useQuery } from "@tanstack/react-query";
-import { storage } from "@/lib/storage";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useI18n } from "@/providers/i18n-provider";
 
-// Auto-lock timeout options (in milliseconds)
-// -1 means never auto-lock
-export const AUTO_LOCK_OPTIONS = [
+/** Milliseconds, and -1 for never. */
+const AUTO_LOCK_OPTIONS = [
 	{ value: "60000", unit: "minute" },
 	{ value: "300000", unit: "minute" },
 	{ value: "600000", unit: "minute" },
@@ -25,19 +27,24 @@ export const AUTO_LOCK_OPTIONS = [
 
 export function AutoLockSettings() {
 	const { m } = useI18n();
-	const autoLockTimeoutQuery = useQuery({
-		queryKey: ["web-settings", "auto-lock-timeout"],
-		queryFn: () => storage.getAutoLockTimeoutOrDefault(),
+	const client = useRuntimeClient();
+	const queryClient = useQueryClient();
+	const { accountId } = useRuntimeSession();
+	const queryKey = ["auto-lock-timeout", accountId];
+	const timeout = useQuery({
+		queryKey,
+		queryFn: () => client.inactivityTimeout(accountId ?? ""),
+		enabled: accountId !== null,
 	});
-	const selectedTimeout = String(
-		autoLockTimeoutQuery.data ?? DEFAULT_AUTO_LOCK_TIMEOUT_MS,
-	);
-
-	const handleTimeoutChange = async (value: string) => {
-		const timeoutMs = Number.parseInt(value, 10);
-		await storage.storeAutoLockTimeout(timeoutMs);
-		toast.success(m.settings_auto_lock_toast_updated());
-	};
+	const change = useMutation({
+		mutationFn: (timeoutMs: number) =>
+			client.setInactivityTimeout(accountId ?? "", timeoutMs),
+		onSuccess: (timeoutMs) => {
+			queryClient.setQueryData(queryKey, timeoutMs);
+			toast.success(m.settings_auto_lock_toast_updated());
+		},
+		onError: (error) => toast.error(errorText(error)),
+	});
 
 	const getOptionLabel = (option: (typeof AUTO_LOCK_OPTIONS)[number]) => {
 		if (option.unit === "never") {
@@ -59,9 +66,9 @@ export function AutoLockSettings() {
 
 	return (
 		<Select
-			value={autoLockTimeoutQuery.isLoading ? undefined : selectedTimeout}
-			onValueChange={handleTimeoutChange}
-			disabled={autoLockTimeoutQuery.isLoading}
+			value={timeout.data === undefined ? "" : String(timeout.data)}
+			onValueChange={(value) => change.mutate(Number(value))}
+			disabled={timeout.data === undefined || change.isPending}
 		>
 			<SelectTrigger className="w-full sm:w-45">
 				<SelectValue />

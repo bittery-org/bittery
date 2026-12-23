@@ -1,0 +1,316 @@
+import type { BrowserContext, Page } from "@playwright/test";
+import {
+	expect,
+	generateTestUser,
+	signIn,
+	signUp,
+	type TestUser,
+	test,
+} from "../fixtures/auth";
+import { uiText } from "../fixtures/messages";
+import {
+	createItem,
+	createVault,
+	gotoRoute,
+	itemRow,
+	openVault,
+	unlock,
+	VAULT_READY_TIMEOUT_MS,
+} from "../fixtures/vault";
+
+/** Tabs of one browser share the local data, and each has its own keys and Session. */
+
+const TEST_BUDGET_MS = 180000;
+const MINUTE_MS = 60_000;
+
+let user: TestUser;
+let vaultId: string;
+
+test.beforeAll(async ({ browser }) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	const context = await browser.newContext();
+	try {
+		const page = await context.newPage();
+		user = await signUp(page, generateTestUser());
+		vaultId = await createVault(page, "Shared by tabs");
+	} finally {
+		await context.close();
+	}
+});
+
+/** Another tab of the browser that `context` stands for, unlocked and on the Vault. */
+async function openTab(context: BrowserContext): Promise<Page> {
+	const tab = await context.newPage();
+	await tab.goto("/home");
+	await unlock(tab, user.password);
+	await openVault(tab, vaultId);
+	return tab;
+}
+
+async function signedInTab(context: BrowserContext): Promise<Page> {
+	const tab = await context.newPage();
+	await signIn(tab, user);
+	await openVault(tab, vaultId);
+	return tab;
+}
+
+function createLogin(page: Page, title: string): Promise<string> {
+	return createItem(page, "login", async (sheet) => {
+		await sheet.locator("#title").fill(title);
+		await sheet.locator("#username").fill("somebody");
+	});
+}
+
+/** Moves the clock of a tab, for the page and for Core in its Worker. */
+async function advanceClock(tabs: Page[], milliseconds: number): Promise<void> {
+	const advance = (by: number) => {
+		const now = Date.now.bind(Date);
+		Date.now = () => now() + by;
+	};
+	for (const tab of tabs) {
+		await tab.evaluate(advance, milliseconds);
+		for (const worker of tab.workers())
+			await worker.evaluate(advance, milliseconds);
+	}
+}
+
+async function setHidden(tab: Page, hidden: boolean): Promise<void> {
+	await tab.evaluate((hidden) => {
+		Object.defineProperty(document, "visibilityState", {
+			configurable: true,
+			get: () => (hidden ? "hidden" : "visible"),
+		});
+		document.dispatchEvent(new Event("visibilitychange"));
+	}, hidden);
+}
+
+/** Calls the Runtime of a page the way the app does. */
+function runtime<T>(tab: Page, method: string, ...args: unknown[]): Promise<T> {
+	return tab.evaluate(
+		async ({ method, args }) => {
+			const path = "/src/lib/crypto.ts";
+			const { runtimeClient } = await import(/* @vite-ignore */ path);
+			return runtimeClient[method](...args);
+		},
+		{ method, args },
+	);
+}
+
+const accountId = (tab: Page) => runtime<string>(tab, "resolveAccount");
+
+/** Needs a Session that the Server still accepts. */
+const deviceList = async (tab: Page) =>
+	runtime<{ id: string; isCurrentSession: boolean }[]>(
+		tab,
+		"readDeviceSessions",
+		{ accountId: await accountId(tab) },
+	);
+
+const notice = (tab: Page) => tab.getByTestId("session-ended-notice");
+
+async function lockInMenu(tab: Page): Promise<void> {
+	await tab.getByTestId("user-menu").click();
+	await tab.getByTestId("lock-button").click();
+}
+
+const onLockScreen = (tab: Page) =>
+	expect(tab.locator("#password")).toBeVisible({
+		timeout: VAULT_READY_TIMEOUT_MS,
+	});
+
+test("two tabs edit side by side, count as one device and lock together", async ({
+	context,
+}) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	const sent: string[] = [];
+	context.on("request", (request) => {
+		const { pathname } = new URL(request.url());
+		if (request.method() === "PUT" && pathname.includes("/items/"))
+			sent.push(pathname);
+	});
+	const first = await signedInTab(context);
+	const second = await openTab(context);
+
+	const [fromFirst, fromSecond] = await Promise.all([
+		createLogin(first, "From the first tab"),
+		createLogin(second, "From the second tab"),
+	]);
+	for (const tab of [first, second]) {
+		await expect(itemRow(tab, "From the first tab")).toBeVisible();
+		await expect(itemRow(tab, "From the second tab")).toBeVisible();
+		await expect(notice(tab)).toBeHidden();
+	}
+	await expect
+		.poll(() => [...sent].sort())
+		.toEqual(
+			[fromFirst, fromSecond]
+				.map((id) => `/api/v1/vaults/${vaultId}/items/${id}`)
+				.sort(),
+		);
+
+	const devices = await deviceList(second);
+	expect(devices.filter((device) => device.isCurrentSession)).toHaveLength(1);
+	// One is the browser that signed up, the other is this one with its two tabs.
+	expect(devices).toHaveLength(2);
+
+	const vaultPage = second.url();
+	await lockInMenu(first);
+	await Promise.all([onLockScreen(first), onLockScreen(second)]);
+	await unlock(second, user.password);
+	await second.waitForURL(vaultPage);
+	await expect(itemRow(second, "From the first tab")).toBeVisible({
+		timeout: VAULT_READY_TIMEOUT_MS,
+	});
+	await onLockScreen(first);
+});
+
+test("a duplicated tab gets a Session of its own", async ({ context }) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	const original = await signedInTab(context);
+	const [copy] = await Promise.all([
+		context.waitForEvent("page"),
+		original.evaluate(() => void window.open("/home")),
+	]);
+	await unlock(copy, user.password);
+	await openVault(copy, vaultId);
+
+	await deviceList(original);
+	await deviceList(copy);
+	await expect(notice(original)).toBeHidden();
+	await expect(notice(copy)).toBeHidden();
+});
+
+test("a revoked Session keeps the page, and its changes are sent after the password", async ({
+	context,
+	browser,
+}) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	const page = await signedInTab(context);
+	const otherContext = await browser.newContext();
+	try {
+		const other = await signedInTab(otherContext);
+		const current = await deviceList(page);
+		await runtime(other, "revokeDeviceSession", {
+			accountId: await accountId(other),
+			sessionId: current.find((device) => device.isCurrentSession)?.id,
+		});
+
+		await expect(notice(page)).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+		await createLogin(page, "Written without a Session");
+		await expect(itemRow(other, "Written without a Session")).toHaveCount(0);
+		// The notice is enough, so what the Server refuses adds no message of its own.
+		await expect(
+			page.locator('[data-sonner-toast][data-type="error"]'),
+		).toHaveCount(0);
+
+		const url = page.url();
+		await notice(page).getByRole("button").press("Enter");
+		const dialog = page.getByTestId("session-ended-dialog");
+		const password = dialog.locator("#session-ended-password");
+		await expect(password).toBeFocused();
+		await password.fill(`${user.password} wrong`);
+		await password.press("Enter");
+		await expect(dialog.getByRole("alert")).toBeVisible({
+			timeout: VAULT_READY_TIMEOUT_MS,
+		});
+		await password.fill(user.password);
+		await password.press("Enter");
+
+		await expect(notice(page)).toBeHidden({ timeout: VAULT_READY_TIMEOUT_MS });
+		await expect(dialog).toBeHidden();
+		expect(page.url()).toBe(url);
+		await expect(itemRow(page, "Written without a Session")).toBeVisible();
+		await expect(itemRow(other, "Written without a Session")).toBeVisible({
+			timeout: VAULT_READY_TIMEOUT_MS,
+		});
+	} finally {
+		await otherContext.close();
+	}
+});
+
+test("activity in one tab keeps both open, and without any both lock", async ({
+	context,
+}) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	const first = await signedInTab(context);
+	await gotoRoute(
+		first,
+		"/settings",
+		first.getByTestId("settings-tab-security"),
+	);
+	await first.getByTestId("settings-tab-security").click();
+	await first.getByRole("tabpanel").getByRole("combobox").click();
+	await first
+		.getByRole("option", {
+			name: uiText("settings_auto_lock_option_minutes_single", { count: 1 }),
+			exact: true,
+		})
+		.click();
+	await expect
+		.poll(async () =>
+			runtime(first, "inactivityTimeout", await accountId(first)),
+		)
+		.toBe(MINUTE_MS);
+	const second = await openTab(context);
+
+	for (let round = 0; round < 3; round += 1) {
+		await advanceClock([first, second], 0.7 * MINUTE_MS);
+		await second.mouse.move(200 + round * 10, 200);
+		await runtime(first, "recheckDevice");
+	}
+	await expect(first.getByTestId("user-menu")).toBeVisible();
+	await expect(second.getByTestId("user-menu")).toBeVisible();
+
+	await advanceClock([first, second], 1.1 * MINUTE_MS);
+	await Promise.all([onLockScreen(first), onLockScreen(second)]);
+});
+
+test("a tab that slept past the time shows nothing when it comes back", async ({
+	context,
+}) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	const page = await signedInTab(context);
+	await setHidden(page, true);
+	await expect(page.locator("body")).toHaveCSS("opacity", "0");
+	// What every frame shows from the return until the lock screen is there.
+	await page.evaluate(() => {
+		const shown: string[] = [];
+		Object.assign(window, { shown });
+		const look = () => {
+			const app = document.querySelector('[data-testid="user-menu"]');
+			if (app !== null && getComputedStyle(document.body).opacity !== "0")
+				shown.push(document.body.innerText);
+			requestAnimationFrame(look);
+		};
+		look();
+	});
+	await advanceClock([page], 11 * MINUTE_MS);
+	await setHidden(page, false);
+	await onLockScreen(page);
+	await expect(page.locator("body")).toHaveCSS("opacity", "1");
+	expect(
+		await page.evaluate(() => (window as unknown as { shown: string[] }).shown),
+	).toEqual([]);
+});
+
+test("a tab that slept through a log out starts again without the Account", async ({
+	context,
+}) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	const first = await signedInTab(context);
+	const second = await openTab(context);
+	await first.getByTestId("user-menu").click();
+	await first.getByTestId("sign-out-button").click();
+	await first.getByTestId("log-out-confirm").click();
+	for (const tab of [first, second])
+		await expect(tab.locator("#secretKey")).toBeVisible({
+			timeout: VAULT_READY_TIMEOUT_MS,
+		});
+	expect(
+		await second.evaluate(() =>
+			[...Object.keys(localStorage), ...Object.keys(sessionStorage)].filter(
+				(key) => key.includes(":account:"),
+			),
+		),
+	).toEqual([]);
+});

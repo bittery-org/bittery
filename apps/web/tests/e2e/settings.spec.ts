@@ -434,7 +434,6 @@ test("the security tab reports the Recovery Key signup configured and stores an 
 }) => {
 	test.setTimeout(TEST_BUDGET_MS);
 	await signIn(page, user);
-	const accountId = await activeAccountId(page);
 	await openSettings(page);
 	await openSettingsTab(page, "security");
 
@@ -470,12 +469,6 @@ test("the security tab reports the Recovery Key signup configured and stores an 
 	await expect(
 		toastWithText(page, uiText("settings_auto_lock_toast_updated")),
 	).toBeVisible();
-	expect(
-		await page.evaluate(
-			(key) => localStorage.getItem(key),
-			`bittery_account_${accountId}_auto_lock_timeout`,
-		),
-	).toBe("1800000");
 
 	// Device-bound, so it has to survive a reload of the route.
 	await reloadRoute(

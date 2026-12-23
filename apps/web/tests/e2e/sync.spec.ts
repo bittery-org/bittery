@@ -472,6 +472,7 @@ test("Lock releases the held stream and real Quick Unlock resumes live reception
 	await openSharedVault(writer, seedTitle);
 	await openSharedVault(reader, seedTitle);
 	await waitForStream(readerSync);
+	const lockedVault = new URL(reader.url()).pathname;
 	await reader.evaluate(async () => {
 		const modulePath = "/src/lib/crypto.ts";
 		const { runtimeClient } = await import(/* @vite-ignore */ modulePath);
@@ -494,8 +495,6 @@ test("Lock releases the held stream and real Quick Unlock resumes live reception
 	await waitForItemAuthority(writer, itemId);
 	expect(readerSync.snapshot().active).toEqual([]);
 	expect(readerSync.snapshot().opened).toBe(afterLock.opened);
-	const lockedVault = new URL(reader.url()).pathname;
-	await reader.getByTestId("vault-unlock-button").click();
 	await expect(
 		reader.getByRole("button", { name: "Unlock Vault", exact: true }),
 	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });

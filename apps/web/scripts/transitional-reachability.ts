@@ -156,11 +156,6 @@ export const TRANSITIONAL_SURFACE: readonly TransitionalEntry[] = [
 	{ module: HOOKS, symbol: "useCoreContext", kind: "platform" },
 	{ module: HOOKS, symbol: "usePlatformCrypto", kind: "platform" },
 	{ module: HOOKS, symbol: "useQueryInvalidator", kind: "platform" },
-	{
-		module: `${HOOKS}/services/autolock-web`,
-		symbol: "createWebAutolockService",
-		kind: "platform",
-	},
 	{ module: "@bittery/sync", symbol: "useSyncCapability", kind: "platform" },
 	{
 		module: "@bittery/sync",
