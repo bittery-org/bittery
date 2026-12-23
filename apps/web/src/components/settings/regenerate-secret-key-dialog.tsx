@@ -6,8 +6,10 @@ import { NewKeyDialog } from "./new-key-dialog";
 
 export function RegenerateSecretKeyDialog({
 	accountId,
+	onChanged,
 }: {
 	accountId: string;
+	onChanged: () => void;
 }) {
 	const { m } = useI18n();
 
@@ -59,6 +61,7 @@ export function RegenerateSecretKeyDialog({
 			destructive
 			downloadKit={downloadKit}
 			testId="regenerate-secret-key-dialog"
+			onChanged={onChanged}
 			texts={{
 				trigger: m.settings_secret_key_regenerate_trigger(),
 				title: m.settings_secret_key_regenerate_title(),
@@ -75,7 +78,7 @@ export function RegenerateSecretKeyDialog({
 				displayNotice: (
 					<>
 						<strong>{m.settings_secret_key_regenerate_important()}</strong>{" "}
-						{m.settings_secret_key_regenerate_display_recovery_key_notice()}
+						{m.settings_common_recovery_key_ends()}
 					</>
 				),
 				copyLabel: m.settings_secret_key_regenerate_copy_label(),

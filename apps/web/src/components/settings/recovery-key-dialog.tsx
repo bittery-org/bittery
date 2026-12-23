@@ -7,13 +7,18 @@ import { downloadRecoveryKit } from "@/lib/recovery-kit";
 import { useI18n } from "@/providers/i18n-provider";
 import { NewKeyDialog } from "./new-key-dialog";
 
-/** Sets up the first Recovery Key, or replaces the one the Account has. */
+/**
+ * Sets up a Recovery Key, or replaces the one the Account has. With `onClose` it opens by itself, as an
+ * offer after a change that ended the last Recovery Key.
+ */
 export function RecoveryKeyDialog({
 	accountId,
-	replace,
+	replace = false,
+	onClose,
 }: {
 	accountId: string;
-	replace: boolean;
+	replace?: boolean;
+	onClose?: () => void;
 }) {
 	const { m } = useI18n();
 
@@ -101,11 +106,15 @@ export function RecoveryKeyDialog({
 			icon={<Shield className="mr-2 h-4 w-4" />}
 			downloadKit={downloadKit}
 			testId="setup-recovery-key-dialog"
+			onClose={onClose}
 			texts={{
 				...common,
 				trigger: m.settings_recovery_key_setup_trigger(),
 				title: m.settings_recovery_key_setup_title(),
-				description: m.settings_recovery_key_setup_description(),
+				description: onClose
+					? m.settings_recovery_key_offer_description()
+					: m.settings_recovery_key_setup_description(),
+				later: onClose && m.settings_recovery_key_offer_later(),
 				generate: m.settings_recovery_key_setup_action_generate(),
 				displayTitle: m.settings_recovery_key_setup_display_title(),
 				displayKeyLabel: m.settings_recovery_key_setup_display_key_label(),

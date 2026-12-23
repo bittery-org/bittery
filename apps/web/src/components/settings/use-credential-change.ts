@@ -17,8 +17,14 @@ interface CredentialChangeTexts {
 	unknown: string;
 }
 
-/** Sends one credential change and tells the person what became of it. Answers whether it was made. */
-export function useCredentialChange(texts: CredentialChangeTexts) {
+/**
+ * Sends one credential change and tells the person what became of it. Answers whether it was made.
+ * `onChanged` runs if the Account is open afterwards.
+ */
+export function useCredentialChange(
+	texts: CredentialChangeTexts,
+	onChanged?: () => void,
+) {
 	const { m } = useI18n();
 	const runtime = useRuntimeClient();
 	const queryClient = useQueryClient();
@@ -35,6 +41,7 @@ export function useCredentialChange(texts: CredentialChangeTexts) {
 			else toast.warning(m.settings_common_toast_changed_unlock_again());
 			// Most changes remove the Recovery Key, which Settings reads from the Server.
 			void queryClient.invalidateQueries();
+			if (unlocked) onChanged?.();
 			return true;
 		} catch (error) {
 			if (mayHaveBeenApplied(error)) setNotice(texts.unknown);

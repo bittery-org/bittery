@@ -33,8 +33,7 @@ import {
  *    signs in with what the previous one left behind.
  *  - Changing the email, the password or the Secret Key all clear the account's
  *    Recovery Key server-side, so the "Recovery Key is configured" assertion has
- *    to come before any of them - after one of them the Security tab renders
- *    `SetupRecoveryKeyDialog` instead.
+ *    to come before any of them. After each one the page offers a new one.
  *  - Regenerating the Secret Key signs every *other* session out, so the device
  *    test has to come before it.
  *  - Deleting the account destroys it, so it is last.
@@ -175,6 +174,11 @@ function recordApiUnauthorized(page: Page): string[] {
 			unauthorized.push(`${response.request().method()} ${pathname}`);
 	});
 	return unauthorized;
+}
+
+/** The dialog that a change of the email, the master password or the Secret Key opens by itself. */
+function recoveryKeyOffer(page: Page) {
+	return page.getByTestId("setup-recovery-key-dialog");
 }
 
 /** The Account menu in the sidebar footer names the signed-in User. */
@@ -523,6 +527,10 @@ test("changing the email re-keys the account and the new address is what signs i
 	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 
 	user = { ...user, email: newEmail };
+	await recoveryKeyOffer(page)
+		.getByRole("button", { name: uiText("settings_recovery_key_offer_later") })
+		.click();
+	await expect(recoveryKeyOffer(page)).toBeHidden();
 	// This device stays signed in and shows the new address.
 	await expect(
 		page.getByRole("tabpanel").getByText(newEmail, { exact: true }),
@@ -589,6 +597,30 @@ test("changing the master password keeps this device open and replaces the old o
 
 	const previousPassword = user.password;
 	user = { ...user, password: newPassword };
+
+	const offer = recoveryKeyOffer(page);
+	await offer.locator("#currentPassword").fill(newPassword);
+	await offer
+		.getByRole("button", {
+			name: uiText("settings_recovery_key_setup_action_generate"),
+		})
+		.click();
+	await expect(offer.getByTestId("new-key-value")).toHaveText(/^R1-/, {
+		timeout: VAULT_READY_TIMEOUT_MS,
+	});
+	await offer.locator('input[type="checkbox"]').check();
+	await offer
+		.getByRole("button", {
+			name: uiText("settings_recovery_key_setup_action_confirm"),
+		})
+		.click();
+	await expect(offer).toBeHidden({ timeout: VAULT_READY_TIMEOUT_MS });
+	await expect(
+		page
+			.getByRole("tabpanel")
+			.getByText(uiText("settings_security_recovery_key_configured")),
+	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+
 	await gotoRoute(page, "/vaults", page.getByTestId("vault-nav-link").first());
 	await reloadRoute(
 		page,

@@ -85,6 +85,8 @@ function SettingsPage() {
 		runtimeSession.state === "unlocked" ? runtimeSession.accountId : null;
 	const activeDeletionTarget =
 		activeRuntimeAccountDeletionTarget(runtimeSession);
+	const [isRecoveryKeyOffered, setIsRecoveryKeyOffered] = useState(false);
+	const offerRecoveryKey = () => setIsRecoveryKeyOffered(true);
 	const [isImportDialogOpen, setIsImportDialogOpen] = useState(false);
 	const [isExportDialogOpen, setIsExportDialogOpen] = useState(false);
 	const [deletionGesture, dispatchDeletionGesture] = useReducer(
@@ -209,6 +211,7 @@ function SettingsPage() {
 											<ChangeEmailDialog
 												accountId={accountId}
 												currentEmail={identity.email}
+												onChanged={offerRecoveryKey}
 											/>
 										)}
 									</div>
@@ -265,7 +268,12 @@ function SettingsPage() {
 											</p>
 										</div>
 									</div>
-									{accountId && <ChangePasswordDialog accountId={accountId} />}
+									{accountId && (
+										<ChangePasswordDialog
+											accountId={accountId}
+											onChanged={offerRecoveryKey}
+										/>
+									)}
 								</div>
 							</div>
 
@@ -286,7 +294,10 @@ function SettingsPage() {
 										</div>
 									</div>
 									{accountId && (
-										<RegenerateSecretKeyDialog accountId={accountId} />
+										<RegenerateSecretKeyDialog
+											accountId={accountId}
+											onChanged={offerRecoveryKey}
+										/>
 									)}
 								</div>
 							</div>
@@ -594,6 +605,12 @@ function SettingsPage() {
 				</TabsContent>
 			</Tabs>
 
+			{accountId && isRecoveryKeyOffered && (
+				<RecoveryKeyDialog
+					accountId={accountId}
+					onClose={() => setIsRecoveryKeyOffered(false)}
+				/>
+			)}
 			<VaultExportDialog
 				open={isExportDialogOpen}
 				onOpenChange={setIsExportDialogOpen}

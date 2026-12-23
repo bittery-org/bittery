@@ -109,3 +109,19 @@ test("an unknown outcome keeps the key on screen and can be repeated", async () 
 	await press(CONFIRM);
 	expect(screen.queryByRole("dialog")).toBeNull();
 });
+
+test("an offered Recovery Key opens by itself and can wait", async () => {
+	let closed = 0;
+	render(
+		<QueryClientProvider client={new QueryClient()}>
+			<RecoveryKeyDialog accountId="account-a" onClose={() => closed++} />
+		</QueryClientProvider>,
+	);
+	expect(screen.getByRole("dialog").textContent).toContain(
+		"settings_recovery_key_offer_description",
+	);
+	await press("settings_recovery_key_offer_later");
+	expect(closed).toBe(1);
+	expect(screen.queryByRole("dialog")).toBeNull();
+	expect(calls).toEqual(["discard"]);
+});

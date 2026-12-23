@@ -21,20 +21,25 @@ import { useCredentialChange } from "./use-credential-change";
 export function ChangeEmailDialog({
 	accountId,
 	currentEmail,
+	onChanged,
 }: {
 	accountId: string;
 	currentEmail: string;
+	onChanged: () => void;
 }) {
 	const { m } = useI18n();
 	const [open, setOpen] = useState(false);
 	const [newEmail, setNewEmail] = useState("");
 	const [confirmEmail, setConfirmEmail] = useState("");
 	const [currentPassword, setCurrentPassword] = useState("");
-	const { change, isChanging, notice, clearNotice } = useCredentialChange({
-		changed: m.settings_change_email_dialog_toast_updated(),
-		refused: m.settings_change_email_dialog_toast_update_failed(),
-		unknown: m.settings_change_email_dialog_unknown(),
-	});
+	const { change, isChanging, notice, clearNotice } = useCredentialChange(
+		{
+			changed: m.settings_change_email_dialog_toast_updated(),
+			refused: m.settings_change_email_dialog_toast_update_failed(),
+			unknown: m.settings_change_email_dialog_unknown(),
+		},
+		onChanged,
+	);
 
 	const handleOpenChange = (nextOpen: boolean) => {
 		if (isChanging) return;
@@ -136,7 +141,7 @@ export function ChangeEmailDialog({
 					<div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 dark:border-amber-900 dark:bg-amber-950/30">
 						<p className="text-amber-700 text-xs dark:text-amber-300">
 							<strong>{m.settings_common_warning()}</strong>{" "}
-							{m.settings_change_email_dialog_warning_recovery_key_reset()}
+							{m.settings_common_recovery_key_ends()}
 						</p>
 					</div>
 					<DialogFooter>

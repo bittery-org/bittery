@@ -18,17 +18,26 @@ import { SecretInput } from "@/components/secret-input";
 import { useI18n } from "@/providers/i18n-provider";
 import { useCredentialChange } from "./use-credential-change";
 
-export function ChangePasswordDialog({ accountId }: { accountId: string }) {
+export function ChangePasswordDialog({
+	accountId,
+	onChanged,
+}: {
+	accountId: string;
+	onChanged: () => void;
+}) {
 	const { m } = useI18n();
 	const [open, setOpen] = useState(false);
 	const [currentPassword, setCurrentPassword] = useState("");
 	const [newPassword, setNewPassword] = useState("");
 	const [confirmPassword, setConfirmPassword] = useState("");
-	const { change, isChanging, notice, clearNotice } = useCredentialChange({
-		changed: m.settings_change_password_dialog_toast_changed(),
-		refused: m.settings_change_password_dialog_toast_change_failed(),
-		unknown: m.settings_change_password_dialog_unknown(),
-	});
+	const { change, isChanging, notice, clearNotice } = useCredentialChange(
+		{
+			changed: m.settings_change_password_dialog_toast_changed(),
+			refused: m.settings_change_password_dialog_toast_change_failed(),
+			unknown: m.settings_change_password_dialog_unknown(),
+		},
+		onChanged,
+	);
 
 	const handleOpenChange = (nextOpen: boolean) => {
 		if (isChanging) return;
@@ -121,7 +130,7 @@ export function ChangePasswordDialog({ accountId }: { accountId: string }) {
 					<div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 dark:border-amber-900 dark:bg-amber-950/30">
 						<p className="text-amber-700 text-xs dark:text-amber-300">
 							<strong>{m.settings_common_warning()}</strong>{" "}
-							{m.settings_change_password_dialog_warning_recovery_key_setup()}
+							{m.settings_common_recovery_key_ends()}
 						</p>
 					</div>
 					<DialogFooter>

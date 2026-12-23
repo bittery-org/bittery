@@ -42,6 +42,8 @@ interface NewKeyTexts {
 	changed: string;
 	refused: string;
 	unknown: string;
+	/** The way out of a dialog that nobody opened. */
+	later?: string;
 }
 
 /**
@@ -56,6 +58,8 @@ export function NewKeyDialog({
 	destructive = false,
 	downloadKit,
 	testId,
+	onChanged,
+	onClose,
 }: {
 	accountId: string;
 	kind: PrepareAccountKeyInput["kind"];
@@ -64,16 +68,22 @@ export function NewKeyDialog({
 	destructive?: boolean;
 	downloadKit: (key: string) => Promise<void>;
 	testId: string;
+	/** Runs if the Account is open with the new key. */
+	onChanged?: () => void;
+	/** Set, the dialog is open from the start and has no button of its own. */
+	onClose?: () => void;
 }) {
 	const { m } = useI18n();
 	const runtime = useRuntimeClient();
-	const [open, setOpen] = useState(false);
+	const [open, setOpen] = useState(onClose !== undefined);
 	const [currentPassword, setCurrentPassword] = useState("");
 	const [isPreparing, setIsPreparing] = useState(false);
 	const [newKey, setNewKey] = useState<string | null>(null);
 	const [hasAcknowledged, setHasAcknowledged] = useState(false);
-	const { change, isChanging, notice, clearNotice } =
-		useCredentialChange(texts);
+	const { change, isChanging, notice, clearNotice } = useCredentialChange(
+		texts,
+		onChanged,
+	);
 
 	const handleOpenChange = (nextOpen: boolean) => {
 		if (isPreparing || isChanging) return;
@@ -82,7 +92,9 @@ export function NewKeyDialog({
 		setNewKey(null);
 		setHasAcknowledged(false);
 		clearNotice();
-		if (!nextOpen) void runtime.discardAccountSetup().catch(() => undefined);
+		if (nextOpen) return;
+		void runtime.discardAccountSetup().catch(() => undefined);
+		onClose?.();
 	};
 
 	const handleGenerate = async (event: FormEvent) => {
@@ -114,12 +126,14 @@ export function NewKeyDialog({
 
 	return (
 		<Dialog open={open} onOpenChange={handleOpenChange}>
-			<DialogTrigger asChild>
-				<Button variant="outline">
-					{icon}
-					{texts.trigger}
-				</Button>
-			</DialogTrigger>
+			{!onClose && (
+				<DialogTrigger asChild>
+					<Button variant="outline">
+						{icon}
+						{texts.trigger}
+					</Button>
+				</DialogTrigger>
+			)}
 			<DialogContent className="sm:max-w-md" data-testid={testId}>
 				{newKey === null ? (
 					<form onSubmit={handleGenerate}>
@@ -155,7 +169,7 @@ export function NewKeyDialog({
 								variant="outline"
 								onClick={() => handleOpenChange(false)}
 							>
-								{m.settings_common_action_cancel()}
+								{texts.later ?? m.settings_common_action_cancel()}
 							</Button>
 							<Button
 								type="submit"
