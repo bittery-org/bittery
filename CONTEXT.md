@@ -82,7 +82,7 @@ Replacing a vault key and re-encrypting the whole vault under the new one, so so
 _Avoid_: re-key, key refresh
 
 **Rotation plan**:
-A short-lived, server-recorded intention to perform Key rotation. It fixes the initiating User, reason, affected Vault, expected key version and Member set so the completed rotation can be rejected if its security assumptions have gone stale.
+A short-lived, server-recorded intention to perform Key rotation. It fixes the initiating User, affected Vault, expected key version and Member set so the completed rotation can be rejected if its security assumptions have gone stale.
 _Avoid_: rotation request, rotation draft, pending rotation
 
 ### Vault contents
@@ -216,7 +216,7 @@ A user who belongs to a team, or a user granted access to a particular vault. Al
 _Avoid_: collaborator, participant, user
 
 **Member departure**:
-A Member ceasing to belong to a Team, either by leaving voluntarily or by being removed by an authorised Member. Departure includes the required loss-of-access consequences for that Member.
+A Member ceasing to belong to a Team, either by leaving voluntarily or by being removed by an authorised Member. Access ends at once; the Vaults they shared are then due for Key rotation.
 _Avoid_: removal (when the departure is voluntary), leave (when the departure is administrative), membership change
 
 **Role**:

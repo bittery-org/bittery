@@ -29,6 +29,7 @@ Finished tickets and older specifications are in Git under the tag `planning-arc
 | Moving to another Account | Copies the Item, checks the copy, then moves the original to the Trash. |
 | Damaged local data | "Reset local data" and a fresh Sync. There is no export of unsent changes. |
 | Sharing | The recipient's key is verified out of band before the first share. No trust on first use. |
+| Losing access | Leaving or being removed takes effect at once. An owner or admin who stays then replaces the Vault key ([ADR 0013](../../docs/adr/0013-rotation-plans-coordinate-vault-key-rotation.md)). |
 | Passkeys | The counter is stored locally before an assertion is released. |
 | Travel mode | Hidden Vaults lose keys, cached data and projections on the device. Only encrypted pending work stays. Desktop does not wait for the Extension, and an unreadable policy keeps the previous one. |
 | Biometrics | Local unlock only ([ADR 0015](../../docs/adr/0015-keep-biometric-unlock-local.md)). |
@@ -40,8 +41,8 @@ Finished tickets and older specifications are in Git under the tag `planning-arc
 
 1. Done: a green build with fast tests, and current dependencies.
 2. Review fixes and a simpler Core: [123](issues/123-server-review-fixes.md), [124](issues/124-simplify-core.md)
-3. Web: [118](issues/118-web-vault-writes-through-runtime.md), [119](issues/119-runtime-invitation-link-response.md),
-   [117](issues/117-runtime-team-avatar.md), [107](issues/107-runtime-recipient-provisioning-and-rotation.md),
+3. Web: [118](issues/118-web-vault-writes-through-runtime.md), [119](issues/119-runtime-invitation-link-response.md), [132](issues/132-existing-users-join-a-team.md),
+   [117](issues/117-runtime-team-avatar.md), [107](issues/107-remove-members-and-replace-keys.md),
    [116](issues/116-runtime-owned-signup-and-recovery.md), [115](issues/115-runtime-key-material-ceremonies.md),
    [121](issues/121-web-two-tabs.md), [122](issues/122-web-auto-lock.md), [130](issues/130-web-errors-and-return.md), [114](issues/114-web-legacy-client-removal.md)
 4. Desktop: [66](issues/66-desktop-cutover.md), [73](issues/73-desktop-acceptance.md)

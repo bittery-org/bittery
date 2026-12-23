@@ -19,16 +19,16 @@ and 30,000 lines. The maintainer agreed to the product changes on 2026-12-23; th
 
 Each step leaves the tree green and goes through Core, bindings, TypeScript, hosts, Server and tests.
 
-1. Delete dead code and the unused native bindings. They return with 128 in a much smaller form.
-   Removing an Account or all local data deletes the list of Accounts last, so an interrupted removal
-   can be finished after a restart.
-2. Make Key rotation safe for work accepted before it (with 123).
+1. Done: dead code and the unused native bindings are gone. They return with 128 in a much smaller form.
+2. Make Key rotation safe for work accepted before it (with 123), and make leaving a Team one request, as
+   [ADR 0013](../../../docs/adr/0013-rotation-plans-coordinate-vault-key-rotation.md) describes. This deletes
+   the durable rotation attempts and the six rotation Operations.
 3. Replace recovery export and repair with "Reset local data".
 4. Remove the durable cross-Account Move.
 5. Move Items without uploading their files again.
 6. Vault images as one request.
 7. Share links online only.
-8. Rotation as one online command, then 107.
+8. 107, with rotation as one online command.
 9. The new store.
 10. The worker, the error rule and request deadlines.
 11. The Session object and the new Lock.
