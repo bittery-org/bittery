@@ -5,8 +5,10 @@ Blocked by: none
 
 `UpdateVault` and `DeleteVault` exist in Core. Add the client methods and hooks, plus an online-only
 `ConvertVaultType` command; conversion needs no key rotation. Callers: `routes/_app/vaults/route.tsx`
-and `vaults/$vaultId/index.tsx`. Also switch the device-setup dialog to Core `DeviceSetup`.
+and `vaults/$vaultId/index.tsx`.
+
+Hide "Set up another device" on Web and Desktop: no app reads its QR code until 128 brings it back.
 
 ## Done when
 
-`vaults.spec.ts` passes for rename, image, delete and conversion, and device setup shows its QR code.
+`vaults.spec.ts` passes for rename, image, delete and conversion.

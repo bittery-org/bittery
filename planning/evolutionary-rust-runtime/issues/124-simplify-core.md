@@ -20,6 +20,8 @@ and 30,000 lines. The maintainer agreed to the product changes on 2026-12-23; th
 Each step leaves the tree green and goes through Core, bindings, TypeScript, hosts, Server and tests.
 
 1. Delete dead code and the unused native bindings. They return with 128 in a much smaller form.
+   Removing an Account or all local data deletes the list of Accounts last, so an interrupted removal
+   can be finished after a restart.
 2. Make Key rotation safe for work accepted before it (with 123).
 3. Replace recovery export and repair with "Reset local data".
 4. Remove the durable cross-Account Move.

@@ -8,4 +8,6 @@ in, unlocks with biometrics and reads Items offline; then editing, attachments, 
 then autofill and passkeys. The tag `tauri-mobile-final` has the Kotlin credential provider and its
 domain matching vectors, the NDK build script and the linker flags for 16 KB memory pages.
 
+The app also reads the device-setup QR code, and Web and Desktop show that entry again (hidden by 118).
+
 Before work starts, fix the scope of the first version and the screen design.
