@@ -39,7 +39,7 @@ export interface WebRuntimeWorkerDeps {
 	/** The combined WASM module. The host supplies it; only it may import the bindings. */
 	loadWasm(): Promise<RuntimeWasm>;
 	/** Who this client is on the Server. The host reads it; the Worker cannot. */
-	authClient?: RuntimeAuthClientConfig;
+	authClient: RuntimeAuthClientConfig;
 	/** The Crypto channel, or none. Ticket 22 deletes this branch. */
 	crypto?: WorkerChannelService;
 	/** Test-only substitution; production proves the actual Worker-global timer. */
@@ -148,7 +148,7 @@ export function serveWebRuntimeWorker(
 				? {}
 				: { deviceTimerLivenessProbe: deps.deviceTimerLivenessProbe }),
 			loadWasm: deps.loadWasm,
-			...(deps.authClient === undefined ? {} : { authClient: deps.authClient }),
+			authClient: deps.authClient,
 		}),
 	});
 }

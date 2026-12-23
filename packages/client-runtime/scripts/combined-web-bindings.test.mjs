@@ -8,11 +8,11 @@ import { runInNewContext } from "node:vm";
 import { Worker } from "node:worker_threads";
 import { takeFullOwnedUint8ArrayIntrinsic } from "../src/binary-intrinsics.ts";
 import {
-	timerProbeRuntime,
 	unavailableDownloadSink,
 	unavailableUploadSource,
 	unavailableVaultImageArtifact,
 	unavailableVaultImageSource,
+	webRuntime,
 } from "./combined-web-bindings.fixture.mjs";
 
 const scriptRoot = dirname(fileURLToPath(import.meta.url));
@@ -30,12 +30,12 @@ test("authenticated WASM construction leaves callback-liveness probing to the tr
 	const originalSetTimeout = globalThis.setTimeout;
 	try {
 		globalThis.setTimeout = undefined;
-		const missing = timerProbeRuntime(bindings);
+		const missing = webRuntime(bindings);
 		missing.free();
 		globalThis.setTimeout = () => {
 			throw new Error("timer rejected");
 		};
-		const throwing = timerProbeRuntime(bindings);
+		const throwing = webRuntime(bindings);
 		throwing.free();
 	} finally {
 		globalThis.setTimeout = originalSetTimeout;
@@ -216,7 +216,8 @@ test("one WebAssembly module exposes crypto and the Client Runtime", async () =>
 	);
 	assert.equal(typeof bindings.WebClientRuntime, "function");
 
-	const runtime = new bindings.WebClientRuntime();
+	const runtime = webRuntime(bindings);
+	await runtime.open();
 	const projections = [];
 	runtime.observe_json(
 		"runtime-status",
@@ -231,30 +232,9 @@ test("one WebAssembly module exposes crypto and the Client Runtime", async () =>
 			type: "runtimeStatus",
 			// Revisions cross the boundary as canonical decimal strings, never as
 			// JSON numbers, so a u64 past 2^53 survives the trip.
-			value: { accountId: null, revision: "0", accounts: [], closed: false },
+			value: { accountId: null, revision: "1", accounts: [], closed: false },
 		},
 	]);
-
-	const responsePromise = runtime.request_json(
-		"sign-in",
-		JSON.stringify({
-			type: "signIn",
-			serverUrl: "https://server.test",
-			email: "person@example.test",
-			masterPassword: "UNIQUE_MASTER_PASSWORD",
-			secretKey: "UNIQUE_SECRET_KEY",
-			insecureTransportConfirmed: false,
-		}),
-	);
-	assert.ok(responsePromise instanceof Promise);
-	// The declared RuntimeOutcome envelope, not Serde's implicit `Result` spelling.
-	assert.deepEqual(JSON.parse(await responsePromise), {
-		type: "failed",
-		value: {
-			code: "AUTHENTICATION_UNAVAILABLE",
-			message: "authentication is implemented by a later vertical slice",
-		},
-	});
 
 	const closePromise = runtime.close();
 	assert.ok(closePromise instanceof Promise);
@@ -262,7 +242,8 @@ test("one WebAssembly module exposes crypto and the Client Runtime", async () =>
 	await runtime.close();
 	runtime.free();
 
-	const reentrantRuntime = new bindings.WebClientRuntime();
+	const reentrantRuntime = webRuntime(bindings);
+	await reentrantRuntime.open();
 	let reentrantClose;
 	reentrantRuntime.observe_json(
 		"reentrant-close",
@@ -276,30 +257,16 @@ test("one WebAssembly module exposes crypto and the Client Runtime", async () =>
 	await reentrantRuntime.close();
 	reentrantRuntime.free();
 
-	const replicaInvocations = [];
-	const persistentRuntime = bindings.WebClientRuntime.withReplicaExecutor(
-		async (requestJson) => {
-			replicaInvocations.push(requestJson);
-			throw new Error("not reached before Account rehydration");
-		},
-	);
-	assert.ok(persistentRuntime instanceof bindings.WebClientRuntime);
-	await persistentRuntime.close();
-	persistentRuntime.free();
-	assert.deepEqual(replicaInvocations, []);
-
 	const platformInvocations = [];
-	const openingRuntime = bindings.WebClientRuntime.withExecutors(
-		async () => {
+	const openingRuntime = webRuntime(bindings, {
+		replica: async () => {
 			throw new Error("Replica must stay cold while opening an empty catalog");
 		},
-		async (requestJson) => {
+		platform: async (requestJson) => {
 			platformInvocations.push(requestJson);
 			return '{"type":"value","value":null}';
 		},
-		async () => '{"type":"networkFailure"}',
-		() => undefined,
-	);
+	});
 	const openPromise = openingRuntime.open();
 	assert.ok(openPromise instanceof Promise);
 	await openPromise;
@@ -309,14 +276,11 @@ test("one WebAssembly module exposes crypto and the Client Runtime", async () =>
 	await openingRuntime.close();
 	openingRuntime.free();
 
-	const failingRuntime = bindings.WebClientRuntime.withExecutors(
-		async () => "{}",
-		async () => {
+	const failingRuntime = webRuntime(bindings, {
+		platform: async () => {
 			throw new Error("PRIVATE_BROWSER_QUOTA_DETAIL");
 		},
-		async () => '{"type":"networkFailure"}',
-		() => undefined,
-	);
+	});
 	await assert.rejects(failingRuntime.open(), (error) => {
 		assert.match(String(error), /Platform storage invocation failed/);
 		assert.doesNotMatch(String(error), /PRIVATE_BROWSER_QUOTA_DETAIL/);
@@ -336,14 +300,14 @@ test("Replica storage-unavailable startup errors retain their code across WASM a
 		module_or_path: await readFile(resolve(combinedRoot, "index_bg.wasm")),
 	});
 	let attempts = 0;
-	const runtime = bindings.WebClientRuntime.withExecutors(
-		async () => {
+	const runtime = webRuntime(bindings, {
+		replica: async () => {
 			attempts += 1;
 			throw Object.assign(new Error("PRIVATE_DATABASE_DETAIL"), {
 				code: "STORAGE_UNAVAILABLE",
 			});
 		},
-		async () =>
+		platform: async () =>
 			JSON.stringify({
 				type: "value",
 				value: JSON.stringify({
@@ -357,9 +321,7 @@ test("Replica storage-unavailable startup errors retain their code across WASM a
 					],
 				}),
 			}),
-		async () => '{"type":"networkFailure"}',
-		() => undefined,
-	);
+	});
 	try {
 		for (const expected of [1, 2]) {
 			await assert.rejects(runtime.open(), (error) => {
@@ -1292,25 +1254,17 @@ test("an observation admitted while a Wipe waits is caught up before it is resum
 	const transportEntered = new Promise((resolve) => {
 		markTransportEntered = resolve;
 	});
-	const runtime = bindings.WebClientRuntime.withConfiguredExecutors(
-		async (requestJson) =>
+	const runtime = webRuntime(bindings, {
+		replica: async (requestJson) =>
 			JSON.parse(requestJson).type === "wipeDevice"
 				? '{"type":"deviceWiped"}'
 				: '{"type":"accountDeleted"}',
-		async (requestJson) =>
-			JSON.parse(requestJson).type === "get"
-				? '{"type":"value","value":null}'
-				: '{"type":"done"}',
-		async () => {
+		http: async () => {
 			markTransportEntered();
 			await transportReleased;
 			return '{"type":"networkFailure"}';
 		},
-		() => undefined,
-		"client-balance",
-		"web",
-		"1.0.0",
-	);
+	});
 	await runtime.open();
 
 	const signingIn = runtime.request_json(

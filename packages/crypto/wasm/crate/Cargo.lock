@@ -155,7 +155,6 @@ name = "bittery-client-bindings"
 version = "0.1.0"
 dependencies = [
  "async-trait",
- "base64",
  "bittery-client-core",
  "getrandom",
  "hex",
@@ -163,9 +162,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
- "thiserror",
  "tokio",
- "uniffi",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "zeroize",

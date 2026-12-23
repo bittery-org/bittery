@@ -4,6 +4,7 @@ import {
 	createRuntimeWorkerService,
 	createWorkerRuntime,
 	type RuntimeWasm,
+	type RuntimeWorkerServiceDeps,
 } from "./worker-runtime";
 
 /** Lets every pending microtask run, so anything that was going to start has started. */
@@ -59,6 +60,30 @@ const unavailableForegroundUploadBinary = {
 	abortForegroundUpload: async () => undefined,
 };
 
+/** Every port the Worker needs. A test names only the ones it is about. */
+function workerDeps(
+	overrides: Partial<RuntimeWorkerServiceDeps> &
+		Pick<RuntimeWorkerServiceDeps, "loadWasm">,
+): RuntimeWorkerServiceDeps {
+	return {
+		executor: { invoke: async () => "{}" },
+		platformStorageExecutor: { invoke: async () => "{}" },
+		httpExecutor: { invoke: async () => "{}", cancel: () => undefined },
+		attachmentArtifactExecutor: {
+			invoke: async () => ({ controlResponseJson: "{}" }),
+		},
+		binaryTransferExecutorFactory: () => ({
+			...unavailableForegroundUploadBinary,
+			invoke: async () => ({ controlResponseJson: "{}" }),
+			close: () => undefined,
+		}),
+		accountLeaseExecutor: { acquire: async () => null },
+		...authenticatedDownloadSinkPorts,
+		authClient: { clientId: "client", platform: "web", version: "1" },
+		...overrides,
+	};
+}
+
 class RuntimeDouble {
 	readonly cancelled: string[] = [];
 	readonly observations = new Map<string, (projectionJson: string) => void>();
@@ -107,27 +132,28 @@ class RuntimeDouble {
 function runtimeService(runtime: RuntimeDouble) {
 	let persistenceInvocations = 0;
 	let platformStorageInvocations = 0;
-	const service = createRuntimeWorkerService({
-		executor: {
-			async invoke() {
-				persistenceInvocations += 1;
-				return "{}";
-			},
-		},
-		platformStorageExecutor: {
-			async invoke() {
-				platformStorageInvocations += 1;
-				return "{}";
-			},
-		},
-		httpExecutor: { invoke: async () => "{}", cancel: () => undefined },
-		loadWasm: async () =>
-			({
-				WebClientRuntime: {
-					withExecutors: () => runtime,
+	const service = createRuntimeWorkerService(
+		workerDeps({
+			executor: {
+				async invoke() {
+					persistenceInvocations += 1;
+					return "{}";
 				},
-			}) as unknown as RuntimeWasm,
-	});
+			},
+			platformStorageExecutor: {
+				async invoke() {
+					platformStorageInvocations += 1;
+					return "{}";
+				},
+			},
+			loadWasm: async () =>
+				({
+					WebClientRuntime: {
+						withConfiguredAttachmentMovePreparation: () => runtime,
+					},
+				}) as unknown as RuntimeWasm,
+		}),
+	);
 	return {
 		service,
 		persistenceInvocations: () => persistenceInvocations,
@@ -138,20 +164,19 @@ function runtimeService(runtime: RuntimeDouble) {
 describe("Runtime worker service", () => {
 	test("normalizes Account email through the Rust WASM facade", async () => {
 		const runtime = new RuntimeDouble();
-		const service = createRuntimeWorkerService({
-			executor: { invoke: async () => "{}" },
-			platformStorageExecutor: { invoke: async () => "{}" },
-			httpExecutor: { invoke: async () => "{}", cancel: () => undefined },
-			loadWasm: async () => ({
-				WebClientRuntime: {
-					normalizeAccountEmail(value: string) {
-						expect(value).toBe("  ＭＵ̈ＬＬＥＲ＠ＥＸＡＭＰＬＥ．ＣＯＭ  ");
-						return "müller@example.com";
+		const service = createRuntimeWorkerService(
+			workerDeps({
+				loadWasm: async () => ({
+					WebClientRuntime: {
+						normalizeAccountEmail(value: string) {
+							expect(value).toBe("  ＭＵ̈ＬＬＥＲ＠ＥＸＡＭＰＬＥ．ＣＯＭ  ");
+							return "müller@example.com";
+						},
+						withConfiguredAttachmentMovePreparation: () => runtime,
 					},
-					withExecutors: () => runtime,
-				},
+				}),
 			}),
-		});
+		);
 
 		expect(
 			await service.request(
@@ -171,40 +196,47 @@ describe("Runtime worker service", () => {
 		let platformInvoke: ((requestJson: string) => Promise<string>) | undefined;
 		let httpInvoke: ((requestJson: string) => Promise<string>) | undefined;
 		let httpCancel: ((dispatchId: string) => void) | undefined;
-		const service = createRuntimeWorkerService({
-			executor: {
-				async invoke(requestJson) {
-					calls.push(`replica:${requestJson}`);
-					return "replica-result";
-				},
-			},
-			platformStorageExecutor: {
-				async invoke(requestJson) {
-					calls.push(`platform:${requestJson}`);
-					return "platform-result";
-				},
-			},
-			httpExecutor: {
-				async invoke(requestJson) {
-					calls.push(`http:${requestJson}`);
-					return "http-result";
-				},
-				cancel(dispatchId) {
-					calls.push(`cancel:${dispatchId}`);
-				},
-			},
-			loadWasm: async () => ({
-				WebClientRuntime: {
-					withExecutors(replica, platform, invokeHttp, cancelHttp) {
-						replicaInvoke = replica;
-						platformInvoke = platform;
-						httpInvoke = invokeHttp;
-						httpCancel = cancelHttp;
-						return runtime;
+		const service = createRuntimeWorkerService(
+			workerDeps({
+				executor: {
+					async invoke(requestJson) {
+						calls.push(`replica:${requestJson}`);
+						return "replica-result";
 					},
 				},
+				platformStorageExecutor: {
+					async invoke(requestJson) {
+						calls.push(`platform:${requestJson}`);
+						return "platform-result";
+					},
+				},
+				httpExecutor: {
+					async invoke(requestJson) {
+						calls.push(`http:${requestJson}`);
+						return "http-result";
+					},
+					cancel(dispatchId) {
+						calls.push(`cancel:${dispatchId}`);
+					},
+				},
+				loadWasm: async () => ({
+					WebClientRuntime: {
+						withConfiguredAttachmentMovePreparation(
+							replica,
+							platform,
+							invokeHttp,
+							cancelHttp,
+						) {
+							replicaInvoke = replica;
+							platformInvoke = platform;
+							httpInvoke = invokeHttp;
+							httpCancel = cancelHttp;
+							return runtime;
+						},
+					},
+				}),
 			}),
-		});
+		);
 
 		await Promise.all([
 			service.request(
@@ -248,7 +280,6 @@ describe("Runtime worker service", () => {
 			return "{}";
 		};
 		const configured: unknown[] = [];
-		let legacyConfiguredCalls = 0;
 		let constructorThis: unknown;
 		const artifactExecutor = {
 			invoke: async () => ({ controlResponseJson: "{}" }),
@@ -264,82 +295,75 @@ describe("Runtime worker service", () => {
 		let configuredTakeUploadSourceBinary: unknown;
 		let configuredVaultImageArtifact: unknown;
 		let configuredVaultImageSource: unknown;
-		const configuredService = createRuntimeWorkerService({
-			executor: { invoke: async () => "{}" },
-			platformStorageExecutor: { invoke: async () => "{}" },
-			httpExecutor: { invoke: async () => "{}", cancel: () => undefined },
-			attachmentArtifactExecutor: artifactExecutor,
-			binaryTransferExecutorFactory: () => binaryExecutor,
-			accountLeaseExecutor,
-			...authenticatedDownloadSinkPorts,
-			vaultImageSourceExecutorFactory: () =>
-				new (class {
-					async invoke() {
-						return { controlResponseJson: "{}" };
-					}
-				})(),
-			runtimeIncarnationIdentity: () => "runtime-fixed",
-			prepareAttachmentDownloadSinkRuntimeIncarnation: async (identity) => {
-				expect(identity).toBe("runtime-fixed");
-				readiness.push("prepare");
-			},
-			commitAttachmentDownloadSinkRuntimeIncarnation: async (identity) => {
-				expect(identity).toBe("runtime-fixed");
-				readiness.push("activate");
-			},
-			authClient: {
-				clientId: "bittery-web",
-				platform: "web",
-				version: "0.5.2",
-			},
-			loadWasm: async () =>
-				({
-					WebClientRuntime: {
-						withExecutors: () => runtime,
-						withConfiguredExecutors() {
-							legacyConfiguredCalls += 1;
-							return runtime;
+		const configuredService = createRuntimeWorkerService(
+			workerDeps({
+				attachmentArtifactExecutor: artifactExecutor,
+				binaryTransferExecutorFactory: () => binaryExecutor,
+				accountLeaseExecutor,
+				vaultImageSourceExecutorFactory: () =>
+					new (class {
+						async invoke() {
+							return { controlResponseJson: "{}" };
+						}
+					})(),
+				runtimeIncarnationIdentity: () => "runtime-fixed",
+				prepareAttachmentDownloadSinkRuntimeIncarnation: async (identity) => {
+					expect(identity).toBe("runtime-fixed");
+					readiness.push("prepare");
+				},
+				commitAttachmentDownloadSinkRuntimeIncarnation: async (identity) => {
+					expect(identity).toBe("runtime-fixed");
+					readiness.push("activate");
+				},
+				authClient: {
+					clientId: "bittery-web",
+					platform: "web",
+					version: "0.5.2",
+				},
+				loadWasm: async () =>
+					({
+						WebClientRuntime: {
+							withConfiguredAttachmentMovePreparation(
+								this: unknown,
+								_replica: unknown,
+								_platform: unknown,
+								_http: unknown,
+								_cancel: unknown,
+								artifact: unknown,
+								binary: unknown,
+								lease: unknown,
+								clientId: string,
+								platform: string,
+								version: string,
+								lifecycleError: unknown,
+								downloadSink: unknown,
+								uploadSource: unknown,
+								takeUploadSourceBinary: unknown,
+								vaultImageArtifact: unknown,
+								vaultImageSource: unknown,
+							) {
+								readiness.push("construct");
+								constructorThis = this;
+								configured.push(
+									artifact,
+									binary,
+									lease,
+									clientId,
+									platform,
+									version,
+									lifecycleError,
+								);
+								configuredDownloadSink = downloadSink;
+								configuredUploadSource = uploadSource;
+								configuredTakeUploadSourceBinary = takeUploadSourceBinary;
+								configuredVaultImageArtifact = vaultImageArtifact;
+								configuredVaultImageSource = vaultImageSource;
+								return runtime;
+							},
 						},
-						withConfiguredAttachmentMovePreparation(
-							this: unknown,
-							_replica: unknown,
-							_platform: unknown,
-							_http: unknown,
-							_cancel: unknown,
-							artifact: unknown,
-							binary: unknown,
-							lease: unknown,
-							clientId: string,
-							platform: string,
-							version: string,
-							lifecycleError: unknown,
-							downloadSink: unknown,
-							uploadSource: unknown,
-							takeUploadSourceBinary: unknown,
-							vaultImageArtifact: unknown,
-							vaultImageSource: unknown,
-						) {
-							readiness.push("construct");
-							constructorThis = this;
-							configured.push(
-								artifact,
-								binary,
-								lease,
-								clientId,
-								platform,
-								version,
-								lifecycleError,
-							);
-							configuredDownloadSink = downloadSink;
-							configuredUploadSource = uploadSource;
-							configuredTakeUploadSourceBinary = takeUploadSourceBinary;
-							configuredVaultImageArtifact = vaultImageArtifact;
-							configuredVaultImageSource = vaultImageSource;
-							return runtime;
-						},
-					},
-				}) as unknown as RuntimeWasm,
-		});
+					}) as unknown as RuntimeWasm,
+			}),
+		);
 		await configuredService.request(
 			{ type: "request", requestId: "auth", requestJson: "{}" },
 			new AbortController().signal,
@@ -382,7 +406,6 @@ describe("Runtime worker service", () => {
 		).toBeUndefined();
 		expect(getterCalls).toBe(0);
 		expect(Uint8Array.prototype.slice.call(hostile)).toEqual(new Uint8Array(2));
-		expect(legacyConfiguredCalls).toBe(0);
 		expect(constructorThis).toBeDefined();
 		expect(readiness).toEqual([
 			"prepare",
@@ -393,59 +416,6 @@ describe("Runtime worker service", () => {
 		]);
 	});
 
-	for (const missing of ["factory", "activation"] as const) {
-		test(`authenticated construction rejects a missing Download sink ${missing} before Runtime construction`, async () => {
-			const runtime = new RuntimeDouble();
-			let constructions = 0;
-			const service = createRuntimeWorkerService({
-				executor: { invoke: async () => "{}" },
-				platformStorageExecutor: { invoke: async () => "{}" },
-				httpExecutor: { invoke: async () => "{}", cancel: () => undefined },
-				attachmentArtifactExecutor: {
-					invoke: async () => ({ controlResponseJson: "{}" }),
-				},
-				binaryTransferExecutorFactory: () => ({
-					...unavailableForegroundUploadBinary,
-					invoke: async () => ({ controlResponseJson: "{}" }),
-					close: () => undefined,
-				}),
-				accountLeaseExecutor: { acquire: async () => null },
-				...(missing === "factory"
-					? {
-							commitAttachmentDownloadSinkRuntimeIncarnation: async () =>
-								undefined,
-						}
-					: {
-							attachmentDownloadSinkExecutorFactory: () => ({
-								invoke: async () => "{}",
-							}),
-						}),
-				authClient: { clientId: "client", platform: "web", version: "1" },
-				loadWasm: async () => ({
-					WebClientRuntime: {
-						withExecutors: () => runtime,
-						withConfiguredAttachmentMovePreparation: () => {
-							constructions += 1;
-							return runtime;
-						},
-					},
-				}),
-			});
-			await expect(
-				service.request(
-					{ type: "request", requestId: missing, requestJson: "{}" },
-					new AbortController().signal,
-					() => undefined,
-				),
-			).rejects.toMatchObject({
-				code: "ATTACHMENT_MOVE_PREPARATION_FAILED",
-			});
-			expect(constructions).toBe(0);
-			expect(runtime.openCalls).toBe(0);
-			expect(runtime.closeCalls).toBe(0);
-		});
-	}
-
 	test("authenticated constructor failure closes the created binary executor before any open or request", async () => {
 		const runtime = new RuntimeDouble();
 		let binaryCloses = 0;
@@ -454,40 +424,32 @@ describe("Runtime worker service", () => {
 			releaseBinaryClose = resolve;
 		});
 		let uploadRetirements = 0;
-		const service = createRuntimeWorkerService({
-			executor: { invoke: async () => "{}" },
-			platformStorageExecutor: { invoke: async () => "{}" },
-			httpExecutor: { invoke: async () => "{}", cancel: () => undefined },
-			attachmentArtifactExecutor: {
-				invoke: async () => ({ controlResponseJson: "{}" }),
-			},
-			binaryTransferExecutorFactory: () => ({
-				...unavailableForegroundUploadBinary,
-				invoke: async () => ({ controlResponseJson: "{}" }),
-				close: async () => {
-					binaryCloses += 1;
-					await binaryCloseHeld;
-				},
-			}),
-			accountLeaseExecutor: { acquire: async () => null },
-			...authenticatedDownloadSinkPorts,
-			attachmentUploadSourceExecutorFactory: () => ({
-				invoke: async (request) => {
-					if (JSON.parse(request).type === "retireRuntime")
-						uploadRetirements += 1;
-					return { controlResponseJson: '{"type":"retired"}' };
-				},
-			}),
-			authClient: { clientId: "client", platform: "web", version: "1" },
-			loadWasm: async () => ({
-				WebClientRuntime: {
-					withExecutors: () => runtime,
-					withConfiguredAttachmentMovePreparation: () => {
-						throw new Error("timer unavailable");
+		const service = createRuntimeWorkerService(
+			workerDeps({
+				binaryTransferExecutorFactory: () => ({
+					...unavailableForegroundUploadBinary,
+					invoke: async () => ({ controlResponseJson: "{}" }),
+					close: async () => {
+						binaryCloses += 1;
+						await binaryCloseHeld;
 					},
-				},
+				}),
+				attachmentUploadSourceExecutorFactory: () => ({
+					invoke: async (request) => {
+						if (JSON.parse(request).type === "retireRuntime")
+							uploadRetirements += 1;
+						return { controlResponseJson: '{"type":"retired"}' };
+					},
+				}),
+				loadWasm: async () => ({
+					WebClientRuntime: {
+						withConfiguredAttachmentMovePreparation: () => {
+							throw new Error("timer unavailable");
+						},
+					},
+				}),
 			}),
-		});
+		);
 		let rejected = false;
 		const failedStartup = service
 			.request(
@@ -519,74 +481,62 @@ describe("Runtime worker service", () => {
 		const pending = new Set<string>();
 		let loads = 0;
 		let identities = 0;
-		const service = createRuntimeWorkerService({
-			executor: { invoke: async () => "{}" },
-			platformStorageExecutor: { invoke: async () => "{}" },
-			httpExecutor: { invoke: async () => "{}", cancel: () => undefined },
-			attachmentArtifactExecutor: {
-				invoke: async () => ({ controlResponseJson: "{}" }),
-			},
-			binaryTransferExecutorFactory: () => ({
-				...unavailableForegroundUploadBinary,
-				invoke: async () => ({ controlResponseJson: "{}" }),
-				close: () => undefined,
-			}),
-			accountLeaseExecutor: { acquire: async () => null },
-			...authenticatedDownloadSinkPorts,
-			prepareAttachmentDownloadSinkRuntimeIncarnation: async (identity) => {
-				pending.add(identity);
-				lifecycle.push(`prepare:${identity}`);
-			},
-			attachmentDownloadSinkExecutorFactory: (identity) => ({
-				invoke: async (request) => {
-					if (
-						JSON.parse(request).type !== "retireRuntime" ||
-						!pending.has(identity)
-					)
-						return '{"type":"invariantViolation"}';
+		const service = createRuntimeWorkerService(
+			workerDeps({
+				prepareAttachmentDownloadSinkRuntimeIncarnation: async (identity) => {
+					pending.add(identity);
+					lifecycle.push(`prepare:${identity}`);
+				},
+				attachmentDownloadSinkExecutorFactory: (identity) => ({
+					invoke: async (request) => {
+						if (
+							JSON.parse(request).type !== "retireRuntime" ||
+							!pending.has(identity)
+						)
+							return '{"type":"invariantViolation"}';
+						pending.delete(identity);
+						lifecycle.push(`retire:${identity}`);
+						return '{"type":"retired"}';
+					},
+				}),
+				runtimeIncarnationIdentity: () => `scope-${++identities}`,
+				commitAttachmentDownloadSinkRuntimeIncarnation: async (identity) => {
+					activations.push(identity);
+					lifecycle.push(`commit:${identity}`);
+					if (activations.length === 1) throw new Error("discard failed");
 					pending.delete(identity);
-					lifecycle.push(`retire:${identity}`);
-					return '{"type":"retired"}';
+				},
+				loadWasm: async () => {
+					const runtime = runtimes[loads++];
+					if (runtime === undefined)
+						throw new Error("unexpected reconstruction");
+					return {
+						WebClientRuntime: {
+							withConfiguredAttachmentMovePreparation(
+								_replica: unknown,
+								_platform: unknown,
+								_http: unknown,
+								_cancel: unknown,
+								_artifact: unknown,
+								_binary: unknown,
+								_lease: unknown,
+								_client: unknown,
+								_platformName: unknown,
+								_version: unknown,
+								_lifecycle: unknown,
+								sink: { invoke(request: string): Promise<string> },
+							) {
+								runtime.close = async () => {
+									runtime.closeCalls += 1;
+									await sink.invoke('{"type":"retireRuntime"}');
+								};
+								return runtime;
+							},
+						},
+					} as unknown as RuntimeWasm;
 				},
 			}),
-			authClient: { clientId: "client", platform: "web", version: "1" },
-			runtimeIncarnationIdentity: () => `scope-${++identities}`,
-			commitAttachmentDownloadSinkRuntimeIncarnation: async (identity) => {
-				activations.push(identity);
-				lifecycle.push(`commit:${identity}`);
-				if (activations.length === 1) throw new Error("discard failed");
-				pending.delete(identity);
-			},
-			loadWasm: async () => {
-				const runtime = runtimes[loads++];
-				if (runtime === undefined) throw new Error("unexpected reconstruction");
-				return {
-					WebClientRuntime: {
-						withExecutors: () => runtime,
-						withConfiguredAttachmentMovePreparation(
-							_replica: unknown,
-							_platform: unknown,
-							_http: unknown,
-							_cancel: unknown,
-							_artifact: unknown,
-							_binary: unknown,
-							_lease: unknown,
-							_client: unknown,
-							_platformName: unknown,
-							_version: unknown,
-							_lifecycle: unknown,
-							sink: { invoke(request: string): Promise<string> },
-						) {
-							runtime.close = async () => {
-								runtime.closeCalls += 1;
-								await sink.invoke('{"type":"retireRuntime"}');
-							};
-							return runtime;
-						},
-					},
-				} as unknown as RuntimeWasm;
-			},
-		});
+		);
 		const command = {
 			type: "request" as const,
 			requestId: "download",
@@ -619,47 +569,35 @@ describe("Runtime worker service", () => {
 		const runtimes = Array.from({ length: 8 }, () => new RuntimeDouble());
 		const lifecycleErrors: Array<(errorJson: string) => void> = [];
 		let loads = 0;
-		const service = createRuntimeWorkerService({
-			executor: { invoke: async () => "{}" },
-			platformStorageExecutor: { invoke: async () => "{}" },
-			httpExecutor: { invoke: async () => "{}", cancel: () => undefined },
-			attachmentArtifactExecutor: {
-				invoke: async () => ({ controlResponseJson: "{}" }),
-			},
-			binaryTransferExecutorFactory: () => ({
-				...unavailableForegroundUploadBinary,
-				invoke: async () => ({ controlResponseJson: "{}" }),
-				close: () => undefined,
-			}),
-			accountLeaseExecutor: { acquire: async () => null },
-			...authenticatedDownloadSinkPorts,
-			authClient: { clientId: "client", platform: "web", version: "1" },
-			loadWasm: async () => {
-				const runtime = runtimes[loads++];
-				if (runtime === undefined) throw new Error("unexpected extra restart");
-				return {
-					WebClientRuntime: {
-						withExecutors: () => runtime,
-						withConfiguredAttachmentMovePreparation(
-							_replica,
-							_platform,
-							_http,
-							_cancel,
-							_artifact,
-							_binary,
-							_lease,
-							_clientId,
-							_platformName,
-							_version,
-							lifecycleError,
-						) {
-							lifecycleErrors.push(lifecycleError);
-							return runtime;
+		const service = createRuntimeWorkerService(
+			workerDeps({
+				loadWasm: async () => {
+					const runtime = runtimes[loads++];
+					if (runtime === undefined)
+						throw new Error("unexpected extra restart");
+					return {
+						WebClientRuntime: {
+							withConfiguredAttachmentMovePreparation(
+								_replica,
+								_platform,
+								_http,
+								_cancel,
+								_artifact,
+								_binary,
+								_lease,
+								_clientId,
+								_platformName,
+								_version,
+								lifecycleError,
+							) {
+								lifecycleErrors.push(lifecycleError);
+								return runtime;
+							},
 						},
-					},
-				};
-			},
-		});
+					};
+				},
+			}),
+		);
 
 		await service.request(
 			{ type: "request", requestId: "initial", requestJson: "{}" },
@@ -711,61 +649,51 @@ describe("Runtime worker service", () => {
 		}> = [];
 		let loads = 0;
 		let factoryCalls = 0;
-		const service = createRuntimeWorkerService({
-			executor: { invoke: async () => "{}" },
-			platformStorageExecutor: { invoke: async () => "{}" },
-			httpExecutor: { invoke: async () => "{}", cancel: () => undefined },
-			attachmentArtifactExecutor: {
-				invoke: async () => ({ controlResponseJson: "{}" }),
-			},
-			binaryTransferExecutorFactory: () => {
-				factoryCalls += 1;
-				const binary = {
-					...unavailableForegroundUploadBinary,
-					closed: false,
-					close() {
-						binary.closed = true;
-					},
-					invoke: async () => ({ controlResponseJson: "{}" }),
-				};
-				return binary;
-			},
-			accountLeaseExecutor: { acquire: async () => null },
-			...authenticatedDownloadSinkPorts,
-			authClient: { clientId: "client", platform: "web", version: "1" },
-			loadWasm: async () => ({
-				WebClientRuntime: {
-					withExecutors: () => {
-						throw new Error("unexpected legacy constructor");
-					},
-					withConfiguredAttachmentMovePreparation(
-						_replica,
-						_platform,
-						_http,
-						_cancel,
-						_artifact,
-						binary,
-						_lease,
-						_clientId,
-						_platformName,
-						_version,
-						onLifecycleError,
-					) {
-						const runtime = runtimes[loads];
-						if (runtime === undefined) throw new Error("unexpected restart");
-						loads += 1;
-						const received = binary as unknown as (typeof binaries)[number];
-						binaries.push(received);
-						lifecycleErrors.push(onLifecycleError);
-						runtime.close = async () => {
-							runtime.closeCalls += 1;
-							received.close();
-						};
-						return runtime;
-					},
+		const service = createRuntimeWorkerService(
+			workerDeps({
+				binaryTransferExecutorFactory: () => {
+					factoryCalls += 1;
+					const binary = {
+						...unavailableForegroundUploadBinary,
+						closed: false,
+						close() {
+							binary.closed = true;
+						},
+						invoke: async () => ({ controlResponseJson: "{}" }),
+					};
+					return binary;
 				},
+				loadWasm: async () => ({
+					WebClientRuntime: {
+						withConfiguredAttachmentMovePreparation(
+							_replica,
+							_platform,
+							_http,
+							_cancel,
+							_artifact,
+							binary,
+							_lease,
+							_clientId,
+							_platformName,
+							_version,
+							onLifecycleError,
+						) {
+							const runtime = runtimes[loads];
+							if (runtime === undefined) throw new Error("unexpected restart");
+							loads += 1;
+							const received = binary as unknown as (typeof binaries)[number];
+							binaries.push(received);
+							lifecycleErrors.push(onLifecycleError);
+							runtime.close = async () => {
+								runtime.closeCalls += 1;
+								received.close();
+							};
+							return runtime;
+						},
+					},
+				}),
 			}),
-		});
+		);
 
 		await service.request(
 			{ type: "request", requestId: "first", requestJson: "{}" },
@@ -797,46 +725,33 @@ describe("Runtime worker service", () => {
 		const failed = new RuntimeDouble();
 		const replacement = new RuntimeDouble();
 		let loads = 0;
-		const service = createRuntimeWorkerService({
-			executor: { invoke: async () => "{}" },
-			platformStorageExecutor: { invoke: async () => "{}" },
-			httpExecutor: { invoke: async () => "{}", cancel: () => undefined },
-			attachmentArtifactExecutor: {
-				invoke: async () => ({ controlResponseJson: "{}" }),
-			},
-			binaryTransferExecutorFactory: () => ({
-				...unavailableForegroundUploadBinary,
-				invoke: async () => ({ controlResponseJson: "{}" }),
-				close: () => undefined,
-			}),
-			accountLeaseExecutor: { acquire: async () => null },
-			...authenticatedDownloadSinkPorts,
-			authClient: { clientId: "client", platform: "web", version: "1" },
-			loadWasm: async () => {
-				const runtime = loads++ === 0 ? failed : replacement;
-				return {
-					WebClientRuntime: {
-						withExecutors: () => runtime,
-						withConfiguredAttachmentMovePreparation(
-							_replica,
-							_platform,
-							_http,
-							_cancel,
-							_artifact,
-							_binary,
-							_lease,
-							_clientId,
-							_platformName,
-							_version,
-							lifecycleError,
-						) {
-							if (runtime === failed) lifecycleError('{"code":"secret"}');
-							return runtime;
+		const service = createRuntimeWorkerService(
+			workerDeps({
+				loadWasm: async () => {
+					const runtime = loads++ === 0 ? failed : replacement;
+					return {
+						WebClientRuntime: {
+							withConfiguredAttachmentMovePreparation(
+								_replica,
+								_platform,
+								_http,
+								_cancel,
+								_artifact,
+								_binary,
+								_lease,
+								_clientId,
+								_platformName,
+								_version,
+								lifecycleError,
+							) {
+								if (runtime === failed) lifecycleError('{"code":"secret"}');
+								return runtime;
+							},
 						},
-					},
-				};
-			},
-		});
+					};
+				},
+			}),
+		);
 
 		await expect(
 			service.request(
@@ -868,7 +783,6 @@ describe("Runtime worker service", () => {
 		let loads = 0;
 		const moduleFor = (runtime: RuntimeDouble): RuntimeWasm => ({
 			WebClientRuntime: {
-				withExecutors: () => runtime,
 				withConfiguredAttachmentMovePreparation(
 					_replica,
 					_platform,
@@ -887,46 +801,34 @@ describe("Runtime worker service", () => {
 				},
 			},
 		});
-		const service = createRuntimeWorkerService({
-			executor: { invoke: async () => "{}" },
-			platformStorageExecutor: { invoke: async () => "{}" },
-			httpExecutor: { invoke: async () => "{}", cancel: () => undefined },
-			attachmentArtifactExecutor: {
-				invoke: async () => ({ controlResponseJson: "{}" }),
-			},
-			binaryTransferExecutorFactory: () => ({
-				...unavailableForegroundUploadBinary,
-				invoke: async () => ({ controlResponseJson: "{}" }),
-				close: () => undefined,
+		const service = createRuntimeWorkerService(
+			workerDeps({
+				loadWasm: () => {
+					const runtime = loads++ === 0 ? failed : replacement;
+					const module = moduleFor(runtime);
+					return {
+						// biome-ignore lint/suspicious/noThenProperty: the pre-registered reaction creates the exact promise-continuation race under test
+						then<TResult1 = RuntimeWasm, TResult2 = never>(
+							onFulfilled?:
+								| ((value: RuntimeWasm) => TResult1 | PromiseLike<TResult1>)
+								| null,
+							onRejected?:
+								| ((reason: unknown) => TResult2 | PromiseLike<TResult2>)
+								| null,
+						) {
+							const started = Promise.resolve(module).then(
+								onFulfilled,
+								onRejected,
+							);
+							if (runtime === failed) {
+								void started.then(() => lifecycleError("{}"));
+							}
+							return started;
+						},
+					} as Promise<RuntimeWasm>;
+				},
 			}),
-			accountLeaseExecutor: { acquire: async () => null },
-			...authenticatedDownloadSinkPorts,
-			authClient: { clientId: "client", platform: "web", version: "1" },
-			loadWasm: () => {
-				const runtime = loads++ === 0 ? failed : replacement;
-				const module = moduleFor(runtime);
-				return {
-					// biome-ignore lint/suspicious/noThenProperty: the pre-registered reaction creates the exact promise-continuation race under test
-					then<TResult1 = RuntimeWasm, TResult2 = never>(
-						onFulfilled?:
-							| ((value: RuntimeWasm) => TResult1 | PromiseLike<TResult1>)
-							| null,
-						onRejected?:
-							| ((reason: unknown) => TResult2 | PromiseLike<TResult2>)
-							| null,
-					) {
-						const started = Promise.resolve(module).then(
-							onFulfilled,
-							onRejected,
-						);
-						if (runtime === failed) {
-							void started.then(() => lifecycleError("{}"));
-						}
-						return started;
-					},
-				} as Promise<RuntimeWasm>;
-			},
-		});
+		);
 
 		const failure = await service
 			.request(
@@ -953,43 +855,30 @@ describe("Runtime worker service", () => {
 	test("close during a lifecycle restart barrier closes the failed runner once", async () => {
 		const runtime = new RuntimeDouble();
 		let lifecycleError!: (errorJson: string) => void;
-		const service = createRuntimeWorkerService({
-			executor: { invoke: async () => "{}" },
-			platformStorageExecutor: { invoke: async () => "{}" },
-			httpExecutor: { invoke: async () => "{}", cancel: () => undefined },
-			attachmentArtifactExecutor: {
-				invoke: async () => ({ controlResponseJson: "{}" }),
-			},
-			binaryTransferExecutorFactory: () => ({
-				...unavailableForegroundUploadBinary,
-				invoke: async () => ({ controlResponseJson: "{}" }),
-				close: () => undefined,
-			}),
-			accountLeaseExecutor: { acquire: async () => null },
-			...authenticatedDownloadSinkPorts,
-			authClient: { clientId: "client", platform: "web", version: "1" },
-			loadWasm: async () => ({
-				WebClientRuntime: {
-					withExecutors: () => runtime,
-					withConfiguredAttachmentMovePreparation(
-						_replica,
-						_platform,
-						_http,
-						_cancel,
-						_artifact,
-						_binary,
-						_lease,
-						_clientId,
-						_platformName,
-						_version,
-						onLifecycleError,
-					) {
-						lifecycleError = onLifecycleError;
-						return runtime;
+		const service = createRuntimeWorkerService(
+			workerDeps({
+				loadWasm: async () => ({
+					WebClientRuntime: {
+						withConfiguredAttachmentMovePreparation(
+							_replica,
+							_platform,
+							_http,
+							_cancel,
+							_artifact,
+							_binary,
+							_lease,
+							_clientId,
+							_platformName,
+							_version,
+							onLifecycleError,
+						) {
+							lifecycleError = onLifecycleError;
+							return runtime;
+						},
 					},
-				},
+				}),
 			}),
-		});
+		);
 
 		await service.request(
 			{ type: "request", requestId: "start", requestJson: "{}" },
@@ -1010,43 +899,30 @@ describe("Runtime worker service", () => {
 			lifecycleError('{"message":"https://signed.example/secret"}');
 			throw new Error("open exposed an internal failure");
 		};
-		const service = createRuntimeWorkerService({
-			executor: { invoke: async () => "{}" },
-			platformStorageExecutor: { invoke: async () => "{}" },
-			httpExecutor: { invoke: async () => "{}", cancel: () => undefined },
-			attachmentArtifactExecutor: {
-				invoke: async () => ({ controlResponseJson: "{}" }),
-			},
-			binaryTransferExecutorFactory: () => ({
-				...unavailableForegroundUploadBinary,
-				invoke: async () => ({ controlResponseJson: "{}" }),
-				close: () => undefined,
-			}),
-			accountLeaseExecutor: { acquire: async () => null },
-			...authenticatedDownloadSinkPorts,
-			authClient: { clientId: "client", platform: "web", version: "1" },
-			loadWasm: async () => ({
-				WebClientRuntime: {
-					withExecutors: () => runtime,
-					withConfiguredAttachmentMovePreparation(
-						_replica,
-						_platform,
-						_http,
-						_cancel,
-						_artifact,
-						_binary,
-						_lease,
-						_clientId,
-						_platformName,
-						_version,
-						onLifecycleError,
-					) {
-						lifecycleError = onLifecycleError;
-						return runtime;
+		const service = createRuntimeWorkerService(
+			workerDeps({
+				loadWasm: async () => ({
+					WebClientRuntime: {
+						withConfiguredAttachmentMovePreparation(
+							_replica,
+							_platform,
+							_http,
+							_cancel,
+							_artifact,
+							_binary,
+							_lease,
+							_clientId,
+							_platformName,
+							_version,
+							onLifecycleError,
+						) {
+							lifecycleError = onLifecycleError;
+							return runtime;
+						},
 					},
-				},
+				}),
 			}),
-		});
+		);
 
 		const failure = await service
 			.request(
@@ -1074,46 +950,33 @@ describe("Runtime worker service", () => {
 		};
 		let lifecycleError!: (errorJson: string) => void;
 		let loads = 0;
-		const service = createRuntimeWorkerService({
-			executor: { invoke: async () => "{}" },
-			platformStorageExecutor: { invoke: async () => "{}" },
-			httpExecutor: { invoke: async () => "{}", cancel: () => undefined },
-			attachmentArtifactExecutor: {
-				invoke: async () => ({ controlResponseJson: "{}" }),
-			},
-			binaryTransferExecutorFactory: () => ({
-				...unavailableForegroundUploadBinary,
-				invoke: async () => ({ controlResponseJson: "{}" }),
-				close: () => undefined,
-			}),
-			accountLeaseExecutor: { acquire: async () => null },
-			...authenticatedDownloadSinkPorts,
-			authClient: { clientId: "client", platform: "web", version: "1" },
-			loadWasm: async () => {
-				loads += 1;
-				return {
-					WebClientRuntime: {
-						withExecutors: () => runtime,
-						withConfiguredAttachmentMovePreparation(
-							_replica,
-							_platform,
-							_http,
-							_cancel,
-							_artifact,
-							_binary,
-							_lease,
-							_clientId,
-							_platformName,
-							_version,
-							onLifecycleError,
-						) {
-							lifecycleError = onLifecycleError;
-							return runtime;
+		const service = createRuntimeWorkerService(
+			workerDeps({
+				loadWasm: async () => {
+					loads += 1;
+					return {
+						WebClientRuntime: {
+							withConfiguredAttachmentMovePreparation(
+								_replica,
+								_platform,
+								_http,
+								_cancel,
+								_artifact,
+								_binary,
+								_lease,
+								_clientId,
+								_platformName,
+								_version,
+								onLifecycleError,
+							) {
+								lifecycleError = onLifecycleError;
+								return runtime;
+							},
 						},
-					},
-				};
-			},
-		});
+					};
+				},
+			}),
+		);
 
 		await service.request(
 			{ type: "request", requestId: "start", requestJson: "{}" },
@@ -1171,34 +1034,21 @@ describe("Runtime worker service", () => {
 		};
 		let loads = 0;
 		let activations = 0;
-		const service = createRuntimeWorkerService({
-			executor: { invoke: async () => "{}" },
-			platformStorageExecutor: { invoke: async () => "{}" },
-			httpExecutor: { invoke: async () => "{}", cancel: () => undefined },
-			attachmentArtifactExecutor: {
-				invoke: async () => ({ controlResponseJson: "{}" }),
-			},
-			binaryTransferExecutorFactory: () => ({
-				...unavailableForegroundUploadBinary,
-				invoke: async () => ({ controlResponseJson: "{}" }),
-				close: () => undefined,
+		const service = createRuntimeWorkerService(
+			workerDeps({
+				commitAttachmentDownloadSinkRuntimeIncarnation: async () => {
+					activations += 1;
+				},
+				loadWasm: async () => {
+					loads += 1;
+					return {
+						WebClientRuntime: {
+							withConfiguredAttachmentMovePreparation: () => runtime,
+						},
+					};
+				},
 			}),
-			accountLeaseExecutor: { acquire: async () => null },
-			...authenticatedDownloadSinkPorts,
-			commitAttachmentDownloadSinkRuntimeIncarnation: async () => {
-				activations += 1;
-			},
-			authClient: { clientId: "client", platform: "web", version: "1" },
-			loadWasm: async () => {
-				loads += 1;
-				return {
-					WebClientRuntime: {
-						withExecutors: () => runtime,
-						withConfiguredAttachmentMovePreparation: () => runtime,
-					},
-				};
-			},
-		});
+		);
 
 		const firstFailure = await service
 			.request(
@@ -1249,31 +1099,18 @@ describe("Runtime worker service", () => {
 			throw new Error("cleanup leaked credential=close-secret");
 		};
 		let loads = 0;
-		const service = createRuntimeWorkerService({
-			executor: { invoke: async () => "{}" },
-			platformStorageExecutor: { invoke: async () => "{}" },
-			httpExecutor: { invoke: async () => "{}", cancel: () => undefined },
-			attachmentArtifactExecutor: {
-				invoke: async () => ({ controlResponseJson: "{}" }),
-			},
-			binaryTransferExecutorFactory: () => ({
-				...unavailableForegroundUploadBinary,
-				invoke: async () => ({ controlResponseJson: "{}" }),
-				close: () => undefined,
+		const service = createRuntimeWorkerService(
+			workerDeps({
+				loadWasm: async () => {
+					loads += 1;
+					return {
+						WebClientRuntime: {
+							withConfiguredAttachmentMovePreparation: () => runtime,
+						},
+					};
+				},
 			}),
-			accountLeaseExecutor: { acquire: async () => null },
-			...authenticatedDownloadSinkPorts,
-			authClient: { clientId: "client", platform: "web", version: "1" },
-			loadWasm: async () => {
-				loads += 1;
-				return {
-					WebClientRuntime: {
-						withExecutors: () => runtime,
-						withConfiguredAttachmentMovePreparation: () => runtime,
-					},
-				};
-			},
-		});
+		);
 
 		const requestFailure = service
 			.request(
@@ -1349,17 +1186,18 @@ describe("Runtime worker service", () => {
 		};
 		const recovered = new RuntimeDouble();
 		let loads = 0;
-		const service = createRuntimeWorkerService({
-			executor: { invoke: async () => "{}" },
-			platformStorageExecutor: { invoke: async () => "{}" },
-			httpExecutor: { invoke: async () => "{}", cancel: () => undefined },
-			loadWasm: async () => {
-				const runtime = loads++ === 0 ? failed : recovered;
-				return {
-					WebClientRuntime: { withExecutors: () => runtime },
-				};
-			},
-		});
+		const service = createRuntimeWorkerService(
+			workerDeps({
+				loadWasm: async () => {
+					const runtime = loads++ === 0 ? failed : recovered;
+					return {
+						WebClientRuntime: {
+							withConfiguredAttachmentMovePreparation: () => runtime,
+						},
+					};
+				},
+			}),
+		);
 
 		await expect(
 			service.request(
@@ -1451,17 +1289,18 @@ describe("Runtime worker service", () => {
 		};
 		const recovered = new RuntimeDouble();
 		let loads = 0;
-		const service = createRuntimeWorkerService({
-			executor: { invoke: async () => "{}" },
-			platformStorageExecutor: { invoke: async () => "{}" },
-			httpExecutor: { invoke: async () => "{}", cancel: () => undefined },
-			loadWasm: async () => {
-				const runtime = loads++ === 0 ? wedged : recovered;
-				return {
-					WebClientRuntime: { withExecutors: () => runtime },
-				} as unknown as RuntimeWasm;
-			},
-		});
+		const service = createRuntimeWorkerService(
+			workerDeps({
+				loadWasm: async () => {
+					const runtime = loads++ === 0 ? wedged : recovered;
+					return {
+						WebClientRuntime: {
+							withConfiguredAttachmentMovePreparation: () => runtime,
+						},
+					} as unknown as RuntimeWasm;
+				},
+			}),
+		);
 
 		await service.request(
 			{ type: "request", requestId: "wipe", requestJson: '{"type":"wipe"}' },
@@ -1509,18 +1348,19 @@ describe("Runtime worker service", () => {
 			finishWipe = () => resolve(wipeOutcome);
 		});
 		let loads = 0;
-		const service = createRuntimeWorkerService({
-			executor: { invoke: async () => "{}" },
-			platformStorageExecutor: { invoke: async () => "{}" },
-			httpExecutor: { invoke: async () => "{}", cancel: () => undefined },
-			loadWasm: async () => {
-				loads += 1;
-				events.push(`load#${loads}`);
-				return {
-					WebClientRuntime: { withExecutors: () => wedged },
-				} as unknown as RuntimeWasm;
-			},
-		});
+		const service = createRuntimeWorkerService(
+			workerDeps({
+				loadWasm: async () => {
+					loads += 1;
+					events.push(`load#${loads}`);
+					return {
+						WebClientRuntime: {
+							withConfiguredAttachmentMovePreparation: () => wedged,
+						},
+					} as unknown as RuntimeWasm;
+				},
+			}),
+		);
 		const observe = () =>
 			service.request(
 				{ type: "observe", observationId: "status", requestJson: "{}" },
@@ -1647,44 +1487,31 @@ describe("Runtime worker service", () => {
 			throw new Error("close leaked credential=close-secret");
 		};
 		let lifecycleError!: (errorJson: string) => void;
-		const service = createRuntimeWorkerService({
-			executor: { invoke: async () => "{}" },
-			platformStorageExecutor: { invoke: async () => "{}" },
-			httpExecutor: { invoke: async () => "{}", cancel: () => undefined },
-			attachmentArtifactExecutor: {
-				invoke: async () => ({ controlResponseJson: "{}" }),
-			},
-			binaryTransferExecutorFactory: () => ({
-				...unavailableForegroundUploadBinary,
-				invoke: async () => ({ controlResponseJson: "{}" }),
-				close: () => undefined,
-			}),
-			accountLeaseExecutor: { acquire: async () => null },
-			...authenticatedDownloadSinkPorts,
-			authClient: { clientId: "client", platform: "web", version: "1" },
-			loadWasm: async () =>
-				({
-					WebClientRuntime: {
-						withExecutors: () => runtime,
-						withConfiguredAttachmentMovePreparation(
-							_replica: unknown,
-							_platform: unknown,
-							_http: unknown,
-							_cancel: unknown,
-							_artifact: unknown,
-							_binary: unknown,
-							_lease: unknown,
-							_clientId: unknown,
-							_platformName: unknown,
-							_version: unknown,
-							onLifecycleError: (errorJson: string) => void,
-						) {
-							lifecycleError = onLifecycleError;
-							return runtime;
+		const service = createRuntimeWorkerService(
+			workerDeps({
+				loadWasm: async () =>
+					({
+						WebClientRuntime: {
+							withConfiguredAttachmentMovePreparation(
+								_replica: unknown,
+								_platform: unknown,
+								_http: unknown,
+								_cancel: unknown,
+								_artifact: unknown,
+								_binary: unknown,
+								_lease: unknown,
+								_clientId: unknown,
+								_platformName: unknown,
+								_version: unknown,
+								onLifecycleError: (errorJson: string) => void,
+							) {
+								lifecycleError = onLifecycleError;
+								return runtime;
+							},
 						},
-					},
-				}) as unknown as RuntimeWasm,
-		});
+					}) as unknown as RuntimeWasm,
+			}),
+		);
 
 		await service.request(
 			{ type: "request", requestId: "start", requestJson: "{}" },
@@ -1733,17 +1560,18 @@ describe("Runtime worker service", () => {
 		const second = new RuntimeDouble();
 		second.requestResult = Promise.resolve(wipeOutcome);
 		let loads = 0;
-		const service = createRuntimeWorkerService({
-			executor: { invoke: async () => "{}" },
-			platformStorageExecutor: { invoke: async () => "{}" },
-			httpExecutor: { invoke: async () => "{}", cancel: () => undefined },
-			loadWasm: async () => {
-				const runtime = loads++ === 0 ? wedged : second;
-				return {
-					WebClientRuntime: { withExecutors: () => runtime },
-				} as unknown as RuntimeWasm;
-			},
-		});
+		const service = createRuntimeWorkerService(
+			workerDeps({
+				loadWasm: async () => {
+					const runtime = loads++ === 0 ? wedged : second;
+					return {
+						WebClientRuntime: {
+							withConfiguredAttachmentMovePreparation: () => runtime,
+						},
+					} as unknown as RuntimeWasm;
+				},
+			}),
+		);
 		const retiring = service.request(
 			{ type: "request", requestId: "plain", requestJson: "{}" },
 			new AbortController().signal,
@@ -1820,29 +1648,16 @@ describe("Runtime worker service", () => {
 			await closeGate;
 			throw new Error("close leaked credential=close-secret");
 		};
-		const service = createRuntimeWorkerService({
-			executor: { invoke: async () => "{}" },
-			platformStorageExecutor: { invoke: async () => "{}" },
-			httpExecutor: { invoke: async () => "{}", cancel: () => undefined },
-			attachmentArtifactExecutor: {
-				invoke: async () => ({ controlResponseJson: "{}" }),
-			},
-			binaryTransferExecutorFactory: () => ({
-				...unavailableForegroundUploadBinary,
-				invoke: async () => ({ controlResponseJson: "{}" }),
-				close: () => undefined,
+		const service = createRuntimeWorkerService(
+			workerDeps({
+				loadWasm: async () =>
+					({
+						WebClientRuntime: {
+							withConfiguredAttachmentMovePreparation: () => wedged,
+						},
+					}) as unknown as RuntimeWasm,
 			}),
-			accountLeaseExecutor: { acquire: async () => null },
-			...authenticatedDownloadSinkPorts,
-			authClient: { clientId: "client", platform: "web", version: "1" },
-			loadWasm: async () =>
-				({
-					WebClientRuntime: {
-						withExecutors: () => wedged,
-						withConfiguredAttachmentMovePreparation: () => wedged,
-					},
-				}) as unknown as RuntimeWasm,
-		});
+		);
 
 		const retiring = service.request(
 			{ type: "request", requestId: "plain", requestJson: "{}" },
@@ -1880,29 +1695,16 @@ describe("Runtime worker service", () => {
 			throw new Error("close leaked credential=close-secret");
 		};
 		wedged.requestResult = Promise.resolve(wipeOutcome);
-		const service = createRuntimeWorkerService({
-			executor: { invoke: async () => "{}" },
-			platformStorageExecutor: { invoke: async () => "{}" },
-			httpExecutor: { invoke: async () => "{}", cancel: () => undefined },
-			attachmentArtifactExecutor: {
-				invoke: async () => ({ controlResponseJson: "{}" }),
-			},
-			binaryTransferExecutorFactory: () => ({
-				...unavailableForegroundUploadBinary,
-				invoke: async () => ({ controlResponseJson: "{}" }),
-				close: () => undefined,
+		const service = createRuntimeWorkerService(
+			workerDeps({
+				loadWasm: async () =>
+					({
+						WebClientRuntime: {
+							withConfiguredAttachmentMovePreparation: () => wedged,
+						},
+					}) as unknown as RuntimeWasm,
 			}),
-			accountLeaseExecutor: { acquire: async () => null },
-			...authenticatedDownloadSinkPorts,
-			authClient: { clientId: "client", platform: "web", version: "1" },
-			loadWasm: async () =>
-				({
-					WebClientRuntime: {
-						withExecutors: () => wedged,
-						withConfiguredAttachmentMovePreparation: () => wedged,
-					},
-				}) as unknown as RuntimeWasm,
-		});
+		);
 
 		const wiped = await service.request(
 			{ type: "request", requestId: "wipe", requestJson: '{"type":"wipe"}' },
@@ -2063,15 +1865,14 @@ describe("Runtime worker service", () => {
 
 	test("close stays cold when no command initialized the Runtime", async () => {
 		let loads = 0;
-		const service = createRuntimeWorkerService({
-			executor: { invoke: async () => "{}" },
-			platformStorageExecutor: { invoke: async () => "{}" },
-			httpExecutor: { invoke: async () => "{}", cancel: () => undefined },
-			loadWasm: async () => {
-				loads += 1;
-				throw new Error("must stay cold");
-			},
-		});
+		const service = createRuntimeWorkerService(
+			workerDeps({
+				loadWasm: async () => {
+					loads += 1;
+					throw new Error("must stay cold");
+				},
+			}),
+		);
 
 		await service.close();
 		expect(loads).toBe(0);
@@ -2242,47 +2043,34 @@ describe("recovery ownership", () => {
 				throw new Error("physical retirement failed");
 			};
 			let constructed = 0;
-			const service = createRuntimeWorkerService({
-				storageFamily: {
-					open: async () => {
-						if (failingOpen === "family")
-							throw Object.assign(
-								new Error("prior connection blocks upgrade"),
-								{ code: "STORAGE_UNAVAILABLE" },
-							);
-					},
-					close: async () => {},
-				},
-				executor: { invoke: async () => "{}" },
-				platformStorageExecutor: { invoke: async () => "{}" },
-				httpExecutor: { invoke: async () => "{}", cancel() {} },
-				attachmentArtifactExecutor: {
-					invoke: async () => ({ controlResponseJson: "{}" }),
-				},
-				binaryTransferExecutorFactory: () => ({
-					...unavailableForegroundUploadBinary,
-					invoke: async () => ({ controlResponseJson: "{}" }),
-					close() {},
-				}),
-				accountLeaseExecutor: { acquire: async () => null },
-				...authenticatedDownloadSinkPorts,
-				authClient: { clientId: "client", platform: "web", version: "1" },
-				prepareRecoveryRuntimeIncarnation: async () => {},
-				recoveryExecutorFactory: () => ({
-					invoke: async () => ({ controlResponseJson: '{"type":"end"}' }),
-					cancel() {},
-					close: async () => {},
-				}),
-				loadWasm: async () => ({
-					WebClientRuntime: {
-						withExecutors: () => core,
-						withConfiguredAttachmentMovePreparation: () => {
-							constructed++;
-							return core;
+			const service = createRuntimeWorkerService(
+				workerDeps({
+					storageFamily: {
+						open: async () => {
+							if (failingOpen === "family")
+								throw Object.assign(
+									new Error("prior connection blocks upgrade"),
+									{ code: "STORAGE_UNAVAILABLE" },
+								);
 						},
+						close: async () => {},
 					},
+					prepareRecoveryRuntimeIncarnation: async () => {},
+					recoveryExecutorFactory: () => ({
+						invoke: async () => ({ controlResponseJson: '{"type":"end"}' }),
+						cancel() {},
+						close: async () => {},
+					}),
+					loadWasm: async () => ({
+						WebClientRuntime: {
+							withConfiguredAttachmentMovePreparation: () => {
+								constructed++;
+								return core;
+							},
+						},
+					}),
 				}),
-			});
+			);
 			const signal = new AbortController().signal;
 			const client = createRuntimeClient({
 				transport: {
@@ -2365,32 +2153,33 @@ describe("recovery ownership", () => {
 			core.closeCalls++;
 			events.push("core-close");
 		};
-		const service = createRuntimeWorkerService({
-			executor: { invoke: async () => "{}" },
-			platformStorageExecutor: { invoke: async () => "{}" },
-			httpExecutor: { invoke: async () => "{}", cancel() {} },
-			storageFamily: {
-				open: async () => {
-					events.push("family-open");
+		const service = createRuntimeWorkerService(
+			workerDeps({
+				storageFamily: {
+					open: async () => {
+						events.push("family-open");
+					},
+					close: async () => {
+						events.push("family-close");
+					},
 				},
-				close: async () => {
-					events.push("family-close");
+				prepareRecoveryRuntimeIncarnation: async () => {
+					events.push("grants");
 				},
-			},
-			prepareRecoveryRuntimeIncarnation: async () => {
-				events.push("grants");
-			},
-			recoveryExecutorFactory: () => ({
-				cancel() {},
-				invoke: async () => ({ controlResponseJson: '{"type":"end"}' }),
-				close: async () => {
-					events.push("recovery-close");
-				},
+				recoveryExecutorFactory: () => ({
+					cancel() {},
+					invoke: async () => ({ controlResponseJson: '{"type":"end"}' }),
+					close: async () => {
+						events.push("recovery-close");
+					},
+				}),
+				loadWasm: async () => ({
+					WebClientRuntime: {
+						withConfiguredAttachmentMovePreparation: () => core,
+					},
+				}),
 			}),
-			loadWasm: async () => ({
-				WebClientRuntime: { withExecutors: () => core },
-			}),
-		});
+		);
 		const call = (type: string) =>
 			service.request(
 				{
@@ -2423,14 +2212,15 @@ describe("recovery ownership", () => {
 		core.open = async () => {
 			throw new Error("failed opening");
 		};
-		const service = createRuntimeWorkerService({
-			executor: { invoke: async () => "{}" },
-			platformStorageExecutor: { invoke: async () => "{}" },
-			httpExecutor: { invoke: async () => "{}", cancel() {} },
-			loadWasm: async () => ({
-				WebClientRuntime: { withExecutors: () => core },
+		const service = createRuntimeWorkerService(
+			workerDeps({
+				loadWasm: async () => ({
+					WebClientRuntime: {
+						withConfiguredAttachmentMovePreparation: () => core,
+					},
+				}),
 			}),
-		});
+		);
 		await expect(
 			service.request(
 				{
@@ -2449,16 +2239,16 @@ describe("recovery ownership", () => {
 		const old = new RuntimeDouble();
 		const fresh = new RuntimeDouble();
 		let constructed = 0;
-		const service = createRuntimeWorkerService({
-			executor: { invoke: async () => "{}" },
-			platformStorageExecutor: { invoke: async () => "{}" },
-			httpExecutor: { invoke: async () => "{}", cancel() {} },
-			loadWasm: async () => ({
-				WebClientRuntime: {
-					withExecutors: () => (constructed++ === 0 ? old : fresh),
-				},
+		const service = createRuntimeWorkerService(
+			workerDeps({
+				loadWasm: async () => ({
+					WebClientRuntime: {
+						withConfiguredAttachmentMovePreparation: () =>
+							constructed++ === 0 ? old : fresh,
+					},
+				}),
 			}),
-		});
+		);
 		const call = (type: string) =>
 			service.request(
 				{

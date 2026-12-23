@@ -21,9 +21,8 @@ export function encodeRuntimeClientIdentity(
 }
 
 /**
- * Reads the identity back inside the Worker. A Worker that was given no identity — a test
- * double, or a host that has not been updated — gets none rather than a fabricated one, and
- * the Runtime then falls back to its own unconfigured construction.
+ * Reads the identity back inside the Worker. A Worker that was given no identity gets none
+ * rather than a fabricated one.
  */
 export function decodeRuntimeClientIdentity(
 	name: string | undefined,

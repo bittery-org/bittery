@@ -54,17 +54,23 @@ export const unavailableVaultImageSource = () => ({
 	}),
 });
 
-export const timerProbeRuntime = (
+/** The one constructor that ships. A test names only the executors it is about. */
+export const webRuntime = (
 	bindings,
-	downloadSink = unavailableDownloadSink(),
-) =>
-	bindings.WebClientRuntime.withConfiguredAttachmentMovePreparation(
-		async () => '{"type":"deviceState","accounts":[]}',
-		async (requestJson) =>
+	{
+		replica = async () => '{"type":"deviceState","accounts":[]}',
+		platform = async (requestJson) =>
 			JSON.parse(requestJson).type === "get"
 				? '{"type":"value","value":null}'
 				: '{"type":"done"}',
-		async () => '{"type":"networkFailure"}',
+		http = async () => '{"type":"networkFailure"}',
+		downloadSink = unavailableDownloadSink(),
+	} = {},
+) =>
+	bindings.WebClientRuntime.withConfiguredAttachmentMovePreparation(
+		replica,
+		platform,
+		http,
 		() => undefined,
 		{ invoke: async () => ({ controlResponseJson: '{"type":"deviceWiped"}' }) },
 		{
@@ -72,7 +78,7 @@ export const timerProbeRuntime = (
 			close: () => undefined,
 		},
 		{ acquire: async () => null },
-		"timer-probe",
+		"binding-test",
 		"web",
 		"1.0.0",
 		() => undefined,

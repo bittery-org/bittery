@@ -171,7 +171,7 @@ pub struct WebClientRuntime {
     observations: Rc<ObservationSlots<WebObservation>>,
     retirements: RetirementLedger,
     wake: Arc<Notify>,
-    attachment_move_resources: Option<WebAttachmentMoveResources>,
+    attachment_move_resources: WebAttachmentMoveResources,
 }
 
 struct WebObservation {
@@ -269,11 +269,6 @@ impl WebClientRuntime {
             .map_err(|_| JsValue::from_str("Account deletion confirmation email is invalid"))
     }
 
-    #[wasm_bindgen(constructor)]
-    pub fn new() -> Self {
-        Self::from_inner(core::Runtime::new())
-    }
-
     #[wasm_bindgen(js_name = setRecoveryExecutor)]
     pub fn set_recovery_executor(
         &self,
@@ -286,64 +281,6 @@ impl WebClientRuntime {
                 cancel,
             }))
             .map_err(lifecycle_js_error)
-    }
-
-    #[wasm_bindgen(js_name = withReplicaExecutor)]
-    pub fn with_replica_executor(invoke: js_sys::Function) -> Self {
-        Self::from_inner(core::Runtime::with_serialized_replica_executor(Arc::new(
-            JsSerializedReplicaExecutor { invoke },
-        )))
-    }
-
-    #[wasm_bindgen(js_name = withExecutors)]
-    pub fn with_executors(
-        replica_invoke: js_sys::Function,
-        platform_storage_invoke: js_sys::Function,
-        http_invoke: js_sys::Function,
-        http_cancel: js_sys::Function,
-    ) -> Self {
-        Self::from_inner(core::Runtime::with_serialized_executors(
-            Arc::new(JsSerializedReplicaExecutor {
-                invoke: replica_invoke,
-            }),
-            Arc::new(JsSerializedPlatformStorageExecutor {
-                invoke: platform_storage_invoke,
-            }),
-            Arc::new(JsSerializedHttpExecutor {
-                invoke: http_invoke,
-                cancel: http_cancel,
-            }),
-        ))
-    }
-
-    #[wasm_bindgen(js_name = withConfiguredExecutors)]
-    pub fn with_configured_executors(
-        replica_invoke: js_sys::Function,
-        platform_storage_invoke: js_sys::Function,
-        http_invoke: js_sys::Function,
-        http_cancel: js_sys::Function,
-        client_id: String,
-        platform: String,
-        version: String,
-    ) -> Result<Self, JsValue> {
-        let platform = client_platform(&platform)?;
-        let config = core::AuthClientConfig::new(client_id, platform, version)
-            .map_err(|error| JsValue::from_str(&error.to_string()))?;
-        Ok(Self::from_inner(
-            core::Runtime::with_configured_serialized_executors(
-                Arc::new(JsSerializedReplicaExecutor {
-                    invoke: replica_invoke,
-                }),
-                Arc::new(JsSerializedPlatformStorageExecutor {
-                    invoke: platform_storage_invoke,
-                }),
-                Arc::new(JsSerializedHttpExecutor {
-                    invoke: http_invoke,
-                    cancel: http_cancel,
-                }),
-                config,
-            ),
-        ))
     }
 
     #[doc(hidden)]
@@ -401,12 +338,13 @@ impl WebClientRuntime {
             take_upload_source_binary,
         )?;
         inner.install_vault_image_ingress(vault_images.facade);
-        Ok(Self::from_inner_with_attachment_move_resources(
-            inner, resources,
-        ))
+        Ok(Self::from_inner(inner, resources))
     }
 
-    fn from_inner(inner: Arc<core::Runtime>) -> Self {
+    fn from_inner(
+        inner: Arc<core::Runtime>,
+        attachment_move_resources: WebAttachmentMoveResources,
+    ) -> Self {
         let observations = Rc::new(ObservationSlots::new());
         let wake = Arc::new(Notify::new());
         spawn_local(drain_published_observations(
@@ -425,33 +363,12 @@ impl WebClientRuntime {
             observations,
             retirements: RetirementLedger::default(),
             wake,
-            attachment_move_resources: None,
+            attachment_move_resources,
         }
-    }
-
-    fn from_inner_with_attachment_move_resources(
-        inner: Arc<core::Runtime>,
-        resources: WebAttachmentMoveResources,
-    ) -> Self {
-        let mut runtime = Self::from_inner(inner);
-        runtime.attachment_move_resources = Some(resources);
-        runtime
     }
 
     pub async fn open(&self) -> Result<(), JsValue> {
         self.inner.open().await.map_err(lifecycle_js_error)
-    }
-
-    /// Trusted combined-Worker composition only; renderer requests do not route here.
-    #[doc(hidden)]
-    #[wasm_bindgen(js_name = nativeAuthorityControl)]
-    pub async fn native_authority_control(&self, request: String) -> Result<String, JsValue> {
-        self.inner
-            .native_authority()
-            .invoke(zeroize::Zeroizing::new(request))
-            .await
-            .map(|response| response.to_string())
-            .map_err(lifecycle_js_error)
     }
 
     #[doc(hidden)]
@@ -844,9 +761,7 @@ impl WebClientRuntime {
         // Core drains Account execution before the host releases its leases. An invoked
         // artifact callback may still be running even if its Rust future is dropped.
         self.inner.close().await;
-        if let Some(resources) = &self.attachment_move_resources {
-            resources.close();
-        }
+        self.attachment_move_resources.close();
         for observation in self.observations.drain() {
             observation.close();
         }
@@ -857,9 +772,7 @@ impl WebClientRuntime {
 // send. One last wake lets it observe the dropped table and finish.
 impl Drop for WebClientRuntime {
     fn drop(&mut self) {
-        if let Some(resources) = &self.attachment_move_resources {
-            resources.close();
-        }
+        self.attachment_move_resources.close();
         self.wake.notify_one();
     }
 }

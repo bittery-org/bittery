@@ -163,9 +163,6 @@ class FocusedDownloadRuntime {
 
 const wasm: RuntimeWasm = {
 	WebClientRuntime: {
-		withExecutors() {
-			throw new Error("authenticated constructor required");
-		},
 		withConfiguredAttachmentMovePreparation(
 			_replica,
 			_platform,

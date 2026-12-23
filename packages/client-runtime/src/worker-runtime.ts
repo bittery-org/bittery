@@ -144,22 +144,7 @@ export interface RuntimeAuthClientConfig {
 export interface RuntimeWasm {
 	WebClientRuntime: {
 		normalizeAccountEmail?(input: string): string;
-		withExecutors(
-			replicaInvoke: (requestJson: string) => Promise<string>,
-			platformStorageInvoke: (requestJson: string) => Promise<string>,
-			httpInvoke: (requestJson: string) => Promise<string>,
-			httpCancel: (dispatchId: string) => void,
-		): WebClientRuntimeLike;
-		withConfiguredExecutors?(
-			replicaInvoke: (requestJson: string) => Promise<string>,
-			platformStorageInvoke: (requestJson: string) => Promise<string>,
-			httpInvoke: (requestJson: string) => Promise<string>,
-			httpCancel: (dispatchId: string) => void,
-			clientId: string,
-			platform: string,
-			version: string,
-		): WebClientRuntimeLike;
-		withConfiguredAttachmentMovePreparation?(
+		withConfiguredAttachmentMovePreparation(
 			replicaInvoke: (requestJson: string) => Promise<string>,
 			platformStorageInvoke: (requestJson: string) => Promise<string>,
 			httpInvoke: (requestJson: string) => Promise<string>,
@@ -203,30 +188,30 @@ export interface RuntimeWorkerServiceDeps {
 	executor: ReplicaExecutor;
 	platformStorageExecutor: PlatformStorageExecutor;
 	httpExecutor: HttpExecutor;
-	attachmentArtifactExecutor?: AttachmentArtifactExecutor;
-	binaryTransferExecutorFactory?: () => BinaryTransferExecutor;
-	attachmentDownloadSinkExecutorFactory?: (
+	attachmentArtifactExecutor: AttachmentArtifactExecutor;
+	binaryTransferExecutorFactory: () => BinaryTransferExecutor;
+	attachmentDownloadSinkExecutorFactory: (
 		runtimeIncarnation: string,
 	) => AttachmentDownloadSinkExecutor;
-	attachmentUploadSourceExecutorFactory?: (
+	attachmentUploadSourceExecutorFactory: (
 		runtimeIncarnation: string,
 	) => AttachmentUploadSourceExecutor;
-	vaultImageArtifactExecutor?: VaultImageArtifactExecutor;
-	vaultImageSourceExecutorFactory?: (
+	vaultImageArtifactExecutor: VaultImageArtifactExecutor;
+	vaultImageSourceExecutorFactory: (
 		runtimeIncarnation: string,
 	) => VaultImageSourceExecutor;
-	prepareAttachmentDownloadSinkRuntimeIncarnation?: (
+	prepareAttachmentDownloadSinkRuntimeIncarnation: (
 		runtimeIncarnation: string,
 	) => Promise<void>;
-	commitAttachmentDownloadSinkRuntimeIncarnation?: (
+	commitAttachmentDownloadSinkRuntimeIncarnation: (
 		runtimeIncarnation: string,
 	) => Promise<void>;
 	runtimeIncarnationIdentity?: () => string;
 	/** Trusted host probe; production uses the Worker-global timer and MessageChannel task source. */
 	deviceTimerLivenessProbe?: (signal: AbortSignal) => Promise<void>;
-	accountLeaseExecutor?: AccountLeaseExecutor;
+	accountLeaseExecutor: AccountLeaseExecutor;
 	loadWasm(): Promise<RuntimeWasm>;
-	authClient?: RuntimeAuthClientConfig;
+	authClient: RuntimeAuthClientConfig;
 }
 
 type RuntimeCommand =
@@ -465,7 +450,6 @@ export function createRuntimeWorkerService(
 			let created: WebClientRuntimeLike;
 			let binaryTransferExecutor: BinaryTransferExecutor | undefined;
 			let recoveryExecutor: RecoveryExecutor | undefined;
-			let attachmentDownloadRuntimeIncarnation: string | undefined;
 			let closeCreatedTask: Promise<void> | undefined;
 			const closeCreated = (): Promise<void> => {
 				closeCreatedTask ??= Promise.resolve()
@@ -477,154 +461,127 @@ export function createRuntimeWorkerService(
 			};
 			let lifecycleFailed = false;
 			let incarnation: RuntimeIncarnation | undefined;
-			if (deps.authClient !== undefined) {
-				const runtimeIncarnation =
-					deps.runtimeIncarnationIdentity?.() ?? globalThis.crypto.randomUUID();
-				attachmentDownloadRuntimeIncarnation = runtimeIncarnation;
+			const runtimeIncarnation =
+				deps.runtimeIncarnationIdentity?.() ?? globalThis.crypto.randomUUID();
+			if (
+				runtimeIncarnation.length === 0 ||
+				runtimeIncarnation.length > 128 ||
+				!/^[A-Za-z0-9._~-]+$/.test(runtimeIncarnation)
+			)
+				throw attachmentPreparationFailed();
+			let downloadSinkExecutor: AttachmentDownloadSinkExecutor;
+			let uploadSourceExecutor: AttachmentUploadSourceExecutor;
+			let vaultImageSourceExecutor: VaultImageSourceExecutor;
+			try {
+				binaryTransferExecutor = deps.binaryTransferExecutorFactory();
+			} catch {
+				throw attachmentPreparationFailed();
+			}
+			try {
+				downloadSinkExecutor =
+					deps.attachmentDownloadSinkExecutorFactory(runtimeIncarnation);
+				uploadSourceExecutor =
+					deps.attachmentUploadSourceExecutorFactory(runtimeIncarnation);
+				vaultImageSourceExecutor =
+					deps.vaultImageSourceExecutorFactory(runtimeIncarnation);
+			} catch {
+				await binaryTransferExecutor.close();
+				throw attachmentPreparationFailed();
+			}
+			try {
+				await deps.prepareAttachmentDownloadSinkRuntimeIncarnation(
+					runtimeIncarnation,
+				);
+			} catch {
+				await binaryTransferExecutor.close();
+				throw attachmentPreparationFailed();
+			}
+			const abortPendingScope = async (): Promise<void> => {
+				const [downloadResponse, uploadResponse, vaultImageResponse] =
+					await Promise.all([
+						downloadSinkExecutor.invoke('{"type":"retireRuntime"}'),
+						uploadSourceExecutor.invoke('{"type":"retireRuntime"}'),
+						vaultImageSourceExecutor.invoke('{"type":"retireRuntime"}'),
+					]);
 				if (
-					runtimeIncarnation.length === 0 ||
-					runtimeIncarnation.length > 128 ||
-					!/^[A-Za-z0-9._~-]+$/.test(runtimeIncarnation)
+					downloadResponse !== '{"type":"retired"}' ||
+					uploadResponse.controlResponseJson !== '{"type":"retired"}' ||
+					vaultImageResponse.controlResponseJson !== '{"type":"retired"}'
 				)
 					throw attachmentPreparationFailed();
-				const createConfiguredRuntime =
-					WebClientRuntime.withConfiguredAttachmentMovePreparation;
-				if (
-					createConfiguredRuntime === undefined ||
-					deps.attachmentArtifactExecutor === undefined ||
-					deps.binaryTransferExecutorFactory === undefined ||
-					deps.accountLeaseExecutor === undefined ||
-					deps.attachmentDownloadSinkExecutorFactory === undefined ||
-					deps.attachmentUploadSourceExecutorFactory === undefined ||
-					deps.prepareAttachmentDownloadSinkRuntimeIncarnation === undefined ||
-					deps.commitAttachmentDownloadSinkRuntimeIncarnation === undefined ||
-					deps.vaultImageArtifactExecutor === undefined ||
-					deps.vaultImageSourceExecutorFactory === undefined
-				) {
-					throw attachmentPreparationFailed();
-				}
-				let downloadSinkExecutor: AttachmentDownloadSinkExecutor;
-				let uploadSourceExecutor: AttachmentUploadSourceExecutor;
-				let vaultImageSourceExecutor: VaultImageSourceExecutor;
-				try {
-					binaryTransferExecutor = deps.binaryTransferExecutorFactory();
-				} catch {
-					throw attachmentPreparationFailed();
-				}
-				try {
-					downloadSinkExecutor =
-						deps.attachmentDownloadSinkExecutorFactory(runtimeIncarnation);
-					uploadSourceExecutor =
-						deps.attachmentUploadSourceExecutorFactory(runtimeIncarnation);
-					vaultImageSourceExecutor =
-						deps.vaultImageSourceExecutorFactory(runtimeIncarnation);
-				} catch {
-					await binaryTransferExecutor.close();
-					throw attachmentPreparationFailed();
-				}
-				try {
-					await deps.prepareAttachmentDownloadSinkRuntimeIncarnation(
-						runtimeIncarnation,
-					);
-				} catch {
-					await binaryTransferExecutor.close();
-					throw attachmentPreparationFailed();
-				}
-				const abortPendingScope = async (): Promise<void> => {
-					const [downloadResponse, uploadResponse, vaultImageResponse] =
-						await Promise.all([
-							downloadSinkExecutor.invoke('{"type":"retireRuntime"}'),
-							uploadSourceExecutor.invoke('{"type":"retireRuntime"}'),
-							vaultImageSourceExecutor.invoke('{"type":"retireRuntime"}'),
-						]);
-					if (
-						downloadResponse !== '{"type":"retired"}' ||
-						uploadResponse.controlResponseJson !== '{"type":"retired"}' ||
-						vaultImageResponse.controlResponseJson !== '{"type":"retired"}'
-					)
-						throw attachmentPreparationFailed();
-				};
-				try {
-					await (deps.deviceTimerLivenessProbe?.(startup.signal) ??
-						probeSystemDeviceTimerLiveness(startup.signal));
-				} catch {
-					await binaryTransferExecutor.close();
-					await abortPendingScope().catch(() => undefined);
-					throw attachmentPreparationFailed();
-				}
-				try {
-					created = createConfiguredRuntime.call(
-						WebClientRuntime,
-						replicaInvoke,
-						platformInvoke,
-						httpInvoke,
-						httpCancel,
-						{
-							invoke: deps.attachmentArtifactExecutor.invoke.bind(
-								deps.attachmentArtifactExecutor,
-							),
-						},
-						binaryTransferExecutor as BinaryTransferExecutor &
-							ForegroundUploadBinaryExecutor,
-						{
-							acquire: deps.accountLeaseExecutor.acquire.bind(
-								deps.accountLeaseExecutor,
-							),
-						},
-						deps.authClient.clientId,
-						deps.authClient.platform,
-						deps.authClient.version,
-						() => {
-							if (lifecycleFailed || closing) return;
-							lifecycleFailed = true;
-							if (incarnation !== undefined) incarnation.failed = true;
-							const failure = attachmentPreparationFailed();
-							lifecycleFailure = failure;
-							let barrier!: Promise<void>;
-							barrier = closeCreated().then(
-								() => {
-									if (runtimeTask === started) runtimeTask = undefined;
-									if (restartBarrier === barrier) restartBarrier = undefined;
-								},
-								() => {
-									terminalFailure = failure;
-									throw failure;
-								},
-							);
-							restartBarrier = barrier;
-							void barrier.catch(() => undefined);
-						},
-						{
-							invoke: downloadSinkExecutor.invoke.bind(downloadSinkExecutor),
-						},
-						{
-							invoke: uploadSourceExecutor.invoke.bind(uploadSourceExecutor),
-						},
-						takeFullOwnedUint8ArrayIntrinsic,
-						{
-							invoke: deps.vaultImageArtifactExecutor.invoke.bind(
-								deps.vaultImageArtifactExecutor,
-							),
-						},
-						{
-							invoke: vaultImageSourceExecutor.invoke.bind(
-								vaultImageSourceExecutor,
-							),
-						},
-						runtimeIncarnation,
-					);
-				} catch {
-					await binaryTransferExecutor.close();
-					await abortPendingScope().catch(() => undefined);
-					throw attachmentPreparationFailed();
-				}
-			} else {
-				created = WebClientRuntime.withExecutors(
+			};
+			try {
+				await (deps.deviceTimerLivenessProbe?.(startup.signal) ??
+					probeSystemDeviceTimerLiveness(startup.signal));
+			} catch {
+				await binaryTransferExecutor.close();
+				await abortPendingScope().catch(() => undefined);
+				throw attachmentPreparationFailed();
+			}
+			try {
+				created = WebClientRuntime.withConfiguredAttachmentMovePreparation(
 					replicaInvoke,
 					platformInvoke,
 					httpInvoke,
 					httpCancel,
+					{
+						invoke: deps.attachmentArtifactExecutor.invoke.bind(
+							deps.attachmentArtifactExecutor,
+						),
+					},
+					binaryTransferExecutor as BinaryTransferExecutor &
+						ForegroundUploadBinaryExecutor,
+					{
+						acquire: deps.accountLeaseExecutor.acquire.bind(
+							deps.accountLeaseExecutor,
+						),
+					},
+					deps.authClient.clientId,
+					deps.authClient.platform,
+					deps.authClient.version,
+					() => {
+						if (lifecycleFailed || closing) return;
+						lifecycleFailed = true;
+						if (incarnation !== undefined) incarnation.failed = true;
+						const failure = attachmentPreparationFailed();
+						lifecycleFailure = failure;
+						let barrier!: Promise<void>;
+						barrier = closeCreated().then(
+							() => {
+								if (runtimeTask === started) runtimeTask = undefined;
+								if (restartBarrier === barrier) restartBarrier = undefined;
+							},
+							() => {
+								terminalFailure = failure;
+								throw failure;
+							},
+						);
+						restartBarrier = barrier;
+						void barrier.catch(() => undefined);
+					},
+					{
+						invoke: downloadSinkExecutor.invoke.bind(downloadSinkExecutor),
+					},
+					{
+						invoke: uploadSourceExecutor.invoke.bind(uploadSourceExecutor),
+					},
+					takeFullOwnedUint8ArrayIntrinsic,
+					{
+						invoke: deps.vaultImageArtifactExecutor.invoke.bind(
+							deps.vaultImageArtifactExecutor,
+						),
+					},
+					{
+						invoke: vaultImageSourceExecutor.invoke.bind(
+							vaultImageSourceExecutor,
+						),
+					},
+					runtimeIncarnation,
 				);
+			} catch {
+				await binaryTransferExecutor.close();
+				await abortPendingScope().catch(() => undefined);
+				throw attachmentPreparationFailed();
 			}
 			incarnation = { runtime: created, failed: lifecycleFailed };
 			runtimeClosers.set(created, closeCreated);
@@ -636,11 +593,8 @@ export function createRuntimeWorkerService(
 						deps.prepareRecoveryRuntimeIncarnation === undefined
 					)
 						throw new Error("Recovery executor is unavailable");
-					const recoveryIncarnation =
-						attachmentDownloadRuntimeIncarnation ??
-						globalThis.crypto.randomUUID();
-					recoveryExecutor = deps.recoveryExecutorFactory(recoveryIncarnation);
-					await deps.prepareRecoveryRuntimeIncarnation(recoveryIncarnation);
+					recoveryExecutor = deps.recoveryExecutorFactory(runtimeIncarnation);
+					await deps.prepareRecoveryRuntimeIncarnation(runtimeIncarnation);
 					created.setRecoveryExecutor(
 						recoveryExecutor.invoke.bind(recoveryExecutor),
 						recoveryExecutor.cancel.bind(recoveryExecutor),
@@ -680,9 +634,7 @@ export function createRuntimeWorkerService(
 							// A close that rejects leaves the Attachment Move preparation lifecycle in
 							// an unknown state, so no later request may reuse this worker. Decide that
 							// here, before anyone waiting on the barrier resumes.
-							if (deps.authClient !== undefined) {
-								terminalFailure ??= attachmentPreparationFailed();
-							}
+							terminalFailure ??= attachmentPreparationFailed();
 							reopen();
 						});
 						restartBarrier = barrier;
@@ -694,20 +646,18 @@ export function createRuntimeWorkerService(
 				return incarnation;
 			}
 			if (lifecycleFailed) return await rejectLifecycleFailure();
-			if (attachmentDownloadRuntimeIncarnation !== undefined) {
+			try {
+				await deps.commitAttachmentDownloadSinkRuntimeIncarnation(
+					runtimeIncarnation,
+				);
+			} catch {
+				const failure = attachmentPreparationFailed();
 				try {
-					await deps.commitAttachmentDownloadSinkRuntimeIncarnation?.(
-						attachmentDownloadRuntimeIncarnation,
-					);
+					await closeCreated();
 				} catch {
-					const failure = attachmentPreparationFailed();
-					try {
-						await closeCreated();
-					} catch {
-						terminalFailure = failure;
-					}
-					throw failure;
+					terminalFailure = failure;
 				}
+				throw failure;
 			}
 			return incarnation;
 		});
@@ -900,10 +850,8 @@ export function createRuntimeWorkerService(
 												// A Runtime that never opened escalates a failed close the same way
 												// startup does, so the redacted terminal failure stays authoritative.
 												if (ready.wedged === undefined) throw error;
-												if (deps.authClient !== undefined) {
-													terminalFailure ??= attachmentPreparationFailed();
-												}
-												throw terminalFailure ?? error;
+												terminalFailure ??= attachmentPreparationFailed();
+												throw terminalFailure;
 											}),
 										() => {
 											if (terminalFailure !== undefined) throw terminalFailure;

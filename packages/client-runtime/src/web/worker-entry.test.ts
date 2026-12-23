@@ -83,7 +83,6 @@ describe("Web Runtime Worker composition", () => {
 			loadWasm: async () =>
 				({
 					WebClientRuntime: {
-						withExecutors: () => runtime,
 						withConfiguredAttachmentMovePreparation(
 							_replica: unknown,
 							_platformStorage: unknown,
@@ -138,7 +137,6 @@ describe("Web Runtime Worker composition", () => {
 				if (runtime === undefined) throw new Error("unexpected reconstruction");
 				return {
 					WebClientRuntime: {
-						withExecutors: () => runtime,
 						withConfiguredAttachmentMovePreparation(
 							_replica: unknown,
 							_platformStorage: unknown,

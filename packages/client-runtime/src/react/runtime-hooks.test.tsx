@@ -4,21 +4,14 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { StrictMode } from "react";
-import {
-	createRuntimeClient,
-	type RuntimeAccepted,
-	type RuntimeClient,
-} from "../client";
+import { createRuntimeClient, type RuntimeClient } from "../client";
 import { createFakeRuntimeTransport } from "../testing";
 import {
 	RuntimeProvider,
-	useCreateItem,
 	useCreateVault,
 	useRuntimeDeviceSessions,
 	useRuntimeItems,
-	useRuntimeQuickUnlock,
 	useRuntimeSession,
-	useRuntimeStatus,
 	useRuntimeWritableVaults,
 } from "./index";
 
@@ -444,107 +437,9 @@ describe("React entrypoint", () => {
 
 	test("requires a provider", () => {
 		function Bare() {
-			useRuntimeStatus();
+			useRuntimeSession();
 			return null;
 		}
 		expect(() => render(<Bare />)).toThrow(/RuntimeProvider/);
-	});
-
-	test("drives a request through TanStack Query", async () => {
-		const transport = createFakeRuntimeTransport();
-		const client = createRuntimeClient({ transport });
-		let unlock: ReturnType<typeof useRuntimeQuickUnlock> | undefined;
-
-		function Unlocker() {
-			unlock = useRuntimeQuickUnlock();
-			return (
-				<p data-testid="unlock">{unlock.isPending ? "pending" : "idle"}</p>
-			);
-		}
-
-		render(host(client, <Unlocker />));
-		expect(screen.getByTestId("unlock").textContent).toBe("idle");
-
-		let signedIn: unknown;
-		await act(async () => {
-			const running = unlock
-				?.mutateAsync({ accountId: "account-1", masterPassword: "password" })
-				.then((value) => {
-					signedIn = value;
-				});
-			await transport.settled();
-			transport.answer({
-				type: "succeeded",
-				value: { type: "signedIn", accountId: "account-1", userId: "user-1" },
-			});
-			await running;
-		});
-
-		expect(signedIn).toEqual({ accountId: "account-1", userId: "user-1" });
-	});
-});
-
-describe("creating a Login Item from React", () => {
-	test("hands the create to the Runtime and answers with what it accepted", async () => {
-		const transport = createFakeRuntimeTransport();
-		const client = createRuntimeClient({ transport });
-		let accepting: Promise<RuntimeAccepted> | undefined;
-
-		function CreateButton() {
-			const create = useCreateItem();
-			return (
-				<button
-					type="button"
-					data-testid="create"
-					onClick={() => {
-						accepting = create.mutateAsync({
-							accountId: "account-1",
-							vaultId: "vault-1",
-							draft: { category: "login", data: { title: "Bank" } },
-						});
-					}}
-				>
-					create
-				</button>
-			);
-		}
-
-		const view = render(host(client, <CreateButton />));
-		await flush(transport);
-
-		await act(async () => {
-			screen.getByTestId("create").click();
-			await transport.settled();
-		});
-
-		// One Runtime request, and it is the create. Nothing else was written anywhere.
-		const requests = transport.calls.filter((call) => call.type === "request");
-		expect(requests).toHaveLength(1);
-		expect(JSON.parse(requests[0]?.requestJson ?? "{}")).toEqual({
-			type: "createItem",
-			accountId: "account-1",
-			vaultId: "vault-1",
-			draft: { category: "login", data: { title: "Bank" } },
-		});
-
-		await act(async () => {
-			transport.answer({
-				type: "succeeded",
-				value: {
-					type: "accepted",
-					operationId: "operation-1",
-					itemId: "item-1",
-					replicaRevision: "7",
-				},
-			});
-			await transport.settled();
-		});
-		expect(await accepting).toEqual({
-			operationId: "operation-1",
-			itemId: "item-1",
-			replicaRevision: "7",
-		});
-
-		view.unmount();
 	});
 });

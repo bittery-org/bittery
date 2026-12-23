@@ -242,31 +242,6 @@ export class WebClientRuntime {
     }
   }
   /**
-   * Trusted combined-Worker composition only; renderer requests do not route here.
-   * @param {string} request
-   * @returns {Promise<string>}
-   */
-  nativeAuthorityControl(request) {
-    const ptr0 = passStringToWasm0(
-      request,
-      wasm.__wbindgen_malloc,
-      wasm.__wbindgen_realloc,
-    );
-    const len0 = WASM_VECTOR_LEN;
-    const ret = wasm.webclientruntime_nativeAuthorityControl(
-      this.__wbg_ptr,
-      ptr0,
-      len0,
-    );
-    return ret;
-  }
-  constructor() {
-    const ret = wasm.webclientruntime_new();
-    this.__wbg_ptr = ret;
-    WebClientRuntimeFinalization.register(this, this.__wbg_ptr, this);
-    return this;
-  }
-  /**
    * @param {string} input
    * @returns {string}
    */
@@ -613,103 +588,6 @@ export class WebClientRuntime {
       throw takeFromExternrefTable0(ret[1]);
     }
     return WebClientRuntime.__wrap(ret[0]);
-  }
-  /**
-   * @param {Function} replica_invoke
-   * @param {Function} platform_storage_invoke
-   * @param {Function} http_invoke
-   * @param {Function} http_cancel
-   * @param {string} client_id
-   * @param {string} platform
-   * @param {string} version
-   * @returns {WebClientRuntime}
-   */
-  static withConfiguredExecutors(
-    replica_invoke,
-    platform_storage_invoke,
-    http_invoke,
-    http_cancel,
-    client_id,
-    platform,
-    version,
-  ) {
-    let ptr0, len0, ptr1, len1, ptr2, len2;
-    try {
-      ptr0 = passStringToWasm0(
-        client_id,
-        wasm.__wbindgen_malloc,
-        wasm.__wbindgen_realloc,
-      );
-      len0 = WASM_VECTOR_LEN;
-      ptr1 = passStringToWasm0(
-        platform,
-        wasm.__wbindgen_malloc,
-        wasm.__wbindgen_realloc,
-      );
-      len1 = WASM_VECTOR_LEN;
-      ptr2 = passStringToWasm0(
-        version,
-        wasm.__wbindgen_malloc,
-        wasm.__wbindgen_realloc,
-      );
-      len2 = WASM_VECTOR_LEN;
-    } catch (e) {
-      if (ptr2) {
-        wasm.__wbindgen_free(ptr2, len2 * 1, 1);
-      }
-      if (ptr1) {
-        wasm.__wbindgen_free(ptr1, len1 * 1, 1);
-      }
-      if (ptr0) {
-        wasm.__wbindgen_free(ptr0, len0 * 1, 1);
-      }
-      throw e;
-    }
-    const ret = wasm.webclientruntime_withConfiguredExecutors(
-      replica_invoke,
-      platform_storage_invoke,
-      http_invoke,
-      http_cancel,
-      ptr0,
-      len0,
-      ptr1,
-      len1,
-      ptr2,
-      len2,
-    );
-    if (ret[2]) {
-      throw takeFromExternrefTable0(ret[1]);
-    }
-    return WebClientRuntime.__wrap(ret[0]);
-  }
-  /**
-   * @param {Function} replica_invoke
-   * @param {Function} platform_storage_invoke
-   * @param {Function} http_invoke
-   * @param {Function} http_cancel
-   * @returns {WebClientRuntime}
-   */
-  static withExecutors(
-    replica_invoke,
-    platform_storage_invoke,
-    http_invoke,
-    http_cancel,
-  ) {
-    const ret = wasm.webclientruntime_withExecutors(
-      replica_invoke,
-      platform_storage_invoke,
-      http_invoke,
-      http_cancel,
-    );
-    return WebClientRuntime.__wrap(ret);
-  }
-  /**
-   * @param {Function} invoke
-   * @returns {WebClientRuntime}
-   */
-  static withReplicaExecutor(invoke) {
-    const ret = wasm.webclientruntime_withReplicaExecutor(invoke);
-    return WebClientRuntime.__wrap(ret);
   }
 }
 if (Symbol.dispose)
