@@ -240,6 +240,7 @@ This does not cover everything:
 
 - **The first key.** A device that gets a vault for the first time, by an invitation or a new sign-in, has nothing to compare its key with and trusts it.
 - **Somebody who already knows the old content.** A person who had access before the replacement knows what the items say. Together with the server they could offer a key that passes the comparison.
+- **A replacement that the server does not report.** Your device then goes on with the key it trusts.
 - **Your own confirmation.** Bittery cannot check what the manager of the vault told you, so ask through a channel you trust.
 - **The desktop app and the extension.** They do not have this check yet.
 
