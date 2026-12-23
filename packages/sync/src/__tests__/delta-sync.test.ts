@@ -322,21 +322,23 @@ describe("performDeltaSync Item encryption context", () => {
 	});
 
 	it.each([
-		"item_created",
-		"item_updated",
-		"item_restored",
-		"item_moved",
+		["item_created", 404],
+		["item_updated", 404],
+		["item_restored", 404],
+		["item_moved", 404],
+		// Another Member moved the Item into a Vault that this User cannot open.
+		["item_moved", 403],
 	] as const)(
-		"converges a %s event when the Item was permanently deleted before its fetch",
-		async (type) => {
+		"removes an Item that a %s event names and the Server answers with %i",
+		async (type, status) => {
 			const api = client();
 			api.items.get = async () => {
 				throw new ApiError(
 					{
 						type: "about:blank",
-						title: "Not found",
-						status: 404,
-						code: "NOT_FOUND",
+						title: "Unavailable",
+						status,
+						code: status === 404 ? "NOT_FOUND" : "FORBIDDEN",
 					},
 					null,
 				);

@@ -1200,17 +1200,20 @@ pub(crate) async fn apply_move_item(
             .map_err(|error| database_error(error, "Failed to close Attachment Move manifest"))?;
     }
     delete_attachment_move_generation(transaction, user_id, &input.operation_id).await?;
-    insert_item_sync_event_with_metadata(
-        transaction,
-        SyncEventType::ItemMoved,
-        &input.item_id,
-        &input.target_vault_id,
-        user_id,
-        input.client_id.as_deref(),
-        new_version,
-        json!({ "sourceVaultId": input.source_vault_id }),
-    )
-    .await?;
+    // Members of only one of the two Vaults get only that Vault's events.
+    for vault_id in [&input.source_vault_id, &input.target_vault_id] {
+        insert_item_sync_event_with_metadata(
+            transaction,
+            SyncEventType::ItemMoved,
+            &input.item_id,
+            vault_id,
+            user_id,
+            input.client_id.as_deref(),
+            new_version,
+            json!({ "sourceVaultId": input.source_vault_id }),
+        )
+        .await?;
+    }
     insert_item_audit_log(
         &mut **transaction,
         "item_moved",

@@ -2930,18 +2930,8 @@
               }
             }
           },
-          "403": {
-            "description": "Item access denied",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
           "404": {
-            "description": "Item not found",
+            "description": "No such Item in any Vault of the User. A client removes its copy",
             "content": {
               "application/problem+json": {
                 "schema": {

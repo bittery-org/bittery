@@ -82,7 +82,9 @@ export async function performDeltaSync(
 			const { data: item } = await apiClient.items.get(itemId);
 			await upsertItem(toCachedItem(item, cacheScope));
 		} catch (error) {
-			if (!isApiErrorStatus(error, 404)) throw error;
+			// 403: another Member moved the Item into a Vault that this User cannot open.
+			if (!isApiErrorStatus(error, 404) && !isApiErrorStatus(error, 403))
+				throw error;
 			await removeItem(itemId);
 		}
 	};

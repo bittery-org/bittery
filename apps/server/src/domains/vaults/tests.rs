@@ -6103,6 +6103,55 @@ async fn move_item_requires_source_vault_write_access() {
     .await;
 }
 
+/// A Member who only sees the source Vault has to learn that the Item is gone.
+#[tokio::test]
+async fn a_move_reaches_the_members_of_the_vault_the_item_left() {
+    with_api_test_app("move_item_source_members", |app| async move {
+        let fixture = build_vault_router_fixture(&app.pool).await;
+        let item_id = &fixture.movable_item_id;
+        query("INSERT INTO sync_event (id, event_type, entity_id, entity_type, vault_id, user_id, version) VALUES ('event_seen', 'item_updated', $1, 'item', $2, $3, 1)")
+            .bind(item_id)
+            .bind(&fixture.main_vault_id)
+            .bind(&fixture.owner_user_id)
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        let owner = app.issue_session(&fixture.owner_user_id).await;
+        let moved = app
+            .api_json(Method::POST, &format!("/api/v1/items/{item_id}/moves"), Some(json!({ "mode": "prepared", "sourceVaultId": fixture.main_vault_id, "targetVaultId": fixture.target_vault_id, "encryptedData": "moved-encrypted-data", "encryptionIv": "moved-iv", "encryptionAlgorithm": "aes-gcm" })), idempotent_item_headers(&owner.token, 1, "move-away"))
+            .await;
+        assert_applied(&moved.body, "move_item", item_id, 2);
+
+        let member = app.issue_session(&fixture.member_user_id).await;
+        let headers = authenticated_json_headers(&member.token);
+        let changes = app
+            .api_json(
+                Method::GET,
+                "/api/v1/sync/changes?sinceId=event_seen",
+                None,
+                headers.clone(),
+            )
+            .await;
+        let events: Vec<_> = changes.body["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|event| (event["type"].as_str().unwrap(), event["entityId"].as_str().unwrap()))
+            .collect();
+        assert_eq!(events, [("item_moved", item_id.as_str())]);
+        let item = app
+            .api_json(
+                Method::GET,
+                &format!("/api/v1/items/{item_id}/authority"),
+                None,
+                headers,
+            )
+            .await;
+        assert_eq!(item.status, StatusCode::NOT_FOUND);
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn queued_item_create_replays_a_lost_success_without_duplicate_side_effects() {
     with_api_test_app("queued_item_create_replay", |app| async move {
@@ -6676,6 +6725,17 @@ struct ItemOperationCase {
     applied_audit: Option<&'static str>,
 }
 
+impl ItemOperationCase {
+    /// A Move tells the Members of both Vaults.
+    fn entity_events(&self) -> i64 {
+        if self.kind == "move_item" {
+            2
+        } else {
+            1
+        }
+    }
+}
+
 /// Seeds one Item per case so the six Operations never contend for the same row.
 async fn item_operation_cases(
     pool: &PgPool,
@@ -7057,7 +7117,7 @@ async fn every_item_operation_replays_one_retained_outcome() {
 
             assert_eq!(
                 entity_event_count(&app.pool, &case.item_id, case.event_type).await,
-                1,
+                case.entity_events(),
                 "{} must emit exactly one entity event",
                 case.kind
             );
@@ -8744,7 +8804,7 @@ async fn every_item_operation_refuses_a_reused_id_with_other_bytes() {
             );
             assert_eq!(
                 entity_event_count(&app.pool, &case.item_id, case.event_type).await,
-                1
+                case.entity_events()
             );
         }
     })
@@ -8783,7 +8843,7 @@ async fn concurrent_duplicate_item_operations_execute_once() {
             assert_applied(&first.body, case.kind, &case.item_id, case.applied_version);
             assert_eq!(
                 entity_event_count(&app.pool, &case.item_id, case.event_type).await,
-                1,
+                case.entity_events(),
                 "{} must apply exactly once",
                 case.kind
             );

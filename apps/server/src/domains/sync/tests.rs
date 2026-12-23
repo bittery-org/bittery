@@ -70,8 +70,7 @@ async fn item_authority_requires_authentication_and_exact_item_access() {
                 authenticated_json_headers(&outsider.token),
             )
             .await;
-        assert_eq!(denied.status, StatusCode::FORBIDDEN);
-        assert!(denied.body.get("encryptedData").is_none());
+        assert_eq!(denied.status, StatusCode::NOT_FOUND);
         let owner = app.issue_session(&fixture.owner_user_id).await;
         let missing = app
             .api_json(

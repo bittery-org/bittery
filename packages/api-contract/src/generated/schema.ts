@@ -5366,16 +5366,7 @@ export interface operations {
                     readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Item access denied */
-            readonly 403: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Item not found */
+            /** @description No such Item in any Vault of the User. A client removes its copy */
             readonly 404: {
                 headers: {
                     readonly [name: string]: unknown;

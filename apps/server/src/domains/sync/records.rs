@@ -232,20 +232,6 @@ pub(super) async fn fetch_bootstrap_item(
     user_id: &str,
     item_id: &str,
 ) -> Result<DbBootstrapItemRow, AppError> {
-    // Decide missing versus denied using only identity/access data, before reading ciphertext.
-    let allowed: Option<bool> = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM vault_key vk WHERE vk.vault_id = i.vault_id AND vk.user_id = $1) FROM item i WHERE i.id = $2",
-    )
-    .bind(user_id)
-    .bind(item_id)
-    .fetch_optional(pool)
-    .await
-    .map_err(|error| database_error(error, "Failed to verify Item authority access"))?;
-    match allowed {
-        None => return Err(AppError::not_found("Item not found")),
-        Some(false) => return Err(AppError::forbidden("Access denied")),
-        Some(true) => {}
-    }
     fetch_scoped_bootstrap_items(pool, user_id, None, 1, Some(item_id))
         .await?
         .rows

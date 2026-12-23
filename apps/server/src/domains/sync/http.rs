@@ -414,8 +414,7 @@ async fn events(State(state): State<AppState>, auth: AuthenticatedRequest) -> Re
         (status = 200, description = "Complete Item authority using Bootstrap visibility, within the Bootstrap Item byte budget", body = BootstrapItemResponse),
         (status = 400, description = "Invalid Item identity", body = ProblemDetails, content_type = "application/problem+json"),
         (status = 401, description = "Authentication required", body = ProblemDetails, content_type = "application/problem+json"),
-        (status = 403, description = "Item access denied", body = ProblemDetails, content_type = "application/problem+json"),
-        (status = 404, description = "Item not found", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 404, description = "No such Item in any Vault of the User. A client removes its copy", body = ProblemDetails, content_type = "application/problem+json"),
         (status = 413, description = "Complete Item exceeds the response byte budget", body = ProblemDetails, content_type = "application/problem+json"),
         (status = 500, description = "Internal error", body = ProblemDetails, content_type = "application/problem+json")
     )
