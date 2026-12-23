@@ -29,7 +29,7 @@ Each step leaves the tree green and goes through Core, bindings, TypeScript, hos
 7. Done: share links are created online.
 8. Done: replacing a Vault key is one online command.
 9. The new store.
-10. The worker, the error rule and request deadlines.
+10. The worker, the error rule and request deadlines. `network-failures.spec.ts` has a test that waits for them.
 11. The Session object and the new Lock.
 12. Cross-Account Move as an online copy.
 13. Desktop to Extension as one message with the full state.
