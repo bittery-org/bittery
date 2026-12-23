@@ -1,3 +1,4 @@
+import { errorText, isCancelled } from "@bittery/client-runtime/presentation";
 import {
 	useRuntimeClient,
 	useRuntimeSession,
@@ -112,7 +113,7 @@ export function AddMemberDialog({ vaultId }: AddMemberDialogProps) {
 					{ signal: gesture.signal },
 				);
 				if (result.type === "vaultMemberAddUncertain") {
-					toast.error(m.vaults_add_member_dialog_toast_add_uncertain());
+					toast.warning(m.vaults_add_member_dialog_toast_add_uncertain());
 					await queryClient.invalidateQueries({
 						queryKey: ["runtime", "vaultMembers", gesture.accountId, vaultId],
 					});
@@ -128,9 +129,8 @@ export function AddMemberDialog({ vaultId }: AddMemberDialogProps) {
 				await invalidator.invalidateVaultMembers(vaultId);
 				await availableQuery.refetch();
 			}, controller.signal);
-		} catch {
-			if (!controller.signal.aborted)
-				toast.error(m.vaults_add_member_dialog_toast_add_failed());
+		} catch (error) {
+			if (!isCancelled(error)) toast.error(errorText(error));
 		} finally {
 			if (active.current === controller) active.current = null;
 			setAddingUserId(null);

@@ -1,3 +1,4 @@
+import { errorText } from "@bittery/client-runtime/presentation";
 import { useI18n } from "@bittery/i18n/react";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useRef, useState } from "react";
@@ -189,8 +190,8 @@ function AttachmentRowContent({
 			onRenamed?.(trimmed);
 			setEditValue("");
 			setIsEditing(false);
-		} catch {
-			toast.error(m.vaults_detail_items_attachments_toast_rename_attachment_failed());
+		} catch (error) {
+			toast.error(errorText(error));
 		} finally {
 			setIsRenaming(false);
 		}
@@ -342,7 +343,7 @@ export function ItemAttachments({
 					}),
 				);
 			} else {
-				toast.error(m.vaults_detail_items_attachments_toast_upload_failed());
+				toast.error(errorText(error));
 			}
 		} finally {
 			selectedUpload.current = null;
@@ -357,8 +358,8 @@ export function ItemAttachments({
 			try {
 				const { bytes, fileName } = await onDownload(attachment);
 				(handleDownloadedFile ?? defaultHandleDownloadedFile)(bytes, fileName);
-			} catch {
-				toast.error(m.vaults_detail_items_attachments_toast_download_failed());
+			} catch (error) {
+				toast.error(errorText(error));
 			}
 		},
 		[handleDownloadedFile, m, onDownload],
@@ -369,8 +370,8 @@ export function ItemAttachments({
 			try {
 				await onDelete(attachmentId);
 				toast.success(m.vaults_detail_items_attachments_toast_deleted());
-			} catch {
-				toast.error(m.vaults_detail_items_attachments_toast_delete_failed());
+			} catch (error) {
+				toast.error(errorText(error));
 			}
 		},
 		[m, onDelete],
@@ -391,7 +392,7 @@ export function ItemAttachments({
 							variant="outline"
 							onClick={() => {
 								try { selectedUpload.current = onPrepareUpload?.() ?? onUpload; fileInputRef.current?.click(); }
-								catch { toast.error(m.vaults_detail_items_attachments_toast_upload_failed()); }
+								catch (error) { toast.error(errorText(error)); }
 							}}
 							disabled={!canUpload || isUploading || !!pendingFile}
 						>

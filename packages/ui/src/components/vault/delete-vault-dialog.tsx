@@ -1,3 +1,4 @@
+import { errorText } from "@bittery/client-runtime/presentation";
 import { useI18n } from "@bittery/i18n/react";
 import { useState } from "react";
 import { ConfirmDialog } from "../confirm-dialog";
@@ -13,10 +14,6 @@ import type { DeleteVaultDialogProps } from "./types";
  * apps now render this and keep only the `onConfirm` they pass in, so the
  * `ui ↛ core` rule is untouched: this component never learns what a vault is
  * beyond a name and an id.
- *
- * The thrown message wins over the localized fallback, which is desktop's
- * behaviour: it is multi-server, so "could not reach <server>" is the useful
- * half of the toast and web loses nothing by gaining it.
  */
 export function DeleteVaultDialog({
 	open,
@@ -35,11 +32,7 @@ export function DeleteVaultDialog({
 			await onConfirm(vault.id);
 			onOpenChange(false);
 		} catch (error) {
-			toast.error(
-				error instanceof Error && error.message
-					? error.message
-					: m.vaults_delete_dialog_toast_delete_failed(),
-			);
+			toast.error(errorText(error));
 		} finally {
 			setIsDeleting(false);
 		}

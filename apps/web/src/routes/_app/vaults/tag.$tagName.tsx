@@ -1,6 +1,7 @@
 import {
 	canWriteVault,
 	creatableVaults,
+	errorText,
 } from "@bittery/client-runtime/presentation";
 import { useRuntimeItemsView } from "@bittery/client-runtime/react";
 import { useAvailableTags } from "@bittery/core/hooks";
@@ -155,8 +156,8 @@ function TagPage() {
 				search: { itemId: undefined },
 			});
 			toast.success(m.vaults_detail_toast_item_moved_to_trash());
-		} catch {
-			toast.error(m.vaults_detail_toast_item_delete_error());
+		} catch (error) {
+			toast.error(errorText(error));
 		}
 	};
 

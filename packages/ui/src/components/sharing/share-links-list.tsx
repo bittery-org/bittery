@@ -1,3 +1,4 @@
+import { errorText } from "@bittery/client-runtime/presentation";
 import { useI18n } from "@bittery/i18n/react";
 import {
 	IconCalendar,
@@ -96,7 +97,7 @@ export function ShareLinksList({
 			toast.success(m.sharing_links_list_toast_revoke_success());
 			setLinkToRevoke(null);
 		} catch (error) {
-			toast.error(error instanceof Error ? error.message : String(error));
+			toast.error(errorText(error));
 		} finally {
 			setIsRevoking(false);
 		}
@@ -108,7 +109,7 @@ export function ShareLinksList({
 		try {
 			setAccessLogs(await onLoadAccessLogs(link.id));
 		} catch (error) {
-			toast.error(error instanceof Error ? error.message : String(error));
+			toast.error(errorText(error));
 			setAccessLogs([]);
 		} finally {
 			setIsLoadingAccessLogs(false);

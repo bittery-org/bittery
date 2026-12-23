@@ -1,3 +1,4 @@
+import { errorText } from "@bittery/client-runtime/presentation";
 /** biome-ignore-all lint/suspicious/noArrayIndexKey: Using array index as key is acceptable here because the list order is stable and items do not get reordered */
 
 import { useI18n } from "@bittery/i18n/react";
@@ -152,11 +153,7 @@ export function LoginForm({
 
 				await onSubmit(submitData, currentVaultId);
 			} catch (error) {
-				const errorMessage =
-					error instanceof Error
-						? error.message
-						: m.vaults_detail_items_form_toast_save_item_failed();
-				toast.error(errorMessage);
+				toast.error(errorText(error));
 			}
 		},
 	});

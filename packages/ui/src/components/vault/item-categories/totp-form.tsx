@@ -1,3 +1,4 @@
+import { errorText } from "@bittery/client-runtime/presentation";
 import { useI18n } from "@bittery/i18n/react";
 import {
 	formatSecretForDisplay,
@@ -99,11 +100,7 @@ export function TotpForm({
 				};
 				await onSubmit(submitData, currentVaultId);
 			} catch (error) {
-				const errorMessage =
-					error instanceof Error
-						? error.message
-						: m.vaults_detail_items_form_toast_save_authenticator_failed();
-				toast.error(errorMessage);
+				toast.error(errorText(error));
 			}
 		},
 	});

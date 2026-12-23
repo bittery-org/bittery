@@ -1,4 +1,4 @@
-import { isConnectionRequired } from "@bittery/client-runtime/presentation";
+import { errorText, isCancelled } from "@bittery/client-runtime/presentation";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { Button, ConfirmDialog, toast } from "@bittery/ui";
 import { IconKey as Key } from "@bittery/ui/icons";
@@ -47,11 +47,7 @@ export function VaultKeyNotice({ vaultId, members }: VaultKeyNoticeProps) {
 			if (replaced) toast.success(m.vault_key_notice_toast_replaced());
 		} catch (error) {
 			if (isCancelled(error)) return;
-			toast.error(
-				isConnectionRequired(error)
-					? m.server_command_offline()
-					: m.vault_key_notice_toast_failed(),
-			);
+			toast.error(errorText(error, m.vault_key_notice_toast_failed()));
 		} finally {
 			setIsReplacing(false);
 		}
@@ -101,15 +97,5 @@ export function VaultKeyNotice({ vaultId, members }: VaultKeyNoticeProps) {
 				/>
 			</div>
 		</div>
-	);
-}
-
-/** The person closed the verification. That needs no error message. */
-function isCancelled(error: unknown): boolean {
-	return (
-		typeof error === "object" &&
-		error !== null &&
-		"code" in error &&
-		error.code === "CANCELLED"
 	);
 }

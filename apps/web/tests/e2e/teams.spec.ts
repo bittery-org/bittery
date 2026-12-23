@@ -400,7 +400,7 @@ test("the owner sets and removes the picture of the team", async ({ page }) => {
 
 	await input.setInputFiles(PAGE_NAMED_PICTURE);
 	await expect(
-		toastWithText(page, uiText("team_settings_toast_avatar_upload_failed")),
+		toastWithText(page, uiText("error_image_refused")),
 	).toBeVisible();
 	await expect(picture).toHaveCount(0);
 

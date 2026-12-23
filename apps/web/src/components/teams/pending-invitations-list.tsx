@@ -1,3 +1,4 @@
+import { errorText } from "@bittery/client-runtime/presentation";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { formatDate } from "@bittery/i18n/format/browser";
 import { Badge, Button, cn, copyWithToast, toast } from "@bittery/ui";
@@ -86,48 +87,49 @@ export function PendingInvitationsList({
 
 	const cancelMutation = useMutation({
 		mutationFn: (input: { invitationId: string }) =>
-			withCurrentCaller(async (signal) => {
-				const result = await runtime.cancelTeamInvitation(
+			withCurrentCaller((signal) =>
+				runtime.cancelTeamInvitation(
 					{ accountId, teamId, invitationId: input.invitationId },
 					{ signal },
-				);
-				if (result.type === "teamInvitationAdminUncertain")
-					throw new Error(m.team_invitations_action_incomplete());
-				return result;
-			}),
-		onSuccess: async () => {
+				),
+			),
+		onSuccess: async (data) => {
 			setResentLink(null);
-			toast.success(m.team_invitations_toast_cancelled());
+			if (data.type === "teamInvitationAdminUncertain")
+				toast.warning(m.team_invitations_action_incomplete());
+			else toast.success(m.team_invitations_toast_cancelled());
 			await invalidator.invalidateTeamInvitations();
 		},
 		onError: (error: Error) => {
-			toast.error(error.message);
+			toast.error(errorText(error));
 			void invalidator.invalidateTeamInvitations();
 		},
 	});
 
 	const resendMutation = useMutation({
 		mutationFn: (input: { invitationId: string }) =>
-			withCurrentCaller(async (signal) => {
-				const result = await runtime.resendTeamInvitation(
+			withCurrentCaller((signal) =>
+				runtime.resendTeamInvitation(
 					{ accountId, teamId, invitationId: input.invitationId },
 					{ signal },
-				);
-				if (result.type === "teamInvitationAdminUncertain")
-					throw new Error(m.team_invitations_action_incomplete());
-				return result;
-			}),
+				),
+			),
 		onSuccess: async (data) => {
-			setResentLink({
-				invitationId: data.invitationId,
-				url: `${window.location.origin}/invite/${data.token}`,
-			});
-			toast.success(m.team_invitations_toast_resent());
+			if (data.type === "teamInvitationAdminUncertain") {
+				setResentLink(null);
+				toast.warning(m.team_invitations_action_incomplete());
+			} else {
+				setResentLink({
+					invitationId: data.invitationId,
+					url: `${window.location.origin}/invite/${data.token}`,
+				});
+				toast.success(m.team_invitations_toast_resent());
+			}
 			await invalidator.invalidateTeamInvitations();
 		},
 		onError: (error: Error) => {
 			setResentLink(null);
-			toast.error(error.message);
+			toast.error(errorText(error));
 			void invalidator.invalidateTeamInvitations();
 		},
 	});

@@ -1,4 +1,4 @@
-import type { BrowserContext, Locator, Page } from "@playwright/test";
+import type { BrowserContext, Locator, Page, Response } from "@playwright/test";
 import { nanoid } from "nanoid";
 import {
 	expect,
@@ -23,8 +23,11 @@ import {
 } from "../fixtures/vault";
 
 /**
- * What the app does when the API misbehaves: unreachable, slow, failing once,
+ * What a person reads when the API misbehaves: unreachable, slow, failing once,
  * answering 500 / 503 / 429, and never answering at all.
+ *
+ * A Vault opens from the data on this Device, so none of that takes its Items
+ * away. What still needs the Server on that page is its member list.
  *
  * ONE signup for the whole file, on a throwaway context, and one context every
  * test then shares. Nothing here changes a credential, and the route
@@ -89,23 +92,11 @@ async function pinnedErrorToast(): Promise<Locator> {
 	return toast;
 }
 
-/**
- * The label the query cache hangs on every error toast (`apps/web/src/router.tsx`);
- * it is hardcoded there rather than translated.
- */
-const RETRY_ACTION_LABEL = "retry";
+/** The label the query cache hangs on every error toast (`apps/web/src/router.tsx`). */
+const RETRY_ACTION_LABEL = uiText("server_read_retry");
 
-/**
- * What the user is shown when a request never reaches the API at all.
- *
- * A rejected `fetch` carries nothing but the engine's own wording - "Failed to
- * fetch" in Chromium, "Load failed" in WebKit - so the transport turns any
- * response-less failure into an `ApiTransportError`
- * (`packages/api-contract/src/transport.ts`) and the query cache renders this
- * message for it. A failure the API *answered* is a different surface: it carries
- * the problem document's `detail`, which is what the tests below assert.
- */
-const UNREACHABLE_MESSAGE = uiText("toast_api_unreachable");
+/** One text for a Server that cannot be reached and for one that has a problem. */
+const SERVER_PROBLEM = uiText("error_server_problem");
 
 test.beforeAll(async ({ browser }) => {
 	test.setTimeout(SETUP_BUDGET_MS);
@@ -140,6 +131,11 @@ test.afterAll(async () => {
 	await context?.close();
 });
 
+/** The one request the Vault page needs the Server for. */
+function membersEndpoint(): string {
+	return `/api/v1/vaults/${vaultId}/members`;
+}
+
 /** Prove the vault route works right now, which also clears any stale toast. */
 async function expectVaultRouteHealthy(): Promise<void> {
 	await gotoRoute(page, `/vaults/${vaultId}`, itemRow(page, seedTitle));
@@ -151,12 +147,9 @@ test("an unreachable API surfaces as an error toast with a retry action, and ret
 	test.setTimeout(SETUP_BUDGET_MS);
 	await simulator.simulateDnsFailure(API_URL_PATTERN);
 
-	// The error toast is the ready state here: with the API gone the vault route
-	// has nothing to render, so waiting for its header would time out on what is
-	// the expected outcome.
-	await gotoRoute(page, `/vaults/${vaultId}`, errorToast(page));
+	await gotoRoute(page, `/vaults/${vaultId}`, itemRow(page, seedTitle));
 	const toast = await pinnedErrorToast();
-	await expect(toast).toContainText(UNREACHABLE_MESSAGE);
+	await expect(toast).toContainText(SERVER_PROBLEM);
 
 	const retry = toast.getByRole("button", { name: RETRY_ACTION_LABEL });
 	await expect(retry).toBeVisible();
@@ -164,24 +157,50 @@ test("an unreachable API surfaces as an error toast with a retry action, and ret
 	// The retry action invalidates every query, so the same page recovers without
 	// a reload once the API answers again.
 	await simulator.clearInterceptions();
+	const members = page.waitForResponse(
+		(response) =>
+			new URL(response.url()).pathname === membersEndpoint() && response.ok(),
+	);
 	await retry.click();
-	await expect(itemRow(page, seedTitle)).toBeVisible({
-		timeout: VAULT_READY_TIMEOUT_MS,
-	});
+	await members;
+	await expect(errorToast(page)).toHaveCount(0);
 });
 
-test("a slow API delays the route but never fails it", async () => {
+test("a page that needs the Server says so when it is gone, and opens on the next try", async () => {
 	test.setTimeout(SETUP_BUDGET_MS);
-	await simulator.simulateSlowNetwork(2000);
+	await simulator.simulateDnsFailure(API_URL_PATTERN);
+	const offline = page.getByTestId("server-read-offline");
+	await gotoRoute(page, "/billing", offline);
+	await expect(offline).toContainText(uiText("server_read_offline_title"));
 
-	const started = Date.now();
-	await gotoRoute(page, `/vaults/${vaultId}`, itemRow(page, seedTitle));
-	await expect(itemRow(page, seedTitle)).toBeVisible();
+	await simulator.clearInterceptions();
+	await offline.getByRole("button", { name: RETRY_ACTION_LABEL }).click();
+	await expect(
+		page.getByRole("heading", { name: uiText("billing_page_heading") }),
+	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+});
 
-	// The delay was really applied: the route could not have rendered before its
-	// first API round trip came back.
-	expect(Date.now() - started).toBeGreaterThanOrEqual(2000);
-	// Latency is not an error, so nothing is reported as one.
+test("a slow API keeps nobody waiting for a Vault, and is not an error", async () => {
+	test.setTimeout(SETUP_BUDGET_MS);
+	await gotoRoute(page, "/home", page.getByTestId("stat-vaults"));
+	await simulator.simulateSlowNetwork(5000);
+	let answers = 0;
+	const count = (response: Response) => {
+		if (response.url().startsWith(API_ORIGIN)) answers += 1;
+	};
+	page.on("response", count);
+	try {
+		const members = page.waitForResponse(
+			(response) => new URL(response.url()).pathname === membersEndpoint(),
+			{ timeout: ERROR_SURFACE_TIMEOUT_MS },
+		);
+		await gotoRoute(page, `/vaults/${vaultId}`, itemRow(page, seedTitle));
+		// The Items were there before the Server had said anything.
+		expect(answers).toBe(0);
+		await members;
+	} finally {
+		page.off("response", count);
+	}
 	await expect(errorToast(page)).toHaveCount(0);
 });
 
@@ -198,7 +217,7 @@ test("an intermittent drop is reported but does not cost the route its data, and
 	// first retry - nothing would ever be reported. The vault's member list is read
 	// by a component of the route rather than by its loader, so draining its retries
 	// leaves the item list to be served from the local cache.
-	const droppedEndpoint = `/api/v1/vaults/${vaultId}/members`;
+	const droppedEndpoint = membersEndpoint();
 	let abortedRequests = 0;
 	await page.route(API_URL_PATTERN, async (route) => {
 		if (
@@ -225,7 +244,7 @@ test("an intermittent drop is reported but does not cost the route its data, and
 
 	// The drop is not swallowed either: the query cache reports it.
 	const toast = await pinnedErrorToast();
-	await expect(toast).toContainText(UNREACHABLE_MESSAGE);
+	await expect(toast).toContainText(SERVER_PROBLEM);
 
 	await simulator.clearInterceptions();
 	await page.unrouteAll({ behavior: "ignoreErrors" });
@@ -233,9 +252,9 @@ test("an intermittent drop is reported but does not cost the route its data, and
 });
 
 for (const failure of [
-	{ name: "500", error: "INTERNAL_SERVER_ERROR" },
-	{ name: "503", error: "SERVICE_UNAVAILABLE" },
-	{ name: "429", error: "RATE_LIMITED" },
+	{ name: "500", error: "INTERNAL_SERVER_ERROR", text: "error_server_problem" },
+	{ name: "503", error: "SERVICE_UNAVAILABLE", text: "error_server_problem" },
+	{ name: "429", error: "RATE_LIMITED", text: "error_too_often" },
 ] as const) {
 	const { status: expectedStatus, body: expectedProblem } =
 		ApiErrors[failure.error];
@@ -250,14 +269,13 @@ for (const failure of [
 				candidate.status() === expectedStatus,
 			{ timeout: ERROR_SURFACE_TIMEOUT_MS },
 		);
-		await gotoRoute(page, `/vaults/${vaultId}`, errorToast(page));
+		await gotoRoute(page, `/vaults/${vaultId}`, itemRow(page, seedTitle));
 		const toast = await pinnedErrorToast();
 		expect((await response).status()).toBe(expectedStatus);
 
-		// An answered failure is not a silent one: the client reads the problem
-		// document and the user is shown what the API said went wrong, so a 500 and
-		// a 429 no longer read alike.
-		await expect(toast).toContainText(expectedProblem.detail);
+		// The person reads what to do. What the API wrote is for developers.
+		await expect(toast).toContainText(uiText(failure.text));
+		await expect(toast).not.toContainText(expectedProblem.detail);
 		await expect(
 			toast.getByRole("button", { name: RETRY_ACTION_LABEL }),
 		).toBeVisible();
@@ -268,20 +286,18 @@ for (const failure of [
 	});
 }
 
-test("a request that never answers is not left hanging: it times out into the same error surface", async () => {
+// Red until step 10 of ticket 124 gives requests a deadline: Core still waits forever.
+test("a request that never answers is not left hanging: it ends in the same error surface", async () => {
 	test.setTimeout(SETUP_BUDGET_MS);
-	const stallMs = 2000;
-	await simulator.simulateEndpointTimeout("/api/v1/vaults", stallMs);
+	await page.route(API_URL_PATTERN, async (route) => {
+		if (new URL(route.request().url()).pathname !== membersEndpoint())
+			await route.continue();
+	});
 
-	const started = Date.now();
-	await gotoRoute(page, `/vaults/${vaultId}`, errorToast(page));
+	await gotoRoute(page, `/vaults/${vaultId}`, itemRow(page, seedTitle));
 	const toast = await pinnedErrorToast();
-	await expect(toast).toContainText(UNREACHABLE_MESSAGE);
+	await expect(toast).toContainText(SERVER_PROBLEM);
 
-	// The request really hung rather than failing fast, so the surface below is
-	// the timeout path and not an immediate rejection.
-	expect(Date.now() - started).toBeGreaterThanOrEqual(stallMs);
-
-	await simulator.clearInterceptions();
+	await page.unrouteAll({ behavior: "ignoreErrors" });
 	await expectVaultRouteHealthy();
 });

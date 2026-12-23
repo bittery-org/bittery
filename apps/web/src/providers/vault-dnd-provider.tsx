@@ -1,3 +1,4 @@
+import { errorText } from "@bittery/client-runtime/presentation";
 import {
 	useAccountPresentationState,
 	useRuntimeSession,
@@ -124,11 +125,7 @@ export function VaultDndProvider({ children }: VaultDndProviderProps) {
 				},
 				onError: (error) => {
 					console.error("[VaultDnd] move failed:", error);
-					toast.error(
-						error instanceof Error && error.message
-							? error.message
-							: m.vaults_dnd_move_error(),
-					);
+					toast.error(errorText(error));
 				},
 			},
 		);

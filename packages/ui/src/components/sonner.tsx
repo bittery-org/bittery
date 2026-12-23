@@ -21,6 +21,7 @@ import { cn } from "../lib/utils";
  * Bittery toast — the "aurora pill": a fully-rounded popover-surface pill
  * with a status hairline + radial wash, flat status icon, and the optional
  * description flowing inline after the title (single line, truncating).
+ * Errors and warnings wrap instead: they tell the person what to do next.
  * Toasts appear at bottom-center (see Toaster below).
  *
  * Decided via the /prototype/toasts exploration (2026-07): flat capsule
@@ -104,8 +105,15 @@ function BitteryToast({
 	onDismiss: () => void;
 }) {
 	const k = KINDS[kind];
+	const wraps = kind === "error" || kind === "warning";
 	return (
-		<div className="pointer-events-auto relative flex w-fit max-w-full items-center gap-2.5 overflow-hidden rounded-full border bg-popover py-2 pr-2 pl-3.5 shadow-pop">
+		<div
+			className={cn(
+				"pointer-events-auto relative flex w-fit max-w-full items-center gap-2.5 overflow-hidden border bg-popover py-2 pr-2 pl-3.5 shadow-pop",
+				// The radius of the one-line pill, so one line looks the same in both.
+				wraps ? "rounded-[20px]" : "rounded-full",
+			)}
+		>
 			<span
 				aria-hidden
 				className={cn(
@@ -119,7 +127,12 @@ function BitteryToast({
 					className={cn("relative size-4 shrink-0", k.text, k.iconClass)}
 				/>
 			)}
-			<p className="relative min-w-0 truncate text-sm">
+			<p
+				className={cn(
+					"relative min-w-0 text-sm",
+					wraps ? "text-pretty" : "truncate",
+				)}
+			>
 				<span className="font-medium text-popover-foreground">{title}</span>
 				{description != null && (
 					<span className="text-muted-foreground"> · {description}</span>

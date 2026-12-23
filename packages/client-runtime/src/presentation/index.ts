@@ -26,6 +26,7 @@ export {
 	deriveDashboardStats,
 	deriveDashboardVaults,
 } from "./dashboard-stats";
+export { errorText, isCancelled } from "./error-text";
 export * from "./items";
 export {
 	deriveServerReadState,

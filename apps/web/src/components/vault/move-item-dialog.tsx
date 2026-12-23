@@ -57,7 +57,7 @@ export function MoveItemDialog({
 			return;
 		}
 		if (!selectedVault) {
-			toast.error(m.vaults_detail_items_move_dialog_toast_error());
+			toast.error(m.error_gone());
 			return;
 		}
 		await onMove(selectedVault);

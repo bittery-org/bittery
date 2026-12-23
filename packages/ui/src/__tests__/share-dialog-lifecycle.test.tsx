@@ -57,7 +57,11 @@ function requestLink() {
 }
 
 /** The dialog with a button that opens it and one that shows another Item in it. */
-function Host({ create }: { create: () => Promise<CreatedShare> }) {
+function Host({
+	create,
+}: {
+	create: () => Promise<CreatedShare | { problem: string }>;
+}) {
 	const [open, setOpen] = useState(true);
 	const [shown, setShown] = useState({ accountId: "account-a", item });
 	return (
@@ -117,7 +121,7 @@ describe("Share dialog", () => {
 		let attempts = 0;
 		const create = async () => {
 			attempts += 1;
-			if (attempts === 1) throw new Error("A connection is needed");
+			if (attempts === 1) return { problem: "A connection is needed" };
 			return link;
 		};
 		render(<Host create={create} />);

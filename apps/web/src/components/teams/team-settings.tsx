@@ -1,4 +1,4 @@
-import { isConnectionRequired } from "@bittery/client-runtime/presentation";
+import { errorText } from "@bittery/client-runtime/presentation";
 import {
 	useRuntimeSetTeamImage,
 	useRuntimeUpdateTeam,
@@ -91,13 +91,7 @@ export function TeamSettings({
 					setIsEditing(false);
 				},
 				onError: (error) => {
-					toast.error(
-						isConnectionRequired(error)
-							? m.server_command_offline()
-							: error instanceof Error
-								? error.message
-								: m.server_read_failed_description(),
-					);
+					toast.error(errorText(error));
 				},
 			},
 		);
@@ -126,11 +120,7 @@ export function TeamSettings({
 			{
 				onSuccess: () => toast.success(m.team_settings_toast_avatar_updated()),
 				onError: (error) =>
-					toast.error(
-						isConnectionRequired(error)
-							? m.server_command_offline()
-							: m.team_settings_toast_avatar_upload_failed(),
-					),
+					toast.error(errorText(error, m.error_image_refused())),
 			},
 		);
 	};
@@ -140,12 +130,7 @@ export function TeamSettings({
 			{ teamId, file: null },
 			{
 				onSuccess: () => toast.success(m.team_settings_toast_avatar_removed()),
-				onError: (error) =>
-					toast.error(
-						isConnectionRequired(error)
-							? m.server_command_offline()
-							: m.team_settings_toast_avatar_remove_failed(),
-					),
+				onError: (error) => toast.error(errorText(error)),
 			},
 		);
 	};

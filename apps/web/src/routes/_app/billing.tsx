@@ -1,5 +1,8 @@
 import type { RuntimeBillingCheckoutPlan } from "@bittery/client-runtime/client";
-import { billingServerReadKeys } from "@bittery/client-runtime/presentation";
+import {
+	billingServerReadKeys,
+	errorText,
+} from "@bittery/client-runtime/presentation";
 import {
 	useRuntimeAttachmentUsage,
 	useRuntimeBillingStatus,
@@ -288,7 +291,8 @@ function BillingRoute() {
 	const startCheckout = (plan: PaidPlanId) =>
 		checkoutMutation.mutate(plan, {
 			onSuccess: ({ url }) => window.location.assign(url),
-			onError: () => toast.error(m.billing_toast_checkout_start_failed()),
+			onError: (error) =>
+				toast.error(errorText(error, m.billing_toast_checkout_start_failed())),
 		});
 
 	const portalMutation = useRuntimeMutation({
@@ -302,7 +306,8 @@ function BillingRoute() {
 	const openPortal = () =>
 		portalMutation.mutate(undefined, {
 			onSuccess: ({ url }) => window.location.assign(url),
-			onError: () => toast.error(m.billing_toast_portal_open_failed()),
+			onError: (error) =>
+				toast.error(errorText(error, m.billing_toast_portal_open_failed())),
 		});
 
 	// Returning from checkout refreshes all three Billing reads once.

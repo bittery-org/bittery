@@ -1,8 +1,5 @@
 import type { RuntimeDeviceSession } from "@bittery/client-runtime/client";
-import {
-	isConnectionRequired,
-	serverReadKey,
-} from "@bittery/client-runtime/presentation";
+import { errorText, serverReadKey } from "@bittery/client-runtime/presentation";
 import {
 	DEVICE_SESSIONS_RESOURCE,
 	useRuntimeDeviceSessionCommands,
@@ -47,16 +44,6 @@ import { useI18n } from "@/providers/i18n-provider";
 type Messages = ReturnType<typeof useI18n>["m"];
 type Session = RuntimeDeviceSession;
 type SessionCommands = ReturnType<typeof useRuntimeDeviceSessionCommands>;
-
-/**
- * Offline is its own answer: nothing was queued, and a command whose reply was lost may or
- * may not have applied. Both are idempotent, so the user simply repeats it once online.
- */
-function commandFailed(error: unknown, failed: string, m: Messages) {
-	toast.error(
-		isConnectionRequired(error) ? m.server_command_offline() : failed,
-	);
-}
 
 // Platform icons
 function getPlatformIcon(platform?: string | null) {
@@ -175,8 +162,7 @@ function RenameDeviceDialog({
 					toast.success(m.settings_devices_toast_rename_success());
 					setOpen(false);
 				},
-				onError: (error) =>
-					commandFailed(error, m.settings_devices_toast_rename_failed(), m),
+				onError: (error) => toast.error(errorText(error)),
 			},
 		);
 	};
@@ -252,8 +238,7 @@ function RevokeDeviceDialog({
 					else toast.success(m.settings_devices_toast_revoke_success());
 					setOpen(false);
 				},
-				onError: (error) =>
-					commandFailed(error, m.settings_devices_toast_revoke_failed(), m),
+				onError: (error) => toast.error(errorText(error)),
 			},
 		);
 
