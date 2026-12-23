@@ -892,6 +892,7 @@
 	"admin_page_event_action_vault_member_removed": "Vault member removed",
 	"admin_page_event_action_vault_key_rotated": "Vault key replaced",
 	"admin_page_event_action_vault_member_role_changed": "Vault member role changed",
+	"admin_page_event_action_vault_ownership_transferred": "Vault handed over to a new owner",
 	"admin_page_event_action_vault_updated": "Vault updated",
 	"admin_console_tab_people": "People",
 	"admin_console_tab_activity": "Activity",

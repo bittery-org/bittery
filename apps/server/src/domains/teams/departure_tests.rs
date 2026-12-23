@@ -470,6 +470,32 @@ async fn an_unpaid_plan_stops_nobody_from_taking_access_away() {
     .await;
 }
 
+#[tokio::test]
+async fn a_handover_is_in_the_audit_log() {
+    with_api_test_app("departure_handover", |app| async move {
+        seed(&app.pool).await;
+
+        remove_from_team(&app, "alice", "bob").await;
+
+        let entries: Vec<(String, String, Value)> = query_as(
+            "SELECT user_id, entity_id, metadata::jsonb FROM audit_log WHERE action = 'vault_ownership_transferred'",
+        )
+        .fetch_all(&app.pool)
+        .await
+        .unwrap();
+        // Bob owned only this one of the Vaults that others keep using.
+        assert_eq!(
+            entries,
+            [(
+                "alice".to_owned(),
+                "shared".to_owned(),
+                json!({ "previousOwnerId": "bob", "newOwnerId": "carol" })
+            )]
+        );
+    })
+    .await;
+}
+
 /// Whoever resends an Invitation answers for it, so it goes when they go.
 #[tokio::test]
 async fn a_resent_invitation_belongs_to_the_person_who_resent_it() {

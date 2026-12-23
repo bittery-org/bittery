@@ -2,7 +2,7 @@
 
 Amended 2026-12-23: losing access and replacing the key are two steps.
 
-**Losing access is immediate.** Leaving a Team, being removed from a Team or Vault, and deleting an Account are each one Server transaction. It deletes the wrapped Vault keys of that User, hands Vaults over to the remaining Member with the highest role, revokes Sessions where the Team membership ends, writes audit and Sync events, and marks every Vault that other Members still use as due for a new key. Nothing about encryption can delay or block it.
+**Losing access is immediate.** Leaving a Team, being removed from a Team or Vault, and deleting an Account are each one Server transaction. It deletes the wrapped Vault keys of that User, hands Vaults over to the remaining Member with the highest role, revokes Sessions where the Team membership ends, writes audit and Sync events, one audit entry for each handover, and marks every Vault that other Members still use as due for a new key. Nothing about encryption can delay or block it, and neither can a missing paid plan: only giving access needs one.
 
 **Replacing the key follows, and only an owner or admin of the Vault does it.** After a removal the client of the person who removed the Member does it right away for the Vaults they manage. Every other Vault shows its owners and admins that a new key is due. The person who lost access takes no part, so they never see the new key. Until the new key is there, the Server already refuses them everything; the new key protects against a copy of the old one.
 
