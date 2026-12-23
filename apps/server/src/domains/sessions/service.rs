@@ -31,6 +31,8 @@ use super::user_agent::{build_device_name, detect_platform};
 pub struct RequestMetadata {
     pub auth_token: Option<String>,
     pub client_id: Option<String>,
+    /// Which tab of a browser this is. Only the Web client sends it.
+    pub client_tab: Option<String>,
     pub app_platform: Option<String>,
     pub user_agent: Option<String>,
     pub ip_address: Option<String>,
@@ -54,11 +56,9 @@ struct DbSessionRecord {
     last_active_at: OffsetDateTime,
     user_id: String,
     ip_address: Option<String>,
-    user_agent: Option<String>,
     device_name: Option<String>,
     platform: Option<String>,
     client_id: Option<String>,
-    device_info: Option<String>,
     browser_name: Option<String>,
     browser_version: Option<String>,
     os_name: Option<String>,
@@ -75,6 +75,7 @@ struct SessionRecord {
     last_active_at: OffsetDateTime,
     platform: String,
     client_id: Option<String>,
+    client_tab: Option<String>,
     device_name: Option<String>,
     ip_address: Option<String>,
     browser_name: Option<String>,
@@ -184,6 +185,7 @@ impl SessionService {
             last_active_at: issued_at,
             platform: "desktop".to_string(),
             client_id: None,
+            client_tab: None,
             device_name: Some("Development Device".to_string()),
             ip_address: None,
             browser_name: None,
@@ -359,6 +361,7 @@ impl SessionService {
                 let request = RequestMetadata {
                     auth_token: None,
                     client_id: client_id.map(ToOwned::to_owned),
+                    client_tab: None,
                     app_platform: Some(platform.to_string()),
                     user_agent: Some("integration-test".to_string()),
                     ip_address: Some("127.0.0.1".to_string()),
@@ -394,6 +397,7 @@ impl PostgresSessionStore {
             request.app_platform.as_deref(),
             request.client_id.clone(),
         );
+        let client_tab = request.client_tab.clone();
         let issued_at = now_utc();
         let expires_at = issued_at + session_duration_for_platform(&platform);
         let token = generate_opaque_session_token();
@@ -405,11 +409,24 @@ impl PostgresSessionStore {
             .await
             .map_err(|error| database_error(error, "Session store is unavailable"))?;
 
+        // Another tab of the same browser keeps its Session. The name belongs to the browser.
+        let mut device_name = None;
         if client_id.is_some() {
-            query("DELETE FROM session WHERE user_id = $1 AND platform = $2 AND client_id = $3")
+            device_name = query_scalar::<_, Option<String>>(
+                "SELECT device_name FROM session WHERE user_id = $1 AND platform = $2 AND client_id = $3 ORDER BY last_active_at DESC, id DESC LIMIT 1",
+            )
+            .bind(user_id)
+            .bind(&platform)
+            .bind(client_id.as_deref())
+            .fetch_optional(transaction.as_mut())
+            .await
+            .map_err(|error| database_error(error, "Session store is unavailable"))?
+            .flatten();
+            query("DELETE FROM session WHERE user_id = $1 AND platform = $2 AND client_id = $3 AND client_tab IS NOT DISTINCT FROM $4")
                 .bind(user_id)
                 .bind(&platform)
                 .bind(client_id.as_deref())
+                .bind(client_tab.as_deref())
                 .execute(transaction.as_mut())
                 .await
                 .map_err(|error| database_error(error, "Session store is unavailable"))?;
@@ -438,9 +455,10 @@ impl PostgresSessionStore {
 				os_name,
 				os_version,
 				last_active_at,
-				user_id
+				user_id,
+				client_tab
 			) VALUES (
-				$1, $2, $3, $3, $4, $5, $6, $7, $8, NULL, $9, $10, $11, $12, $3, $13
+				$1, $2, $3, $3, $4, $5, $6, $7, $8, NULL, $9, $10, $11, $12, $3, $13, $14
 			)
 			"#,
         )
@@ -449,7 +467,11 @@ impl PostgresSessionStore {
         .bind(issued_at)
         .bind(request.ip_address.as_deref())
         .bind(request.user_agent.as_deref())
-        .bind(device_info.as_ref().map(|d| d.device_name.as_str()))
+        .bind(
+            device_name
+                .as_deref()
+                .or(device_info.as_ref().map(|d| d.device_name.as_str())),
+        )
         .bind(&platform)
         .bind(client_id.as_deref())
         .bind(device_info.as_ref().and_then(|d| d.browser_name.as_deref()))
@@ -461,6 +483,7 @@ impl PostgresSessionStore {
         .bind(device_info.as_ref().and_then(|d| d.os_name.as_deref()))
         .bind(device_info.as_ref().and_then(|d| d.os_version.as_deref()))
         .bind(user_id)
+        .bind(client_tab.as_deref())
         .execute(transaction.as_mut())
         .await
         .map_err(|error| database_error(error, "Session store is unavailable"))?;
@@ -488,11 +511,9 @@ impl PostgresSessionStore {
 				last_active_at,
 				user_id,
 				ip_address,
-				user_agent,
 				device_name,
 				platform,
 				client_id,
-				device_info,
 				browser_name,
 				browser_version,
 				os_name,
@@ -517,162 +538,33 @@ impl PostgresSessionStore {
         }))
     }
 
+    /// Replaces the token of this one Session. Other tabs of the browser keep theirs.
     async fn refresh_session(
         &self,
         current_session: &VerifiedSession,
     ) -> Result<RefreshSessionResponse, AppError> {
-        let mut transaction = self
-            .pool
-            .begin()
-            .await
-            .map_err(|error| database_error(error, "Session store is unavailable"))?;
-
-        let current = sqlx::query_as::<_, DbSessionRecord>(
-            r#"
-			SELECT
-				id,
-				expires_at,
-				created_at,
-				last_active_at,
-				user_id,
-				ip_address,
-				user_agent,
-				device_name,
-				platform,
-				client_id,
-				device_info,
-				browser_name,
-				browser_version,
-				os_name,
-				os_version
-			FROM session
-			WHERE id = $1 AND expires_at > NOW()
-			LIMIT 1
-			FOR UPDATE
-			"#,
-        )
-        .bind(&current_session.session_id)
-        .fetch_optional(transaction.as_mut())
-        .await
-        .map_err(|error| database_error(error, "Session store is unavailable"))?
-        .ok_or_else(|| handler_unauthorized_error("Session expired"))?;
-
-        let platform = normalize_session_platform(current.platform.as_deref());
-        let client_id =
-            normalized_session_client_id(current.platform.as_deref(), current.client_id);
-        let next_expiry = now_utc() + session_duration_for_platform(&platform);
-        let next_token = generate_opaque_session_token();
-        let next_session_id = hash_token(&next_token);
+        let token = generate_opaque_session_token();
+        let session_id = hash_token(&token);
         let issued_at = now_utc();
-
-        let device_name = if client_id.is_some() {
-            let grouped = sqlx::query_as::<_, DbSessionRecord>(
-                r#"
-				SELECT
-					id,
-					expires_at,
-					created_at,
-					last_active_at,
-					user_id,
-					ip_address,
-					user_agent,
-					device_name,
-					platform,
-					client_id,
-					device_info,
-					browser_name,
-					browser_version,
-					os_name,
-					os_version
-				FROM session
-				WHERE user_id = $1 AND platform = $2 AND client_id = $3
-				ORDER BY last_active_at DESC, created_at DESC, id DESC
-				"#,
-            )
-            .bind(&current.user_id)
-            .bind(&platform)
-            .bind(client_id.as_deref())
-            .fetch_all(transaction.as_mut())
-            .await
-            .map_err(|error| database_error(error, "Session store is unavailable"))?;
-
-            grouped
-                .into_iter()
-                .find_map(|session| session.device_name)
-                .or(current.device_name.clone())
-        } else {
-            current.device_name.clone()
-        };
-
-        if client_id.is_some() {
-            sqlx::query(
-                r#"DELETE FROM session WHERE user_id = $1 AND platform = $2 AND client_id = $3"#,
-            )
-            .bind(&current.user_id)
-            .bind(&platform)
-            .bind(client_id.as_deref())
-            .execute(transaction.as_mut())
-            .await
-            .map_err(|error| database_error(error, "Session store is unavailable"))?;
-        } else {
-            sqlx::query(r#"DELETE FROM session WHERE id = $1"#)
-                .bind(&current.id)
-                .execute(transaction.as_mut())
-                .await
-                .map_err(|error| database_error(error, "Session store is unavailable"))?;
-        }
-
-        sqlx::query(
-            r#"
-			INSERT INTO session (
-				id,
-				expires_at,
-				created_at,
-				updated_at,
-				ip_address,
-				user_agent,
-				device_name,
-				platform,
-				client_id,
-				device_info,
-				browser_name,
-				browser_version,
-				os_name,
-				os_version,
-				last_active_at,
-				user_id
-			) VALUES (
-				$1, $2, $3, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $3, $14
-			)
-			"#,
+        let expires_at = issued_at + session_duration_for_platform(&current_session.platform);
+        let renewed = query(
+            "UPDATE session SET id = $1, expires_at = $2, created_at = $3, updated_at = $3, last_active_at = $3 WHERE id = $4 AND expires_at > NOW()",
         )
-        .bind(&next_session_id)
-        .bind(next_expiry)
+        .bind(&session_id)
+        .bind(expires_at)
         .bind(issued_at)
-        .bind(current.ip_address)
-        .bind(current.user_agent)
-        .bind(device_name)
-        .bind(&platform)
-        .bind(client_id.as_deref())
-        .bind(current.device_info)
-        .bind(current.browser_name)
-        .bind(current.browser_version)
-        .bind(current.os_name)
-        .bind(current.os_version)
-        .bind(&current.user_id)
-        .execute(transaction.as_mut())
+        .bind(&current_session.session_id)
+        .execute(&self.pool)
         .await
         .map_err(|error| database_error(error, "Session store is unavailable"))?;
-
-        transaction
-            .commit()
-            .await
-            .map_err(|error| database_error(error, "Session store is unavailable"))?;
+        if renewed.rows_affected() == 0 {
+            return Err(handler_unauthorized_error("Session expired"));
+        }
 
         Ok(RefreshSessionResponse {
-            token: next_token,
-            session_id: next_session_id,
-            expires_at: format_rfc3339(next_expiry),
+            token,
+            session_id,
+            expires_at: format_rfc3339(expires_at),
         })
     }
 
@@ -721,11 +613,9 @@ impl PostgresSessionStore {
 				last_active_at,
 				user_id,
 				ip_address,
-				user_agent,
 				device_name,
 				platform,
 				client_id,
-				device_info,
 				browser_name,
 				browser_version,
 				os_name,
@@ -761,11 +651,9 @@ impl PostgresSessionStore {
 				last_active_at,
 				user_id,
 				ip_address,
-				user_agent,
 				device_name,
 				platform,
 				client_id,
-				device_info,
 				browser_name,
 				browser_version,
 				os_name,
@@ -899,33 +787,22 @@ fn refresh_memory_session(
     let next_id = inner.next_id.fetch_add(1, Ordering::Relaxed);
     let next_expiry = now_utc() + session_duration_for_platform(&current_session.platform);
     let issued_at = now_utc();
+    let mut sessions = inner.sessions_by_token.write();
+    let Some(existing) = sessions
+        .remove(&current_session.token)
+        .filter(|existing| existing.expires_at > issued_at)
+    else {
+        return Err(handler_unauthorized_error("Session expired"));
+    };
     let next_record = SessionRecord {
         token: format!("dev-session-token-{next_id}"),
         session_id: format!("dev-session-{next_id}"),
-        user_id: current_session.user_id.clone(),
         expires_at: next_expiry,
         created_at: issued_at,
         last_active_at: issued_at,
-        platform: current_session.platform.clone(),
-        client_id: current_session.client_id.clone(),
-        device_name: None,
-        ip_address: None,
-        browser_name: None,
-        browser_version: None,
-        os_name: None,
-        os_version: None,
+        ..existing
     };
-
-    let mut sessions = inner.sessions_by_token.write();
-
-    match sessions.remove(&current_session.token) {
-        Some(existing) if existing.expires_at > now_utc() => {
-            sessions.insert(next_record.token.clone(), next_record.clone());
-        }
-        _ => {
-            return Err(handler_unauthorized_error("Session expired"));
-        }
-    }
+    sessions.insert(next_record.token.clone(), next_record.clone());
 
     Ok(RefreshSessionResponse {
         token: next_record.token,
@@ -1092,6 +969,17 @@ fn issue_memory_session(
         normalized_session_client_id(request.app_platform.as_deref(), request.client_id.clone());
     let token = format!("session-token-{next_id}-{:#x}", random::<u64>());
     let session_id = hash_token(&token);
+    let mut sessions = inner.sessions_by_token.write();
+    let device_name = sessions
+        .values()
+        .filter(|existing| {
+            client_id.is_some()
+                && existing.user_id == user_id
+                && existing.platform == platform
+                && existing.client_id == client_id
+        })
+        .max_by_key(|existing| existing.last_active_at)
+        .and_then(|existing| existing.device_name.clone());
     let record = SessionRecord {
         token: token.clone(),
         session_id: session_id.clone(),
@@ -1101,7 +989,8 @@ fn issue_memory_session(
         last_active_at: issued_at,
         platform: platform.clone(),
         client_id: client_id.clone(),
-        device_name: None,
+        client_tab: request.client_tab.clone(),
+        device_name,
         ip_address: None,
         browser_name: None,
         browser_version: None,
@@ -1109,12 +998,12 @@ fn issue_memory_session(
         os_version: None,
     };
 
-    let mut sessions = inner.sessions_by_token.write();
     if client_id.is_some() {
         sessions.retain(|_, existing| {
             !(existing.user_id == user_id
                 && existing.platform == platform
-                && existing.client_id == client_id)
+                && existing.client_id == client_id
+                && existing.client_tab == request.client_tab)
         });
     }
     sessions.insert(token.clone(), record.clone());
@@ -1144,6 +1033,7 @@ fn issue_memory_session_for_tests(
         last_active_at: issued_at,
         platform: platform.to_string(),
         client_id: client_id.map(ToOwned::to_owned),
+        client_tab: None,
         device_name: None,
         ip_address: None,
         browser_name: None,

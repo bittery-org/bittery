@@ -238,7 +238,7 @@ async fn member_access_counts_only_unexpired_active_share_links() {
 }
 
 #[tokio::test]
-async fn member_access_reports_unexpired_sessions_with_masked_ip() {
+async fn member_access_reports_each_device_once_with_masked_ip() {
     with_api_test_app("access_member_sessions", |app| async move {
         seed_team_fixture(&app.pool).await;
         let session = app.issue_session(MEMBER_ID).await;
@@ -247,6 +247,15 @@ async fn member_access_reports_unexpired_sessions_with_masked_ip() {
             .execute(&app.pool)
             .await
             .expect("session ip should update");
+        query(
+            "INSERT INTO session (id, expires_at, created_at, updated_at, last_active_at, user_id, platform, client_id, client_tab)
+             SELECT 'another-tab', expires_at, created_at, updated_at, last_active_at - interval '1 minute', user_id, platform, client_id, '2'
+             FROM session WHERE id = $1",
+        )
+        .bind(&session.session_id)
+        .execute(&app.pool)
+        .await
+        .expect("a second tab should have its own session");
 
         let access = get_member_access(
             &app.pool,
