@@ -638,6 +638,7 @@ describe("create-Vault joined production path in actual Chromium", () => {
 
 			const later = await run("laterAuthority", {
 				name: "Original creation name",
+				authorityName: "Renamed after creation",
 			});
 			expect(later.receipt).toMatchObject({
 				operationId: later.response.value?.operationId,
