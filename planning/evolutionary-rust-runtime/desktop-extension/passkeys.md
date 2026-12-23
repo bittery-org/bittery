@@ -461,33 +461,8 @@ the floor and its head commitment with the Account namespace. Do not retain an u
 credential registry or copy a floor into an unrelated replacement Account. This local-lifetime rule
 does not promise counter ordering between offline Devices or unavailable external copies.
 
-Recovery treats floor evidence as non-disposable local state, not derived authority that Bootstrap
-may rebuild. Before exporting a floor, the existing recovery owner authenticates its envelope,
-Account boundary, keyed tag, digest/count and inventory coverage. The password-encrypted archive
-may carry the validated stable digest and floor, with no raw RP/credential/Item/Vault mapping. On a
-different Device the same recovery owner computes a destination tag and protected envelope under
-the existing destination DeviceKey; it does not transfer that DeviceKey or add an index-key owner.
-The destination max-merges every independently validated available floor for the same Account and
-digest and rebuilds the head commitment in the guarded repair publication.
-
-The existing [recovery coverage proof](../../../packages/client-runtime/crates/bittery-client-core/src/replica/recovery.rs)
-currently separates exact accepted rows from derived authority. Add closed floor coverage to that
-same proof and capture/repair pipeline: floor rows are neither disposable authority nor members of
-the byte-identical `accepted_rows()` comparison. Validate the original source inventory and protected
-rows before producing portable logical digest/count evidence; validate that evidence and its Account
-boundary before destination retagging, envelope protection and max-merge. A changed DeviceKey can
-legitimately change physical tags/envelope hashes, so source and destination physical hashes are not
-the merge identity. Keep independently accepted Operations/receipts subject to their existing exact
-set/byte comparisons. Missing expected floor coverage cannot authorize repair or Bootstrap publication
-that resets it. Existing archive revision, Account/Server/User and accepted-work admissibility checks
-remain intact; different-Device protection does not add an unrelated-Account recovery importer.
-
-An older archive is not proof of an unavailable newer floor. Missing expected current floor evidence
-remains explicit incomplete recovery, not permission to reset to the archive's lower count. The
-normal exact accepted-Operation and receipt checks remain intact; counter max-merge cannot resurrect
-acknowledged work. Archive usage associations never restore erased Item/Vault targets: preserve only
-the currently valid local associations under their ordinary proof, while existing accepted encrypted
-Operations remain their own recovery evidence. Explicit `.bttrx` export lifts the existing private
+There is no recovery export or repair any more. "Reset local data" deletes floors with everything else
+that this Device stored about Items. Explicit `.bttrx` export lifts the existing private
 payload's `signCount` to the maximum available local floor; Import preserves that count and respects
 any existing destination floor. No new persisted credential or `.bttrx` format is required.
 
@@ -506,13 +481,11 @@ read-only assertion, ordinary Item edits and usage competing for acceptance, new
 during an older outcome, terminal rejection without regeneration, hidden association erasure while
 an accepted encrypted update survives, same-Account remove/reimport, Account/Wipe removal, and
 same-identity full Sign-in after sign-out including failed replacement and lost installation replies,
-same/different-Device recovery with exact available maxima and missing-floor refusal. Real SQLite
+and "Reset local data". Real SQLite
 and IndexedDB histories are required; an in-memory count map is insufficient.
 Include exact Item/credential removal, replacement and Move followed by reimport, proving that old
 desired usage never revives while the floor and accepted requests survive. Export with witnessed
-missing/unauthenticatable floor evidence must not return a complete `.bttrx` archive. Recovery
-retag/max-merge must preserve the original accepted-row comparison and independently prove floor
-coverage; neither a derived-authority rebuild nor an older archive may erase that requirement.
+missing/unauthenticatable floor evidence must not return a complete `.bttrx` archive.
 
 Capture the existing owner, Account incarnation/lock epoch and Vault authority for every ceremony.
 Prompt cancellation, page abort/timeout, document loss and retired native authority cancel its
