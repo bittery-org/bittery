@@ -312,6 +312,7 @@ export class WebClientRuntime {
    * @param {any} download_sink_executor
    * @param {any} upload_source_executor
    * @param {Function} take_upload_source_binary
+   * @param {string | null} [client_tab]
    * @returns {WebClientRuntime}
    */
   static withConfiguredHost(
@@ -326,8 +327,9 @@ export class WebClientRuntime {
     download_sink_executor,
     upload_source_executor,
     take_upload_source_binary,
+    client_tab,
   ) {
-    let ptr0, len0, ptr1, len1, ptr2, len2;
+    let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3;
     try {
       ptr0 = passStringToWasm0(
         client_id,
@@ -347,7 +349,18 @@ export class WebClientRuntime {
         wasm.__wbindgen_realloc,
       );
       len2 = WASM_VECTOR_LEN;
+      ptr3 = isLikeNone(client_tab)
+        ? 0
+        : passStringToWasm0(
+            client_tab,
+            wasm.__wbindgen_malloc,
+            wasm.__wbindgen_realloc,
+          );
+      len3 = WASM_VECTOR_LEN;
     } catch (e) {
+      if (ptr3) {
+        wasm.__wbindgen_free(ptr3, len3 * 1, 1);
+      }
       if (ptr2) {
         wasm.__wbindgen_free(ptr2, len2 * 1, 1);
       }
@@ -374,6 +387,8 @@ export class WebClientRuntime {
       download_sink_executor,
       upload_source_executor,
       take_upload_source_binary,
+      ptr3,
+      len3,
     );
     if (ret[2]) {
       throw takeFromExternrefTable0(ret[1]);
@@ -2896,6 +2911,20 @@ function __wbg_get_imports() {
     __wbg_then_e3f7f2d365708be8: function (arg0, arg1) {
       const ret = arg0.then(arg1);
       return ret;
+    },
+    __wbg_turn_4f77379c2ef42b8b: function () {
+      return handleError(function (arg0, arg1, arg2) {
+        let deferred0_0;
+        let deferred0_1;
+        try {
+          deferred0_0 = arg1;
+          deferred0_1 = arg2;
+          const ret = arg0.turn(getStringFromWasm0(arg1, arg2));
+          return ret;
+        } finally {
+          wasm.__wbindgen_free(deferred0_0, deferred0_1, 1);
+        }
+      }, arguments);
     },
     __wbindgen_generic_0000000000000001: function (arg0, arg1) {
       // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 260, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.

@@ -44,6 +44,7 @@ import {
 } from "../worker/owner";
 import { createWorkerRuntime, type WorkerRuntime } from "../worker-runtime";
 import { createAttachmentRuntimeIncarnationTransitions } from "./attachment-runtime-incarnation";
+import { CLAIM_TAB, claimTab, onChangeInAnotherTab } from "./tabs";
 
 export {
 	decodeRuntimeClientIdentity,
@@ -79,6 +80,8 @@ export interface WebClientRuntime {
 	 */
 	attachmentUploadSources: AttachmentUploadSourceGrants;
 	workerOwner: SharedWorkerOwner;
+	/** Calls back when another tab stored something. `recheckDevice` then decides what it means. */
+	onChangeInAnotherTab(listener: () => void): () => void;
 	close(): Promise<void>;
 }
 
@@ -121,9 +124,19 @@ export function createWebClientRuntime(
 			attachmentDownloads,
 			attachmentUploads,
 		);
+	// A new Worker of the same page is still the same tab.
+	let claiming: Promise<string | undefined> | undefined;
+	let tab: string | undefined;
 	const workerOwner = createSharedWorkerOwner({
 		createWorker: deps.createWorker,
 		handleHostRequest: (payload, signal) => {
+			if ((payload as { type?: unknown } | null)?.type === CLAIM_TAB.type) {
+				claiming ??= claimTab().then((claimed) => {
+					tab = claimed;
+					return claimed;
+				});
+				return claiming;
+			}
 			if (isAttachmentDownloadSinkRuntimeScopeRequest(payload)) {
 				return transitionAttachmentRuntimeIncarnation(
 					payload.phase,
@@ -213,6 +226,8 @@ export function createWebClientRuntime(
 		cryptoChannel: workerOwner.channel("crypto"),
 		runtime,
 		normalizeAccountEmail: runtime.normalizeAccountEmail,
+		onChangeInAnotherTab: (listener) =>
+			onChangeInAnotherTab(() => tab, listener),
 		close: runtime.close,
 	};
 }

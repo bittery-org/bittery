@@ -2,6 +2,9 @@ import { openReplicaDatabase } from "./indexeddb-executor-internal";
 import { IndexedDbStorageError } from "./indexeddb-lifecycle";
 
 const LOCK = "bittery:runtime-storage";
+const TURN_LOCK = "bittery:runtime-server:";
+/** A tab whose request hangs must not keep the others from working. */
+const TURN_WAIT_MS = 30_000;
 const DATABASE = "bittery_replica";
 
 /**
@@ -23,6 +26,20 @@ export class WebStorage {
 	/** The next open creates the empty database. */
 	async recreate(): Promise<void> {
 		await deleteDatabase(DATABASE);
+	}
+
+	async turn(accountId: string): Promise<(() => void) | undefined> {
+		const locks = globalThis.navigator?.locks;
+		if (locks === undefined) return undefined;
+		return new Promise((resolve) => {
+			locks
+				.request(
+					TURN_LOCK + accountId,
+					{ signal: AbortSignal.timeout(TURN_WAIT_MS) },
+					() => new Promise<void>(resolve),
+				)
+				.catch(() => resolve(undefined));
+		});
 	}
 
 	async close(): Promise<void> {

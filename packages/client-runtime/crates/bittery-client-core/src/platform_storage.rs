@@ -224,6 +224,7 @@ pub enum PlatformStorageArea {
 pub(crate) enum PlatformStorageValue {
     DeviceCatalog,
     LocalSecurity,
+    LastActivity,
     AccountLocalSecurity(AccountId),
     AccountMetadata(AccountId, Incarnation),
     VerifiedRecipientKeys(AccountId, Incarnation),
@@ -237,6 +238,7 @@ impl PlatformStorageValue {
         match self {
             Self::DeviceCatalog
             | Self::LocalSecurity
+            | Self::LastActivity
             | Self::AccountLocalSecurity(..)
             | Self::VerifiedRecipientKeys(..)
             | Self::AccountMetadata(..) => PlatformStorageArea::DevicePlain,
@@ -252,6 +254,7 @@ impl PlatformStorageValue {
         match self {
             Self::DeviceCatalog => Ok(format!("{KEY_PREFIX}:device-catalog")),
             Self::LocalSecurity => Ok(format!("{KEY_PREFIX}:local-security")),
+            Self::LastActivity => Ok(format!("{KEY_PREFIX}:last-activity")),
             Self::DeviceKey => Ok(format!("{KEY_PREFIX}:device-key")),
             Self::AccountLocalSecurity(account_id) => {
                 Ok(format!("{}local-security", account_prefix(account_id)?))
@@ -480,6 +483,14 @@ impl AccountLocalSecurityDocument {
             inactivity_timeout_ms,
         }
     }
+}
+
+/// When somebody last used any tab of this browser.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(remote = "Self", rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct LastActivityDocument {
+    version: u32,
+    at_ms: u64,
 }
 
 /// Device-wide local access policy. This document contains no authentication material.
@@ -740,6 +751,7 @@ map_only_serde!(
     VerifiedTravelModePolicy,
     AccountLocalSecurityDocument,
     LocalSecurityDocument,
+    LastActivityDocument,
     AccountMetadataDocument,
     DeviceKeyDocument,
     QuickUnlockDocument,
@@ -1216,6 +1228,26 @@ impl PlatformStorage {
         self.store_document(
             PlatformStorageValue::AccountLocalSecurity(account_id.clone()),
             &AccountLocalSecurityDocument::new(timeout_ms),
+        )
+        .await
+    }
+
+    pub(crate) async fn load_last_activity(&self) -> Result<Option<u64>, RuntimeError> {
+        self.load_document(
+            PlatformStorageValue::LastActivity,
+            |value: &LastActivityDocument| require_version(value.version, "Last activity"),
+        )
+        .await
+        .map(|document| document.map(|value| value.at_ms))
+    }
+
+    pub(crate) async fn store_last_activity(&self, at_ms: u64) -> Result<(), RuntimeError> {
+        self.store_document(
+            PlatformStorageValue::LastActivity,
+            &LastActivityDocument {
+                version: DOCUMENT_VERSION,
+                at_ms,
+            },
         )
         .await
     }

@@ -22,6 +22,8 @@ export interface LocalDatabases {
 	open(): Promise<void>;
 	claim(): Promise<void>;
 	recreate(): Promise<void>;
+	/** Resolves to the function that ends the turn, or to undefined after waiting too long. */
+	turn(accountId: string): Promise<(() => void) | undefined>;
 }
 
 interface WebClientRuntimeLike {
@@ -128,6 +130,7 @@ export interface RuntimeWasm {
 			downloadSinkExecutor: AttachmentDownloadSinkExecutor,
 			uploadSourceExecutor: AttachmentUploadSourceExecutor,
 			takeUploadSourceBinary: (value: unknown) => ArrayBuffer | undefined,
+			clientTab?: string,
 		): WebClientRuntimeLike;
 	};
 }
@@ -165,6 +168,8 @@ export interface RuntimeWorkerServiceDeps {
 	deviceTimerLivenessProbe?: (signal: AbortSignal) => Promise<void>;
 	loadWasm(): Promise<RuntimeWasm>;
 	authClient: RuntimeAuthClientConfig;
+	/** Which tab of the browser this is. It is asked before anything stored is read. */
+	claimTab?(): Promise<string | undefined>;
 }
 
 type RuntimeCommand =
@@ -360,6 +365,7 @@ export function createRuntimeWorkerService(
 		startupAbort = startup;
 		let started!: Promise<RuntimeIncarnation>;
 		started = deps.loadWasm().then(async ({ WebClientRuntime }) => {
+			const clientTab = await deps.claimTab?.();
 			const replicaInvoke = deps.executor.invoke.bind(deps.executor);
 			const platformInvoke = deps.platformStorageExecutor.invoke.bind(
 				deps.platformStorageExecutor,
@@ -445,6 +451,7 @@ export function createRuntimeWorkerService(
 						invoke: uploadSourceExecutor.invoke.bind(uploadSourceExecutor),
 					},
 					takeFullOwnedUint8ArrayIntrinsic,
+					clientTab,
 				);
 			} catch {
 				await binaryTransferExecutor.close();

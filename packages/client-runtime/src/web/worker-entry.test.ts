@@ -32,8 +32,9 @@ class ScopeDouble implements WebRuntimeWorkerScope {
 			typeof message === "object" &&
 			message !== null &&
 			(message as { type?: unknown }).type === "host-request" &&
-			(message as { payload?: { type?: unknown } }).payload?.type ===
-				"attachmentDownloadSinkRuntimeScope"
+			["claimTab", "attachmentDownloadSinkRuntimeScope"].includes(
+				String((message as { payload?: { type?: unknown } }).payload?.type),
+			)
 		) {
 			const id = (message as { id: number }).id;
 			queueMicrotask(() =>

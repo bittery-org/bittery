@@ -76,6 +76,17 @@ extern "C" {
     async fn claim(this: &JsLocalDatabases) -> Result<(), JsValue>;
     #[wasm_bindgen(method, catch)]
     async fn recreate(this: &JsLocalDatabases) -> Result<(), JsValue>;
+    #[wasm_bindgen(method, catch)]
+    async fn turn(this: &JsLocalDatabases, account_id: String) -> Result<JsValue, JsValue>;
+}
+
+/// The function that ends the turn of this tab.
+struct JsTurn(js_sys::Function);
+
+impl Drop for JsTurn {
+    fn drop(&mut self) {
+        let _ = self.0.call0(&JsValue::UNDEFINED);
+    }
 }
 
 struct LocalDatabases(JsLocalDatabases);
@@ -90,6 +101,10 @@ impl core::LocalDatabases for LocalDatabases {
     }
     async fn recreate(&self) -> Result<(), core::RuntimeError> {
         self.0.recreate().await.map_err(local_data_unavailable)
+    }
+    async fn turn(&self, account_id: &core::AccountId) -> Option<core::Turn> {
+        let end = self.0.turn(account_id.as_str().to_owned()).await.ok()?;
+        Some(Box::new(JsTurn(end.dyn_into().ok()?)))
     }
 }
 
@@ -300,9 +315,14 @@ impl WebClientRuntime {
         download_sink_executor: JsValue,
         upload_source_executor: JsValue,
         take_upload_source_binary: js_sys::Function,
+        client_tab: Option<String>,
     ) -> Result<Self, JsValue> {
         let platform = client_platform(&platform)?;
         let config = core::AuthClientConfig::new(client_id, platform, version)
+            .and_then(|config| match client_tab {
+                Some(tab) => config.with_tab(tab),
+                None => Ok(config),
+            })
             .map_err(|error| JsValue::from_str(&error.to_string()))?;
         let (inner, resources) = configured_runtime(
             Arc::new(JsSerializedReplicaExecutor {

@@ -110,6 +110,10 @@ export type RuntimeSignedIn = Omit<
 	Extract<RuntimeResponse, { type: "signedIn" }>,
 	"type"
 >;
+export type RuntimeDeviceRecheck = Omit<
+	Extract<RuntimeResponse, { type: "deviceRechecked" }>,
+	"type"
+>;
 export type RuntimeAccessChanged = Omit<
 	Extract<RuntimeResponse, { type: "accessChanged" }>,
 	"type"
@@ -757,6 +761,23 @@ export interface RuntimeClient {
 		input: DeleteServerAccountInput,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeServerAccountDeletion>;
+	/** Somebody is using the page. The time until the lock starts again, in every tab. */
+	recordActivity(
+		accountId: string,
+		options?: RuntimeCallOptions,
+	): Promise<void>;
+	/** Milliseconds without activity until the lock, or -1 for never. */
+	inactivityTimeout(
+		accountId: string,
+		options?: RuntimeCallOptions,
+	): Promise<number>;
+	setInactivityTimeout(
+		accountId: string,
+		timeoutMs: number,
+		options?: RuntimeCallOptions,
+	): Promise<number>;
+	/** Decides again what this page may show, by the clock and by what is stored now. */
+	recheckDevice(options?: RuntimeCallOptions): Promise<RuntimeDeviceRecheck>;
 	/** Destroys every Account and all Runtime state on this Device. Irreversible. */
 	wipe(options?: RuntimeCallOptions): Promise<RuntimeTeardown>;
 	/** What each Account would lose in a reset. Works while local data cannot be read. */
@@ -1311,6 +1332,41 @@ export function createRuntimeClient(
 				callOptions,
 			);
 			return { accountId, requestId, outcome };
+		},
+		async recordActivity(accountId, callOptions) {
+			await call(
+				{ type: "recordActivity", accountId, kind: "interaction" },
+				"activityRecorded",
+				callOptions,
+			);
+		},
+		async inactivityTimeout(accountId, callOptions) {
+			const { inactivityTimeoutMs } = await call(
+				{ type: "localSecuritySettings", accountId },
+				"localSecuritySettings",
+				callOptions,
+			);
+			return Number(inactivityTimeoutMs);
+		},
+		async setInactivityTimeout(accountId, timeoutMs, callOptions) {
+			const { inactivityTimeoutMs } = await call(
+				{
+					type: "setInactivityTimeout",
+					accountId,
+					timeoutMs: String(timeoutMs),
+				},
+				"localSecuritySettings",
+				callOptions,
+			);
+			return Number(inactivityTimeoutMs);
+		},
+		async recheckDevice(callOptions) {
+			const { restartRequired, behind } = await call(
+				{ type: "recheckDevice" },
+				"deviceRechecked",
+				callOptions,
+			);
+			return { restartRequired, behind };
 		},
 		async wipe(callOptions) {
 			return teardownOutcome(

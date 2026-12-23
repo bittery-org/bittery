@@ -214,7 +214,7 @@ impl InstallationPlatform {
 fn classify_set(key: &str, serialized: &str) -> PersistenceStep {
     if key.ends_with("verified-recipient-keys") {
         PersistenceStep::RecipientKeys
-    } else if key.ends_with("local-security") {
+    } else if key.ends_with("local-security") || key.ends_with("last-activity") {
         PersistenceStep::LocalSecurity
     } else if key.ends_with("device-key") {
         PersistenceStep::DeviceKey

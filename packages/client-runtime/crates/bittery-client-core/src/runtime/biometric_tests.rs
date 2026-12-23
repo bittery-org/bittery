@@ -1126,12 +1126,12 @@ async fn inactivity_uses_default_when_selected_account_is_removed_without_new_ho
 }
 
 #[tokio::test]
-async fn desktop_inactivity_does_not_silently_activate_on_existing_web_owner() {
+async fn inactivity_does_not_start_in_the_extension_before_its_cutover() {
     let clock = Arc::new(BiometricClock(AtomicU64::new(NOW_MS)));
     let (runtime, _, _) = biometric_harness_with_platform(
         Arc::new(OfflineTravel::default()),
         clock.clone(),
-        ClientPlatform::Web,
+        ClientPlatform::Extension,
     )
     .await;
     clock.0.store(NOW_MS + 600_000, Ordering::SeqCst);

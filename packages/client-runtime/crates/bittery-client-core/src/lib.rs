@@ -111,6 +111,7 @@ pub use runtime::{
     AttachmentUploadBinaryOutcome, AttachmentUploadFacade, AttachmentUploadSource,
     AttachmentUploadSourceError, AttachmentUploadSourcePort, AttachmentUploadTransferPort,
     LocalDatabases, TeardownHostCleanup, TeardownHostCleanupRequest, TeardownHostCleanupResponse,
+    Turn,
 };
 pub use runtime::{ObservationHandle, Runtime};
 

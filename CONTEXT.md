@@ -25,11 +25,11 @@ The single account whose vaults the UI is currently showing. It is a pointer, no
 _Avoid_: current user, selected account, default account
 
 **Session**:
-A server-issued login for one account on one device, revocable from any other device.
+A server-issued login for one account on one device, revocable from any other device. On the Web every tab has its own, so that they do not end each other.
 _Avoid_: connection, token
 
 **Device**:
-A machine or browser profile holding accounts. In the UI, the device list is really the session list — revoking a device revokes its session.
+A machine or browser profile holding accounts. In the UI, the device list is really the session list — revoking a device revokes its session, and for a browser the sessions of all its tabs.
 _Avoid_: client, installation
 
 **Verification code**:
@@ -142,11 +142,11 @@ The master unlock key for this account is in memory right now. Not "could be unl
 _Avoid_: authenticated, open, active
 
 **Lock**:
-Drop the keys from memory. The account, its encrypted cache and its quick-unlock material all survive, so getting back in needs only a password or a biometric prompt.
+Drop the keys from memory. The account, its encrypted cache and its quick-unlock material all survive, so getting back in needs only a password or a biometric prompt. Locking one browser tab locks them all; unlocking opens one.
 _Avoid_: sign out, close vault
 
 **Auto-lock**:
-Locking automatically after a period of inactivity, configured per device.
+Locking automatically after a period of inactivity, configured per device. Activity in one browser tab counts for all of them.
 _Avoid_: idle timeout, session timeout
 
 **Sign out**:
