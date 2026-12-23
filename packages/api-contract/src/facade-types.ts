@@ -129,8 +129,6 @@ export type CreateVaultResponse = Extract<
 >;
 export type UpdateVaultInput = Schema<"UpdateVaultBody">;
 export type UpdateVaultResponse = Schema<"UpdateVaultResponse">;
-export type ConvertVaultInput = Schema<"ConvertVaultBody">;
-export type ConvertVaultResponse = Schema<"ConvertVaultTypeResponse">;
 export type BulkImportInput = Schema<"BulkImportBody">;
 /**
  * Import is one Operation now, so it answers with the retained outcome every Operation answers

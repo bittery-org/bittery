@@ -1,18 +1,15 @@
 import {
 	findRuntimeVault,
+	isConnectionRequired,
 	vaultNavEntries,
 } from "@bittery/client-runtime/presentation";
 import {
 	useCreateVault,
+	useRuntimeClient,
 	useRuntimeItemsView,
 	useRuntimeSession,
 } from "@bittery/client-runtime/react";
-import {
-	useAvailableTags,
-	useDeleteVault,
-	useItemCounts,
-	useUpdateVault,
-} from "@bittery/core/hooks";
+import { useAvailableTags, useItemCounts } from "@bittery/core/hooks";
 import {
 	Button,
 	CreateVaultDialog,
@@ -33,10 +30,7 @@ import {
 } from "@tanstack/react-router";
 import { useState } from "react";
 import { VaultNavSidebar } from "@/components/vault/vault-nav-sidebar";
-import {
-	grantRuntimeVaultImage,
-	prepareRuntimeVaultImageSelection,
-} from "@/lib/runtime-vault-image";
+import { finishVaultCreation } from "@/lib/vault-creation";
 import { useI18n } from "@/providers/i18n-provider";
 import { VaultDndProvider } from "@/providers/vault-dnd-provider";
 
@@ -59,8 +53,7 @@ function VaultsLayout() {
 	// A count of nothing is not a count of zero: only a ready projection may claim one.
 	const itemCounts = useItemCounts(itemsState === "ready" ? items : undefined);
 	const createVault = useCreateVault();
-	const updateVault = useUpdateVault();
-	const deleteVault = useDeleteVault();
+	const runtime = useRuntimeClient();
 	const session = useRuntimeSession();
 	const accounts = session.accounts.flatMap((account) =>
 		account.access === "unlocked" && account.displayIdentity
@@ -84,23 +77,24 @@ function VaultsLayout() {
 	} | null>(null);
 
 	const handleCreateVault = async (data: CreateVaultFormValue) => {
-		const image = data.imageFile
-			? grantRuntimeVaultImage(data.accountId, data.imageFile)
-			: undefined;
-		const result = await (async () => {
-			try {
-				return await createVault.mutateAsync({
-					accountId: data.accountId,
-					name: data.name,
-					vaultType: data.type === "team" ? "shared" : "personal",
-					icon: data.icon,
-					imageSource: image?.input,
-				});
-			} finally {
-				await image?.discard();
-			}
-		})();
-		navigate({ to: "/vaults/$vaultId", params: { vaultId: result.vaultId } });
+		const { accountId } = data;
+		const vault = await createVault.mutateAsync({
+			accountId,
+			name: data.name,
+			vaultType: data.type === "team" ? "shared" : "personal",
+			icon: data.icon,
+		});
+		navigate({ to: "/vaults/$vaultId", params: { vaultId: vault.vaultId } });
+		void finishVaultCreation(
+			runtime,
+			{ accountId, ...vault },
+			data.imageFile,
+		).then((result) => {
+			if (result === "rejected")
+				toast.error(m.vaults_create_dialog_toast_create_failed());
+			if (result === "withoutPicture")
+				toast.error(m.vaults_create_dialog_toast_image_failed());
+		});
 	};
 
 	const handleOpenEditVault = (vault: {
@@ -114,16 +108,40 @@ function VaultsLayout() {
 	};
 
 	const handleUpdateVault = async (vaultId: string, data: UpdateVaultData) => {
-		const accountId = findRuntimeVault(vaults, vaultId)?.accountId;
-		if (!accountId) throw new Error();
-		await updateVault.mutateAsync({
-			vaultId,
-			name: data.name,
-			icon: data.icon,
-			imageFile: data.imageFile,
-			removeImage: data.removeImage,
-			accountId,
-		});
+		const vault = findRuntimeVault(vaults, vaultId);
+		if (!vault) throw new Error();
+		const { accountId } = vault;
+		// The picture needs the Server and may be refused. It goes first, so a refusal leaves the
+		// whole Vault as it was; name and icon are durable work and may wait for a connection.
+		if (data.imageFile || data.removeImage) {
+			try {
+				await runtime.setVaultImage({
+					accountId,
+					vaultId,
+					file: data.imageFile ?? null,
+				});
+			} catch (error) {
+				throw new Error(
+					isConnectionRequired(error)
+						? m.server_command_offline()
+						: m.vaults_edit_dialog_toast_image_failed(),
+				);
+			}
+		}
+		const name = data.name.trim() === vault.name ? null : data.name;
+		const icon = data.icon && data.icon !== vault.icon ? data.icon : null;
+		if (name !== null || icon !== null) {
+			try {
+				await runtime.updateVault({
+					accountId,
+					vaultId,
+					name,
+					icon: icon ? { type: "set", value: icon } : { type: "unchanged" },
+				});
+			} catch {
+				throw new Error(m.vaults_edit_dialog_toast_update_failed());
+			}
+		}
 		setEditingVault(null);
 	};
 
@@ -135,7 +153,11 @@ function VaultsLayout() {
 	const handleDeleteVault = async (vaultId: string) => {
 		const accountId = findRuntimeVault(vaults, vaultId)?.accountId;
 		if (!accountId) throw new Error();
-		await deleteVault.mutateAsync({ vaultId, accountId });
+		try {
+			await runtime.deleteVault({ vaultId, accountId });
+		} catch {
+			throw new Error(m.vaults_delete_dialog_toast_delete_failed());
+		}
 		setDeletingVault(null);
 		if (currentVaultId === vaultId) {
 			navigate({ to: "/vaults" });
@@ -213,7 +235,6 @@ function VaultsLayout() {
 					open={isCreateVaultDialogOpen}
 					onOpenChange={setIsCreateVaultDialogOpen}
 					onSubmit={handleCreateVault}
-					prepareImageSelection={prepareRuntimeVaultImageSelection}
 					accounts={accounts}
 					defaultAccountId={session.accountId ?? ""}
 				/>

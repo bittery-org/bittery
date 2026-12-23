@@ -9,6 +9,7 @@ import {
 	hasAccountChoice,
 	resolveSelectedAccountId,
 } from "../../lib/utils";
+import { isPictureFile, PICTURE_ACCEPT } from "../../lib/picture-file";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../dialog";
 import { Input } from "../input";
 import { Label } from "../label";
@@ -37,8 +38,6 @@ interface CreateVaultDialogProps {
 	onSubmit: (data: CreateVaultFormValue) => Promise<void>;
 	accounts: AccountOption[];
 	defaultAccountId: string;
-	/** Capture the host capability generation before the OS picker opens. */
-	prepareImageSelection?: (accountId: string) => (file: File) => void;
 }
 
 export interface CreateVaultFormValue {
@@ -55,7 +54,6 @@ export function CreateVaultDialog({
 	onSubmit,
 	accounts,
 	defaultAccountId,
-	prepareImageSelection,
 }: CreateVaultDialogProps) {
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
@@ -66,7 +64,6 @@ export function CreateVaultDialog({
 					onSubmit={onSubmit}
 					accounts={accounts}
 					defaultAccountId={defaultAccountId}
-					prepareImageSelection={prepareImageSelection}
 				/>
 			) : null}
 		</Dialog>
@@ -78,7 +75,6 @@ function CreateVaultDialogForm({
 	onSubmit,
 	accounts,
 	defaultAccountId,
-	prepareImageSelection,
 }: Omit<CreateVaultDialogProps, "open"> & {
 	defaultAccountId: string;
 }) {
@@ -94,9 +90,6 @@ function CreateVaultDialogForm({
 		(account) => account.accountId === selectedAccountId,
 	);
 	const fileInputRef = useRef<HTMLInputElement>(null);
-	const pendingImageSelection = useRef<((file: File) => void) | undefined>(
-		undefined,
-	);
 
 	const updateImagePreview = useCallback((nextPreview: string | null) => {
 		setImagePreview((previousPreview) => {
@@ -145,14 +138,14 @@ function CreateVaultDialogForm({
 	};
 
 	const processFile = useCallback(
-		(file: File | undefined, selection?: (file: File) => void) => {
+		(file: File | undefined) => {
 			if (!file) {
 				setImageFile(undefined);
 				updateImagePreview(null);
 				return false;
 			}
 
-			if (!file.type.startsWith("image/")) {
+			if (!isPictureFile(file)) {
 				toast.error(m.vaults_create_dialog_toast_invalid_image_file());
 				return false;
 			}
@@ -162,14 +155,6 @@ function CreateVaultDialogForm({
 				return false;
 			}
 
-			try {
-				if (prepareImageSelection && !selection)
-					throw new Error("Image selection scope is missing");
-				selection?.(file);
-			} catch {
-				toast.error(m.vaults_create_dialog_toast_create_failed());
-				return false;
-			}
 			setImageFile(file);
 			updateImagePreview(URL.createObjectURL(file));
 			return true;
@@ -178,16 +163,12 @@ function CreateVaultDialogForm({
 			m.vaults_create_dialog_toast_image_too_large,
 			m.vaults_create_dialog_toast_invalid_image_file,
 			updateImagePreview,
-			prepareImageSelection,
-			m.vaults_create_dialog_toast_create_failed,
 		],
 	);
 
 	const handleImageChange = (event: React.ChangeEvent<HTMLInputElement>) => {
 		const file = event.target.files?.[0];
-		const selection = pendingImageSelection.current;
-		pendingImageSelection.current = undefined;
-		if (!processFile(file, selection)) {
+		if (!processFile(file)) {
 			event.currentTarget.value = "";
 		}
 	};
@@ -197,21 +178,9 @@ function CreateVaultDialogForm({
 			e.preventDefault();
 			setIsDragging(false);
 			const file = e.dataTransfer.files[0];
-			try {
-				const selection = selectedAccountId
-					? prepareImageSelection?.(selectedAccountId)
-					: undefined;
-				processFile(file, selection);
-			} catch {
-				toast.error(m.vaults_create_dialog_toast_create_failed());
-			}
+			processFile(file);
 		},
-		[
-			processFile,
-			selectedAccountId,
-			prepareImageSelection,
-			m.vaults_create_dialog_toast_create_failed,
-		],
+		[processFile],
 	);
 
 	const handleDragOver = useCallback((e: React.DragEvent) => {
@@ -257,17 +226,7 @@ function CreateVaultDialogForm({
 								onDrop={handleDrop}
 								onDragOver={handleDragOver}
 								onDragLeave={handleDragLeave}
-								onClick={() => {
-									try {
-										pendingImageSelection.current = selectedAccountId
-											? prepareImageSelection?.(selectedAccountId)
-											: undefined;
-										fileInputRef.current?.click();
-									} catch {
-										pendingImageSelection.current = undefined;
-										toast.error(m.vaults_create_dialog_toast_create_failed());
-									}
-								}}
+								onClick={() => fileInputRef.current?.click()}
 							>
 								<VaultAvatar
 									name={name || m.vaults_create_dialog_avatar_fallback()}
@@ -284,7 +243,7 @@ function CreateVaultDialogForm({
 					<input
 						ref={fileInputRef}
 						type="file"
-						accept="image/*"
+						accept={PICTURE_ACCEPT}
 						className="hidden"
 						onChange={handleImageChange}
 						disabled={form.state.isSubmitting}
@@ -354,16 +313,7 @@ function CreateVaultDialogForm({
 						{hasAccountChoice(accounts) ? (
 							<Select
 								value={selectedAccountId}
-								onValueChange={(accountId) => {
-									try {
-										if (imageFile)
-											prepareImageSelection?.(accountId)?.(imageFile);
-										pendingImageSelection.current = undefined;
-										setSelectedAccountId(accountId);
-									} catch {
-										toast.error(m.vaults_create_dialog_toast_create_failed());
-									}
-								}}
+								onValueChange={setSelectedAccountId}
 								disabled={form.state.isSubmitting}
 							>
 								<SelectTrigger id="account" className="h-12">

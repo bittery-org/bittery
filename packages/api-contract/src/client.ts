@@ -21,8 +21,6 @@ import type {
 	AvailableTeamMember,
 	BulkImportInput,
 	BulkImportResponse,
-	ConvertVaultInput,
-	ConvertVaultResponse,
 	CreateAttachmentInput,
 	CreateAttachmentResponse,
 	CreateItemInput,
@@ -225,11 +223,6 @@ export interface ApiClient {
 		): Promise<ApiResult<unknown>>;
 		setImage(vaultId: string, image: Blob): Promise<ApiResult<unknown>>;
 		removeImage(vaultId: string): Promise<ApiResult<unknown>>;
-		convertType(
-			vaultId: string,
-			input: ConvertVaultInput,
-			options?: ApiWriteOptions,
-		): Promise<ApiResult<ConvertVaultResponse>>;
 		/** Import is one Operation, so the stable Operation ID is required, not optional. */
 		importItems(
 			vaultId: string,
@@ -1088,12 +1081,6 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
 			removeImage: (vaultId) =>
 				call("DELETE", "/api/v1/vaults/{vaultId}/image", {
 					params: { path: { vaultId } },
-				}),
-			convertType: (vaultId, input, write) =>
-				call("POST", "/api/v1/vaults/{vaultId}/type-conversions", {
-					params: { path: { vaultId } },
-					body: input,
-					headers: writeHeaders(write),
 				}),
 			importItems: (vaultId, input, write) =>
 				call("POST", "/api/v1/vaults/{vaultId}/item-imports", {

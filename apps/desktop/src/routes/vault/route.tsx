@@ -140,27 +140,20 @@ function RouteComponent() {
 			removeImage?: boolean;
 		},
 	) => {
-		try {
-			// Resolve the vault's stable account scope.
-			const vault = vaultKeys?.find((v) => v.vaultId === vaultId);
-			const accountId = vault?.accountId;
-			if (!accountId) throw new Error();
+		// Resolve the vault's stable account scope.
+		const vault = vaultKeys?.find((v) => v.vaultId === vaultId);
+		const accountId = vault?.accountId;
+		if (!accountId) throw new Error();
 
-			await updateVaultMutation.mutateAsync({
-				vaultId,
-				name: data.name,
-				icon: data.icon,
-				imageFile: data.imageFile,
-				removeImage: data.removeImage,
-				accountId,
-			});
-			setEditingVault(null);
-		} catch (error) {
-			const errorMessage =
-				error instanceof Error ? error.message : "Failed to update vault";
-			toast.error(errorMessage);
-			throw error;
-		}
+		await updateVaultMutation.mutateAsync({
+			vaultId,
+			name: data.name,
+			icon: data.icon,
+			imageFile: data.imageFile,
+			removeImage: data.removeImage,
+			accountId,
+		});
+		setEditingVault(null);
 	};
 
 	const handleOpenDeleteVault = (vault: { id: string; name: string }) => {

@@ -154,11 +154,6 @@ describe("creating a Vault from React", () => {
 							name: "Shared finances",
 							vaultType: "shared",
 							icon: "wallet",
-							imageSource: {
-								capabilityId: "browser-image-1",
-								contentType: "image/png",
-								byteLength: "12",
-							},
 						});
 					}}
 				>
@@ -182,11 +177,6 @@ describe("creating a Vault from React", () => {
 			name: "Shared finances",
 			vaultType: "shared",
 			icon: "wallet",
-			imageSource: {
-				capabilityId: "browser-image-1",
-				contentType: "image/png",
-				byteLength: "12",
-			},
 		});
 
 		await act(async () => {

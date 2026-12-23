@@ -1,18 +1,14 @@
 /**
  * What the Web can still reach in the transitional TypeScript stack.
  *
- * The Runtime owns the Web's Items and Vaults after ticket 22, but the transitional stack
- * stays compiled: Desktop and the Extension have not cut over, and the remaining Item write
- * kinds move in ticket 28. "Deleted" is therefore not the property to check. The property is
+ * The Runtime owns the Web's Items and Vaults, but the transitional stack stays compiled:
+ * Desktop and the Extension have not cut over. "Deleted" is therefore not the property to check. The property is
  * reachability: can any module the Web bundle reaches still ask a transitional owner for
  * something the Runtime now owns?
  *
  * This audit answers that over the whole entry graph, per imported symbol, and refuses to be
  * silently outgrown: a transitional symbol the table does not classify fails the audit, so a
  * new consumer cannot slip in the way `useItems` did.
- *
- * Ticket 58 also forbids every Item writer after the remaining consumers reach the shared
- * Runtime client. Later Vault update/delete/type-conversion owners stay explicitly classified.
  */
 
 import {
@@ -44,7 +40,7 @@ export type TransitionalKind =
 	| "share-write"
 	/** Creates a Vault through the retired TypeScript writer. Runtime owns this on Web. */
 	| "vault-create"
-	/** Updates, deletes or converts a Vault through the transitional TypeScript writers. */
+	/** Updates or deletes a Vault through the transitional TypeScript writers. Only Desktop does. */
 	| "vault-write"
 	/** Transitional Account, Session and lifecycle machinery. Sign-in itself is the Runtime's. */
 	| "account"
@@ -52,12 +48,12 @@ export type TransitionalKind =
 	| "store"
 	/** The `PlatformProvider` seam the remaining transitional consumers are wired through. */
 	| "platform"
-	/** A team, billing or attachment surface the Runtime does not model at all yet. */
+	/** An attachment or Share surface the Runtime does not model yet. */
 	| "product"
 	/** Pure derivation over data it is handed. Reaches no owner. */
 	| "derivation";
 
-/** The kinds no Web path may reach after the final Web Item cutover. */
+/** The kinds no Web path may reach. */
 export const FORBIDDEN_KINDS: ReadonlySet<TransitionalKind> = new Set([
 	"item-read",
 	"vault-read",
@@ -66,6 +62,7 @@ export const FORBIDDEN_KINDS: ReadonlySet<TransitionalKind> = new Set([
 	"sync-loop",
 	"share-write",
 	"vault-create",
+	"vault-write",
 ]);
 
 /** A Web file that may still reach a forbidden symbol, and the reason it may. */
@@ -139,11 +136,10 @@ export const TRANSITIONAL_SURFACE: readonly TransitionalEntry[] = [
 	{ module: HOOKS, symbol: "useMoveItem", kind: "item-write" },
 	{ module: HOOKS, symbol: "useCreateShare", kind: "share-write" },
 
-	// --- Vault creation is Runtime-owned; the other writes remain transitional --------
+	// --- Vault writes: the Runtime owns these on Web ---------------------------------
 	{ module: HOOKS, symbol: "useCreateVault", kind: "vault-create" },
 	{ module: HOOKS, symbol: "useUpdateVault", kind: "vault-write" },
 	{ module: HOOKS, symbol: "useDeleteVault", kind: "vault-write" },
-	{ module: HOOKS, symbol: "useConvertVaultType", kind: "vault-write" },
 
 	// --- Pure derivations: they read whatever the caller hands them ------------------
 	{ module: HOOKS, symbol: "useAvailableTags", kind: "derivation" },
@@ -314,8 +310,6 @@ export const TRANSITIONAL_SURFACE: readonly TransitionalEntry[] = [
 	},
 
 	// --- Product surfaces the Runtime does not model at all yet ----------------------
-	{ module: HOOKS, symbol: "useTeamAvatar", kind: "product" },
-	{ module: HOOKS, symbol: "TeamAvatarError", kind: "product" },
 	{ module: HOOKS, symbol: "getAttachmentUploadErrorCode", kind: "product" },
 	{
 		module: "@bittery/core/services/attachment-crypto",

@@ -2,6 +2,7 @@ import { useI18n } from "@bittery/i18n/react";
 import { useForm } from "@tanstack/react-form";
 import { useCallback, useRef, useState } from "react";
 import { Button } from "../button";
+import { isPictureFile, PICTURE_ACCEPT } from "../../lib/picture-file";
 import { cn } from "../../lib/utils";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../dialog";
 import { Input } from "../input";
@@ -99,8 +100,12 @@ function EditVaultDialogForm({
 				});
 				onOpenChange(false);
 				toast.success(m.vaults_edit_dialog_toast_updated());
-			} catch {
-				toast.error(m.vaults_edit_dialog_toast_update_failed());
+			} catch (error) {
+				toast.error(
+					error instanceof Error && error.message
+						? error.message
+						: m.vaults_edit_dialog_toast_update_failed(),
+				);
 			}
 		},
 	});
@@ -109,7 +114,7 @@ function EditVaultDialogForm({
 		(file: File | undefined) => {
 			if (!file) return false;
 
-			if (!file.type.startsWith("image/")) {
+			if (!isPictureFile(file)) {
 				toast.error(m.vaults_edit_dialog_toast_invalid_image_file());
 				return false;
 			}
@@ -161,7 +166,7 @@ function EditVaultDialogForm({
 	const handleRemoveImage = () => {
 		setImageFile(undefined);
 		updateImagePreview(null);
-		setRemoveImage(true);
+		setRemoveImage(Boolean(vault.imageUrl));
 	};
 
 	return (
@@ -214,7 +219,7 @@ function EditVaultDialogForm({
 					<input
 						ref={fileInputRef}
 						type="file"
-						accept="image/*"
+						accept={PICTURE_ACCEPT}
 						className="hidden"
 						onChange={handleImageChange}
 						disabled={form.state.isSubmitting}

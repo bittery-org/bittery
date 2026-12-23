@@ -53,8 +53,6 @@ export type {
 	BulkImportResponse,
 	CheckoutSession,
 	CheckoutSessionInput,
-	ConvertVaultInput,
-	ConvertVaultResponse,
 	CreateAttachmentInput,
 	CreateAttachmentResponse,
 	CreateItemInput,

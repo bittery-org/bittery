@@ -1715,12 +1715,6 @@ export interface components {
         readonly ConvertVaultBody: {
             readonly targetType: components["schemas"]["VaultType"];
         };
-        readonly ConvertVaultTypeResponse: {
-            readonly newType: components["schemas"]["VaultType"];
-            readonly previousType: components["schemas"]["VaultType"];
-            readonly success: boolean;
-            readonly vaultId: string;
-        };
         readonly CreateAttachmentBody: {
             readonly attachmentId: string;
             readonly attachmentKeyAlgorithm: string;
@@ -12616,7 +12610,7 @@ export interface operations {
                     readonly [name: string]: unknown;
                 };
                 content: {
-                    readonly "application/json": components["schemas"]["ConvertVaultTypeResponse"];
+                    readonly "application/json": components["schemas"]["SuccessResponse"];
                 };
             };
             /** @description Bad request */

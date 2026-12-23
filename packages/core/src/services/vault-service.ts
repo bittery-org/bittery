@@ -1,5 +1,4 @@
 import {
-	decodeVaultType,
 	type ServerVaultListEntry,
 	toVaultKeyEntry,
 } from "@bittery/shared/vault-mapping";
@@ -14,19 +13,6 @@ export interface UpdateVaultInput {
 	imageFile?: File;
 	removeImage?: boolean;
 	accountId: string;
-}
-
-export interface ConvertVaultTypeInput {
-	vaultId: string;
-	targetType: "personal" | "team";
-	accountId: string;
-}
-
-export interface ConvertVaultTypeResult {
-	success: true;
-	vaultId: string;
-	previousType: "personal" | "team";
-	newType: "personal" | "team";
 }
 
 export type VaultListItem = Omit<ServerVaultListEntry, "icon" | "imageUrl"> & {
@@ -106,27 +92,6 @@ export class VaultService {
 		} else if (input.removeImage) {
 			await client.vaults.removeImage(input.vaultId);
 		}
-	}
-
-	async convertVaultType(
-		input: ConvertVaultTypeInput,
-	): Promise<ConvertVaultTypeResult> {
-		const accountId = input.accountId;
-		const client = await this.accounts.getClientForAccount(accountId);
-		const { data: result } = await client.vaults.convertType(input.vaultId, {
-			targetType: input.targetType,
-		});
-
-		if (!result.success) {
-			throw new Error("Vault type conversion failed");
-		}
-
-		return {
-			success: true,
-			vaultId: result.vaultId,
-			previousType: decodeVaultType(result.previousType),
-			newType: decodeVaultType(result.newType),
-		};
 	}
 
 	async deleteVault(vaultId: string, accountId: string): Promise<void> {
