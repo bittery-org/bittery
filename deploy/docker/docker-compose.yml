@@ -90,7 +90,7 @@ services:
 
   # Built-in PostgreSQL — activate with: docker compose --profile builtin-db up -d
   postgres:
-    image: postgres:17-alpine
+    image: postgres:18-alpine
     restart: unless-stopped
     profiles:
       - builtin-db
@@ -99,7 +99,7 @@ services:
       - POSTGRES_USER=bittery
       - POSTGRES_PASSWORD=${DB_PASSWORD:?DB_PASSWORD is required when using built-in database}
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - postgres_data:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U bittery -d bittery"]
       interval: 5s
@@ -138,7 +138,7 @@ services:
 
   # Optional Valkey for shared pubsub + rate limiting — activate with: docker compose --profile cache up -d
   valkey:
-    image: valkey/valkey:8-alpine
+    image: valkey/valkey:9-alpine
     restart: unless-stopped
     profiles:
       - cache

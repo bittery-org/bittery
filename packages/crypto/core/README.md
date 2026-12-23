@@ -18,7 +18,7 @@ browser extension. The server links the core crate directly; ADR 0010 documents 
 ### Prerequisites
 
 - Rust through rustup; `rust-toolchain.toml` names the version and the WASM target
-- Node.js 24 and the repository's pinned pnpm version
+- Node.js 26 and the repository's pinned pnpm version
 
 ### Core Library
 

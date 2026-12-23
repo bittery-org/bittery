@@ -22,8 +22,8 @@ permissions:
 
 env:
   PNPM_VERSION: "12.29.0"
-  CARGO_DENY_VERSION: "0.20.2"
-  CARGO_DENY_SHA256: "9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f"
+  CARGO_DENY_VERSION: "0.22.3"
+  CARGO_DENY_SHA256: "f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c"
 
 jobs:
   migrations:
@@ -101,7 +101,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
@@ -128,7 +128,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
@@ -260,7 +260,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
 
       - name: Install dependencies
@@ -349,7 +349,7 @@ jobs:
 
       - name: Breaking-change check
         if: steps.base_spec.outputs.has_base == 'true'
-        uses: docker://tufin/oasdiff:latest
+        uses: docker://tufin/oasdiff:v1.43.0
         with:
           args: >-
             breaking --fail-on ERR
@@ -374,7 +374,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
 
       - name: Install dependencies
@@ -422,10 +422,12 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
 
       - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
 
       - name: Install dependencies
         shell: bash
@@ -461,7 +463,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:17-alpine
+        image: postgres:18-alpine
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: password
@@ -591,7 +593,7 @@ jobs:
     timeout-minutes: 60
     services:
       postgres:
-        image: postgres:17-alpine
+        image: postgres:18-alpine
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: password
@@ -633,7 +635,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
 
       - name: Install dependencies
@@ -756,7 +758,7 @@ jobs:
     timeout-minutes: 60
     services:
       postgres:
-        image: postgres:17-alpine
+        image: postgres:18-alpine
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: password
@@ -798,7 +800,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
@@ -853,7 +855,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
@@ -940,7 +942,7 @@ jobs:
   #
   # Deliberately has no `if: github.event_name != 'schedule'` guard, for the same
   # reason as cargo-deny: the inputs that can break these builds live outside the
-  # repo. `rust:1-bookworm`, `node:24-bookworm-slim`, `debian:bookworm-slim`,
+  # repo. `rust:1.100.1-trixie`, `node:26-trixie-slim`, `debian:trixie-slim`,
   # `nginxinc/nginx-unprivileged:1.31-alpine` and `caddy:alpine` are all floating
   # tags, and a base image that changes under an untouched Dockerfile is exactly
   # the failure the corepack break was. No commit triggers it, so only the cron
@@ -1054,7 +1056,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile

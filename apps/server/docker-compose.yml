@@ -2,7 +2,7 @@ name: bittery
 
 services:
   postgres:
-    image: postgres
+    image: postgres:18
     container_name: bittery-postgres
     environment:
       POSTGRES_DB: bittery
@@ -23,7 +23,7 @@ services:
     restart: unless-stopped
 
   valkey:
-    image: valkey/valkey:8-alpine
+    image: valkey/valkey:9-alpine
     container_name: bittery-valkey
     ports:
       - "127.0.0.1:6379:6379"

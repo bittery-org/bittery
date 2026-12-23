@@ -1,7 +1,7 @@
 # ============================================================
 # Stage 1: UniFFI WASM builder
 # ============================================================
-FROM node:24-bookworm AS wasm-builder
+FROM node:26-trixie AS wasm-builder
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends build-essential curl \
@@ -31,7 +31,7 @@ RUN packages/crypto/core/build-wasm.sh
 # ============================================================
 # Stage 2: JS builder — install deps and build Vite SPA
 # ============================================================
-FROM node:24-bookworm-slim AS js-builder
+FROM node:26-trixie-slim AS js-builder
 
 RUN npm install -g pnpm@12.29.0
 

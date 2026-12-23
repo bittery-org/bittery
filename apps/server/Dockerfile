@@ -1,5 +1,5 @@
 # The version matches rust-toolchain.toml.
-FROM rust:1.100.1-bookworm AS builder
+FROM rust:1.100.1-trixie AS builder
 
 RUN apt-get update \
 	&& apt-get install -y --no-install-recommends \
@@ -26,7 +26,7 @@ ENV SQLX_OFFLINE=true
 
 RUN cargo build --release
 
-FROM debian:bookworm-slim
+FROM debian:trixie-slim
 
 RUN apt-get update \
 	&& apt-get install -y --no-install-recommends ca-certificates wget \

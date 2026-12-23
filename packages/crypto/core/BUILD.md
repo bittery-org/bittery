@@ -8,7 +8,7 @@ source for the generated WASM bindings.
 
 - Rust through [rustup](https://rustup.rs). `rust-toolchain.toml` names the version and the WASM
   target, and `rustup toolchain install` in the repository root installs both.
-- Node.js 24 and the repository's pinned pnpm version.
+- Node.js 26 and the repository's pinned pnpm version.
 - The repository dependencies installed with `pnpm install`.
 
 The WASM script checks for `wasm-bindgen-cli` 0.2.126 and installs that exact version with

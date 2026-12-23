@@ -31,6 +31,14 @@ test("recommended Compose deployment pins server and web as one release", () => 
 	assert.match(compose, /\$\$\{MINIO_ROOT_PASSWORD:\?/);
 });
 
+test("the Server image builds with the Rust version of rust-toolchain.toml", () => {
+	const version = read("rust-toolchain.toml").match(/channel = "([^"]+)"/)?.[1];
+	assert.match(
+		read("apps/server/Dockerfile"),
+		new RegExp(`^FROM rust:${version}-`, "m"),
+	);
+});
+
 test("installer persists the exact coordinated release", () => {
 	const installer = read("deploy/install.sh");
 	assert.match(installer, /--release/);
