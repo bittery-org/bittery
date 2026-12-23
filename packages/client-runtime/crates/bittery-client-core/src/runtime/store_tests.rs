@@ -210,8 +210,12 @@ async fn two_tabs_that_save_at_the_same_time_both_succeed() {
     let memory: Arc<dyn SerializedReplicaExecutor> =
         operation_fixtures::PlainReplica::new(InMemoryReplica::default());
     let file = Arc::new(crate::SqliteReplica::open(":memory:").unwrap());
-    for rows in [memory, file] {
+    for (rows, has_no_turns) in [(memory, false), (file, true)] {
         let first = TestRuntime::start_on(&server(Holds::AsOwner), rows).await;
+        first
+            .disk
+            .has_no_turns
+            .store(has_no_turns, Ordering::SeqCst);
         let second = first.another_tab().await;
         first.server.state().offline = true;
 

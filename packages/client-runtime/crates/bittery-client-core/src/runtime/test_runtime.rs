@@ -93,6 +93,8 @@ pub(super) struct TestDisk {
     full_reads: AtomicU64,
     /// Whoever holds it is the one tab that may talk to the Server.
     pub(super) turn: Arc<tokio::sync::Mutex<()>>,
+    /// Like a browser without Web Locks, or a tab that waited too long.
+    pub(super) has_no_turns: std::sync::atomic::AtomicBool,
 }
 
 #[async_trait]
@@ -107,6 +109,9 @@ impl LocalDatabases for TestDisk {
         Ok(())
     }
     async fn turn(&self, _: &AccountId) -> Option<Turn> {
+        if self.has_no_turns.load(Ordering::SeqCst) {
+            return None;
+        }
         Some(Box::new(Arc::clone(&self.turn).lock_owned().await))
     }
 }
@@ -250,6 +255,7 @@ async fn installed_disk(rows: Arc<dyn SerializedReplicaExecutor>) -> Arc<TestDis
         calls: AtomicU64::new(0),
         full_reads: AtomicU64::new(0),
         turn: Arc::default(),
+        has_no_turns: Default::default(),
     });
     let incarnation = crate::Incarnation::from(INCARNATION);
     let replica = Replica::new(Arc::new(SerializedReplicaPersistence::new(disk.clone())));
