@@ -9,6 +9,9 @@ explanation. Two designs are worked out in parallel until each is excellent (202
 - today's app, refined in the real components, with one navigation instead of two;
 - the third prototype: one column without a sidebar, search first, the entry opens in place.
 
+The maintainer likes the second round of that prototype (`c2-sheet.html`): dark character, open entry, copying and
+unlock stay. The header needs more air and the desktop width a purpose before other pages follow.
+
 It comes after 135, because the billing pages are gone then, and before 66, because Web, Desktop and Extension
 share `packages/ui`. It changes views, tokens and texts, not Core.
 
