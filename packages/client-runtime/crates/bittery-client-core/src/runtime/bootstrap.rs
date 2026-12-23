@@ -149,6 +149,15 @@ impl Runtime {
             .await?;
         // The live runner owns connection lifetime; this bounded pass only installs authority.
         self.decrypt_visible_items(account_id)?;
+        if self
+            .require_snapshot(account_id)?
+            .operations
+            .iter()
+            .any(|operation| operation.superseded)
+        {
+            // They waited for exactly this authority.
+            self.wake_dispatch();
+        }
         Ok(caught_up)
     }
 
@@ -541,27 +550,7 @@ impl Runtime {
                         }
                     }
                 }
-                let snapshot = self.require_snapshot(account_id)?;
-                if snapshot.bootstrap.state == ReplicaState::Ready
-                    && snapshot.bootstrap.staging_generation.is_none()
-                {
-                    match self
-                        .replica
-                        .mark_refresh_required(MarkRefreshRequiredPlan {
-                            guard: guard_from(&snapshot),
-                        })
-                        .await?
-                    {
-                        PlanResult::Applied { .. } => {}
-                        PlanResult::Stale { .. } => return Err(replica_busy()),
-                        PlanResult::Missing => {
-                            return Err(RuntimeError::new(
-                                RuntimeErrorCode::AccountMissing,
-                                "account is not installed",
-                            ));
-                        }
-                    }
-                }
+                self.require_authority_refresh(account_id).await?;
                 session = self
                     .hydrate_bootstrap_generation(
                         account_id,
@@ -652,8 +641,20 @@ impl Runtime {
                         cancellation.clone(),
                     )
                     .await?;
-                if let Some(item) = &item {
-                    self.validate_authoritative_item(account_id, item)?;
+                if let Some(item) = item.as_ref().filter(|item| item.id == event.entity_id) {
+                    if !self.authoritative_item_opens(account_id, item)? {
+                        self.require_authority_refresh(account_id).await?;
+                        session = self
+                            .hydrate_bootstrap_generation(
+                                account_id,
+                                http,
+                                session,
+                                cancellation.clone(),
+                                auth_budget,
+                            )
+                            .await?;
+                        continue 'catch_up;
+                    }
                 }
                 match self
                     .replica
@@ -702,6 +703,35 @@ impl Runtime {
             if !changes.has_more {
                 return Ok((session, true));
             }
+        }
+    }
+
+    /// Everything here stays readable until the refresh has replaced it.
+    pub(super) async fn require_authority_refresh(
+        &self,
+        account_id: &AccountId,
+    ) -> Result<(), RuntimeError> {
+        let snapshot = self.require_snapshot(account_id)?;
+        if snapshot.bootstrap.state != ReplicaState::Ready
+            || snapshot.bootstrap.staging_generation.is_some()
+        {
+            return Ok(());
+        }
+        let guard = guard_from(&snapshot);
+        match self
+            .replica
+            .mark_refresh_required(MarkRefreshRequiredPlan { guard })
+            .await?
+        {
+            PlanResult::Applied { .. } => {
+                self.live_sync_wake.notify_waiters();
+                Ok(())
+            }
+            PlanResult::Stale { .. } => Err(replica_busy()),
+            PlanResult::Missing => Err(RuntimeError::new(
+                RuntimeErrorCode::AccountMissing,
+                "account is not installed",
+            )),
         }
     }
 
@@ -990,13 +1020,8 @@ impl Runtime {
             } else {
                 ItemProjectionStatus::Failed
             };
-            let Ok(data) = decrypt_item(
-                &muk,
-                &snapshot.user_id,
-                vault,
-                &SealedItem::from_overlay(overlay),
-                &overlay.category,
-            ) else {
+            let Ok(data) = super::reseal::decrypt_overlay(&muk, &snapshot.user_id, vault, overlay)
+            else {
                 continue;
             };
             // An overlay is this Device's own newer truth, so it replaces any authority row for
@@ -1132,11 +1157,16 @@ impl Runtime {
         })
     }
 
-    pub(super) fn validate_authoritative_item(
+    /// Whether the keys here open an Item that the Server just sent.
+    ///
+    /// If they do not, they are outdated: its Vault has a new key. A refresh brings both together.
+    /// That says nothing about the health of the Account. Content that opens and is still not an
+    /// Item of its category is an error.
+    pub(super) fn authoritative_item_opens(
         &self,
         account_id: &AccountId,
         item: &AuthorityItemRecord,
-    ) -> Result<(), RuntimeError> {
+    ) -> Result<bool, RuntimeError> {
         let snapshot = self.require_snapshot(account_id)?;
         let generation = snapshot
             .bootstrap
@@ -1156,14 +1186,13 @@ impl Runtime {
                     "authoritative Item cannot be validated while locked",
                 )
             })?;
-        decrypt_item(
-            &muk,
-            &snapshot.user_id,
-            vault,
-            &SealedItem::from_authority(item),
-            &item.category,
-        )
-        .map(|_| ())
+        let Ok(content) = unwrap_vault_key(vault, &snapshot.user_id, &muk)
+            .map(Zeroizing::new)
+            .and_then(|key| open_sealed_item(&key, &SealedItem::from_authority(item)))
+        else {
+            return Ok(false);
+        };
+        decode_item_plaintext(&content, &item.category).map(|_| true)
     }
 
     pub(super) fn mark_reauthentication_required(&self, account_id: &AccountId) {
@@ -1470,9 +1499,17 @@ pub(super) fn decrypt_item(
         Zeroizing::new(unwrap_vault_key(vault, user_id, muk).map_err(|error| {
             RuntimeError::new(RuntimeErrorCode::InvariantViolation, error.message)
         })?);
-    let plaintext = decrypt_with_aad(
+    let plaintext = open_sealed_item(&vault_key, item)?;
+    decode_item_plaintext(&plaintext, category)
+}
+
+pub(super) fn open_sealed_item(
+    vault_key: &[u8],
+    item: &SealedItem<'_>,
+) -> Result<Zeroizing<String>, RuntimeError> {
+    decrypt_with_aad(
         &item.data,
-        &vault_key,
+        vault_key,
         &AadContext {
             vault_id: item.vault_id.to_owned(),
             entity_id: item.item_id.to_owned(),
@@ -1482,8 +1519,8 @@ pub(super) fn decrypt_item(
             user_id: item.encrypted_by_user_id.to_owned(),
         },
     )
-    .map_err(|_| sync_failure("Item ciphertext could not be decrypted"))?;
-    decode_item_plaintext(&plaintext, category)
+    .map(Zeroizing::new)
+    .map_err(|_| sync_failure("Item ciphertext could not be decrypted"))
 }
 
 pub(super) fn decode_item_plaintext(

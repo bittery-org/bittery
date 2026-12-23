@@ -196,6 +196,9 @@ fn assert_accepted_operation_unchanged(
         request,
         request_fingerprint,
         accepted_item_category,
+        sealed_under: _,
+        superseded,
+        accepted_as,
         scheduling,
     } = original;
     assert_eq!(
@@ -206,6 +209,8 @@ fn assert_accepted_operation_unchanged(
             &current.request,
             &current.request_fingerprint,
             &current.accepted_item_category,
+            &current.superseded,
+            &current.accepted_as,
         ),
         (
             operation_id,
@@ -214,6 +219,8 @@ fn assert_accepted_operation_unchanged(
             request,
             request_fingerprint,
             accepted_item_category,
+            superseded,
+            accepted_as,
         ),
         "selective retirement preserves every immutable accepted Operation field",
     );

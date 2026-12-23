@@ -432,6 +432,7 @@ async fn content_that_would_block_a_rotation_is_not_stored() {
             let mut moved = sealed;
             moved["sourceVaultId"] = json!("vault");
             moved["targetVaultId"] = json!("vault");
+            moved["targetVaultKeyVersion"] = json!(1);
             moved["attachments"] = json!([]);
             for (method, path, body) in [
                 (Method::PUT, "/api/v1/vaults/vault/items/item_created", created),

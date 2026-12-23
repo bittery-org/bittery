@@ -1,4 +1,4 @@
-use super::vault_key::unwrap_vault_key;
+use super::vault_key::{unwrap_vault_key, wrap_sealing_key};
 use super::*;
 use crate::{
     http_transport::{HttpHeader, HttpMethod},
@@ -16,7 +16,7 @@ use crate::{
 use bittery_crypto_core::{decrypt_with_aad, encrypt_with_aad, AadContext, EncryptedData};
 use zeroize::{Zeroize, Zeroizing};
 
-const UPDATE_ITEM_ROUTE: &str = "PATCH /api/v1/items/{itemId}";
+pub(super) const UPDATE_ITEM_ROUTE: &str = "PATCH /api/v1/items/{itemId}";
 const FAVORITE_ITEM_ROUTE: &str = "PATCH /api/v1/items/{itemId}/favorite";
 const TRASH_ITEM_ROUTE: &str = "DELETE /api/v1/items/{itemId}";
 const RESTORE_ITEM_ROUTE: &str = "POST /api/v1/items/{itemId}/restore";
@@ -645,6 +645,7 @@ impl Runtime {
             &snapshot.user_id,
             &master_unlock_key,
         )?);
+        let sealed_under = wrap_sealing_key(vault, &vault_key, &master_unlock_key);
         drop(master_unlock_key);
         let plaintext = Zeroizing::new(item_plaintext(&draft).map_err(|_| {
             RuntimeError::new(
@@ -710,6 +711,9 @@ impl Runtime {
                 },
                 request_fingerprint,
                 accepted_item_category: Some(authority_item_category(draft.category())),
+                sealed_under: sealed_under.clone(),
+                superseded: false,
+                accepted_as: None,
                 scheduling: OperationSchedulingState::default(),
             },
             overlay: ReplicaItemRecord {
@@ -730,6 +734,7 @@ impl Runtime {
                 deleted_at: None,
                 attachments: Vec::new(),
                 permanently_deleted: false,
+                sealed_under,
             },
             projection: ItemProjection {
                 account_id: snapshot.account_id.clone(),
@@ -784,6 +789,19 @@ impl Runtime {
                 )
             })?;
         self.require_vault_accepting_work(snapshot, &item.vault_id)?;
+        // Its overlay is the only copy of what the person wrote. Another change would replace it.
+        if snapshot.items.iter().any(|overlay| {
+            overlay.item_id == item_id
+                && !snapshot
+                    .operations
+                    .iter()
+                    .any(|operation| operation.operation_id == overlay.operation_id)
+        }) {
+            return Err(RuntimeError::new(
+                RuntimeErrorCode::InvariantViolation,
+                "the selected Item has a change that could not be saved",
+            ));
+        }
         if item.version <= 0 {
             return Err(RuntimeError::new(
                 RuntimeErrorCode::InvariantViolation,
@@ -895,6 +913,7 @@ impl Runtime {
             deleted_at: item.deleted_at.clone(),
             attachments: item.attachments.clone(),
             permanently_deleted: false,
+            sealed_under: None,
         };
         let expected_version = item.version;
         let if_match = HttpHeader {
@@ -1007,6 +1026,8 @@ impl Runtime {
                 overlay.encryption_algorithm = sealed.algorithm.clone();
                 overlay.encryption_version = overlay.version;
                 overlay.encrypted_by_user_id = snapshot.user_id.clone();
+                overlay.sealed_under =
+                    wrap_sealing_key(source_vault, &vault_key, &master_unlock_key);
                 let body = serde_json::to_vec(&UpdateItemBody {
                     vault_id: item.vault_id.clone(),
                     vault_key_version: source_vault.key_version,
@@ -1137,6 +1158,8 @@ impl Runtime {
                 overlay.encryption_algorithm = sealed.algorithm.clone();
                 overlay.encryption_version = overlay.version;
                 overlay.encrypted_by_user_id = snapshot.user_id.clone();
+                overlay.sealed_under =
+                    wrap_sealing_key(target_vault, &target_key, &master_unlock_key);
                 overlay.attachments = item
                     .attachments
                     .iter()
@@ -1172,6 +1195,7 @@ impl Runtime {
                     encryption_iv: sealed.iv,
                     source_vault_id: item.vault_id.clone(),
                     target_vault_id: target_vault_id.clone(),
+                    target_vault_key_version: target_vault.key_version,
                 })
                 .map_err(|_| operation_serialization_error())?;
                 require_storable_body(body.len(), SERVER_ITEM_BODY_BYTES)?;
@@ -1221,6 +1245,9 @@ impl Runtime {
                 },
                 request_fingerprint,
                 accepted_item_category: Some(item.category.clone()),
+                sealed_under: overlay.sealed_under.clone(),
+                superseded: false,
+                accepted_as: None,
                 scheduling: OperationSchedulingState::default(),
             },
             overlay,

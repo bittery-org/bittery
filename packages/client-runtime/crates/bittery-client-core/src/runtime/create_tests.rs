@@ -1736,6 +1736,7 @@ struct ExpectedMoveBody<'a> {
     encryption_iv: &'a str,
     source_vault_id: &'a str,
     target_vault_id: &'a str,
+    target_vault_key_version: i32,
 }
 
 impl RemainingKindCase {
@@ -2183,6 +2184,7 @@ async fn remaining_item_kinds_are_durably_accepted_under_explicit_account_scope(
                         encryption_iv: &overlay.encryption_iv,
                         source_vault_id: TEST_VAULT_ID,
                         target_vault_id: "vault-2",
+                        target_vault_key_version: 1,
                     })
                     .unwrap()
                 );

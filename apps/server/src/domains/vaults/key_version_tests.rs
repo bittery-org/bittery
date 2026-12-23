@@ -21,6 +21,7 @@ enum Write {
     Create,
     Update,
     Import,
+    Move,
     Grant,
     Register,
     Rename,
@@ -32,10 +33,11 @@ enum Write {
 }
 
 const KEPT: &str = "sealed-content";
-const EVERY_WRITE: [Write; 11] = [
+const EVERY_WRITE: [Write; 12] = [
     Write::Create,
     Write::Update,
     Write::Import,
+    Write::Move,
     Write::Grant,
     Write::Register,
     Write::Rename,
@@ -49,7 +51,10 @@ const EVERY_WRITE: [Write; 11] = [
 impl Write {
     /// An Operation is decided once and its answer is retained. The others are answered at once.
     fn is_operation(self) -> bool {
-        matches!(self, Self::Create | Self::Update | Self::Import)
+        matches!(
+            self,
+            Self::Create | Self::Update | Self::Import | Self::Move
+        )
     }
 
     fn request(self, key_version: i32, grant: &Value) -> (Method, String, Value) {
@@ -91,6 +96,19 @@ impl Write {
                     json!({ "vaultKeyVersion": key_version, "items": [item] }),
                 )
             }
+            // The key of the Vault that the Item goes to.
+            Self::Move => (
+                Method::POST,
+                "/api/v1/items/vault_movable_item/moves".into(),
+                {
+                    let mut body = content.clone();
+                    body["sourceVaultId"] = json!(TEAM_VAULT);
+                    body["targetVaultId"] = json!("vault_target_team_vault");
+                    body["targetVaultKeyVersion"] = json!(key_version);
+                    body["attachments"] = json!([]);
+                    body
+                },
+            ),
             Self::Grant => (
                 Method::POST,
                 "/api/v1/items/vault_active_item/attachment-uploads".into(),

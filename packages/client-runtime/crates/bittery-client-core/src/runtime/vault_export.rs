@@ -381,13 +381,7 @@ impl Runtime {
                         .iter()
                         .find(|row| row.item_id == item.item_id && row.vault_id == item.vault_id)
                         .ok_or_else(export_retired)?;
-                    super::bootstrap::decrypt_item(
-                        &key,
-                        &snapshot.user_id,
-                        vault,
-                        &super::bootstrap::SealedItem::from_overlay(row),
-                        &row.category,
-                    )?
+                    super::reseal::decrypt_overlay(&key, &snapshot.user_id, vault, row)?
                 };
                 Ok(crate::VaultExportItem {
                     account_id: item.account_id.clone(),

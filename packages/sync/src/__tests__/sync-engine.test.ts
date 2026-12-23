@@ -2315,6 +2315,7 @@ describe("outbound queue multi-account drain isolation", () => {
 		expect(requests.get("moved_item")?.input).toEqual({
 			sourceVaultId: "vault_1",
 			targetVaultId: "vault_2",
+			targetVaultKeyVersion: 1,
 			encryptedData: "new_ciphertext",
 			encryptionIv: "new_iv",
 			encryptionAlgorithm: "AES-GCM-AAD-V1",

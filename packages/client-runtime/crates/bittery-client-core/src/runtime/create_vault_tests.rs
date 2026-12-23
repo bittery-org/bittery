@@ -451,6 +451,9 @@ async fn accepted_with(
         harness.timer.clone(),
     );
     runtime.replica.load(&harness.account_id).await.unwrap();
+    // The Vault is sent only while Core can tell that its owner will be able to open it.
+    runtime
+        .seed_live_master_unlock_key(&harness.account_id, &operation_fixtures::INCARNATION.into());
     (harness, runtime, server, operation_id)
 }
 

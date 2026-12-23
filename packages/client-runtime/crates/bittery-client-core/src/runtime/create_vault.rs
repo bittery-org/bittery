@@ -1,8 +1,9 @@
+use super::vault_key::wrap_for_this_account;
 use super::*;
 use crate::{
     replica::{
         create_vault_fingerprint, create_vault_request, OperationKind, OperationRecord,
-        OperationSchedulingState, PlanMutation, RecomputedPlanResult, ResourceRef,
+        OperationSchedulingState, PlanMutation, RecomputedPlanResult, ResourceRef, SealedUnder,
     },
     CreateVaultType,
 };
@@ -64,7 +65,7 @@ impl Runtime {
             ));
         }
         let master_unlock_key = self
-            .copy_live_master_unlock_key(&account_id, &snapshot.incarnation)
+            .copy_live_vault_key_material(&account_id, &snapshot.incarnation)
             .ok_or_else(|| {
                 RuntimeError::new(
                     RuntimeErrorCode::AuthenticationRequired,
@@ -77,10 +78,16 @@ impl Runtime {
         let vault_key = Zeroizing::new(generate_encryption_key());
         let encrypted_vault_key = encrypt_vault_key_with_muk(
             vault_key.as_slice(),
-            master_unlock_key.as_slice(),
+            master_unlock_key.master_unlock_key.as_slice(),
             &VaultKeyWrapContext::new(&vault_id, &snapshot.user_id, 1),
         )
         .map_err(|_| invalid_request("Vault key could not be wrapped"))?;
+        let sealed_under = wrap_for_this_account(vault_key.as_slice(), &master_unlock_key).map(
+            |encrypted_vault_key| SealedUnder {
+                key_version: 1,
+                encrypted_vault_key,
+            },
+        );
         drop(master_unlock_key);
         drop(vault_key);
 
@@ -95,6 +102,9 @@ impl Runtime {
             request_fingerprint: create_vault_fingerprint(&request.path, &request.body),
             request,
             accepted_item_category: None,
+            sealed_under,
+            superseded: false,
+            accepted_as: None,
             scheduling: OperationSchedulingState::default(),
         };
         let replica_revision = self.commit_vault_operation(snapshot, operation).await?;

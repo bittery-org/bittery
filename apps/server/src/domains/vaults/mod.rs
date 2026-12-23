@@ -136,6 +136,7 @@ pub(crate) struct MoveItemEffectInput {
     pub(crate) item_id: String,
     pub(crate) source_vault_id: String,
     pub(crate) target_vault_id: String,
+    pub(crate) target_vault_key_version: i32,
     pub(crate) expected_version: i32,
     pub(crate) client_id: Option<String>,
     pub(crate) ciphertext_limit: usize,

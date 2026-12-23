@@ -82,6 +82,9 @@ mod outcome;
 mod outcome_tests;
 mod private_item_commands;
 mod recipient_keys;
+mod reseal;
+#[cfg(test)]
+mod reseal_tests;
 mod rotation;
 #[cfg(test)]
 mod rotation_tests;
@@ -228,7 +231,7 @@ struct RecoveryAccountStatus {
 }
 
 impl LiveMasterUnlockKey {
-    #[cfg(any(test, feature = "binding-test-harness"))]
+    #[cfg(feature = "binding-test-harness")]
     fn new(value: Zeroizing<[u8; 32]>) -> Self {
         Self(value, None)
     }
@@ -2039,9 +2042,10 @@ impl Runtime {
             .expect("live master unlock key lock poisoned")
             .insert(
                 (account_id.clone(), incarnation.clone()),
-                LiveMasterUnlockKey::new(Zeroizing::new(
-                    crate::test_fixtures::TEST_MASTER_UNLOCK_KEY,
-                )),
+                LiveMasterUnlockKey::with_private_key(
+                    Zeroizing::new(crate::test_fixtures::TEST_MASTER_UNLOCK_KEY),
+                    Some(crate::test_fixtures::encrypted_private_key().to_owned()),
+                ),
             );
     }
 
@@ -2562,7 +2566,11 @@ impl Runtime {
                     .operations
                     .iter()
                     .map(|operation| crate::OperationProjection {
-                        operation_id: operation.operation_id.clone(),
+                        operation_id: operation
+                            .accepted_as
+                            .as_ref()
+                            .unwrap_or(&operation.operation_id)
+                            .clone(),
                         kind: operation.kind.into(),
                         attempt_count: Some(operation.scheduling.attempt_count.to_string()),
                         next_attempt_at_ms: Some(operation.scheduling.not_before_ms.to_string()),
@@ -2613,7 +2621,11 @@ impl Runtime {
                         }
                     };
                     crate::OperationProjection {
-                        operation_id: receipt.operation_id.clone(),
+                        operation_id: receipt
+                            .accepted_as
+                            .as_ref()
+                            .unwrap_or(&receipt.operation_id)
+                            .clone(),
                         kind: receipt.kind.into(),
                         attempt_count: None,
                         next_attempt_at_ms: None,

@@ -1,8 +1,11 @@
+#[path = "resealing.rs"]
+mod resealing;
 #[path = "vault_retirement.rs"]
 mod vault_retirement;
 use crate::http_transport::{HttpHeader, HttpMethod};
 use crate::wire::decimal_u64;
 use crate::{protocol::Incarnation, AccountId, RuntimeError, RuntimeErrorCode};
+pub(crate) use resealing::SealedUnder;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 pub(super) use vault_retirement::validate_retired_vault_ids;
@@ -93,6 +96,22 @@ pub(crate) enum PlanMutation {
     },
     PutOptimisticItem(ReplicaItemRecord),
     AcceptOperation(OperationRecord),
+    /// The Server refused this work for good, because its Vault key has been replaced. It stays
+    /// accepted until it is sealed again, and authority has to be refreshed first.
+    SupersedeOperation {
+        outcome: ObservedOutcome,
+    },
+    /// Trades accepted work for the same work under another key, together with its overlay.
+    ReplaceSealedOperation {
+        operation_id: String,
+        operation: Box<OperationRecord>,
+        overlay: Option<Box<ReplicaItemRecord>>,
+    },
+    /// Ends superseded work that may not be sealed again. Its content stays visible as failed.
+    KeepUnsavedWork {
+        operation_id: String,
+        overlays: Vec<ReplicaItemRecord>,
+    },
     /// Records one dispatch attempt's diagnostic count and next eligible time.
     ///
     /// The whole record travels so the Replica can prove the immutable half did not move. No
@@ -274,6 +293,8 @@ pub(crate) struct OperationReceiptRecord {
     pub target: ResourceRef,
     pub request_fingerprint: Sha256Fingerprint,
     pub result: OperationOutcomeResult,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accepted_as: Option<String>,
     #[serde(with = "decimal_u64")]
     pub completed_at_revision: u64,
 }
@@ -369,6 +390,16 @@ pub(crate) struct OperationRecord {
     pub request_fingerprint: Sha256Fingerprint,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accepted_item_category: Option<AuthorityItemCategory>,
+    /// Absent when nothing in the request is sealed or wrapped, and once this Device may no longer
+    /// open the Vault.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sealed_under: Option<SealedUnder>,
+    /// The Server will never store these bytes. They wait to be sealed under the current key.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub superseded: bool,
+    /// The identity the host was given, when this work has been sealed again since.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accepted_as: Option<String>,
     pub scheduling: OperationSchedulingState,
 }
 
@@ -520,6 +551,9 @@ pub(crate) struct ReplicaItemRecord {
     pub attachments: Vec<AuthorityAttachmentRecord>,
     #[serde(default)]
     pub permanently_deleted: bool,
+    /// Opens the ciphertext after the key of its Vault was replaced.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sealed_under: Option<SealedUnder>,
 }
 
 fn initial_item_version() -> i32 {
@@ -1633,6 +1667,9 @@ impl AccountReplica {
                     || existing.request != operation.request
                     || existing.request_fingerprint != operation.request_fingerprint
                     || existing.accepted_item_category != operation.accepted_item_category
+                    || existing.sealed_under != operation.sealed_under
+                    || existing.superseded != operation.superseded
+                    || existing.accepted_as != operation.accepted_as
                 {
                     return Err(replica_invariant(
                         "rescheduling cannot change accepted Operation bytes",
@@ -1641,6 +1678,20 @@ impl AccountReplica {
                 self.operations
                     .insert(operation.operation_id.clone(), operation);
             }
+            PlanMutation::SupersedeOperation { outcome } => self.supersede_operation(&outcome)?,
+            PlanMutation::ReplaceSealedOperation {
+                operation_id,
+                operation,
+                overlay,
+            } => self.replace_sealed_operation(
+                &operation_id,
+                *operation,
+                overlay.map(|overlay| *overlay),
+            )?,
+            PlanMutation::KeepUnsavedWork {
+                operation_id,
+                overlays,
+            } => self.keep_unsaved_work(&operation_id, overlays)?,
             PlanMutation::ReconcileAppliedCreate { outcome, item } => {
                 let operation = self.operation_for(&outcome)?;
                 if operation.kind != OperationKind::CreateItem
@@ -1805,12 +1856,7 @@ impl AccountReplica {
                 self.items
                     .retain(|_, overlay| overlay.operation_id != operation.operation_id);
                 if refresh {
-                    self.bootstrap.abandon_staging_authority()?;
-                    self.bootstrap.state = if self.bootstrap.active_generation.is_some() {
-                        ReplicaState::RefreshRequired
-                    } else {
-                        ReplicaState::Cold
-                    };
+                    self.require_refresh()?;
                 }
                 self.bootstrap.validate()?;
             }
@@ -1847,7 +1893,12 @@ impl AccountReplica {
             } => {
                 for operation_id in &operation_ids {
                     validate_identifier(operation_id, "Sync page Operation event")?;
-                    if self.operations.contains_key(operation_id) {
+                    // What the Server decided about superseded work is known already.
+                    if self
+                        .operations
+                        .get(operation_id)
+                        .is_some_and(|operation| !operation.superseded)
+                    {
                         return Err(replica_invariant(
                             "Sync page Cursor cannot pass active accepted work",
                         ));
@@ -1898,6 +1949,7 @@ impl AccountReplica {
             target: operation.target.clone(),
             request_fingerprint: operation.request_fingerprint,
             result: outcome.result.clone(),
+            accepted_as: operation.accepted_as.clone(),
             completed_at_revision: increment_revision(self.revision)?,
         };
         validate_operation_receipt(&receipt)?;
@@ -2008,11 +2060,10 @@ impl AccountReplica {
                     .map(|item_id| (item_id, operation.vault_id()))
             })
             .or_else(|| {
-                self.receipts.get(&item.operation_id).and_then(|receipt| {
-                    receipt
-                        .target
-                        .item_id()
-                        .map(|item_id| (item_id, receipt.vault_id()))
+                // Items of a refused Import become overlays of their own.
+                self.receipts.get(&item.operation_id).map(|receipt| {
+                    let item_id = receipt.target.item_id().unwrap_or(&item.item_id);
+                    (item_id, receipt.vault_id())
                 })
             });
         let Some((operation_item_id, operation_vault_id)) = identity else {
@@ -2125,6 +2176,7 @@ pub(crate) fn item_operation_fingerprint(
 
 /// Durable request bytes never carry a credential, and a durable route is never ambiguous.
 fn check_immutable_request(operation: &OperationRecord) -> Result<(), RuntimeError> {
+    resealing::check_sealed_under(operation)?;
     vault_retirement::validate_operation_category(operation)?;
     if operation.operation_id.is_empty()
         || operation.target.vault_id().is_empty()
@@ -2538,6 +2590,7 @@ fn receipt_rejection_allowed(kind: OperationKind, code: OperationRejectionCode) 
         MoveItem => matches!(
             code,
             InvalidCiphertext
+                | VaultKeySuperseded
                 | VaultAccessDenied
                 | VaultReadOnly
                 | ItemNotFound
@@ -3077,6 +3130,9 @@ mod create_vault_work_tests {
             request_fingerprint: create_vault_fingerprint(&request.path, &request.body),
             request,
             accepted_item_category: None,
+            sealed_under: None,
+            superseded: false,
+            accepted_as: None,
             scheduling: OperationSchedulingState::default(),
         }
     }

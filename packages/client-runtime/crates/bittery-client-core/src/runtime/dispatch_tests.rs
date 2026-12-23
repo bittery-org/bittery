@@ -835,6 +835,7 @@ async fn retained_retry_history_waits_for_its_deadline_then_replays_the_exact_re
         deleted_at: None,
         attachments: base.attachments,
         permanently_deleted: false,
+        sealed_under: None,
     };
     let body = br#"{"favorite":true}"#.to_vec();
     let operation = OperationRecord {
@@ -867,6 +868,9 @@ async fn retained_retry_history_waits_for_its_deadline_then_replays_the_exact_re
             body,
         },
         accepted_item_category: Some(base.category),
+        sealed_under: None,
+        superseded: false,
+        accepted_as: None,
         scheduling: OperationSchedulingState {
             attempt_count: 5,
             not_before_ms: deadline,

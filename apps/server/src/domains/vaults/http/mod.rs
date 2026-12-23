@@ -165,6 +165,9 @@ struct FavoriteBody {
 struct MoveItemBody {
     source_vault_id: String,
     target_vault_id: String,
+    /// The version of the target Vault's key. It encrypts the Item and wraps the key of each file.
+    #[schema(minimum = 1)]
+    target_vault_key_version: i32,
     #[schema(max_length = 1048576)]
     encrypted_data: String,
     encryption_iv: String,

@@ -156,12 +156,12 @@ impl Runtime {
             ));
         }
         self.require_vault_accepting_work(&snapshot, &vault_id)?;
-        let (vault_key, vault_key_version) = if drafts.is_empty() {
+        let (vault_key, vault_key_version, sealed_under) = if drafts.is_empty() {
             // Empty Import still reaches Server authority: an inaccessible or read-only Vault is
             // a retained semantic rejection, while an accessible writable one applies zero.
             let vaults = snapshot.bootstrap.snapshot().visible_vaults;
             let known = vaults.iter().find(|vault| vault.id == vault_id);
-            (None, known.map_or(1, |vault| vault.key_version))
+            (None, known.map_or(1, |vault| vault.key_version), None)
         } else {
             let generation = snapshot
                 .bootstrap
@@ -186,8 +186,9 @@ impl Runtime {
                 &snapshot.user_id,
                 &master_unlock_key,
             )?);
+            let sealed_under = super::vault_key::wrap_sealing_key(vault, &key, &master_unlock_key);
             drop(master_unlock_key);
-            (Some(key), vault.key_version)
+            (Some(key), vault.key_version, sealed_under)
         };
 
         let operation_id = bittery_crypto_core::generate_uuid();
@@ -258,6 +259,9 @@ impl Runtime {
             },
             request_fingerprint,
             accepted_item_category: None,
+            sealed_under,
+            superseded: false,
+            accepted_as: None,
             scheduling: OperationSchedulingState::default(),
         };
         // This one mutation is the whole local progress effect Ticket 56 owes.

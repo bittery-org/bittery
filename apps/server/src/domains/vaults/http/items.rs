@@ -284,6 +284,7 @@ pub(super) async fn move_item(
             item_id,
             source_vault_id: body.source_vault_id,
             target_vault_id: body.target_vault_id,
+            target_vault_key_version: body.target_vault_key_version,
             expected_version,
             client_id,
             ciphertext_limit: ITEM_CIPHERTEXT_BYTES as usize,

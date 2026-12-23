@@ -32,6 +32,18 @@ pub(crate) fn rsa_identity() -> &'static bittery_crypto_core::RsaKeyPair {
     KEY.get_or_init(|| bittery_crypto_core::generate_rsa_key_pair().unwrap())
 }
 
+/// The private key of `rsa_identity`, as an Account keeps it.
+#[cfg(test)]
+pub(crate) fn encrypted_private_key() -> &'static str {
+    static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    KEY.get_or_init(|| {
+        let encrypted =
+            bittery_crypto_core::encrypt(&rsa_identity().private_key, &TEST_MASTER_UNLOCK_KEY)
+                .unwrap();
+        serde_json::to_string(&encrypted).unwrap()
+    })
+}
+
 /// A second identity, for tests that tell two people apart.
 #[cfg(test)]
 pub(crate) fn other_rsa_identity() -> &'static bittery_crypto_core::RsaKeyPair {
@@ -94,6 +106,9 @@ pub(crate) fn test_operation(operation_id: &str, item_id: &str) -> OperationReco
         },
         request_fingerprint: Sha256Fingerprint::of_bytes(&body),
         accepted_item_category: None,
+        sealed_under: None,
+        superseded: false,
+        accepted_as: None,
         scheduling: OperationSchedulingState::default(),
     }
 }
@@ -123,5 +138,18 @@ pub(crate) fn test_overlay(
         deleted_at: None,
         attachments: Vec::new(),
         permanently_deleted: false,
+        sealed_under: None,
     }
+}
+
+/// What was accepted, without the key it is sealed under. Hiding a Vault removes that key.
+#[cfg(test)]
+pub(crate) fn accepted_content(operations: &[OperationRecord]) -> Vec<OperationRecord> {
+    operations
+        .iter()
+        .map(|operation| OperationRecord {
+            sealed_under: None,
+            ..operation.clone()
+        })
+        .collect()
 }

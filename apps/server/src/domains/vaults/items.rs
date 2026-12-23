@@ -1008,6 +1008,16 @@ async fn move_rejection(
             return Ok(Some((Some(vault_id.clone()), code)));
         }
     }
+    if !is_current_vault_key(
+        transaction,
+        &input.target_vault_id,
+        input.target_vault_key_version,
+    )
+    .await?
+    {
+        let code = OperationRejectionCode::VaultKeySuperseded;
+        return Ok(Some((Some(input.target_vault_id.clone()), code)));
+    }
 
     let current = query_as::<_, (String, i32)>(
         "SELECT id, envelope_version FROM item_attachment WHERE item_id = $1 ORDER BY id FOR UPDATE",

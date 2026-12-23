@@ -2152,6 +2152,11 @@ export interface components {
             readonly encryptionIv: string;
             readonly sourceVaultId: string;
             readonly targetVaultId: string;
+            /**
+             * Format: int32
+             * @description The version of the target Vault's key. It encrypts the Item and wraps the key of each file.
+             */
+            readonly targetVaultKeyVersion: number;
         };
         /** @description The one retained outcome shape, discriminated by Operation kind. */
         readonly OperationOutcome: {

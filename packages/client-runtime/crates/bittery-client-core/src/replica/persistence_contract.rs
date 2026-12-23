@@ -389,6 +389,9 @@ pub(super) fn prepare_commit(
             PlanMutation::RetireVaults { .. }
                 | PlanMutation::CompleteVaultRetirements { .. }
                 | PlanMutation::CommitAttachmentAuthority { .. }
+                | PlanMutation::SupersedeOperation { .. }
+                | PlanMutation::ReplaceSealedOperation { .. }
+                | PlanMutation::KeepUnsavedWork { .. }
         )
     });
     let mut writes = if needs_work_diff {
@@ -464,6 +467,9 @@ pub(super) fn prepare_commit(
             }
             PlanMutation::RetireVaults { .. }
             | PlanMutation::CompleteVaultRetirements { .. }
+            | PlanMutation::SupersedeOperation { .. }
+            | PlanMutation::ReplaceSealedOperation { .. }
+            | PlanMutation::KeepUnsavedWork { .. }
             | PlanMutation::ReconcileAppliedCreate { .. }
             | PlanMutation::ReconcileItemMutation { .. }
             | PlanMutation::CommitAttachmentAuthority { .. }

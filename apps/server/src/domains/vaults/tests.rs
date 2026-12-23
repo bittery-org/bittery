@@ -1481,7 +1481,7 @@ async fn vault_item_mutation_handlers_manage_item_lifecycle() {
             assert!(restored_deleted_at.is_none());
 
             let move_response = app
-                .api_json(Method::POST, &format!("/api/v1/items/{}/moves", fixture.movable_item_id), Some(json!({ "sourceVaultId": fixture.main_vault_id, "targetVaultId": fixture.target_vault_id, "attachments": [], "encryptedData": "moved-encrypted-data", "encryptionIv": "moved-iv", "encryptionAlgorithm": "aes-gcm" })), idempotent_item_headers(&owner_session.token, 1, "lifecycle-move-item"))
+                .api_json(Method::POST, &format!("/api/v1/items/{}/moves", fixture.movable_item_id), Some(json!({ "sourceVaultId": fixture.main_vault_id, "targetVaultId": fixture.target_vault_id, "targetVaultKeyVersion": 1, "attachments": [], "encryptedData": "moved-encrypted-data", "encryptionIv": "moved-iv", "encryptionAlgorithm": "aes-gcm" })), idempotent_item_headers(&owner_session.token, 1, "lifecycle-move-item"))
                 .await;
             move_response.assert_contract_status();
             assert_applied(&move_response.body, "move_item", &fixture.movable_item_id, 2);
@@ -1904,7 +1904,7 @@ async fn move_item_requires_source_vault_write_access() {
             let readonly_session = app.issue_session(&fixture.readonly_user_id).await;
 
             let response = app
-                .api_json(Method::POST, &format!("/api/v1/items/{}/moves", fixture.movable_item_id), Some(json!({ "sourceVaultId": fixture.main_vault_id, "targetVaultId": fixture.target_vault_id, "attachments": [], "encryptedData": "moved-encrypted-data", "encryptionIv": "moved-iv", "encryptionAlgorithm": "aes-gcm" })), idempotent_item_headers(&readonly_session.token, 1, "move-readonly-source"))
+                .api_json(Method::POST, &format!("/api/v1/items/{}/moves", fixture.movable_item_id), Some(json!({ "sourceVaultId": fixture.main_vault_id, "targetVaultId": fixture.target_vault_id, "targetVaultKeyVersion": 1, "attachments": [], "encryptedData": "moved-encrypted-data", "encryptionIv": "moved-iv", "encryptionAlgorithm": "aes-gcm" })), idempotent_item_headers(&readonly_session.token, 1, "move-readonly-source"))
                 .await;
 
             response.assert_contract_status();
@@ -1935,7 +1935,7 @@ async fn a_move_reaches_the_members_of_the_vault_the_item_left() {
             .unwrap();
         let owner = app.issue_session(&fixture.owner_user_id).await;
         let moved = app
-            .api_json(Method::POST, &format!("/api/v1/items/{item_id}/moves"), Some(json!({ "sourceVaultId": fixture.main_vault_id, "targetVaultId": fixture.target_vault_id, "attachments": [], "encryptedData": "moved-encrypted-data", "encryptionIv": "moved-iv", "encryptionAlgorithm": "aes-gcm" })), idempotent_item_headers(&owner.token, 1, "move-away"))
+            .api_json(Method::POST, &format!("/api/v1/items/{item_id}/moves"), Some(json!({ "sourceVaultId": fixture.main_vault_id, "targetVaultId": fixture.target_vault_id, "targetVaultKeyVersion": 1, "attachments": [], "encryptedData": "moved-encrypted-data", "encryptionIv": "moved-iv", "encryptionAlgorithm": "aes-gcm" })), idempotent_item_headers(&owner.token, 1, "move-away"))
             .await;
         assert_applied(&moved.body, "move_item", item_id, 2);
 
@@ -2476,7 +2476,7 @@ async fn vault_item_mutation_handlers_reject_invalid_state_and_access() {
             );
 
             let wrong_source_response = app
-                .api_json(Method::POST, &format!("/api/v1/items/{}/moves", fixture.movable_item_id), Some(json!({ "sourceVaultId": fixture.target_vault_id, "targetVaultId": fixture.main_vault_id, "attachments": [], "encryptedData": "enc", "encryptionIv": "iv", "encryptionAlgorithm": "aes-gcm" })), idempotent_item_headers(&owner_session.token, 1, "move-wrong-source"))
+                .api_json(Method::POST, &format!("/api/v1/items/{}/moves", fixture.movable_item_id), Some(json!({ "sourceVaultId": fixture.target_vault_id, "targetVaultId": fixture.main_vault_id, "targetVaultKeyVersion": 1, "attachments": [], "encryptedData": "enc", "encryptionIv": "iv", "encryptionAlgorithm": "aes-gcm" })), idempotent_item_headers(&owner_session.token, 1, "move-wrong-source"))
                 .await;
             wrong_source_response.assert_contract_status();
             assert_rejected(
@@ -2587,7 +2587,7 @@ async fn item_operation_cases(
     let move_body = |ciphertext: &str| {
         json!({
             "sourceVaultId": fixture.main_vault_id,
-            "targetVaultId": fixture.target_vault_id, "attachments": [],
+            "targetVaultId": fixture.target_vault_id, "targetVaultKeyVersion": 1, "attachments": [],
             "encryptedData": ciphertext,
             "encryptionIv": "case-iv",
             "encryptionAlgorithm": "aes-gcm"
@@ -4729,7 +4729,7 @@ async fn item_operations_prove_their_closed_rejection_sets() {
                 format!("/api/v1/items/{missing}/moves"),
                 Some(json!({
                     "sourceVaultId": fixture.main_vault_id,
-                    "targetVaultId": fixture.target_vault_id, "attachments": [],
+                    "targetVaultId": fixture.target_vault_id, "targetVaultKeyVersion": 1, "attachments": [],
                     "encryptedData": "enc",
                     "encryptionIv": "iv",
                     "encryptionAlgorithm": "aes-gcm"
@@ -4828,7 +4828,7 @@ async fn item_operations_prove_their_closed_rejection_sets() {
                 &format!("/api/v1/items/{}/moves", fixture.active_item_id),
                 Some(json!({
                     "sourceVaultId": fixture.main_vault_id,
-                    "targetVaultId": fixture.target_vault_id, "attachments": [],
+                    "targetVaultId": fixture.target_vault_id, "targetVaultKeyVersion": 1, "attachments": [],
                     "encryptedData": "enc",
                     "encryptionIv": "iv",
                     "encryptionAlgorithm": "aes-gcm"
@@ -4845,7 +4845,7 @@ async fn item_operations_prove_their_closed_rejection_sets() {
                 &format!("/api/v1/items/{}/moves", fixture.active_item_id),
                 Some(json!({
                     "sourceVaultId": fixture.main_vault_id,
-                    "targetVaultId": fixture.owner_personal_vault_id, "attachments": [],
+                    "targetVaultId": fixture.owner_personal_vault_id, "targetVaultKeyVersion": 1, "attachments": [],
                     "encryptedData": "enc",
                     "encryptionIv": "iv",
                     "encryptionAlgorithm": "aes-gcm"
@@ -4867,7 +4867,7 @@ async fn item_operations_prove_their_closed_rejection_sets() {
                 &format!("/api/v1/items/{}/moves", fixture.deleted_item_id),
                 Some(json!({
                     "sourceVaultId": fixture.main_vault_id,
-                    "targetVaultId": fixture.target_vault_id, "attachments": [],
+                    "targetVaultId": fixture.target_vault_id, "targetVaultKeyVersion": 1, "attachments": [],
                     "encryptedData": "enc",
                     "encryptionIv": "iv",
                     "encryptionAlgorithm": "aes-gcm"
@@ -4897,7 +4897,7 @@ async fn item_operations_prove_their_closed_rejection_sets() {
                 &format!("/api/v1/items/{}/moves", fixture.active_item_id),
                 Some(json!({
                     "sourceVaultId": fixture.main_vault_id,
-                    "targetVaultId": fixture.target_vault_id, "attachments": [],
+                    "targetVaultId": fixture.target_vault_id, "targetVaultKeyVersion": 1, "attachments": [],
                     "encryptedData": oversized,
                     "encryptionIv": "iv",
                     "encryptionAlgorithm": "aes-gcm"

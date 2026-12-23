@@ -973,6 +973,7 @@ export class ItemSyncEngine {
 					{
 						sourceVaultId: mutation.vaultId,
 						targetVaultId: mutation.targetVaultId,
+						targetVaultKeyVersion: payload.vaultKeyVersion,
 						encryptedData: payload.encryptedData,
 						encryptionIv: payload.encryptionIv,
 						encryptionAlgorithm: payload.encryptionAlgorithm,

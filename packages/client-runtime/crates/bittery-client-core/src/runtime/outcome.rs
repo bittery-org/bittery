@@ -19,8 +19,7 @@ use crate::{
         CreateVaultOperationRejectionCode as WireVaultRejectionCode,
         CreateVaultOperationResult as WireCreateVaultOperationResult,
         ImportItemsOperationResult as WireImportItemsOperationResult,
-        ItemOperationResult as WireItemOperationResult, MoveItemBody,
-        OperationOutcome as WireOperationOutcome,
+        ItemOperationResult as WireItemOperationResult, OperationOutcome as WireOperationOutcome,
         OperationRejectionCode as WireOperationRejectionCode,
     },
 };
@@ -192,6 +191,17 @@ impl Runtime {
         if !outcome_matches_operation_shape(operation, &outcome.result) {
             return self.fail_account_module_at_snapshot(&captured).await;
         }
+        // Work whose key is gone from this Device cannot be sealed again. It ends like any other
+        // rejection.
+        if outcome.result.is_vault_key_superseded() && operation.sealed_under.is_some() {
+            return self
+                .commit_completion_fenced(
+                    account_id,
+                    &captured,
+                    vec![PlanMutation::SupersedeOperation { outcome }],
+                )
+                .await;
+        }
         let expected_category = captured
             .operations
             .iter()
@@ -208,7 +218,7 @@ impl Runtime {
                     .find(|item| item.operation_id == operation.operation_id)
                     .map(|item| item.category.clone())
             });
-        let mut reseal = None;
+        let mut repeated = None;
         let mutation = match &outcome.result {
             OperationOutcomeResult::Applied { entity_id, version } => {
                 let item = match self
@@ -244,11 +254,21 @@ impl Runtime {
                         if !current_visible {
                             PlanMutation::ReconcileRetainedResult { outcome }
                         } else {
-                            if let Err(result) = self
-                                .validate_outcome_authority(account_id, &item, &captured)
+                            match self
+                                .outcome_authority_opens(account_id, &item, &captured)
                                 .await
                             {
-                                return result;
+                                Ok(true) => {}
+                                Ok(false) => {
+                                    return self
+                                        .commit_completion_fenced(
+                                            account_id,
+                                            &captured,
+                                            vec![PlanMutation::ReconcileRetainedResult { outcome }],
+                                        )
+                                        .await;
+                                }
+                                Err(result) => return result,
                             }
                             if operation.kind == OperationKind::CreateItem {
                                 PlanMutation::ReconcileAppliedCreate {
@@ -311,16 +331,26 @@ impl Runtime {
                         PlanMutation::ReconcileRetainedResult { outcome }
                     } else {
                         if let Some(item) = &item {
-                            if let Err(result) = self
-                                .validate_outcome_authority(account_id, item, &captured)
+                            match self
+                                .outcome_authority_opens(account_id, item, &captured)
                                 .await
                             {
-                                return result;
+                                Ok(true) => {}
+                                Ok(false) => {
+                                    return self
+                                        .commit_completion_fenced(
+                                            account_id,
+                                            &captured,
+                                            vec![PlanMutation::ReconcileRetainedResult { outcome }],
+                                        )
+                                        .await;
+                                }
+                                Err(result) => return result,
                             }
                             if *code == OperationRejectionCode::ItemVersionConflict
                                 || *code == OperationRejectionCode::AttachmentStateConflict
                             {
-                                reseal = self.reseal_move(&captured, operation, item);
+                                repeated = self.repeat_changed_move(&captured, operation, item);
                             }
                         }
                         PlanMutation::ReconcileItemMutation {
@@ -334,79 +364,12 @@ impl Runtime {
             }
         };
         let mut mutations = vec![mutation];
-        if let Some((operation, overlay)) = reseal {
+        if let Some((operation, overlay)) = repeated {
             mutations.push(PlanMutation::AcceptOperation(operation));
             mutations.push(PlanMutation::PutOptimisticItem(overlay));
         }
         self.commit_completion_fenced(account_id, &captured, mutations)
             .await
-    }
-
-    /// Seals a refused Move again for the Item and the files that exist now. The refused Operation
-    /// is final, so this is a new one, and both changes are one commit.
-    ///
-    /// There is nothing to repeat when the Item no longer allows this Move, or when it is still
-    /// what the refused request already described.
-    fn reseal_move(
-        &self,
-        captured: &ReplicaSnapshot,
-        refused: &OperationRecord,
-        item: &AuthorityItemRecord,
-    ) -> Option<(OperationRecord, ReplicaItemRecord)> {
-        if refused.kind != OperationKind::MoveItem || item.deleted_at.is_some() {
-            return None;
-        }
-        let body: MoveItemBody = serde_json::from_slice(&refused.request.body).ok()?;
-        if item.vault_id != body.source_vault_id {
-            return None;
-        }
-        let mut current = captured.clone();
-        let generation = current.bootstrap.active_generation.clone()?;
-        // Repeating a Move does not accept a new key: the target Vault must still have the one the
-        // refused request was sealed with.
-        let overlay = captured
-            .items
-            .iter()
-            .find(|overlay| overlay.operation_id == refused.operation_id)?;
-        super::bootstrap::decrypt_item(
-            &self.copy_live_vault_key_material(&captured.account_id, &captured.incarnation)?,
-            &captured.user_id,
-            captured
-                .bootstrap
-                .vaults
-                .get(&(generation.clone(), body.target_vault_id.clone()))?,
-            &super::bootstrap::SealedItem::from_overlay(overlay),
-            &overlay.category,
-        )
-        .ok()?;
-        current
-            .bootstrap
-            .items
-            .insert((generation, item.id.clone()), item.clone());
-        let accepted_at = super::create::rfc3339(self.clock.now_ms().ok()?).ok()?;
-        let (operation, overlay) = self
-            .prepare_existing_item_operation(
-                &current,
-                &item.id,
-                super::create::ExistingItemIntent::Move {
-                    target_vault_id: body.target_vault_id,
-                },
-                &accepted_at,
-            )
-            .ok()?;
-        let files = |request: &[u8]| {
-            let body: MoveItemBody = serde_json::from_slice(request).ok()?;
-            let mut files: Vec<_> = body
-                .attachments
-                .into_iter()
-                .map(|file| (file.attachment_id, file.expected_envelope_version))
-                .collect();
-            files.sort();
-            Some(files)
-        };
-        (operation.request.headers != refused.request.headers
-            || files(&operation.request.body) != files(&refused.request.body))
-        .then_some((operation, overlay))
     }
 
     /// Fetches the authoritative encrypted Item, renewing one expired Session on the way. A Move
@@ -456,17 +419,20 @@ impl Runtime {
 
     /// Retained Sessions can finish sending accepted ciphertext while locked. Authority still
     /// needs live keys before reconciliation; their absence defers completion, not Account health.
-    async fn validate_outcome_authority(
+    ///
+    /// An Item that does not open means that the keys here are outdated, because its Vault has a
+    /// new one. The result is still valid, and a refresh brings the Item together with its key.
+    async fn outcome_authority_opens(
         &self,
         account_id: &AccountId,
         item: &AuthorityItemRecord,
         captured: &ReplicaSnapshot,
-    ) -> Result<(), CompletionResult> {
+    ) -> Result<bool, CompletionResult> {
         if !self.completion_scope_is_current(captured) {
             return Err(CompletionResult::Retry);
         }
-        match self.validate_authoritative_item(account_id, item) {
-            Ok(()) => Ok(()),
+        match self.authoritative_item_opens(account_id, item) {
+            Ok(opens) => Ok(opens),
             Err(error) if error.code == RuntimeErrorCode::AuthenticationRequired => {
                 Err(CompletionResult::Retry)
             }
@@ -605,6 +571,8 @@ impl Runtime {
             .operations
             .iter()
             .find(|operation| operation.operation_id == operation_id)
+            // The answer to superseded work is known. It waits for the refresh that this may be.
+            .filter(|operation| !operation.superseded)
             .cloned()
         else {
             // Another Device's Operation, or one this Device already completed. Bootstrap owns
@@ -1031,6 +999,7 @@ fn rejection_allowed(kind: OperationKind, code: OperationRejectionCode) -> bool 
         MoveItem => matches!(
             code,
             InvalidCiphertext
+                | VaultKeySuperseded
                 | VaultAccessDenied
                 | VaultReadOnly
                 | ItemNotFound

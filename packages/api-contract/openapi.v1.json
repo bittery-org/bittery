@@ -15416,6 +15416,7 @@
         "required": [
           "sourceVaultId",
           "targetVaultId",
+          "targetVaultKeyVersion",
           "encryptedData",
           "encryptionIv",
           "encryptionAlgorithm",
@@ -15444,6 +15445,12 @@
           },
           "targetVaultId": {
             "type": "string"
+          },
+          "targetVaultKeyVersion": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The version of the target Vault's key. It encrypts the Item and wraps the key of each file.",
+            "minimum": 1
           }
         },
         "additionalProperties": false

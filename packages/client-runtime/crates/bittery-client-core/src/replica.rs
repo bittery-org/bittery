@@ -42,7 +42,7 @@ pub(crate) use domain::{
     ImportItemsOperationRejectionCode, MarkRefreshRequiredPlan, ObservedOutcome, OperationKind,
     OperationOutcomeResult, OperationReceiptRecord, OperationRecord, OperationRejectionCode,
     OperationSchedulingState, PlanMutation, PlanResult, PromoteBootstrapPlan, RecomputedPlanResult,
-    ReplicaItemRecord, ReplicaSnapshot, ReplicaState, ResourceRef, Sha256Fingerprint,
+    ReplicaItemRecord, ReplicaSnapshot, ReplicaState, ResourceRef, SealedUnder, Sha256Fingerprint,
     StageBootstrapPagePlan, StageBootstrapPageResult, SyncCursor,
     VaultMutationOperationRejectionCode, MAX_IMPORT_ITEMS,
 };

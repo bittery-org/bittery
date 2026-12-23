@@ -7,7 +7,7 @@ const FILE: &str = "move_attachment";
 
 fn move_body(source: &str, target: &str, files: &[(&str, i32)]) -> Value {
     json!({
-        "sourceVaultId": source, "targetVaultId": target,
+        "sourceVaultId": source, "targetVaultId": target, "targetVaultKeyVersion": 1,
         "encryptedData": "moved-item", "encryptionIv": "moved-iv",
         "encryptionAlgorithm": "AES-GCM-AAD-V1",
         "attachments": files.iter().map(|(id, version)| json!({
