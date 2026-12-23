@@ -6,6 +6,7 @@
  */
 
 import type { AccountSessionManager } from "@bittery/core/services/account-session-manager";
+import { getDefaultServerUrl } from "@bittery/shared/api-client-factory";
 import type { AccountMetadata } from "@bittery/storage";
 import { storage } from "../lib/storage";
 import { desktopClient } from "./desktop-client";
@@ -22,8 +23,6 @@ import {
 	evaluateDesktopRecoveryDecision,
 } from "./services/desktop-recovery";
 import { vaultSession, vaultSessionPorts } from "./vault-session";
-
-const DEFAULT_SERVER_URL = "http://localhost:3000";
 
 /**
  * Project a desktop-published account onto the extension's own `AccountMetadata`.
@@ -187,7 +186,7 @@ export class DesktopSyncService {
 
 			// Get current extension accounts
 			const currentAccounts = await storage.getAccountsList();
-			const serverUrl = (await storage.getServerUrl()) ?? DEFAULT_SERVER_URL;
+			const serverUrl = (await storage.getServerUrl()) ?? getDefaultServerUrl();
 
 			// Add or update accounts from desktop
 			for (const desktopAccount of accountsData.accounts) {

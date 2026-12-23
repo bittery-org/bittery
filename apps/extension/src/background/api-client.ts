@@ -1,12 +1,10 @@
+import { getDefaultServerUrl } from "@bittery/shared/api-client-factory";
 import { createSessionRefreshingApiClient } from "@bittery/shared/api-session-refresh";
-import { normalizeServerUrl } from "@bittery/shared/server-url";
 import { storage } from "../lib/storage";
 import { desktopClient } from "./desktop-client";
 import { getDesktopSync } from "./desktop-sync";
 import { nativeMessagingClient } from "./native-messaging-client";
 
-const fallbackServerUrl =
-	normalizeServerUrl("http://localhost:3000") ?? "http://localhost:3000";
 const CLIENT_ID_KEY = "bittery_sync_client_id";
 
 export function getExtensionClientVersion(): string {
@@ -64,7 +62,7 @@ async function getAuthToken(accountId: string): Promise<string | null> {
 }
 
 export const apiClient = createSessionRefreshingApiClient({
-	defaultServerUrl: fallbackServerUrl,
+	defaultServerUrl: getDefaultServerUrl(),
 	getAccountSnapshot: async (originAccountId) => {
 		const activeAccount = originAccountId ?? (await storage.getActiveAccount());
 		if (!activeAccount) return null;
@@ -77,7 +75,7 @@ export const apiClient = createSessionRefreshingApiClient({
 
 		return {
 			accountId: activeAccount,
-			serverUrl: serverUrl ?? fallbackServerUrl,
+			serverUrl: serverUrl ?? getDefaultServerUrl(),
 			token,
 			issuedAt: sessionData?.createdAt ?? null,
 			expiresAt: sessionData?.expiresAt ?? null,

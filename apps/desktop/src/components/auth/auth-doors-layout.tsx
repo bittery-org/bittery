@@ -19,7 +19,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, ExternalLink, Plus, Server } from "lucide-react";
 import type { FormEvent, ReactNode } from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import {
 	readKnownServerUrls,
 	resolveActiveAuthServerUrl,
@@ -46,7 +46,7 @@ export function AuthDoorsLayout({
 }) {
 	const { locale, setLocale, m } = useI18n();
 	const queryClient = useQueryClient();
-	const [activeServerUrl, setActiveServerUrl] = useState("");
+	const [activeServerUrl, setActiveServerUrl] = useState<string | null>(null);
 	const [knownServerUrls, setKnownServerUrls] = useState<string[]>([]);
 	const [isServerPopoverOpen, setIsServerPopoverOpen] = useState(false);
 	const [newServerUrl, setNewServerUrl] = useState("");
@@ -85,10 +85,6 @@ export function AuthDoorsLayout({
 		};
 	}, [showFooter]);
 
-	const activeServerLabel = useMemo(
-		() => getServerLabel(activeServerUrl),
-		[activeServerUrl],
-	);
 	const activeLocaleLabel =
 		locale === "en" ? m.i18n_language_en() : m.i18n_language_de();
 	const ActiveLocaleFlag =
@@ -167,66 +163,76 @@ export function AuthDoorsLayout({
 				{showFooter ? (
 					<footer className="px-4">
 						<div className="mx-auto flex max-w-110 flex-col items-center gap-3 py-4 sm:flex-row sm:justify-between">
-							<Popover
-								open={isServerPopoverOpen}
-								onOpenChange={setIsServerPopoverOpen}
-							>
-								<PopoverTrigger asChild>
-									<Button
-										type="button"
-										variant="ghost"
-										size="sm"
-										className="h-7 gap-1 px-3 text-muted-foreground/70 text-xs hover:text-muted-foreground sm:px-4"
-									>
-										<Server size={12} />
-										<span className="max-w-44 truncate">
-											{activeServerLabel || m.auth_footer_server_loading()}
-										</span>
-										<ChevronDown size={12} className="opacity-60" />
-									</Button>
-								</PopoverTrigger>
-								<PopoverContent align="start" className="w-72 p-2">
-									<p className="px-1 pb-2 font-medium text-[0.65rem] text-muted-foreground uppercase tracking-[0.1em]">
-										{m.auth_footer_server_title()}
-									</p>
-									<div className="space-y-1">
-										{knownServerUrls.map((serverUrl) => (
-											<Button
-												key={serverUrl}
-												type="button"
-												variant="ghost"
-												size="sm"
-												onClick={() => {
-													void handleSelectServer(serverUrl);
-												}}
-												className="h-8 w-full justify-between px-2 text-xs"
-											>
-												<span className="truncate">
-													{getServerLabel(serverUrl)}
-												</span>
-												{serverUrl === activeServerUrl ? (
-													<Check size={12} className="shrink-0 text-primary" />
-												) : null}
-											</Button>
-										))}
-									</div>
-									<form
-										onSubmit={handleAddServer}
-										className="mt-2 flex gap-2 border-t pt-2"
-									>
-										<Input
-											type="url"
-											placeholder={m.auth_footer_server_placeholder()}
-											value={newServerUrl}
-											onChange={(event) => setNewServerUrl(event.target.value)}
-											className="h-8 text-xs"
-										/>
-										<Button type="submit" size="sm" className="h-8 px-3">
-											<Plus size={12} />
+							{/* Before the first sign-in the form asks for the address. */}
+							{activeServerUrl === null ? (
+								<span />
+							) : (
+								<Popover
+									open={isServerPopoverOpen}
+									onOpenChange={setIsServerPopoverOpen}
+								>
+									<PopoverTrigger asChild>
+										<Button
+											type="button"
+											variant="ghost"
+											size="sm"
+											className="h-7 gap-1 px-3 text-muted-foreground/70 text-xs hover:text-muted-foreground sm:px-4"
+										>
+											<Server size={12} />
+											<span className="max-w-44 truncate">
+												{getServerLabel(activeServerUrl)}
+											</span>
+											<ChevronDown size={12} className="opacity-60" />
 										</Button>
-									</form>
-								</PopoverContent>
-							</Popover>
+									</PopoverTrigger>
+									<PopoverContent align="start" className="w-72 p-2">
+										<p className="px-1 pb-2 font-medium text-[0.65rem] text-muted-foreground uppercase tracking-[0.1em]">
+											{m.auth_footer_server_title()}
+										</p>
+										<div className="space-y-1">
+											{knownServerUrls.map((serverUrl) => (
+												<Button
+													key={serverUrl}
+													type="button"
+													variant="ghost"
+													size="sm"
+													onClick={() => {
+														void handleSelectServer(serverUrl);
+													}}
+													className="h-8 w-full justify-between px-2 text-xs"
+												>
+													<span className="truncate">
+														{getServerLabel(serverUrl)}
+													</span>
+													{serverUrl === activeServerUrl ? (
+														<Check
+															size={12}
+															className="shrink-0 text-primary"
+														/>
+													) : null}
+												</Button>
+											))}
+										</div>
+										<form
+											onSubmit={handleAddServer}
+											className="mt-2 flex gap-2 border-t pt-2"
+										>
+											<Input
+												type="url"
+												placeholder={m.auth_footer_server_placeholder()}
+												value={newServerUrl}
+												onChange={(event) =>
+													setNewServerUrl(event.target.value)
+												}
+												className="h-8 text-xs"
+											/>
+											<Button type="submit" size="sm" className="h-8 px-3">
+												<Plus size={12} />
+											</Button>
+										</form>
+									</PopoverContent>
+								</Popover>
+							)}
 
 							<div className="flex items-center gap-2 sm:gap-3">
 								<a

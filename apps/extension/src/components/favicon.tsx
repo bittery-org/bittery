@@ -101,10 +101,9 @@ export function Favicon({
 	className,
 }: FaviconProps) {
 	const [imageError, setImageError] = useState(false);
-	const fallbackServerUrl = "http://localhost:3000";
 	const resolvedServerUrl = item
-		? getItemServerUrl(item, serverUrl ?? fallbackServerUrl)
-		: (serverUrl ?? fallbackServerUrl);
+		? getItemServerUrl(item, serverUrl)
+		: serverUrl;
 	const resolvedUrl = item?.url ?? url;
 	const resolvedCategory = item?.category ?? category;
 	const resolvedTitle = item?.title ?? title ?? "";
@@ -118,11 +117,7 @@ export function Favicon({
 	const faviconUrl =
 		resolvedUrl && resolvedCategory === "login"
 			? item
-				? getItemFaviconUrl(
-						item,
-						faviconSizeMap[size],
-						serverUrl ?? fallbackServerUrl,
-					)
+				? getItemFaviconUrl(item, faviconSizeMap[size], serverUrl)
 				: getFaviconUrl(resolvedUrl, faviconSizeMap[size], resolvedServerUrl)
 			: null;
 	const domain = resolvedUrl ? getDomainFromUrl(resolvedUrl) : null;

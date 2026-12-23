@@ -1,6 +1,7 @@
 import "./index.css";
 import { createApiClient } from "@bittery/api-contract";
 import { ApiProvider } from "@bittery/shared/api";
+import { getDefaultServerUrl } from "@bittery/shared/api-client-factory";
 import { normalizeServerUrl } from "@bittery/shared/server-url";
 import { Toaster } from "@bittery/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -44,8 +45,7 @@ window.addEventListener("pagehide", () => popupRuntime.dispose(), {
 	once: true,
 });
 
-const fallbackServerUrl =
-	normalizeServerUrl("http://localhost:3000") ?? "http://localhost:3000";
+const fallbackServerUrl = getDefaultServerUrl();
 
 async function resolveServerRequest(request: Request): Promise<Response> {
 	const snapshot = await sendMessage({ type: "GET_AUTH_TOKEN" });

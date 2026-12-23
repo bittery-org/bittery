@@ -40,11 +40,10 @@ export function AddAccountDialog({
 		queryFn: () => storage.getServerUrl(),
 		enabled: open,
 	});
-	const fallbackServerUrl =
-		normalizeServerUrl(import.meta.env.VITE_SERVER_URL ?? "") ??
-		"http://localhost:3000";
 	const initialServerUrl =
-		normalizeServerUrl(activeServerUrlQuery.data ?? "") ?? fallbackServerUrl;
+		normalizeServerUrl(activeServerUrlQuery.data ?? "") ??
+		normalizeServerUrl(import.meta.env.VITE_SERVER_URL ?? "") ??
+		"";
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
@@ -158,6 +157,7 @@ function AddAccountDialogForm({
 						value={serverUrl}
 						onChange={(e) => setServerUrl(e.target.value)}
 						onBlur={() => {
+							if (!serverUrl.trim()) return;
 							const normalized = normalizeServerUrl(serverUrl);
 							if (!normalized) {
 								toast.error(m.toast_auth_server_invalid_url());
