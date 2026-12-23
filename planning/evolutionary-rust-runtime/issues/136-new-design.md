@@ -4,14 +4,16 @@ Status: needs-info
 Blocked by: 135
 
 The maintainer wants Bittery to be the best looking password manager: modern, clean, not crowded, clear without
-explanation. Of three prototypes they chose the third (2026-12-23): one column without a sidebar, search first, the
-entry opens in place. It keeps today's compact, exact character, and it is worked out until it is excellent.
+explanation. Two designs are worked out in parallel until each is excellent (2026-12-23), then the maintainer picks:
+
+- today's app, refined in the real components, with one navigation instead of two;
+- the third prototype: one column without a sidebar, search first, the entry opens in place.
 
 It comes after 135, because the billing pages are gone then, and before 66, because Web, Desktop and Extension
 share `packages/ui`. It changes views, tokens and texts, not Core.
 
-1. The prototype: list, open login, search, unlock and phone first, then every other page. The maintainer decides
-   on both. It lies in `docs/design-explorations/web-2027`.
+1. Both show the list with an open login first, in dark and light, and the maintainer decides before other pages
+   follow. The prototype lies in `docs/design-explorations/web-2027`.
 2. `DESIGN.md` and `packages/ui/src/tokens.css` describe the result. The base components follow, with their
    keyboard and screen reader behaviour.
 3. The Web app, page by page: the other entries, unlock and sign-in, then the rest. No page mixes both looks.
