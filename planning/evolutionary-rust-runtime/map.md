@@ -47,7 +47,7 @@ Finished tickets and older specifications are in Git under the tag `planning-arc
    [133](issues/133-web-leftovers.md), [134](issues/134-confirm-a-new-email.md), [114](issues/114-web-legacy-client-removal.md)
    Then [136](issues/136-new-design.md), the new look, before the other clients take over the shared components, and
    [137](issues/137-data-leaks.md), the check for data leaks, and [138](issues/138-vault-short-form.md), a short form for
-   Vaults that the import finds.
+   Vaults that the import finds, and [139](issues/139-share-links-say-who-sends.md), share links that say who sends them.
 4. Desktop: [66](issues/66-desktop-cutover.md), [73](issues/73-desktop-acceptance.md)
 5. Extension: [74](issues/74-extension-runtime.md), [75](issues/75-extension-passkeys.md), [76](issues/76-extension-cutover.md)
 6. Clean up: [78](issues/78-delete-typescript-owners.md), [131](issues/131-one-cargo-workspace.md)

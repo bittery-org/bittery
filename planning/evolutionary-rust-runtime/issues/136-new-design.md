@@ -22,6 +22,8 @@ share `packages/ui`. It changes views, tokens and texts, not Core.
 2. `DESIGN.md` and `packages/ui/src/tokens.css` describe the result. The base components follow, with their
    keyboard and screen reader behaviour.
 3. The Web app, page by page: the other entries, unlock and sign-in, then the rest. No page mixes both looks.
+   Build the pages where Desktop can use them as they are: only the start of the app, the window, biometric unlock and
+   files differ. They work from 850 px, the smallest Desktop window, with the column of Vaults.
 4. Desktop and Extension take it over with their cutover (66 and 76), the native apps with 128 and 129. The
    marketing site follows last.
 
