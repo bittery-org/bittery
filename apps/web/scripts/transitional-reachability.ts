@@ -214,36 +214,6 @@ export const TRANSITIONAL_SURFACE: readonly TransitionalEntry[] = [
 		symbol: "getClientForAccount",
 		kind: "account",
 	},
-	{
-		module: "@bittery/core/services/vault-crypto",
-		symbol: "changeAccountEmail",
-		kind: "account",
-	},
-	{
-		module: "@bittery/core/services/vault-crypto",
-		symbol: "changeAccountPassword",
-		kind: "account",
-	},
-	{
-		module: "@bittery/core/services/vault-crypto",
-		symbol: "prepareRecoveryKey",
-		kind: "account",
-	},
-	{
-		module: "@bittery/core/services/vault-crypto",
-		symbol: "regenerateAccountSecretKey",
-		kind: "account",
-	},
-	{
-		module: "@bittery/core/services/vault-crypto",
-		symbol: "InvalidAccountPasswordError",
-		kind: "account",
-	},
-	{
-		module: "@bittery/core/services/vault-crypto",
-		symbol: "LocalKeyAdoptionError",
-		kind: "account",
-	},
 
 	// --- Building the transitional stores themselves ---------------------------------
 	{

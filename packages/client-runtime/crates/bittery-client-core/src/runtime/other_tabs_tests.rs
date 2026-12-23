@@ -9,13 +9,13 @@ use crate::{
 };
 use async_trait::async_trait;
 
-struct TabStorage {
-    browser: Arc<MemoryPlatform>,
-    tab: Arc<MemoryPlatform>,
+pub(super) struct TabStorage<T> {
+    pub(super) browser: Arc<T>,
+    pub(super) tab: Arc<T>,
 }
 
 #[async_trait]
-impl SerializedPlatformStorageExecutor for TabStorage {
+impl<T: SerializedPlatformStorageExecutor> SerializedPlatformStorageExecutor for TabStorage<T> {
     async fn invoke(&self, request: Zeroizing<String>) -> Result<Zeroizing<String>, RuntimeError> {
         let value: serde_json::Value = serde_json::from_str(&request).unwrap();
         let storage = if value["area"] == "sessionSecret" {
@@ -227,23 +227,13 @@ async fn store_installation(runtime: &Runtime, account_id: &AccountId) {
         .await
         .unwrap();
     storage
-        .store_device_key(&DeviceKeyDocument::new([7; 32]))
-        .await
-        .unwrap();
-    storage
         .store_quick_unlock(
             &QuickUnlockDocument::new(
                 account_id.clone(),
                 Incarnation::from(INCARNATION),
-                bittery_crypto_core::EncryptedData {
-                    ciphertext: "ciphertext".into(),
-                    iv: "iv".into(),
-                    algorithm: "AES-GCM-AAD-V1".into(),
-                },
                 "A3-ABCDEF-GHIJKL-MNOPQ-RSTUV-WXYZ2".into(),
                 START_MS,
                 Some(START_MS),
-                false,
             )
             .unwrap(),
         )

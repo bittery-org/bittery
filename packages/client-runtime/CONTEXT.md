@@ -58,6 +58,12 @@ lives in one slot in memory. After a submission Core always signs in with the ne
 answered and a lost reply take the same installation path as Sign-in. `account_keys.rs` creates keys and
 seals existing ones for new credentials.
 
+Changing the master password, the email, the Secret Key or the Recovery Key runs in
+`runtime/credential_change.rs`. A sign-in with the current credentials proves the master password and
+delivers the keys to seal again, and the new credentials are signed in with afterwards, so the Account
+stays open. A new key is shown before it counts: `PrepareAccountKey` creates it, and only
+`ChangeCredentials` sends anything.
+
 Generated Server types are a recursively closed allowlist sourced from the checked-in OpenAPI
 document. The generator is deterministic, committed output is compiled into the Core, and `--check`
 fails on either OpenAPI drift or generator drift. Expanding the allowlist is an explicit Runtime

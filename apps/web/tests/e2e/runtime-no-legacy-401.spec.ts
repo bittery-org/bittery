@@ -18,8 +18,8 @@ import { gotoRoute, VAULT_READY_TIMEOUT_MS } from "../fixtures/vault";
  * never fills the legacy token store, so any screen still on the legacy authenticated client
  * would show up here.
  *
- * Only rendering is exercised. The key-material ceremony dialogs on the Security tab read
- * only while open (ticket 110) and stay with 115. They are not opened here.
+ * Only rendering is exercised. The dialogs that change the credentials are not opened here;
+ * `settings.spec.ts` does that.
  *
  * One Team-plan owner: `/admin` needs the `teamManagement` entitlement, the Team plan and a
  * manager role, and `/billing` needs a manager role on a cloud plan.

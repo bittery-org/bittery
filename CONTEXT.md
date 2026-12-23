@@ -50,7 +50,7 @@ _Avoid_: account key, device secret
 The first segment of a Secret Key, the only part the server holds, kept purely so a user can tell their accounts apart.
 
 **Master unlock key**:
-The key derived from master password plus Secret Key that unwraps this account's vault keys and RSA private key. Its plaintext form exists only in memory and is never persisted. In normal web flows, main-thread JavaScript holds only an opaque identity while the material stays in the crypto worker; that is a convention, not a type-system guarantee, because the crypto seam can export any live key. Desktop and the extension use different in-memory representations.
+The key derived from master password plus Secret Key that unwraps this account's vault keys and RSA private key. Its plaintext form exists only in memory and is never persisted. In the Runtime a wrapped copy is on the device only while biometric unlock is on for the account. In normal web flows, main-thread JavaScript holds only an opaque identity while the material stays in the crypto worker; that is a convention, not a type-system guarantee, because the crypto seam can export any live key. Desktop and the extension use different in-memory representations.
 _Avoid_: MUK in user-facing copy, master key, unlock key
 
 **Vault key**:
@@ -62,7 +62,7 @@ A random key that encrypts one Attachment's bytes, filename and content type. It
 _Avoid_: file key, upload key, attachment secret
 
 **Device key**:
-A per-device key that wraps the stored copy of the master unlock key so quick unlock can survive a restart. It is generated locally, tied to no credential, and never leaves the device.
+A key that wraps the copy of the master unlock key which biometric unlock releases. The Runtime makes one for each account when biometric unlock is turned on, and deletes it together with that copy. It is tied to no credential and never leaves the device.
 _Avoid_: local key, machine key
 
 **Recovery key**:
@@ -142,7 +142,7 @@ The master unlock key for this account is in memory right now. Not "could be unl
 _Avoid_: authenticated, open, active
 
 **Lock**:
-Drop the keys from memory. The account, its encrypted cache and its quick-unlock material all survive, so getting back in needs only a password or a biometric prompt. Locking one browser tab locks them all; unlocking opens one.
+Drop the keys from memory. The account, its encrypted cache and its quick-unlock material all survive, so getting back in needs only a password, or a biometric prompt where biometric unlock is on. Locking one browser tab locks them all; unlocking opens one.
 _Avoid_: sign out, close vault
 
 **Auto-lock**:
@@ -150,7 +150,7 @@ Locking automatically after a period of inactivity, configured per device. Activ
 _Avoid_: idle timeout, session timeout
 
 **Sign out**:
-End the session and discard the quick-unlock material and the cached items. The account stays on the device, but getting back in needs a full sign-in.
+End the session, turn biometric unlock off, and discard the quick-unlock material and the cached items. The account stays on the device, but getting back in needs a full sign-in.
 _Avoid_: log out, disconnect, lock
 
 **Remove**:
@@ -174,11 +174,11 @@ Signing in with email, master password *and* Secret Key. This is what a sign-out
 _Avoid_: full login, fresh login, re-login
 
 **Quick unlock**:
-Getting back into a locked account with the master password alone, using the stored Secret Key and pinned KDF profile to run a fresh complete online sign-in ceremony. It has no time-based expiry. It remains available until Sign out, Remove, or Wipe deletes its Device-bound material.
+Getting back into a locked account with the master password alone, using the stored Secret Key and pinned KDF profile to run a fresh complete online sign-in ceremony. It needs no stored copy of the master unlock key, so it also works with a password that was changed on another device. It has no time-based expiry. It remains available until Sign out, Remove, or Wipe deletes its Device-bound material.
 _Avoid_: fast unlock, resume, remember me
 
 **Biometric unlock**:
-A separate local unlock in which the operating system's biometric prompt releases retained Device-bound key material. It is the only unlock that does not create a fresh Server Session; without a usable Session, the account still needs Quick unlock or Full sign-in for Server work.
+A separate local unlock in which the operating system's biometric prompt releases a wrapped copy of the master unlock key. Turning it on needs an unlocked account and stores that copy; turning it off, Sign out, Remove and Wipe delete it. It is the only unlock that does not create a fresh Server Session; without a usable Session, the account still needs Quick unlock or Full sign-in for Server work.
 _Avoid_: Face ID, Touch ID, fingerprint login
 
 **Master password re-entry**:

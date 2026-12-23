@@ -93,6 +93,8 @@ pub enum ErrorCode {
     AttachmentQuotaExceeded,
     /// 409 — the request was sealed or wrapped under a Vault key that has been replaced.
     VaultKeySuperseded,
+    /// 403 — a credential change needs a recent sign-in, and this Session's is too old.
+    RecentSignInRequired,
 }
 
 impl ErrorCode {
@@ -134,6 +136,7 @@ impl ErrorCode {
         Self::OperationOutcomeNotFound,
         Self::AttachmentQuotaExceeded,
         Self::VaultKeySuperseded,
+        Self::RecentSignInRequired,
     ];
 
     pub(crate) const fn as_str(&self) -> &'static str {
@@ -173,6 +176,7 @@ impl ErrorCode {
             Self::OperationOutcomeNotFound => "OPERATION_OUTCOME_NOT_FOUND",
             Self::AttachmentQuotaExceeded => "ATTACHMENT_QUOTA_EXCEEDED",
             Self::VaultKeySuperseded => "VAULT_KEY_SUPERSEDED",
+            Self::RecentSignInRequired => "RECENT_SIGN_IN_REQUIRED",
         }
     }
 

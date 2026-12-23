@@ -3,7 +3,6 @@ import { nanoid } from "nanoid";
 import {
 	expect,
 	generateTestUser,
-	readSecretKey,
 	signIn,
 	signUp,
 	type TestUser,
@@ -12,7 +11,11 @@ import {
 } from "../fixtures/auth";
 import { uiText, uiTextIn } from "../fixtures/messages";
 import {
+	createItem,
+	createVault,
 	gotoRoute,
+	itemRow,
+	openVault,
 	reloadRoute,
 	toastWithText,
 	VAULT_READY_TIMEOUT_MS,
@@ -20,8 +23,8 @@ import {
 
 /**
  * `/settings` end to end: the profile it shows, the devices it manages, the
- * preferences it stores locally, and the four credential operations that each
- * end in a full sign-in - email, master password, Secret Key and deletion.
+ * preferences it stores locally, the changes of email, master password and Secret
+ * Key, which all keep this device signed in, and the deletion.
  *
  * ONE signup for the whole file, in `beforeAll` on a throwaway context. Every
  * test after it pays only for a sign-in, which is the cheaper half of the
@@ -34,8 +37,7 @@ import {
  *    signs in with what the previous one left behind.
  *  - Changing the email, the password or the Secret Key all clear the account's
  *    Recovery Key server-side, so the "Recovery Key is configured" assertion has
- *    to come before any of them - after one of them the Security tab renders
- *    `SetupRecoveryKeyDialog` instead.
+ *    to come before any of them. After each one the page offers a new one.
  *  - Regenerating the Secret Key signs every *other* session out, so the device
  *    test has to come before it.
  *  - Deleting the account destroys it, so it is last.
@@ -176,6 +178,11 @@ function recordApiUnauthorized(page: Page): string[] {
 			unauthorized.push(`${response.request().method()} ${pathname}`);
 	});
 	return unauthorized;
+}
+
+/** The dialog that a change of the email, the master password or the Secret Key opens by itself. */
+function recoveryKeyOffer(page: Page) {
+	return page.getByTestId("setup-recovery-key-dialog");
 }
 
 /** The Account menu in the sidebar footer names the signed-in User. */
@@ -515,9 +522,16 @@ test("changing the email re-keys the account and the new address is what signs i
 	await expect(
 		toastWithText(page, uiText("settings_change_email_dialog_toast_updated")),
 	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
-	await page.waitForURL("**/login", { timeout: VAULT_READY_TIMEOUT_MS });
 
 	user = { ...user, email: newEmail };
+	await recoveryKeyOffer(page)
+		.getByRole("button", { name: uiText("settings_recovery_key_offer_later") })
+		.click();
+	await expect(recoveryKeyOffer(page)).toBeHidden();
+	// This device stays signed in and shows the new address.
+	await expect(
+		page.getByRole("tabpanel").getByText(newEmail, { exact: true }),
+	).toBeVisible();
 
 	// A fresh context: this one still holds the account, so /login would offer the
 	// one-field quick-unlock form instead of the full sign-in.
@@ -541,7 +555,7 @@ test("changing the email re-keys the account and the new address is what signs i
 	}
 });
 
-test("changing the master password forces a full sign-in with the new one", async ({
+test("changing the master password keeps this device open and replaces the old one", async ({
 	page,
 	browser,
 }) => {
@@ -558,14 +572,18 @@ test("changing the master password forces a full sign-in with the new one", asyn
 		.click();
 	const dialog = page.getByTestId("change-password-dialog");
 	await expect(dialog).toBeVisible();
-	await dialog.locator("#currentPassword").fill(user.password);
+	const submit = dialog.getByRole("button", {
+		name: uiText("settings_change_password_dialog_action_submit"),
+	});
+	await dialog.locator("#currentPassword").fill("not the master password");
 	await dialog.locator("#newPassword").fill(newPassword);
 	await dialog.locator("#confirmPassword").fill(newPassword);
-	await dialog
-		.getByRole("button", {
-			name: uiText("settings_change_password_dialog_action_submit"),
-		})
-		.click();
+	await submit.click();
+	await expect(
+		toastWithText(page, uiText("error_master_password_wrong")),
+	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+	await dialog.locator("#currentPassword").fill(user.password);
+	await submit.click();
 
 	await expect(
 		toastWithText(
@@ -573,10 +591,40 @@ test("changing the master password forces a full sign-in with the new one", asyn
 			uiText("settings_change_password_dialog_toast_changed"),
 		),
 	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
-	await page.waitForURL("**/login", { timeout: VAULT_READY_TIMEOUT_MS });
 
 	const previousPassword = user.password;
 	user = { ...user, password: newPassword };
+
+	const offer = recoveryKeyOffer(page);
+	await offer.locator("#currentPassword").fill(newPassword);
+	await offer
+		.getByRole("button", {
+			name: uiText("settings_recovery_key_setup_action_generate"),
+		})
+		.click();
+	await expect(offer.getByTestId("new-key-value")).toHaveText(/^R1-/, {
+		timeout: VAULT_READY_TIMEOUT_MS,
+	});
+	await offer.locator('input[type="checkbox"]').check();
+	await offer
+		.getByRole("button", {
+			name: uiText("settings_recovery_key_setup_action_confirm"),
+		})
+		.click();
+	await expect(offer).toBeHidden({ timeout: VAULT_READY_TIMEOUT_MS });
+	await expect(
+		page
+			.getByRole("tabpanel")
+			.getByText(uiText("settings_security_recovery_key_configured")),
+	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+
+	await gotoRoute(page, "/vaults", page.getByTestId("vault-nav-link").first());
+	await reloadRoute(
+		page,
+		"/settings",
+		user.password,
+		page.getByTestId("settings-tab-account"),
+	);
 
 	const next = await browser.newContext();
 	try {
@@ -602,6 +650,85 @@ test("changing the master password forces a full sign-in with the new one", asyn
 		await waitForAppReady(signedIn);
 	} finally {
 		await next.close();
+	}
+});
+
+test("a Vault that another device creates during a password change stays readable", async ({
+	page,
+	browser,
+}) => {
+	test.setTimeout(CREDENTIAL_CHANGE_BUDGET_MS);
+	const newPassword = `NewTestPassword-${nanoid(6)}!`;
+	const itemTitle = `Made meanwhile ${nanoid(6)}`;
+	const otherDevice = await browser.newContext();
+	const nextDevice = await browser.newContext();
+	try {
+		const other = await otherDevice.newPage();
+		await signIn(other, user);
+		await signIn(page, user);
+
+		// This device has read the Vault keys already when the other one creates the Vault.
+		let vaultId = "";
+		const answers: number[] = [];
+		await page.route("**/api/v1/users/me/password-changes", async (route) => {
+			if (vaultId === "") {
+				const stored = other.waitForResponse(
+					(response) =>
+						response.request().method() === "PUT" &&
+						/\/vaults\/[^/]+\/items\/[^/]+$/.test(
+							new URL(response.url()).pathname,
+						) &&
+						response.ok(),
+				);
+				vaultId = await createVault(other, `Meanwhile ${nanoid(6)}`);
+				await createItem(other, "secure-note", async (sheet) => {
+					await sheet.locator("#title").fill(itemTitle);
+				});
+				await stored;
+			}
+			const response = await route.fetch();
+			answers.push(response.status());
+			await route.fulfill({ response });
+		});
+
+		await openSettings(page);
+		await openSettingsTab(page, "security");
+		await page
+			.getByRole("button", {
+				name: uiText("settings_change_password_dialog_trigger"),
+			})
+			.click();
+		const dialog = page.getByTestId("change-password-dialog");
+		await dialog.locator("#currentPassword").fill(user.password);
+		await dialog.locator("#newPassword").fill(newPassword);
+		await dialog.locator("#confirmPassword").fill(newPassword);
+		await dialog
+			.getByRole("button", {
+				name: uiText("settings_change_password_dialog_action_submit"),
+			})
+			.click();
+		await expect(recoveryKeyOffer(page)).toBeVisible({
+			timeout: 2 * VAULT_READY_TIMEOUT_MS,
+		});
+		user = { ...user, password: newPassword };
+		expect(answers).toEqual([409, 200]);
+		await recoveryKeyOffer(page)
+			.getByRole("button", {
+				name: uiText("settings_recovery_key_offer_later"),
+			})
+			.click();
+
+		const next = await nextDevice.newPage();
+		await signIn(next, user);
+		for (const device of [page, next]) {
+			await openVault(device, vaultId);
+			await expect(itemRow(device, itemTitle)).toBeVisible({
+				timeout: VAULT_READY_TIMEOUT_MS,
+			});
+		}
+	} finally {
+		await otherDevice.close();
+		await nextDevice.close();
 	}
 });
 
@@ -631,7 +758,19 @@ test("regenerating the Secret Key replaces the one a full sign-in needs", async 
 	await expect(
 		dialog.getByText(uiText("settings_secret_key_regenerate_display_title")),
 	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+	const nextSecretKey = (
+		await dialog.getByTestId("new-key-value").innerText()
+	).trim();
 	await dialog.locator('input[type="checkbox"]').check();
+	// The Server makes the change, and its reply gets lost. Signing in then tells.
+	await page.route(
+		"**/api/v1/users/me/secret-key-rotations",
+		async (route) => {
+			await route.fetch();
+			await route.abort("connectionreset");
+		},
+		{ times: 1 },
+	);
 	await dialog
 		.getByRole("button", {
 			name: uiText("settings_secret_key_regenerate_action_confirm"),
@@ -644,10 +783,7 @@ test("regenerating the Secret Key replaces the one a full sign-in needs", async 
 		),
 	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 
-	// The regeneration rewrote the stored key in place, so the spec's copy is
-	// stale from here on.
 	const previousSecretKey = user.secretKey;
-	const nextSecretKey = await readSecretKey(page);
 	expect(nextSecretKey).toMatch(/^A3-/);
 	expect(nextSecretKey).not.toBe(previousSecretKey);
 	user = { ...user, secretKey: nextSecretKey };

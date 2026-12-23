@@ -45,10 +45,7 @@ impl Runtime {
             auth_config,
         )?;
         if !bittery_crypto_core::validate_secret_key(&secret_key) {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::AuthenticationUnavailable,
-                "Secret Key is invalid",
-            ));
+            return Err(credentials_rejected());
         }
         let pinned_kdf_profile = self
             .resolve_sign_in_kdf_pin(&http.normalized_server_url(), &normalized_email)
@@ -82,20 +79,6 @@ impl Runtime {
         );
         self.install_verified_authentication(verified, evidence)
             .await
-    }
-
-    /// The Device key wraps every stored master unlock key. Caller holds catalog serialization.
-    pub(super) async fn ensure_device_key(
-        &self,
-        entropy: &dyn InstallationEntropy,
-    ) -> Result<DeviceKeyDocument, RuntimeError> {
-        if let Some(document) = self.platform_storage.load_device_key().await? {
-            return Ok(document);
-        }
-        let document = DeviceKeyDocument::new(entropy.generate_device_key());
-        self.ensure_not_closed()?;
-        self.platform_storage.store_device_key(&document).await?;
-        Ok(document)
     }
 
     #[cfg(test)]
@@ -340,14 +323,23 @@ impl Runtime {
             &verified.normalized_server_url,
             &verified.user.id,
         )?;
-        let device_key = self.ensure_device_key(entropy).await?;
+        // Biometric unlock stays on, for the master unlock key of this Sign-in.
+        let biometric_unlock = match &expected_active_incarnation {
+            Some(active) => matches!(
+                self.platform_storage
+                    .load_biometric_unlock(&account_id, active)
+                    .await,
+                Ok(Some(_))
+            ),
+            None => false,
+        };
         let prepared = prepare_authenticated_installation(
             verified,
             evidence,
             account_id.clone(),
             incarnation.clone(),
             previous_metadata,
-            &device_key.key_bytes,
+            biometric_unlock,
             clock,
         )?;
 
@@ -358,6 +350,7 @@ impl Runtime {
                 InstallationDocuments {
                     metadata: &prepared.metadata,
                     quick_unlock: Some(&prepared.quick_unlock),
+                    biometric_unlock: prepared.biometric_unlock.as_ref(),
                     current_session: Some(&prepared.current_session),
                 },
             )
@@ -446,11 +439,7 @@ impl Runtime {
                 .await;
             let _ = self
                 .platform_storage
-                .remove_quick_unlock(&account_id, &old_incarnation)
-                .await;
-            let _ = self
-                .platform_storage
-                .remove_current_session(&account_id, &old_incarnation)
+                .remove_unlock_material(&account_id, &old_incarnation)
                 .await;
         }
 
@@ -493,11 +482,7 @@ impl Runtime {
             .await;
         let _ = self
             .platform_storage
-            .remove_quick_unlock(account_id, incarnation)
-            .await;
-        let _ = self
-            .platform_storage
-            .remove_current_session(account_id, incarnation)
+            .remove_unlock_material(account_id, incarnation)
             .await;
     }
 
@@ -659,6 +644,27 @@ impl Runtime {
     ) -> Result<RuntimeResponse, RuntimeError> {
         let account_id = snapshot.account_id.clone();
         let user_id = snapshot.user_id.clone();
+        // The credentials may be new, and with them the master unlock key. Nothing that is sealed
+        // under the old one may be sent or read after the publication below.
+        let snapshot = self
+            .require_current_vault_keys(snapshot, &prepared.master_unlock_key)
+            .await?;
+        let snapshot = self
+            .reseal_waiting_vault_creations(
+                snapshot,
+                &super::vault_key::VaultKeyMaterial {
+                    master_unlock_key: prepared.master_unlock_key.clone(),
+                    encrypted_private_key: Some(
+                        prepared.current_session.encrypted_private_key.clone(),
+                    ),
+                },
+                &prepared.vaults_on_server,
+            )
+            .await?;
+        {
+            let _publication = self.publication.lock().expect("publication lock poisoned");
+            self.replica.cache(snapshot.clone());
+        }
 
         if let Err(error) = self
             .platform_storage
@@ -677,6 +683,17 @@ impl Runtime {
             return self
                 .finish_failed_quick_unlock(&snapshot, execution_guard, error)
                 .await;
+        }
+        if let Some(biometric_unlock) = &prepared.biometric_unlock {
+            if let Err(error) = self
+                .platform_storage
+                .store_biometric_unlock(biometric_unlock)
+                .await
+            {
+                return self
+                    .finish_failed_quick_unlock(&snapshot, execution_guard, error)
+                    .await;
+            }
         }
         if let Err(error) = self
             .platform_storage

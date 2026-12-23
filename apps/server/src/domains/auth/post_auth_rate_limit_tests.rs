@@ -250,6 +250,7 @@ fn device_limit_identity_survives_refresh_without_merging_devices() {
             expires_at: OffsetDateTime::now_utc(),
             platform: "desktop".to_owned(),
             client_id: client_id.map(str::to_owned),
+            password_proved_at: None,
         }
     };
 

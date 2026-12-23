@@ -1,4 +1,4 @@
-use super::*;
+use super::{shared_vault::items, *};
 
 #[tokio::test]
 async fn biometric_capability_is_unavailable_until_a_host_installs_it() {
@@ -195,6 +195,156 @@ async fn biometric_unlock_reuses_retained_session_and_does_not_record_password_e
         "Local release must not rewrite retained credentials or password-entry evidence"
     );
 }
+/// The documents on this Device that hold the master unlock key or a key that opens it.
+fn stored_key_copies(platform: &InstallationPlatform) -> Vec<String> {
+    platform
+        .values
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(_, value)| {
+            value.contains("encryptedMasterUnlockKey") || value.contains("deviceKey")
+        })
+        .map(|((_, key), _)| key.rsplit(':').next().unwrap().to_owned())
+        .collect()
+}
+
+async fn set_biometric_enabled(
+    runtime: &Runtime,
+    enabled: bool,
+) -> Result<RuntimeResponse, RuntimeError> {
+    runtime
+        .request(
+            RuntimeRequest::SetBiometricEnabled {
+                account_id: "account-1".into(),
+                enabled,
+            },
+            RequestCancellation::new(),
+        )
+        .await
+}
+
+#[tokio::test]
+async fn a_device_stores_the_wrapped_master_unlock_key_only_while_biometric_unlock_is_on() {
+    let account_id = || AccountId::from("account-1");
+    for turn_off in [
+        RuntimeRequest::SetBiometricEnabled {
+            account_id: account_id(),
+            enabled: false,
+        },
+        RuntimeRequest::SignOut {
+            account_id: account_id(),
+        },
+        RuntimeRequest::RemoveAccount {
+            account_id: account_id(),
+        },
+        RuntimeRequest::Wipe,
+    ] {
+        let (runtime, platform, _) = biometric_harness().await;
+        crate::runtime::teardown_tests::install_empty_cleanup_ports(&runtime);
+        platform
+            .allow_teardown_prefixes
+            .store(true, Ordering::SeqCst);
+        assert!(stored_key_copies(&platform).is_empty());
+
+        set_biometric_enabled(&runtime, true).await.unwrap();
+        assert_eq!(stored_key_copies(&platform), ["biometric-unlock"]);
+
+        biometric_request(&runtime, turn_off.clone()).await;
+        assert!(stored_key_copies(&platform).is_empty(), "{turn_off:?}");
+    }
+}
+
+#[tokio::test]
+async fn biometric_unlock_can_only_be_turned_on_for_an_unlocked_account() {
+    let (runtime, platform, _) = biometric_harness().await;
+    biometric_request(
+        &runtime,
+        RuntimeRequest::Lock {
+            account_id: "account-1".into(),
+        },
+    )
+    .await;
+    let error = set_biometric_enabled(&runtime, true).await.unwrap_err();
+    assert_eq!(error.code, RuntimeErrorCode::AuthenticationRequired);
+    assert!(stored_key_copies(&platform).is_empty());
+}
+
+/// Another Device changed the master password. This one still has the Vault keys and the biometric copy
+/// of the old master unlock key, and its Secret Key is still right.
+#[tokio::test]
+async fn quick_unlock_after_a_change_on_another_device_opens_the_items_again() {
+    const OLD_MASTER_UNLOCK_KEY: [u8; 32] = [0x11; 32];
+    let http = Arc::new(RoutingAuthHttp::new(
+        current_kdf_profile(),
+        RoutingAuthBehavior::Success,
+        None,
+    ));
+    let vault_key = [23; 32];
+    let (_, item) = sealed_login_item_with_key("item-1", "Bank", "item-secret", &vault_key);
+    let mut old_item = item.clone();
+    old_item["vault"]["encryptedVaultKey"] = json!(encrypt_vault_key_with_muk(
+        &vault_key,
+        &OLD_MASTER_UNLOCK_KEY,
+        &VaultKeyWrapContext::new("vault-1", "user-1", 1),
+    )
+    .unwrap());
+    let page = |item: &Value| {
+        json!({
+            "hasMore": false, "items": [item], "nextCursor": null,
+            "syncCursor": { "id": "cursor-1" }
+        })
+    };
+    *http.bootstrap_pages.lock().unwrap() = vec![page(&old_item), page(&item)];
+    let (runtime, _, platform) = routing_harness(http).await;
+    runtime.install_biometric_port(Arc::new(TestBiometry {
+        prompts: AtomicU64::new(0),
+    }));
+    let mut before = verified_with_derived_muk();
+    before.master_unlock_key = Zeroizing::new(OLD_MASTER_UNLOCK_KEY);
+    before.travel_mode.enabled = false;
+    before.travel_mode.enabled_at = None;
+    before.travel_mode.hidden_vault_ids.clear();
+    runtime
+        .install_verified_authentication_with(
+            before,
+            evidence(),
+            &FixedClock(NOW_MS),
+            &FixedEntropy::new(&["account-1", "generation-1"]),
+        )
+        .await
+        .unwrap();
+    let account_id = AccountId::from("account-1");
+    assert_eq!(items(&runtime, &account_id).len(), 1);
+    set_biometric_enabled(&runtime, true).await.unwrap();
+    runtime.mark_account_locked(&account_id).await.unwrap();
+
+    runtime
+        .request(
+            quick_unlock_request("account-1"),
+            RequestCancellation::new(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(items(&runtime, &account_id).len(), 1);
+    assert_eq!(stored_key_copies(&platform), ["biometric-unlock"]);
+    let stored = runtime
+        .platform_storage
+        .load_biometric_unlock(&account_id, &"generation-1".into())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        *crate::authentication_installation::unwrap_master_unlock_key(
+            &stored.encrypted_master_unlock_key,
+            &stored.device_key,
+        )
+        .unwrap(),
+        fixture_keys(NORMALIZED_EMAIL, &current_kdf_profile()).master_unlock_key
+    );
+}
+
 #[tokio::test]
 async fn biometric_reentry_zero_requires_password_without_prompt() {
     let (runtime, _, port) = biometric_harness().await;
@@ -1294,15 +1444,12 @@ async fn biometric_enrollment_cannot_modify_replacement_after_waiting_for_execut
         })
     ));
     assert_eq!(platform.invocation_count(), 0);
-    assert!(
-        !runtime
-            .platform_storage
-            .load_account_metadata(&account_id, &replacement.incarnation)
-            .await
-            .unwrap()
-            .unwrap()
-            .biometric_enabled
-    );
+    assert!(runtime
+        .platform_storage
+        .load_biometric_unlock(&account_id, &replacement.incarnation)
+        .await
+        .unwrap()
+        .is_none());
 }
 
 #[tokio::test]
@@ -1316,8 +1463,8 @@ async fn retired_biometric_preflight_cannot_start_an_os_prompt_after_lock() {
         },
     )
     .await;
-    let pause = Pause::new(PersistenceStep::DeviceKey);
-    *platform.device_key_read_pause.lock().unwrap() = Some(pause.clone());
+    let pause = Pause::new(PersistenceStep::BiometricUnlock);
+    *platform.biometric_read_pause.lock().unwrap() = Some(pause.clone());
     let unlocking = runtime.clone();
     let request = tokio::spawn(async move {
         biometric_request(

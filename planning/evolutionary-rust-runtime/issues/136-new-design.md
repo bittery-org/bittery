@@ -1,17 +1,22 @@
-# 136 — A new design for every client
+# 136 — A better design for every client
 
 Status: needs-info
 Blocked by: 135
 
-The maintainer wants Bittery to be the best looking password manager. Three clickable prototypes of the Web app
-in `docs/design-explorations/web-2027` each show another direction; the maintainer picks one or combines them.
+The maintainer wants Bittery to be the best looking password manager: modern, clean, not crowded, clear without
+explanation. Two designs are worked out in parallel until each is excellent (2026-12-23), then the maintainer picks:
+
+- today's app, refined in the real components, with one navigation instead of two;
+- the third prototype: one column without a sidebar, search first, the entry opens in place.
 
 It comes after 135, because the billing pages are gone then, and before 66, because Web, Desktop and Extension
-share `packages/ui`. The new look changes views, tokens and texts, not Core.
+share `packages/ui`. It changes views, tokens and texts, not Core.
 
-1. `DESIGN.md` and `packages/ui/src/tokens.css` describe the chosen direction in both themes. The old rules go.
-2. The base components in `packages/ui`, with their keyboard and screen reader behaviour.
-3. The Web app, page by page: entries first, then unlock and sign-in, then the rest. No page mixes both looks.
+1. Both show the list with an open login first, in dark and light, and the maintainer decides before other pages
+   follow. The prototype lies in `docs/design-explorations/web-2027`.
+2. `DESIGN.md` and `packages/ui/src/tokens.css` describe the result. The base components follow, with their
+   keyboard and screen reader behaviour.
+3. The Web app, page by page: the other entries, unlock and sign-in, then the rest. No page mixes both looks.
 4. Desktop and Extension take it over with their cutover (66 and 76), the native apps with 128 and 129. The
    marketing site follows last.
 

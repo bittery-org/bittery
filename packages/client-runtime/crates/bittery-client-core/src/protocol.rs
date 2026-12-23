@@ -380,8 +380,28 @@ pub enum RuntimeRequest {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         new_master_password: crate::SecretString,
     },
-    /// Forgets a prepared signup or recovery. The Server keeps what it already applied.
+    /// Forgets a prepared signup, recovery or key. The Server keeps what it already applied.
     DiscardAccountSetup,
+    /// Creates the key that the next change of this kind will use, so that the person can save it
+    /// before it counts. Nothing changes yet. Core answers with the key only here.
+    PrepareAccountKey {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        current_master_password: crate::SecretString,
+        kind: AccountKeyKind,
+    },
+    /// Changes how an unlocked Account is opened. Online only and never queued. `CredentialsRejected`
+    /// means that the current master password is wrong, `NotApplied` that the current credentials still
+    /// sign in, and `OutcomeUnknown` that nobody could find out which
+    /// credentials do. Both can be repeated, also when the first attempt did arrive.
+    ChangeCredentials {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        current_master_password: crate::SecretString,
+        change: CredentialChange,
+    },
     BiometricAvailability {
         #[cfg_attr(feature = "generators", schemars(with = "Vec<String>"))]
         account_ids: Vec<AccountId>,
@@ -644,6 +664,35 @@ pub enum VaultIconPatch {
     Set { value: String },
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum AccountKeyKind {
+    SecretKey,
+    RecoveryKey,
+}
+
+/// The two keys are the ones that `PrepareAccountKey` created.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum CredentialChange {
+    MasterPassword {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        new_master_password: crate::SecretString,
+    },
+    Email {
+        new_email: String,
+    },
+    SecretKey,
+    RecoveryKey,
+}
+
 impl fmt::Debug for RuntimeRequest {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -796,6 +845,14 @@ impl fmt::Debug for RuntimeRequest {
             Self::VerifyRecovery { .. } => formatter.write_str("VerifyRecovery([redacted])"),
             Self::RecoverAccount { .. } => formatter.write_str("RecoverAccount([redacted])"),
             Self::DiscardAccountSetup => formatter.write_str("DiscardAccountSetup"),
+            Self::PrepareAccountKey { account_id, .. } => formatter
+                .debug_struct("PrepareAccountKey")
+                .field("account_id", account_id)
+                .finish_non_exhaustive(),
+            Self::ChangeCredentials { account_id, .. } => formatter
+                .debug_struct("ChangeCredentials")
+                .field("account_id", account_id)
+                .finish_non_exhaustive(),
             Self::BiometricAvailability { .. } => {
                 formatter.write_str("BiometricAvailability([redacted scope])")
             }
@@ -1096,7 +1153,9 @@ impl RuntimeRequest {
             | Self::LocalSecuritySettings { account_id }
             | Self::SetInactivityTimeout { account_id, .. }
             | Self::RecordActivity { account_id, .. } => Some(account_id),
-            Self::AcknowledgeLostChanges { account_id } => Some(account_id),
+            Self::AcknowledgeLostChanges { account_id }
+            | Self::PrepareAccountKey { account_id, .. }
+            | Self::ChangeCredentials { account_id, .. } => Some(account_id),
             Self::SignIn { .. }
             | Self::PrepareSignup
             | Self::CompleteSignup { .. }
@@ -2251,6 +2310,15 @@ pub enum RuntimeResponse {
         secret_key: crate::SecretString,
     },
     AccountSetupDiscarded,
+    AccountKeyPrepared {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        key: crate::SecretString,
+    },
+    /// The Server has the new credentials. Without `unlocked` this Device could not open the Account
+    /// with them and has locked it.
+    CredentialsChanged {
+        unlocked: bool,
+    },
     /// The Account access state this Device holds after a `Lock` or `SignOut`. An Account this
     /// Device does not have answers `SignedOut`, because that is what it is.
     AccessChanged {
@@ -3137,6 +3205,9 @@ pub enum RuntimeErrorCode {
     AccountFailed,
     AuthenticationRequired,
     AuthenticationUnavailable,
+    /// These are not the credentials of an Account. The Server does not say which part is wrong, or
+    /// whether the email has an Account.
+    CredentialsRejected,
     /// The answer to a request was lost, and the Server then proved that it did not apply it.
     NotApplied,
     /// The answer to a request was lost, and Core could not find out whether the Server applied it.

@@ -37,6 +37,7 @@ use crate::{
             begin_operation, finish_operation, operation_fingerprint, reject_operation, Decision,
             Operation, OperationResolution,
         },
+        sessions::{control::require_session, service::VerifiedSession},
         vaults::key::validate_encrypted_vault_key,
     },
     error::AppError,
@@ -211,7 +212,7 @@ pub(crate) async fn get_vault(
 pub(crate) async fn execute_create_vault_operation(
     pool: &PgPool,
     deployment_mode: DeploymentMode,
-    user_id: &str,
+    session: &VerifiedSession,
     input: CreateVaultOperationInput,
 ) -> Result<OperationResolution, AppError> {
     let vault_id = input
@@ -220,9 +221,13 @@ pub(crate) async fn execute_create_vault_operation(
         .as_deref()
         .ok_or_else(|| AppError::bad_request("Vault ID is required"))?;
     validate_create_vault_intent(vault_id, &input.vault)?;
-    let transaction = begin_sync_event_transaction(pool)
+    let user_id = session.user_id.as_str();
+    let mut transaction = begin_sync_event_transaction(pool)
         .await
         .map_err(|error| database_error(error, "Failed to start create-Vault Operation"))?;
+    // The new key is wrapped with the master unlock key. A credential change replaces that and ends the
+    // Session.
+    require_session(&mut transaction, &session.session_id).await?;
     let operation = Operation {
         id: &input.operation_id,
         user_id,

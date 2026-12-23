@@ -161,6 +161,21 @@ export type RuntimeAccountRecovery = Extract<
 	RuntimeResponse,
 	{ type: "accountRecovered" | "recoveryKeyRejected" }
 >;
+export type PrepareAccountKeyInput = Omit<
+	Extract<RuntimeRequest, { type: "prepareAccountKey" }>,
+	"type"
+>;
+export type ChangeCredentialsInput = Omit<
+	Extract<RuntimeRequest, { type: "changeCredentials" }>,
+	"type"
+>;
+/** `unlocked: false`: the change is made, but this Device could not open the Account with it. */
+export type RuntimeCredentialChange = Extract<
+	RuntimeResponse,
+	{
+		type: "credentialsChanged";
+	}
+>;
 export type QuickUnlockInput = Omit<
 	Extract<RuntimeRequest, { type: "quickUnlock" }>,
 	"type"
@@ -727,7 +742,23 @@ export interface RuntimeClient {
 		input: RecoverAccountInput,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeAccountRecovery>;
-	/** Forgets a prepared signup or recovery. */
+	/**
+	 * Creates the key that the next change of its kind stores, so that the person can save it first.
+	 * Core answers with it only here. `CREDENTIALS_REJECTED` means that the master password is wrong.
+	 */
+	prepareAccountKey(
+		input: PrepareAccountKeyInput,
+		options?: RuntimeCallOptions,
+	): Promise<string>;
+	/**
+	 * Online only. An error after which the Server may have made the change is one that
+	 * `mayHaveBeenApplied` names. The same call can always be repeated.
+	 */
+	changeCredentials(
+		input: ChangeCredentialsInput,
+		options?: RuntimeCallOptions,
+	): Promise<RuntimeCredentialChange>;
+	/** Forgets a prepared signup, recovery or key. */
 	discardAccountSetup(options?: RuntimeCallOptions): Promise<void>;
 	quickUnlock(
 		input: QuickUnlockInput,
@@ -1283,6 +1314,21 @@ export function createRuntimeClient(
 			if (answer.type === "accountRecovered" && answer.accountId !== null)
 				session.select(answer.accountId);
 			return answer;
+		},
+		async prepareAccountKey(input, callOptions) {
+			const { key } = await call(
+				{ type: "prepareAccountKey", ...input },
+				"accountKeyPrepared",
+				callOptions,
+			);
+			return key;
+		},
+		changeCredentials(input, callOptions) {
+			return call(
+				{ type: "changeCredentials", ...input },
+				"credentialsChanged",
+				callOptions,
+			);
 		},
 		async discardAccountSetup(callOptions) {
 			await call(

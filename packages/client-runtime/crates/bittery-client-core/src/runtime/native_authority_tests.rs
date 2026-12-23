@@ -568,7 +568,7 @@ impl crate::http_transport::SerializedHttpExecutor for HeldTravel {
 }
 
 #[tokio::test]
-async fn fresh_native_travel_preserves_preferences_changed_while_http_waits() {
+async fn a_native_import_leaves_biometric_unlock_off_when_it_was_turned_off_meanwhile() {
     let source = sqlite_owner("desktop-S2", ClientPlatform::Desktop).await;
     let http = Arc::new(HeldTravel::default());
     let destination =
@@ -620,16 +620,15 @@ async fn fresh_native_travel_preserves_preferences_changed_while_http_waits() {
         .unwrap();
     http.release.notify_one();
     import.await.unwrap();
-    let metadata = destination
-        .runtime
-        .platform_storage
-        .load_account_metadata(&account, &incarnation)
-        .await
-        .unwrap()
-        .unwrap();
     assert!(
-        !metadata.biometric_enabled,
-        "Travel must update only the latest metadata policy"
+        destination
+            .runtime
+            .platform_storage
+            .load_biometric_unlock(&account, &incarnation)
+            .await
+            .unwrap()
+            .is_none(),
+        "an import must not turn biometric unlock on again"
     );
 }
 
@@ -1393,6 +1392,15 @@ async fn explicit_native_biometric_gesture_reuses_local_session_without_password
         .unwrap()
         .unwrap();
     let before = serde_json::to_string(&stored).unwrap();
+    let biometric_unlock = crate::authentication_installation::seal_biometric_unlock(
+        &account,
+        &incarnation,
+        &source
+            .runtime
+            .copy_live_master_unlock_key(&account, &incarnation)
+            .unwrap(),
+    )
+    .unwrap();
     source
         .runtime
         .request(
@@ -1440,13 +1448,8 @@ async fn explicit_native_biometric_gesture_reuses_local_session_without_password
         .is_none());
     source
         .runtime
-        .request(
-            RuntimeRequest::SetBiometricEnabled {
-                account_id: account.clone(),
-                enabled: true,
-            },
-            RequestCancellation::new(),
-        )
+        .platform_storage
+        .store_biometric_unlock(&biometric_unlock)
         .await
         .unwrap();
     let crate::NativeAuthorityResponse::Exported { reply } = native_control(
@@ -1821,13 +1824,6 @@ async fn source_based_import_reserves_a_new_account_without_persisting_borrowed_
         Arc::new(FixedClock(NOW_MS)),
     )
     .await;
-    assert!(destination
-        .runtime
-        .platform_storage
-        .load_device_key()
-        .await
-        .unwrap()
-        .is_none());
     let source_control = source.runtime.native_authority();
     let destination_control = destination.runtime.native_authority();
     let authority = source_control
@@ -1888,36 +1884,8 @@ async fn source_based_import_reserves_a_new_account_without_persisting_borrowed_
         .await
         .unwrap()
         .is_none());
-    let local_device_key = destination
-        .runtime
-        .platform_storage
-        .load_device_key()
-        .await
-        .unwrap()
-        .expect("native-only installation creates the local protected-artifact Device key");
-    let source_device_key = source
-        .runtime
-        .platform_storage
-        .load_device_key()
-        .await
-        .unwrap()
-        .unwrap();
-    assert!(
-        local_device_key != source_device_key,
-        "the local Device key must not persist the borrowed source Device key"
-    );
     destination.runtime.close().await;
     let reopened = reopen_sqlite_owner(&destination).await;
-    assert!(
-        reopened
-            .platform_storage
-            .load_device_key()
-            .await
-            .unwrap()
-            .as_ref()
-            == Some(&local_device_key),
-        "the local artifact Device key survives restart without restoring borrowed access"
-    );
     assert_eq!(
         reopened.require_snapshot(&account).unwrap().incarnation,
         incarnation
@@ -2278,6 +2246,7 @@ async fn shared_installation_refuses_credentials_for_another_account_or_incarnat
                 super::super::installation_commit::InstallationDocuments {
                     metadata: &metadata,
                     quick_unlock: Some(&quick),
+                    biometric_unlock: None,
                     current_session: Some(&session),
                 },
             )
@@ -2522,15 +2491,11 @@ async fn desktop_attach_after_quick_unlock_preflight_fences_final_local_publicat
         .await
         .unwrap()
         .unwrap();
-    let key = destination
-        .runtime
-        .copy_live_master_unlock_key(&account, &incarnation)
-        .unwrap();
     let prepared = crate::authentication_installation::prepare_quick_unlock(
         verified_with_derived_muk(),
         metadata,
         quick,
-        &key,
+        false,
         &FixedClock(NOW_MS),
     )
     .unwrap();

@@ -77,10 +77,6 @@ impl Runtime {
             }
         }
 
-        if !restored.is_empty() {
-            self.ensure_device_key(&SystemInstallationEntropy).await?;
-        }
-
         if corrected {
             self.ensure_not_closed()?;
             self.platform_storage
@@ -93,11 +89,7 @@ impl Runtime {
                     .await;
                 let _ = self
                     .platform_storage
-                    .remove_quick_unlock(&account_id, &incarnation)
-                    .await;
-                let _ = self
-                    .platform_storage
-                    .remove_current_session(&account_id, &incarnation)
+                    .remove_unlock_material(&account_id, &incarnation)
                     .await;
             }
         }
@@ -195,12 +187,11 @@ impl Runtime {
 
     /// How far a restart may carry one installed Account.
     ///
-    /// A Device that still holds the Account's Quick Unlock document and the Device key that
-    /// wraps it can reopen the Account with the master password alone, which is exactly what
-    /// `Locked` means, and exactly what `AccessRetirement::Lock` leaves behind. Without that
-    /// material the Account needs email, master password, and Secret Key again, which is
-    /// `SignedOut`. Restoring everything as `SignedOut` collapsed the two and left the host
-    /// unable to tell a lock screen from a full Sign-in.
+    /// A Device that still holds the Account's Quick Unlock document can reopen the Account with
+    /// the master password alone, which is exactly what `Locked` means, and exactly what
+    /// `AccessRetirement::Lock` leaves behind. Without it the Account needs email, master password,
+    /// and Secret Key again, which is `SignedOut`. Restoring everything as `SignedOut` collapsed
+    /// the two and left the host unable to tell a lock screen from a full Sign-in.
     ///
     /// Missing or unusable material is an answer, not a startup failure: it means this Device
     /// has to sign in again. Only a host or executor failure propagates.
@@ -209,34 +200,18 @@ impl Runtime {
         account_id: &AccountId,
         incarnation: &crate::protocol::Incarnation,
     ) -> Result<AccountAccessState, RuntimeError> {
-        if !self.holds_material(
-            self.platform_storage
-                .load_quick_unlock_for_authentication(account_id, incarnation)
-                .await,
-        )? {
-            return Ok(AccountAccessState::SignedOut);
-        }
-        if !self.holds_material(
-            self.platform_storage
-                .load_device_key_for_authentication()
-                .await,
-        )? {
-            return Ok(AccountAccessState::SignedOut);
-        }
-        Ok(AccountAccessState::Locked)
-    }
-
-    /// Reads a presence answer out of an authentication load. The loader already classifies
-    /// unusable persisted material as `AuthenticationRequired`, so that code means "absent"
-    /// here and every other code stays a real failure. The document itself is dropped at once;
-    /// it is zeroized on drop and startup has no use for its secrets.
-    fn holds_material<T>(
-        &self,
-        loaded: Result<Option<T>, RuntimeError>,
-    ) -> Result<bool, RuntimeError> {
-        match loaded {
-            Ok(document) => Ok(document.is_some()),
-            Err(error) if error.code == RuntimeErrorCode::AuthenticationRequired => Ok(false),
+        // The loader classifies unusable persisted material as `AuthenticationRequired`, so that
+        // code means "absent" here and every other code stays a real failure.
+        match self
+            .platform_storage
+            .load_quick_unlock_for_authentication(account_id, incarnation)
+            .await
+        {
+            Ok(Some(_)) => Ok(AccountAccessState::Locked),
+            Ok(None) => Ok(AccountAccessState::SignedOut),
+            Err(error) if error.code == RuntimeErrorCode::AuthenticationRequired => {
+                Ok(AccountAccessState::SignedOut)
+            }
             Err(error) => Err(error),
         }
     }

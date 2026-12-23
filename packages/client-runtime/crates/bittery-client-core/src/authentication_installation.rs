@@ -1,14 +1,14 @@
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use bittery_crypto_core::{decrypt, encrypt, EncryptedData};
-use subtle::ConstantTimeEq;
+use std::collections::HashSet;
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 use zeroize::Zeroizing;
 
 use crate::{
     authentication::VerifiedAuthentication,
     platform_storage::{
-        AccountMetadataDocument, CurrentSessionDocument, QuickUnlockDocument,
-        VerifiedTravelModePolicy,
+        AccountMetadataDocument, BiometricUnlockDocument, CurrentSessionDocument,
+        QuickUnlockDocument, VerifiedTravelModePolicy,
     },
     protocol::{AccountId, Incarnation},
     RuntimeError, RuntimeErrorCode,
@@ -37,7 +37,6 @@ impl AuthenticationInstallationEvidence {
 /// Randomness needed by installation, kept private so tests can fix persistence identities.
 pub(crate) trait InstallationEntropy: Send + Sync {
     fn generate_uuid(&self) -> String;
-    fn generate_device_key(&self) -> [u8; MASTER_UNLOCK_KEY_BYTES];
 }
 
 pub(crate) struct SystemInstallationEntropy;
@@ -46,10 +45,6 @@ impl InstallationEntropy for SystemInstallationEntropy {
     fn generate_uuid(&self) -> String {
         bittery_crypto_core::generate_uuid()
     }
-
-    fn generate_device_key(&self) -> [u8; MASTER_UNLOCK_KEY_BYTES] {
-        bittery_crypto_core::generate_encryption_key()
-    }
 }
 
 /// Fully prepared generation documents. Construction validates all authenticated timestamps and
@@ -57,6 +52,7 @@ impl InstallationEntropy for SystemInstallationEntropy {
 pub(crate) struct PreparedAuthenticatedInstallation {
     pub(crate) metadata: AccountMetadataDocument,
     pub(crate) quick_unlock: QuickUnlockDocument,
+    pub(crate) biometric_unlock: Option<BiometricUnlockDocument>,
     pub(crate) current_session: CurrentSessionDocument,
     pub(crate) master_unlock_key: Zeroizing<[u8; MASTER_UNLOCK_KEY_BYTES]>,
 }
@@ -65,8 +61,11 @@ pub(crate) struct PreparedAuthenticatedInstallation {
 pub(crate) struct PreparedQuickUnlock {
     pub(crate) metadata: AccountMetadataDocument,
     pub(crate) quick_unlock: QuickUnlockDocument,
+    pub(crate) biometric_unlock: Option<BiometricUnlockDocument>,
     pub(crate) current_session: CurrentSessionDocument,
     pub(crate) master_unlock_key: Zeroizing<[u8; MASTER_UNLOCK_KEY_BYTES]>,
+    /// Hidden ones included.
+    pub(crate) vaults_on_server: HashSet<String>,
 }
 
 /// The one clock capability Account installation needs.
@@ -200,7 +199,7 @@ pub(crate) fn prepare_authenticated_installation(
     account_id: AccountId,
     incarnation: Incarnation,
     previous_metadata: Option<&AccountMetadataDocument>,
-    device_key: &[u8; MASTER_UNLOCK_KEY_BYTES],
+    biometric_unlock: bool,
     clock: &dyn Clock,
 ) -> Result<PreparedAuthenticatedInstallation, RuntimeError> {
     let mut authenticated = validate_authenticated_session(
@@ -211,9 +210,9 @@ pub(crate) fn prepare_authenticated_installation(
 
     let added_at_ms =
         previous_metadata.map_or(authenticated.now_ms, |metadata| metadata.added_at_ms);
-    let biometric_enabled = previous_metadata.is_some_and(|metadata| metadata.biometric_enabled);
-    let encrypted_master_unlock_key =
-        wrap_master_unlock_key(&authenticated.master_unlock_key, device_key)?;
+    let biometric_unlock = biometric_unlock
+        .then(|| seal_biometric_unlock(&account_id, &incarnation, &authenticated.master_unlock_key))
+        .transpose()?;
     let secret_key = std::mem::take(&mut *evidence.secret_key);
     let metadata = AccountMetadataDocument::new(
         account_id.clone(),
@@ -227,7 +226,6 @@ pub(crate) fn prepare_authenticated_installation(
         authenticated.user.secret_key_hint.clone(),
         added_at_ms,
         authenticated.now_ms,
-        biometric_enabled,
         evidence.insecure_transport_confirmed,
         authenticated.kdf_profile,
         Some(authenticated.verified_travel_mode),
@@ -235,11 +233,9 @@ pub(crate) fn prepare_authenticated_installation(
     let quick_unlock = QuickUnlockDocument::new(
         account_id.clone(),
         incarnation.clone(),
-        encrypted_master_unlock_key,
         secret_key,
         metadata.last_active_at_ms,
         Some(authenticated.now_ms),
-        biometric_enabled,
     )?;
     let current_session = CurrentSessionDocument::new(
         account_id,
@@ -255,6 +251,7 @@ pub(crate) fn prepare_authenticated_installation(
     Ok(PreparedAuthenticatedInstallation {
         metadata,
         quick_unlock,
+        biometric_unlock,
         current_session,
         master_unlock_key: authenticated.master_unlock_key,
     })
@@ -267,7 +264,7 @@ pub(crate) fn prepare_quick_unlock(
     verified: VerifiedAuthentication,
     metadata: AccountMetadataDocument,
     quick_unlock: QuickUnlockDocument,
-    stored_master_unlock_key: &Zeroizing<[u8; MASTER_UNLOCK_KEY_BYTES]>,
+    biometric_unlock: bool,
     clock: &dyn Clock,
 ) -> Result<PreparedQuickUnlock, RuntimeError> {
     if verified.normalized_server_url != metadata.normalized_server_url
@@ -279,17 +276,11 @@ pub(crate) fn prepare_quick_unlock(
             "Authenticated Account evidence does not match the installed Account",
         ));
     }
-    if !bool::from(
-        verified
-            .master_unlock_key
-            .as_slice()
-            .ct_eq(stored_master_unlock_key.as_slice()),
-    ) {
-        return Err(RuntimeError::new(
-            RuntimeErrorCode::AuthenticationRequired,
-            "Stored master unlock key does not match the installed Account",
-        ));
-    }
+    let vaults_on_server = verified
+        .vault_keys
+        .iter()
+        .map(|key| key.vault_id.clone())
+        .collect();
     let mut authenticated =
         validate_authenticated_session(verified, Some(&metadata.pinned_kdf_profile), clock)?;
 
@@ -316,12 +307,15 @@ pub(crate) fn prepare_quick_unlock(
         metadata.secret_key_hint,
         metadata.added_at_ms,
         metadata.last_active_at_ms,
-        metadata.biometric_enabled,
         metadata.insecure_transport_confirmed,
         metadata.pinned_kdf_profile,
         Some(authenticated.verified_travel_mode),
     )?;
     let updated_quick_unlock = quick_unlock.record_master_password_entry(authenticated.now_ms)?;
+    // Another Device may have changed the credentials, and with them the master unlock key.
+    let biometric_unlock = biometric_unlock
+        .then(|| seal_biometric_unlock(&account_id, &incarnation, &authenticated.master_unlock_key))
+        .transpose()?;
     let current_session = CurrentSessionDocument::new(
         account_id,
         incarnation,
@@ -334,8 +328,10 @@ pub(crate) fn prepare_quick_unlock(
     )?;
 
     Ok(PreparedQuickUnlock {
+        vaults_on_server,
         metadata: updated_metadata,
         quick_unlock: updated_quick_unlock,
+        biometric_unlock,
         current_session,
         master_unlock_key: authenticated.master_unlock_key,
     })
@@ -356,8 +352,23 @@ impl Clock for SystemClock {
     }
 }
 
-/// Preserves the existing quick-unlock plaintext and encryption format.
-pub(crate) fn wrap_master_unlock_key(
+/// What biometric unlock releases, under a Device key that is made for it.
+pub(crate) fn seal_biometric_unlock(
+    account_id: &AccountId,
+    incarnation: &Incarnation,
+    master_unlock_key: &[u8; MASTER_UNLOCK_KEY_BYTES],
+) -> Result<BiometricUnlockDocument, RuntimeError> {
+    let device_key = Zeroizing::new(bittery_crypto_core::generate_encryption_key());
+    BiometricUnlockDocument::new(
+        account_id.clone(),
+        incarnation.clone(),
+        wrap_master_unlock_key(master_unlock_key, &device_key)?,
+        *device_key,
+    )
+}
+
+/// Preserves the existing plaintext and encryption format.
+fn wrap_master_unlock_key(
     master_unlock_key: &[u8; MASTER_UNLOCK_KEY_BYTES],
     device_key: &[u8; MASTER_UNLOCK_KEY_BYTES],
 ) -> Result<EncryptedData, RuntimeError> {
@@ -370,7 +381,7 @@ pub(crate) fn wrap_master_unlock_key(
     })
 }
 
-/// Opens only the exact standard-Base64, 32-byte quick-unlock form.
+/// Opens only the exact standard-Base64, 32-byte form.
 pub(crate) fn unwrap_master_unlock_key(
     wrapped: &EncryptedData,
     device_key: &[u8; MASTER_UNLOCK_KEY_BYTES],
@@ -535,7 +546,6 @@ mod tests {
             "stored-hint".into(),
             123,
             456,
-            true,
             false,
             bittery_crypto_core::current_kdf_profile(),
             None,
@@ -547,11 +557,9 @@ mod tests {
         QuickUnlockDocument::new(
             AccountId::from("account"),
             Incarnation::from("generation"),
-            wrap_master_unlock_key(&MUK, &DEVICE_KEY).unwrap(),
             SECRET_KEY.into(),
             123,
             Some(456),
-            true,
         )
         .unwrap()
     }
@@ -606,7 +614,7 @@ mod tests {
             fresh,
             existing_metadata(),
             existing_quick_unlock(),
-            &Zeroizing::new(MUK),
+            false,
             &FixedClock(1_700_000_000_000),
         )
         .unwrap();
@@ -634,21 +642,6 @@ mod tests {
     }
 
     #[test]
-    fn quick_unlock_classifies_a_decryptable_wrong_stored_muk_as_full_sign_in_required() {
-        let error = prepare_quick_unlock(
-            verified(),
-            existing_metadata(),
-            existing_quick_unlock(),
-            &Zeroizing::new([0x11; MASTER_UNLOCK_KEY_BYTES]),
-            &FixedClock(1_700_000_000_000),
-        )
-        .err()
-        .expect("mismatched stored MUK must fail");
-
-        assert_eq!(error.code, RuntimeErrorCode::AuthenticationRequired);
-    }
-
-    #[test]
     fn preparation_filters_travel_vaults_and_preserves_replacement_preferences() {
         let old = AccountMetadataDocument::new(
             AccountId::from("account"),
@@ -662,7 +655,6 @@ mod tests {
             "old-hint".into(),
             123,
             456,
-            true,
             false,
             bittery_crypto_core::current_kdf_profile(),
             None,
@@ -675,13 +667,24 @@ mod tests {
             AccountId::from("account"),
             Incarnation::from("new"),
             Some(&old),
-            &DEVICE_KEY,
+            true,
             &FixedClock(1_700_000_000_000),
         )
         .unwrap();
 
         assert_eq!(prepared.metadata.added_at_ms, 123);
-        assert!(prepared.metadata.biometric_enabled);
+        let biometric_unlock = prepared
+            .biometric_unlock
+            .expect("biometric unlock stays on");
+        assert_eq!(biometric_unlock.incarnation, Incarnation::from("new"));
+        assert_eq!(
+            *unwrap_master_unlock_key(
+                &biometric_unlock.encrypted_master_unlock_key,
+                &biometric_unlock.device_key
+            )
+            .unwrap(),
+            MUK
+        );
         assert_eq!(prepared.metadata.name, "Alice");
         assert_eq!(prepared.metadata.last_active_at_ms, 1_700_000_000_000);
         assert_eq!(prepared.current_session.vault_keys.len(), 1);
@@ -735,7 +738,7 @@ mod tests {
                 AccountId::from("account"),
                 Incarnation::from("generation"),
                 None,
-                &DEVICE_KEY,
+                false,
                 &FixedClock(1_700_000_000_000),
             )
             .err()
@@ -760,7 +763,7 @@ mod tests {
                 AccountId::from("account"),
                 Incarnation::from("generation"),
                 None,
-                &DEVICE_KEY,
+                false,
                 &FixedClock(1_700_000_000_000),
             )
             .err()
@@ -784,7 +787,6 @@ mod tests {
             1,
             2,
             false,
-            false,
             bittery_crypto_core::current_kdf_profile(),
             None,
         )
@@ -797,7 +799,7 @@ mod tests {
             AccountId::from("account"),
             Incarnation::from("new"),
             Some(&old),
-            &DEVICE_KEY,
+            true,
             &FixedClock(1_700_000_000_000),
         )
         .err()

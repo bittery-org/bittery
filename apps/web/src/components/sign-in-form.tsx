@@ -425,13 +425,14 @@ function SignInFormContent({
 			navigate({ href: redirectTo ?? "/home" });
 		},
 		onError: (error) => {
+			const wrongCredentials = quickUnlockActive
+				? m.auth_signin_error_unlock()
+				: m.auth_signin_error_sign_in();
 			toast.error(
-				errorText(
-					error,
-					quickUnlockActive
-						? m.auth_signin_error_unlock()
-						: m.auth_signin_error_sign_in(),
-				),
+				error instanceof RuntimeRequestError &&
+					error.code === "CREDENTIALS_REJECTED"
+					? wrongCredentials
+					: errorText(error),
 			);
 			document.getElementById("password")?.focus();
 		},
