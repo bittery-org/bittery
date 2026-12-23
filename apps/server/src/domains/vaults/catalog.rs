@@ -11,9 +11,9 @@ use time::OffsetDateTime;
 use super::access::load_vault_access;
 use super::pagination::{bounded_page_ids, ItemPageWeight, VAULT_PAGE_QUERY_BYTES};
 use super::{
-    ByteBoundedPage, ConvertVaultTypeInput, ConvertVaultTypeResponse, CreateVaultInput,
-    SuccessResponse, UpdateVaultInput, UpdateVaultResponse, VaultDetailsResponse, VaultIdInput,
-    VaultListEntryResponse, VAULT_ICON_MAX_CHARS, VAULT_NAME_MAX_CHARS, VAULT_NAME_MIN_CHARS,
+    ByteBoundedPage, ConvertVaultTypeInput, CreateVaultInput, SuccessResponse, UpdateVaultInput,
+    UpdateVaultResponse, VaultDetailsResponse, VaultIdInput, VaultListEntryResponse,
+    VAULT_ICON_MAX_CHARS, VAULT_NAME_MAX_CHARS, VAULT_NAME_MIN_CHARS,
 };
 use crate::{
     config::{format_timestamp, DeploymentMode},
@@ -382,7 +382,7 @@ pub(crate) async fn convert_vault_type(
     user_id: &str,
     request_client_id: Option<&str>,
     input: ConvertVaultTypeInput,
-) -> Result<ConvertVaultTypeResponse, AppError> {
+) -> Result<SuccessResponse, AppError> {
     let mut transaction = begin_sync_event_transaction(pool)
         .await
         .map_err(|error| database_error(error, "Failed to start vault conversion transaction"))?;
@@ -481,12 +481,7 @@ pub(crate) async fn convert_vault_type(
         .await
         .map_err(|error| database_error(error, "Failed to commit vault conversion"))?;
 
-    Ok(ConvertVaultTypeResponse {
-        success: true,
-        vault_id: input.vault_id,
-        previous_type,
-        new_type: input.target_type,
-    })
+    Ok(SuccessResponse { success: true })
 }
 
 async fn insert_vault(

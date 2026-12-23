@@ -258,6 +258,37 @@ pub enum RuntimeRequest {
         user_id: String,
         role: crate::server_contract::VaultRole,
     },
+    /// Online-only, like the four commands below. `image` is the picture file in base64; the
+    /// Server decides whether it is one.
+    SetTeamImage {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        team_id: String,
+        image: String,
+    },
+    RemoveTeamImage {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        team_id: String,
+    },
+    SetVaultImage {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        vault_id: String,
+        image: String,
+    },
+    RemoveVaultImage {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        vault_id: String,
+    },
+    /// Hands a personal Vault to the Team or takes a Shared vault back. The key stays the same.
+    ConvertVaultType {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        vault_id: String,
+        vault_type: CreateVaultType,
+    },
     RecipientKeyScope {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
@@ -717,7 +748,12 @@ impl fmt::Debug for RuntimeRequest {
             | Self::ReadAuditLog { account_id, .. }
             | Self::UpdateTeam { account_id, .. }
             | Self::DeleteTeam { account_id, .. }
-            | Self::UpdateVaultMemberRole { account_id, .. } => formatter
+            | Self::UpdateVaultMemberRole { account_id, .. }
+            | Self::SetTeamImage { account_id, .. }
+            | Self::RemoveTeamImage { account_id, .. }
+            | Self::SetVaultImage { account_id, .. }
+            | Self::RemoveVaultImage { account_id, .. }
+            | Self::ConvertVaultType { account_id, .. } => formatter
                 .debug_struct("TeamAdmin")
                 .field("account_id", account_id)
                 .finish_non_exhaustive(),
@@ -1089,7 +1125,12 @@ impl RuntimeRequest {
             | Self::ReadAuditLog { account_id, .. }
             | Self::UpdateTeam { account_id, .. }
             | Self::DeleteTeam { account_id, .. }
-            | Self::UpdateVaultMemberRole { account_id, .. } => Some(account_id),
+            | Self::UpdateVaultMemberRole { account_id, .. }
+            | Self::SetTeamImage { account_id, .. }
+            | Self::RemoveTeamImage { account_id, .. }
+            | Self::SetVaultImage { account_id, .. }
+            | Self::RemoveVaultImage { account_id, .. }
+            | Self::ConvertVaultType { account_id, .. } => Some(account_id),
             Self::RecipientKeyScope { account_id }
             | Self::OwnKeyFingerprint { account_id }
             | Self::VerifyRecipientKey { account_id, .. }
@@ -2143,6 +2184,10 @@ pub enum RuntimeResponse {
     /// The Server confirmed the change; the host invalidates its Team reads.
     TeamUpdated {
         team_id: String,
+    },
+    /// The Server confirmed a new picture or type. The Vault itself changes through Sync.
+    VaultChanged {
+        vault_id: String,
     },
     /// The Server deleted the Team. The Account's new Team and any lost access arrive through
     /// Sync and fresh reads, never through a local write.

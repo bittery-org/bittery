@@ -7454,10 +7454,7 @@ async fn vault_management_handlers_manage_vault_lifecycle() {
                     .api_json(Method::POST, &format!("/api/v1/vaults/{}/type-conversions", fixture.owner_personal_vault_id), Some(json!({ "targetType": "team" })), owner_headers.clone())
                     .await;
                 convert_to_team_response.assert_contract_status();
-                assert_eq!(
-                    convert_to_team_response.body["previousType"],
-                    json!("personal")
-                );
+                assert_eq!(convert_to_team_response.status, StatusCode::OK);
                 let converted_personal_type: String =
                     query_scalar("SELECT type::text FROM vault WHERE id = $1")
                         .bind(&fixture.owner_personal_vault_id)
@@ -7492,10 +7489,7 @@ async fn vault_management_handlers_manage_vault_lifecycle() {
                     .api_json(Method::POST, &format!("/api/v1/vaults/{}/type-conversions", fixture.target_vault_id), Some(json!({ "targetType": "personal" })), owner_headers.clone())
                     .await;
                 convert_to_personal_response.assert_contract_status();
-                assert_eq!(
-                    convert_to_personal_response.body["newType"],
-                    json!("personal")
-                );
+                assert_eq!(convert_to_personal_response.status, StatusCode::OK);
                 let converted_target_type: String =
                     query_scalar("SELECT type::text FROM vault WHERE id = $1")
                         .bind(&fixture.target_vault_id)

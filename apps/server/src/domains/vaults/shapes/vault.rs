@@ -21,18 +21,6 @@ macro_rules! update_vault_shape {
     };
 }
 
-/// The before and after of moving a vault between personal and team ownership.
-macro_rules! convert_vault_type_shape {
-    ($emit:ident $args:tt) => {
-        $crate::shapes::$emit! { $args {
-            success: bool,
-            vault_id: String,
-            previous_type: $crate::db::enums::VaultType,
-            new_type: $crate::db::enums::VaultType,
-        } }
-    };
-}
-
 /// One item of a bulk import, as the client supplies it.
 macro_rules! bulk_import_item_shape {
     ($emit:ident $args:tt) => {
@@ -139,7 +127,7 @@ macro_rules! vault_details_shape {
 }
 
 pub(crate) use {
-    attachment_download_shape, bulk_import_item_shape, convert_vault_type_shape,
-    create_attachment_shape, success_shape, update_vault_shape, vault_available_member_shape,
-    vault_details_shape, vault_list_entry_shape, vault_member_shape,
+    attachment_download_shape, bulk_import_item_shape, create_attachment_shape, success_shape,
+    update_vault_shape, vault_available_member_shape, vault_details_shape, vault_list_entry_shape,
+    vault_member_shape,
 };

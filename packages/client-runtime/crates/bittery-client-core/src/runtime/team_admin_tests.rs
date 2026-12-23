@@ -11,6 +11,9 @@ const TEAM: &str = "/api/v1/teams/team-1";
 const MEMBERS: &str = "/api/v1/teams/team-1/members";
 const ACCESS: &str = "/api/v1/teams/team-1/members/member-2/access";
 const VAULT_MEMBER: &str = "/api/v1/vaults/vault-1/members/member-2";
+const TEAM_IMAGE: &str = "/api/v1/teams/team-1/image";
+const VAULT_IMAGE: &str = "/api/v1/vaults/vault-1/image";
+const CONVERSION: &str = "/api/v1/vaults/vault-1/type-conversions";
 const REFRESH: &str = "/api/v1/sessions/current/refresh";
 const MEMBER: &str = "member-2";
 const STRANGER_ACCESS: &str = "/api/v1/teams/team-1/members/someone-else/access";
@@ -220,7 +223,11 @@ impl SerializedHttpExecutor for AdminServer {
             ("GET", STRANGER_ACCESS) => {
                 return Ok(problem(404, "NOT_FOUND", "Member not found", "request-404"));
             }
-            ("PATCH", TEAM) | ("DELETE", TEAM) | ("PATCH", VAULT_MEMBER) => {
+            ("PATCH", TEAM)
+            | ("DELETE", TEAM)
+            | ("PATCH", VAULT_MEMBER)
+            | ("PUT" | "DELETE", TEAM_IMAGE | VAULT_IMAGE)
+            | ("POST", CONVERSION) => {
                 json!({"success": self.scenario != AdminScenario::NotConfirmed})
             }
             ("POST", REFRESH) => json!({
@@ -289,14 +296,108 @@ fn change_role(account_id: AccountId) -> RuntimeRequest {
     }
 }
 
-fn every_request(account_id: &AccountId) -> Vec<RuntimeRequest> {
+/// A picture is `00 ff 0a` here: Core passes bytes on and never judges them.
+fn picture_and_type_commands(account_id: &AccountId) -> Vec<RuntimeRequest> {
+    let account_id = || account_id.clone();
+    let (team_id, vault_id) = (|| "team-1".to_owned(), || "vault-1".to_owned());
+    let image = || "AP8K".to_owned();
+    let convert = |vault_type| RuntimeRequest::ConvertVaultType {
+        account_id: account_id(),
+        vault_id: vault_id(),
+        vault_type,
+    };
     vec![
+        RuntimeRequest::SetTeamImage {
+            account_id: account_id(),
+            team_id: team_id(),
+            image: image(),
+        },
+        RuntimeRequest::RemoveTeamImage {
+            account_id: account_id(),
+            team_id: team_id(),
+        },
+        RuntimeRequest::SetVaultImage {
+            account_id: account_id(),
+            vault_id: vault_id(),
+            image: image(),
+        },
+        RuntimeRequest::RemoveVaultImage {
+            account_id: account_id(),
+            vault_id: vault_id(),
+        },
+        convert(crate::CreateVaultType::Shared),
+        convert(crate::CreateVaultType::Personal),
+    ]
+}
+
+fn every_request(account_id: &AccountId) -> Vec<RuntimeRequest> {
+    let mut requests = picture_and_type_commands(account_id);
+    requests.extend([
         read_admin(account_id.clone()),
         read_member_access(account_id.clone()),
         rename(account_id.clone()),
         delete(account_id.clone()),
         change_role(account_id.clone()),
-    ]
+    ]);
+    requests
+}
+
+#[tokio::test]
+async fn pictures_and_conversions_are_one_request_each() {
+    let (runtime, account, server) = setup(AdminScenario::Answered).await;
+    let mut answers = Vec::new();
+    for request in picture_and_type_commands(&account) {
+        answers.push(
+            runtime
+                .request(request, RequestCancellation::new())
+                .await
+                .unwrap(),
+        );
+    }
+
+    let team = RuntimeResponse::TeamUpdated {
+        team_id: "team-1".to_owned(),
+    };
+    let vault = RuntimeResponse::VaultChanged {
+        vault_id: "vault-1".to_owned(),
+    };
+    assert_eq!(answers[..2], [team.clone(), team]);
+    assert!(answers[2..].iter().all(|answer| *answer == vault));
+    let sent: Vec<_> = server
+        .requests
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|request| {
+            (
+                format!("{} {}", method(request), path(request)),
+                header(request, "Content-Type").map(str::to_owned),
+                body(request),
+            )
+        })
+        .collect();
+    let binary = || Some("application/octet-stream".to_owned());
+    let json = || Some("application/json".to_owned());
+    assert_eq!(
+        sent,
+        [
+            (format!("PUT {TEAM_IMAGE}"), binary(), vec![0, 255, 10]),
+            (format!("DELETE {TEAM_IMAGE}"), None, vec![]),
+            (format!("PUT {VAULT_IMAGE}"), binary(), vec![0, 255, 10]),
+            (format!("DELETE {VAULT_IMAGE}"), None, vec![]),
+            (
+                format!("POST {CONVERSION}"),
+                json(),
+                br#"{"targetType":"team"}"#.to_vec()
+            ),
+            (
+                format!("POST {CONVERSION}"),
+                json(),
+                br#"{"targetType":"personal"}"#.to_vec()
+            ),
+        ]
+    );
+    runtime.close().await;
 }
 
 #[tokio::test]
@@ -549,6 +650,13 @@ async fn invalid_command_input_never_reaches_the_server() {
         account_id: account.clone(),
         user_id: "../../users/me".to_owned(),
     });
+    for (vault_id, image) in [("vault-1", ""), ("vault-1", "no base64!"), ("..", "AP8K")] {
+        refused.push(RuntimeRequest::SetVaultImage {
+            account_id: account.clone(),
+            vault_id: vault_id.to_owned(),
+            image: image.to_owned(),
+        });
+    }
     for request in refused {
         let error = runtime
             .request(request, RequestCancellation::new())
@@ -620,7 +728,7 @@ async fn an_unreachable_server_is_connection_required_for_reads_and_commands() {
         assert!(error.team_page_problem.is_none());
     }
     // Nothing was queued: each request was attempted exactly once.
-    assert_eq!(server.calls().len(), 5);
+    assert_eq!(server.calls().len(), every_request(&account).len());
     runtime.close().await;
 }
 

@@ -4,9 +4,9 @@ use crate::{
     db::enums::{ItemCategory, OperationRejectionCode, VaultRole, VaultType},
     shapes::{
         attachment_download_shape, attachment_shape, bulk_import_item_shape,
-        convert_vault_type_shape, create_attachment_shape, item_shape, success_shape,
-        update_vault_shape, vault_available_member_shape, vault_details_shape,
-        vault_list_entry_shape, vault_member_shape,
+        create_attachment_shape, item_shape, success_shape, update_vault_shape,
+        vault_available_member_shape, vault_details_shape, vault_list_entry_shape,
+        vault_member_shape,
     },
 };
 
@@ -366,12 +366,6 @@ pub struct ConvertVaultTypeInput {
     pub target_type: VaultType,
     pub client_id: Option<String>,
 }
-
-convert_vault_type_shape!(service_struct {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct ConvertVaultTypeResponse
-});
 
 success_shape!(service_struct {
     #[derive(Debug, Clone, Serialize)]

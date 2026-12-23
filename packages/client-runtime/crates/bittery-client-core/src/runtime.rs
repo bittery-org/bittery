@@ -1923,7 +1923,12 @@ impl Runtime {
             | RuntimeRequest::ReadAuditLog { .. }
             | RuntimeRequest::UpdateTeam { .. }
             | RuntimeRequest::DeleteTeam { .. }
-            | RuntimeRequest::UpdateVaultMemberRole { .. }) => {
+            | RuntimeRequest::UpdateVaultMemberRole { .. }
+            | RuntimeRequest::SetTeamImage { .. }
+            | RuntimeRequest::RemoveTeamImage { .. }
+            | RuntimeRequest::SetVaultImage { .. }
+            | RuntimeRequest::RemoveVaultImage { .. }
+            | RuntimeRequest::ConvertVaultType { .. }) => {
                 self.request_team_admin(request, cancellation).await
             }
             request @ (RuntimeRequest::RecipientKeyScope { .. }

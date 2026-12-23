@@ -176,13 +176,13 @@ pub(super) async fn delete_vault_operation(
     crate::domains::operations::http::answer(&state, result)
 }
 
-#[utoipa::path(post, path = "/vaults/{vaultId}/type-conversions", operation_id = "convertVaultType", tag = "vaults", params(("vaultId" = String, Path)), request_body = ConvertVaultBody, responses((status = 200, description = "Success", body = ConvertVaultTypeResponse), VaultErrorResponses))]
+#[utoipa::path(post, path = "/vaults/{vaultId}/type-conversions", operation_id = "convertVaultType", tag = "vaults", params(("vaultId" = String, Path)), request_body = ConvertVaultBody, responses((status = 200, description = "Success", body = SuccessResponse), VaultErrorResponses))]
 pub(super) async fn convert_vault(
     State(state): State<AppState>,
     auth: AuthenticatedRequest,
     Path(vault_id): Path<String>,
     ApiJson(body): ApiJson<ConvertVaultBody>,
-) -> Result<Json<ConvertVaultTypeResponse>, ApiError> {
+) -> Result<Json<SuccessResponse>, ApiError> {
     let pool = &state.db_pool;
     let result = vault::convert_vault_type(
         pool,

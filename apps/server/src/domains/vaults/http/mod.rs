@@ -34,9 +34,8 @@ use crate::{
     },
     shapes::{
         attachment_download_shape, attachment_shape, bulk_import_item_shape,
-        convert_vault_type_shape, create_attachment_shape, item_shape, update_vault_shape,
-        vault_available_member_shape, vault_details_shape, vault_list_entry_shape,
-        vault_member_shape,
+        create_attachment_shape, item_shape, update_vault_shape, vault_available_member_shape,
+        vault_details_shape, vault_list_entry_shape, vault_member_shape,
     },
     AppState,
 };
@@ -317,15 +316,6 @@ update_vault_shape!(wire_struct {
     struct UpdateVaultResponse
 });
 update_vault_shape!(shape_from { vault::UpdateVaultResponse => UpdateVaultResponse });
-
-convert_vault_type_shape!(wire_struct {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    struct ConvertVaultTypeResponse
-});
-convert_vault_type_shape!(shape_from {
-    vault::ConvertVaultTypeResponse => ConvertVaultTypeResponse
-});
 
 create_attachment_shape!(wire_struct {
     #[derive(Debug, Serialize, ToSchema)]

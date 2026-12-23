@@ -192,6 +192,9 @@ type: "auditLog"
 teamId: string
 type: "teamUpdated"
 } | {
+type: "vaultChanged"
+vaultId: string
+} | {
 teamId: string
 type: "teamDeleted"
 } | {
@@ -661,6 +664,29 @@ userId: string
 vaultId: string
 } | {
 accountId: string
+image: string
+teamId: string
+type: "setTeamImage"
+} | {
+accountId: string
+teamId: string
+type: "removeTeamImage"
+} | {
+accountId: string
+image: string
+type: "setVaultImage"
+vaultId: string
+} | {
+accountId: string
+type: "removeVaultImage"
+vaultId: string
+} | {
+accountId: string
+type: "convertVaultType"
+vaultId: string
+vaultType: CreateVaultType
+} | {
+accountId: string
 type: "recipientKeyScope"
 } | {
 accountId: string
@@ -907,6 +933,7 @@ type: "uploadAttachment"
 export type BillingCheckoutPlan = ("personal" | "family" | "team")
 export type AuditActionGroupFilter = ("all" | "auth" | "team" | "vault" | "item" | "share" | "other")
 export type AuditResultFilter = ("all" | "success" | "failure")
+export type CreateVaultType = ("personal" | "shared")
 export type ActivityKind = ("interaction" | "focus" | "blur")
 export type VaultIconPatch = ({
 type: "unchanged"
@@ -924,7 +951,6 @@ type: "remove"
 source: VaultImageSourceInput
 type: "source"
 })
-export type CreateVaultType = ("personal" | "shared")
 /**
  * A normal Create or Update cannot submit a credential, even if the caller forges JSON.
  */

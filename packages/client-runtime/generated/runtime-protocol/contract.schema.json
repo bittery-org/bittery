@@ -4580,6 +4580,125 @@
           ]
         },
         {
+          "description": "Online-only, like the four commands below. `image` is the picture file in base64; the\nServer decides whether it is one.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "image": {
+              "type": "string"
+            },
+            "teamId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "setTeamImage"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "teamId",
+            "image"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "teamId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "removeTeamImage"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "teamId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "image": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "setVaultImage"
+            },
+            "vaultId": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "vaultId",
+            "image"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "removeVaultImage"
+            },
+            "vaultId": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "vaultId"
+          ]
+        },
+        {
+          "description": "Hands a personal Vault to the Team or takes a Shared vault back. The key stays the same.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "convertVaultType"
+            },
+            "vaultId": {
+              "type": "string"
+            },
+            "vaultType": {
+              "$ref": "#/$defs/CreateVaultType"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "vaultId",
+            "vaultType"
+          ]
+        },
+        {
           "type": "object",
           "properties": {
             "accountId": {
@@ -6698,6 +6817,24 @@
           "required": [
             "type",
             "teamId"
+          ]
+        },
+        {
+          "description": "The Server confirmed a new picture or type. The Vault itself changes through Sync.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "vaultChanged"
+            },
+            "vaultId": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "vaultId"
           ]
         },
         {
