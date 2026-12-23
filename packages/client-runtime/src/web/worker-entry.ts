@@ -25,6 +25,8 @@ import {
 	type RuntimeWasm,
 } from "../worker-runtime";
 
+import { announceChanges, CLAIM_TAB } from "./tabs";
+
 export { decodeRuntimeClientIdentity } from "./client-identity";
 
 export interface WebRuntimeWorkerScope extends WorkerRouterScope {}
@@ -46,11 +48,16 @@ export function serveWebRuntimeWorker(
 	deps: WebRuntimeWorkerDeps,
 ): void {
 	const hostRpc = createWorkerHostRpc(scope);
+	let tab: string | undefined;
 	serveWorkerChannels(scope, {
 		...(deps.crypto === undefined ? {} : { crypto: deps.crypto }),
 		runtime: createRuntimeWorkerService({
 			storage: new WebStorage(),
-			executor: new IndexedDbReplicaExecutor(),
+			executor: announceChanges(new IndexedDbReplicaExecutor(), () => tab),
+			claimTab: async () => {
+				tab = await hostRpc.request<string | undefined>(CLAIM_TAB);
+				return tab;
+			},
 			platformStorageExecutor: {
 				invoke: (requestJson) => hostRpc.request<string>(requestJson),
 			},

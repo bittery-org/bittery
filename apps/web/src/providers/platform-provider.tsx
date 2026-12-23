@@ -5,30 +5,15 @@
  * - Web storage adapter and encrypted item cache
  * - The WASM-worker `CryptoPort` and the `VaultCrypto` built over it
  * - The inert Sync capability: Web runs no Sync loop, the Runtime owns Sync ownership
- * - Web autolock service
  */
 
 import { PlatformProvider } from "@bittery/core/hooks";
-import { createWebAutolockService } from "@bittery/core/hooks/services/autolock-web";
-import type { IAutolockService } from "@bittery/core/services/autolock";
 import type { ReactNode } from "react";
 import { crypto } from "@/lib/crypto";
 import { itemCache, storage } from "@/lib/storage";
 import { vaultCrypto } from "@/lib/vault-runtime";
 import { useAccountRuntime } from "./account-runtime-provider";
 import { useTransitionalSync } from "./transitional-sync-provider";
-
-/**
- * Web autolock service instance (singleton)
- */
-let autolockService: IAutolockService | null = null;
-
-function getAutolockService(): IAutolockService {
-	if (!autolockService) {
-		autolockService = createWebAutolockService(storage);
-	}
-	return autolockService;
-}
 
 /**
  * Props for WebPlatformProvider
@@ -40,11 +25,10 @@ interface WebPlatformProviderProps {
 /**
  * Web-specific PlatformProvider wrapper
  *
- * Provides storage, crypto, the inert Sync capability, and autolock to the shared hooks
- * the transitional flows still use. Must be rendered inside TransitionalSyncProvider.
+ * Provides storage, crypto and the inert Sync capability to the shared hooks the
+ * transitional flows still use. Must be rendered inside TransitionalSyncProvider.
  */
 export function WebPlatformProvider({ children }: WebPlatformProviderProps) {
-	const autolock = getAutolockService();
 	const sync = useTransitionalSync();
 	const { manager, vaultRuntime } = useAccountRuntime();
 
@@ -57,7 +41,6 @@ export function WebPlatformProvider({ children }: WebPlatformProviderProps) {
 			vaultRuntime={vaultRuntime}
 			accountManager={manager}
 			sync={sync}
-			autolock={autolock}
 		>
 			{children}
 		</PlatformProvider>

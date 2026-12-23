@@ -43,6 +43,7 @@ export class WebClientRuntime {
     download_sink_executor: any,
     upload_source_executor: any,
     take_upload_source_binary: Function,
+    client_tab?: string | null,
   ): WebClientRuntime;
 }
 
@@ -1547,6 +1548,8 @@ export interface InitOutput {
     l: any,
     m: any,
     n: any,
+    o: number,
+    p: number,
   ) => [number, number, number];
   readonly ffi_bittery_crypto_api_rustbuffer_alloc: (
     a: number,

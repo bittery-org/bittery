@@ -79,16 +79,20 @@ async fn load_member_vaults(
     .map_err(|error| database_error(error, "Failed to load member vaults"))
 }
 
-/// Unexpired sessions for the member. Sessions double as devices in this schema.
+/// The member's devices: the most recent unexpired Session of each. Every tab of a browser has its own.
 async fn load_member_sessions(
     pool: &PgPool,
     user_id: &str,
 ) -> Result<Vec<MemberSessionRow>, AppError> {
     query_as::<_, MemberSessionRow>(
-        "SELECT id, device_name, platform, browser_name, os_name, ip_address,
-                created_at, last_active_at, expires_at
-         FROM session
-         WHERE user_id = $1 AND expires_at > now()
+        "SELECT * FROM (
+             SELECT DISTINCT ON (platform, COALESCE(client_id, id))
+                    id, device_name, platform, browser_name, os_name, ip_address,
+                    created_at, last_active_at, expires_at
+             FROM session
+             WHERE user_id = $1 AND expires_at > now()
+             ORDER BY platform, COALESCE(client_id, id), last_active_at DESC
+         ) AS device
          ORDER BY last_active_at DESC
          LIMIT $2",
     )

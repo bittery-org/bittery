@@ -1,19 +1,25 @@
+import { useRuntimeSession } from "@bittery/client-runtime/react";
 import { cn, SidebarInset, SidebarProvider, SidebarTrigger } from "@bittery/ui";
+import { useQueryClient } from "@tanstack/react-query";
 import {
 	createFileRoute,
 	Outlet,
 	redirect,
 	useMatch,
+	useRouter,
 	useRouterState,
 } from "@tanstack/react-router";
+import { useEffect } from "react";
 import { AppSidebar } from "@/components/layout/sidebar";
 import { RevealLoader } from "@/components/loader";
+import { SessionEndedNotice } from "@/components/session-ended-notice";
 import { useRefusedVaultChanges } from "@/hooks/use-refused-vault-changes";
 import { runtimeClient } from "@/lib/crypto";
 import {
 	evaluateRuntimeSessionAccess,
 	settledRuntimeSession,
 } from "@/lib/runtime-session";
+import { RecipientKeyVerificationProvider } from "@/providers/recipient-key-verification-provider";
 
 export const Route = createFileRoute("/_app")({
 	component: AppLayout,
@@ -38,7 +44,24 @@ export const Route = createFileRoute("/_app")({
 	},
 });
 
+/** The app can be locked while a page is open: by the clock, in the menu or in another tab. */
 function AppLayout() {
+	const { state } = useRuntimeSession();
+	return state === "locked" ? <LeaveLockedApp /> : <OpenApp />;
+}
+
+function LeaveLockedApp() {
+	const queryClient = useQueryClient();
+	const router = useRouter();
+	// Runs the guard above again, and that one knows where to go.
+	useEffect(() => {
+		queryClient.clear();
+		void router.invalidate();
+	}, [queryClient, router]);
+	return null;
+}
+
+function OpenApp() {
 	useRefusedVaultChanges();
 	const isLoading = useRouterState({ select: (s) => s.isLoading });
 	const isVaultsRoute = !!useMatch({
@@ -56,6 +79,7 @@ function AppLayout() {
 							<SidebarTrigger className="-ml-1" />
 						</div>
 					</header>
+					<SessionEndedNotice />
 					<div
 						id="app-scroll-area"
 						className={cn(
@@ -73,5 +97,3 @@ function AppLayout() {
 		</RecipientKeyVerificationProvider>
 	);
 }
-
-import { RecipientKeyVerificationProvider } from "@/providers/recipient-key-verification-provider";

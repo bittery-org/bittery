@@ -774,6 +774,8 @@ impl Runtime {
             Err(_) => return AttemptOutcome::Parked,
         };
         let _execution_guard = execution_lock.lock().await;
+        // Another tab may have sent it while this one waited.
+        let turn = self.take_turn_fenced(&account_id).await;
         if self.is_closed() || self.account_teardown_is_pending(&account_id) {
             return AttemptOutcome::Parked;
         }
@@ -841,7 +843,7 @@ impl Runtime {
                 return self.retry_later(&snapshot, &operation).await;
             }
         };
-        self.send_with_session(&snapshot, &operation, &http, session)
+        self.send_with_session(&snapshot, &operation, &http, session, turn.is_some())
             .await
     }
 
@@ -1026,6 +1028,7 @@ impl Runtime {
         operation: &OperationRecord,
         http: &AuthHttpClient<'_>,
         mut session: CurrentSessionDocument,
+        has_turn: bool,
     ) -> AttemptOutcome {
         let account_id = &snapshot.account_id;
         let mut auth_budget = OutcomeResolutionAuthBudget::default();
@@ -1069,6 +1072,7 @@ impl Runtime {
                     http,
                     &mut session,
                     &mut auth_budget,
+                    has_turn,
                 )
                 .await
             }
@@ -1107,6 +1111,7 @@ impl Runtime {
     /// A reconciliation that cannot commit is exactly as durable as a failed send: the Operation,
     /// its immutable request, any overlay, and prior authority remain unchanged, with no receipt
     /// retained. Durable scheduling or reauthentication decides when this Device looks again.
+    #[allow(clippy::too_many_arguments, reason = "one attempt owns all of it")]
     async fn finish_operation(
         &self,
         snapshot: &ReplicaSnapshot,
@@ -1115,18 +1120,33 @@ impl Runtime {
         http: &AuthHttpClient<'_>,
         session: &mut CurrentSessionDocument,
         auth_budget: &mut OutcomeResolutionAuthBudget,
+        has_turn: bool,
     ) -> AttemptOutcome {
-        match self
-            .complete_operation_fenced_with_auth_budget(
-                &snapshot.account_id,
-                operation,
-                outcome,
-                http,
-                session,
-                auth_budget,
-            )
-            .await
-        {
+        let revision = |runtime: &Self| {
+            runtime
+                .replica
+                .snapshot(&snapshot.account_id)
+                .map(|current| current.revision)
+        };
+        let result = loop {
+            let before = revision(self);
+            let result = self
+                .complete_operation_fenced_with_auth_budget(
+                    &snapshot.account_id,
+                    operation,
+                    outcome.clone(),
+                    http,
+                    session,
+                    auth_budget,
+                )
+                .await;
+            // Another tab accepted a change in between. This one still has its turn, so it stores
+            // the answer now, and nobody sends the change again.
+            if !matches!(result, CompletionResult::Retry) || revision(self) == before || !has_turn {
+                break result;
+            }
+        };
+        match result {
             CompletionResult::Completed => AttemptOutcome::Progressed,
             CompletionResult::Retry => self.retry_later(snapshot, operation).await,
             CompletionResult::Reauthenticate | CompletionResult::Failed => AttemptOutcome::Parked,

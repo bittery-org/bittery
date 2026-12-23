@@ -1,3 +1,4 @@
+import { errorText } from "@bittery/client-runtime/presentation";
 import {
 	useRuntimeAccountIdentity,
 	useRuntimeClient,
@@ -32,10 +33,12 @@ import {
 	SidebarMenu,
 	SidebarMenuButton,
 	SidebarMenuItem,
+	toast,
 	useSidebar,
 } from "@bittery/ui";
 import {
 	IconChevronsUpDown as ChevronsUpDown,
+	IconLock as Lock,
 	IconLogOut as LogOut,
 	IconSettings as Settings,
 } from "@bittery/ui/icons";
@@ -200,6 +203,16 @@ function UserNav() {
 		);
 	};
 
+	// The layout leaves the page as soon as Core says that the Account is locked.
+	const handleLock = () => {
+		for (const { accountId, access } of runtimeClient.session().getSnapshot()
+			.accounts)
+			if (access === "unlocked")
+				void runtimeClient
+					.lock(accountId)
+					.catch((error) => toast.error(errorText(error)));
+	};
+
 	return (
 		<SidebarMenu>
 			<SidebarMenuItem>
@@ -243,6 +256,14 @@ function UserNav() {
 								<Settings className="mr-2 h-4 w-4" />
 								{m.nav_menu_settings()}
 							</Link>
+						</DropdownMenuItem>
+						<DropdownMenuItem
+							onClick={handleLock}
+							className="cursor-pointer"
+							data-testid="lock-button"
+						>
+							<Lock className="mr-2 h-4 w-4" />
+							{m.nav_menu_lock()}
 						</DropdownMenuItem>
 						<DropdownMenuSeparator />
 						<DropdownMenuItem

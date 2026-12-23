@@ -448,6 +448,9 @@ pub enum RuntimeRequest {
         account_id: AccountId,
         kind: ActivityKind,
     },
+    /// Decides again what this Runtime may show. A host sends it when a tab comes back, and when
+    /// another tab changed what both of them share.
+    RecheckDevice,
     DeviceSetup {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
@@ -872,6 +875,7 @@ impl fmt::Debug for RuntimeRequest {
                 formatter.write_str("SetInactivityTimeout([redacted])")
             }
             Self::RecordActivity { .. } => formatter.write_str("RecordActivity([redacted])"),
+            Self::RecheckDevice => formatter.write_str("RecheckDevice"),
             Self::DeviceSetup { .. } => formatter.write_str("DeviceSetup([redacted])"),
             Self::QuickUnlockAccounts { .. } => {
                 formatter.write_str("QuickUnlockAccounts([redacted])")
@@ -1160,6 +1164,7 @@ impl RuntimeRequest {
             | Self::DiscardAccountSetup
             | Self::InspectLocalData
             | Self::ResetLocalData
+            | Self::RecheckDevice
             | Self::QuickUnlockAccounts { .. }
             | Self::BiometricAvailability { .. }
             | Self::BiometricUnlockAccounts { .. }
@@ -2211,6 +2216,13 @@ pub enum RuntimeResponse {
         result: TravelModeCommandResult,
     },
     ActivityRecorded,
+    DeviceRechecked {
+        /// An Account was added, replaced, signed out or removed elsewhere. This Runtime no longer
+        /// holds its keys, and only a new one can show what is stored now.
+        restart_required: bool,
+        /// This Runtime was busy with an Account that has newer data. Ask again soon.
+        behind: bool,
+    },
     LocalSecuritySettings {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,

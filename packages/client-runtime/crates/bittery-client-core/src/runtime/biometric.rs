@@ -663,7 +663,7 @@ impl Runtime {
         finish_generation_fence(invalidated);
         finish_generation_fence(failed_delivery);
         if decrypted.is_ok() {
-            self.note_local_unlock_completed(account);
+            self.note_local_unlock_completed(account).await;
             self.note_session_available(account);
         } else {
             self.publish_all_unless_closed();

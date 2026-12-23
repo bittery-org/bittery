@@ -1500,6 +1500,7 @@ test("the databases close only after the Runtime has drained", async () => {
 				open: async () => {},
 				claim: async () => {},
 				recreate: async () => {},
+				turn: async () => undefined,
 				close: async () => {
 					events.push("databases");
 				},
