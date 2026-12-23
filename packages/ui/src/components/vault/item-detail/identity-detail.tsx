@@ -8,6 +8,7 @@ import {
 } from "@bittery/shared/identity";
 import { IconCopy } from "../../../icons";
 import { Button } from "../../button";
+import { copyWithToast } from "../../clipboard";
 import { Label } from "../../label";
 import { TagInput } from "../../tag-input";
 import {
@@ -20,11 +21,7 @@ import {
 	DetailRow,
 	DetailSection,
 } from "./field-components";
-import {
-	type CategoryDetailProps,
-	handleCopy,
-	type IdentityDisplayData,
-} from "./shared";
+import type { CategoryDetailProps, IdentityDisplayData } from "./shared";
 
 export function IdentityDetail({
 	data,
@@ -143,7 +140,7 @@ export function IdentityDetail({
 										size="sm"
 										variant="outline"
 										onClick={() =>
-											handleCopy(formatAddress(address), m.vaults_detail_items_copy_label_address(), m)
+											copyWithToast(formatAddress(address), m.vaults_detail_items_copy_label_address(), m)
 										}
 										className="w-full"
 									>

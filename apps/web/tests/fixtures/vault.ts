@@ -83,16 +83,16 @@ export function detailRow(pane: Locator, label: string): Locator {
 		.locator('xpath=ancestor::div[contains(@class,"group/frow")][1]');
 }
 
-/**
- * Reveal a concealed value, proving the row was hidden first and shown after.
- *
- * The eye button carries no accessible name, so the icon it renders is what
- * distinguishes it - and what states which way the toggle currently points.
- */
+/** Reveal a concealed value, proving the row was hidden first and shown after. */
 export async function revealValue(row: Locator): Promise<void> {
-	await expect(row.locator("button:has(svg.lucide-eye)")).toHaveCount(1);
-	await row.locator("button:has(svg.lucide-eye)").click();
-	await expect(row.locator("button:has(svg.lucide-eye-off)")).toHaveCount(1);
+	const toggle = (action: "show" | "hide") =>
+		row.getByRole("button", {
+			name: uiText(`vaults_detail_items_detail_action_${action}_field`, {
+				label: "",
+			}).trim(),
+		});
+	await toggle("show").click();
+	await expect(toggle("hide")).toHaveCount(1);
 }
 
 /** Create a vault from the sidebar and return its id, taken from the URL. */

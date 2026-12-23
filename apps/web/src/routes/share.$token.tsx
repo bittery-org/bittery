@@ -583,8 +583,9 @@ function SharedItemDisplay({ item }: { item: SharedItemPayload }) {
 	const [showCVV, setShowCVV] = useState(false);
 	const [showSSN, setShowSSN] = useState(false);
 
+	const { m } = useI18n();
 	const handleCopy = (text: string | undefined, label: string) => {
-		copyWithToast(text, label, { showAutoClearMessage: false });
+		copyWithToast(text, label, m);
 	};
 
 	return (

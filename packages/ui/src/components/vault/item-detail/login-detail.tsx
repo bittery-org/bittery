@@ -13,6 +13,7 @@ import {
 } from "../../alert-dialog";
 import { Badge } from "../../badge";
 import { Button } from "../../button";
+import { copyWithToast } from "../../clipboard";
 import { Label } from "../../label";
 import { InlineTotpDisplay } from "../../inline-totp-display";
 import { TagInput } from "../../tag-input";
@@ -29,7 +30,7 @@ import {
 	DetailRow,
 	DetailUrlField,
 } from "./field-components";
-import { type CategoryDetailProps, handleCopy, type LoginDisplayData } from "./shared";
+import type { CategoryDetailProps, LoginDisplayData } from "./shared";
 
 function formatPasskeyLastUsed(
 	value: string | undefined,
@@ -204,7 +205,7 @@ export function LoginDetail({
 													<DetailFieldActionButton
 														title={m.vaults_detail_items_detail_login_passkeys_action_copy_credential_id()}
 														onClick={() =>
-															handleCopy(
+															copyWithToast(
 																passkey.credentialId,
 																m.vaults_detail_items_copy_label_passkey_id(),
 																m,

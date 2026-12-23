@@ -128,6 +128,7 @@ export function ChangeEmailDialog({
 								{m.settings_change_email_dialog_field_password()}
 							</Label>
 							<SecretInput
+								label={m.settings_change_email_dialog_field_password()}
 								id="emailChangePassword"
 								className="h-8"
 								value={currentPassword}

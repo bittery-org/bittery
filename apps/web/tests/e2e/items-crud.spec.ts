@@ -459,7 +459,13 @@ test("a login can be starred, its password revealed, and its password copied to 
 	await revealValue(passwordRow);
 	await expect(passwordRow).toContainText(item.password);
 
-	await passwordRow.locator("button:has(svg.lucide-copy)").click();
+	await passwordRow
+		.getByRole("button", {
+			name: uiText("vaults_detail_items_detail_action_copy_field", {
+				label: uiText("vaults_detail_items_copy_label_password"),
+			}),
+		})
+		.click();
 	await expect
 		.poll(() => page.evaluate(() => navigator.clipboard.readText()))
 		.toBe(item.password);

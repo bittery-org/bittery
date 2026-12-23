@@ -87,6 +87,7 @@ export function ChangePasswordDialog({
 							</Label>
 							<SecretInput
 								id="currentPassword"
+								label={m.settings_change_password_dialog_field_current_password()}
 								className="h-8"
 								value={currentPassword}
 								onChange={(e) => setCurrentPassword(e.target.value)}
@@ -101,6 +102,7 @@ export function ChangePasswordDialog({
 							</Label>
 							<SecretInput
 								id="newPassword"
+								label={m.settings_change_password_dialog_field_new_password()}
 								className="h-8"
 								value={newPassword}
 								onChange={(e) => setNewPassword(e.target.value)}
