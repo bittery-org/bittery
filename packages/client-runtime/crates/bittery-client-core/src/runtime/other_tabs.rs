@@ -2,6 +2,8 @@
 //! what the others did, so it compares what it holds with what is stored. Nothing here relies on a
 //! message having arrived.
 use super::*;
+use crate::account_keys::{is_owner_vault_key, open_owner_vault_key};
+use subtle::ConstantTimeEq;
 
 /// One Account as this Runtime holds it, and as it is stored now. `None` when that is another one.
 struct Compared {
@@ -161,6 +163,57 @@ impl Runtime {
         self.adopt_stored_changes_fenced(stored).await
     }
 
+    /// New credentials bring a new master unlock key, and the other tabs keep working with the one
+    /// they opened with. The next lock number makes each of them lock before it stores anything.
+    ///
+    /// Caller holds Account execution and publishes the new key afterwards.
+    pub(super) async fn lock_other_tabs_for_a_new_key(
+        &self,
+        snapshot: ReplicaSnapshot,
+        master_unlock_key: &[u8; 32],
+    ) -> Result<ReplicaSnapshot, RuntimeError> {
+        if !self.shares_stored_data() {
+            return Ok(snapshot);
+        }
+        let account_id = snapshot.account_id.clone();
+        let stored = self
+            .replica
+            .load_uncached(&account_id)
+            .await?
+            .filter(|stored| stored.incarnation == snapshot.incarnation)
+            .ok_or_else(ended_in_another_tab)?;
+        match self.copy_live_master_unlock_key(&account_id, &snapshot.incarnation) {
+            Some(live) if bool::from(live.ct_eq(master_unlock_key)) => return Ok(snapshot),
+            // That lock includes this open tab.
+            Some(_) if stored.lock_epoch != snapshot.lock_epoch => {
+                return Err(ended_in_another_tab())
+            }
+            Some(_) => {}
+            // An open tab stored data under this key already, and this one may have missed it.
+            None if knows_master_unlock_key(&stored, master_unlock_key) => {
+                self.adopt_stored_changes_fenced(stored).await?;
+                return self.require_snapshot(&account_id);
+            }
+            None => {}
+        }
+        let stored = self
+            .replica
+            .advance_lock_epoch(
+                &account_id,
+                &stored.user_id,
+                &stored.incarnation,
+                stored.lock_epoch.saturating_add(1),
+            )
+            .await?;
+        let _publication = self.publication.lock().expect("publication lock poisoned");
+        self.account_lock_epochs
+            .lock()
+            .expect("Account lock epoch lock poisoned")
+            .insert(account_id, stored.lock_epoch);
+        self.replica.cache(stored.clone());
+        Ok(stored)
+    }
+
     /// Only a browser runs several Runtimes over the same stored data.
     pub(super) fn shares_stored_data(&self) -> bool {
         self.auth_client_config
@@ -251,4 +304,31 @@ impl Runtime {
         }
         Ok(())
     }
+}
+
+fn ended_in_another_tab() -> RuntimeError {
+    RuntimeError::new(
+        RuntimeErrorCode::AuthenticationRequired,
+        "Another tab ended the access to this Account",
+    )
+}
+
+/// One key that opens is enough: a refresh stores the new ones next to the old ones.
+fn knows_master_unlock_key(stored: &ReplicaSnapshot, master_unlock_key: &[u8; 32]) -> bool {
+    let mut own = stored
+        .bootstrap
+        .vaults
+        .values()
+        .filter(|vault| is_owner_vault_key(&vault.encrypted_vault_key))
+        .peekable();
+    own.peek().is_none()
+        || own.any(|vault| {
+            open_owner_vault_key(
+                &vault.encrypted_vault_key,
+                &vault.id,
+                &stored.user_id,
+                master_unlock_key,
+            )
+            .is_ok()
+        })
 }

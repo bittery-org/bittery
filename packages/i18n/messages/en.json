@@ -1109,6 +1109,7 @@
 	"session_ended_dialog_description": "Your session has ended, for example because it was revoked on another device. Enter your master password, and the waiting changes are sent.",
 	"session_ended_dialog_submit": "Continue",
 	"session_ended_dialog_busy": "Checking…",
+	"session_ended_error_rejected": "This master password does not unlock your account. If you changed your email or Secret Key on another device, lock Bittery in the menu and sign in with the new one.",
 	"toast_auth_session_expired": "Reauthentication required. Unlock again with your master password.",
 	"toast_auth_session_lock_failed": "Could not lock the expired session safely. Try again.",
 	"toast_auth_signin_error": "Failed to sign in",

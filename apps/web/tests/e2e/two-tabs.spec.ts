@@ -107,6 +107,30 @@ const deviceList = async (tab: Page) =>
 		{ accountId: await accountId(tab) },
 	);
 
+/** One tab at a time talks to the Server. A turn that nobody ends would slow down every tab. */
+const nobodyHasTheTurn = (tab: Page) =>
+	expect
+		.poll(() =>
+			tab.evaluate(async () => {
+				const { held = [] } = await navigator.locks.query();
+				return held.filter((lock) =>
+					lock.name?.startsWith("bittery:runtime-server:"),
+				).length;
+			}),
+		)
+		.toBe(0);
+
+/** The Items that the tabs of this browser send from now on, each as often as it is sent. */
+function sentItems(context: BrowserContext): string[] {
+	const sent: string[] = [];
+	context.on("request", (request) => {
+		const [, itemId] =
+			new URL(request.url()).pathname.match(/\/items\/([^/]+)$/) ?? [];
+		if (request.method() === "PUT" && itemId !== undefined) sent.push(itemId);
+	});
+	return sent;
+}
+
 const notice = (tab: Page) => tab.getByTestId("session-ended-notice");
 
 async function lockInMenu(tab: Page): Promise<void> {
@@ -123,12 +147,7 @@ test("two tabs edit side by side, count as one device and lock together", async 
 	context,
 }) => {
 	test.setTimeout(TEST_BUDGET_MS);
-	const sent: string[] = [];
-	context.on("request", (request) => {
-		const { pathname } = new URL(request.url());
-		if (request.method() === "PUT" && pathname.includes("/items/"))
-			sent.push(pathname);
-	});
+	const sent = sentItems(context);
 	const first = await signedInTab(context);
 	const second = await openTab(context);
 
@@ -143,11 +162,7 @@ test("two tabs edit side by side, count as one device and lock together", async 
 	}
 	await expect
 		.poll(() => [...sent].sort())
-		.toEqual(
-			[fromFirst, fromSecond]
-				.map((id) => `/api/v1/vaults/${vaultId}/items/${id}`)
-				.sort(),
-		);
+		.toEqual([fromFirst, fromSecond].sort());
 
 	// A new Vault makes every tab load everything again.
 	const created = await createVault(first, "Created in the first tab");
@@ -170,6 +185,7 @@ test("two tabs edit side by side, count as one device and lock together", async 
 		timeout: VAULT_READY_TIMEOUT_MS,
 	});
 	await onLockScreen(first);
+	await nobodyHasTheTurn(second);
 });
 
 test("a duplicated tab gets a Session of its own", async ({ context }) => {
@@ -299,6 +315,75 @@ test("a tab that slept past the time shows nothing when it comes back", async ({
 	expect(
 		await page.evaluate(() => (window as unknown as { shown: string[] }).shown),
 	).toEqual([]);
+});
+
+test("a new master password opens the other tab and the other browser again", async ({
+	context,
+	browser,
+}) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	const sent = sentItems(context);
+	const first = await signedInTab(context);
+	const second = await openTab(context);
+	const otherContext = await browser.newContext();
+	try {
+		const other = await signedInTab(otherContext);
+		await gotoRoute(
+			first,
+			"/settings",
+			first.getByTestId("settings-tab-security"),
+		);
+		await first.getByTestId("settings-tab-security").click();
+		await first
+			.getByRole("button", {
+				name: uiText("settings_change_password_dialog_trigger"),
+			})
+			.click();
+		const change = first.getByTestId("change-password-dialog");
+		const newPassword = `${user.password}-new`;
+		await change.locator("#currentPassword").fill(user.password);
+		await change.locator("#newPassword").fill(newPassword);
+		await change.locator("#confirmPassword").fill(newPassword);
+		await change
+			.getByRole("button", {
+				name: uiText("settings_change_password_dialog_action_submit"),
+			})
+			.click();
+
+		// This tab holds the keys of the old password, so it locks like after any other lock.
+		const vaultPage = second.url();
+		await onLockScreen(second);
+		user = { ...user, password: newPassword };
+		await unlock(second, newPassword);
+		await second.waitForURL(vaultPage);
+		const created = await createLogin(second, "After the new password");
+
+		await first
+			.getByTestId("setup-recovery-key-dialog")
+			.getByRole("button", {
+				name: uiText("settings_recovery_key_offer_later"),
+			})
+			.click();
+		await expect(notice(first)).toBeHidden();
+		await openVault(first, vaultId);
+		await expect(itemRow(first, "After the new password")).toBeVisible();
+		await nobodyHasTheTurn(first);
+		expect(sent).toEqual([created]);
+
+		await expect(notice(other)).toBeVisible({
+			timeout: VAULT_READY_TIMEOUT_MS,
+		});
+		await notice(other).getByRole("button").click();
+		const password = other.locator("#session-ended-password");
+		await password.fill(newPassword);
+		await password.press("Enter");
+		await expect(notice(other)).toBeHidden({ timeout: VAULT_READY_TIMEOUT_MS });
+		await expect(itemRow(other, "After the new password")).toBeVisible({
+			timeout: VAULT_READY_TIMEOUT_MS,
+		});
+	} finally {
+		await otherContext.close();
+	}
 });
 
 test("a tab that slept through a log out starts again without the Account", async ({

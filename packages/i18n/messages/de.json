@@ -1109,6 +1109,7 @@
 	"session_ended_dialog_description": "Deine Sitzung ist beendet, zum Beispiel weil sie auf einem anderen Gerät beendet wurde. Gib dein Master-Passwort ein, dann werden die wartenden Änderungen gesendet.",
 	"session_ended_dialog_submit": "Fortfahren",
 	"session_ended_dialog_busy": "Wird geprüft…",
+	"session_ended_error_rejected": "Dieses Master-Passwort entsperrt dein Konto nicht. Wenn du E-Mail oder Secret Key auf einem anderen Gerät geändert hast, sperre Bittery im Menü und melde dich mit den neuen Angaben an.",
 	"toast_auth_session_expired": "Erneute Bestätigung erforderlich. Entsperre dein Konto wieder mit deinem Master-Passwort.",
 	"toast_auth_session_lock_failed": "Die abgelaufene Sitzung konnte nicht sicher gesperrt werden. Versuche es erneut.",
 	"toast_auth_signin_error": "Anmeldung fehlgeschlagen",

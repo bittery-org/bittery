@@ -27,9 +27,10 @@ dependency, so the package graph holds a cycle neither pnpm, turbo, nor
 
 Every browser tab runs its own Runtime over the same IndexedDB and `localStorage`; `sessionStorage` and
 the Session belong to one tab. `runtime/other_tabs.rs` compares what a Runtime holds with what is
-stored, and the lock epoch in the stored head tells a tab about a lock it missed. Messages between
-tabs, in `src/web/tabs.ts`, only say when to look. One tab at a time talks to the Server for an
-Account (`LocalDatabases::turn`, a Web Lock), so a change that every tab knows is sent once.
+stored, and the lock epoch in the stored head tells a tab about a lock it missed. A new master unlock
+key advances it too, so that no tab goes on with the replaced one. Messages between tabs, in
+`src/web/tabs.ts`, only say when to look. One tab at a time talks to the Server for an Account
+(`LocalDatabases::turn`, a Web Lock), so a change that every tab knows is sent once.
 
 The host binding above the transport is three layers. `src/client/` is platform-neutral: a
 `RuntimeTransport` seam, a `RuntimeClient` of typed calls over the generated protocol, and the

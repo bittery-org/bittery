@@ -647,6 +647,9 @@ impl Runtime {
         // The credentials may be new, and with them the master unlock key. Nothing that is sealed
         // under the old one may be sent or read after the publication below.
         let snapshot = self
+            .lock_other_tabs_for_a_new_key(snapshot, &prepared.master_unlock_key)
+            .await?;
+        let snapshot = self
             .require_current_vault_keys(snapshot, &prepared.master_unlock_key)
             .await?;
         let snapshot = self

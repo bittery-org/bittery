@@ -142,7 +142,7 @@ The master unlock key for this account is in memory right now. Not "could be unl
 _Avoid_: authenticated, open, active
 
 **Lock**:
-Drop the keys from memory. The account, its encrypted cache and its quick-unlock material all survive, so getting back in needs only a password, or a biometric prompt where biometric unlock is on. Locking one browser tab locks them all; unlocking opens one.
+Drop the keys from memory. The account, its encrypted cache and its quick-unlock material all survive, so getting back in needs only a password, or a biometric prompt where biometric unlock is on. Locking one browser tab locks them all; unlocking opens one. New credentials lock the other tabs too, because those hold the replaced keys.
 _Avoid_: sign out, close vault
 
 **Auto-lock**:

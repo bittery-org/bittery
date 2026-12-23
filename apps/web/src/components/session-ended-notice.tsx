@@ -1,3 +1,4 @@
+import { RuntimeRequestError } from "@bittery/client-runtime/client";
 import { errorText } from "@bittery/client-runtime/presentation";
 import {
 	useRuntimeClient,
@@ -108,7 +109,10 @@ export function SessionEndedNotice() {
 							/>
 							{unlock.isError && (
 								<p role="alert" className="text-destructive text-sm">
-									{errorText(unlock.error, m.auth_signin_error_unlock())}
+									{unlock.error instanceof RuntimeRequestError &&
+									unlock.error.code === "CREDENTIALS_REJECTED"
+										? m.session_ended_error_rejected()
+										: errorText(unlock.error)}
 								</p>
 							)}
 						</div>
