@@ -1,7 +1,7 @@
 import { currentUserQuery } from "@bittery/client-runtime/presentation";
 import type { QueryClient } from "@tanstack/react-query";
 import { redirect } from "@tanstack/react-router";
-import { runtimeClient } from "@/lib/crypto";
+import { runtimeClient } from "@/lib/runtime";
 import { requireServerRead, settleServerRead } from "@/lib/server-read-guard";
 
 /**

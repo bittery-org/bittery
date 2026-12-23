@@ -1,3 +1,0 @@
-import { useCreateVault as createOnlyFromPopup } from "@bittery/core/hooks";
-
-createOnlyFromPopup();

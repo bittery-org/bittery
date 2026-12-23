@@ -121,3 +121,36 @@ test("enforces package dependency direction", () => {
 		/@bittery\/types may only import @bittery\/api-contract/,
 	);
 });
+
+test("the Web app cannot bring the TypeScript client back", async (context) => {
+	const repositoryRoot = await mkdtemp(
+		path.join(tmpdir(), "bittery-architecture-"),
+	);
+	context.after(() => rm(repositoryRoot, { recursive: true, force: true }));
+	const source = path.join(repositoryRoot, "apps/web/src");
+	await mkdir(source, { recursive: true });
+	await mkdir(path.join(repositoryRoot, "packages/storage/src"), {
+		recursive: true,
+	});
+	await writeFile(
+		path.join(repositoryRoot, "packages/storage/package.json"),
+		JSON.stringify({ name: "@bittery/storage" }),
+	);
+	await writeFile(
+		path.join(source, "app.ts"),
+		`import "./local";
+		import "@bittery/client-runtime/react";
+		import { useItems } from "@bittery/core/hooks";
+		const worker = () => import("@bittery/crypto-port/worker");
+		export * from "@bittery/sync";
+		import "../../../packages/storage/src/index";`,
+	);
+
+	const file = "apps/web/src/app.ts imports";
+	assert.deepEqual(await checkArchitecture(repositoryRoot), [
+		`${file} @bittery/core/hooks: @bittery/web cannot import @bittery/core`,
+		`${file} @bittery/crypto-port/worker: @bittery/web cannot import @bittery/crypto-port`,
+		`${file} @bittery/sync: @bittery/web cannot import @bittery/sync`,
+		`${file} ../../../packages/storage/src/index: @bittery/web cannot import @bittery/storage`,
+	]);
+});

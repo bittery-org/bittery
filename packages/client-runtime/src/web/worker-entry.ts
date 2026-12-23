@@ -1,10 +1,5 @@
 /**
  * The Web Worker composition root.
- *
- * The Worker owns the Runtime and, for now, the Crypto backend. The Crypto channel arrives
- * injected rather than imported: `crypto-port` still hosts Desktop's own Worker
- * root and therefore still imports this package's transport, so an import the other way
- * would close a package cycle. Ticket 22 removes the Crypto channel entirely.
  */
 
 import { IndexedDbReplicaExecutor } from "../indexeddb-executor";
@@ -14,11 +9,7 @@ import { WebBinaryTransferExecutor } from "../web-binary-transfer-executor";
 import { WebHttpTransportExecutor } from "../web-http-transport-executor";
 import { WebStorage } from "../web-storage";
 import { createWorkerHostRpc } from "../worker/host-rpc";
-import {
-	serveWorkerChannels,
-	type WorkerChannelService,
-	type WorkerRouterScope,
-} from "../worker/router";
+import { serveWorkerChannels, type WorkerRouterScope } from "../worker/router";
 import {
 	createRuntimeWorkerService,
 	type RuntimeAuthClientConfig,
@@ -36,13 +27,11 @@ export interface WebRuntimeWorkerDeps {
 	loadWasm(): Promise<RuntimeWasm>;
 	/** Who this client is on the Server. The host reads it; the Worker cannot. */
 	authClient: RuntimeAuthClientConfig;
-	/** The Crypto channel, or none. Ticket 22 deletes this branch. */
-	crypto?: WorkerChannelService;
 	/** Test-only substitution; production proves the actual Worker-global timer. */
 	deviceTimerLivenessProbe?: () => Promise<void>;
 }
 
-/** Registers every channel this Worker serves. Nothing is loaded until a request arrives. */
+/** Serves the Runtime. Nothing is loaded until a request arrives. */
 export function serveWebRuntimeWorker(
 	scope: WebRuntimeWorkerScope,
 	deps: WebRuntimeWorkerDeps,
@@ -50,7 +39,6 @@ export function serveWebRuntimeWorker(
 	const hostRpc = createWorkerHostRpc(scope);
 	let tab: string | undefined;
 	serveWorkerChannels(scope, {
-		...(deps.crypto === undefined ? {} : { crypto: deps.crypto }),
 		runtime: createRuntimeWorkerService({
 			storage: new WebStorage(),
 			executor: announceChanges(new IndexedDbReplicaExecutor(), () => tab),

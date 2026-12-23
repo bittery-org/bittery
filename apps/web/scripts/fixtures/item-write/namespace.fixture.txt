@@ -1,2 +1,0 @@
-import * as hooks from "@bittery/core/hooks";
-void hooks.useMoveItem;

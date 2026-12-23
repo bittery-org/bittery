@@ -29,16 +29,6 @@ const COLD_START_MS = 60000;
 const SIGN_IN_MS = 120000;
 
 const RUNTIME_STORAGE_PREFIX = "bittery:runtime:platform-storage:";
-const TRANSITIONAL_CREDENTIAL_SUFFIXES = [
-	"session_data",
-	"jwt_token",
-	"vault_keys",
-	"encrypted_private_key",
-	"secret_key",
-	"pinned_kdf_params",
-	"last_biometric_auth",
-].map((name) => `_${name}`);
-
 /**
  * Any `toast.error`, whatever its wording.
  *
@@ -57,70 +47,6 @@ function errorToast(page: Page) {
 /** The part of a Secret Key the server keeps, so it can be shown as a hint. */
 function secretKeyHint(secretKey: string): string {
 	return secretKey.split("-").slice(0, 2).join("-");
-}
-
-/** The exact transitional and Runtime names one signed-in browser stores. */
-async function accountStorageShape(page: Page) {
-	return page.evaluate(() => {
-		const rawAccounts = localStorage.getItem("bittery_accounts_list");
-		const accountsDocument = rawAccounts
-			? (JSON.parse(rawAccounts) as {
-					version?: number;
-					accounts?: Array<{ accountId: string }>;
-				})
-			: null;
-		return {
-			activeAccountId: localStorage.getItem("bittery_active_account"),
-			accounts: accountsDocument,
-			webAccountId: localStorage.getItem("bittery_web_account_id"),
-			runtimeAccountId: localStorage.getItem("bittery_runtime_account_id"),
-			secretKeyNames: Object.keys(localStorage)
-				.filter((key) => key.endsWith("_secret_key"))
-				.sort(),
-		};
-	});
-}
-
-/** Account teardown evidence without rejecting legitimate Device-wide Runtime documents. */
-async function removedAccountStorageShape(
-	page: Page,
-	runtimeAccountId: string,
-) {
-	return page.evaluate(
-		({ forbiddenSuffixes, runtimeAccountId, runtimePrefix }) => {
-			const runtimeAccountPrefix = `${runtimePrefix}account:${new TextEncoder().encode(runtimeAccountId).byteLength}:${runtimeAccountId}:`;
-			const matchingKeys = (store: Storage, prefix: string) =>
-				Object.keys(store)
-					.filter((key) => key.startsWith(prefix))
-					.sort();
-			const transitionalCredentialKeys = (store: Storage) =>
-				Object.keys(store)
-					.filter((key) => key.startsWith("bittery_account_"))
-					.filter((key) =>
-						forbiddenSuffixes.some((suffix) => key.endsWith(suffix)),
-					)
-					.sort();
-			return {
-				localRuntimeAccountKeys: matchingKeys(
-					localStorage,
-					runtimeAccountPrefix,
-				),
-				sessionRuntimeAccountKeys: matchingKeys(
-					sessionStorage,
-					runtimeAccountPrefix,
-				),
-				localTransitionalCredentialKeys:
-					transitionalCredentialKeys(localStorage),
-				sessionTransitionalCredentialKeys:
-					transitionalCredentialKeys(sessionStorage),
-			};
-		},
-		{
-			forbiddenSuffixes: TRANSITIONAL_CREDENTIAL_SUFFIXES,
-			runtimeAccountId,
-			runtimePrefix: RUNTIME_STORAGE_PREFIX,
-		},
-	);
 }
 
 /** Every value the app keeps in this browser profile, by the store that holds it. */
@@ -147,28 +73,26 @@ test.beforeAll(async ({ browser }) => {
 	}
 });
 
-test("each stored value lives in the store that owns it, and no legacy credential remains", () => {
+test("each stored value lives in the store that owns it, and all of them belong to Core", () => {
 	const { local, session } = signedUpStorage;
 	const runtimeAccountId = local.bittery_runtime_account_id ?? "";
-
-	// Signing up leaves what signing in leaves: an Account of the Runtime, and none in the
-	// transitional store, whose pointer keeps naming the id from before the first sign-in.
 	expect(runtimeAccountId).not.toBe("");
-	expect(local).not.toHaveProperty("bittery_accounts_list");
-	expect(local.bittery_active_account).toBe(local.bittery_web_account_id);
-	expect(local.bittery_active_account).not.toBe(runtimeAccountId);
+	expect(
+		Object.keys(local).filter((key) => !key.startsWith(RUNTIME_STORAGE_PREFIX)),
+	).toEqual(
+		expect.arrayContaining([
+			"bittery_browser_id",
+			"bittery_runtime_account_id",
+		]),
+	);
+	expect(
+		Object.keys(local).filter(
+			(key) =>
+				key.startsWith("bittery_") &&
+				!["bittery_browser_id", "bittery_runtime_account_id"].includes(key),
+		),
+	).toEqual([]);
 
-	for (const store of [local, session]) {
-		expect(
-			Object.keys(store)
-				.filter((key) => key.startsWith("bittery_account_"))
-				.filter((key) =>
-					TRANSITIONAL_CREDENTIAL_SUFFIXES.some((suffix) =>
-						key.endsWith(suffix),
-					),
-				),
-		).toEqual([]);
-	}
 	const runtimeAccountPrefix = `${RUNTIME_STORAGE_PREFIX}account:${new TextEncoder().encode(runtimeAccountId).byteLength}:${runtimeAccountId}:incarnation:`;
 	const runtimeKeys = (store: Record<string, string>) =>
 		Object.keys(store).filter((key) => key.startsWith(RUNTIME_STORAGE_PREFIX));
@@ -262,12 +186,14 @@ test("a wrong master password is refused and keeps the user on /login", async ({
 	await expect(form.locator("#password")).toBeFocused();
 	await expect(page).toHaveURL(/\/login/);
 	await expect(form.locator("#secretKey")).toBeVisible();
-	// Nothing was unlocked: no named Account material reached this device.
-	const failedShape = await accountStorageShape(page);
-	expect(failedShape.secretKeyNames).toEqual([]);
-	expect(failedShape.accounts).toBeNull();
-	expect(failedShape.activeAccountId).toBe(failedShape.webAccountId);
-	expect(failedShape.runtimeAccountId).toBeNull();
+	// Nothing was unlocked: no Account reached this Device.
+	const { local, session } = await browserStorage(page);
+	expect(local.bittery_runtime_account_id).toBeUndefined();
+	expect(
+		[...Object.keys(local), ...Object.keys(session)].filter((key) =>
+			key.startsWith(`${RUNTIME_STORAGE_PREFIX}account:`),
+		),
+	).toEqual([]);
 });
 
 test("signing out removes the account from the device and forces a full sign-in", async ({
@@ -276,23 +202,9 @@ test("signing out removes the account from the device and forces a full sign-in"
 	test.setTimeout(SIGN_IN_MS + COLD_START_MS);
 
 	await signIn(page, user);
-	const signedInShape = await accountStorageShape(page);
-	expect(signedInShape.activeAccountId).not.toBeNull();
-	expect(signedInShape.webAccountId).not.toBeNull();
-	// A fresh browser may keep using its pre-login transitional id. Runtime
-	// Sign-in owns a different Account and mirrors no credentials into that store.
-	expect(signedInShape.activeAccountId).toBe(signedInShape.webAccountId);
-	expect(signedInShape.accounts).toBeNull();
-	expect(signedInShape.secretKeyNames).toEqual([]);
-	expect(signedInShape.runtimeAccountId).not.toBeNull();
-	expect(signedInShape.runtimeAccountId).not.toBe(
-		signedInShape.activeAccountId,
-	);
-	expect(signedInShape.runtimeAccountId).not.toBe(signedInShape.webAccountId);
-	const removedRuntimeAccountId = signedInShape.runtimeAccountId;
-	if (!removedRuntimeAccountId) {
-		throw new Error("Sign-in did not persist the Runtime Account id.");
-	}
+	expect(
+		(await browserStorage(page)).local.bittery_runtime_account_id,
+	).toBeTruthy();
 
 	await signOut(page);
 
@@ -304,22 +216,13 @@ test("signing out removes the account from the device and forces a full sign-in"
 	await expect(form.locator("#email")).toHaveValue("");
 	// Sign-out on web removes the account outright, so no Secret Key is left for
 	// the next person at this browser profile.
-	const signedOutShape = await accountStorageShape(page);
-	expect(signedOutShape).toEqual({
-		activeAccountId: null,
-		accounts: { version: 2, accounts: [] },
-		webAccountId: null,
-		runtimeAccountId: null,
-		secretKeyNames: [],
-	});
+	const { local, session } = await browserStorage(page);
+	expect(local.bittery_runtime_account_id).toBeUndefined();
 	expect(
-		await removedAccountStorageShape(page, removedRuntimeAccountId),
-	).toEqual({
-		localRuntimeAccountKeys: [],
-		sessionRuntimeAccountKeys: [],
-		localTransitionalCredentialKeys: [],
-		sessionTransitionalCredentialKeys: [],
-	});
+		[...Object.keys(local), ...Object.keys(session)].filter((key) =>
+			key.startsWith(`${RUNTIME_STORAGE_PREFIX}account:`),
+		),
+	).toEqual([]);
 });
 
 test("an expired session keeps password-only Quick Unlock available", async ({

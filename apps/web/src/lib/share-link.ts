@@ -1,0 +1,52 @@
+import { type ApiClient, createApiClient } from "@bittery/api-contract";
+import { resolveInsecureTransportPolicy } from "@bittery/shared/server-transport-policy";
+import type { SharedItemPayload } from "@bittery/shared/types";
+import { nanoid } from "nanoid";
+import { getServerUrl } from "./auth-server";
+
+/**
+ * What the page of a share link needs. Whoever opens one has no Account, so nothing here starts the
+ * Runtime or stores anything in the browser.
+ */
+
+export function shareLinkApi(): ApiClient {
+	const id = nanoid();
+	const serverUrl = getServerUrl();
+	return createApiClient({
+		serverUrl,
+		// Nobody can confirm plain HTTP to another computer here, so a request fails and the page says so.
+		authorizeInsecureTransport: () =>
+			resolveInsecureTransportPolicy({ serverUrl, accountConfirmed: false }),
+		supportedApiMajors: [1],
+		getClientMetadata: () => ({
+			id,
+			platform: "web",
+			version: import.meta.env.VITE_APP_VERSION ?? "0.0.0",
+		}),
+	});
+}
+
+/** The key stands behind the `#`, which the browser never sends to a Server. */
+export function readShareKey(url: string): string | null {
+	return new URL(url).hash.slice(1) || null;
+}
+
+interface SealedItem {
+	encryptedItemData: string;
+	encryptionIv: string;
+}
+
+/** Loads what opens a shared Item. Core reads the format that Core writes. */
+export async function loadShareOpener() {
+	const { loadRuntimeWasm } = await import("@bittery/crypto-wasm/runtime");
+	const { openSharedItem } = await loadRuntimeWasm();
+	return (shareKey: string, sealed: SealedItem): SharedItemPayload => {
+		const item = openSharedItem(
+			shareKey,
+			sealed.encryptedItemData,
+			sealed.encryptionIv,
+		);
+		if (item === undefined) throw new Error("The share link does not open");
+		return JSON.parse(item) as SharedItemPayload;
+	};
+}

@@ -5,11 +5,11 @@ import {
 	findRuntimeVault,
 } from "@bittery/client-runtime/presentation";
 import {
+	useAvailableTags,
 	useRuntimeClient,
 	useRuntimeItemsView,
 	useRuntimeMutation,
 } from "@bittery/client-runtime/react";
-import { useAvailableTags } from "@bittery/core/hooks";
 import { m as messages } from "@bittery/i18n/paraglide/messages";
 import type {
 	DecryptedItemData,

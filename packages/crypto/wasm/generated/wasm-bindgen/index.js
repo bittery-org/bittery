@@ -371,6 +371,56 @@ if (Symbol.dispose)
   WebClientRuntime.prototype[Symbol.dispose] = WebClientRuntime.prototype.free;
 
 /**
+ * Opens what a share link carries, or answers with nothing. The page of a link calls this without a
+ * Runtime, because whoever opens one has no Account.
+ * @param {string} share_key
+ * @param {string} encrypted_item_data
+ * @param {string} encryption_iv
+ * @returns {string | undefined}
+ */
+export function openSharedItem(share_key, encrypted_item_data, encryption_iv) {
+  let ptr0, len0, ptr1, len1, ptr2, len2;
+  try {
+    ptr0 = passStringToWasm0(
+      share_key,
+      wasm.__wbindgen_malloc,
+      wasm.__wbindgen_realloc,
+    );
+    len0 = WASM_VECTOR_LEN;
+    ptr1 = passStringToWasm0(
+      encrypted_item_data,
+      wasm.__wbindgen_malloc,
+      wasm.__wbindgen_realloc,
+    );
+    len1 = WASM_VECTOR_LEN;
+    ptr2 = passStringToWasm0(
+      encryption_iv,
+      wasm.__wbindgen_malloc,
+      wasm.__wbindgen_realloc,
+    );
+    len2 = WASM_VECTOR_LEN;
+  } catch (e) {
+    if (ptr2) {
+      wasm.__wbindgen_free(ptr2, len2 * 1, 1);
+    }
+    if (ptr1) {
+      wasm.__wbindgen_free(ptr1, len1 * 1, 1);
+    }
+    if (ptr0) {
+      wasm.__wbindgen_free(ptr0, len0 * 1, 1);
+    }
+    throw e;
+  }
+  const ret = wasm.openSharedItem(ptr0, len0, ptr1, len1, ptr2, len2);
+  let v4;
+  if (ret[0] !== 0) {
+    v4 = getStringFromWasm0(ret[0], ret[1]);
+    wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+  }
+  return v4;
+}
+
+/**
  * @param {bigint} handle
  */
 export function ubrn_ffi_bittery_crypto_api_rust_future_cancel_f32(handle) {

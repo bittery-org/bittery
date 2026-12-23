@@ -133,6 +133,12 @@ test.describe("recovery", () => {
 		// Step 3 - a Recovery Key of somebody else first, then the right one.
 		const recoveryKeyInput = page.locator("#recoveryKey");
 		await expect(recoveryKeyInput).toBeVisible({ timeout: COLD_START_MS });
+		// A typing error shows here already, not after the new password.
+		await recoveryKeyInput.fill(recoveryKey.slice(0, -1));
+		await submit.click();
+		await expect(
+			page.getByText(uiText("auth_recover_toast_recovery_key_invalid")),
+		).toBeVisible();
 		await recoveryKeyInput.fill(
 			"R1-ABCDEF-GHIJKL-MNOPQ-RSTUV-WXYZ2-BCDEF-GHIJK",
 		);

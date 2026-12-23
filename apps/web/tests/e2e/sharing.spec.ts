@@ -623,3 +623,151 @@ test("an email-restricted link cannot be created without an address", async ({
 	await expect(dialog.getByText(allowed, { exact: true })).toBeVisible();
 	await expect(page.getByTestId("share-create-button")).toBeEnabled();
 });
+
+/** What this browser keeps of Bittery, apart from the language and the theme that somebody chose. */
+function keptInBrowser(page: Page) {
+	return page.evaluate(async () => ({
+		databases: (await indexedDB.databases()).map(({ name }) => name),
+		local: Object.keys(localStorage),
+		session: Object.keys(sessionStorage).filter((key) =>
+			key.startsWith("bittery"),
+		),
+		locks: ((await navigator.locks.query()).held ?? []).map(({ name }) => name),
+	}));
+}
+
+test("opening a link leaves nothing in the browser of a stranger", async ({
+	page,
+	browser,
+}) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	const { item } = await signInWithItem(page);
+	const shareUrl = await createShareLink(page);
+
+	const recipient = await openAsRecipient(
+		browser,
+		shareUrl,
+		(view) => view.getByTestId("share-reveal-button"),
+		"de-DE",
+	);
+	try {
+		const view = recipient.page;
+		await view.getByTestId("share-reveal-button").click();
+		await expect(view.getByText(item.title, { exact: true })).toBeVisible({
+			timeout: VAULT_READY_TIMEOUT_MS,
+		});
+		expect(await keptInBrowser(view)).toEqual({
+			databases: [],
+			local: [],
+			session: [],
+			locks: [],
+		});
+		expect(view.workers()).toEqual([]);
+	} finally {
+		await recipient.close();
+	}
+});
+
+test("a one-time link survives when the browser cannot load what opens it", async ({
+	page,
+	browser,
+}) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	const { item } = await signInWithItem(page);
+	const shareUrl = await createShareLink(page, { oneTimeUse: true });
+
+	const context = await browser.newContext();
+	try {
+		const view = await context.newPage();
+		await view.route("**/index_bg.wasm*", (route) => route.abort());
+		const reveal = view.getByTestId("share-reveal-button");
+		await gotoRoute(view, shareUrl, reveal);
+		await reveal.click();
+		await expect(view.locator("[data-sonner-toast]")).toBeVisible();
+
+		await view.unroute("**/index_bg.wasm*");
+		await reveal.click();
+		await expect(view.getByText(item.title, { exact: true })).toBeVisible({
+			timeout: VAULT_READY_TIMEOUT_MS,
+		});
+	} finally {
+		await context.close();
+	}
+});
+
+test("a link opens in a browser that forbids storage", async ({
+	page,
+	browser,
+}) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	const { item } = await signInWithItem(page);
+	const shareUrl = await createShareLink(page);
+
+	const context = await browser.newContext();
+	try {
+		await context.addInitScript(() => {
+			for (const name of ["localStorage", "sessionStorage", "indexedDB"])
+				Object.defineProperty(window, name, {
+					get: () => {
+						throw new DOMException("denied", "SecurityError");
+					},
+				});
+		});
+		const view = await context.newPage();
+		await gotoRoute(view, shareUrl, view.getByTestId("share-reveal-button"));
+		await view.getByTestId("share-reveal-button").click();
+		await expect(view.getByText(item.title, { exact: true })).toBeVisible({
+			timeout: VAULT_READY_TIMEOUT_MS,
+		});
+	} finally {
+		await context.close();
+	}
+});
+
+test("a link opens beside a signed-in Account without touching it", async ({
+	page,
+	context,
+}) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	const { item } = await signInWithItem(page);
+	const shareUrl = await createShareLink(page);
+	const before = await keptInBrowser(page);
+
+	const view = await context.newPage();
+	await gotoRoute(view, shareUrl, view.getByTestId("share-reveal-button"));
+	await view.getByTestId("share-reveal-button").click();
+	await expect(view.getByText(item.title, { exact: true })).toBeVisible({
+		timeout: VAULT_READY_TIMEOUT_MS,
+	});
+	expect(view.workers()).toEqual([]);
+	const { local, locks } = await keptInBrowser(view);
+	expect(local.sort()).toEqual(before.local.sort());
+	expect(locks.filter((name) => name?.startsWith("bittery:tab:"))).toEqual(
+		before.locks.filter((name) => name?.startsWith("bittery:tab:")),
+	);
+	await expect(page.getByTestId("item-detail-pane")).toBeVisible();
+});
+
+test("one tab starts one Runtime, however it moves between a link and the app", async ({
+	page,
+}) => {
+	const home = page.getByRole("button", {
+		name: uiText("share_access_action_home"),
+	});
+	const form = page.getByTestId("signin-form");
+	await gotoRoute(page, `/share/${nanoid(32)}#${nanoid(16)}`, home);
+	expect(page.workers()).toEqual([]);
+
+	await home.click();
+	await expect(form).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+	expect(page.workers()).toHaveLength(1);
+	const [worker] = page.workers();
+	await page.goBack();
+	await expect(home).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+	await page.goForward();
+	await expect(form).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+	expect(page.workers()).toEqual([worker]);
+	await page.goto("/login");
+	await expect(form).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+	expect(page.workers()).toHaveLength(1);
+});

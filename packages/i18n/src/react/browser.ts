@@ -49,9 +49,18 @@ const storageAdapter: LocaleStorageAdapter | undefined =
 	typeof window === "undefined"
 		? undefined
 		: {
-				getItem: (key) => window.localStorage.getItem(key),
+				// A browser that forbids storage throws. The language then lasts as long as the page.
+				getItem: (key) => {
+					try {
+						return window.localStorage.getItem(key);
+					} catch {
+						return null;
+					}
+				},
 				setItem: (key, value) => {
-					window.localStorage.setItem(key, value);
+					try {
+						window.localStorage.setItem(key, value);
+					} catch {}
 				},
 			};
 

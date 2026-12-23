@@ -34,7 +34,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "@/providers/i18n-provider";
 import { useRecipientKeyVerification } from "@/providers/recipient-key-verification-provider";
-import { useQueryInvalidator } from "../../providers/transitional-sync-provider";
 
 interface AddMemberDialogProps {
 	vaultId: string;
@@ -56,7 +55,6 @@ export function AddMemberDialog({ vaultId }: AddMemberDialogProps) {
 	const accountId = session.state === "unlocked" ? session.accountId : null;
 	const active = useRef<AbortController | null>(null);
 	const verification = useRecipientKeyVerification();
-	const invalidator = useQueryInvalidator();
 	const { m } = useI18n();
 
 	const availableQuery = useQuery({
@@ -117,7 +115,6 @@ export function AddMemberDialog({ vaultId }: AddMemberDialogProps) {
 					await queryClient.invalidateQueries({
 						queryKey: ["runtime", "vaultMembers", gesture.accountId, vaultId],
 					});
-					await invalidator.invalidateVaultMembers(vaultId);
 					await availableQuery.refetch();
 					return;
 				}
@@ -126,7 +123,6 @@ export function AddMemberDialog({ vaultId }: AddMemberDialogProps) {
 				await queryClient.invalidateQueries({
 					queryKey: ["runtime", "vaultMembers", gesture.accountId, vaultId],
 				});
-				await invalidator.invalidateVaultMembers(vaultId);
 				await availableQuery.refetch();
 			}, controller.signal);
 		} catch (error) {

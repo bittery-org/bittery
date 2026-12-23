@@ -113,7 +113,7 @@ async function waitForItemAuthority(page: Page, itemId: string) {
 		.poll(
 			() =>
 				page.evaluate(async (itemId) => {
-					const modulePath = "/src/lib/crypto.ts";
+					const modulePath = "/src/lib/runtime.ts";
 					const { runtimeClient } = await import(/* @vite-ignore */ modulePath);
 					const session = runtimeClient.session().getSnapshot();
 					if (session.state !== "unlocked") return session.state;
@@ -474,7 +474,7 @@ test("Lock releases the held stream and real Quick Unlock resumes live reception
 	await waitForStream(readerSync);
 	const lockedVault = new URL(reader.url()).pathname;
 	await reader.evaluate(async () => {
-		const modulePath = "/src/lib/crypto.ts";
+		const modulePath = "/src/lib/runtime.ts";
 		const { runtimeClient } = await import(/* @vite-ignore */ modulePath);
 		const session = runtimeClient.session().getSnapshot();
 		if (session.state !== "unlocked")

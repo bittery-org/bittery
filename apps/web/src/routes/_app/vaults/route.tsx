@@ -3,12 +3,13 @@ import {
 	vaultNavEntries,
 } from "@bittery/client-runtime/presentation";
 import {
+	useAvailableTags,
 	useCreateVault,
+	useItemCounts,
 	useRuntimeClient,
 	useRuntimeItemsView,
 	useRuntimeSession,
 } from "@bittery/client-runtime/react";
-import { useAvailableTags, useItemCounts } from "@bittery/core/hooks";
 import {
 	Button,
 	CreateVaultDialog,
@@ -44,8 +45,7 @@ function VaultsLayout() {
 	const currentVaultId = (params as { vaultId?: string }).vaultId;
 
 	// One projection feeds the whole sidebar: the Vaults it lists, the tags it groups by
-	// and the counts beside them. Before this the Vault rows came from the transitional
-	// Vault keys, which a Runtime Sign-in never fills, so the sidebar was empty.
+	// and the counts beside them.
 	const { items, vaults, state: itemsState } = useRuntimeItemsView();
 	const sidebarVaults = vaultNavEntries(vaults);
 	const availableTags = useAvailableTags(items);

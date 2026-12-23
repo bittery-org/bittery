@@ -1,5 +1,5 @@
 import { useRuntimeItemsView } from "@bittery/client-runtime/react";
-import { usePasswordSecurity } from "@bittery/core/hooks/use-password-security";
+import { reportPasswordSecurity } from "@bittery/shared/password-analysis";
 import { createLazyFileRoute } from "@tanstack/react-router";
 import { useDeferredValue, useMemo } from "react";
 import { SecurityDashboard } from "@/components/dashboard/security-dashboard";
@@ -19,7 +19,10 @@ function SecurityPage() {
 	const deferredItems = useDeferredValue(items);
 	const isAnalysing = deferredItems !== items;
 
-	const report = usePasswordSecurity(deferredItems);
+	const report = useMemo(
+		() => reportPasswordSecurity(deferredItems),
+		[deferredItems],
+	);
 
 	// The Vault labels the report filters by. They ride on the Items the Runtime
 	// published, so the report never asks a second source what a Vault is called.

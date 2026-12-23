@@ -24,44 +24,19 @@ import { useState } from "react";
 import { AuthNotice } from "@/components/auth-notice";
 import { SecretInput } from "@/components/secret-input";
 import {
-	type AccountRemovalDeps,
-	type AccountRemovalIncomplete,
-	type AccountRemovalResult,
-	clearBrowserStoredDataOnly,
+	type AccountLeftovers,
+	leftoverLabel,
 	removeAccountFromDevice,
-	retryCannotFinish,
 } from "@/lib/account-removal";
 import type {
 	SettingsDeletionGestureEvent,
 	SettingsDeletionTarget,
 } from "@/lib/settings-runtime-identity";
-import {
-	clearActiveAccountData,
-	forgetWebAccountId,
-	getTransitionalAccountId,
-} from "@/lib/storage";
-import { getTeardownAreaLabel } from "@/lib/teardown-areas";
-import { useAccountRuntime } from "@/providers/account-runtime-provider";
 import { useI18n } from "@/providers/i18n-provider";
 
-type DeletionState =
-	| { readonly phase: "confirming" }
-	| { readonly phase: "deleting" }
-	/** The Server has deleted the Account, but something of it is still on this device. */
-	| {
-			readonly phase: "incomplete";
-			readonly report: AccountRemovalIncomplete;
-			readonly running: "retry" | "clearBrowserData" | null;
-	  }
-	| { readonly phase: "browserDataCleared" };
-
-const CONFIRMING: DeletionState = { phase: "confirming" };
-
 /**
- * Core deletes the Account at the Server and then removes it from this device. What stays here is the
- * data of this browser that Core does not own, and saying honestly what is left.
- *
- * The state outlives a closed dialog, so that a report is still there when it is opened again.
+ * Core deletes the Account at the Server and then on this Device. When something is left here, the
+ * dialog says what and repeats only that part, also after it was closed and opened again.
  */
 export function DeleteAccountDialog({
 	target,
@@ -71,7 +46,6 @@ export function DeleteAccountDialog({
 	onGestureEvent: (event: SettingsDeletionGestureEvent) => void;
 }) {
 	const { m } = useI18n();
-	const { manager } = useAccountRuntime();
 	const runtimeClient = useRuntimeClient();
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
@@ -80,69 +54,37 @@ export function DeleteAccountDialog({
 	const [confirmText, setConfirmText] = useState("");
 	const [password, setPassword] = useState("");
 	const [notice, setNotice] = useState<string | null>(null);
-	const [deletion, setDeletion] = useState<DeletionState>(CONFIRMING);
+	const [busy, setBusy] = useState(false);
+	const [leftovers, setLeftovers] = useState<AccountLeftovers | null>(null);
 	const confirmPhrase = m.settings_delete_account_dialog_confirm_phrase();
 
-	const removalDeps: AccountRemovalDeps = {
-		resolveRuntimeAccountId: () => target.runtimeAccountId,
-		resolveTransitionalAccountId: getTransitionalAccountId,
-		removeAccount: (accountId) => runtimeClient.removeAccount(accountId),
-		selectAccount: (accountId) => runtimeClient.selectAccount(accountId),
-		clearTransitionalAccountData: (accountId) =>
-			clearActiveAccountData(accountId, () => manager.refresh()),
-		forgetTransitionalAccountId: forgetWebAccountId,
-	};
-
-	const settleRemoval = async (
-		result: AccountRemovalResult,
-		failureText: string,
-	) => {
-		if (result.status === "incomplete") {
-			setDeletion({ phase: "incomplete", report: result, running: null });
-			toast.error(failureText);
-			return;
-		}
-		// The cache holds decrypted Items of an Account that no longer exists.
-		queryClient.clear();
-		if (result.status === "browserDataCleared") {
-			setDeletion({ phase: "browserDataCleared" });
+	const settle = async (left: AccountLeftovers | null) => {
+		setLeftovers(left);
+		if (left !== null) {
+			toast.error(m.settings_delete_account_dialog_incomplete_title());
 			return;
 		}
 		setOpen(false);
-		setDeletion(CONFIRMING);
+		// The cache holds decrypted Items of an Account that no longer exists.
+		queryClient.clear();
 		onGestureEvent({ type: "terminal" });
 		toast.success(m.settings_delete_account_dialog_toast_deleted());
-		try {
-			await navigate({ to: "/" });
-		} catch {
-			window.location.assign("/");
-		}
+		await navigate({ to: "/" });
 	};
 
 	const deleteAccount = async () => {
 		setNotice(null);
-		setDeletion({ phase: "deleting" });
+		const accountId = target.runtimeAccountId;
 		try {
 			const outcome = await runtimeClient.deleteAccount({
-				accountId: target.runtimeAccountId,
+				accountId,
 				masterPassword: password,
 				confirmEmail,
 			});
 			if (outcome.type === "deleted") {
-				const failures = outcome.failures ?? [];
-				const removed = await removeAccountFromDevice(null, {
-					...removalDeps,
-					// Core has done this part already.
-					removeAccount: async (accountId) => ({
-						scope: { type: "account", accountId },
-						status: failures.length === 0 ? "complete" : "incomplete",
-						failures,
-					}),
-				});
-				await settleRemoval(
-					removed,
-					m.settings_delete_account_dialog_incomplete_title(),
-				);
+				const areas = outcome.failures ?? [];
+				if (areas.length === 0) runtimeClient.selectAccount(null);
+				await settle(areas.length === 0 ? null : { accountId, areas });
 				return;
 			}
 			toast.error(
@@ -161,32 +103,18 @@ export function DeleteAccountDialog({
 					),
 				);
 		}
-		setDeletion(CONFIRMING);
 	};
 
-	const retryRemoval = async (report: AccountRemovalIncomplete) => {
-		setDeletion({ phase: "incomplete", report, running: "retry" });
-		await settleRemoval(
-			await removeAccountFromDevice(report, removalDeps),
-			m.settings_delete_account_dialog_incomplete_title(),
-		);
+	const confirm = async () => {
+		setBusy(true);
+		if (leftovers === null) await deleteAccount();
+		else
+			await settle(
+				await removeAccountFromDevice(runtimeClient, leftovers.accountId),
+			);
+		setBusy(false);
 	};
 
-	const clearBrowserData = async (report: AccountRemovalIncomplete) => {
-		setDeletion({ phase: "incomplete", report, running: "clearBrowserData" });
-		await settleRemoval(
-			await clearBrowserStoredDataOnly(report, removalDeps),
-			m.settings_delete_account_dialog_toast_clear_browser_data_failed(),
-		);
-	};
-
-	const report = deletion.phase === "incomplete" ? deletion.report : null;
-	const running = deletion.phase === "incomplete" ? deletion.running : null;
-	const busy = deletion.phase === "deleting" || running !== null;
-	const cleared = deletion.phase === "browserDataCleared";
-	const isConfirming = report === null && !cleared;
-	// For the rest of this page load a retry cannot reach what is left, so none is offered.
-	const stranded = report !== null && retryCannotFinish(report);
 	const confirmed =
 		confirmEmail.toLowerCase() === target.email.toLowerCase() &&
 		confirmText === confirmPhrase &&
@@ -201,11 +129,10 @@ export function DeleteAccountDialog({
 		setNotice(null);
 		if (nextOpen) {
 			onGestureEvent({ type: "started", target });
-		} else if (report !== null) {
-			onGestureEvent({ type: "incompleteDismissed" });
 		} else {
-			setDeletion(CONFIRMING);
-			onGestureEvent({ type: cleared ? "terminal" : "canceled" });
+			onGestureEvent({
+				type: leftovers === null ? "canceled" : "incompleteDismissed",
+			});
 		}
 	};
 
@@ -221,30 +148,19 @@ export function DeleteAccountDialog({
 				data-testid="delete-account-dialog"
 				data-account-id={target.runtimeAccountId}
 				data-account-email={target.email}
-				data-teardown-status={cleared ? "browserDataCleared" : undefined}
 				onEscapeKeyDown={(event) => {
 					if (busy) event.preventDefault();
 				}}
 			>
 				<AlertDialogHeader>
 					<AlertDialogTitle>
-						{cleared
-							? m.settings_delete_account_dialog_browser_cleared_title()
-							: report
-								? m.settings_delete_account_dialog_incomplete_title()
-								: m.settings_delete_account_dialog_title()}
+						{leftovers
+							? m.settings_delete_account_dialog_incomplete_title()
+							: m.settings_delete_account_dialog_title()}
 					</AlertDialogTitle>
 					<AlertDialogDescription asChild>
-						{cleared ? (
-							<p>
-								{m.settings_delete_account_dialog_browser_cleared_description()}
-							</p>
-						) : report ? (
-							<p>
-								{stranded
-									? m.settings_delete_account_dialog_stranded_local()
-									: m.settings_delete_account_dialog_incomplete_local()}
-							</p>
+						{leftovers ? (
+							<p>{m.settings_delete_account_dialog_incomplete_local()}</p>
 						) : (
 							<div className="space-y-3">
 								<p>
@@ -269,35 +185,17 @@ export function DeleteAccountDialog({
 						)}
 					</AlertDialogDescription>
 				</AlertDialogHeader>
-				{report && report.areas.length > 0 ? (
+				{leftovers && leftovers.areas.length > 0 ? (
 					<ul
 						className="list-disc space-y-1 pl-5 text-muted-foreground text-sm"
 						data-testid="delete-account-incomplete-areas"
 					>
-						{report.areas.map((area) => (
-							<li key={area}>{getTeardownAreaLabel(area, m)}</li>
+						{leftovers.areas.map((area) => (
+							<li key={area}>{leftoverLabel(area, m)}</li>
 						))}
 					</ul>
 				) : null}
-				{report?.canClearBrowserDataOnly ? (
-					<div className="space-y-2 rounded-md border border-border/60 p-3">
-						<p className="text-muted-foreground text-sm">
-							{m.settings_delete_account_dialog_clear_browser_data_hint()}
-						</p>
-						<Button
-							variant="outline"
-							size="sm"
-							onClick={() => void clearBrowserData(report)}
-							disabled={busy}
-							data-testid="delete-account-clear-browser-data"
-						>
-							{running === "clearBrowserData"
-								? m.settings_delete_account_dialog_clear_browser_data_busy()
-								: m.settings_delete_account_dialog_clear_browser_data()}
-						</Button>
-					</div>
-				) : null}
-				{isConfirming ? (
+				{leftovers === null ? (
 					<div className="grid gap-4 py-4">
 						<div className="grid gap-2">
 							<Label htmlFor="confirmEmail">
@@ -347,28 +245,22 @@ export function DeleteAccountDialog({
 						disabled={busy}
 						data-testid="delete-account-cancel"
 					>
-						{cleared
-							? m.settings_delete_account_dialog_browser_cleared_close()
-							: report
-								? m.settings_delete_account_dialog_incomplete_close()
-								: m.settings_common_action_cancel()}
+						{leftovers
+							? m.settings_delete_account_dialog_incomplete_close()
+							: m.settings_common_action_cancel()}
 					</AlertDialogCancel>
-					{cleared || stranded ? null : (
-						<Button
-							variant="destructive"
-							onClick={() =>
-								void (report ? retryRemoval(report) : deleteAccount())
-							}
-							disabled={busy || (isConfirming && !confirmed)}
-							data-testid="delete-account-confirm"
-						>
-							{busy
-								? m.settings_delete_account_dialog_action_deleting()
-								: report
-									? m.settings_delete_account_dialog_incomplete_retry()
-									: m.settings_delete_account_dialog_action_submit()}
-						</Button>
-					)}
+					<Button
+						variant="destructive"
+						onClick={() => void confirm()}
+						disabled={busy || (leftovers === null && !confirmed)}
+						data-testid="delete-account-confirm"
+					>
+						{busy
+							? m.settings_delete_account_dialog_action_deleting()
+							: leftovers
+								? m.settings_delete_account_dialog_incomplete_retry()
+								: m.settings_delete_account_dialog_action_submit()}
+					</Button>
 				</AlertDialogFooter>
 			</AlertDialogContent>
 		</AlertDialog>

@@ -4,7 +4,6 @@ import {
 	mayHaveBeenApplied,
 } from "@bittery/client-runtime/presentation";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
-import { usePlatformCrypto } from "@bittery/core/hooks";
 import { m as messages } from "@bittery/i18n/paraglide/messages";
 import {
 	createApiClientForServer,
@@ -35,6 +34,9 @@ import { useI18n } from "@/providers/i18n-provider";
 const STEPS = ["email", "code", "recoveryKey", "password"] as const;
 type RecoveryStep = (typeof STEPS)[number];
 
+/** Finds a typing error before the next step. Whether the key is right is for Core to say. */
+const RECOVERY_KEY = /^R1(-[A-Z2-7]{6}){2}(-[A-Z2-7]{5}){5}$/;
+
 export const Route = createFileRoute("/_auth/recover")({
 	component: RecoverRouteComponent,
 	head: () => ({
@@ -45,7 +47,6 @@ export const Route = createFileRoute("/_auth/recover")({
 function RecoverRouteComponent() {
 	const { m } = useI18n();
 	const navigate = useNavigate();
-	const crypto = usePlatformCrypto();
 	const runtimeClient = useRuntimeClient();
 	const serverUrl = getDefaultServerUrl();
 	const requiresInsecureTransportConfirmation = isRemoteHttpServer(serverUrl);
@@ -129,7 +130,7 @@ function RecoverRouteComponent() {
 	}, m.auth_recover_toast_code_invalid_or_expired());
 
 	const checkRecoveryKey = submit(async () => {
-		if (!(await crypto.validateRecoveryKey(recoveryKey.trim()))) {
+		if (!RECOVERY_KEY.test(recoveryKey.trim())) {
 			toast.error(m.auth_recover_toast_recovery_key_invalid());
 			return;
 		}

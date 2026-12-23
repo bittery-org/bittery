@@ -389,6 +389,14 @@ export const __wbg_get_rustcallstatus_code: (a: number) => number;
 export const __wbg_rustcallstatus_free: (a: number, b: number) => void;
 export const __wbg_set_rustcallstatus_code: (a: number, b: number) => void;
 export const __wbg_webclientruntime_free: (a: number, b: number) => void;
+export const openSharedItem: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  e: number,
+  f: number,
+) => [number, number];
 export const rustcallstatus_error_buf: (a: number) => [number, number];
 export const rustcallstatus_new: () => number;
 export const rustcallstatus_set_error_buf: (
