@@ -78,8 +78,8 @@ The maintained [native foundation/source tests](../../../apps/web/tests/e2e/runt
 reuse real Server provisioning and native executors as supporting checks:
 
 ```sh
-BITTERY_NATIVE_FOUNDATION=1 pnpm --filter web test:e2e --project=cloud runtime-native-foundation.spec.ts
-BITTERY_NATIVE_SOURCE_ACCEPTANCE=1 pnpm --filter web test:e2e --project=cloud runtime-native-foundation.spec.ts
+BITTERY_NATIVE_FOUNDATION=1 pnpm --filter web test:e2e runtime-native-foundation.spec.ts
+BITTERY_NATIVE_SOURCE_ACCEPTANCE=1 pnpm --filter web test:e2e runtime-native-foundation.spec.ts
 pnpm check:ci
 pnpm check:ci:rust
 ```

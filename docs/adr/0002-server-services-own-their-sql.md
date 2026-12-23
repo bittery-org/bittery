@@ -6,7 +6,7 @@ and `services/waitlist.rs` (−1031/+701 lines). The stated reason was to put DB
 to its call site and drop the indirection hop between a rule and the query that enforces it.
 What survives in `repo/` is what is genuinely shared or cross-cutting — `common`
 (`generate_resource_id`, `hash_token`, `insert_audit_event`, `insert_sync_event`) plus
-`access`, `audit`, `billing`, `share`, `sync` and `travel_mode` — and that asymmetry is the
+`access`, `audit`, `share`, `sync` and `travel_mode` — and that asymmetry is the
 intended end state, not an unfinished migration.
 
 **Consequences.** Domain services have no seam to substitute, so their tests run against a

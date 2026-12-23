@@ -1,7 +1,7 @@
 # 132 — Existing Users can join a Team
 
 Status: ready-for-agent
-Blocked by: 135
+Blocked by: none
 
 Every User has a Team, even alone. The Server refuses to invite or accept anybody who has one, so only new
 Users can join a Team, and nobody can join another one after leaving.
@@ -10,7 +10,7 @@ Users can join a Team, and nobody can join another one after leaving.
   the personal Vaults stay theirs.
 - Replace the text "An account can only belong to one team" and the database step in
   `runtime-invitation-link.spec.ts`.
-- Membership of a family or an organization still has to end before joining another one.
+- Membership of an organization still has to end before joining another one.
 
 ## Done when
 
