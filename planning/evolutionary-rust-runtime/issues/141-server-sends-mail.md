@@ -1,9 +1,9 @@
 # 141 — A Server can send mail
 
-Status: ready-for-human
+Status: ready-for-agent
 Blocked by: nothing
 
-The maintainer decides whether and when. Found while building 134: codes only reach the development outbox, and
+The maintainer wants this next, with any SMTP provider (2026-12-24). Found while building 134: codes only reach the development outbox, and
 production refuses that. So on a real Server nobody recovers an Account by emailed code, nobody opens a share link that
 is limited to email addresses, and an email address changes without a code.
 
