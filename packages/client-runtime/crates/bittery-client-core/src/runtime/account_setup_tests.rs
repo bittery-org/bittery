@@ -2,6 +2,8 @@
 //! checks real SRP proofs.
 use super::*;
 use crate::{replica::OperationKind, InvitationToken, SignupPlan};
+#[path = "credential_change_tests.rs"]
+mod credential_change;
 use bittery_crypto_core::{
     decrypt, decrypt_master_key, decrypt_vault_key_with_muk, derive_keys_from_master_key,
     derive_master_key, EncryptedData, WrappedVaultKeyData,
@@ -29,7 +31,29 @@ struct StoredUser {
     vault_keys: Vec<(String, String)>,
 }
 
-/// What happens to the next signup or password reset.
+impl StoredUser {
+    /// Accepts exactly the keys that depend on the master unlock key.
+    fn replace_vault_keys(&mut self, body: &Value) -> bool {
+        let sent: HashMap<_, _> = body["encryptedVaultKeys"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|key| (key["vaultId"].as_str().unwrap(), &key["encryptedVaultKey"]))
+            .collect();
+        let owned = || self.vault_keys.iter().filter(|(id, _)| id != SHARED_VAULT);
+        if sent.len() != owned().count() || !owned().all(|(id, _)| sent.contains_key(&**id)) {
+            return false;
+        }
+        for (id, key) in &mut self.vault_keys {
+            if let Some(new) = sent.get(&**id) {
+                *key = new.as_str().unwrap().to_owned();
+            }
+        }
+        true
+    }
+}
+
+/// What happens to the next signup, password reset or credential change.
 #[derive(Clone, Copy, PartialEq)]
 enum Fate {
     Answered,
@@ -38,6 +62,7 @@ enum Fate {
     DeliveredTwice,
     NeverArrived,
     AppliedThenOffline,
+    AnsweredThenOffline,
 }
 
 #[derive(Default)]
@@ -47,6 +72,11 @@ struct SetupState {
     recovery_token: Option<String>,
     requests: Vec<(String, Value)>,
     offline: bool,
+    /// The tokens that still open a Session.
+    sessions: Vec<String>,
+    items: Vec<Value>,
+    /// Another Device creates one of these right before each credential change arrives.
+    vaults_created_meanwhile: Vec<(String, String)>,
 }
 
 struct SetupServer {
@@ -71,7 +101,8 @@ impl SetupServer {
     }
 
     fn user(&self) -> StoredUser {
-        self.state.lock().unwrap().users[EMAIL].clone()
+        let state = self.state.lock().unwrap();
+        state.users.values().next().unwrap().clone()
     }
 
     fn sent(&self, path: &str) -> Vec<Value> {
@@ -86,6 +117,85 @@ impl SetupServer {
 
     fn all_sent(&self) -> String {
         format!("{:?}", self.state.lock().unwrap().requests)
+    }
+
+    /// `None` leaves the request to `answer`.
+    fn answer_with_session(
+        state: &mut SetupState,
+        path: &str,
+        body: &Value,
+        token: Option<&str>,
+    ) -> Option<(u16, Value)> {
+        let needs_session = ["users/me/", "sync/", "sessions/", "travel-mode"]
+            .iter()
+            .any(|route| path.starts_with(route));
+        if !needs_session {
+            return None;
+        }
+        let Some(token) = token.filter(|token| state.sessions.iter().any(|it| it == token)) else {
+            return Some((401, problem(401, "Session expired")));
+        };
+        let email = state.users.keys().next().unwrap().clone();
+        if let Some(query) = path.strip_prefix("sync/bootstrap?") {
+            let vaults: Vec<_> = state.users[&email]
+                .vault_keys
+                .iter()
+                .filter(|(id, _)| id != SHARED_VAULT)
+                .map(|(id, key)| {
+                    json!({
+                        "id": id, "name": "Personal", "vaultType": "personal", "icon": null,
+                        "imageUrl": null, "role": "owner", "encryptedVaultKey": key,
+                        "keyVersion": if id == ROTATED_VAULT { 4 } else { 1 },
+                        "keyRotationDue": false
+                    })
+                })
+                .collect();
+            let (phase, rows) = if query.contains("phase=vaults") {
+                ("vaults", vaults)
+            } else {
+                ("items", state.items.clone())
+            };
+            return Some((
+                200,
+                json!({
+                    "phase": phase, phase: rows, "hasMore": false, "nextCursor": null,
+                    "syncCursor": null
+                }),
+            ));
+        }
+        let change = path.strip_prefix("users/me/")?;
+        let text = |name: &str| body[name].as_str().unwrap().to_owned();
+        let mut user = state.users.remove(&email).unwrap();
+        if change == "recovery-key" {
+            user.encrypted_master_key = text("encryptedMasterKey");
+            state.users.insert(email, user);
+            return Some((200, json!({ "success": true })));
+        }
+        user.vault_keys.extend(state.vaults_created_meanwhile.pop());
+        if !user.replace_vault_keys(body) {
+            state.users.insert(email, user);
+            return Some((409, problem(409, "The Vault keys changed")));
+        }
+        user.srp_salt = text("srpSalt");
+        user.srp_verifier = text("srpVerifier");
+        user.encrypted_private_key = text("encryptedPrivateKey");
+        user.encrypted_master_key.clear();
+        let email = match change {
+            "email-changes" => text("newEmail"),
+            "secret-key-rotations" => {
+                user.secret_key_hint = text("secretKeyHint");
+                email
+            }
+            "password-changes" => email,
+            _ => return Some((503, json!({}))),
+        };
+        if change == "secret-key-rotations" {
+            state.sessions = vec![token.to_owned()];
+        } else {
+            state.sessions.clear();
+        }
+        state.users.insert(email, user);
+        Some((200, json!({ "success": true })))
     }
 
     fn answer(state: &mut SetupState, path: &str, body: &Value) -> (u16, Value) {
@@ -119,13 +229,15 @@ impl SetupServer {
                     })
                 })
                 .collect();
+            let token = format!("session-token-secret-{id}");
+            state.sessions.push(token.clone());
             return (
                 200,
                 json!({
                     "expiresAt": "2099-01-01T00:00:00Z",
                     "serverProof": session.proof,
                     "sessionId": "session-1",
-                    "token": "session-token-secret",
+                    "token": token,
                     "user": {
                         "id": user.id, "email": email, "name": user.name,
                         "publicKey": user.public_key,
@@ -133,20 +245,6 @@ impl SetupServer {
                         "secretKeyHint": user.secret_key_hint
                     },
                     "vaultKeys": { "hasMore": false, "items": vault_keys, "nextCursor": null }
-                }),
-            );
-        }
-        if let Some(query) = path.strip_prefix("sync/bootstrap?") {
-            let phase = if query.contains("phase=vaults") {
-                "vaults"
-            } else {
-                "items"
-            };
-            return (
-                200,
-                json!({
-                    "phase": phase, phase: [], "hasMore": false, "nextCursor": null,
-                    "syncCursor": null
                 }),
             );
         }
@@ -232,20 +330,20 @@ impl SetupServer {
                 )
             }
             "auth/recovery-sessions/reset-password" => {
-                if state.recovery_token.take() != Some(text("recoveryToken")) {
+                if state.recovery_token != Some(text("recoveryToken")) {
                     return (401, problem(401, "Invalid recovery session"));
                 }
                 let user = state.users.get_mut(EMAIL).unwrap();
+                user.vault_keys.extend(state.vaults_created_meanwhile.pop());
+                if !user.replace_vault_keys(body) {
+                    return (409, problem(409, "The Vault keys changed"));
+                }
+                state.recovery_token = None;
                 user.srp_salt = text("srpSalt");
                 user.srp_verifier = text("srpVerifier");
                 user.encrypted_private_key = text("encryptedPrivateKey");
                 user.encrypted_master_key = text("encryptedMasterKey");
                 user.secret_key_hint = text("secretKeyHint");
-                for key in body["encryptedVaultKeys"].as_array().unwrap() {
-                    let id = key["vaultId"].as_str().unwrap();
-                    let stored = user.vault_keys.iter_mut().find(|(known, _)| known == id);
-                    stored.unwrap().1 = key["encryptedVaultKey"].as_str().unwrap().to_owned();
-                }
                 (200, json!({}))
             }
             "travel-mode" => (
@@ -263,7 +361,11 @@ impl SetupServer {
 fn problem(status: u16, detail: &str) -> Value {
     json!({
         "type": "about:blank", "title": "Refused", "status": status, "detail": detail,
-        "instance": "/", "code": if status == 401 { "UNAUTHORIZED" } else { "BAD_REQUEST" },
+        "instance": "/", "code": match status {
+            401 => "UNAUTHORIZED",
+            409 => "CONFLICT",
+            _ => "BAD_REQUEST",
+        },
         "requestId": "request-1", "retryable": false
     })
 }
@@ -277,12 +379,22 @@ impl SerializedHttpExecutor for SetupServer {
         let path = url.split_once("/api/v1/").unwrap().1.to_owned();
         let bytes: Vec<u8> = serde_json::from_value(request["body"].clone()).unwrap();
         let body: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        let token = request["headers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find_map(|header| {
+                let bearer = header["value"].as_str()?.strip_prefix("Bearer ")?;
+                (header["name"] == "Authorization").then(|| bearer.to_owned())
+            });
         let mut state = self.state.lock().unwrap();
         if state.offline {
             return lost();
         }
         state.requests.push((path.clone(), body.clone()));
-        let submission = path == "auth/signups" || path.ends_with("/reset-password");
+        let submission = path == "auth/signups"
+            || path.ends_with("/reset-password")
+            || path.starts_with("users/me/");
         let fate = if submission {
             std::mem::replace(&mut *self.fate.lock().unwrap(), Fate::Answered)
         } else {
@@ -291,10 +403,15 @@ impl SerializedHttpExecutor for SetupServer {
         if fate == Fate::NeverArrived {
             return lost();
         }
-        let (mut status, mut answer) = Self::answer(&mut state, &path, &body);
+        let deliver = |state: &mut SetupState| {
+            Self::answer_with_session(state, &path, &body, token.as_deref())
+                .unwrap_or_else(|| Self::answer(state, &path, &body))
+        };
+        let (mut status, mut answer) = deliver(&mut state);
         if fate == Fate::DeliveredTwice {
-            (status, answer) = Self::answer(&mut state, &path, &body);
-            assert!(status >= 400);
+            (status, answer) = deliver(&mut state);
+        } else if fate == Fate::AnsweredThenOffline {
+            state.offline = true;
         } else if fate != Fate::Answered {
             state.offline = fate == Fate::AppliedThenOffline;
             return lost();
@@ -311,6 +428,7 @@ impl SerializedHttpExecutor for SetupServer {
 
 struct Device {
     runtime: Arc<Runtime>,
+    platform: Arc<InstallationPlatform>,
 }
 
 struct Kit {
@@ -320,8 +438,8 @@ struct Kit {
 
 impl Device {
     async fn new(server: &Arc<SetupServer>) -> Self {
-        let (runtime, _, _) = routing_harness(server.clone()).await;
-        Self { runtime }
+        let (runtime, _, platform) = routing_harness(server.clone()).await;
+        Self { runtime, platform }
     }
 
     async fn request(&self, request: RuntimeRequest) -> Result<RuntimeResponse, RuntimeError> {
@@ -431,7 +549,15 @@ fn open_as_the_person(user: &StoredUser, password: &str, kit: &Kit) -> [u8; 32] 
         .unwrap(),
         master_key
     );
-    let keys = derive_keys_from_master_key(&master_key, EMAIL).unwrap();
+    open_keys(user, EMAIL, password, &kit.secret_key)
+}
+
+/// The same without a Recovery Key.
+fn open_keys(user: &StoredUser, email: &str, password: &str, secret_key: &str) -> [u8; 32] {
+    let envelope = |json: &str| serde_json::from_str::<EncryptedData>(json).unwrap();
+    let master_key =
+        derive_master_key(password, secret_key, email, &current_kdf_profile()).unwrap();
+    let keys = derive_keys_from_master_key(&master_key, email).unwrap();
     let private_key = decrypt(
         &envelope(&user.encrypted_private_key),
         &keys.master_unlock_key,
@@ -453,7 +579,7 @@ fn open_as_the_person(user: &StoredUser, password: &str, kit: &Kit) -> [u8; 32] 
         );
         decrypt_vault_key_with_muk(encrypted, &keys.master_unlock_key, &wrapped.context).unwrap();
     }
-    assert_eq!(user.secret_key_hint, kit.secret_key[..9]);
+    assert_eq!(user.secret_key_hint, secret_key[..9]);
     keys.master_unlock_key
 }
 

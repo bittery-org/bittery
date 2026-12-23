@@ -325,7 +325,7 @@ impl Runtime {
         Arc::clone(&entry.1)
     }
 
-    fn require_setup_access(
+    pub(super) fn require_setup_access(
         &self,
         account_id: &AccountId,
     ) -> Result<ReplicaSnapshot, RuntimeError> {

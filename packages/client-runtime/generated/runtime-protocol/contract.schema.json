@@ -73,6 +73,13 @@
         "secretKeyHint"
       ]
     },
+    "AccountKeyKind": {
+      "type": "string",
+      "enum": [
+        "secretKey",
+        "recoveryKey"
+      ]
+    },
     "AccountStatus": {
       "type": "object",
       "properties": {
@@ -1041,6 +1048,71 @@
         "shareLinkId",
         "shareUrl",
         "expiresAt"
+      ]
+    },
+    "CredentialChange": {
+      "description": "The two keys are the ones that `PrepareAccountKey` created.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "newMasterPassword": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "masterPassword"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "newMasterPassword"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "newEmail": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "email"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "newEmail"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "secretKey"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "recoveryKey"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        }
       ]
     },
     "CreditCardItemData": {
@@ -4510,7 +4582,7 @@
           ]
         },
         {
-          "description": "Forgets a prepared signup or recovery. The Server keeps what it already applied.",
+          "description": "Forgets a prepared signup, recovery or key. The Server keeps what it already applied.",
           "type": "object",
           "properties": {
             "type": {
@@ -4521,6 +4593,58 @@
           "additionalProperties": false,
           "required": [
             "type"
+          ]
+        },
+        {
+          "description": "Creates the key that the next change of this kind will use, so that the person can save it\nbefore it counts. Nothing changes yet. Core answers with the key only here.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "currentMasterPassword": {
+              "type": "string"
+            },
+            "kind": {
+              "$ref": "#/$defs/AccountKeyKind"
+            },
+            "type": {
+              "type": "string",
+              "const": "prepareAccountKey"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "currentMasterPassword",
+            "kind"
+          ]
+        },
+        {
+          "description": "Changes how an unlocked Account is opened. Online only and never queued. `NotApplied` means that\nthe current credentials still sign in, and `OutcomeUnknown` that nobody could find out which\ncredentials do. Both can be repeated, also when the first attempt did arrive.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "change": {
+              "$ref": "#/$defs/CredentialChange"
+            },
+            "currentMasterPassword": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "changeCredentials"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "currentMasterPassword",
+            "change"
           ]
         },
         {
@@ -6664,6 +6788,69 @@
           "additionalProperties": false,
           "required": [
             "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "accountKeyPrepared"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "key"
+          ]
+        },
+        {
+          "description": "The current master password is wrong. Nothing changed.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "currentPasswordRejected"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "A new Vault still waits to be sent, and its key belongs to the current credentials. Nothing\nchanged.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "vaultCreationPending"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "The Server has the new credentials. Without `unlocked` this Device could not open the Account\nwith them and has locked it.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "credentialsChanged"
+            },
+            "unlocked": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "unlocked"
           ]
         },
         {

@@ -1,0 +1,617 @@
+//! Changes to an Account's credentials through `Runtime::request`, against the fake Server of the
+//! signup tests. It checks real SRP proofs, ends Sessions and compares the Vault keys it is sent.
+use super::super::shared_vault::items;
+use super::*;
+use crate::{AccountKeyKind, CredentialChange};
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
+
+const NEW_EMAIL: &str = "alice@new.example.com";
+const CHANGED: RuntimeResponse = RuntimeResponse::CredentialsChanged { unlocked: true };
+
+/// What signs in after a change.
+#[derive(Clone)]
+struct Person {
+    email: String,
+    password: String,
+    secret_key: String,
+}
+
+impl Person {
+    fn new(kit: &Kit) -> Self {
+        Self {
+            email: EMAIL.into(),
+            password: PASSWORD.into(),
+            secret_key: kit.secret_key.clone(),
+        }
+    }
+
+    fn master_unlock_key(&self, server: &SetupServer) -> [u8; 32] {
+        open_keys(
+            &server.user(),
+            &self.email,
+            &self.password,
+            &self.secret_key,
+        )
+    }
+
+    async fn sign_in(
+        &self,
+        server: &Arc<SetupServer>,
+    ) -> Result<(Device, AccountId), RuntimeError> {
+        let device = Device::new(server).await;
+        let signed_in = device
+            .request(RuntimeRequest::SignIn {
+                server_url: "https://vault.example.com".into(),
+                email: self.email.clone(),
+                master_password: self.password.clone(),
+                secret_key: self.secret_key.clone(),
+                insecure_transport_confirmed: false,
+            })
+            .await?;
+        let RuntimeResponse::SignedIn { account_id, .. } = signed_in else {
+            panic!("a sign-in must answer with the Account")
+        };
+        Ok((device, account_id))
+    }
+}
+
+impl SetupServer {
+    /// A Login in the first Vault, a Vault whose key was replaced, and one that somebody else owns.
+    fn fill(&self, person: &Person) {
+        let master_unlock_key = person.master_unlock_key(self);
+        let mut state = self.state.lock().unwrap();
+        let user = state.users.values_mut().next().unwrap();
+        let (vault_id, wrapped) = user.vault_keys[0].clone();
+        let context = VaultKeyWrapContext::new(&vault_id, &user.id, 1);
+        let vault_key = decrypt_vault_key_with_muk(&wrapped, &master_unlock_key, &context).unwrap();
+        let sealed = encrypt_with_aad(
+            &json!({ "title": "Bank", "username": "alice", "password": "item-secret" }).to_string(),
+            &vault_key,
+            &AadContext {
+                vault_id: vault_id.clone(),
+                entity_id: "item-1".into(),
+                entity_type: "item".into(),
+                version: 1,
+                user_id: user.id.clone(),
+            },
+        )
+        .unwrap();
+        let rotated = encrypt_vault_key_with_muk(
+            &generate_encryption_key(),
+            &master_unlock_key,
+            &VaultKeyWrapContext::new(ROTATED_VAULT, &user.id, 4),
+        );
+        user.vault_keys
+            .push((ROTATED_VAULT.into(), rotated.unwrap()));
+        user.vault_keys
+            .push((SHARED_VAULT.into(), "sealed-for-the-public-key".into()));
+        let item = json!({
+            "attachments": [], "category": "login", "createdAt": "2026-08-23T00:00:00Z",
+            "deletedAt": null, "encryptedByUserId": user.id, "encryptedData": sealed.ciphertext,
+            "encryptionAlgorithm": sealed.algorithm, "encryptionIv": sealed.iv,
+            "encryptionVersion": 1, "favorite": false, "id": "item-1", "lastModifiedBy": user.id,
+            "updatedAt": "2026-08-23T00:00:00Z", "vaultId": vault_id, "version": 1
+        });
+        state.items = vec![item];
+    }
+
+    fn create_vaults_meanwhile(&self, person: &Person, count: usize) {
+        let master_unlock_key = person.master_unlock_key(self);
+        let user_id = self.user().id;
+        self.state.lock().unwrap().vaults_created_meanwhile = (0..count)
+            .map(|index| {
+                let id = format!("meanwhile-{index}");
+                let wrapped = encrypt_vault_key_with_muk(
+                    &generate_encryption_key(),
+                    &master_unlock_key,
+                    &VaultKeyWrapContext::new(&id, &user_id, 1),
+                );
+                (id, wrapped.unwrap())
+            })
+            .collect();
+    }
+
+    fn submissions(&self) -> usize {
+        let state = self.state.lock().unwrap();
+        let changes = state.requests.iter();
+        changes
+            .filter(|(path, _)| path.starts_with("users/me/"))
+            .count()
+    }
+}
+
+/// An unlocked Account with content.
+async fn open_account() -> (Arc<SetupServer>, Device, AccountId, Kit, Person) {
+    let server = SetupServer::new();
+    let (_, kit, _) = Device::signed_up(&server).await;
+    let person = Person::new(&kit);
+    server.fill(&person);
+    let (device, account_id) = person.sign_in(&server).await.unwrap();
+    assert_eq!(items(&device.runtime, &account_id).len(), 1);
+    (server, device, account_id, kit, person)
+}
+
+impl Device {
+    async fn new_key(&self, account_id: &AccountId, kind: AccountKeyKind) -> String {
+        let prepared = self
+            .request(RuntimeRequest::PrepareAccountKey {
+                account_id: account_id.clone(),
+                current_master_password: PASSWORD.into(),
+                kind,
+            })
+            .await;
+        let RuntimeResponse::AccountKeyPrepared { key } = prepared.unwrap() else {
+            panic!("the key must be answered")
+        };
+        key.to_string()
+    }
+
+    async fn change(
+        &self,
+        account_id: &AccountId,
+        current_master_password: &str,
+        change: CredentialChange,
+    ) -> Result<RuntimeResponse, RuntimeError> {
+        self.request(RuntimeRequest::ChangeCredentials {
+            account_id: account_id.clone(),
+            current_master_password: current_master_password.into(),
+            change,
+        })
+        .await
+    }
+
+    async fn quick_unlock(
+        &self,
+        account_id: &AccountId,
+        password: &str,
+    ) -> Result<RuntimeResponse, RuntimeError> {
+        self.request(RuntimeRequest::QuickUnlock {
+            account_id: account_id.clone(),
+            master_password: password.into(),
+        })
+        .await
+    }
+
+    async fn lock(&self, account_id: &AccountId) {
+        self.request(RuntimeRequest::Lock {
+            account_id: account_id.clone(),
+        })
+        .await
+        .unwrap();
+    }
+
+    /// The three changes that replace the master unlock key, with what signs in after each.
+    async fn replacing_changes(
+        &self,
+        account_id: &AccountId,
+        person: &Person,
+        index: usize,
+    ) -> (CredentialChange, Person) {
+        let mut after = person.clone();
+        let change = match index {
+            0 => {
+                after.password = NEW_PASSWORD.into();
+                CredentialChange::MasterPassword {
+                    new_master_password: NEW_PASSWORD.into(),
+                }
+            }
+            1 => {
+                after.email = NEW_EMAIL.into();
+                CredentialChange::Email {
+                    new_email: " Alice@New.Example.com ".into(),
+                }
+            }
+            _ => {
+                after.secret_key = self.new_key(account_id, AccountKeyKind::SecretKey).await;
+                CredentialChange::SecretKey
+            }
+        };
+        (change, after)
+    }
+}
+
+#[tokio::test]
+async fn a_change_replaces_the_credentials_and_keeps_the_account_open() {
+    for index in 0..3 {
+        let (server, device, account_id, _, before) = open_account().await;
+        let incarnation = device
+            .runtime
+            .require_snapshot(&account_id)
+            .unwrap()
+            .incarnation;
+        let (change, after) = device.replacing_changes(&account_id, &before, index).await;
+
+        let changed = device.change(&account_id, PASSWORD, change).await.unwrap();
+
+        assert_eq!(changed, CHANGED);
+        assert_eq!(server.submissions(), 1);
+        after.master_unlock_key(&server);
+        assert_eq!(server.user().vault_keys[2].1, "sealed-for-the-public-key");
+        assert!(server.user().encrypted_master_key.is_empty());
+        let status = runtime_status(&device.runtime);
+        assert_eq!(status.accounts[0].access, AccountAccessState::Unlocked);
+        let identity = status.accounts[0].display_identity.clone().unwrap();
+        assert_eq!(identity.email, after.email);
+        assert_eq!(items(&device.runtime, &account_id).len(), 1);
+        let snapshot = device.runtime.require_snapshot(&account_id).unwrap();
+        assert_eq!(snapshot.incarnation, incarnation);
+
+        // This Device opens again with the master password alone, a new one with everything.
+        device.lock(&account_id).await;
+        device
+            .quick_unlock(&account_id, &after.password)
+            .await
+            .unwrap();
+        assert_eq!(items(&device.runtime, &account_id).len(), 1);
+        assert!(before.sign_in(&server).await.is_err());
+        let (other, other_account) = after.sign_in(&server).await.unwrap();
+        assert_eq!(items(&other.runtime, &other_account).len(), 1);
+    }
+}
+
+#[tokio::test]
+async fn a_new_recovery_key_replaces_only_the_old_one() {
+    let (server, device, account_id, kit, person) = open_account().await;
+    let before = server.user();
+    let recovery_key = device
+        .new_key(&account_id, AccountKeyKind::RecoveryKey)
+        .await;
+    assert_eq!(
+        server.user().encrypted_master_key,
+        before.encrypted_master_key
+    );
+
+    let changed = device
+        .change(&account_id, PASSWORD, CredentialChange::RecoveryKey)
+        .await;
+
+    assert_eq!(changed.unwrap(), CHANGED);
+    let user = server.user();
+    assert_eq!(user.srp_verifier, before.srp_verifier);
+    assert_eq!(user.vault_keys, before.vault_keys);
+    let sealed: EncryptedData = serde_json::from_str(&user.encrypted_master_key).unwrap();
+    assert!(decrypt_master_key(&sealed, &kit.recovery_key, EMAIL).is_err());
+    open_as_the_person(
+        &user,
+        PASSWORD,
+        &Kit {
+            secret_key: person.secret_key,
+            recovery_key,
+        },
+    );
+    assert_eq!(items(&device.runtime, &account_id).len(), 1);
+}
+
+#[tokio::test]
+async fn a_wrong_master_password_changes_nothing() {
+    let (server, device, account_id, _, person) = open_account().await;
+    let before = server.user();
+    let rejected = device
+        .request(RuntimeRequest::PrepareAccountKey {
+            account_id: account_id.clone(),
+            current_master_password: "wrong".into(),
+            kind: AccountKeyKind::SecretKey,
+        })
+        .await;
+    assert_eq!(rejected.unwrap(), RuntimeResponse::CurrentPasswordRejected);
+    for index in 0..3 {
+        let (change, _) = device.replacing_changes(&account_id, &person, index).await;
+        let rejected = device.change(&account_id, "wrong", change).await.unwrap();
+        assert_eq!(rejected, RuntimeResponse::CurrentPasswordRejected);
+    }
+    device
+        .new_key(&account_id, AccountKeyKind::RecoveryKey)
+        .await;
+    let rejected = device
+        .change(&account_id, "wrong", CredentialChange::RecoveryKey)
+        .await;
+    assert_eq!(rejected.unwrap(), RuntimeResponse::CurrentPasswordRejected);
+
+    assert_eq!(server.submissions(), 0);
+    assert_eq!(server.user().srp_verifier, before.srp_verifier);
+    assert_eq!(items(&device.runtime, &account_id).len(), 1);
+}
+
+#[tokio::test]
+async fn a_lost_reply_is_settled_by_signing_in() {
+    for (index, fate, expected) in [
+        (0, Fate::AppliedReplyLost, None),
+        (1, Fate::AppliedReplyLost, None),
+        (2, Fate::AppliedReplyLost, None),
+        (0, Fate::DeliveredTwice, None),
+        (0, Fate::NeverArrived, Some(RuntimeErrorCode::NotApplied)),
+        (1, Fate::NeverArrived, Some(RuntimeErrorCode::NotApplied)),
+        (2, Fate::NeverArrived, Some(RuntimeErrorCode::NotApplied)),
+        (
+            0,
+            Fate::AppliedThenOffline,
+            Some(RuntimeErrorCode::OutcomeUnknown),
+        ),
+        (
+            2,
+            Fate::AppliedThenOffline,
+            Some(RuntimeErrorCode::OutcomeUnknown),
+        ),
+    ] {
+        let (server, device, account_id, _, before) = open_account().await;
+        let (change, after) = device.replacing_changes(&account_id, &before, index).await;
+        server.next_submission(fate);
+
+        let result = device.change(&account_id, PASSWORD, change.clone()).await;
+
+        assert_eq!(result.as_ref().err().map(|error| error.code), expected);
+        if fate == Fate::NeverArrived {
+            before.master_unlock_key(&server);
+        }
+        if expected.is_some() {
+            // The Account stays open, and the same change can be repeated in both cases.
+            assert_eq!(device.access(), [AccountAccessState::Unlocked]);
+            server.set_offline(false);
+            let repeated = device.change(&account_id, PASSWORD, change).await;
+            assert_eq!(repeated.unwrap(), CHANGED);
+        }
+        after.master_unlock_key(&server);
+        assert_eq!(items(&device.runtime, &account_id).len(), 1);
+    }
+}
+
+/// The Server confirmed the change, so this Device must not go on with the old credentials.
+#[tokio::test]
+async fn a_change_that_cannot_open_the_account_ends_in_a_quick_unlock() {
+    for index in 0..3 {
+        let (server, device, account_id, _, before) = open_account().await;
+        let (change, after) = device.replacing_changes(&account_id, &before, index).await;
+        server.next_submission(Fate::AnsweredThenOffline);
+
+        let changed = device.change(&account_id, PASSWORD, change).await.unwrap();
+
+        assert_eq!(
+            changed,
+            RuntimeResponse::CredentialsChanged { unlocked: false }
+        );
+        assert_eq!(device.access(), [AccountAccessState::Locked]);
+        server.set_offline(false);
+        device
+            .quick_unlock(&account_id, &after.password)
+            .await
+            .unwrap();
+        assert_eq!(items(&device.runtime, &account_id).len(), 1);
+    }
+}
+
+#[tokio::test]
+async fn a_vault_created_during_a_recovery_stays_readable() {
+    let (server, _, _, kit, person) = open_account().await;
+    server.create_vaults_meanwhile(&person, 1);
+    let device = Device::new(&server).await;
+    device.verify(CODE).await;
+    let recovered = device.recover(&kit.recovery_key).await.unwrap();
+    let RuntimeResponse::AccountRecovered { secret_key, .. } = recovered else {
+        panic!("the recovery must succeed")
+    };
+    assert_eq!(server.user().vault_keys.len(), 4);
+    let recovered = Person {
+        password: NEW_PASSWORD.into(),
+        secret_key: secret_key.to_string(),
+        ..person
+    };
+    recovered.master_unlock_key(&server);
+}
+
+#[tokio::test]
+async fn a_lost_reply_to_a_new_recovery_key_is_settled_by_storing_it_again() {
+    for (fate, expected) in [
+        (Fate::AppliedReplyLost, None),
+        (Fate::NeverArrived, None),
+        (
+            Fate::AppliedThenOffline,
+            Some(RuntimeErrorCode::OutcomeUnknown),
+        ),
+    ] {
+        let (server, device, account_id, kit, _) = open_account().await;
+        let recovery_key = device
+            .new_key(&account_id, AccountKeyKind::RecoveryKey)
+            .await;
+        server.next_submission(fate);
+        let change = || device.change(&account_id, PASSWORD, CredentialChange::RecoveryKey);
+
+        let result = change().await;
+
+        assert_eq!(result.as_ref().err().map(|error| error.code), expected);
+        if expected.is_some() {
+            server.set_offline(false);
+            assert_eq!(change().await.unwrap(), CHANGED);
+        }
+        let secret_key = kit.secret_key;
+        open_as_the_person(
+            &server.user(),
+            PASSWORD,
+            &Kit {
+                secret_key,
+                recovery_key,
+            },
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_vault_created_during_the_change_stays_readable() {
+    for index in 0..3 {
+        let (server, device, account_id, _, before) = open_account().await;
+        let (change, after) = device.replacing_changes(&account_id, &before, index).await;
+        server.create_vaults_meanwhile(&before, 1);
+
+        let changed = device.change(&account_id, PASSWORD, change).await.unwrap();
+
+        assert_eq!(changed, CHANGED);
+        assert_eq!(server.submissions(), 2);
+        assert_eq!(server.user().vault_keys.len(), 4);
+        // Opens every Vault key, the new one included.
+        after.master_unlock_key(&server);
+    }
+}
+
+#[tokio::test]
+async fn a_change_gives_up_when_the_vault_keys_keep_changing() {
+    let (server, device, account_id, _, person) = open_account().await;
+    server.create_vaults_meanwhile(&person, 3);
+    let (change, _) = device.replacing_changes(&account_id, &person, 0).await;
+
+    let error = device.change(&account_id, PASSWORD, change).await;
+
+    assert_eq!(error.unwrap_err().team_page_problem.unwrap().status, 409);
+    assert_eq!(server.submissions(), 3);
+    person.master_unlock_key(&server);
+    assert_eq!(device.access(), [AccountAccessState::Unlocked]);
+}
+
+#[tokio::test]
+async fn a_waiting_vault_creation_refuses_a_change_and_other_changes_survive_it() {
+    let (server, device, account_id, _, person) = open_account().await;
+    let before = device.runtime.require_snapshot(&account_id).unwrap();
+    let edit = crate::test_fixtures::test_operation("offline-edit", "item-1");
+    device
+        .runtime
+        .replica
+        .execute(GuardedCommitPlan::new(
+            account_id.clone(),
+            before.incarnation.clone(),
+            before.revision,
+            before.lock_epoch,
+            vec![PlanMutation::AcceptOperation(edit.clone())],
+        ))
+        .await
+        .unwrap();
+    let (change, after) = device.replacing_changes(&account_id, &person, 0).await;
+    assert_eq!(
+        device.change(&account_id, PASSWORD, change).await.unwrap(),
+        CHANGED
+    );
+    let snapshot = device.runtime.require_snapshot(&account_id).unwrap();
+    assert_eq!(snapshot.operations, [edit]);
+
+    device
+        .request(RuntimeRequest::CreateVault {
+            account_id: account_id.clone(),
+            name: "Made offline".into(),
+            vault_type: crate::CreateVaultType::Personal,
+            icon: "lock".into(),
+        })
+        .await
+        .unwrap();
+    let refused = device
+        .change(
+            &account_id,
+            NEW_PASSWORD,
+            CredentialChange::MasterPassword {
+                new_master_password: PASSWORD.into(),
+            },
+        )
+        .await;
+    assert_eq!(refused.unwrap(), RuntimeResponse::VaultCreationPending);
+    assert_eq!(server.submissions(), 1);
+    after.master_unlock_key(&server);
+}
+
+#[tokio::test]
+async fn another_device_opens_with_the_new_master_password() {
+    let (server, device, account_id, _, person) = open_account().await;
+    let (other, other_account) = person.sign_in(&server).await.unwrap();
+    let (change, _) = device.replacing_changes(&account_id, &person, 0).await;
+    device.change(&account_id, PASSWORD, change).await.unwrap();
+
+    let error = other
+        .runtime
+        .bootstrap_account(&other_account, RequestCancellation::new())
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, RuntimeErrorCode::AuthenticationRequired);
+    other.lock(&other_account).await;
+    assert!(other.quick_unlock(&other_account, PASSWORD).await.is_err());
+    other
+        .quick_unlock(&other_account, NEW_PASSWORD)
+        .await
+        .unwrap();
+    assert_eq!(items(&other.runtime, &other_account).len(), 1);
+}
+
+#[tokio::test]
+async fn no_secret_of_a_change_leaves_core_except_the_new_key() {
+    let (server, device, account_id, kit, person) = open_account().await;
+    let secret_key = device.new_key(&account_id, AccountKeyKind::SecretKey).await;
+    let changed = device
+        .change(&account_id, PASSWORD, CredentialChange::SecretKey)
+        .await
+        .unwrap();
+    let recovery_key = device
+        .new_key(&account_id, AccountKeyKind::RecoveryKey)
+        .await;
+    server.next_submission(Fate::AppliedThenOffline);
+    let unknown = device
+        .change(&account_id, PASSWORD, CredentialChange::RecoveryKey)
+        .await
+        .unwrap_err();
+    server.set_offline(false);
+    let request = RuntimeRequest::ChangeCredentials {
+        account_id: account_id.clone(),
+        current_master_password: PASSWORD.into(),
+        change: CredentialChange::MasterPassword {
+            new_master_password: NEW_PASSWORD.into(),
+        },
+    };
+    let prepared = RuntimeResponse::AccountKeyPrepared {
+        key: secret_key.as_str().into(),
+    };
+    let visible = format!(
+        "{} {} {request:?} {prepared:?} {changed:?} {unknown:?} {unknown}",
+        server.all_sent(),
+        serde_json::to_string(&runtime_status(&device.runtime)).unwrap(),
+    );
+    device.request(request).await.unwrap();
+
+    let stored: Vec<_> = device
+        .platform
+        .values
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|((_, key), value)| (key.clone(), value.clone()))
+        .collect();
+    let changed_person = Person {
+        password: NEW_PASSWORD.into(),
+        secret_key: secret_key.clone(),
+        ..person
+    };
+    let master_unlock_key = BASE64.encode(changed_person.master_unlock_key(&server));
+    for secret in [
+        &*kit.secret_key,
+        &*recovery_key,
+        &*master_unlock_key,
+        PASSWORD,
+        NEW_PASSWORD,
+        "PRIVATE KEY",
+        "encryptedMasterUnlockKey",
+    ] {
+        assert!(!visible.contains(secret));
+        assert!(stored.iter().all(|(_, value)| !value.contains(secret)));
+    }
+    assert!(!visible.contains(&secret_key));
+    for (key, value) in &stored {
+        assert_eq!(value.contains(&secret_key), key.ends_with(":quick-unlock"));
+    }
+}
+
+#[tokio::test]
+async fn lock_drops_a_prepared_key() {
+    let (server, device, account_id, _, _) = open_account().await;
+    device.new_key(&account_id, AccountKeyKind::SecretKey).await;
+    device.lock(&account_id).await;
+    assert!(!device.runtime.holds_account_setup());
+    let change = || device.change(&account_id, PASSWORD, CredentialChange::SecretKey);
+    let locked = change().await.unwrap_err();
+    assert_eq!(locked.code, RuntimeErrorCode::AuthenticationRequired);
+    device.quick_unlock(&account_id, PASSWORD).await.unwrap();
+    let missing = change().await.unwrap_err();
+    assert_eq!(missing.code, RuntimeErrorCode::AuthorityMissing);
+    assert_eq!(server.submissions(), 0);
+}

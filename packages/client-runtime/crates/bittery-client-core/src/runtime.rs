@@ -47,6 +47,7 @@ mod create_tests;
 mod create_vault;
 #[cfg(test)]
 mod create_vault_tests;
+mod credential_change;
 mod current_user;
 #[cfg(test)]
 mod current_user_tests;
@@ -1109,6 +1110,12 @@ impl Runtime {
         ) {
             return Box::pin(self.request_account_setup(request, cancellation)).await;
         }
+        if matches!(
+            &request,
+            RuntimeRequest::PrepareAccountKey { .. } | RuntimeRequest::ChangeCredentials { .. }
+        ) {
+            return Box::pin(self.request_credential_change(request, cancellation)).await;
+        }
         self.request_in_local_scope(request, cancellation, before_acceptance, accepted)
             .await
     }
@@ -1340,7 +1347,9 @@ impl Runtime {
             | RuntimeRequest::CompleteSignup { .. }
             | RuntimeRequest::VerifyRecovery { .. }
             | RuntimeRequest::RecoverAccount { .. }
-            | RuntimeRequest::DiscardAccountSetup => {
+            | RuntimeRequest::DiscardAccountSetup
+            | RuntimeRequest::PrepareAccountKey { .. }
+            | RuntimeRequest::ChangeCredentials { .. } => {
                 unreachable!("Signing in and up is handled before ordinary admission")
             }
             RuntimeRequest::LocalSecuritySettings { .. }
