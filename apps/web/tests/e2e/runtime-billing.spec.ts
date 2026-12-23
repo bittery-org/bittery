@@ -10,7 +10,7 @@ import {
 import { activateCloudPlan } from "../fixtures/billing";
 import { runE2eSql, sqlString } from "../fixtures/e2e-database";
 import { uiText } from "../fixtures/messages";
-import { gotoRoute } from "../fixtures/vault";
+import { gotoRoute, reloadRoute } from "../fixtures/vault";
 
 /**
  * Ticket 112: `/billing` after Runtime Sign-in. Plan, status and Attachment usage come
@@ -117,7 +117,7 @@ test("after Runtime Sign-in /billing reads through the Runtime and navigates to 
 	expect(checkoutBodies).toEqual([{ plan: "family" }]);
 
 	// Portal: the same, from a fresh document on the signed-in Device.
-	await gotoRoute(page, "/billing", heading);
+	await reloadRoute(page, "/billing", owner.password, heading);
 	await page
 		.getByRole("button", { name: uiText("billing_page_manage_stripe") })
 		.click();

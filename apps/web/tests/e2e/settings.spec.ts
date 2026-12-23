@@ -13,6 +13,7 @@ import {
 import { uiText, uiTextIn } from "../fixtures/messages";
 import {
 	gotoRoute,
+	reloadRoute,
 	toastWithText,
 	VAULT_READY_TIMEOUT_MS,
 } from "../fixtures/vault";
@@ -284,9 +285,10 @@ test("the devices tab lists every session, renames this one and revokes another"
 		const before = await rows.count();
 
 		await signIn(await second.newPage(), user);
-		await gotoRoute(
+		await reloadRoute(
 			page,
 			"/settings",
+			user.password,
 			page.getByTestId("settings-tab-account"),
 		);
 		await openSettingsTab(page, "devices");
@@ -408,7 +410,12 @@ test("the general tab switches theme and locale, and both survive a reload", asy
 	).toBe("de");
 
 	// Both preferences are device-bound, so a reload must not fall back to English.
-	await gotoRoute(page, "/settings", page.getByTestId("settings-tab-account"));
+	await reloadRoute(
+		page,
+		"/settings",
+		user.password,
+		page.getByTestId("settings-tab-account"),
+	);
 	await expect(html).toHaveAttribute("lang", "de");
 	await expect(html).toHaveClass(/\bdark\b/);
 	await expect(
@@ -471,7 +478,12 @@ test("the security tab reports the Recovery Key signup configured and stores an 
 	).toBe("1800000");
 
 	// Device-bound, so it has to survive a reload of the route.
-	await gotoRoute(page, "/settings", page.getByTestId("settings-tab-account"));
+	await reloadRoute(
+		page,
+		"/settings",
+		user.password,
+		page.getByTestId("settings-tab-account"),
+	);
 	await openSettingsTab(page, "security");
 	await expect(page.getByRole("tabpanel").getByRole("combobox")).toContainText(
 		uiText("settings_auto_lock_option_minutes_plural", { count: 30 }),
@@ -647,7 +659,12 @@ test("regenerating the Secret Key replaces the one a full sign-in needs", async 
 	expect(nextSecretKey).not.toBe(previousSecretKey);
 	user = { ...user, secretKey: nextSecretKey };
 
-	await gotoRoute(page, "/settings", page.getByTestId("settings-tab-account"));
+	await reloadRoute(
+		page,
+		"/settings",
+		user.password,
+		page.getByTestId("settings-tab-account"),
+	);
 	await expect(
 		page
 			.getByRole("tabpanel")

@@ -7,13 +7,12 @@ import {
 	type Browser,
 	test as base,
 	expect,
-	type Locator,
 	type Page,
 } from "@playwright/test";
 import { nanoid } from "nanoid";
 import { mailOutboxNow, waitForCode } from "./mail-outbox";
 import { uiText } from "./messages";
-import { gotoRoute } from "./vault";
+import { appShell, gotoRoute } from "./vault";
 
 /**
  * Test user credentials interface
@@ -135,11 +134,6 @@ const TEAM_PLAN_NAME = "Team";
  * expect timeout on a cold dev server.
  */
 const COLD_START_TIMEOUT_MS = 60000;
-
-/** The authed layout only exists once the account is unlocked. */
-function appShell(page: Page): Locator {
-	return page.locator("#app-scroll-area");
-}
 
 export async function waitForAppReady(page: Page): Promise<void> {
 	await expect(appShell(page)).toBeVisible({ timeout: COLD_START_TIMEOUT_MS });

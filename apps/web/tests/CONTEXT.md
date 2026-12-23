@@ -3,13 +3,20 @@
 Design context for `apps/web/tests` that is too long to live in a code comment.
 The fixtures reference this file; keep the two in sync.
 
+## A new document starts locked
+
+The Runtime keeps the keys in memory only, so every page load restores the
+Account locked. `gotoRoute` therefore navigates inside the running app once a
+page is signed in, and `reloadRoute` is for the tests that are about a new
+document: it loads one, unlocks, and continues to the route.
+
 ## `gotoRoute` retries the navigation
 
 The router code-splits every route, so a navigation fetches that route's chunk
 from the Vite dev server — and late in a long serial run that dev server
 occasionally never answers. The document still loads, so nothing throws: the
 router simply sits on an empty outlet until the test times out, which reads
-exactly like a product bug. Reloading re-issues those requests.
+exactly like a product bug. Navigating again re-issues those requests.
 
 The retries are bounded and the last attempt asserts unconditionally, so a route
 that genuinely never renders still fails — and says where the page ended up,

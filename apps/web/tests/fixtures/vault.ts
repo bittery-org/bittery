@@ -32,6 +32,11 @@ export type ItemCategory =
  */
 export const VAULT_READY_TIMEOUT_MS = 60000;
 
+/** The authed layout only exists once the account is unlocked. */
+export function appShell(page: Page): Locator {
+	return page.locator("#app-scroll-area");
+}
+
 /** The toast carrying this copy; `.first()` because one action can raise several. */
 export function toastWithText(page: Page, text: string): Locator {
 	return page.locator("[data-sonner-toast]").filter({ hasText: text }).first();
@@ -176,16 +181,28 @@ function recordRouteRetry(url: string): void {
 }
 
 /**
- * Navigate to a route and wait for the element that proves it rendered,
- * reloading in between if it does not. Retries are bounded and the last attempt
+ * Go to a route and wait for the element that proves it rendered, repeating the
+ * navigation in between if it does not. Retries are bounded and the last attempt
  * asserts; `E2E_STRICT_ROUTES=1` drops them. See `apps/web/tests/CONTEXT.md`.
+ *
+ * A signed-in page navigates inside the running app: the Runtime keeps the keys in
+ * memory only, so a new document would come back locked.
  */
 export async function gotoRoute(
 	page: Page,
 	url: string,
 	ready: Locator,
 ): Promise<void> {
-	await page.goto(url);
+	const signedIn = await appShell(page).isVisible();
+	const navigate = async () => {
+		if (signedIn) {
+			// The router listens to the History API.
+			await page.evaluate((to) => window.history.pushState(null, "", to), url);
+		} else {
+			await page.goto(url);
+		}
+	};
+	await navigate();
 
 	if (process.env.E2E_STRICT_ROUTES === "1") {
 		await expect(
@@ -206,13 +223,29 @@ export async function gotoRoute(
 			return;
 		}
 		recordRouteRetry(url);
-		await page.reload();
+		await navigate();
 	}
 
 	await expect(
 		ready,
 		`${url} never rendered; the page ended up at ${page.url()}`,
 	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+}
+
+/** Load a route as a new document, unlock the Account the way a person does, and continue there. */
+export async function reloadRoute(
+	page: Page,
+	url: string,
+	password: string,
+	ready: Locator,
+): Promise<void> {
+	await page.goto(url);
+	const input = page.locator("#password");
+	await expect(input).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+	await input.fill(password);
+	await input.press("Enter");
+	await expect(appShell(page)).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+	await gotoRoute(page, url, ready);
 }
 
 /** Open a Vault through the app, preserving the process-owned Runtime and its live keys. */
