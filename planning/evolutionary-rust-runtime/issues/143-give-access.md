@@ -3,8 +3,8 @@
 Status: ready-for-agent
 Blocked by: 142, and the word lists of 150
 Server: done. An Invitation names Vaults and carries no keys, and `listTeamMembers` has the public key of each person.
-Core: done. `createTeamInvitation` and `setTeamInvitationVaults` take the Vaults. `useRuntimeWaitingPeople` lists who
-waits for what, `useRuntimeGiveAccess` gives people Vaults and answers for each pair, `useRuntimeDismissWaitingVault` lets
+Core: done. `createTeamInvitation` and `setTeamInvitationVaults` take the Vaults. Who waits for what is
+`waitingVaults` of each Member in `useRuntimeTeamAdmin`, `useRuntimeGiveAccess` gives people Vaults and answers for each pair, `useRuntimeDismissWaitingVault` lets
 one go, `useRuntimeKeyWords` shows eight words, and `useRuntimeUpdateTeamMemberRole` changes the Team role.
 
 A new colleague gets twelve Vaults, a new customer gets three people. Today each of them is a dialog of its own, an
