@@ -68,7 +68,7 @@ struct UnlockView: View {
 				Text(.unlockAction)
 			}
 		}
-		.bitteryButton(.main, .wide, busy: model.unlock == .working ? .unlockBusy : nil)
+		.mainButton(busy: model.unlock == .working ? .unlockBusy : nil)
 		.disabled(model.isPaused)
 	}
 

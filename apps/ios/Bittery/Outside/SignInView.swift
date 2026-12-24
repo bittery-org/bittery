@@ -14,7 +14,7 @@ struct SignInView: View {
 
 	var body: some View {
 		NavigationStack(path: $model.steps) {
-			ServerStep(model: model, onLeave: onLeave)
+			ServerStep(model: model)
 				.navigationDestination(for: SignInStep.self) { step in
 					Group {
 						switch step {
@@ -24,9 +24,11 @@ struct SignInView: View {
 						case .password: PasswordStep(model: model)
 						}
 					}
-					.hiddenBar(canGoBack: !model.isWorking)
+					.navigationBarBackButtonHidden(model.isWorking)
 				}
-				.hiddenBar(canGoBack: true)
+				.toolbar {
+					if let onLeave { ToolbarItem(placement: .topBarLeading) { Button(action: onLeave) { Text(.cancel) } } }
+				}
 		}
 		.sensoryFeedback(.error, trigger: model.problem?.key) { _, now in now != nil }
 	}
@@ -66,7 +68,7 @@ private struct NextButton: View {
 
 	var body: some View {
 		Button { Task { await model.next() } } label: { Text(text) }
-			.bitteryButton(.main, .wide, busy: model.isWorking ? busy : nil)
+			.mainButton(busy: model.isWorking ? busy : nil)
 			.padding(.top, 12)
 	}
 }
@@ -74,7 +76,6 @@ private struct NextButton: View {
 /// The first question of an app that did not come from a Server: where is it?
 private struct ServerStep: View {
 	@Bindable var model: SignInModel
-	let onLeave: (() -> Void)?
 
 	var body: some View {
 		Step(step: .server, model: model, title: .serverStepTitle, text: .serverStepText) {
@@ -88,7 +89,6 @@ private struct ServerStep: View {
 			if model.needsConsent { PlainHttpConsent(isAllowed: $model.allowsPlainHttp).padding(.top, 12) }
 			NextButton(text: .outsideContinue, model: model, busy: .serverStepBusy)
 				.disabled(model.needsConsent && !model.allowsPlainHttp)
-			if let onLeave { QuietLink(.uiBack, action: onLeave).padding(.top, 4) }
 		}
 	}
 }
@@ -143,7 +143,7 @@ private struct SecretKeyStep: View {
 			KitPicture(begins: model.keyBegins).padding(.horizontal, -36).padding(.top, -24).padding(.bottom, 12)
 		} content: {
 			if model.secretKey.isEmpty {
-				scan(.kitScanSheet).bitteryButton(.main, .wide)
+				scan(.kitScanSheet).mainButton()
 				Text(.outsideOr).writing(.small).foregroundStyle(look.inkQuiet)
 					.frame(maxWidth: .infinity)
 					.padding(.vertical, 10)
@@ -160,15 +160,10 @@ private struct SecretKeyStep: View {
 			}
 			.padding(.top, 8)
 			Button { Task { await model.next() } } label: { Text(.outsideContinue) }
-				.bitteryButton(.main, .wide)
+				.mainButton()
 				.disabled(missing > 0)
 				.padding(.top, 8)
-			HStack {
-				QuietLink(.kitMissing) { isMissing = true }
-				Spacer()
-				QuietLink(.uiBack, action: model.back)
-			}
-			.padding(.top, 4)
+			QuietLink(.kitMissing) { isMissing = true }.padding(.top, 4)
 		}
 		.question(isPresented: $isScanning) {
 			CodeScanner { code in
@@ -233,7 +228,6 @@ private struct PasswordStep: View {
 				.onSubmit { Task { await model.next() } }
 				.disabled(model.isWorking)
 			NextButton(text: .signInAction, model: model, busy: .signInBusy)
-			QuietLink(.uiBack, action: model.back).disabled(model.isWorking).padding(.top, 4)
 		}
 	}
 }

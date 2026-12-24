@@ -1,14 +1,15 @@
 import SwiftUI
 
-/// The three places of the app, in the bar for the thumb.
+/// The places of the app, in the bar for the thumb.
 enum MainPlace: CaseIterable, Hashable {
-	case items, security, team
+	case items, security, team, search
 
 	var label: LocalizedStringResource {
 		switch self {
 		case .items: .items
 		case .security: .security
 		case .team: .navItemTeam
+		case .search: .search
 		}
 	}
 
@@ -17,6 +18,7 @@ enum MainPlace: CaseIterable, Hashable {
 		case .items: .lucideKeyRound
 		case .security: .lucideShield
 		case .team: .lucideUsers
+		case .search: .lucideSearch
 		}
 	}
 }
@@ -31,10 +33,26 @@ enum Place: Hashable {
 /// Where somebody is. It holds IDs and never what lies behind them.
 @MainActor @Observable
 final class Places {
-	var main = MainPlace.items { didSet { path = [] } }
-	var path: [Place] = []
+	var main = MainPlace.items
+	/// Each place keeps what is open in it.
+	private var paths: [MainPlace: [Place]] = [:]
 	/// Which Items stand on the first page.
-	var items = ItemPlace.everything { didSet { path = [] } }
+	private(set) var items = ItemPlace.everything
 
-	var openItem: String? { if case .item(let id)? = path.last { id } else { nil } }
+	subscript(main: MainPlace) -> [Place] {
+		get { paths[main] ?? [] }
+		set { paths[main] = newValue }
+	}
+
+	/// Goes to a list, wherever somebody is.
+	func show(_ items: ItemPlace) {
+		self.items = items
+		self[.items] = []
+		main = .items
+	}
+
+	/// Opens something where somebody is.
+	func open(_ place: Place) { if self[main].last != place { self[main].append(place) } }
+
+	func openItem(in main: MainPlace) -> String? { if case .item(let id)? = self[main].last { id } else { nil } }
 }

@@ -40,7 +40,7 @@ private struct ShownMessages: ViewModifier {
 				}
 				.padding(.horizontal, 16)
 				.frame(minHeight: 40)
-				.surface(RoundedRectangle(cornerRadius: 20), look.lift, look.shadowRaise)
+				.floating(.rect(cornerRadius: 20))
 				.padding(.horizontal, 16)
 				.padding(.bottom, 88)
 				.accessibilityHidden(true)

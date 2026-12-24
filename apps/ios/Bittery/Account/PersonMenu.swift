@@ -41,12 +41,18 @@ struct PersonMenu: View {
 				Button(role: .destructive, action: onLogOut) { Label { Text(.navMenuLogOut) } icon: { Image(.lucideLogOut) } }
 			}
 		} label: {
-			Avatar(
-				name: account.displayName, size: 44, writing: .small.with { $0.weight = 600 }, ground: look.lift,
-				layers: look.shadowFloat)
+			// The bar draws its own ground around it.
+			Text(verbatim: initials(of: account.displayName)).writing(.small.strong, upTo: .large)
 		}
 		.tint(look.ink)
-		.buttonStyle(PressedStyle())
 		.accessibilityLabel(Text(.navAccount(name: account.displayName)))
+	}
+}
+
+extension AccountStatus {
+	/// The name of the person, or the address if there is none.
+	var displayName: String {
+		guard let identity = displayIdentity else { return "" }
+		return identity.name.isEmpty ? identity.email : identity.name
 	}
 }

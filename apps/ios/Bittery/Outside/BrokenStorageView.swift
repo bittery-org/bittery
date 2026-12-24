@@ -54,7 +54,7 @@ struct BrokenStorageView: View {
 			Button(action: onRetry) {
 				Label { Text(.outsideSilentRetry) } icon: { Sign(.lucideRefreshCw, size: 16) }
 			}
-			.bitteryButton(.main, .wide)
+			.mainButton()
 			QuietLink(.localDataResetAction) { Task { await model.ask() } }.disabled(model.isWorking).padding(.top, 4)
 			if model.losing == nil, model.hasFailed { Problem(.localDataResetInspectFailed) }
 		}

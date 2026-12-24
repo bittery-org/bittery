@@ -12,10 +12,14 @@ The same phone version of the new design. The behaviour is that of iOS:
 
 - **An open Item grows out of its row** with the zoom transition of the system. So it follows the finger on the way back,
   which the card of the Web cannot do.
-- **Bars, buttons and fields are drawn by the app**, without Liquid Glass, because the prototype has its own surfaces. Swiping
-  back, sheets, text selection and menus are those of the system.
+- **The frame is that of iOS**: the bar at the bottom with the search beside it, the bars at the top, sheets, menus and swiping
+  back are the parts of the system. On iOS 26 they are Liquid Glass, on iOS 18 they look as there. What only the newer one can
+  do is in `Components/Modern.swift` and nowhere else.
+- **What stands in the frame is ours**: signs, letters, colours, rows, fields. It lies on solid ground and never on glass. The
+  bars have a hard edge, so that nobody reads through them what was scrolled away, and above an open Item they are solid.
+- **The cover in the app switcher and every page before unlocking stay solid**, whatever the system does around them.
 - Targets are at least 44 pt high. Text follows Dynamic Type up to the accessibility sizes; the letters in an avatar and the
-  words in the bar at the bottom stop earlier, because they have a fixed place.
+  words in the bars stop earlier, because they have a fixed place.
 - The language is chosen in the settings of iOS, where every app has it. Bittery's own settings lead there.
 
 ## 2. Project
