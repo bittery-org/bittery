@@ -20,6 +20,7 @@ mod new_password;
 #[cfg(feature = "mobile")]
 mod password_rating;
 mod random;
+mod vault_icon;
 mod words;
 #[cfg(feature = "binding-test-harness")]
 #[doc(hidden)]

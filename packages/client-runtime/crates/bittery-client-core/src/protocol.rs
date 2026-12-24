@@ -375,6 +375,8 @@ pub enum RuntimeRequest {
         keep: VersionToKeep,
         guard: ItemEditGuard,
     },
+    /// The sign that suits a new Vault with this name. Needs no Account.
+    SuggestVaultIcon { name: String },
     /// Looks whether a Bittery answers at what somebody typed as its address.
     FindServer {
         address: String,
@@ -1263,6 +1265,7 @@ impl fmt::Debug for RuntimeRequest {
             }
             Self::SearchItems { .. } => formatter.write_str("SearchItems([redacted])"),
             Self::ReadItemValue { .. } => formatter.write_str("ReadItemValue([redacted])"),
+            Self::SuggestVaultIcon { .. } => formatter.write_str("SuggestVaultIcon([redacted])"),
             Self::CountTwins { .. } => formatter.write_str("CountTwins([redacted])"),
             Self::SuggestItemValues { .. } => formatter.write_str("SuggestItemValues([redacted])"),
             Self::ReadTotpLink { .. } => formatter.write_str("ReadTotpLink([redacted])"),
@@ -1455,6 +1458,7 @@ impl RuntimeRequest {
             | Self::ReadSecretKeyHint { .. }
             | Self::PrepareSignup
             | Self::MakePassword { .. }
+            | Self::SuggestVaultIcon { .. }
             | Self::WriteEmergencyKit { .. }
             | Self::ReadEmergencyKit { .. }
             | Self::CompleteSignup { .. }
@@ -2878,6 +2882,9 @@ pub enum RuntimeResponse {
     },
     ItemValuesSuggested {
         suggestions: ItemSuggestions,
+    },
+    VaultIconSuggested {
+        icon: String,
     },
     TwinsCounted {
         #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]

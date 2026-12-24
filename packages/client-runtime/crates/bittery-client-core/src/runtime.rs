@@ -504,6 +504,9 @@ impl Runtime {
             request @ (Request::LocalSecuritySettings { .. }
             | Request::SetInactivityTimeout { .. }
             | Request::RecordActivity { .. }) => self.request_local_security(request).await,
+            Request::SuggestVaultIcon { name } => Ok(RuntimeResponse::VaultIconSuggested {
+                icon: crate::vault_icon::icon_for(&name).into(),
+            }),
             Request::MakePassword { recipe } => match crate::new_password::make(recipe) {
                 Some(made) => Ok(RuntimeResponse::PasswordMade { made }),
                 None => Err(startup_invariant("no password is made like this")),
