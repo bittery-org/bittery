@@ -1,11 +1,13 @@
-import type {
-	CreditCardFieldType,
-	DetectedCreditCardForm,
-	DetectedIdentityForm,
-	IdentityFieldType,
-} from "../lib/field-detection";
+import type { FieldValue } from "../lib/field-detection/purpose";
 
-export type CredentialFieldType = "username" | "email" | "password" | "otp";
+export type CredentialFieldType = "username" | "password" | "otp";
+
+export type CreditCardFieldType = Extract<FieldValue, `card${string}`>;
+
+export type IdentityFieldType = Exclude<
+	FieldValue,
+	CreditCardFieldType | "username" | "currentPassword" | "newPassword" | "code"
+>;
 
 interface BaseAutofillField {
 	input: HTMLInputElement;
@@ -14,8 +16,6 @@ interface BaseAutofillField {
 	messageHandler?: (event: MessageEvent) => void;
 	inputHandler?: (event: Event) => void;
 	repositionCleanup?: () => void;
-	confidence?: number;
-	shadowRoot?: ShadowRoot;
 	hasItems?: boolean;
 }
 
@@ -25,12 +25,10 @@ export interface CredentialField extends BaseAutofillField {
 
 export interface CreditCardField extends BaseAutofillField {
 	type: CreditCardFieldType;
-	formGroup?: DetectedCreditCardForm;
 }
 
 export interface IdentityField extends BaseAutofillField {
 	type: IdentityFieldType;
-	formGroup?: DetectedIdentityForm;
 }
 
 export type AutofillField = CredentialField | CreditCardField | IdentityField;

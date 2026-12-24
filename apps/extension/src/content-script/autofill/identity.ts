@@ -1,7 +1,8 @@
 import type { DecryptedItem } from "@bittery/shared/types";
 import { sendMessage } from "../../lib/messaging";
+import { fillInput } from "../recognized";
 import { contentState } from "../state";
-import type { IdentityField } from "../types";
+import type { IdentityField, IdentityFieldType } from "../types";
 import { hideAutofillOverlay } from "./credential";
 import { hideCreditCardAutofillOverlay } from "./credit-card";
 import { hideFieldIcon, showFieldIcon } from "./icon";
@@ -167,172 +168,25 @@ async function handleIdentityAutofillSelect(
 
 	contentState.isAutofilling = true;
 
-	const formGroup = field.formGroup;
-
-	const fillField = (input: HTMLInputElement, value: string) => {
-		if (!value) return;
-
-		input.value = value;
-		input.dispatchEvent(new Event("input", { bubbles: true }));
-		input.dispatchEvent(new Event("change", { bubbles: true }));
-
-		applyAutofillHighlight(input);
-	};
-
 	const address = item.addresses?.[0];
-	const phoneNumber = item.phoneNumbers?.[0];
-
-	switch (field.type) {
-		case "firstName":
-			if (item.firstName) fillField(field.input, item.firstName);
-			break;
-		case "lastName":
-			if (item.lastName) fillField(field.input, item.lastName);
-			break;
-		case "email":
-			if (item.email) fillField(field.input, item.email);
-			break;
-		case "phone":
-			if (phoneNumber?.number) fillField(field.input, phoneNumber.number);
-			break;
-		case "street":
-			if (address?.street) fillField(field.input, address.street);
-			break;
-		case "city":
-			if (address?.city) fillField(field.input, address.city);
-			break;
-		case "state":
-			if (address?.state) fillField(field.input, address.state);
-			break;
-		case "postalCode":
-			if (address?.zip) fillField(field.input, address.zip);
-			break;
-		case "country":
-			if (address?.country) fillField(field.input, address.country);
-			break;
-		case "dateOfBirth":
-			if (item.dateOfBirth) fillField(field.input, item.dateOfBirth);
-			break;
-	}
-
-	if (formGroup) {
-		if (
-			formGroup.firstNameField &&
-			formGroup.firstNameField.element !== field.input &&
-			item.firstName
-		) {
-			fillField(formGroup.firstNameField.element, item.firstName);
-		}
-
-		if (
-			formGroup.lastNameField &&
-			formGroup.lastNameField.element !== field.input &&
-			item.lastName
-		) {
-			fillField(formGroup.lastNameField.element, item.lastName);
-		}
-
-		if (
-			formGroup.emailField &&
-			formGroup.emailField.element !== field.input &&
-			item.email
-		) {
-			fillField(formGroup.emailField.element, item.email);
-		}
-
-		if (
-			formGroup.phoneField &&
-			formGroup.phoneField.element !== field.input &&
-			phoneNumber?.number
-		) {
-			fillField(formGroup.phoneField.element, phoneNumber.number);
-		}
-
-		if (address) {
-			if (
-				formGroup.streetField &&
-				formGroup.streetField.element !== field.input &&
-				address.street
-			) {
-				fillField(formGroup.streetField.element, address.street);
-			}
-			if (
-				formGroup.cityField &&
-				formGroup.cityField.element !== field.input &&
-				address.city
-			) {
-				fillField(formGroup.cityField.element, address.city);
-			}
-			if (
-				formGroup.stateField &&
-				formGroup.stateField.element !== field.input &&
-				address.state
-			) {
-				fillField(formGroup.stateField.element, address.state);
-			}
-			if (
-				formGroup.postalCodeField &&
-				formGroup.postalCodeField.element !== field.input &&
-				address.zip
-			) {
-				fillField(formGroup.postalCodeField.element, address.zip);
-			}
-			if (
-				formGroup.countryField &&
-				formGroup.countryField.element !== field.input &&
-				address.country
-			) {
-				fillField(formGroup.countryField.element, address.country);
-			}
-		}
-
-		if (
-			formGroup.dateOfBirthField &&
-			formGroup.dateOfBirthField.element !== field.input &&
-			item.dateOfBirth
-		) {
-			fillField(formGroup.dateOfBirthField.element, item.dateOfBirth);
-		}
-	} else {
-		for (const [input, identityField] of contentState.detectedIdentityFields) {
-			if (input === field.input) continue;
-
-			const inputForm = input.closest("form");
-			if (inputForm !== (field.input.closest("form") || null)) continue;
-
-			switch (identityField.type) {
-				case "firstName":
-					if (item.firstName) fillField(input, item.firstName);
-					break;
-				case "lastName":
-					if (item.lastName) fillField(input, item.lastName);
-					break;
-				case "email":
-					if (item.email) fillField(input, item.email);
-					break;
-				case "phone":
-					if (phoneNumber?.number) fillField(input, phoneNumber.number);
-					break;
-				case "street":
-					if (address?.street) fillField(input, address.street);
-					break;
-				case "city":
-					if (address?.city) fillField(input, address.city);
-					break;
-				case "state":
-					if (address?.state) fillField(input, address.state);
-					break;
-				case "postalCode":
-					if (address?.zip) fillField(input, address.zip);
-					break;
-				case "country":
-					if (address?.country) fillField(input, address.country);
-					break;
-				case "dateOfBirth":
-					if (item.dateOfBirth) fillField(input, item.dateOfBirth);
-					break;
-			}
-		}
+	const values: Record<IdentityFieldType, string | undefined> = {
+		name: [item.firstName, item.lastName].filter(Boolean).join(" "),
+		firstName: item.firstName,
+		lastName: item.lastName,
+		email: item.email,
+		phone: item.phoneNumbers?.[0]?.number,
+		street: address?.street,
+		city: address?.city,
+		state: address?.state,
+		postalCode: address?.zip,
+		country: address?.country,
+		dateOfBirth: item.dateOfBirth,
+	};
+	for (const { input, type } of contentState.detectedIdentityFields.values()) {
+		const value = values[type];
+		if (input.form !== field.input.form || !value) continue;
+		fillInput(input, value);
+		applyAutofillHighlight(input);
 	}
 
 	setTimeout(() => {

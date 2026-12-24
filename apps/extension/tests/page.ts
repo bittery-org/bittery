@@ -1,0 +1,31 @@
+import { JSDOM } from "jsdom";
+
+const { window } = new JSDOM("", { url: "https://example.com/" });
+
+for (const name of [
+	"document",
+	"HTMLElement",
+	"HTMLInputElement",
+	"MutationObserver",
+	"ShadowRoot",
+	"Event",
+	"getComputedStyle",
+] as const) {
+	Object.defineProperty(globalThis, name, {
+		configurable: true,
+		value: window[name],
+	});
+}
+Object.assign(globalThis, { window });
+
+// jsdom has no layout. The pages set sizes and places only in their style attributes.
+window.Element.prototype.getBoundingClientRect = function (this: Element) {
+	const { width, height, left } = (this as HTMLElement).style;
+	const size = (value: string) => (value ? Number.parseFloat(value) : 100);
+	const x = Number.parseFloat(left || "0");
+	return new window.DOMRect(x, 0, size(width), size(height)) as DOMRect;
+};
+
+export function openPage(html: string): void {
+	window.document.body.innerHTML = html;
+}

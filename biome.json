@@ -32,7 +32,8 @@
 			"!**/paraglide",
 			"!**/project.inlang",
 			"!packages/crypto/core/wasm-index.generated.ts",
-			"!apps/web/src/lib/import/__tests__/fixtures"
+			"!apps/web/src/lib/import/__tests__/fixtures",
+			"!apps/extension/tests/lib/forms"
 		]
 	},
 	"formatter": {

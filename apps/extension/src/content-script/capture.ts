@@ -1,16 +1,8 @@
-import {
-	detectFieldType,
-	getAllInputs,
-	isFieldVisible,
-} from "../lib/field-detection";
+import type { FieldValue } from "../lib/field-detection/purpose";
 import { sendMessage } from "../lib/messaging";
 import { showSavePrompt } from "./save-prompt";
 import { contentState, FORM_SUBMISSION_DEBOUNCE_MS } from "./state";
-import type {
-	CapturedCredentials,
-	CredentialField,
-	PendingRequest,
-} from "./types";
+import type { CapturedCredentials, PendingRequest } from "./types";
 
 const recentFormSubmissions = new WeakMap<HTMLFormElement, number>();
 const pendingAjaxRequests = new Map<string, PendingRequest>();
@@ -73,165 +65,28 @@ export function attachFormSubmitListeners(form: HTMLFormElement) {
 function captureCredentials(
 	form?: HTMLFormElement,
 ): CapturedCredentials | null {
-	// Determine the scope to search for fields
-	const searchScope = form || document;
+	const typed = Array.from(contentState.recognized).filter(
+		([input]) => input.value && (!form || input.form === form),
+	);
+	const find = (wanted: FieldValue) =>
+		typed.find(([, { value }]) => value === wanted)?.[0];
 
-	// Find password field - prioritize detected fields, then search the form/document
-	let passwordField: HTMLInputElement | undefined;
-	let passwordValue = "";
-
-	// First, check our detected fields for password fields in this form
-	// Sort by confidence if available
-	const passwordCandidates: Array<{
-		input: HTMLInputElement;
-		field: CredentialField;
-	}> = [];
-
-	for (const [input, field] of contentState.detectedFields) {
-		if (field.type === "password" && input.value) {
-			// If we have a form, ensure the field is within this form
-			if (!form || input.closest("form") === form) {
-				passwordCandidates.push({ input, field });
-			}
-		}
-	}
-
-	// Sort by confidence and visibility
-	if (passwordCandidates.length > 0) {
-		passwordCandidates.sort((a, b) => {
-			// Prefer visible fields
-			const aVisible = isFieldVisible(a.input);
-			const bVisible = isFieldVisible(b.input);
-			if (aVisible && !bVisible) return -1;
-			if (!aVisible && bVisible) return 1;
-			// Then by confidence
-			return (b.field.confidence || 0) - (a.field.confidence || 0);
-		});
-		const firstCandidate = passwordCandidates[0];
-		if (firstCandidate) {
-			passwordField = firstCandidate.input;
-			passwordValue = passwordField.value;
-		}
-	}
-
-	// Fallback: search for password fields in the scope (including Shadow DOM)
-	if (!passwordField) {
-		const allInputs = getAllInputs(
-			searchScope instanceof Document ? searchScope : document,
-		);
-		const passwordFields = allInputs
-			.filter(({ input }) => input.type === "password" && input.value)
-			.filter(
-				({ input }) =>
-					!form || input.closest("form") === form || !input.closest("form"),
-			);
-
-		if (passwordFields.length > 0) {
-			// Prefer visible fields
-			const visibleField = passwordFields.find(({ input }) =>
-				isFieldVisible(input),
-			);
-			const firstPasswordField = passwordFields[0];
-			passwordField = visibleField?.input || firstPasswordField?.input;
-			passwordValue = passwordField?.value || "";
-		}
-	}
-
-	// If no password found, we can't capture credentials
-	if (!passwordValue || !passwordField) {
-		return null;
-	}
-
-	// Find username/email field
-	let usernameField: HTMLInputElement | undefined;
-	let usernameValue = "";
-
-	// First, check our detected fields for username/email fields in this form
-	// Sort by confidence if available
-	const usernameCandidates: Array<{
-		input: HTMLInputElement;
-		field: CredentialField;
-	}> = [];
-
-	for (const [input, field] of contentState.detectedFields) {
-		if ((field.type === "username" || field.type === "email") && input.value) {
-			// If we have a form, ensure the field is within this form
-			if (!form || input.closest("form") === form) {
-				usernameCandidates.push({ input, field });
-			}
-		}
-	}
-
-	// Sort by confidence and visibility
-	if (usernameCandidates.length > 0) {
-		usernameCandidates.sort((a, b) => {
-			// Prefer visible fields
-			const aVisible = isFieldVisible(a.input);
-			const bVisible = isFieldVisible(b.input);
-			if (aVisible && !bVisible) return -1;
-			if (!aVisible && bVisible) return 1;
-			// Then by confidence
-			return (b.field.confidence || 0) - (a.field.confidence || 0);
-		});
-		const firstUsernameCandidate = usernameCandidates[0];
-		if (firstUsernameCandidate) {
-			usernameField = firstUsernameCandidate.input;
-			usernameValue = usernameField.value;
-		}
-	}
-
-	// Fallback: search for username/email fields in the scope (including Shadow DOM)
-	if (!usernameField) {
-		const allInputs = getAllInputs(
-			searchScope instanceof Document ? searchScope : document,
-		);
-
-		const candidateFields = allInputs.filter(({ input }) => {
-			// Exclude password fields and empty fields
-			if (input.type === "password" || !input.value) return false;
-
-			// If we have a form, ensure the field is within this form
-			if (form && input.closest("form") !== form && input.closest("form")) {
-				return false;
-			}
-
-			// Use enhanced field type detection
-			const { type, confidence } = detectFieldType(input);
-
-			// Check if it looks like a username/email field with sufficient confidence
-			if ((type === "username" || type === "email") && confidence >= 0.2) {
-				return true;
-			}
-
-			return false;
-		});
-
-		if (candidateFields.length > 0) {
-			// Prefer visible fields
-			const visibleField = candidateFields.find(({ input }) =>
-				isFieldVisible(input),
-			);
-			const firstCandidateField = candidateFields[0];
-			usernameField = visibleField?.input || firstCandidateField?.input;
-			usernameValue = usernameField?.value || "";
-		}
-	}
-
-	// If no username found, we might still want to capture just the password
-	// but for login forms, username is typically required
-	if (!usernameValue) {
-		// Still return null for now - we need both username and password
-		// This could be adjusted in the future if needed
-		return null;
-	}
+	// After a change the new password is the one to save.
+	const passwordField = find("newPassword") ?? find("currentPassword");
+	const usernameField =
+		find("username") ??
+		find("email") ??
+		// On its own page for the password a website repeats the user name where only we see it.
+		form?.querySelector<HTMLInputElement>('input[autocomplete~="username" i]');
+	if (!passwordField || !usernameField?.value) return null;
 
 	// Capture URL information
 	const url = window.location.href;
 	const hostname = window.location.hostname;
 
 	return {
-		username: usernameValue,
-		password: passwordValue,
+		username: usernameField.value,
+		password: passwordField.value,
 		url,
 		hostname,
 		usernameField,

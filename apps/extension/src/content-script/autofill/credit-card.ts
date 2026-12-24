@@ -1,7 +1,9 @@
+import { parseExpiryDate } from "@bittery/shared/credit-card";
 import type { DecryptedItem } from "@bittery/shared/types";
 import { sendMessage } from "../../lib/messaging";
+import { fillInput } from "../recognized";
 import { contentState } from "../state";
-import type { CreditCardField } from "../types";
+import type { CreditCardField, CreditCardFieldType } from "../types";
 import { hideAutofillOverlay } from "./credential";
 import { hideFieldIcon, showFieldIcon } from "./icon";
 import {
@@ -161,82 +163,28 @@ async function handleCreditCardAutofillSelect(
 
 	contentState.isAutofilling = true;
 
-	const formGroup = field.formGroup;
-
-	const fillField = (input: HTMLInputElement, value: string) => {
-		if (!value) return;
-
-		input.value = value;
-		input.dispatchEvent(new Event("input", { bubbles: true }));
-		input.dispatchEvent(new Event("change", { bubbles: true }));
-
-		applyAutofillHighlight(input);
+	const expiry = parseExpiryDate(item.expiryDate ?? "");
+	const values: Record<CreditCardFieldType, string | undefined> = {
+		cardNumber: item.cardNumber,
+		cardExpiry: item.expiryDate,
+		cardExpiryMonth: expiry?.month.toString().padStart(2, "0"),
+		cardExpiryYear: expiry?.year.toString(),
+		cardCvv: item.cvv,
+		cardName: item.cardholderName,
 	};
-
-	if (field.type === "cardNumber" && item.cardNumber) {
-		fillField(field.input, item.cardNumber);
-	} else if (field.type === "cardExpiry" && item.expiryDate) {
-		fillField(field.input, item.expiryDate);
-	} else if (field.type === "cardCvv" && item.cvv) {
-		fillField(field.input, item.cvv);
-	} else if (field.type === "cardName" && item.cardholderName) {
-		fillField(field.input, item.cardholderName);
-	}
-
-	if (formGroup) {
-		if (
-			formGroup.cardNumberField &&
-			formGroup.cardNumberField.element !== field.input &&
-			item.cardNumber
-		) {
-			fillField(formGroup.cardNumberField.element, item.cardNumber);
-		}
-
-		if (
-			formGroup.expiryField &&
-			formGroup.expiryField.element !== field.input &&
-			item.expiryDate
-		) {
-			fillField(formGroup.expiryField.element, item.expiryDate);
-		}
-
-		if (
-			formGroup.cvvField &&
-			formGroup.cvvField.element !== field.input &&
-			item.cvv
-		) {
-			fillField(formGroup.cvvField.element, item.cvv);
-		}
-
-		if (
-			formGroup.nameField &&
-			formGroup.nameField.element !== field.input &&
-			item.cardholderName
-		) {
-			fillField(formGroup.nameField.element, item.cardholderName);
-		}
-	} else {
-		for (const [input, ccField] of contentState.detectedCreditCardFields) {
-			if (input === field.input) continue;
-
-			const inputForm = input.closest("form");
-			if (inputForm !== (field.input.closest("form") || null)) continue;
-
-			switch (ccField.type) {
-				case "cardNumber":
-					if (item.cardNumber) fillField(input, item.cardNumber);
-					break;
-				case "cardExpiry":
-					if (item.expiryDate) fillField(input, item.expiryDate);
-					break;
-				case "cardCvv":
-					if (item.cvv) fillField(input, item.cvv);
-					break;
-				case "cardName":
-					if (item.cardholderName) fillField(input, item.cardholderName);
-					break;
-			}
-		}
+	for (const {
+		input,
+		type,
+	} of contentState.detectedCreditCardFields.values()) {
+		if (input.form !== field.input.form) continue;
+		// A field for two digits of the year gets the last two.
+		const value =
+			type === "cardExpiryYear" && input.maxLength === 2
+				? values[type]?.slice(-2)
+				: values[type];
+		if (!value) continue;
+		fillInput(input, value);
+		applyAutofillHighlight(input);
 	}
 
 	setTimeout(() => {
