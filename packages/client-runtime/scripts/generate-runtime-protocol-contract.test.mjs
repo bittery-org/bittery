@@ -42,32 +42,15 @@ test("generated Operations projections accept only the closed resolutions", () =
 	assert.equal(validateRuntimeProjection(projection("failed")), false);
 });
 
-test("Travel policy projections preserve an absent legacy receipt without making it optional", () => {
-	const projection = (policy) => ({
-		type: "travelMode",
-		value: {
-			accountId: "account",
-			revision: "0",
-			enforcement: "ready",
-			lastVerifiedPolicy: policy,
-		},
-	});
-	const policy = {
-		enabled: false,
-		hiddenVaultIds: [],
-		serverEnabledAtMs: null,
-		serverUpdatedAtMs: null,
-		verifiedAtMs: null,
-	};
-	assert.equal(validateRuntimeProjection(projection(policy)), true);
-	assert.equal(
-		validateRuntimeProjection(
-			projection({ ...policy, verifiedAtMs: "1700000000000" }),
-		),
-		true,
-	);
-	const { verifiedAtMs: _receipt, ...missing } = policy;
-	assert.equal(validateRuntimeProjection(projection(missing)), false);
+test("Travel mode says that it is on, and not which Vaults are missing", () => {
+	const isValid = (more) =>
+		validateRuntimeProjection({
+			type: "travelMode",
+			value: { accountId: "account", revision: "0", isOn: true, ...more },
+		});
+	assert.equal(isValid({}), true);
+	assert.equal(isValid({ hiddenVaultIds: [] }), false);
+	assert.equal(isValid({ stayingVaultIds: [] }), false);
 });
 
 test("generated Runtime protocol artifacts match the Rust contract", async () => {
