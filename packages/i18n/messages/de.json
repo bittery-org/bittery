@@ -1907,5 +1907,6 @@
 	"biometric_is_off": "{way} ist aus",
 	"biometric_not_set_up": "Richte {way} zuerst in den Einstellungen dieses Computers ein.",
 	"reentry_after": "Master-Passwort wieder verlangen nach",
-	"reentry_days": "{count} Tagen"
+	"reentry_days": "{count} Tagen",
+	"vault_first_name": "Privat"
 }

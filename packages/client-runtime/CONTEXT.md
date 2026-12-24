@@ -151,6 +151,10 @@ registry in `src/client/` puts both together: with many Vaults and people the Va
 somebody edits, and a copied password changes no Item at all. A Lock takes back what no host has read,
 and the frame after it is complete again.
 
+The list never holds the key of one-time codes. An Item says `hasTotp`, `ItemTotp` answers with the code of
+the moment, and only the form that shows or replaces the key asks for it (`ItemTotpKey`). An edit that says
+nothing about the key keeps it, and an empty one takes it away (`runtime/item_totp.rs`).
+
 A Favorite belongs to the person and not to the Item. Starring is accepted work like any other, but it
 names no version and raises none, so the edits before and after it do not notice it.
 

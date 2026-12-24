@@ -1,19 +1,13 @@
+import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { generateTotp } from "@bittery/shared/totp";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import type { SharedItemPayload } from "@bittery/shared/types";
+import {
+	useEffect,
+	useEffectEvent,
+	useState,
+	useSyncExternalStore,
+} from "react";
 import type { Item } from "./items-provider";
-
-/** What makes the codes of an Item. */
-type CodeKey = Pick<
-	Item,
-	"totpSecret" | "totpAlgorithm" | "totpDigits" | "totpPeriod"
->;
-
-export const codeOptions = (item: CodeKey) => ({
-	secret: item.totpSecret ?? "",
-	algorithm: item.totpAlgorithm,
-	digits: item.totpDigits,
-	period: item.totpPeriod,
-});
 
 const listeners = new Set<() => void>();
 let clock: ReturnType<typeof setInterval> | undefined;
@@ -44,25 +38,57 @@ export function useSecondsLeft(period = 30): number {
 }
 
 /** The code of an Item, in two halves that are easier to read. Nothing if its key is damaged. */
-export function useOneTimeCode(item: CodeKey): [string, string] | null {
-	const { secret, algorithm, digits, period = 30 } = codeOptions(item);
+export function useOneTimeCode(item: Item): [string, string] | null {
+	const runtime = useRuntimeClient();
+	const { accountId, id: itemId, totpPeriod, projection } = item;
+	return useRunningCode(
+		() => runtime.itemTotp({ accountId, itemId }),
+		// Another key makes other codes at once.
+		`${itemId}:${projection.updatedAt}`,
+		totpPeriod,
+	);
+}
+
+/** The same for an Item that somebody has shared. Whoever opens a link has no Core, only the key. */
+export function useSharedCode(
+	item: SharedItemPayload,
+): [string, string] | null {
+	const key = {
+		secret: item.totpSecret ?? "",
+		algorithm: item.totpAlgorithm,
+		digits: item.totpDigits,
+		period: item.totpPeriod,
+	};
+	return useRunningCode(
+		async () => (await generateTotp(key)).code,
+		JSON.stringify(key),
+		item.totpPeriod,
+	);
+}
+
+function useRunningCode(
+	make: () => Promise<string>,
+	of: string,
+	period = 30,
+): [string, string] | null {
 	const turn = useSyncExternalStore(
 		subscribe,
 		() => Math.floor(nowInSeconds() / period),
 		() => 0,
 	);
 	const [code, setCode] = useState<string | null>(null);
+	const makeNow = useEffectEvent(make);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: each turn of the clock has a new code
 	useEffect(() => {
 		let isShown = true;
-		generateTotp({ secret, algorithm, digits, period }).then(
-			(result) => isShown && setCode(result.code),
+		makeNow().then(
+			(made) => isShown && setCode(made),
 			() => isShown && setCode(null),
 		);
 		return () => {
 			isShown = false;
 		};
-	}, [secret, algorithm, digits, period, turn]);
+	}, [of, turn]);
 	if (code === null) return null;
 	const half = Math.ceil(code.length / 2);
 	return [code.slice(0, half), code.slice(half)];

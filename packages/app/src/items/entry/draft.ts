@@ -420,7 +420,8 @@ export function itemDataOf(
 		!isRemoved("totpSecret");
 	if (category === "login" && (hasCode || before.totpSecret !== undefined)) {
 		const of = (name: TextName) => (hasCode ? textOf(name) : undefined);
-		data.totpSecret = of("totpSecret");
+		// Without a word about it Core keeps the key, so an empty one takes it away.
+		data.totpSecret = of("totpSecret") ?? "";
 		data.totpIssuer = of("totpIssuer");
 		data.totpAccountName = of("totpAccountName");
 	}

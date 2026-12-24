@@ -16971,6 +16971,13 @@
               "string",
               "null"
             ]
+          },
+          "vaultName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the first Vault is called, in the language of the person."
           }
         },
         "additionalProperties": false

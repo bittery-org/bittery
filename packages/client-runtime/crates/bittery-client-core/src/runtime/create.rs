@@ -527,6 +527,14 @@ impl Runtime {
                     ));
                 }
                 let vault_key = sealing_key(state, source_vault, master_unlock_key)?;
+                if !private_update && rejected.is_none() {
+                    let stored =
+                        open_current(state, master_unlock_key, source_vault, item, content_key)?;
+                    let mut stored =
+                        super::item_content::decode_item_plaintext(&stored, &item.category)?;
+                    draft.settle_totp_key(&stored);
+                    stored.zeroize();
+                }
                 if let ItemDraft::Login(login) = draft.as_mut() {
                     if !private_update && !login.passkeys.is_empty() {
                         return Err(RuntimeError::new(

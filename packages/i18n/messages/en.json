@@ -1907,5 +1907,6 @@
 	"biometric_is_off": "{way} is off",
 	"biometric_not_set_up": "Set up {way} in the settings of this computer first.",
 	"reentry_after": "Ask for the master password again after",
-	"reentry_days": "{count} days"
+	"reentry_days": "{count} days",
+	"vault_first_name": "Private"
 }

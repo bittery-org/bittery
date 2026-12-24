@@ -986,6 +986,16 @@ export interface RuntimeClient {
 		input: DeleteAttachmentInput,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeAttachmentDeleted>;
+	/** The one-time code of this moment. */
+	itemTotp(
+		input: { accountId: string; itemId: string },
+		options?: RuntimeCallOptions,
+	): Promise<string>;
+	/** What makes the codes, for the form that shows or replaces it. Nothing else needs it. */
+	itemTotpKey(
+		input: { accountId: string; itemId: string },
+		options?: RuntimeCallOptions,
+	): Promise<string>;
 	downloadAttachment(
 		input: DownloadAttachmentInput,
 		options?: RuntimeCallOptions,
@@ -1786,6 +1796,22 @@ export function createRuntimeClient(
 				callOptions,
 			);
 			return { accountId, attachmentId };
+		},
+		async itemTotp(input, callOptions) {
+			const { code } = await call(
+				{ type: "itemTotp", ...input },
+				"itemTotp",
+				callOptions,
+			);
+			return code;
+		},
+		async itemTotpKey(input, callOptions) {
+			const { key } = await call(
+				{ type: "itemTotpKey", ...input },
+				"itemTotpKey",
+				callOptions,
+			);
+			return key;
 		},
 		async downloadAttachment(input, callOptions) {
 			const { file } = await exchange(

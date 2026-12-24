@@ -1,7 +1,8 @@
 import { errorText, isCancelled } from "@bittery/client-runtime/presentation";
+import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
 import { toast } from "@bittery/ui";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useLoss } from "../frame/leaving";
 import { draftOf } from "./entry/draft";
 import { EntryForm } from "./entry/entry-form";
@@ -11,6 +12,26 @@ import type { Item } from "./items-provider";
 
 /** The open card as a form. The words stay where they are, and fields appear around the values. */
 export function EditView({ item }: { item: Item }) {
+	const runtime = useRuntimeClient();
+	const [key, setKey] = useState<string | null>(null);
+	const { accountId, id: itemId, hasTotp } = item;
+	useEffect(() => {
+		if (!hasTotp) return;
+		let isOpen = true;
+		runtime.itemTotpKey({ accountId, itemId }).then(
+			(key) => isOpen && setKey(key),
+			// The form works without it. Core keeps the key that nobody has touched.
+			() => isOpen && setKey(""),
+		);
+		return () => {
+			isOpen = false;
+		};
+	}, [runtime, accountId, itemId, hasTotp]);
+	if (hasTotp && key === null) return null;
+	return <EditForm item={key ? { ...item, totpSecret: key } : item} />;
+}
+
+function EditForm({ item }: { item: Item }) {
 	const { m } = useI18n();
 	const { saveEdit, closeView } = useItemActions();
 	const [start] = useState(() =>

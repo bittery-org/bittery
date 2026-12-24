@@ -175,7 +175,7 @@ function LinkForm({ item }: { item: Item }) {
 				onCheckedChange={setIsNamed}
 				data-testid="share-name"
 			/>
-			{item.totpSecret && !isOnlyCode && (
+			{item.hasTotp && !isOnlyCode && (
 				<SwitchField
 					label={m.share_code()}
 					note={hasCode ? m.share_code_on() : m.share_code_off()}

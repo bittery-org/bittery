@@ -22,6 +22,7 @@ mod inactivity;
 mod install;
 mod invitations;
 mod item_content;
+mod item_totp;
 mod last_used;
 mod local_access;
 mod local_data;
@@ -79,6 +80,8 @@ mod import_tests;
 mod invitation_tests;
 #[cfg(test)]
 mod item_move_tests;
+#[cfg(test)]
+mod item_totp_tests;
 #[cfg(test)]
 mod last_used_tests;
 #[cfg(test)]
@@ -611,6 +614,8 @@ impl Runtime {
                 | RuntimeRequest::DownloadAttachment { .. }
                 | RuntimeRequest::RenameAttachment { .. }
                 | RuntimeRequest::ExportVaults { .. }
+                | RuntimeRequest::ItemTotp { .. }
+                | RuntimeRequest::ItemTotpKey { .. }
                 | RuntimeRequest::CreateShare { .. }
                 | RuntimeRequest::ListOwnShareLinks { .. }
                 | RuntimeRequest::AddVaultMember { .. }
@@ -644,6 +649,8 @@ impl Runtime {
         match request {
             Request::DeviceSetup { account_id } => self.device_setup(session, account_id).await,
             Request::ExportVaults { vault_ids, .. } => self.export_vaults(session, &vault_ids),
+            Request::ItemTotp { item_id, .. } => self.item_totp(session, &item_id),
+            Request::ItemTotpKey { item_id, .. } => self.item_totp_key(session, &item_id),
             Request::PrepareAccountKey {
                 account_id,
                 current_master_password,
