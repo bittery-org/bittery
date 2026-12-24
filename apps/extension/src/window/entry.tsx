@@ -10,6 +10,7 @@ import {
 	type Step,
 	stepLabel,
 	stepsOf,
+	useAttempt,
 	useCopy,
 	useItems,
 	useOneTimeCode,
@@ -17,6 +18,7 @@ import {
 	VaultSign,
 	websiteOf,
 } from "@bittery/app/for-extension";
+import type { LoginForPage } from "@bittery/client-runtime/client";
 import {
 	Button,
 	CopySign,
@@ -33,10 +35,14 @@ import {
 	IconExternalLink,
 	IconEye,
 	IconEyeOff,
+	IconTriangleAlert,
 } from "@bittery/ui/icons";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useI18n } from "@/providers/i18n-provider";
-import { openWebsite } from "./page";
+import { openWebsite, type PageBelow } from "./page";
+import { AddAddress, ForeignPage, NoEncryption } from "./warnings";
+
+type Fill = (item: Item, isForeign: boolean) => Promise<boolean>;
 
 /** An Item in a list. The open one shows its values in its own row. */
 export function Entry({
@@ -44,7 +50,9 @@ export function Entry({
 	query = "",
 	/** Instead of the Vault and the account: the address it was saved for. */
 	detail,
-	belongsHere = false,
+	login,
+	page,
+	onFill,
 	isOpen,
 	isChosen,
 	onToggle,
@@ -52,11 +60,15 @@ export function Entry({
 	item: Item;
 	query?: string;
 	detail?: ReactNode;
-	belongsHere?: boolean;
+	/** If it belongs to the page below the window. */
+	login?: LoginForPage;
+	page: PageBelow | null;
+	onFill: Fill;
 	isOpen: boolean;
 	isChosen: boolean;
 	onToggle: () => void;
 }) {
+	const { m } = useI18n();
 	const { vaultById } = useItems();
 	const vault = vaultById.get(item.vaultId);
 	const account = accountOf(item);
@@ -83,7 +95,12 @@ export function Entry({
 					className="absolute inset-0"
 				/>
 				<ItemTile item={item} />
-				<span className={cn("min-w-0 flex-1", !isOpen && "pr-15")}>
+				<span
+					className={cn(
+						"min-w-0 flex-1",
+						!isOpen && (login?.losesEncryption ? "pr-21" : "pr-15"),
+					)}
+				>
 					<span className="block truncate font-medium text-row leading-5">
 						<FoundText query={query}>{item.title}</FoundText>
 					</span>
@@ -107,6 +124,13 @@ export function Entry({
 						)}
 					</span>
 				</span>
+				{!isOpen && login?.losesEncryption && (
+					<IconTriangleAlert
+						role="img"
+						aria-label={m.window_http_title()}
+						className="absolute right-19 size-4 text-symbol"
+					/>
+				)}
 				{isOpen ? (
 					<IconChevronUp className="text-ink-quiet" />
 				) : (
@@ -115,28 +139,88 @@ export function Entry({
 					</span>
 				)}
 			</div>
-			{isOpen && <Open item={item} belongsHere={belongsHere} />}
+			{isOpen && <Open item={item} login={login} page={page} onFill={onFill} />}
 		</li>
 	);
 }
 
-function Open({ item, belongsHere }: { item: Item; belongsHere: boolean }) {
+function Open({
+	item,
+	login,
+	page,
+	onFill,
+}: {
+	item: Item;
+	login: LoginForPage | undefined;
+	page: PageBelow | null;
+	onFill: Fill;
+}) {
 	const { m } = useI18n();
 	const [isShown, setIsShown] = useState(false);
+	const [asksForeign, setAsksForeign] = useState(false);
+	/** The page that this Login was filled into, although it is not its own. */
+	const [filled, setFilled] = useState<PageBelow | null>(null);
+	const attempt = useAttempt();
+	const vault = useItems().vaultById.get(item.vaultId);
 	const steps = stepsOf(item);
-	const website = belongsHere ? null : websiteOf(item);
+	const website = login ? null : websiteOf(item);
+	const canFill = page?.hasFields === true && item.category === "login";
 	const toggle = () => setIsShown(!isShown);
+	const fill = (isForeign: boolean) =>
+		attempt.run(async () => {
+			if (!(await onFill(item, isForeign))) return;
+			// Only somebody who may change the Login is asked whether the address belongs to it.
+			if (isForeign && vault?.writable) setFilled(page);
+			else window.close();
+		});
+
+	if (filled && vault)
+		return <AddAddress item={item} page={filled} vault={vault} />;
+	if (asksForeign && page)
+		return (
+			<ForeignPage
+				item={item}
+				page={page}
+				isBusy={attempt.isRunning}
+				onBack={() => setAsksForeign(false)}
+				onFill={() => void fill(true)}
+			/>
+		);
 	return (
 		<div className="px-3 pt-1 pb-2">
-			{website && (
+			{login?.losesEncryption && <NoEncryption />}
+			{canFill && login && (
 				<Button
+					// Without encryption nothing is suggested.
+					variant={login.losesEncryption ? "normal" : "main"}
 					size="big"
-					onClick={() => openWebsite(website.href)}
+					disabled={attempt.isRunning}
+					onClick={() => void fill(false)}
 					className="mb-2.5 w-full"
 				>
-					<IconExternalLink />
-					{m.window_open_website()}
+					{m.window_fill()}
 				</Button>
+			)}
+			{website && (
+				<div className="mb-2.5 flex gap-1.5">
+					<Button
+						size="big"
+						onClick={() => openWebsite(website.href)}
+						className="flex-1"
+					>
+						<IconExternalLink />
+						{m.window_open_website()}
+					</Button>
+					{canFill && (
+						<Button
+							variant="quiet"
+							size="big"
+							onClick={() => setAsksForeign(true)}
+						>
+							{m.window_fill_here()}
+						</Button>
+					)}
+				</div>
 			)}
 			{steps.length > 0 && (
 				<ul className="overflow-hidden rounded-in bg-well shadow-well">

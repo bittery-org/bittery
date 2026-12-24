@@ -13,6 +13,8 @@ import {
 } from "@bittery/client-runtime/web";
 import { version } from "../../package.json";
 import { serveCallers } from "./callers";
+import { createClipboardDesk } from "./clipboard-desk";
+import { createFillDesk } from "./fill-desk";
 import { createPasskeyDesk } from "./passkey-desk";
 import type { OpenWindow } from "./wake";
 
@@ -58,8 +60,9 @@ const openWindow = async (tabId: number) =>
 	} satisfies OpenWindow)) === true;
 
 // This has to happen before the first wait: the service worker calls a loaded document ready.
-serveCallers(
-	chrome.runtime.onConnect,
+serveCallers(chrome.runtime.onConnect, {
 	runtime,
-	createPasskeyDesk(client, openWindow),
-);
+	passkeys: createPasskeyDesk(client, openWindow),
+	fill: createFillDesk(client),
+	clipboard: createClipboardDesk(),
+});

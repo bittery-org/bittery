@@ -22,7 +22,7 @@ pub use current_user::{CurrentUserData, EmergencyKit};
 pub use device_sessions::DeviceSession;
 pub use give_access::{GivenAccess, KeyWords, NamedVaultAccess, VaultAccess};
 pub use invitations::{InvitationAdminAction, InvitationToken};
-pub use logins::{LoginForPage, LoginsForPage, SimilarLogin};
+pub use logins::{LoginForPage, LoginValue, LoginValues, LoginsForPage, SimilarLogin};
 pub use my_invitations::{MyInvitationAction, MyTeamInvitation};
 pub use passkeys::{
     CreatedPasskey, NewPasskey, PasskeyAssertion, PasskeyChoice, PasskeyPlace, PasskeyUse,
@@ -606,6 +606,17 @@ pub enum RuntimeRequest {
     /// The Logins that belong to the page at `address`, in every open Account. The host takes it from
     /// the browser or the system. What a page may get still needs a choice of the person.
     FindLogins { address: String },
+    /// Hands out what a page has fields for, after a person chose this Login for it. The host takes
+    /// `address` from the browser or the system. `is_foreign` says that the person saw both addresses
+    /// and wants it all the same: without it only a Login that belongs to the page is filled in.
+    FillIn {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        item_id: String,
+        address: String,
+        wanted: Vec<LoginValue>,
+        is_foreign: bool,
+    },
     /// Says whether the website of this page belongs to a Login. It counts for everybody who sees the
     /// Login, and the other answer takes it back.
     SetLoginAddress {
@@ -1167,7 +1178,7 @@ impl fmt::Debug for RuntimeRequest {
                 .field("item_id", item_id)
                 .field("favorite", favorite)
                 .finish(),
-            Self::FindLogins { .. } | Self::SetLoginAddress { .. } => {
+            Self::FindLogins { .. } | Self::FillIn { .. } | Self::SetLoginAddress { .. } => {
                 formatter.write_str("LoginAddress([redacted])")
             }
             Self::FindPasskeys { .. }
@@ -1403,6 +1414,7 @@ impl RuntimeRequest {
             | Self::ImportItems { account_id, .. }
             | Self::UpdateItem { account_id, .. }
             | Self::RemovePasskey { account_id, .. }
+            | Self::FillIn { account_id, .. }
             | Self::SetLoginAddress { account_id, .. }
             | Self::UsePasskey { account_id, .. }
             | Self::CreatePasskey { account_id, .. }
@@ -2756,6 +2768,9 @@ pub enum RuntimeResponse {
     },
     /// This Device remembers it.
     Noted,
+    FilledIn {
+        values: LoginValues,
+    },
     LoginsFound {
         logins: LoginsForPage,
     },

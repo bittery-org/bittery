@@ -1,7 +1,7 @@
 # 151 — A copied password does not stay
 
 Status: ready-for-agent
-Blocked by: none for Desktop, 74 for the Extension
+Blocked by: none
 Desktop: done, tried on macOS; Windows and Linux still need a real machine (73). Every page says whether it copies a
 secret, and `copy_to_clipboard` in the Tauri process does the rest.
 
@@ -18,8 +18,8 @@ not land in.
 - It clears after 30 seconds and when the app quits, but only if nobody has copied something else since. The number of
   changes tells, so Bittery never reads the clipboard.
 
-**Extension:** the offscreen document of 74 copies and clears with the reason `CLIPBOARD`, so it works after the small
-window has closed. It cannot see whether something else was copied, so it clears in any case.
+**Extension:** done, and a browser test shows it. The offscreen document copies and clears with the reason `CLIPBOARD`, so
+it works after the small window has closed. It cannot see whether something else was copied, so it clears in any case.
 
 **The same everywhere:** passwords, codes, card numbers, PINs, keys and links are secret. User name, website, name and
 expiry date are not and stay. A clear is one timer: a new copy starts it again. No setting for the time.

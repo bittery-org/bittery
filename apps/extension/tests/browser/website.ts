@@ -41,6 +41,12 @@ document.querySelector("#use").onclick = () => run("/use", (json) =>
 if (settings.now) document.getElementById(settings.now).click();
 </script>`;
 
+const LOGIN = `<!doctype html><title>Sign in</title>
+<form action="/session"><h1>Sign in</h1>
+<label>User name <input name="user" autocomplete="username"></label>
+<label>Password <input name="password" type="password" autocomplete="current-password"></label>
+<button>Sign in</button></form>`;
+
 interface Known {
 	key: ReturnType<typeof createPublicKey>;
 }
@@ -147,7 +153,15 @@ export async function openWebsite(): Promise<Website> {
 		);
 		response.setHeader("content-type", "text/html");
 		response.end(
-			pathname === "/around" ? `<iframe src="/" width="400"></iframe>` : PAGE,
+			pathname === "/around"
+				? `<iframe src="/" width="400"></iframe>`
+				: pathname === "/login"
+					? LOGIN
+					: pathname === "/late-login"
+						? `<div id="here"></div><template>${LOGIN}</template><script>setTimeout(() => {
+	document.getElementById("here").append(document.querySelector("template").content);
+}, 1500)</script>`
+						: PAGE,
 		);
 	}).listen(0, "localhost");
 	await new Promise((resolve) => server.once("listening", resolve));
