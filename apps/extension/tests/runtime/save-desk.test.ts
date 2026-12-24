@@ -1,0 +1,213 @@
+import { expect, test } from "bun:test";
+import type { RuntimeClient } from "@bittery/client-runtime/client";
+import { createSaveDesk } from "../../src/runtime/save-desk";
+
+const origin = "https://kornblume.example";
+const typed = { userName: "mira", password: "typed secret" };
+const NEW = { type: "new", accountId: "a", vaultId: "home" };
+const VAULTS = [
+	{ vaultId: "home", name: "Private", role: "owner", members: [{}] },
+	{ vaultId: "read", name: "Read only", role: "read-only", members: [{}, {}] },
+	{ vaultId: "team", name: "Team", role: "member", members: [{}, {}, {}] },
+];
+const wait = (ms = 25) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function setUp(times = {}) {
+	const done: unknown[] = [];
+	const shownIn: number[] = [];
+	const asked: unknown[] = [];
+	const state = {
+		answer: NEW as object,
+		hasPasswordField: false,
+		isThere: true,
+		accounts: [{ accountId: "a", access: "unlocked" }],
+	};
+	let sessionChanged = () => {};
+	const client = {
+		session: () => ({
+			subscribe: (listener: () => void) => {
+				sessionChanged = listener;
+				return () => {};
+			},
+			getSnapshot: () => ({ state: "unlocked", accounts: state.accounts }),
+		}),
+		items: () => ({
+			subscribe: () => () => {},
+			getSnapshot: () => ({ state: "ready", value: { vaults: VAULTS } }),
+		}),
+		findWhatToSave: async (input: unknown) => {
+			asked.push(input);
+			return state.answer;
+		},
+		createItem: async (input: unknown) => done.push(input),
+		setLoginPassword: async (input: unknown) => done.push(input),
+	} as unknown as RuntimeClient;
+	const desk = createSaveDesk(
+		client,
+		{
+			look: async () =>
+				state.isThere
+					? {
+							address: `${origin}/account`,
+							hasPasswordField: state.hasPasswordField,
+						}
+					: null,
+			show: async (tabId) => shownIn.push(tabId),
+			activeAccount: () => "a",
+		},
+		{ lookEveryMs: 5, refusedAfterMs: 60, forgetAfterMs: 1_000, ...times },
+	);
+	const send = (login: unknown, from = origin, tabId = 7) => {
+		desk.serveWebsite(
+			{
+				disconnect: () => {},
+				onDisconnect: { addListener: () => {} },
+				onMessage: {
+					addListener: (listener: (message: unknown) => void) =>
+						listener(login),
+				},
+			} as unknown as chrome.runtime.Port,
+			{ origin: from, tabId },
+		);
+	};
+	return {
+		state,
+		desk,
+		done,
+		shownIn,
+		asked,
+		send,
+		signOut: () => {
+			state.accounts = [];
+			sessionChanged();
+		},
+	};
+}
+
+test("it asks once the page has gone on, and never says the password", async () => {
+	const { state, desk, done, shownIn, send } = setUp();
+	state.hasPasswordField = true;
+	send(typed);
+	await wait();
+	expect(desk.questionFor(7)).toBeUndefined();
+	state.hasPasswordField = false;
+	await wait();
+	expect(shownIn).toContain(7);
+	const question = desk.questionFor(7);
+	expect(question?.content).toEqual({
+		type: "save",
+		host: "kornblume.example",
+		userName: "mira",
+		places: [
+			{ accountId: "a", vaultId: "home", name: "Private", people: 1 },
+			{ accountId: "a", vaultId: "team", name: "Team", people: 3 },
+		],
+		suggested: 0,
+	});
+	expect(JSON.stringify(question?.content)).not.toContain("secret");
+	expect(desk.questionFor(8)).toBeUndefined();
+	await question?.answer({ type: "save", place: 1, title: "Kornblume" });
+	expect(done).toMatchObject([
+		{
+			accountId: "a",
+			vaultId: "team",
+			draft: {
+				data: {
+					title: "Kornblume",
+					url: origin,
+					username: "mira",
+					password: "typed secret",
+				},
+			},
+		},
+	]);
+	expect(desk.questionFor(7)).toBeUndefined();
+	expect(question?.isOver.aborted).toBe(true);
+});
+
+test("nothing is left after an answer, a refusal, some time or without the tab", async () => {
+	const said = setUp();
+	said.send(typed);
+	await wait();
+	await said.desk.questionFor(7)?.answer({ type: "notNow" });
+	await wait();
+	expect(said.desk.questionFor(7)).toBeUndefined();
+	expect(said.done).toEqual([]);
+
+	const refused = setUp();
+	refused.state.hasPasswordField = true;
+	refused.send(typed);
+	await wait(90);
+	refused.state.hasPasswordField = false;
+	await wait();
+	expect(refused.desk.questionFor(7)).toBeUndefined();
+
+	for (const end of [
+		async (it: ReturnType<typeof setUp>) => {
+			it.state.isThere = false;
+		},
+		async (it: ReturnType<typeof setUp>) => it.signOut(),
+		async () => wait(80),
+	]) {
+		const it = setUp({ forgetAfterMs: 70 });
+		it.send(typed);
+		await wait(20);
+		const question = it.desk.questionFor(7);
+		expect(question).toBeDefined();
+		await end(it);
+		await wait();
+		expect(it.desk.questionFor(7)).toBeUndefined();
+		expect(question?.isOver.aborted).toBe(true);
+	}
+});
+
+test("a name from the page before belongs to the password, but only on the same website", async () => {
+	const { asked, send } = setUp();
+	send({ userName: "mira", password: "" });
+	await wait();
+	expect(asked).toEqual([]);
+	send({ userName: "", password: "typed secret" });
+	await wait();
+	expect(asked[0]).toMatchObject({
+		typed: { address: origin, ...typed },
+		page: `${origin}/account`,
+		accountId: "a",
+	});
+	const other = setUp();
+	other.send({ userName: "mira", password: "" });
+	other.send({ userName: "", password: "x" }, "https://other.example");
+	await wait();
+	expect(other.asked[0]).toMatchObject({ typed: { userName: "" } });
+});
+
+test("on the way over another website it waits, and what fails can be tried again", async () => {
+	const { state, desk, send } = setUp();
+	state.answer = { type: "elsewhere" };
+	send(typed);
+	await wait();
+	expect(desk.questionFor(7)).toBeUndefined();
+	state.answer = { type: "locked" };
+	await wait();
+	expect(desk.questionFor(7)?.content).toMatchObject({ type: "saveLocked" });
+	state.answer = NEW;
+	await wait();
+	const question = desk.questionFor(7);
+	expect(question?.content.type).toBe("save");
+	const wrong = question?.answer({ type: "save", place: 9, title: "" });
+	await expect(wrong).rejects.toThrow();
+	expect(desk.questionFor(7)).toBe(question);
+});
+
+test("junk from a page is no login", async () => {
+	const { asked, send } = setUp();
+	for (const junk of [
+		null,
+		{},
+		{ userName: 1, password: "x" },
+		{ userName: "", password: "" },
+		{ userName: "mira", password: "x".repeat(2_000) },
+	])
+		send(junk);
+	await wait();
+	expect(asked).toEqual([]);
+});

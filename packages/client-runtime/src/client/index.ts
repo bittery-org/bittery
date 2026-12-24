@@ -26,6 +26,7 @@ import type {
 	TravelModeProjection,
 	VaultAccess,
 	VaultExport,
+	WhatToSave,
 	WritableVaultCatalogProjection,
 } from "../../generated/runtime-protocol/contract";
 import {
@@ -86,6 +87,7 @@ export type {
 	VaultExport,
 	VaultExportItem,
 	VaultMemberProjection,
+	WhatToSave,
 	WritableVaultCatalogProjection,
 	WritableVaultProjection,
 } from "../../generated/runtime-protocol/contract";
@@ -944,6 +946,16 @@ export interface RuntimeClient {
 		input: Omit<Extract<RuntimeRequest, { type: "fillIn" }>, "type">,
 		options?: RuntimeCallOptions,
 	): Promise<FilledValue[]>;
+	/** Whether to ask about what somebody typed into a website, now that `page` is open. */
+	findWhatToSave(
+		input: Omit<Extract<RuntimeRequest, { type: "findWhatToSave" }>, "type">,
+		options?: RuntimeCallOptions,
+	): Promise<WhatToSave>;
+	/** Another password for a Login. The old one stays with it. */
+	setLoginPassword(
+		input: Omit<Extract<RuntimeRequest, { type: "setLoginPassword" }>, "type">,
+		options?: RuntimeCallOptions,
+	): Promise<RuntimeAccepted>;
 	/** Adds the website of a page to a Login, for everybody who sees it, or takes it back. */
 	setLoginAddress(
 		input: Omit<Extract<RuntimeRequest, { type: "setLoginAddress" }>, "type">,
@@ -1777,6 +1789,16 @@ export function createRuntimeClient(
 			);
 			return values;
 		},
+		async findWhatToSave(input, callOptions) {
+			const { answer } = await call(
+				{ type: "findWhatToSave", ...input },
+				"whatToSave",
+				callOptions,
+			);
+			return answer;
+		},
+		setLoginPassword: (input, callOptions) =>
+			call({ type: "setLoginPassword", ...input }, "accepted", callOptions),
 		setLoginAddress: (input, callOptions) =>
 			call({ type: "setLoginAddress", ...input }, "accepted", callOptions),
 		async findPasskeys(input, callOptions) {

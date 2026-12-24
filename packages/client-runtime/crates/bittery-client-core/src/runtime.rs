@@ -648,6 +648,11 @@ impl Runtime {
                     .await
             }
             Request::FindLogins { address } => return self.find_logins(&address),
+            Request::FindWhatToSave {
+                typed,
+                page,
+                account_id,
+            } => return self.find_what_to_save(&typed, &page, account_id.as_ref()),
             Request::SearchItems {
                 account_id,
                 query,

@@ -1,7 +1,8 @@
 import type { FillKind } from "./fill-messages";
+import type { SaveAnswer } from "./save-messages";
 
-/** From the content script: somebody went into a field of this kind. */
-export type FromListPage = { type: "open"; kind: FillKind };
+/** From the content script: somebody went into a field of this kind, or there is a question for them. */
+export type FromListPage = { type: "open"; kind: FillKind | "question" };
 
 export type ToListPage =
 	/** There is something to show. Only the frame that knows `id` gets it. */
@@ -33,4 +34,5 @@ export type FromListFrame =
 	/** The place in `rows`. */
 	| { type: "choose"; row: number }
 	| { type: "openWindow" }
+	| { type: "answer"; answer: SaveAnswer }
 	| { type: "close" };
