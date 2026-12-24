@@ -13,7 +13,7 @@ use super::foreground_server::{
 use super::team_page::{team_details, team_members, TeamPageListKind};
 use super::*;
 use crate::{
-    auth_http::{TeamAdminMutationRoute, TeamPageHttpRoute},
+    auth_http::{AccountPageCommand, TeamAdminMutationRoute, TeamPageHttpRoute},
     protocol::{
         TeamAdminData, TeamMemberAccess, TeamMemberDevice, TeamMemberShareLink,
         TeamMemberShareLinkStatus, TeamMemberVaultAccess,
@@ -144,6 +144,21 @@ impl Runtime {
                 .await?;
                 Ok(RuntimeResponse::WaitingVaultDismissed { vault_id, user_id })
             }
+            RuntimeRequest::ReadServerAddress { .. } => {
+                let answer: server_contract::ServerAddressResponse = flow
+                    .read(TeamPageHttpRoute::ServerAddress)
+                    .await?
+                    .ok_or_else(|| invalid_answer("The Server named no address"))?;
+                Ok(RuntimeResponse::ServerAddress {
+                    address: answer.address.into(),
+                    share_links_open: answer.share_links_open,
+                })
+            }
+            RuntimeRequest::SetShareLinksOpen { open, .. } => {
+                flow.send(&AccountPageCommand::SetShareLinksOpen(open))
+                    .await?;
+                Ok(RuntimeResponse::ShareLinksOpenSet)
+            }
             RuntimeRequest::SendTestMail { .. } => {
                 let answer = flow.send(&SendTestMail).await?;
                 let outcome = answer
@@ -255,7 +270,7 @@ async fn read_team_admin(
     let members: Vec<server_contract::TeamMemberResponse> =
         flow.pages(&team.id, TeamPageListKind::Members).await?;
     Ok(TeamAdminData {
-        team: Some(team_details(details)),
+        team: Some(team_details(details, &flow.metadata)),
         members: team_members(&flow.expected, members),
     })
 }

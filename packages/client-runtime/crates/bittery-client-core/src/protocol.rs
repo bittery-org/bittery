@@ -286,6 +286,17 @@ pub enum RuntimeRequest {
         user_id: String,
         role: crate::server_contract::VaultRole,
     },
+    /// The whole address of the Server, and whether share links open without it. Online-only.
+    ReadServerAddress {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+    },
+    /// Only for administrators of the Server. Online-only.
+    SetShareLinksOpen {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        open: bool,
+    },
     /// Online-only. The Server takes the address of the admin who asks.
     SendTestMail {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
@@ -365,6 +376,9 @@ pub enum RuntimeRequest {
         guard: ItemEditGuard,
     },
     /// Looks whether a Bittery answers at what somebody typed as its address.
+    ///
+    /// Every `server_url` of a request may be the whole address with its secret part, and has to be when
+    /// the Server is closed without it.
     FindServer {
         address: String,
         /// The person allows plain HTTP to another computer.
@@ -982,6 +996,8 @@ impl fmt::Debug for RuntimeRequest {
             | Self::UpdateVaultMemberRole { account_id, .. }
             | Self::UpdateTeamMemberRole { account_id, .. }
             | Self::SendTestMail { account_id }
+            | Self::ReadServerAddress { account_id }
+            | Self::SetShareLinksOpen { account_id, .. }
             | Self::SetTeamImage { account_id, .. }
             | Self::RemoveTeamImage { account_id, .. }
             | Self::SetVaultImage { account_id, .. }
@@ -1036,11 +1052,8 @@ impl fmt::Debug for RuntimeRequest {
                 .finish(),
             Self::FindServer { .. } => formatter.write_str("FindServer([redacted])"),
             Self::ReadSecretKeyHint { .. } => formatter.write_str("ReadSecretKeyHint([redacted])"),
-            Self::SignIn {
-                server_url, email, ..
-            } => formatter
+            Self::SignIn { email, .. } => formatter
                 .debug_struct("SignIn")
-                .field("server_url", server_url)
                 .field("email", email)
                 .field("credentials", &"[redacted]")
                 .finish(),
@@ -1377,6 +1390,8 @@ impl RuntimeRequest {
             | Self::UpdateVaultMemberRole { account_id, .. }
             | Self::UpdateTeamMemberRole { account_id, .. }
             | Self::SendTestMail { account_id }
+            | Self::ReadServerAddress { account_id }
+            | Self::SetShareLinksOpen { account_id, .. }
             | Self::SetTeamImage { account_id, .. }
             | Self::RemoveTeamImage { account_id, .. }
             | Self::SetVaultImage { account_id, .. }
@@ -2479,8 +2494,9 @@ pub enum RuntimeResponse {
     },
     TeamInvitationCreated {
         invitation_id: String,
+        /// Everything that the person needs: the whole address of the Server and the token.
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        token: InvitationToken,
+        link: crate::SecretString,
     },
     TeamInvitationVaultsSet {
         invitation_id: String,
@@ -2493,7 +2509,7 @@ pub enum RuntimeResponse {
     TeamInvitationResent {
         invitation_id: String,
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        token: InvitationToken,
+        link: crate::SecretString,
     },
     TeamInvitationAdminUncertain {
         action: InvitationAdminAction,
@@ -2562,6 +2578,13 @@ pub enum RuntimeResponse {
     TeamUpdated {
         team_id: String,
     },
+    /// It has the secret part, so a page shows it only to somebody who asks for it.
+    ServerAddress {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        address: crate::SecretString,
+        share_links_open: bool,
+    },
+    ShareLinksOpenSet,
     /// How the test mail went.
     TestMail {
         outcome: crate::server_contract::TestMailOutcome,
@@ -3708,7 +3731,12 @@ pub struct AccountDisplayIdentity {
     pub name: String,
     pub team_name: Option<String>,
     pub team_avatar_url: Option<String>,
+    /// Without its secret part, so that it can be shown.
     pub server_url: String,
+    /// Behind the address of the sign of a website: `<server_url>/favicon/<host>?k=<picture_key>`. It
+    /// opens pictures and nothing else. Absent where a cookie does it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture_key: Option<String>,
     pub secret_key_hint: String,
 }
 
@@ -3721,6 +3749,9 @@ pub enum AccountWaitingReason {
     DeviceSignedOut,
     /// The person is not in the Team any more, so nothing of the Account is left here.
     RemovedFromTeam,
+    /// The Server wants the secret part of its address, which is a new one now. Everything here stays,
+    /// and a sign-in with the whole address goes on.
+    ServerClosed,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -3824,6 +3855,8 @@ pub enum RuntimeErrorCode {
     VersionEvidenceUnavailable,
     AuthorityMissing,
     AccessDenied,
+    /// The Server answers only people who have its whole address. It looked at nothing else.
+    ServerClosed,
     ReadOnly,
     /// The Server holds a newer key of the Vault. It changed nothing.
     VaultKeySuperseded,
@@ -3862,6 +3895,14 @@ impl RuntimeError {
             message: message.into(),
             team_page_problem: None,
         }
+    }
+
+    /// The Server refused the request before it looked at it, so it has certainly done nothing.
+    pub(crate) fn proves_nothing_was_done(&self) -> bool {
+        matches!(
+            self.code,
+            RuntimeErrorCode::RateLimited | RuntimeErrorCode::ServerClosed
+        )
     }
 }
 

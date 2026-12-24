@@ -86,7 +86,7 @@ impl Runtime {
         };
         metadata.name = name.to_owned();
         storage.store_account_metadata(&metadata).await?;
-        self.access().account(account_id).identity = Some(account_presentation(&metadata));
+        self.access().account(account_id).describe(&metadata);
         self.publish_change();
         Ok(())
     }

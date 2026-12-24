@@ -160,6 +160,9 @@ struct Session {
 }
 
 pub(super) const NEIGHBOUR: &str = "https://other.example.test";
+/// The secret parts of the two addresses. Neither Server answers without its own.
+pub(super) const DOOR: &str = "k7qm-x2pd-9rtw-h4vz-c3nb";
+pub(super) const NEIGHBOUR_DOOR: &str = "nnnn-eeee-gggg-hhhh-bbbb";
 pub(super) const SESSION_MS: u64 = 24 * 3_600_000;
 
 pub(super) struct ServerState {
@@ -196,6 +199,8 @@ pub(super) struct ServerState {
     events: Vec<Value>,
     pub(super) received: Vec<Received>,
     pub(super) offline: bool,
+    /// The secret part of its address.
+    pub(super) door: String,
     /// Accepted work gets no answer, everything else does.
     pub(super) writes_fail: bool,
     /// Decides, and drops the answer.
@@ -1122,6 +1127,9 @@ impl ServerState {
         if self.offline {
             return network_failure();
         }
+        if request.header("bittery-door") != Some(&self.door) {
+            return problem(403, "SERVER_CLOSED");
+        }
         if let Some((path, answer)) = &self.strange {
             if request.path.contains(path) {
                 return answer.clone();
@@ -1310,6 +1318,7 @@ impl TestServer {
                 events: Vec::new(),
                 received: Vec::new(),
                 offline: false,
+                door: DOOR.into(),
                 writes_fail: false,
                 lose_replies: 0,
                 lose_file_replies: 0,
@@ -1334,6 +1343,7 @@ impl TestServer {
     }
 
     pub(super) fn set_neighbour(&self, other: &Arc<TestServer>) {
+        other.state().door = NEIGHBOUR_DOOR.into();
         *self.neighbour.lock().unwrap() = Some(other.clone());
     }
 
@@ -1683,6 +1693,16 @@ impl SerializedHttpExecutor for TestServer {
         self.calls.fetch_add(1, Ordering::SeqCst);
         let request: Value = serde_json::from_str(&request).unwrap();
         let url = request["url"].as_str().unwrap_or_default();
+        let has_door = request.to_string().to_lowercase().contains("bittery-door");
+        if has_door && request["type"].is_null() {
+            assert!(
+                url.starts_with("https://vault.example.test/") || url.starts_with(NEIGHBOUR),
+                "the secret goes to {url}"
+            );
+        }
+        for secret in [DOOR, NEIGHBOUR_DOOR] {
+            assert!(!url.contains(secret), "the secret is in {url}");
+        }
         if url.starts_with("https://api.pwnedpasswords.com/") {
             return Ok(self.state().known_leaks(received(&request)).to_string());
         }
@@ -1692,7 +1712,9 @@ impl SerializedHttpExecutor for TestServer {
                 if state.offline {
                     return Ok(network_failure().to_string());
                 }
-                if state.session(&received(&request["request"])).is_none() {
+                let opening = received(&request["request"]);
+                let knows_door = opening.header("bittery-door") == Some(&state.door);
+                if !knows_door || state.session(&opening).is_none() {
                     return Ok(json!({
                         "type": "opened", "status": 401,
                         "headers": [{ "name": "content-type", "value": "application/problem+json" }]

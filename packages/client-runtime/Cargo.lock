@@ -214,6 +214,7 @@ dependencies = [
  "base64",
  "bittery-crypto-core",
  "hex",
+ "hmac",
  "idna",
  "js-sys",
  "p256",

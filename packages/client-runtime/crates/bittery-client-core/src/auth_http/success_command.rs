@@ -38,6 +38,8 @@ pub(crate) enum AccountPageCommand<'a> {
     ChangeName(&'a str),
     /// The person has shown that they have their Emergency Kit. The Server learns only that.
     RecordKitCheck,
+    /// Whether share links open without the secret part of the address.
+    SetShareLinksOpen(bool),
 }
 
 pub(crate) const MERGE_PATCH: &str = "application/merge-patch+json";
@@ -66,6 +68,16 @@ impl AuthHttpClient<'_> {
                 body: Some((
                     MERGE_PATCH,
                     serde_json::json!({ "name": name }).to_string().into_bytes(),
+                )),
+                response_bytes: 64 * 1024,
+                wording: &ACCOUNT_PAGE_WORDING,
+            },
+            AccountPageCommand::SetShareLinksOpen(open) => SuccessCommand {
+                method: HttpMethod::Put,
+                url: self.endpoint(&["api", "v1", "door", "share-links"])?,
+                body: Some((
+                    "application/json",
+                    serde_json::json!({ "open": open }).to_string().into_bytes(),
                 )),
                 response_bytes: 64 * 1024,
                 wording: &ACCOUNT_PAGE_WORDING,

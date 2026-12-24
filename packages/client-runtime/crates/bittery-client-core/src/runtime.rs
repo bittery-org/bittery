@@ -126,6 +126,8 @@ mod reseal_tests;
 #[cfg(test)]
 mod rotation_tests;
 #[cfg(test)]
+mod server_address_tests;
+#[cfg(test)]
 mod session_tests;
 #[cfg(test)]
 mod share_management_tests;
@@ -197,6 +199,7 @@ use crate::{
         AccountState, InMemoryReplica, OperationRecord, Replica, ReplicaPersistence,
         SerializedReplicaExecutor, SerializedReplicaPersistence,
     },
+    server_address::{open_picture, picture_key, whole_address, ServerAddress},
     AccountAccessState, AccountDisplayIdentity, AccountId, AccountWaitingReason, ItemProjection,
     ItemProjectionStatus, ObservationRequest, ObservationSink, OfflineStatus, RequestCancellation,
     RuntimeError, RuntimeErrorCode, RuntimeProjection, RuntimeRequest, RuntimeResponse,
@@ -415,6 +418,45 @@ impl Runtime {
         // Hosts compose many requests in one task, so the largest one must not fill their frames.
         let answer = Box::pin(self.handle(request, &mut file, &cancellation)).await;
         self.hand_over(answer, file, deliver)
+    }
+
+    /// The whole address of a Server when an Account on this Device knows its secret part, for whoever
+    /// has only the first half. A secret that somebody just typed counts more.
+    pub fn known_address(&self, address: &str) -> String {
+        self.known_address_in(&self.access(), address)
+    }
+
+    fn known_address_in(&self, access: &session::Access, address: &str) -> String {
+        let is_whole = |it: &ServerAddress| it.door.is_some();
+        let Some(typed) = ServerAddress::parse(address, true)
+            .ok()
+            .filter(|it| !is_whole(it))
+        else {
+            return address.to_owned();
+        };
+        let url = typed.url.as_str().trim_end_matches('/');
+        let mut accounts = access.accounts.values();
+        let door = accounts.find_map(|account| {
+            let server = account.identity.as_ref()?.server_url.as_str();
+            account.door.as_ref().filter(|_| server == url)
+        });
+        door.map_or_else(|| address.to_owned(), |door| whole_address(url, Some(door)))
+    }
+
+    /// The address of a picture as a request without a header can load it, when it comes from the Server
+    /// of an Account on this Device. For hosts that load pictures themselves.
+    pub fn picture_address(&self, address: String) -> String {
+        let access = self.access();
+        let mut picture = Some(address);
+        for identity in access
+            .accounts
+            .values()
+            .filter_map(|it| it.identity.as_ref())
+        {
+            let key = identity.picture_key.as_deref();
+            open_picture(&mut picture, &identity.server_url, key);
+        }
+        picture.unwrap_or_default()
     }
 
     /// What does not depend on the next Lock, and what only this Device takes part in.
@@ -942,12 +984,17 @@ impl From<Result<RuntimeResponse, RuntimeError>> for Answer {
 fn account_presentation(
     metadata: &crate::platform_storage::AccountMetadataDocument,
 ) -> AccountDisplayIdentity {
+    let picture_key = picture_key(metadata.door.as_ref());
+    let mut team_avatar_url = metadata.team_avatar_url.clone();
+    let server_url = &metadata.normalized_server_url;
+    open_picture(&mut team_avatar_url, server_url, picture_key.as_deref());
     AccountDisplayIdentity {
         email: metadata.email.clone(),
         name: metadata.name.clone(),
         team_name: metadata.team_name.clone(),
-        team_avatar_url: metadata.team_avatar_url.clone(),
-        server_url: metadata.normalized_server_url.clone(),
+        team_avatar_url,
+        server_url: server_url.clone(),
+        picture_key,
         secret_key_hint: metadata.secret_key_hint.clone(),
     }
 }

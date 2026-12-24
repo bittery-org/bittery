@@ -12,6 +12,7 @@ use crate::{
     },
     protocol::{AccountId, Incarnation},
     replica::TravelPolicy,
+    server_address::DoorSecret,
     RuntimeError, RuntimeErrorCode,
 };
 
@@ -108,6 +109,7 @@ impl Clock for SystemClock {
 struct ValidatedAuthentication {
     now_ms: u64,
     normalized_server_url: String,
+    door: Option<DoorSecret>,
     kdf_profile: bittery_crypto_core::KdfProfile,
     master_unlock_key: Zeroizing<[u8; MASTER_UNLOCK_KEY_BYTES]>,
     token: Zeroizing<String>,
@@ -165,6 +167,7 @@ fn validate_authenticated_session(
     Ok(ValidatedAuthentication {
         now_ms,
         normalized_server_url: verified.normalized_server_url,
+        door: verified.door,
         kdf_profile: verified.kdf_profile,
         master_unlock_key: verified.master_unlock_key,
         token: verified.token,
@@ -198,7 +201,7 @@ pub(crate) fn prepare_authenticated_installation(
         .then(|| seal_biometric_unlock(&account_id, &incarnation, &authenticated.master_unlock_key))
         .transpose()?;
     let secret_key = std::mem::take(&mut *evidence.secret_key);
-    let metadata = AccountMetadataDocument::new(
+    let mut metadata = AccountMetadataDocument::new(
         account_id.clone(),
         incarnation.clone(),
         authenticated.user.id.clone(),
@@ -213,6 +216,8 @@ pub(crate) fn prepare_authenticated_installation(
         evidence.insecure_transport_confirmed,
         authenticated.kdf_profile,
     )?;
+    // The Server has just let somebody in with it, so it counts from now on.
+    metadata.door = authenticated.door;
     let quick_unlock = QuickUnlockDocument::new(
         account_id.clone(),
         incarnation.clone(),
@@ -271,7 +276,7 @@ pub(crate) fn prepare_quick_unlock(
     } else {
         authenticated.user.name
     };
-    let updated_metadata = AccountMetadataDocument::new(
+    let mut updated_metadata = AccountMetadataDocument::new(
         account_id.clone(),
         incarnation.clone(),
         metadata.user_id,
@@ -290,6 +295,7 @@ pub(crate) fn prepare_quick_unlock(
         metadata.insecure_transport_confirmed,
         metadata.pinned_kdf_profile,
     )?;
+    updated_metadata.door = metadata.door;
     let updated_quick_unlock = quick_unlock.record_master_password_entry(authenticated.now_ms)?;
     // Another Device may have changed the credentials, and with them the master unlock key.
     let biometric_unlock = biometric_unlock
@@ -455,6 +461,7 @@ mod tests {
     fn verified() -> VerifiedAuthentication {
         VerifiedAuthentication {
             normalized_server_url: "https://vault.example.com".into(),
+            door: None,
             kdf_profile: bittery_crypto_core::current_kdf_profile(),
             master_unlock_key: Zeroizing::new(MUK),
             token: Zeroizing::new("session-token".into()),

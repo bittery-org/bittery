@@ -126,7 +126,10 @@ impl ServerState {
                     let id = email.split('@').next().unwrap().to_owned();
                     let wishes = body["requestedVaults"].as_array().unwrap().clone();
                     self.team.invitations.insert(email, wishes);
-                    completed(200, &json!({ "invitationId": id, "token": "link-token" }))
+                    completed(
+                        200,
+                        &json!({ "invitationId": id, "link": "link-of-the-invitation" }),
+                    )
                 }
                 ("PUT", ["invitations", id, "vaults"]) => {
                     let wishes = body["vaults"].as_array().unwrap().clone();

@@ -1,5 +1,6 @@
 use crate::{
     auth_http::AuthHttpClient,
+    server_address::DoorSecret,
     server_contract::{
         AuthVaultKeyResponse, FinishLoginRequest, LoginUserResponse, StartLoginRequest,
         TravelModeResponse,
@@ -43,6 +44,7 @@ pub(crate) struct AuthenticationInput<'input> {
 /// It deliberately has no `Debug` implementation because it owns live key and Session material.
 pub(crate) struct VerifiedAuthentication {
     pub(crate) normalized_server_url: String,
+    pub(crate) door: Option<DoorSecret>,
     pub(crate) kdf_profile: KdfProfile,
     pub(crate) master_unlock_key: Zeroizing<[u8; 32]>,
     pub(crate) token: Zeroizing<String>,
@@ -191,6 +193,7 @@ pub(crate) async fn try_authenticate(
 
     Ok(Some(VerifiedAuthentication {
         normalized_server_url: http.normalized_server_url(),
+        door: http.door().cloned(),
         kdf_profile: prepared.kdf_profile,
         master_unlock_key: prepared.master_unlock_key,
         token,

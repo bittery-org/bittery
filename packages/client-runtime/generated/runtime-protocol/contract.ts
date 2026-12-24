@@ -129,7 +129,10 @@ pending: (boolean | null)
 type: "myTeamInvitationUncertain"
 } | {
 invitationId: string
-token: string
+/**
+ * Everything that the person needs: the whole address of the Server and the token.
+ */
+link: string
 type: "teamInvitationCreated"
 } | {
 invitationId: string
@@ -141,7 +144,7 @@ invitationId: string
 type: "teamInvitationCancelled"
 } | {
 invitationId: string
-token: string
+link: string
 type: "teamInvitationResent"
 } | {
 action: InvitationAdminAction
@@ -203,6 +206,12 @@ type: "auditLog"
 } | {
 teamId: string
 type: "teamUpdated"
+} | {
+address: string
+shareLinksOpen: boolean
+type: "serverAddress"
+} | {
+type: "shareLinksOpenSet"
 } | {
 outcome: TestMailOutcome
 type: "testMail"
@@ -430,7 +439,7 @@ scope: TeardownScope
 status: TeardownStatus
 type: "teardown"
 })
-export type RuntimeErrorCode = (("RUNTIME_CLOSED" | "CANCELLED" | "ACCOUNT_MISSING" | "ACCOUNT_ALREADY_INSTALLED" | "AUTHENTICATION_REQUIRED" | "AUTHENTICATION_UNAVAILABLE" | "CREDENTIAL_UNAVAILABLE" | "STORAGE_UNAVAILABLE" | "RETRYABLE_TRANSPORT" | "VERSION_EVIDENCE_UNAVAILABLE" | "AUTHORITY_MISSING" | "ACCESS_DENIED" | "READ_ONLY" | "QUOTA_EXCEEDED" | "SIZE_REJECTED" | "SOURCE_FAILURE" | "SINK_FAILURE" | "INVARIANT_VIOLATION") | "RECIPIENT_KEY_CHANGED" | "CREDENTIALS_REJECTED" | "ACCOUNT_DELETED" | "NOT_APPLIED" | "OUTCOME_UNKNOWN" | "RATE_LIMITED" | "CONNECTION_REQUIRED" | "VAULT_KEY_SUPERSEDED" | "VAULT_MEMBERS_CHANGED" | "VAULT_KEY_UNCONFIRMED" | "TRAVEL_MODE_ON")
+export type RuntimeErrorCode = (("RUNTIME_CLOSED" | "CANCELLED" | "ACCOUNT_MISSING" | "ACCOUNT_ALREADY_INSTALLED" | "AUTHENTICATION_REQUIRED" | "AUTHENTICATION_UNAVAILABLE" | "CREDENTIAL_UNAVAILABLE" | "STORAGE_UNAVAILABLE" | "RETRYABLE_TRANSPORT" | "VERSION_EVIDENCE_UNAVAILABLE" | "AUTHORITY_MISSING" | "ACCESS_DENIED" | "READ_ONLY" | "QUOTA_EXCEEDED" | "SIZE_REJECTED" | "SOURCE_FAILURE" | "SINK_FAILURE" | "INVARIANT_VIOLATION") | "RECIPIENT_KEY_CHANGED" | "CREDENTIALS_REJECTED" | "ACCOUNT_DELETED" | "NOT_APPLIED" | "OUTCOME_UNKNOWN" | "RATE_LIMITED" | "CONNECTION_REQUIRED" | "SERVER_CLOSED" | "VAULT_KEY_SUPERSEDED" | "VAULT_MEMBERS_CHANGED" | "VAULT_KEY_UNCONFIRMED" | "TRAVEL_MODE_ON")
 export type TeamRole = ("owner" | "admin" | "member")
 export type MyInvitationAction = ("accept" | "decline")
 export type InvitationAdminAction = ("cancel" | "resend")
@@ -495,6 +504,9 @@ export type ServerSearch = ({
 serverUrl: string
 type: "found"
 } | {
+hasSecret: boolean
+type: "closed"
+} | {
 type: "notEncrypted"
 } | {
 type: "noBittery"
@@ -551,7 +563,7 @@ type: "account"
 type: "device"
 })
 export type TeardownStatus = ("complete" | "incomplete")
-export type ErrorCode = ("INTERNAL_ERROR" | "BAD_REQUEST" | "NOT_FOUND" | "FORBIDDEN" | "UNAUTHORIZED" | "DEVICE_SIGNED_OUT" | "REMOVED_FROM_TEAM" | "CONFLICT" | "RATE_LIMITED" | "PAYLOAD_TOO_LARGE" | "INVALID_REQUEST" | "UNSUPPORTED_MEDIA_TYPE" | "PRECONDITION_REQUIRED" | "VERSION_CONFLICT" | "API_ROUTE_NOT_FOUND" | "METHOD_NOT_ALLOWED" | "SERVICE_UNAVAILABLE" | "INVALID_QUERY" | "INVALID_PAGE_LIMIT" | "INVALID_LIMIT" | "INVALID_CURSOR" | "INVALID_IF_MATCH" | "INVALID_VERSION" | "INVALID_ITEM_STATE" | "INVALID_EMAIL" | "ACCOUNT_DELETION_CONFIRMATION_MISMATCH" | "ACCOUNT_DELETION_BLOCKED" | "FIELD_CANNOT_BE_CLEARED" | "SEARCH_TOO_LONG" | "INVALID_IDEMPOTENCY_KEY" | "IDEMPOTENCY_NOT_ALLOWED" | "INVALID_OPERATION_ID" | "OPERATION_ID_REUSED" | "OPERATION_OUTCOME_NOT_FOUND" | "VAULT_KEY_SUPERSEDED" | "ALREADY_VAULT_MEMBER" | "RECENT_SIGN_IN_REQUIRED")
+export type ErrorCode = ("INTERNAL_ERROR" | "BAD_REQUEST" | "NOT_FOUND" | "FORBIDDEN" | "UNAUTHORIZED" | "DEVICE_SIGNED_OUT" | "REMOVED_FROM_TEAM" | "SERVER_CLOSED" | "CONFLICT" | "RATE_LIMITED" | "PAYLOAD_TOO_LARGE" | "INVALID_REQUEST" | "UNSUPPORTED_MEDIA_TYPE" | "PRECONDITION_REQUIRED" | "VERSION_CONFLICT" | "API_ROUTE_NOT_FOUND" | "METHOD_NOT_ALLOWED" | "SERVICE_UNAVAILABLE" | "INVALID_QUERY" | "INVALID_PAGE_LIMIT" | "INVALID_LIMIT" | "INVALID_CURSOR" | "INVALID_IF_MATCH" | "INVALID_VERSION" | "INVALID_ITEM_STATE" | "INVALID_EMAIL" | "ACCOUNT_DELETION_CONFIRMATION_MISMATCH" | "ACCOUNT_DELETION_BLOCKED" | "FIELD_CANNOT_BE_CLEARED" | "SEARCH_TOO_LONG" | "INVALID_IDEMPOTENCY_KEY" | "IDEMPOTENCY_NOT_ALLOWED" | "INVALID_OPERATION_ID" | "OPERATION_ID_REUSED" | "OPERATION_OUTCOME_NOT_FOUND" | "VAULT_KEY_SUPERSEDED" | "ALREADY_VAULT_MEMBER" | "RECENT_SIGN_IN_REQUIRED")
 export type RuntimeProjection = ({
 type: "travelMode"
 value: TravelModeProjection
@@ -642,7 +654,7 @@ year: number
 type: "neverUsed"
 })
 export type OperationResolution = ("pending" | "applied" | "rejected")
-export type AccountWaitingReason = ("reauthenticationRequired" | "deviceSignedOut" | "removedFromTeam")
+export type AccountWaitingReason = ("reauthenticationRequired" | "deviceSignedOut" | "removedFromTeam" | "serverClosed")
 export type RuntimeRequest = ({
 accountId: string
 type: "giveAccess"
@@ -787,6 +799,13 @@ role: VaultRole
 type: "updateVaultMemberRole"
 userId: string
 vaultId: string
+} | {
+accountId: string
+type: "readServerAddress"
+} | {
+accountId: string
+open: boolean
+type: "setShareLinksOpen"
 } | {
 accountId: string
 type: "sendTestMail"
@@ -1743,7 +1762,15 @@ unsentChanges: (number | null)
 export interface AccountDisplayIdentity {
 email: string
 name: string
+/**
+ * Behind the address of the sign of a website: `<server_url>/favicon/<host>?k=<picture_key>`. It
+ * opens pictures and nothing else. Absent where a cookie does it.
+ */
+pictureKey?: (string | null)
 secretKeyHint: string
+/**
+ * Without its secret part, so that it can be shown.
+ */
 serverUrl: string
 teamAvatarUrl: (string | null)
 teamName: (string | null)

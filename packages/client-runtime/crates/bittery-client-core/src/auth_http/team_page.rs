@@ -17,6 +17,7 @@ pub(crate) enum TeamPageHttpRoute<'a> {
     DeviceSessions(Option<&'a str>),
     OwnShareLinks(Option<&'a str>),
     MemberAccess(&'a str, &'a str),
+    ServerAddress,
     AuditEvents(AuditEventsFilter<'a>, Option<&'a str>, u32),
 }
 
@@ -78,6 +79,9 @@ impl AuthHttpClient<'_> {
                 false,
                 None,
             ),
+            TeamPageHttpRoute::ServerAddress => {
+                (self.endpoint(&["api", "v1", "door"])?, false, None)
+            }
             TeamPageHttpRoute::AuditEvents(filter, cursor, limit) => {
                 (self.audit_events_url(filter, limit)?, false, cursor)
             }

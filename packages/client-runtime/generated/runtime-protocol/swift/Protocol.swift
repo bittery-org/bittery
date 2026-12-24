@@ -18,6 +18,7 @@ enum AccountAccessState: String, Decodable, Hashable, Sendable {
 struct AccountDisplayIdentity: Decodable, Hashable, Sendable, Unprinted {
 	var email: String
 	var name: String
+	var pictureKey: String? = nil
 	var secretKeyHint: String
 	var serverUrl: String
 	var teamAvatarUrl: String?
@@ -64,6 +65,7 @@ enum AccountWaitingReason: String, Decodable, Hashable, Sendable {
 	case reauthenticationRequired
 	case deviceSignedOut
 	case removedFromTeam
+	case serverClosed
 }
 
 enum ActivityKind: String, Encodable, Hashable, Sendable {
@@ -265,6 +267,7 @@ enum ErrorCode: String, Decodable, Hashable, Sendable {
 	case unauthorized = "UNAUTHORIZED"
 	case deviceSignedOut = "DEVICE_SIGNED_OUT"
 	case removedFromTeam = "REMOVED_FROM_TEAM"
+	case serverClosed = "SERVER_CLOSED"
 	case conflict = "CONFLICT"
 	case rateLimited = "RATE_LIMITED"
 	case payloadTooLarge = "PAYLOAD_TOO_LARGE"
@@ -822,6 +825,7 @@ enum RuntimeErrorCode: String, Decodable, Hashable, Sendable {
 	case outcomeUnknown = "OUTCOME_UNKNOWN"
 	case rateLimited = "RATE_LIMITED"
 	case connectionRequired = "CONNECTION_REQUIRED"
+	case serverClosed = "SERVER_CLOSED"
 	case vaultKeySuperseded = "VAULT_KEY_SUPERSEDED"
 	case vaultMembersChanged = "VAULT_MEMBERS_CHANGED"
 	case vaultKeyUnconfirmed = "VAULT_KEY_UNCONFIRMED"
@@ -1099,6 +1103,7 @@ extension SecureNoteItemData {
 
 enum ServerSearch: Decodable, Hashable, Sendable, Unprinted {
 	case found(serverUrl: String)
+	case closed(hasSecret: Bool)
 	case notEncrypted
 	case noBittery
 	case silent
@@ -1107,6 +1112,7 @@ enum ServerSearch: Decodable, Hashable, Sendable, Unprinted {
 		let fields = try decoder.container(keyedBy: CodingKeys.self)
 		switch try fields.decode(String.self, forKey: .type) {
 		case "found": self = try .found(serverUrl: fields.decode(String.self, forKey: .serverUrl))
+		case "closed": self = try .closed(hasSecret: fields.decode(Bool.self, forKey: .hasSecret))
 		case "notEncrypted": self = .notEncrypted
 		case "noBittery": self = .noBittery
 		case "silent": self = .silent
@@ -1115,7 +1121,7 @@ enum ServerSearch: Decodable, Hashable, Sendable, Unprinted {
 	}
 
 	private enum CodingKeys: String, CodingKey {
-		case serverUrl, type
+		case hasSecret, serverUrl, type
 	}
 }
 

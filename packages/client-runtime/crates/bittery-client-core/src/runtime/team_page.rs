@@ -4,6 +4,7 @@ use super::give_access::vaults_here;
 use super::*;
 use crate::{
     auth_http::TeamPageHttpRoute,
+    platform_storage::AccountMetadataDocument,
     protocol::{
         TeamPageData, TeamPageDetails, TeamPageInvitation, TeamPageMember, TeamPageRole,
         TeamPageUser,
@@ -105,7 +106,7 @@ impl Runtime {
         });
         let page = TeamPageData {
             user,
-            team: Some(team_details(details)),
+            team: Some(team_details(details, &flow.metadata)),
             members: team_members(&flow.expected, members),
             invitations: invitations.collect(),
         };
@@ -115,11 +116,21 @@ impl Runtime {
     }
 }
 
-pub(super) fn team_details(details: server_contract::TeamDetailsResponse) -> TeamPageDetails {
+pub(super) fn team_details(
+    details: server_contract::TeamDetailsResponse,
+    account: &AccountMetadataDocument,
+) -> TeamPageDetails {
+    let mut image_url = details.image_url;
+    let key = picture_key(account.door.as_ref());
+    open_picture(
+        &mut image_url,
+        &account.normalized_server_url,
+        key.as_deref(),
+    );
     TeamPageDetails {
         id: details.id,
         name: details.name,
-        image_url: details.image_url,
+        image_url,
         owner_id: details.owner_id,
         owner_name: details.owner_name,
         user_role: role(details.user_role),

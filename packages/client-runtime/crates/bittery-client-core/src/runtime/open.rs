@@ -39,7 +39,7 @@ impl Runtime {
             restored_as.closed_as = self
                 .restored_access_state(account_id, &state.incarnation)
                 .await?;
-            restored_as.identity = Some(account_presentation(&metadata));
+            restored_as.describe(&metadata);
             // An interrupted removal keeps its Account listed, but only to be removed again.
             restored_as.is_leaving = account.removal_pending;
             restored.push((state, restored_as));

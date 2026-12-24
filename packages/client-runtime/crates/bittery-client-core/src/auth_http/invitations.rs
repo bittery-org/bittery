@@ -1,8 +1,6 @@
 //! Fixed authenticated Invitation mutations. A one-time-token send is never replayed here.
 use super::*;
-use crate::server_contract::{
-    ResendInvitationResponse, SendInvitationRequest, SendInvitationResponse, SuccessResponse,
-};
+use crate::server_contract::{InvitationLinkResponse, SendInvitationRequest, SuccessResponse};
 use zeroize::Zeroizing;
 
 const INVITATION_RESPONSE_BYTES: u32 = 128 * 1024;
@@ -19,7 +17,7 @@ impl AuthHttpClient<'_> {
         team_id: &str,
         request: &SendInvitationRequest,
         cancellation: RequestCancellation,
-    ) -> Result<InvitationMutationAnswer<SendInvitationResponse>, RuntimeError> {
+    ) -> Result<InvitationMutationAnswer<InvitationLinkResponse>, RuntimeError> {
         let url = self.endpoint(&["api", "v1", "teams", team_id, "invitations"])?;
         let body = serde_json::to_vec(request).map_err(|_| {
             RuntimeError::new(
@@ -49,7 +47,7 @@ impl AuthHttpClient<'_> {
         team_id: &str,
         invitation_id: &str,
         cancellation: RequestCancellation,
-    ) -> Result<InvitationMutationAnswer<ResendInvitationResponse>, RuntimeError> {
+    ) -> Result<InvitationMutationAnswer<InvitationLinkResponse>, RuntimeError> {
         let url = self.endpoint(&[
             "api",
             "v1",
@@ -92,7 +90,7 @@ impl AuthHttpClient<'_> {
                     "Invitation request was cancelled",
                 ));
             }
-            Err(error) if error.code == RuntimeErrorCode::RateLimited => return Err(error),
+            Err(error) if error.proves_nothing_was_done() => return Err(error),
             // The host may fail after sending the mutation but before its reply
             // reaches Core. There is no safe token-producing replay at this seam.
             Err(_) => return Ok(InvitationMutationAnswer::Uncertain),
