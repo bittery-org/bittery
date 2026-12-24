@@ -17,7 +17,7 @@ test("a page over plain HTTP from another computer says that it needs HTTPS", as
 	const origin = new URL(baseURL ?? "");
 	origin.hostname = OTHER_COMPUTER;
 	const token = "0123456789abcdefghijklmnopqrstuv";
-	for (const path of ["/login", `/invite/${token}`, `/share/${token}#key`]) {
+	for (const path of ["/login", `/invite#${token}`, `/share/${token}#key`]) {
 		await page.goto(new URL(path, origin).href);
 		await expect(
 			page.getByRole("heading", { name: uiText("insecure_page_title") }),

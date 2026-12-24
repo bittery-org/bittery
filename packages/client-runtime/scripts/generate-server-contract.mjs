@@ -46,6 +46,7 @@ export const ROOT_ALLOWLIST = Object.freeze([
 	"PendingInvitationResponse",
 	"AcceptInvitationResponse",
 	"SendInvitationRequest",
+	"InvitationTokenRequest",
 	"SendInvitationResponse",
 	"ResendInvitationResponse",
 	"ProblemDetails",

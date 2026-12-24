@@ -1,5 +1,6 @@
 //! Fixed current-User Invitation mutations; ambiguous effects are never replayed.
 use super::*;
+use crate::server_contract::InvitationTokenRequest;
 
 const MY_INVITATION_RESPONSE_BYTES: u32 = 64 * 1024;
 
@@ -38,32 +39,46 @@ impl AuthHttpClient<'_> {
             crate::protocol::MyInvitationAction::Accept => "accept",
             crate::protocol::MyInvitationAction::Decline => "decline",
         };
-        let url = match invitation {
-            InvitationAccess::Listed { invitation_id } => self.endpoint(&[
-                "api",
-                "v1",
-                "users",
-                "me",
-                "team-invitations",
-                invitation_id,
-                action_segment,
-            ]),
-            InvitationAccess::Link { token } => self.endpoint(&[
-                "api",
-                "v1",
-                "public",
-                "team-invitations",
-                token,
-                action_segment,
-            ]),
-        }?;
+        let (url, body) = match invitation {
+            InvitationAccess::Listed { invitation_id } => (
+                self.endpoint(&[
+                    "api",
+                    "v1",
+                    "users",
+                    "me",
+                    "team-invitations",
+                    invitation_id,
+                    action_segment,
+                ])?,
+                Vec::new(),
+            ),
+            InvitationAccess::Link { token } => (
+                self.endpoint(&["api", "v1", "public", "team-invitations", action_segment])?,
+                serde_json::to_vec(&InvitationTokenRequest {
+                    token: token.to_owned(),
+                })
+                .map_err(|_| {
+                    RuntimeError::new(
+                        RuntimeErrorCode::InvariantViolation,
+                        "the Invitation request is invalid",
+                    )
+                })?,
+            ),
+        };
+        let mut headers = self.headers(Some(token))?;
+        if !body.is_empty() {
+            headers.push(HttpHeader {
+                name: "Content-Type".into(),
+                value: "application/json".into(),
+            });
+        }
         let answer = match self
             .execute(
                 HttpDispatch::new(
                     HttpMethod::Post,
                     url.into(),
-                    self.headers(Some(token))?,
-                    Vec::new(),
+                    headers,
+                    body,
                     MY_INVITATION_RESPONSE_BYTES,
                 ),
                 cancellation.clone(),

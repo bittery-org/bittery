@@ -14,6 +14,8 @@ interface Details {
 	vaultId?: string;
 	reason?: string;
 	importedCount?: number;
+	/** Failed tries from one address are one event. */
+	tries?: number;
 	role?: string;
 	addedUserId?: string;
 	removedUserId?: string;
@@ -29,15 +31,10 @@ const detailsOf = ({ metadataJson }: AuditLogEvent): Details => {
 	}
 };
 
-/** The Server calls a refused change a success, because its answer was one. */
-export const hasFailed = ({ action, result }: AuditLogEvent): boolean =>
-	result === "failure" ||
-	action.endsWith("_rejected") ||
-	action === "recovery_verification_locked";
-
 /** An event in words. Without a name it says what kind of thing it was, never an id. */
 export function eventWord(event: AuditLogEvent, known: KnownNames): string {
 	const details = detailsOf(event);
+	const { tries = 1 } = details;
 	const id = event.entity.id ?? "";
 	const vaultNamed = (vaultId = id) => {
 		const name = known.vault(vaultId);
@@ -119,6 +116,18 @@ export function eventWord(event: AuditLogEvent, known: KnownNames): string {
 			return m.event_team_left({ person: personNamed() });
 		case "team_member_role_changed":
 			return m.event_team_role({ person: personNamed(), role });
+		case "sign_in":
+			return m.event_signed_in();
+		case "sign_in_failed":
+			return tries === 1
+				? m.event_sign_in_failed()
+				: m.event_sign_ins_failed({ count: tries });
+		case "recovery_code_accepted":
+			return m.event_recovery_begun();
+		case "recovery_code_failed":
+			return tries === 1
+				? m.event_recovery_failed()
+				: m.event_recoveries_failed({ count: tries });
 		case "password_changed":
 			return m.event_password_changed();
 		case "password_reset_via_recovery":

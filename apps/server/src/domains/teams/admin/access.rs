@@ -49,6 +49,7 @@ struct MemberShareLinkRow {
     expires_at: OffsetDateTime,
     created_at: OffsetDateTime,
     last_accessed_at: Option<OffsetDateTime>,
+    allowed_email: Option<String>,
 }
 
 /// Team vaults the member can decrypt, i.e. the vaults they hold a wrapped key for.
@@ -109,7 +110,7 @@ async fn load_member_share_links(
 ) -> Result<Vec<MemberShareLinkRow>, AppError> {
     query_as::<_, MemberShareLinkRow>(
         "SELECT id, item_id, status::text AS status, access_mode::text AS access_mode,
-                access_count, max_access_count, expires_at, created_at, last_accessed_at
+                access_count, max_access_count, expires_at, created_at, last_accessed_at, allowed_email
          FROM share_link
          WHERE created_by_id = $1
            AND created_at >= (SELECT u.team_joined_at FROM \"user\" u WHERE u.id = $1)
@@ -185,6 +186,7 @@ pub struct MemberShareLink {
     pub expires_at: String,
     pub created_at: String,
     pub last_accessed_at: Option<String>,
+    pub allowed_email: Option<String>,
     /// True when the link is still `active` but its expiry has already passed.
     pub is_expired: bool,
 }
@@ -288,6 +290,7 @@ fn to_share_link(row: MemberShareLinkRow, now: OffsetDateTime) -> MemberShareLin
         expires_at: format_timestamp(row.expires_at),
         created_at: format_timestamp(row.created_at),
         last_accessed_at: row.last_accessed_at.map(format_timestamp),
+        allowed_email: row.allowed_email,
     }
 }
 

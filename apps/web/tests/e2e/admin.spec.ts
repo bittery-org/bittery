@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { nanoid } from "nanoid";
 import {
+	enterCredentials,
 	expect,
 	generateTestLoginItem,
 	generateTestUser,
@@ -24,6 +25,7 @@ import {
 	createVault,
 	expectAllSent,
 	gotoRoute,
+	returnToTab,
 	VAULT_READY_TIMEOUT_MS,
 } from "../fixtures/vault";
 
@@ -93,6 +95,16 @@ test("the administration lists events in words, filters them, and says exactly w
 	page,
 }) => {
 	test.setTimeout(TEST_BUDGET_MS);
+	for (let tries = 0; tries < 2; tries++) {
+		await page.goto("/login");
+		await enterCredentials(page, {
+			...owner,
+			password: `${owner.password}-wrong`,
+		});
+		await expect(page.getByRole("alert")).toHaveText(uiText("sign_in_wrong"), {
+			timeout: VAULT_READY_TIMEOUT_MS,
+		});
+	}
 	await signIn(page, owner);
 
 	const vaultName = `Admin vault ${nanoid(6)}`;
@@ -135,15 +147,20 @@ test("the administration lists events in words, filters them, and says exactly w
 	await expect(itemCreated).toHaveCount(0, { timeout: VAULT_READY_TIMEOUT_MS });
 	await expect(vaultCreated).toHaveCount(1);
 
-	// Nothing has failed, and the page does not claim that about signing in.
+	const failed = eventRow(
+		page,
+		uiText("event_sign_ins_failed", { count: "2" }),
+	);
 	await showOnly(page, "admin_only_vaults", "admin_failed_only");
-	await expect(page.getByText(uiText("admin_nothing"))).toBeVisible({
+	await expect(failed).toHaveCount(1, { timeout: VAULT_READY_TIMEOUT_MS });
+	await expect(page.getByTestId("event-row")).toHaveCount(1);
+	await showOnly(page, "admin_failed_only", "admin_only_sign_ins");
+	await expect(eventRow(page, uiText("event_signed_in"))).not.toHaveCount(0, {
 		timeout: VAULT_READY_TIMEOUT_MS,
 	});
-	await expect(page.getByText(uiText("admin_no_sign_ins"))).toBeVisible();
+	await expect(vaultCreated).toHaveCount(0);
 
-	await showOnly(page, "admin_failed_only", "admin_all_events");
-	await itemCreated.getByRole("button").first().click();
+	await failed.getByRole("button").first().click();
 	const card = page.getByTestId("event-card");
 	await expect(card.getByTestId("event-moment")).toHaveCount(1);
 	await expect(card).toContainText(uiText("admin_where_from"));
@@ -183,7 +200,11 @@ test("an admin sees where a member is signed in, and that member is led away fro
 		await signUpFromInvite(memberPage, inviteUrl, invitee);
 
 		const unauthorized = recordUnauthorized(page);
-		await gotoRoute(page, "/team", personRow(page, invitee.email));
+		// The open Team page learns of it when somebody comes back to the tab.
+		await returnToTab(page);
+		await expect(personRow(page, invitee.email)).toBeVisible({
+			timeout: VAULT_READY_TIMEOUT_MS,
+		});
 		const card = await openPerson(page, invitee.email);
 		// A new Member shares no Vault and has made no link, but is signed in once.
 		await expect(card).toContainText(uiText("person_no_vault"));

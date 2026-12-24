@@ -192,6 +192,11 @@ async fn member_access_counts_only_unexpired_active_share_links() {
         )
         .await;
 
+        query("UPDATE share_link SET access_mode = 'email-restricted', allowed_email = 'lisa@example.org' WHERE id = 'live'")
+            .execute(&app.pool)
+            .await
+            .unwrap();
+
         let access = get_member_access(
             &app.pool,
             ADMIN_ID,
@@ -202,6 +207,12 @@ async fn member_access_counts_only_unexpired_active_share_links() {
         .await
         .expect("admin should read member access");
 
+        let for_whom = |id: &str| {
+            let mut links = access.share_links.iter();
+            links.find(|link| link.id == id).unwrap().allowed_email.as_deref()
+        };
+        assert_eq!(for_whom("live"), Some("lisa@example.org"));
+        assert_eq!(for_whom("stale"), None);
         assert_eq!(access.share_link_total, 3);
         assert_eq!(access.share_links.len(), 3);
         assert_eq!(access.active_share_link_count, 1);

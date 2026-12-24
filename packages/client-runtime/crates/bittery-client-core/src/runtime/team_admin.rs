@@ -329,6 +329,7 @@ fn member_access(
                         }
                     },
                     is_expired: link.is_expired,
+                    allowed_email: link.allowed_email,
                     access_count: count(link.access_count)?,
                     expires_at: link.expires_at,
                 })

@@ -273,8 +273,8 @@ async fn team_protected_handlers_require_authentication() {
             ),
             (
                 Method::POST,
-                "/api/v1/public/team-invitations/A234567890123456789012345678901/accept",
-                None,
+                "/api/v1/public/team-invitations/accept",
+                Some(json!({ "token": "A2345678901234567890123456789012" })),
             ),
             (
                 Method::DELETE,
@@ -284,11 +284,6 @@ async fn team_protected_handlers_require_authentication() {
             (
                 Method::POST,
                 "/api/v1/teams/team_test/invitations/invitation_test/resend",
-                None,
-            ),
-            (
-                Method::POST,
-                "/api/v1/public/team-invitations/A234567890123456789012345678901/decline",
                 None,
             ),
             (
@@ -317,9 +312,9 @@ async fn team_handlers_reject_malformed_request_input() {
     with_api_test_app("team_bad_params", |app| async move {
         let token_response = app
             .api_json(
-                Method::GET,
-                &format!("/api/v1/public/team-invitations/{}", "missing-token"),
-                None,
+                Method::POST,
+                "/api/v1/public/team-invitations/details",
+                Some(json!({ "token": "missing-token" })),
                 unauthenticated_json_headers(),
             )
             .await;
@@ -388,12 +383,9 @@ async fn team_invitation_lookup_send_list_pending_cancel_and_resend_paths() {
 
         let public_lookup = app
             .api_json(
-                Method::GET,
-                &format!(
-                    "/api/v1/public/team-invitations/{}",
-                    invitation_token.clone()
-                ),
-                None,
+                Method::POST,
+                "/api/v1/public/team-invitations/details",
+                Some(json!({ "token": invitation_token.clone() })),
                 unauthenticated_json_headers(),
             )
             .await;
@@ -403,9 +395,9 @@ async fn team_invitation_lookup_send_list_pending_cancel_and_resend_paths() {
 
         let invalid_token_response = app
             .api_json(
-                Method::GET,
-                &format!("/api/v1/public/team-invitations/{}", "short-token"),
-                None,
+                Method::POST,
+                "/api/v1/public/team-invitations/details",
+                Some(json!({ "token": "short-token" })),
                 unauthenticated_json_headers(),
             )
             .await;
@@ -415,9 +407,9 @@ async fn team_invitation_lookup_send_list_pending_cancel_and_resend_paths() {
         let missing_token = "0123456789abcdefghijklmnopqrstuv";
         let missing_response = app
             .api_json(
-                Method::GET,
-                &format!("/api/v1/public/team-invitations/{}", missing_token),
-                None,
+                Method::POST,
+                "/api/v1/public/team-invitations/details",
+                Some(json!({ "token": missing_token })),
                 unauthenticated_json_headers(),
             )
             .await;
@@ -437,12 +429,9 @@ async fn team_invitation_lookup_send_list_pending_cancel_and_resend_paths() {
         .await;
         let expired_lookup = app
             .api_json(
-                Method::GET,
-                &format!(
-                    "/api/v1/public/team-invitations/{}",
-                    "ZXCVBNMASDFGHJKLQWERTYUIOP123456"
-                ),
-                None,
+                Method::POST,
+                "/api/v1/public/team-invitations/details",
+                Some(json!({ "token": "ZXCVBNMASDFGHJKLQWERTYUIOP123456" })),
                 unauthenticated_json_headers(),
             )
             .await;
@@ -761,9 +750,9 @@ async fn team_invitation_token_is_stored_hashed_and_still_accepts() {
         // The stored digest is not a bearer token: replaying it must not resolve.
         let replayed = app
             .api_json(
-                Method::GET,
-                &format!("/api/v1/public/team-invitations/{}", stored),
-                None,
+                Method::POST,
+                "/api/v1/public/team-invitations/details",
+                Some(json!({ "token": stored })),
                 unauthenticated_json_headers(),
             )
             .await;
@@ -772,12 +761,9 @@ async fn team_invitation_token_is_stored_hashed_and_still_accepts() {
         // A well-formed but wrong token still fails.
         let wrong = app
             .api_json(
-                Method::GET,
-                &format!(
-                    "/api/v1/public/team-invitations/{}",
-                    "0123456789abcdefghijklmnopqrstuv"
-                ),
-                None,
+                Method::POST,
+                "/api/v1/public/team-invitations/details",
+                Some(json!({ "token": "0123456789abcdefghijklmnopqrstuv" })),
                 unauthenticated_json_headers(),
             )
             .await;
@@ -786,9 +772,9 @@ async fn team_invitation_token_is_stored_hashed_and_still_accepts() {
         // The raw token from the emailed link still resolves and accepts.
         let lookup = app
             .api_json(
-                Method::GET,
-                &format!("/api/v1/public/team-invitations/{}", token.clone()),
-                None,
+                Method::POST,
+                "/api/v1/public/team-invitations/details",
+                Some(json!({ "token": token.clone() })),
                 unauthenticated_json_headers(),
             )
             .await;
@@ -798,8 +784,8 @@ async fn team_invitation_token_is_stored_hashed_and_still_accepts() {
         let accepted = app
             .api_json(
                 Method::POST,
-                &format!("/api/v1/public/team-invitations/{}/accept", token),
-                None,
+                "/api/v1/public/team-invitations/accept",
+                Some(json!({ "token": token })),
                 authenticated_json_headers(&accept_session.token),
             )
             .await;
@@ -892,9 +878,9 @@ async fn team_invitation_resend_rotates_token_and_returns_a_working_link() {
         // The link handed out before the resend is dead.
         let stale_lookup = app
             .api_json(
-                Method::GET,
-                &format!("/api/v1/public/team-invitations/{}", original_token.clone()),
-                None,
+                Method::POST,
+                "/api/v1/public/team-invitations/details",
+                Some(json!({ "token": original_token.clone() })),
                 unauthenticated_json_headers(),
             )
             .await;
@@ -904,8 +890,8 @@ async fn team_invitation_resend_rotates_token_and_returns_a_working_link() {
         let stale_accept = app
             .api_json(
                 Method::POST,
-                &format!("/api/v1/public/team-invitations/{}/accept", original_token),
-                None,
+                "/api/v1/public/team-invitations/accept",
+                Some(json!({ "token": original_token })),
                 authenticated_json_headers(&accept_session.token),
             )
             .await;
@@ -918,9 +904,9 @@ async fn team_invitation_resend_rotates_token_and_returns_a_working_link() {
         // The link built from the resend response works end to end.
         let fresh_lookup = app
             .api_json(
-                Method::GET,
-                &format!("/api/v1/public/team-invitations/{}", rotated_token.clone()),
-                None,
+                Method::POST,
+                "/api/v1/public/team-invitations/details",
+                Some(json!({ "token": rotated_token.clone() })),
                 unauthenticated_json_headers(),
             )
             .await;
@@ -929,8 +915,8 @@ async fn team_invitation_resend_rotates_token_and_returns_a_working_link() {
         let accepted = app
             .api_json(
                 Method::POST,
-                &format!("/api/v1/public/team-invitations/{}/accept", rotated_token),
-                None,
+                "/api/v1/public/team-invitations/accept",
+                Some(json!({ "token": rotated_token })),
                 authenticated_json_headers(&accept_session.token),
             )
             .await;
@@ -995,9 +981,9 @@ async fn team_invitation_resend_revives_expired_invitation_with_a_fresh_token() 
 
         let stale_lookup = app
             .api_json(
-                Method::GET,
-                &format!("/api/v1/public/team-invitations/{}", original_token),
-                None,
+                Method::POST,
+                "/api/v1/public/team-invitations/details",
+                Some(json!({ "token": original_token })),
                 unauthenticated_json_headers(),
             )
             .await;
@@ -1007,8 +993,8 @@ async fn team_invitation_resend_revives_expired_invitation_with_a_fresh_token() 
         let accepted = app
             .api_json(
                 Method::POST,
-                &format!("/api/v1/public/team-invitations/{}/accept", rotated_token),
-                None,
+                "/api/v1/public/team-invitations/accept",
+                Some(json!({ "token": rotated_token })),
                 authenticated_json_headers(&accept_session.token),
             )
             .await;
@@ -1197,11 +1183,8 @@ async fn team_invitation_accept_and_decline_paths() {
         let wrong_user_accept = app
             .api_json(
                 Method::POST,
-                &format!(
-                    "/api/v1/public/team-invitations/{}/accept",
-                    accept_token.clone()
-                ),
-                None,
+                "/api/v1/public/team-invitations/accept",
+                Some(json!({ "token": accept_token.clone() })),
                 authenticated_json_headers(&wrong_user_session.token),
             )
             .await;
@@ -1216,11 +1199,8 @@ async fn team_invitation_accept_and_decline_paths() {
         let accept_response = app
             .api_json(
                 Method::POST,
-                &format!(
-                    "/api/v1/public/team-invitations/{}/accept",
-                    accept_token.clone()
-                ),
-                None,
+                "/api/v1/public/team-invitations/accept",
+                Some(json!({ "token": accept_token.clone() })),
                 authenticated_json_headers(&accept_user_session.token),
             )
             .await;
@@ -1276,8 +1256,8 @@ async fn team_invitation_accept_and_decline_paths() {
         let decline_response = app
             .api_json(
                 Method::POST,
-                &format!("/api/v1/public/team-invitations/{}/decline", decline_token),
-                None,
+                "/api/v1/public/team-invitations/decline",
+                Some(json!({ "token": decline_token })),
                 authenticated_json_headers(&decline_user_session.token),
             )
             .await;

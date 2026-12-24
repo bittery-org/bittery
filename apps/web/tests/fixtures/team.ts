@@ -64,7 +64,7 @@ export async function withdrawInvitation(
  * Open an invite link, in a fresh context or a signed-in one.
  *
  * `ready` is what that visitor is expected to get - a signup form, an
- * accept/decline prompt, or a dead-link notice - because `/invite/$token`
+ * accept/decline prompt, or a dead-link notice - because `/invite`
  * renders a different screen for each and shares no wrapper between them.
  */
 export async function openInviteLink(

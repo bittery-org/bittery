@@ -8309,6 +8309,13 @@
           "type": "integer",
           "minimum": 0
         },
+        "allowedEmail": {
+          "description": "Whom the link is for, or `None` for everybody who has it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "expiresAt": {
           "type": "string"
         },
@@ -8328,7 +8335,8 @@
         "status",
         "isExpired",
         "accessCount",
-        "expiresAt"
+        "expiresAt",
+        "allowedEmail"
       ]
     },
     "TeamMemberShareLinkStatus": {
@@ -8421,6 +8429,13 @@
             "null"
           ]
         },
+        "invitedBy": {
+          "description": "Who invited the reader, as long as that person is in the Team.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "memberCount": {
           "type": "string"
         },
@@ -8438,6 +8453,11 @@
         },
         "userRole": {
           "$ref": "#/$defs/TeamPageRole"
+        },
+        "waitingVaultCount": {
+          "description": "How many Vaults the reader still waits for. Somebody who manages them has to give them.",
+          "type": "integer",
+          "minimum": 0
         }
       },
       "additionalProperties": false,
@@ -8450,7 +8470,9 @@
         "userRole",
         "memberCount",
         "createdAt",
-        "updatedAt"
+        "updatedAt",
+        "waitingVaultCount",
+        "invitedBy"
       ]
     },
     "TeamPageFieldError": {
