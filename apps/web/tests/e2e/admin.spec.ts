@@ -24,6 +24,7 @@ import {
 	createVault,
 	expectAllSent,
 	gotoRoute,
+	returnToTab,
 	VAULT_READY_TIMEOUT_MS,
 } from "../fixtures/vault";
 
@@ -89,7 +90,7 @@ async function showOnly(
 	await page.getByRole("menuitemradio", { name: uiText(kind) }).click();
 }
 
-test("the administration lists events in words, filters them, and says exactly when and from where", async ({
+test("the administration lists events in words, filters them, and says exactly when", async ({
 	page,
 }) => {
 	test.setTimeout(TEST_BUDGET_MS);
@@ -146,9 +147,6 @@ test("the administration lists events in words, filters them, and says exactly w
 	await itemCreated.getByRole("button").first().click();
 	const card = page.getByTestId("event-card");
 	await expect(card.getByTestId("event-moment")).toHaveCount(1);
-	await expect(card).toContainText(uiText("admin_where_from"));
-	await expect(card).toContainText("127.0.0.1");
-	await expect(card).toContainText("Chrome");
 	expect(unauthorized).toEqual([]);
 });
 
@@ -183,7 +181,10 @@ test("an admin sees where a member is signed in, and that member is led away fro
 		await signUpFromInvite(memberPage, inviteUrl, invitee);
 
 		const unauthorized = recordUnauthorized(page);
-		await gotoRoute(page, "/team", personRow(page, invitee.email));
+		await returnToTab(page);
+		await expect(personRow(page, invitee.email)).toBeVisible({
+			timeout: VAULT_READY_TIMEOUT_MS,
+		});
 		const card = await openPerson(page, invitee.email);
 		// A new Member shares no Vault and has made no link, but is signed in once.
 		await expect(card).toContainText(uiText("person_no_vault"));

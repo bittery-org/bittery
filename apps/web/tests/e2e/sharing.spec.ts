@@ -671,15 +671,13 @@ test("two people get one link each, and each link opens once and only for its pe
 		);
 		try {
 			const view = recipient.page;
-			// The other person has a code for their own link at most, and none for this one.
-			await askForCode(view, other);
-			await enterCode(view, "123456");
+			// The other person gets no code for this one.
+			await view.locator("#email").fill(other);
+			await view.getByRole("button", { name: RECIPIENT_COPY.sendCode }).click();
 			await expect(view.getByRole("alert")).toHaveText(
 				uiText("share_page_refused"),
 			);
-			await view
-				.getByRole("button", { name: uiText("share_page_code_other") })
-				.click();
+			await expect(view.getByTestId("code-input")).toHaveCount(0);
 			const since = await askForCode(view, email);
 			await enterCode(
 				view,

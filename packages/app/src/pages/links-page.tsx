@@ -77,7 +77,7 @@ function OpenLinks() {
 				<AsideRows
 					title={m.item_share_history()}
 					lead={m.share_links_intro()}
-					className="[--spacing-row:3.25rem] phone:[--spacing-row:6.875rem]"
+					className="[--spacing-row:3.25rem] phone:[--spacing-row:5.75rem]"
 				>
 					{links.data.map((each) => (
 						<LinkRow
@@ -127,17 +127,19 @@ function LinkRow({
 			}
 			titleText={title}
 			columns={asideColumns}
+			// Below the button there is room for the last line up to the edge.
+			className="phone:[&_[data-returns]]:col-end-[-1]"
 			detail={
 				<>
-					<span className="hidden truncate text-ink leading-4.5 phone:block">
+					<span className="hidden truncate pr-24 text-ink leading-4.5 phone:block">
 						{name?.vaultName}
 					</span>
-					<span className="block truncate leading-4.5">{whoMay(link)}</span>
+					<span className="block truncate leading-4.5 phone:pr-24">
+						{whoMay(link)}
+					</span>
 					<span className="block truncate text-ink-quiet text-tiny leading-4 phone:leading-4.5">
-						{validityOf(link)}
-						<span className="phone:hidden">, </span>
-						<br className="hidden phone:inline" />
 						{[
+							validityOf(link),
 							openedWord(link.accessCount),
 							link.isOneTimeUse && m.share_once_word(),
 						]
@@ -152,7 +154,7 @@ function LinkRow({
 					aria-label={m.share_revoke_named({ title })}
 					onClick={() => onRevoke(title)}
 					data-testid="share-revoke-button"
-					className="relative phone:h-11"
+					className="relative justify-self-end phone:h-11"
 				>
 					{m.share_revoke()}
 				</Button>

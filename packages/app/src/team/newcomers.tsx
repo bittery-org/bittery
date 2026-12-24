@@ -13,7 +13,7 @@ import { type TeamPerson, useTeam } from "./use-team";
 import { useVaultsToGive } from "./wished-vaults";
 
 /** Whoever has joined and waits for Vaults that this person may give. */
-export function useNewcomers(): readonly TeamPerson[] {
+function useNewcomers(): readonly TeamPerson[] {
 	const members = useTeam().data?.members ?? [];
 	return members.filter(({ waitingVaults }) => waitingVaults.length > 0);
 }

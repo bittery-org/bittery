@@ -2203,7 +2203,6 @@
 	"person_one_link": "1 link",
 	"person_link_count": "{count} links",
 	"person_link": "Link to an item",
-	"admin_unknown": "unknown",
 	"admin_no_sign_ins": "The server does not record failed sign-ins yet.",
 	"server_needed": "This page needs the server",
 	"server_needed_text": "It cannot be reached right now. Your items keep working.",

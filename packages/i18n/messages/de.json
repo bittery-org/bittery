@@ -2203,7 +2203,6 @@
 	"person_one_link": "1 Link",
 	"person_link_count": "{count} Links",
 	"person_link": "Link zu einem Eintrag",
-	"admin_unknown": "unbekannt",
 	"admin_no_sign_ins": "Gescheiterte Anmeldungen schreibt der Server noch nicht mit.",
 	"server_needed": "Diese Seite braucht den Server",
 	"server_needed_text": "Er ist gerade nicht zu erreichen. Deine Einträge funktionieren weiter.",
