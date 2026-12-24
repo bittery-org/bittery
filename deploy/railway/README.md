@@ -30,11 +30,20 @@ Only a real project can prove these. Make one from the unpublished template:
       headers `Content-Type` and `x-amz-checksum-sha256`. If a template cannot bring that along, it belongs into the guide.
 - [ ] The credentials of the bucket say that its URL style is virtual-hosted, as `BITTERY_STORAGE_URL_STYLE` has it.
 - [ ] A share link opens in a private window.
-- [ ] **Limits count for each visitor.** Enter a wrong password from two connections, for example a computer and a phone
-      without Wi-Fi. The activity shows two different addresses, and both are the real ones.
-- [ ] **A visitor cannot choose the address.** This must show the real address in the activity too, not `203.0.113.7`:
-      `curl -H 'X-Real-IP: 203.0.113.7' -H 'X-Forwarded-For: 203.0.113.7' …`, sent as a sign-in with a wrong password.
-      Railway says that it replaces both headers, and one person has reported otherwise. Do not publish if it fails.
+- [ ] **The Server sees real visitors.** Sign in from two connections, for example a computer and a phone without Wi-Fi.
+      **Settings → Devices** shows a different address for each, and both are the real ones.
+- [ ] **A visitor cannot choose their address.** This claims another address with every request. The last lines have to say
+      `429`. If all of them say `201`, do not publish: then nobody can count the tries of one visitor. Railway says that it
+      replaces both headers, and one person has reported otherwise.
+
+      ```bash
+      for i in $(seq 1 25); do
+        curl -s -o /dev/null -w '%{http_code}\n' "https://$DOMAIN/api/v1/auth/login-attempts" \
+          -H "X-Real-IP: 203.0.113.$i" -H "X-Forwarded-For: 203.0.113.$i" \
+          -H "Bittery-Door: $BITTERY_DOOR_KEY" -H 'Content-Type: application/json' \
+          -d "{\"email\":\"nobody$i@example.com\",\"clientPublicKey\":\"abcdef\"}"
+      done
+      ```
 - [ ] Change both images to another release. Accounts, files and the address stay.
 - [ ] A domain of one's own at Caddy changes `BITTERY_ADDRESS`, and both services get it with the next deployment.
 - [ ] A backup of the volume of Postgres can be made and restored.
