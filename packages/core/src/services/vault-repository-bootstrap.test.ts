@@ -1302,7 +1302,7 @@ describe("VaultRepository encryption context migration", () => {
 		expect(cached?.encryptedByUserId).toBe(USER_ID);
 	});
 
-	it("adopts a metadata acknowledgement revision without changing ciphertext context", async () => {
+	it("adopts an acknowledged star, which changes no version", async () => {
 		const { repo, itemCache, crypto, vaultCrypto } = await setup();
 		await itemCache.setCachedItems(
 			[await cachedItem("acknowledged_item", crypto, vaultCrypto)],
@@ -1321,16 +1321,17 @@ describe("VaultRepository encryption context migration", () => {
 				timestamp: 1,
 				retryCount: 0,
 			},
-			{ entityId: "acknowledged_item", etag: '"2"', version: 2 },
+			{ entityId: "acknowledged_item", etag: '"1"', version: 1 },
 		);
 
 		const acknowledged = repo.getById("acknowledged_item");
 		expect(acknowledged?.favorite).toBe(true);
-		expect(acknowledged?.version).toBe(2);
+		expect(acknowledged?.version).toBe(1);
 		expect(acknowledged?.encryptionVersion).toBe(1);
 		expect(acknowledged?.encryptedByUserId).toBe(USER_ID);
 		const cached = (await itemCache.getCachedItems(ACCOUNT_ID))?.[0];
-		expect(cached?.version).toBe(2);
+		expect(cached?.favorite).toBe(true);
+		expect(cached?.version).toBe(1);
 		expect(cached?.encryptionVersion).toBe(1);
 	});
 
@@ -1547,7 +1548,7 @@ describe("VaultRepository Item sync projections", () => {
 		expect(authoritative?.version).toBe(1);
 	});
 
-	// Metadata changes keep both version fields and permanent delete stays visible.
+	// These changes keep both version fields, a star also the date, and permanent delete stays visible.
 	for (const [kind, deletedAt, favorite] of [
 		["toggle_favorite", null, true],
 		["toggle_favorite", null, false],
@@ -1600,7 +1601,7 @@ describe("VaultRepository Item sync projections", () => {
 							? null
 							: deletedAt,
 				updatedAt:
-					kind === "permanent_delete"
+					kind === "permanent_delete" || kind === "toggle_favorite"
 						? item.updatedAt
 						: new Date(timestamp).toISOString(),
 			});
@@ -1645,17 +1646,14 @@ describe("VaultRepository Item sync projections", () => {
 
 		await repo.acknowledgeItemCommand(command, {
 			entityId: item.id,
-			etag: '"2"',
-			version: 2,
+			etag: '"1"',
+			version: 1,
 		});
 
 		const acknowledged = (await itemCache.getCachedItems(ACCOUNT_ID))?.[0];
 		expect(acknowledged?.favorite).toBe(true);
-		expect(acknowledged?.version).toBe(2);
-		await repo.upsertCachedItem(
-			{ ...item, version: 2, favorite: true },
-			ACCOUNT_ID,
-		);
+		expect(acknowledged?.version).toBe(1);
+		await repo.upsertCachedItem({ ...item, favorite: true }, ACCOUNT_ID);
 		expect(repo.getById(item.id)?.favorite).toBe(true);
 	});
 
