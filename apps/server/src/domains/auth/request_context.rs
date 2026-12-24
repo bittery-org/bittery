@@ -90,7 +90,10 @@ pub(super) fn header_value(request: &Request<axum::body::Body>, name: &str) -> O
 /// caller-controlled and a spoofed value would hand out a fresh limiter budget
 /// per request. Without that opt-in we use the TCP peer address, which the
 /// caller cannot forge.
-fn client_ip_address(mode: TrustProxyMode, request: &Request<axum::body::Body>) -> Option<String> {
+pub(crate) fn client_ip_address(
+    mode: TrustProxyMode,
+    request: &Request<axum::body::Body>,
+) -> Option<String> {
     if mode == TrustProxyMode::Cloudflare {
         if let Some(connecting_ip) = header_value(request, "cf-connecting-ip") {
             return Some(connecting_ip);
