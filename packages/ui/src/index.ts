@@ -25,6 +25,7 @@ export * from "./components/input";
 export * from "./components/input-group";
 export * from "./components/key-input";
 export * from "./components/label";
+export * from "./components/lines";
 export * from "./components/loading-rows";
 export * from "./components/long-paper";
 export * from "./components/menu";
