@@ -30,6 +30,7 @@ const TEXTS: Record<RuntimeErrorCode, () => string> = {
 	VERSION_EVIDENCE_UNAVAILABLE: m.error_vault_updating,
 	AUTHORITY_MISSING: m.error_gone,
 	ACCESS_DENIED: m.error_not_allowed,
+	SERVER_CLOSED: m.error_server_closed,
 	READ_ONLY: m.error_read_only,
 	VAULT_KEY_SUPERSEDED: m.error_vault_key_replaced,
 	VAULT_KEY_UNCONFIRMED: m.error_vault_key_unconfirmed,

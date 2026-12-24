@@ -223,7 +223,9 @@ function prepareRequest(
 			body,
 			signal,
 			redirect: "manual",
-			credentials: "omit",
+			// A browser keeps the secret part of the address in a cookie. It goes to nobody but the Server that
+			// this page comes from.
+			credentials: "same-origin",
 			cache: "no-store",
 			referrerPolicy: "no-referrer",
 			mode: "cors",

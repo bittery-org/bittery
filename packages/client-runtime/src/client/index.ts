@@ -355,6 +355,14 @@ export type RuntimeTestMailOutcome = Extract<
 	RuntimeResponse,
 	{ type: "testMail" }
 >["outcome"];
+export type RuntimeServerSearch = Extract<
+	RuntimeResponse,
+	{ type: "serverSearched" }
+>["answer"];
+export type RuntimeServerAddress = Omit<
+	Extract<RuntimeResponse, { type: "serverAddress" }>,
+	"type"
+>;
 export type RuntimeTeamUpdated = Omit<
 	Extract<RuntimeResponse, { type: "teamUpdated" }>,
 	"type"
@@ -686,6 +694,21 @@ export interface RuntimeClient {
 		input: Omit<Extract<RuntimeRequest, { type: "updateTeam" }>, "type">,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeTeamUpdated>;
+	/** Whether a Bittery answers at what somebody typed. What it finds goes to every other request. */
+	findServer(
+		input: Omit<Extract<RuntimeRequest, { type: "findServer" }>, "type">,
+		options?: RuntimeCallOptions,
+	): Promise<RuntimeServerSearch>;
+	/** Online-only. The address has its secret part. */
+	readServerAddress(
+		accountId: string,
+		options?: RuntimeCallOptions,
+	): Promise<RuntimeServerAddress>;
+	/** Online-only, and only for administrators of the Server. */
+	setShareLinksOpen(
+		input: Omit<Extract<RuntimeRequest, { type: "setShareLinksOpen" }>, "type">,
+		options?: RuntimeCallOptions,
+	): Promise<void>;
 	/** Online-only. The Server mails the address of the admin who asks, and says how that went. */
 	sendTestMail(
 		accountId: string,
@@ -1349,6 +1372,24 @@ export function createRuntimeClient(
 				callOptions,
 			);
 			return { teamId };
+		},
+		findServer: async (input, options) =>
+			(await call({ type: "findServer", ...input }, "serverSearched", options))
+				.answer,
+		async readServerAddress(accountId, options) {
+			const { address, shareLinksOpen } = await call(
+				{ type: "readServerAddress", accountId },
+				"serverAddress",
+				options,
+			);
+			return { address, shareLinksOpen };
+		},
+		async setShareLinksOpen(input, options) {
+			await call(
+				{ type: "setShareLinksOpen", ...input },
+				"shareLinksOpenSet",
+				options,
+			);
 		},
 		sendTestMail: async (accountId, options) =>
 			(await call({ type: "sendTestMail", accountId }, "testMail", options))

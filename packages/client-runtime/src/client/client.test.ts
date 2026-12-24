@@ -168,13 +168,13 @@ describe("Runtime client requests", () => {
 					value: {
 						type: "teamInvitationCreated",
 						invitationId: "invitation-1",
-						token: "one-time-token",
+						link: "one-time-link",
 					},
 				}),
 			),
 		).toMatchObject({
 			type: "teamInvitationCreated",
-			token: "one-time-token",
+			link: "one-time-link",
 		});
 		await client.close();
 	});
@@ -198,10 +198,10 @@ describe("Runtime client requests", () => {
 			value: {
 				type: "teamInvitationResent",
 				invitationId: "invitation-1",
-				token: "rotated-once-token",
+				link: "rotated-once-link",
 			},
 		});
-		expect(await resending).toMatchObject({ token: "rotated-once-token" });
+		expect(await resending).toMatchObject({ link: "rotated-once-link" });
 
 		const cancelling = client.cancelTeamInvitation(input);
 		await transport.settled();

@@ -44,6 +44,11 @@ export function isApiErrorStatus(
 	return error instanceof ApiError && error.status === status;
 }
 
+/** The request had not the secret part of the address, so the Server looked at nothing else. */
+export function isServerClosed(error: unknown): boolean {
+	return error instanceof ApiError && error.code === "SERVER_CLOSED";
+}
+
 export function isUnauthorizedApiError(error: unknown): error is ApiError {
 	return isApiErrorStatus(error, 401);
 }
