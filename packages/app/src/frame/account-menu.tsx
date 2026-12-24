@@ -3,6 +3,7 @@ import {
 	useRuntimeAccountIdentity,
 	useRuntimeClient,
 	useRuntimeCurrentUser,
+	useRuntimeSession,
 } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
 import {
@@ -24,7 +25,7 @@ import {
 	IconTrash,
 } from "@bittery/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
-import { OtherAccounts } from "../account/other-accounts";
+import { labelOf, OtherAccounts } from "../account/other-accounts";
 import { usePlatform } from "../platform";
 import { useLeave } from "./leaving";
 
@@ -53,6 +54,9 @@ export function AccountMenu() {
 	// Local identity: the menu still names the person offline.
 	const me = useRuntimeAccountIdentity();
 	const name = me?.name || m.nav_user_default_name();
+	const { accounts, accountId } = useRuntimeSession();
+	const account = accounts.find((account) => account.accountId === accountId);
+	const own = account ? labelOf(account, accounts) : me?.email;
 	const current = useRuntimeCurrentUser();
 	const role = current.status === "ready" ? current.data.role : undefined;
 	return (
@@ -72,7 +76,7 @@ export function AccountMenu() {
 			<MenuContent>
 				<div className="px-2.5 py-2 phone:px-3.5">
 					<b className="block font-strong">{name}</b>
-					<span className="text-ink-quiet text-small">{me?.email}</span>
+					<span className="text-ink-quiet text-small">{own}</span>
 				</div>
 				<MenuSeparator />
 				{onAddAccount && (
