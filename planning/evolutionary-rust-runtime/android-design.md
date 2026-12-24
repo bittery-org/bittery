@@ -170,6 +170,6 @@ composables.
 
 ## 8. Decided
 
-The master password opens the app without a connection (146). The application ID is `com.bittery.mobile`. The app suggests
+The master password opens the app without a connection. The application ID is `com.bittery.mobile`. The app suggests
 no Server (ADR 0016). Android 11 is the minimum. Nobody can allow screenshots. Who signs and where it is published is open;
 nothing in the repository depends on it.

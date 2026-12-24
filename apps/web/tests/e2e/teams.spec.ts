@@ -665,6 +665,11 @@ test("removing a Team member replaces the keys of every shared Vault", async ({
 				).toHaveCount(0, { timeout: VAULT_READY_TIMEOUT_MS });
 		};
 		await expectNeitherVault();
+		await expect(
+			joined.memberPage.getByRole("heading", {
+				name: uiText("left_team_title"),
+			}),
+		).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 		await signIn(joined.memberPage, joined.invitee);
 		await expect(joined.memberPage.getByTestId("new-vault-button")).toBeVisible(
 			{ timeout: VAULT_READY_TIMEOUT_MS },

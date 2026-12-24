@@ -23,7 +23,7 @@ import {
 import { useItems } from "../items/items-provider";
 import { saveFile } from "../items/save-file";
 import { MasterPasswordField } from "../settings/master-password-field";
-import { isWrongPassword } from "../settings/use-credentials";
+import { isAboutPassword } from "../settings/use-credentials";
 import { VaultSign } from "./vault-look";
 
 /** Saves one Vault with its files as a file that anybody can read who has it. */
@@ -61,7 +61,7 @@ export function DownloadVaultDialog({
 			toast(m.vault_downloaded({ vault: vault.name }));
 			onClose();
 		} catch (error) {
-			if (isWrongPassword(error)) setError(errorText(error));
+			if (isAboutPassword(error)) setError(errorText(error));
 			else if (!isCancelled(error)) toast.error(errorText(error));
 		} finally {
 			setProgress(null);

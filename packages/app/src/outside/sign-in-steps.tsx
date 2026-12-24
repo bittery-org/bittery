@@ -27,11 +27,14 @@ export const SIGN_IN_STEPS = ["email", "secretKey", "password"] as const;
 /** A new Device: three short questions, or four if it had to ask for the Server first. */
 export function SignInSteps({
 	email: knownEmail = "",
+	why,
 	onBack,
 	onOpen,
 }: {
 	/** The address somebody was invited with. */
 	email?: string;
+	/** What happened here, if nobody chose to come to this page. */
+	why?: { title: string; text: string };
 	/** Out of the first step, to the page that led here. */
 	onBack?: () => void;
 	/** Core has stored everything that the next visit needs. */
@@ -56,6 +59,7 @@ export function SignInSteps({
 		return (
 			<EmailStep
 				email={email}
+				why={why}
 				step={marks(1)}
 				onDone={(next) => {
 					setEmail(next);
@@ -100,11 +104,13 @@ type Marks = readonly [step: number, of: number];
 
 function EmailStep({
 	email,
+	why,
 	step,
 	onDone,
 	back,
 }: {
 	email: string;
+	why?: { title: string; text: string };
 	step: Marks;
 	onDone: (email: string) => void;
 	back?: ReactNode;
@@ -114,8 +120,8 @@ function EmailStep({
 	const [error, setError] = useState<string>();
 	return (
 		<OutsidePage>
-			<PageHead title={m.sign_in_title()} step={step}>
-				{m.sign_in_text()}
+			<PageHead title={why?.title ?? m.sign_in_title()} step={step}>
+				{why?.text ?? m.sign_in_text()}
 			</PageHead>
 			<OutsideForm
 				testId="signin-form"

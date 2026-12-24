@@ -1,5 +1,6 @@
 import { creatableVaults } from "@bittery/client-runtime/presentation";
 import type { ShareLinkSummary } from "@bittery/client-runtime/protocol";
+import { useRuntimeSession } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
 import {
 	Button,
@@ -8,7 +9,12 @@ import {
 	Segmented,
 	SwitchField,
 } from "@bittery/ui";
-import { IconCircleAlert, IconLink, IconUsers } from "@bittery/ui/icons";
+import {
+	IconCircleAlert,
+	IconLink,
+	IconOffline,
+	IconUsers,
+} from "@bittery/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { useLoss } from "../frame/leaving";
@@ -63,6 +69,7 @@ function LinkForm({ item }: { item: Item }) {
 	// An Item that is nothing but a code has nothing else to share.
 	const isOnlyCode = item.category === "totp";
 	const [hasCode, setHasCode] = useState(isOnlyCode);
+	const { offline } = useRuntimeSession();
 	const [isCreating, setIsCreating] = useState(false);
 	const [problem, setProblem] = useState<string | null>(null);
 	const validMs = DURATIONS[duration].ms;
@@ -170,6 +177,12 @@ function LinkForm({ item }: { item: Item }) {
 					{m.share_code_warning()}
 				</p>
 			)}
+			{offline && (
+				<p className="flex gap-2.5 text-pretty text-ink-soft [&_svg]:mt-0.5">
+					<IconOffline />
+					{m.share_offline()}
+				</p>
+			)}
 			{problem && (
 				<p
 					role="alert"
@@ -188,6 +201,7 @@ function LinkForm({ item }: { item: Item }) {
 				<Button
 					type="submit"
 					variant="main"
+					disabled={offline !== null}
 					busy={isCreating && m.share_creating()}
 					data-testid="share-create-button"
 				>
