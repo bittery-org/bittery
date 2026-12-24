@@ -14,6 +14,11 @@ sealed interface Place : NavKey {
 
 	@Serializable data class Item(val itemId: String) : Place
 
+	/** The form for a new one. It goes into this Vault if somebody was looking at one. */
+	@Serializable data class NewItem(val vaultId: String?) : Place
+
+	@Serializable data class EditItem(val itemId: String) : Place
+
 	@Serializable data object Security : Place
 
 	@Serializable data object Team : Place
@@ -22,6 +27,9 @@ sealed interface Place : NavKey {
 
 	@Serializable data object Settings : Place
 }
+
+/** A form has the whole screen, so that nothing beside it takes away what somebody writes. */
+val NavKey.isForm get() = this is Place.NewItem || this is Place.EditItem
 
 /** The three places of the app, in the bar for the thumb. */
 enum class MainPlace(val place: Place, @StringRes val label: Int, @DrawableRes val sign: Int) {

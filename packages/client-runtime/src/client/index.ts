@@ -357,6 +357,14 @@ export type RuntimeTestMailOutcome = Extract<
 	RuntimeResponse,
 	{ type: "testMail" }
 >["outcome"];
+export type RuntimeServerSearch = Extract<
+	RuntimeResponse,
+	{ type: "serverSearched" }
+>["answer"];
+export type RuntimeServerAddress = Omit<
+	Extract<RuntimeResponse, { type: "serverAddress" }>,
+	"type"
+>;
 export type RuntimeTeamUpdated = Omit<
 	Extract<RuntimeResponse, { type: "teamUpdated" }>,
 	"type"
@@ -554,6 +562,11 @@ export interface RuntimeClient {
 		input: Omit<Extract<RuntimeRequest, { type: "leaveTeam" }>, "type">,
 		options?: RuntimeCallOptions,
 	): Promise<void>;
+	/** Somebody whose Account this Team has locked can sign in again. */
+	unlockAccount(
+		input: Omit<Extract<RuntimeRequest, { type: "unlockAccount" }>, "type">,
+		options?: RuntimeCallOptions,
+	): Promise<void>;
 	removeTeamMember(
 		input: Omit<Extract<RuntimeRequest, { type: "removeTeamMember" }>, "type">,
 		options?: RuntimeCallOptions,
@@ -688,6 +701,21 @@ export interface RuntimeClient {
 		input: Omit<Extract<RuntimeRequest, { type: "updateTeam" }>, "type">,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeTeamUpdated>;
+	/** Whether a Bittery answers at what somebody typed. What it finds goes to every other request. */
+	findServer(
+		input: Omit<Extract<RuntimeRequest, { type: "findServer" }>, "type">,
+		options?: RuntimeCallOptions,
+	): Promise<RuntimeServerSearch>;
+	/** Online-only. The address has its secret part. */
+	readServerAddress(
+		accountId: string,
+		options?: RuntimeCallOptions,
+	): Promise<RuntimeServerAddress>;
+	/** Online-only, and only for administrators of the Server. */
+	setShareLinksOpen(
+		input: Omit<Extract<RuntimeRequest, { type: "setShareLinksOpen" }>, "type">,
+		options?: RuntimeCallOptions,
+	): Promise<void>;
 	/** Online-only. The Server mails the address of the admin who asks, and says how that went. */
 	sendTestMail(
 		accountId: string,
@@ -1236,6 +1264,13 @@ export function createRuntimeClient(
 		leaveTeam: async (input, options) => {
 			await call({ type: "leaveTeam", ...input }, "teamLeft", options);
 		},
+		unlockAccount: async (input, options) => {
+			await call(
+				{ type: "unlockAccount", ...input },
+				"accountUnlocked",
+				options,
+			);
+		},
 		removeTeamMember: (input, options) =>
 			call({ type: "removeTeamMember", ...input }, "memberRemoved", options),
 		removeVaultMember: (input, options) =>
@@ -1361,6 +1396,24 @@ export function createRuntimeClient(
 				callOptions,
 			);
 			return { teamId };
+		},
+		findServer: async (input, options) =>
+			(await call({ type: "findServer", ...input }, "serverSearched", options))
+				.answer,
+		async readServerAddress(accountId, options) {
+			const { address, shareLinksOpen } = await call(
+				{ type: "readServerAddress", accountId },
+				"serverAddress",
+				options,
+			);
+			return { address, shareLinksOpen };
+		},
+		async setShareLinksOpen(input, options) {
+			await call(
+				{ type: "setShareLinksOpen", ...input },
+				"shareLinksOpenSet",
+				options,
+			);
 		},
 		sendTestMail: async (accountId, options) =>
 			(await call({ type: "sendTestMail", accountId }, "testMail", options))

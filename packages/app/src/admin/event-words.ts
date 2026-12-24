@@ -21,6 +21,8 @@ interface Details {
 	removedUserId?: string;
 	changedUserId?: string;
 	newOwnerId?: string;
+	/** Of somebody who is not in the Team any more. */
+	name?: string;
 }
 
 const detailsOf = ({ metadataJson }: AuditLogEvent): Details => {
@@ -114,6 +116,12 @@ export function eventWord(event: AuditLogEvent, known: KnownNames): string {
 			return m.event_team_joined();
 		case "team_member_removed":
 			return m.event_team_left({ person: personNamed() });
+		case "team_account_locked":
+			return m.event_account_locked({ person: details.name ?? personNamed() });
+		case "team_account_unlocked":
+			return m.event_account_unlocked({
+				person: details.name ?? personNamed(),
+			});
 		case "team_member_role_changed":
 			return m.event_team_role({ person: personNamed(), role });
 		case "sign_in":

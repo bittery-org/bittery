@@ -4,6 +4,7 @@ use crate::{
         HttpTransport,
     },
     replica::ImmutableHttpRequest,
+    server_address::{whole_address, DoorSecret, ServerAddress, DOOR_HEADER},
     server_contract::{
         AuthVaultKeyResponse, CursorPageAuthVaultKeyResponse, ErrorCode, FinishLoginRequest,
         FinishLoginResponse, LoginAttemptResponse, ProblemDetails, StartLoginRequest,
@@ -198,6 +199,7 @@ impl AuthClientConfig {
 pub(crate) struct AuthHttpClient<'transport> {
     transport: &'transport HttpTransport,
     base_url: Url,
+    door: Option<DoorSecret>,
     config: AuthClientConfig,
 }
 
@@ -215,6 +217,7 @@ fn vault_key_superseded() -> RuntimeError {
 }
 
 impl<'transport> AuthHttpClient<'transport> {
+    /// `server_url` may be the whole address, with its secret part.
     pub(crate) fn new(
         transport: &'transport HttpTransport,
         server_url: &str,
@@ -222,16 +225,26 @@ impl<'transport> AuthHttpClient<'transport> {
         config: AuthClientConfig,
     ) -> Result<Self, RuntimeError> {
         validate_config(&config)?;
-        let base_url = normalize_server_url(server_url, insecure_transport_confirmed)?;
+        let ServerAddress { url, door } =
+            ServerAddress::parse(server_url, insecure_transport_confirmed)?;
         Ok(Self {
             transport,
-            base_url,
+            base_url: url,
+            door,
             config,
         })
     }
 
     pub(crate) fn normalized_server_url(&self) -> String {
         self.base_url.as_str().trim_end_matches('/').to_owned()
+    }
+
+    pub(crate) fn door(&self) -> Option<&DoorSecret> {
+        self.door.as_ref()
+    }
+
+    pub(crate) fn whole_address(&self) -> String {
+        whole_address(self.base_url.as_str(), self.door())
     }
 
     pub(crate) async fn start_login(
@@ -380,10 +393,8 @@ impl<'transport> AuthHttpClient<'transport> {
                 )
                 .await
                 .map_err(|error| {
-                    let is_certain = matches!(
-                        error.code,
-                        RuntimeErrorCode::Cancelled | RuntimeErrorCode::RateLimited
-                    );
+                    let is_certain = error.code == RuntimeErrorCode::Cancelled
+                        || error.proves_nothing_was_done();
                     if is_certain {
                         error
                     } else {
@@ -1420,6 +1431,13 @@ impl<'transport> AuthHttpClient<'transport> {
                 value: self.config.version.clone(),
             },
         ];
+        // Every URL of this client begins with its Server, and no host follows a redirect.
+        if let Some(door) = &self.door {
+            headers.push(HttpHeader {
+                name: DOOR_HEADER.to_owned(),
+                value: door.shown(),
+            });
+        }
         if let Some(tab) = &self.config.client_tab {
             headers.push(HttpHeader {
                 name: "Bittery-Client-Tab".to_owned(),

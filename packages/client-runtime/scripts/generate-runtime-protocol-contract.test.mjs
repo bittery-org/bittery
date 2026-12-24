@@ -299,6 +299,7 @@ test("Team results keep Server invitation statuses and problem codes closed", ()
 				team: null,
 				members: [],
 				invitations: [invitation],
+				lockedAccounts: [],
 			},
 		},
 	};
@@ -701,6 +702,18 @@ test("Share Link actions require their explicit parent Item", () => {
 			true,
 		);
 	}
+});
+
+test("the Web cannot ask for what only the native apps have", () => {
+	const recipe = {
+		type: "characters",
+		length: 16,
+		digits: true,
+		symbols: true,
+	};
+	assert.equal(validateRuntimeRequest({ type: "makePassword", recipe }), true);
+	const request = { type: "ratePassword", password: "invented" };
+	assert.equal(validateRuntimeRequest(request), false);
 });
 
 test("Kotlin and Swift get only the shapes they name, and no value in a printed one", () => {

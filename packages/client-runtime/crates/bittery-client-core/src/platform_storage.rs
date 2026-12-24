@@ -1,5 +1,8 @@
 use crate::{
-    protocol::Incarnation, wire::map_only_serde, AccountId, RuntimeError, RuntimeErrorCode,
+    protocol::Incarnation,
+    server_address::{whole_address, DoorSecret},
+    wire::map_only_serde,
+    AccountId, RuntimeError, RuntimeErrorCode,
 };
 use async_trait::async_trait;
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
@@ -472,6 +475,9 @@ pub(crate) struct AccountMetadataDocument {
     pub(crate) email: String,
     pub(crate) name: String,
     pub(crate) normalized_server_url: String,
+    /// What opens this Server. It is no part of who the Account is, so nothing compares it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) door: Option<DoorSecret>,
     pub(crate) team_name: Option<String>,
     pub(crate) team_avatar_url: Option<String>,
     pub(crate) secret_key_hint: String,
@@ -507,6 +513,7 @@ impl AccountMetadataDocument {
             email,
             name,
             normalized_server_url,
+            door: None,
             team_name,
             team_avatar_url,
             secret_key_hint,
@@ -517,6 +524,11 @@ impl AccountMetadataDocument {
         };
         document.validate()?;
         Ok(document)
+    }
+
+    /// Where the requests of this Account go, with what opens the Server.
+    pub(crate) fn whole_address(&self) -> String {
+        whole_address(&self.normalized_server_url, self.door.as_ref())
     }
 
     fn validate(&self) -> Result<(), RuntimeError> {

@@ -5,7 +5,7 @@
 //! network. What came back is checked again in the change that stores it. A Lock, a removal and the
 //! end of the Runtime cancel the requests, and one Account never waits for another.
 use super::changes::AccountScope;
-use super::failure::end_of_session;
+use super::failure::{end_of_session, leaves_nothing_here};
 use super::hints::Hints;
 use super::lock::SessionToEnd;
 use super::sync::Fetched;
@@ -424,7 +424,7 @@ impl Runtime {
             .await?
             .ok_or_else(session_required)?;
         let http = self.sessionless_http(
-            &metadata.normalized_server_url,
+            &metadata.whole_address(),
             metadata.insecure_transport_confirmed,
         )?;
         let link = Link {
@@ -762,7 +762,7 @@ impl Runtime {
         let account = access.accounts.get(account_id)?;
         let is_done = account.state() == AccountAccessState::SignedOut;
         let reason = account.waiting_reason?;
-        (!is_done && reason != AccountWaitingReason::ReauthenticationRequired).then_some(reason)
+        (!is_done && leaves_nothing_here(reason)).then_some(reason)
     }
 }
 

@@ -95,7 +95,7 @@ fun onLetter(address: Address, person: IdentityItemData? = null): String =
 		.filter(String::isNotEmpty)
 		.joinToString("\n")
 
-private fun phoneLabel(label: String, words: Resources) =
+fun phoneLabel(label: String, words: Resources) =
 	when (label.lowercase()) {
 		"" -> words.getString(R.string.item_value_phone)
 		"mobile" -> words.getString(R.string.vaults_detail_items_form_identity_phone_type_mobile)

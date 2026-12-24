@@ -309,7 +309,7 @@ test("whoever has the link of an invitation declines it without an Account", asy
 	await openTeamPage(page);
 	const email = inviteeAddress();
 	const link = await inviteMember(page, email, "member");
-	expect(link).toMatch(/\/invite#[\w-]{32}$/);
+	expect(link).toMatch(/\/open#[a-z2-9-]{24}\/[\w-]{32}$/);
 	const invitation = invitationRow(page, email);
 	await expect(invitation).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 	await expect(invitation).toContainText(uiText("team_role_member"));
@@ -366,7 +366,7 @@ test("an invitation can have a fresh link and is then withdrawn", async ({
 		toastWithText(page, uiText("invitation_new_link_copied")),
 	).toBeVisible();
 	const secondLink = await page.evaluate(() => navigator.clipboard.readText());
-	expect(secondLink).toMatch(/\/invite#[\w-]{32}$/);
+	expect(secondLink).toMatch(/\/open#[a-z2-9-]{24}\/[\w-]{32}$/);
 	expect(secondLink).not.toBe(firstLink);
 
 	const stale = await browser.newContext();

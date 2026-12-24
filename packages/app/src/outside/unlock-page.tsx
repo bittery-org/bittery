@@ -152,7 +152,7 @@ export function UnlockPage({
 				}
 				const code = transportErrorCode(error);
 				// The Account is gone from here, and this page with it.
-				if (code === "ACCOUNT_DELETED")
+				if (code === "ACCOUNT_DELETED" || code === "ACCOUNT_LOCKED")
 					return void toast.error(errorText(error));
 				if (code !== "CREDENTIALS_REJECTED") return refuse(errorText(error));
 				tries.current += 1;

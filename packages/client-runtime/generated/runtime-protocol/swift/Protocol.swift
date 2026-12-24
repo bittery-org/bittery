@@ -18,6 +18,7 @@ enum AccountAccessState: String, Decodable, Hashable, Sendable {
 struct AccountDisplayIdentity: Decodable, Hashable, Sendable, Unprinted {
 	var email: String
 	var name: String
+	var pictureKey: String? = nil
 	var secretKeyHint: String
 	var serverUrl: String
 	var teamAvatarUrl: String?
@@ -64,6 +65,7 @@ enum AccountWaitingReason: String, Decodable, Hashable, Sendable {
 	case reauthenticationRequired
 	case deviceSignedOut
 	case removedFromTeam
+	case serverClosed
 }
 
 enum ActivityKind: String, Encodable, Hashable, Sendable {
@@ -329,6 +331,7 @@ enum ErrorCode: String, Decodable, Hashable, Sendable {
 	case unauthorized = "UNAUTHORIZED"
 	case deviceSignedOut = "DEVICE_SIGNED_OUT"
 	case removedFromTeam = "REMOVED_FROM_TEAM"
+	case serverClosed = "SERVER_CLOSED"
 	case conflict = "CONFLICT"
 	case rateLimited = "RATE_LIMITED"
 	case payloadTooLarge = "PAYLOAD_TOO_LARGE"
@@ -359,6 +362,7 @@ enum ErrorCode: String, Decodable, Hashable, Sendable {
 	case vaultKeySuperseded = "VAULT_KEY_SUPERSEDED"
 	case alreadyVaultMember = "ALREADY_VAULT_MEMBER"
 	case recentSignInRequired = "RECENT_SIGN_IN_REQUIRED"
+	case accountLocked = "ACCOUNT_LOCKED"
 }
 
 struct HitReason: Decodable, Hashable, Sendable, Unprinted {
@@ -974,11 +978,13 @@ enum RuntimeErrorCode: String, Decodable, Hashable, Sendable {
 	case invariantViolation = "INVARIANT_VIOLATION"
 	case recipientKeyChanged = "RECIPIENT_KEY_CHANGED"
 	case credentialsRejected = "CREDENTIALS_REJECTED"
+	case accountLocked = "ACCOUNT_LOCKED"
 	case accountDeleted = "ACCOUNT_DELETED"
 	case notApplied = "NOT_APPLIED"
 	case outcomeUnknown = "OUTCOME_UNKNOWN"
 	case rateLimited = "RATE_LIMITED"
 	case connectionRequired = "CONNECTION_REQUIRED"
+	case serverClosed = "SERVER_CLOSED"
 	case vaultKeySuperseded = "VAULT_KEY_SUPERSEDED"
 	case vaultMembersChanged = "VAULT_MEMBERS_CHANGED"
 	case vaultKeyUnconfirmed = "VAULT_KEY_UNCONFIRMED"
@@ -1027,6 +1033,7 @@ enum RuntimeProjection: Decodable, Hashable, Sendable, Unprinted {
 
 enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	case makePassword(recipe: PasswordRecipe)
+	case ratePassword(password: String)
 	case readEmergencyKit(text: String)
 	case inspectLocalData
 	case resetLocalData
@@ -1063,7 +1070,11 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	case restoreItem(accountId: String, itemId: String)
 	case moveItem(accountId: String, itemId: String, targetVaultId: String)
 	case permanentlyDeleteItem(accountId: String, itemId: String)
+	case renameAttachment(accountId: String, attachmentId: String, name: String)
+	case deleteAttachment(accountId: String, attachmentId: String)
 	case itemTotp(accountId: String, itemId: String)
+	case downloadAttachment(accountId: String, attachmentId: String)
+	case uploadAttachment(accountId: String, contentType: String, fileSize: String, itemId: String, name: String)
 
 	func encode(to encoder: any Encoder) throws {
 		var fields = encoder.container(keyedBy: CodingKeys.self)
@@ -1071,6 +1082,9 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 		case let .makePassword(recipe):
 			try fields.encode("makePassword", forKey: .type)
 			try fields.encode(recipe, forKey: .recipe)
+		case let .ratePassword(password):
+			try fields.encode("ratePassword", forKey: .type)
+			try fields.encode(password, forKey: .password)
 		case let .readEmergencyKit(text):
 			try fields.encode("readEmergencyKit", forKey: .type)
 			try fields.encode(text, forKey: .text)
@@ -1217,20 +1231,41 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 			try fields.encode("permanentlyDeleteItem", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
 			try fields.encode(itemId, forKey: .itemId)
+		case let .renameAttachment(accountId, attachmentId, name):
+			try fields.encode("renameAttachment", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+			try fields.encode(attachmentId, forKey: .attachmentId)
+			try fields.encode(name, forKey: .name)
+		case let .deleteAttachment(accountId, attachmentId):
+			try fields.encode("deleteAttachment", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+			try fields.encode(attachmentId, forKey: .attachmentId)
 		case let .itemTotp(accountId, itemId):
 			try fields.encode("itemTotp", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
 			try fields.encode(itemId, forKey: .itemId)
+		case let .downloadAttachment(accountId, attachmentId):
+			try fields.encode("downloadAttachment", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+			try fields.encode(attachmentId, forKey: .attachmentId)
+		case let .uploadAttachment(accountId, contentType, fileSize, itemId, name):
+			try fields.encode("uploadAttachment", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+			try fields.encode(contentType, forKey: .contentType)
+			try fields.encode(fileSize, forKey: .fileSize)
+			try fields.encode(itemId, forKey: .itemId)
+			try fields.encode(name, forKey: .name)
 		}
 	}
 
 	private enum CodingKeys: String, CodingKey {
-		case `guard`, accountId, accountIds, address, draft, email, enabled, favorite, insecureTransportConfirmed, itemId, keep, kind, link, masterPassword, operationId, periodMs, promptMessage, query, recipe, secretKey, serverUrl, sourceGuard, sourceItemId, step, targetVaultId, text, timeoutMs, title, type, vaultId, written
+		case `guard`, accountId, accountIds, address, attachmentId, contentType, draft, email, enabled, favorite, fileSize, insecureTransportConfirmed, itemId, keep, kind, link, masterPassword, name, operationId, password, periodMs, promptMessage, query, recipe, secretKey, serverUrl, sourceGuard, sourceItemId, step, targetVaultId, text, timeoutMs, title, type, vaultId, written
 	}
 }
 
 enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 	case passwordMade(made: NewPassword)
+	case passwordRated(strength: NewPasswordStrength)
 	case itemTotp(code: String)
 	case emergencyKitRead(kit: EmergencyKit?)
 	case activityRecorded
@@ -1259,12 +1294,17 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 	case itemValueRead(String)
 	case itemValuesSuggested(suggestions: ItemSuggestions)
 	case totpLinkRead(setup: TotpSetup?)
+	case attachmentRenamed(accountId: String, attachmentId: String)
+	case attachmentDeleted(accountId: String, attachmentId: String)
+	case attachmentDownloaded(accountId: String, attachmentId: String)
+	case attachmentUploaded(attachmentId: String, replicaRevision: String)
 	case teardown(failures: [TeardownPhase] = [], scope: TeardownScope, status: TeardownStatus)
 
 	init(from decoder: any Decoder) throws {
 		let fields = try decoder.container(keyedBy: CodingKeys.self)
 		switch try fields.decode(String.self, forKey: .type) {
 		case "passwordMade": self = try .passwordMade(made: fields.decode(NewPassword.self, forKey: .made))
+		case "passwordRated": self = try .passwordRated(strength: fields.decode(NewPasswordStrength.self, forKey: .strength))
 		case "itemTotp": self = try .itemTotp(code: fields.decode(String.self, forKey: .code))
 		case "emergencyKitRead": self = try .emergencyKitRead(kit: fields.decodeIfPresent(EmergencyKit.self, forKey: .kit))
 		case "activityRecorded": self = .activityRecorded
@@ -1293,13 +1333,17 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 		case "itemValueRead": self = try .itemValueRead(fields.decode(String.self, forKey: .value))
 		case "itemValuesSuggested": self = try .itemValuesSuggested(suggestions: fields.decode(ItemSuggestions.self, forKey: .suggestions))
 		case "totpLinkRead": self = try .totpLinkRead(setup: fields.decodeIfPresent(TotpSetup.self, forKey: .setup))
+		case "attachmentRenamed": self = try .attachmentRenamed(accountId: fields.decode(String.self, forKey: .accountId), attachmentId: fields.decode(String.self, forKey: .attachmentId))
+		case "attachmentDeleted": self = try .attachmentDeleted(accountId: fields.decode(String.self, forKey: .accountId), attachmentId: fields.decode(String.self, forKey: .attachmentId))
+		case "attachmentDownloaded": self = try .attachmentDownloaded(accountId: fields.decode(String.self, forKey: .accountId), attachmentId: fields.decode(String.self, forKey: .attachmentId))
+		case "attachmentUploaded": self = try .attachmentUploaded(attachmentId: fields.decode(String.self, forKey: .attachmentId), replicaRevision: fields.decode(String.self, forKey: .replicaRevision))
 		case "teardown": self = try .teardown(failures: fields.decodeIfPresent([TeardownPhase].self, forKey: .failures) ?? [], scope: fields.decode(TeardownScope.self, forKey: .scope), status: fields.decode(TeardownStatus.self, forKey: .status))
 		default: throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "RuntimeResponse"))
 		}
 	}
 
 	private enum CodingKeys: String, CodingKey {
-		case access, accountId, accounts, answer, code, enabled, failures, field, found, hardware, hint, inactivityTimeoutMs, itemId, itemIds, kit, made, masterPasswordReentryPeriodMs, operationId, periodMs, rejectionCode, replicaRevision, restartRequired, scope, setup, status, suggestions, type, userId, value, vaultId
+		case access, accountId, accounts, answer, attachmentId, code, enabled, failures, field, found, hardware, hint, inactivityTimeoutMs, itemId, itemIds, kit, made, masterPasswordReentryPeriodMs, operationId, periodMs, rejectionCode, replicaRevision, restartRequired, scope, setup, status, strength, suggestions, type, userId, value, vaultId
 	}
 }
 
@@ -1335,6 +1379,7 @@ extension SecureNoteItemData {
 
 enum ServerSearch: Decodable, Hashable, Sendable, Unprinted {
 	case found(serverUrl: String)
+	case closed(hasSecret: Bool)
 	case notEncrypted
 	case noBittery
 	case silent
@@ -1343,6 +1388,7 @@ enum ServerSearch: Decodable, Hashable, Sendable, Unprinted {
 		let fields = try decoder.container(keyedBy: CodingKeys.self)
 		switch try fields.decode(String.self, forKey: .type) {
 		case "found": self = try .found(serverUrl: fields.decode(String.self, forKey: .serverUrl))
+		case "closed": self = try .closed(hasSecret: fields.decode(Bool.self, forKey: .hasSecret))
 		case "notEncrypted": self = .notEncrypted
 		case "noBittery": self = .noBittery
 		case "silent": self = .silent
@@ -1351,7 +1397,7 @@ enum ServerSearch: Decodable, Hashable, Sendable, Unprinted {
 	}
 
 	private enum CodingKeys: String, CodingKey {
-		case serverUrl, type
+		case hasSecret, serverUrl, type
 	}
 }
 

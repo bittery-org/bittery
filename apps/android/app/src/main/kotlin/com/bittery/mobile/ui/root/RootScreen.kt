@@ -23,6 +23,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.rememberNavBackStack
 import com.bittery.mobile.AppGraph
 import com.bittery.mobile.R
+import com.bittery.mobile.core.protocol.AccountStatus
 import com.bittery.mobile.platform.LocalPictures
 import com.bittery.mobile.ui.outside.BrokenStorageScreen
 import com.bittery.mobile.ui.outside.MessagePage
@@ -79,14 +80,26 @@ fun RootScreen(graph: AppGraph) {
 				is Root.SignIn ->
 					// Once an Account has left this phone, its address leaves the fields too.
 					key(shown.account?.accountId) {
-						SignInScreen(
+						WithOtherAccounts(graph, model, shown.account, shown.all) { onOtherAccount ->
+							SignInScreen(
+								graph.core,
+								shown.account,
+								onSignedIn = model::choose,
+								onLeave = if (shown.isOneMore) ({ model.addAccount(false) }) else null,
+								onOtherAccount = onOtherAccount.takeIf { shown.account != null },
+							)
+						}
+					}
+				is Root.Unlock ->
+					WithOtherAccounts(graph, model, shown.account, shown.all) { onOtherAccount ->
+						UnlockScreen(
 							graph.core,
-							shown.account?.displayIdentity,
-							onSignedIn = model::choose,
-							onLeave = if (shown.isOneMore) ({ model.addAccount(false) }) else null,
+							shown.account,
+							asksAtOnce = !model.isLockedByHand,
+							onOpen = { graph.otherAccounts.open(shown.account.accountId, shown.all, it) },
+							onOtherAccount,
 						)
 					}
-				is Root.Unlock -> Locked(graph, model, shown)
 				is Root.Main -> behind.SaveableStateProvider(BEHIND) { MainScreen(graph, model, shown, places) }
 			}
 		}
@@ -95,21 +108,29 @@ fun RootScreen(graph: AppGraph) {
 	}
 }
 
+/** A page before the app, and the way from there to the other Accounts of this phone. */
 @Composable
-private fun Locked(graph: AppGraph, model: RootViewModel, shown: Root.Unlock) {
+private fun WithOtherAccounts(
+	graph: AppGraph,
+	model: RootViewModel,
+	account: AccountStatus?,
+	all: List<AccountStatus>,
+	page: @Composable (onOtherAccount: () -> Unit) -> Unit,
+) {
 	var isChoosing by remember { mutableStateOf(false) }
 	var isLeaving by remember { mutableStateOf(false) }
-	UnlockScreen(graph.core, shown.account, asksAtOnce = !model.isLockedByHand, onOpen = { graph.otherAccounts.open(shown.account.accountId, shown.all, it) }, onOtherAccount = { isChoosing = true })
+	page { isChoosing = true }
+	if (account == null) return
 	if (isChoosing)
 		OtherAccountSheet(
-			shown.account,
-			shown.all,
+			account,
+			all,
 			onChoose = model::choose,
 			onAdd = { model.addAccount(true) },
 			onRemove = { isLeaving = true },
 			onLeave = { isChoosing = false },
 		)
-	if (isLeaving) SignOutQuestion(graph.core, shown.account.accountId) { isLeaving = false }
+	if (isLeaving) SignOutQuestion(graph.core, account) { isLeaving = false }
 }
 
 private const val BEHIND = "main"

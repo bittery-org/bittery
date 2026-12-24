@@ -1,4 +1,5 @@
 import {
+	knockAt,
 	OpenApp,
 	type Platform,
 	requireUnlocked,
@@ -21,9 +22,13 @@ export const Route = createFileRoute("/_app")({
 	component: AppLayout,
 });
 
+/** The Account is here, so the person has agreed to its Server. */
+const allowed = { insecureTransportConfirmed: true };
+
 function AppLayout() {
 	const navigate = useNavigate();
-	const serverUrl = useRuntimeAccountIdentity()?.serverUrl ?? "";
+	const identity = useRuntimeAccountIdentity();
+	const serverUrl = identity?.serverUrl ?? "";
 	const platform = useMemo(
 		(): Omit<Platform, "onLogOut"> => ({
 			serverUrl,
@@ -33,14 +38,21 @@ function AppLayout() {
 					// The Account is here, so the person has agreed to its Server.
 					insecureTransportConfirmed: true,
 					clientPlatform: "desktop",
-					fetch: askServer(true),
+					fetch: askServer(serverUrl, allowed),
 				}),
-			invitationUrl: (token) => `${serverUrl}/invite#${token}`,
+			pictureKey: identity?.pictureKey ?? undefined,
+			knock: () =>
+				knockAt(
+					serverUrl,
+					askServer(serverUrl, { ...allowed, asStranger: true }),
+				),
+			onNewAddress: () =>
+				void navigate({ to: "/login", search: { isAdding: true } }),
 			openFile: async (bytes, name) => void (await saveFile(bytes, name)),
 			onAddAccount: () =>
 				void navigate({ to: "/login", search: { isAdding: true } }),
 		}),
-		[serverUrl, navigate],
+		[serverUrl, identity?.pictureKey, navigate],
 	);
 	return (
 		<OpenApp platform={platform} onRetryStorage={() => void restart()}>

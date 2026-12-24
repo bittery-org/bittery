@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.bittery.mobile.ui.theme.Ground
@@ -136,6 +137,17 @@ fun QuietLink(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, 
 			.padding(horizontal = 8.dp, vertical = 14.dp),
 		color = look.inkQuiet,
 		style = Type.small.quiet,
+	)
+}
+
+/** A small thing beside a field. The line below it says that it can be pressed. */
+@Composable
+fun Link(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+	Text(
+		text,
+		modifier.clip(Shapes.inner).clickable(role = Role.Button, onClick = onClick).sizeIn(minHeight = 48.dp).padding(vertical = 14.dp),
+		color = look.inkSoft,
+		style = Type.small.copy(textDecoration = TextDecoration.Underline),
 	)
 }
 

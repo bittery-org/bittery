@@ -11,12 +11,12 @@ use utoipa::{openapi::RefOr, OpenApi};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
-    domains::{auth, operations, shares, sync, teams, vaults},
+    domains::{auth, door, operations, shares, sync, teams, vaults},
     AppState,
 };
 
 use super::{
-    dto::{ApiLimits, ApiMetadata, ApiVersionMetadata, RegistrationMetadata},
+    dto::{ApiLimits, ApiMetadata, ApiVersionMetadata},
     error::ApiError,
     security,
 };
@@ -32,7 +32,6 @@ use super::{
         ApiMetadata,
         ApiVersionMetadata,
         ApiLimits,
-        RegistrationMetadata,
         super::dto::DecimalString,
         super::dto::PageCursor,
         super::dto::SyncCursor,
@@ -52,19 +51,14 @@ struct ApiDoc;
     operation_id = "getApiMetadata",
     tag = "meta",
     responses(
-        (status = 200, description = "Server protocol metadata", body = ApiMetadata),
-        (status = 500, description = "Metadata lookup failed", body = super::dto::ProblemDetails, content_type = "application/problem+json")
+        (status = 200, description = "Server protocol metadata", body = ApiMetadata)
     )
 )]
-async fn get_meta(State(state): State<AppState>) -> Result<Json<ApiMetadata>, ApiError> {
-    let registration = auth::registration_status(&state).await?;
-    Ok(Json(ApiMetadata::current(
-        RegistrationMetadata {
-            allow_public_signup: registration.allow_public_signup,
-        },
+async fn get_meta(State(state): State<AppState>) -> Json<ApiMetadata> {
+    Json(ApiMetadata::current(
         state.config.server.allow_insecure_http,
         state.config.sends_mail(),
-    )))
+    ))
 }
 
 pub(crate) fn openapi_router() -> OpenApiRouter<AppState> {
@@ -73,6 +67,7 @@ pub(crate) fn openapi_router() -> OpenApiRouter<AppState> {
         OpenApiRouter::new().routes(routes!(get_meta)).nest(
             "/v1",
             auth::http::router()
+                .merge(door::http::router())
                 .merge(vaults::http::router())
                 .merge(operations::http::router())
                 .merge(vaults::http::rotation::router())
@@ -191,8 +186,8 @@ mod tests {
             })
             .sum::<usize>();
 
-        assert_eq!(paths.len(), 83);
-        assert_eq!(operation_count, 101);
+        assert_eq!(paths.len(), 87);
+        assert_eq!(operation_count, 106);
     }
 
     #[test]
@@ -338,6 +333,7 @@ mod tests {
                 crate::domains::teams::audit::routes::router().into_openapi(),
             ),
             ("auth", crate::domains::auth::http::router().into_openapi()),
+            ("door", crate::domains::door::http::router().into_openapi()),
             (
                 "share",
                 crate::domains::shares::http::router().into_openapi(),
@@ -444,8 +440,8 @@ mod tests {
             .filter(|operation| operation["security"] == json!([{ "bearerAuth": [] }]))
             .count();
 
-        assert_eq!(public, 16);
-        assert_eq!(bearer, 85);
+        assert_eq!(public, 18);
+        assert_eq!(bearer, 88);
         assert_eq!(public + bearer, operations.len());
 
         for operation_id in [

@@ -231,6 +231,10 @@ _Avoid_: collaborator, participant, user
 A Member ceasing to belong to a Team, either by leaving voluntarily or by being removed by an authorised Member. Access ends at once; the Vaults they shared are then due for Key rotation.
 _Avoid_: removal (when the departure is voluntary), leave (when the departure is administrative), membership change
 
+**Locked account**:
+An Account that gets no Session any more, because the Team that invited the User locked it when it removed them. Nothing is deleted, and the Team can unlock it.
+_Avoid_: blocked, disabled, deactivated or suspended account; lock (without Account: that is what a Device does)
+
 **Former member**:
 Somebody who lost access to a shared vault. Whoever manages it sees which passwords they could see and that still count, until each is changed or ticked off. "Could see", never "knew": nobody learns what they looked at or copied.
 _Avoid_: ex-member, leaver
@@ -339,6 +343,17 @@ A folder, collection or group from the product being imported from, presented so
 _Avoid_: source folder, source collection
 
 ### Clients and deployment
+
+**Whole address**:
+The address of a Server together with the secret part behind its `#`: `https://bittery.example.com/open#…`.
+It stands in every Invitation, on the Emergency Kit and under "Devices", and never in a share link.
+_Avoid_: server URL (that is only the first half), access link, magic link
+
+**Secret part**:
+What stands behind the `#` of the whole address. A Server has one, and answers without it only what a
+share link needs. In code it is the door key, because it opens a first door and nothing behind it. It is
+no part of an Account.
+_Avoid_: password, token, API key, access code
 
 **Client Runtime**:
 The one process-wide Rust module that owns the Device's Account catalog and each Account's isolated

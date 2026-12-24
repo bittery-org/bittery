@@ -4,10 +4,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -77,11 +80,11 @@ fun Question(
 		if (text != null) Text(text, Modifier.padding(top = 6.dp), color = look.inkSoft)
 		if (content != null) Column(Modifier.padding(top = 14.dp), content = content)
 		Row(Modifier.padding(top = 20.dp), Arrangement.spacedBy(8.dp)) {
-			if (cancel != null) Button(cancel, onLeave, Modifier.weight(1f), size = ButtonSize.Wide, isEnabled = busy == null)
+			if (cancel != null) Button(cancel, onLeave, Modifier.widthIn(min = 124.dp).width(IntrinsicSize.Max), size = ButtonSize.Wide, isEnabled = busy == null)
 			Button(
 				confirm,
 				onConfirm,
-				Modifier.weight(1.6f),
+				Modifier.weight(1f),
 				if (isDangerous) ButtonKind.Danger else ButtonKind.Main,
 				ButtonSize.Wide,
 				busy = busy,

@@ -327,7 +327,11 @@ function AccountStep({
 }) {
 	const { m } = useI18n();
 	const runtime = useRuntimeClient();
-	const { url: serverUrl, insecureTransportConfirmed } = useAccountServer();
+	const {
+		url: serverUrl,
+		wholeAddress,
+		insecureTransportConfirmed,
+	} = useAccountServer();
 	const creating = useAttempt();
 	const checkKit = useCheckKit();
 	const [attempt, setAttempt] = useState(0);
@@ -338,8 +342,9 @@ function AccountStep({
 	useEffect(() => {
 		let isLeft = false;
 		setKit(null);
-		runtime.prepareSignup().then(
-			({ secretKey, recoveryKey }) =>
+		// The kit has the whole address, or it would not lead back in on another Device.
+		Promise.all([runtime.prepareSignup(), wholeAddress()]).then(
+			([{ secretKey, recoveryKey }, serverUrl]) =>
 				!isLeft &&
 				setKit({ serverUrl, email: account.email, secretKey, recoveryKey }),
 			() => !isLeft && setKit("failed"),

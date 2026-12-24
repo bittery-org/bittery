@@ -1,6 +1,6 @@
 //! What somebody may ask a Server before they have signed in to it.
 use super::*;
-use crate::{auth_http::normalize_server_url, protocol::ServerSearch};
+use crate::{protocol::ServerSearch, server_address::ServerAddress};
 use bittery_crypto_core::normalize_email;
 
 impl Runtime {
@@ -12,8 +12,8 @@ impl Runtime {
     ) -> Result<RuntimeResponse, RuntimeError> {
         self.ensure_open()?;
         let answer = |answer| Ok(RuntimeResponse::ServerSearched { answer });
-        if normalize_server_url(address, insecure_transport_confirmed).is_err() {
-            let is_address = normalize_server_url(address, true).is_ok();
+        if ServerAddress::parse(address, insecure_transport_confirmed).is_err() {
+            let is_address = ServerAddress::parse(address, true).is_ok();
             return answer(if is_address {
                 ServerSearch::NotEncrypted
             } else {
@@ -21,11 +21,19 @@ impl Runtime {
             });
         }
         let http = self.sessionless_http(address, insecure_transport_confirmed)?;
-        let server_url = http.normalized_server_url();
-        match http.server_metadata(cancellation).await {
-            Ok(_) => answer(ServerSearch::Found { server_url }),
+        let has_secret = http.door().is_some();
+        let found = async {
+            // Everybody may ask this one, so it says whether a Bittery is there.
+            http.server_metadata(cancellation.clone()).await?;
+            http.registration_status(cancellation).await
+        };
+        match found.await {
+            Ok(()) => answer(ServerSearch::Found {
+                server_url: http.whole_address(),
+            }),
             Err(error) => match error.code {
                 RuntimeErrorCode::Cancelled | RuntimeErrorCode::RateLimited => Err(error),
+                RuntimeErrorCode::ServerClosed => answer(ServerSearch::Closed { has_secret }),
                 RuntimeErrorCode::ConnectionRequired => answer(ServerSearch::Silent),
                 _ => answer(ServerSearch::NoBittery),
             },

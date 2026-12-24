@@ -60,6 +60,8 @@ export {
 	useRuntimeAuditLog,
 	useRuntimeRemoveTeamMember,
 	useRuntimeRemoveVaultMember,
+	useRuntimeServerAddress,
+	useRuntimeSetShareLinksOpen,
 	useRuntimeSetTeamImage,
 	useRuntimeTeamAdmin,
 	useRuntimeTeamMemberAccess,

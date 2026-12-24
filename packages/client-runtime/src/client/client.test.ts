@@ -15,6 +15,7 @@ describe("Runtime client requests", () => {
 			accountId,
 			teamId: "team",
 			userId: "bob",
+			lockAccount: true,
 		});
 		await transport.settled();
 		expect(transport.pendingRequests()[0]?.request).toEqual({
@@ -22,6 +23,7 @@ describe("Runtime client requests", () => {
 			accountId,
 			teamId: "team",
 			userId: "bob",
+			lockAccount: true,
 		});
 		transport.answer({
 			type: "succeeded",
@@ -168,13 +170,13 @@ describe("Runtime client requests", () => {
 					value: {
 						type: "teamInvitationCreated",
 						invitationId: "invitation-1",
-						token: "one-time-token",
+						link: "one-time-link",
 					},
 				}),
 			),
 		).toMatchObject({
 			type: "teamInvitationCreated",
-			token: "one-time-token",
+			link: "one-time-link",
 		});
 		await client.close();
 	});
@@ -198,10 +200,10 @@ describe("Runtime client requests", () => {
 			value: {
 				type: "teamInvitationResent",
 				invitationId: "invitation-1",
-				token: "rotated-once-token",
+				link: "rotated-once-link",
 			},
 		});
-		expect(await resending).toMatchObject({ token: "rotated-once-token" });
+		expect(await resending).toMatchObject({ link: "rotated-once-link" });
 
 		const cancelling = client.cancelTeamInvitation(input);
 		await transport.settled();
@@ -242,6 +244,7 @@ describe("Runtime client requests", () => {
 					team: null,
 					members: [],
 					invitations: [],
+					lockedAccounts: [],
 				},
 			},
 		});

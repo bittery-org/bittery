@@ -29,12 +29,14 @@ pub(super) struct WrongPasswords {
     pause_ends_at_ms: u64,
 }
 
-/// Whether nobody answered at all. What the Server refuses, or cannot decide, stays undecided here too.
+/// Whether nobody answered at all, also not whether this is the password. What the Server refuses, or cannot decide, stays undecided here too.
 pub(super) fn is_silence(error: &RuntimeError) -> bool {
     error.team_page_problem.is_none()
         && matches!(
             error.code,
-            RuntimeErrorCode::ConnectionRequired | RuntimeErrorCode::RetryableTransport
+            RuntimeErrorCode::ConnectionRequired
+                | RuntimeErrorCode::RetryableTransport
+                | RuntimeErrorCode::ServerClosed
         )
 }
 

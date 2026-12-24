@@ -14,6 +14,7 @@
 		"./api-client-factory": "./src/api-client-factory.ts",
 		"./api-query": "./src/api-query.ts",
 		"./totp": "./src/totp.ts",
+		"./server-address": "./src/server-address.ts",
 		"./server-url": "./src/server-url.ts",
 		"./server-transport-policy": "./src/server-transport-policy.ts",
 		"./types": "./src/types.ts",

@@ -144,9 +144,11 @@ impl Device {
                 kind,
             })
             .await;
-        let RuntimeResponse::AccountKeyPrepared { key, .. } = prepared.unwrap() else {
+        let RuntimeResponse::AccountKeyPrepared { key, kit } = prepared.unwrap() else {
             panic!("the key must be answered")
         };
+        let whole = "https://vault.example.com/open#k7qm-x2pd-9rtw-h4vz-c3nb";
+        assert_eq!(kit.server_url, whole, "whoever has only the kit gets in");
         key.to_string()
     }
 

@@ -31,6 +31,8 @@ pub enum ErrorCode {
     DeviceSignedOut,
     /// 401 — the User was removed from their Team, so every device gives up what it has of them.
     RemovedFromTeam,
+    /// 403 — the request lacks the secret part of the Server's address, so nothing else was looked at.
+    ServerClosed,
     /// 409 — the request conflicts with the current state of the resource.
     Conflict,
     /// 429 — the caller exceeded a rate limit. `Retry-After` says when it works again, if that is known.
@@ -97,6 +99,8 @@ pub enum ErrorCode {
     AlreadyVaultMember,
     /// 403 — a credential change needs a recent sign-in, and this Session's is too old.
     RecentSignInRequired,
+    /// 403 — the password was right, and an administrator has locked the Account.
+    AccountLocked,
 }
 
 impl ErrorCode {
@@ -110,6 +114,7 @@ impl ErrorCode {
         Self::Unauthorized,
         Self::DeviceSignedOut,
         Self::RemovedFromTeam,
+        Self::ServerClosed,
         Self::Conflict,
         Self::RateLimited,
         Self::PayloadTooLarge,
@@ -140,6 +145,7 @@ impl ErrorCode {
         Self::VaultKeySuperseded,
         Self::AlreadyVaultMember,
         Self::RecentSignInRequired,
+        Self::AccountLocked,
     ];
 
     pub(crate) const fn as_str(&self) -> &'static str {
@@ -151,6 +157,7 @@ impl ErrorCode {
             Self::Unauthorized => "UNAUTHORIZED",
             Self::DeviceSignedOut => "DEVICE_SIGNED_OUT",
             Self::RemovedFromTeam => "REMOVED_FROM_TEAM",
+            Self::ServerClosed => "SERVER_CLOSED",
             Self::Conflict => "CONFLICT",
             Self::RateLimited => "RATE_LIMITED",
             Self::PayloadTooLarge => "PAYLOAD_TOO_LARGE",
@@ -181,6 +188,7 @@ impl ErrorCode {
             Self::VaultKeySuperseded => "VAULT_KEY_SUPERSEDED",
             Self::AlreadyVaultMember => "ALREADY_VAULT_MEMBER",
             Self::RecentSignInRequired => "RECENT_SIGN_IN_REQUIRED",
+            Self::AccountLocked => "ACCOUNT_LOCKED",
         }
     }
 

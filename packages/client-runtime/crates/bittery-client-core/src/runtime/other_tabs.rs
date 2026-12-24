@@ -143,7 +143,7 @@ impl Runtime {
             .load_account_metadata(account_id, &stored.incarnation)
             .await?;
         if let Some(metadata) = metadata {
-            self.access().account(account_id).identity = Some(account_presentation(&metadata));
+            self.access().account(account_id).describe(&metadata);
             self.publish_change();
         }
         Ok(ended)

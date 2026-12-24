@@ -3,9 +3,9 @@
 //! through, they carry nothing that belongs to an Account, and everything else goes through Core.
 
 use crate::tauri_api::{AskServerArgs, ServerAnswer};
-use bittery_client_core::normalize_server_url;
-use bittery_client_native::{exact_http_client, exact_http_url};
-use std::time::Duration;
+use bittery_client_core::server_and_door;
+use bittery_client_native::{exact_http_client, exact_http_url, NativeRuntime};
+use std::{sync::Arc, time::Duration};
 use tauri::State;
 
 const QUESTIONS: [(&str, &str); 4] = [
@@ -32,7 +32,7 @@ impl PublicClient {
             .find(|(method, path)| *method == args.method && *path == args.path);
         let (method, path) = question.ok_or("This is no public question")?;
         // The rules of Core: plain HTTP to another computer needs the yes of the person.
-        let server = normalize_server_url(&args.server_url, args.insecure_transport_confirmed)
+        let (server, door) = server_and_door(&args.server_url, args.insecure_transport_confirmed)
             .map_err(|_| "This is no address of a Server")?;
         let url = format!("{}{path}", server.as_str().trim_end_matches('/'));
         let url = exact_http_url(&url).map_err(|_| "This is no address of a Server")?;
@@ -47,6 +47,9 @@ impl PublicClient {
             ("bittery-client-version", env!("CARGO_PKG_VERSION")),
         ] {
             request = request.header(name, value);
+        }
+        if let Some((name, secret)) = door.filter(|_| !args.as_stranger) {
+            request = request.header(name, &*secret);
         }
         let answer = tokio::time::timeout(TIME, read(request)).await;
         answer.map_err(|_| "The Server took too long")?
@@ -73,23 +76,21 @@ async fn read(request: reqwest::RequestBuilder) -> Result<ServerAnswer, String> 
     })
 }
 
+/// Takes its arguments as one, because there are more than a function should have.
 #[tauri::command]
 pub(crate) async fn ask_server(
     client: State<'_, PublicClient>,
-    server_url: String,
-    insecure_transport_confirmed: bool,
-    method: String,
-    path: String,
-    body: Option<String>,
+    runtime: State<'_, Arc<NativeRuntime>>,
+    question: AskServerArgs,
 ) -> Result<ServerAnswer, String> {
-    let args = AskServerArgs {
-        server_url,
-        insecure_transport_confirmed,
-        method,
-        path,
-        body,
-    };
-    client.ask(args).await
+    // A page of an Account knows only the first half of the address. Core has the other one.
+    let server_url = runtime.core().known_address(&question.server_url);
+    client
+        .ask(AskServerArgs {
+            server_url,
+            ..question
+        })
+        .await
 }
 
 #[cfg(test)]
@@ -103,6 +104,7 @@ mod tests {
     fn question(server_url: &str, method: &str, path: &str) -> AskServerArgs {
         AskServerArgs {
             server_url: server_url.into(),
+            as_stranger: false,
             insecure_transport_confirmed: false,
             method: method.into(),
             path: path.into(),
@@ -144,6 +146,26 @@ mod tests {
         let asked = asked.await.unwrap();
         assert!(asked.starts_with("GET /bittery/api/meta "), "{asked}");
         assert!(!asked.to_lowercase().contains("authorization"), "{asked}");
+    }
+
+    #[tokio::test]
+    async fn the_secret_goes_along_in_its_header_and_a_stranger_has_none() {
+        const SECRET: &str = "k7qm-x2pd-9rtw-h4vz-c3nb";
+        for as_stranger in [false, true] {
+            let (url, asked) = server(json("{}")).await;
+            let client = PublicClient::new().unwrap();
+            let address = format!("{url}/open#{SECRET}");
+            let args = AskServerArgs {
+                as_stranger,
+                ..question(&address, "GET", "/api/meta")
+            };
+            client.ask(args).await.unwrap();
+            let asked = asked.await.unwrap().to_lowercase();
+            assert!(asked.starts_with("get /api/meta "), "{asked}");
+            let header = format!("bittery-door: {SECRET}\r\n");
+            assert_eq!(asked.contains(&header), !as_stranger, "{asked}");
+            assert_eq!(asked.contains(SECRET), !as_stranger, "{asked}");
+        }
     }
 
     #[tokio::test]

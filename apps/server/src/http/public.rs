@@ -29,8 +29,9 @@ use crate::{
     AppState,
 };
 
-const CDN_CACHE_CONTROL: &str = "public, max-age=3600";
-const FAVICON_CACHE_CONTROL: &str = "public, max-age=86400";
+// Private, because a cache on the way does not ask for the secret part of the address.
+const CDN_CACHE_CONTROL: &str = "private, max-age=3600";
+const FAVICON_CACHE_CONTROL: &str = "private, max-age=86400";
 
 pub fn create_public_http_router() -> Router<AppState> {
     Router::new()

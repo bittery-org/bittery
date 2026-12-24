@@ -109,10 +109,16 @@ fn online_requests() -> Vec<RuntimeRequest> {
             vault_id: vault_id.clone(),
             accepted_unreadable: 0,
         },
+        Request::UnlockAccount {
+            account_id: account_id(),
+            team_id: team_id.clone(),
+            user_id: user_id.clone(),
+        },
         Request::RemoveTeamMember {
             account_id: account_id(),
             team_id: team_id.clone(),
             user_id,
+            lock_account: false,
         },
         Request::LeaveTeam {
             account_id: account_id(),

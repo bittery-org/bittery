@@ -84,12 +84,26 @@ pub struct CopyToClipboardArgs {
     pub is_secret: bool,
 }
 
-/// `ask_server(serverUrl, insecureTransportConfirmed, method, path, body)`
+/// A Server that a link names. Nothing was sent to it.
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/generated/tauri-commands.ts")]
+pub struct ServerLink {
+    /// The whole address, as Core writes it.
+    pub address: String,
+    /// What the person has to recognise, in ASCII, so that no letter can look like another one.
+    pub host: String,
+}
+
+/// `ask_server(question)`
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/generated/tauri-commands.ts")]
 pub struct AskServerArgs {
+    /// With the secret part, if the page has it.
     pub server_url: String,
+    /// Asks as somebody who does not know the secret part, to see whether that opens anything.
+    pub as_stranger: bool,
     /// The person has allowed plain HTTP to another computer.
     pub insecure_transport_confirmed: bool,
     pub method: String,

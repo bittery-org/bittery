@@ -13,6 +13,7 @@ import {
 } from "@tanstack/react-router";
 import { askServer } from "@/lib/ask-server";
 import { restart } from "@/lib/native";
+import { useOfferedAddress } from "@/lib/offered-address";
 
 interface OutsideSearch {
 	/** The page to open afterwards. */
@@ -35,19 +36,22 @@ function OutsideLayout() {
 	const { isAdding = false } = Route.useSearch();
 	const session = useRuntimeSession();
 	const navigate = useNavigate();
+	const offered = useOfferedAddress();
 	const serverUrl = deriveActiveAccountDisplayIdentity(session)?.serverUrl;
 	return (
 		<StorageAvailabilityBoundary retry={() => void restart()}>
 			<AccountServerProvider
-				key={isAdding ? "adding" : "own"}
+				key={isAdding ? `adding ${offered}` : "own"}
 				url={isAdding ? null : (serverUrl ?? null)}
 				isAllowed
 				platform="desktop"
-				fetch={askServer}
+				fetch={(address, insecureTransportConfirmed) =>
+					askServer(address, { insecureTransportConfirmed })
+				}
 				onAskAgain={() =>
 					void navigate({ to: "/login", search: { isAdding: true } })
 				}
-				suggestion={serverUrl ?? import.meta.env.VITE_SERVER_URL}
+				suggestion={offered ?? serverUrl ?? import.meta.env.VITE_SERVER_URL}
 				onBack={
 					isAdding
 						? () =>

@@ -373,6 +373,14 @@ impl SetupServer {
                 );
                 (201, json!({}))
             }
+            // This Device has no secret of its own, like a browser with its cookie.
+            "door" => (
+                200,
+                json!({
+                    "address": "https://vault.example.com/open#k7qm-x2pd-9rtw-h4vz-c3nb",
+                    "shareLinksOpen": true,
+                }),
+            ),
             "auth/login-attempts" => {
                 let email = text("email");
                 let (salt, verifier) = state

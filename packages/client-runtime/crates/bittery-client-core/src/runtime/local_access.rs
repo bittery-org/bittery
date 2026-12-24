@@ -4,7 +4,11 @@ use super::password_here::{is_silence, no_connection};
 use super::session::{ended_meanwhile, Session};
 use super::vault_key::VaultKeyMaterial;
 use super::*;
-use crate::device_timer::within;
+use crate::{
+    device_timer::within,
+    platform_storage::AccountMetadataDocument,
+    server_address::{whole_address, ServerAddress},
+};
 use std::collections::HashSet;
 
 /// The whole ceremony has several requests, and the keys take a moment as well.
@@ -52,6 +56,13 @@ impl Runtime {
             Err(silence) if is_silence(&silence) => {
                 self.open_without_connection(&alive, &scope, master_password, silence)
                     .await
+            }
+            Err(locked) if locked.code == RuntimeErrorCode::AccountLocked => {
+                // The Session here ended for another reason, so the Device has not heard of it yet.
+                drop((signing_in, alive));
+                let reason = AccountWaitingReason::RemovedFromTeam;
+                self.give_up(&account_id, reason).await?;
+                return Err(locked);
             }
             Err(error) => Err(error),
             Ok(Checked::Deleted) => {
@@ -134,7 +145,7 @@ impl Runtime {
         let quick_unlock = storage.load_quick_unlock_for_authentication(account_id, incarnation);
         let quick_unlock = quick_unlock.await?.ok_or_else(sign_in_required)?;
         let http = self.sessionless_http(
-            &metadata.normalized_server_url,
+            &metadata.whole_address(),
             metadata.insecure_transport_confirmed,
         )?;
         let email = bittery_crypto_core::normalize_email(&metadata.email);
@@ -204,7 +215,9 @@ impl Runtime {
         );
         let (on_server, policy) = (&prepared.keys_on_server, &prepared.travel_policy);
         self.adopt_sign_in(scope, &keys, on_server, policy).await?;
-        self.access().account(account_id).identity = Some(account_presentation(&prepared.metadata));
+        self.access()
+            .account(account_id)
+            .describe(&prepared.metadata);
         self.open_session(alive.clone(), &self.require_snapshot(account_id)?, keys)
     }
 
@@ -225,6 +238,26 @@ impl Runtime {
         Ok(())
     }
 
+    /// The Server under the address that opened it here, which is not always the one it calls its own.
+    /// Where a browser has a cookie, only the Server knows the secret part. It tells everybody who came in
+    /// with it.
+    pub(super) async fn address_to_pass_on(
+        &self,
+        metadata: &AccountMetadataDocument,
+    ) -> Result<String, RuntimeError> {
+        if metadata.door.is_some() {
+            return Ok(metadata.whole_address());
+        }
+        let (server_url, confirmed) = (
+            &metadata.normalized_server_url,
+            metadata.insecure_transport_confirmed,
+        );
+        let http = self.sessionless_http(server_url, confirmed)?;
+        let answer = http.server_address(RequestCancellation::new()).await?;
+        let door = ServerAddress::parse(&answer.address, confirmed)?.door;
+        Ok(whole_address(server_url, door.as_ref()))
+    }
+
     /// What the person types on another Device to sign in there.
     pub(super) async fn device_setup(
         &self,
@@ -241,7 +274,7 @@ impl Runtime {
             disclosure: crate::DeviceSetupDisclosure {
                 account_id,
                 email: metadata.email.clone(),
-                server_url: metadata.normalized_server_url.clone(),
+                server_url: self.address_to_pass_on(&metadata).await?,
                 team_name: metadata.team_name.as_ref().or(name).cloned(),
                 secret_key: quick_unlock.secret_key.clone(),
             },
