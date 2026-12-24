@@ -1530,6 +1530,23 @@
         "RECENT_SIGN_IN_REQUIRED"
       ]
     },
+    "FilledValue": {
+      "description": "One value that goes into a page.",
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "value": {
+          "$ref": "#/$defs/PageValue"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "value",
+        "text"
+      ]
+    },
     "FormerMember": {
       "description": "Somebody who lost access to Vaults that this person manages. They could see these passwords. Whether\nthey looked at one or copied it, nobody knows.",
       "type": "object",
@@ -2529,40 +2546,6 @@
         "title"
       ]
     },
-    "LoginValue": {
-      "description": "What a page has a field for.",
-      "type": "string",
-      "enum": [
-        "userName",
-        "password",
-        "oneTimeCode"
-      ]
-    },
-    "LoginValues": {
-      "description": "Values that go into a page. Only what was asked for and what the Login has.",
-      "type": "object",
-      "properties": {
-        "oneTimeCode": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "password": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "userName": {
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "additionalProperties": false
-    },
     "LoginsForPage": {
       "description": "The logins for a page. When none fits, `similar` says whether its address looks like a saved one.",
       "type": "object",
@@ -2970,6 +2953,38 @@
         "changedAt",
         "data",
         "differs"
+      ]
+    },
+    "PageValue": {
+      "description": "What a page has a field for. The first three are in a Login, then come cards and identities.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "userName",
+            "password",
+            "oneTimeCode",
+            "cardNumber",
+            "cardName",
+            "cardCvv",
+            "name",
+            "firstName",
+            "lastName",
+            "email",
+            "phone",
+            "street",
+            "city",
+            "state",
+            "postalCode",
+            "country",
+            "dateOfBirth"
+          ]
+        },
+        {
+          "description": "Month and year, as `08/29`.",
+          "type": "string",
+          "const": "cardExpiry"
+        }
       ]
     },
     "Passkey": {
@@ -5852,7 +5867,7 @@
             "wanted": {
               "type": "array",
               "items": {
-                "$ref": "#/$defs/LoginValue"
+                "$ref": "#/$defs/PageValue"
               }
             }
           },
@@ -8194,7 +8209,11 @@
               "const": "filledIn"
             },
             "values": {
-              "$ref": "#/$defs/LoginValues"
+              "description": "Only what was asked for and what the Item has.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FilledValue"
+              }
             }
           },
           "additionalProperties": false,

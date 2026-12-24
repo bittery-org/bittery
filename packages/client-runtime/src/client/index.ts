@@ -9,10 +9,10 @@ import type {
 	AccountUnlockResult,
 	CreatedPasskey,
 	CreateShareDraft,
+	FilledValue,
 	ItemsProjection,
 	LocalDataAccount,
 	LoginsForPage,
-	LoginValues,
 	NewPasskey,
 	ObservationRequest,
 	OperationsProjection,
@@ -51,6 +51,7 @@ export type {
 	DuplicateSourceGuard,
 	EditableItemDraft,
 	EditableLoginItemData,
+	FilledValue,
 	IdentityItemData,
 	ImportItemDraft,
 	ItemAuthor,
@@ -62,10 +63,9 @@ export type {
 	LoginForPage,
 	LoginItemData,
 	LoginsForPage,
-	LoginValue,
-	LoginValues,
 	OperationProjection,
 	OperationsProjection,
+	PageValue,
 	Passkey,
 	PasskeyAssertion,
 	PasskeyChoice,
@@ -935,7 +935,7 @@ export interface RuntimeClient {
 	fillIn(
 		input: Omit<Extract<RuntimeRequest, { type: "fillIn" }>, "type">,
 		options?: RuntimeCallOptions,
-	): Promise<LoginValues>;
+	): Promise<FilledValue[]>;
 	/** Adds the website of a page to a Login, for everybody who sees it, or takes it back. */
 	setLoginAddress(
 		input: Omit<Extract<RuntimeRequest, { type: "setLoginAddress" }>, "type">,

@@ -98,6 +98,11 @@ pub(crate) fn fit(address: &str, page: &Url) -> Option<Fit> {
     (registrable(one) == registrable(other)).then_some(Fit::SameDomain)
 }
 
+/// What stays on this computer needs none.
+pub(crate) fn has_encryption(page: &Url) -> bool {
+    page.scheme() == "https" || page.host_str().is_some_and(is_local)
+}
+
 /// Whether the login was saved with encryption and this page has none. Most people type an address
 /// without `https://`, and at a registered domain they mean it.
 pub(crate) fn loses_encryption(address: &str, page: &Url) -> bool {
@@ -105,7 +110,7 @@ pub(crate) fn loses_encryption(address: &str, page: &Url) -> bool {
         Some((scheme, _)) => scheme.eq_ignore_ascii_case("https"),
         None => registered_host(page).is_some(),
     };
-    page.scheme() == "http" && is_safe && !page.host_str().is_some_and(is_local)
+    is_safe && !has_encryption(page)
 }
 
 /// Compares the names. Only for an address that does not fit.
