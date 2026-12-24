@@ -24,7 +24,7 @@ import {
 	Wordmark,
 } from "@bittery/ui";
 import { IconFingerprint, IconLogOut } from "@bittery/ui/icons";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { useBiometrics, wayOf } from "../account/biometrics";
 import { LogOutQuestion } from "../account/log-out-question";
@@ -68,6 +68,7 @@ export function UnlockPage({
 	const [problem, setProblem] = useState<string | null>(null);
 	const [isRested, setIsRested] = useState(false);
 	const [isLeaving, setIsLeaving] = useState(false);
+	const navigate = useNavigate();
 	const [hasWritten, setHasWritten] = useState(false);
 	const { data: biometrics } = useBiometrics();
 	const own = biometrics?.accounts.find((it) => it.accountId === accountId);
@@ -312,7 +313,11 @@ export function UnlockPage({
 				<OutsideFoot className="absolute inset-x-0 bottom-5" />
 			</div>
 			{onAddAccount ? (
-				<LogOutQuestion open={isLeaving} onOpenChange={setIsLeaving} />
+				<LogOutQuestion
+					open={isLeaving}
+					onOpenChange={setIsLeaving}
+					onDone={() => void navigate({ to: "/login" })}
+				/>
 			) : (
 				<LeaveAccountQuestion
 					open={isLeaving}

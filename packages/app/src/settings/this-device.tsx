@@ -6,17 +6,30 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTheme } from "next-themes";
 import { useBiometrics, wayOf } from "../account/biometrics";
 import { useItems } from "../items/items-provider";
-import { SettingLine } from "./setting-row";
+import { SettingLine } from "./setting-line";
 
 export function ColorsLine() {
-	const { m } = useI18n();
 	const { theme = "system", setTheme } = useTheme();
+	return <ColorsChoice value={theme as Colors} onChange={setTheme} />;
+}
+
+type Colors = "light" | "dark" | "system";
+
+/** The same for a host that keeps the choice itself. */
+export function ColorsChoice({
+	value,
+	onChange,
+}: {
+	value: Colors;
+	onChange: (value: Colors) => void;
+}) {
+	const { m } = useI18n();
 	return (
 		<SettingLine name={m.colors()}>
 			<Segmented
 				label={m.colors()}
-				value={theme}
-				onChange={setTheme}
+				value={value}
+				onChange={onChange}
 				options={[
 					{ value: "light", label: m.colors_light() },
 					{ value: "dark", label: m.colors_dark() },
@@ -49,7 +62,7 @@ const NEVER = -1;
 const TIMES = [5 * MINUTE, 10 * MINUTE, 30 * MINUTE, 60 * MINUTE, NEVER];
 
 /** After how long without a key or a click Bittery locks itself on this Device. */
-export function LockLine() {
+export function LockLine({ noteForNever }: { noteForNever?: string }) {
 	const { m } = useI18n();
 	const runtime = useRuntimeClient();
 	const queryClient = useQueryClient();
@@ -94,6 +107,9 @@ export function LockLine() {
 				onChange={(time) => change.mutate(time)}
 				options={times.map((value) => ({ value, label: word(value) }))}
 			/>
+			{current === NEVER && noteForNever && (
+				<p className="basis-full text-ink-soft text-small">{noteForNever}</p>
+			)}
 		</SettingLine>
 	);
 }

@@ -1,4 +1,7 @@
 /** The parts that the small window of the Extension shows in its own frame. */
+export { LogOutQuestion } from "./account/log-out-question";
+export { labelOf, OtherAccounts } from "./account/other-accounts";
+export { useCopyKeys } from "./frame/use-copy-keys";
 export { latestFirst } from "./items/arrange";
 export { CodeRing } from "./items/code-ring";
 export { CopyClock } from "./items/copy-clock";
@@ -33,4 +36,9 @@ export {
 	useRestoreItem,
 } from "./runtime/use-runtime-item-mutations";
 export { ItemSearch, readShortForm } from "./search/find-items";
+export {
+	ColorsChoice,
+	LanguageLine,
+	LockLine,
+} from "./settings/this-device";
 export { VaultSign } from "./vaults/vault-look";
