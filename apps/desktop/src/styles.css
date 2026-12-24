@@ -6,8 +6,10 @@
 @source "../../../packages/ui/src";
 @source "../../../packages/app/src";
 
-/* On a Mac the header is the top of the window, so it leaves room for the three buttons. */
+/* On a Mac the header is the top of the window. It leaves room for the three buttons and is as high in
+   every window, because they stay at one place (`trafficLightPosition`). */
 .has-window-buttons {
+	--frame-top: 4rem;
 	--window-buttons: max(0rem, 6.25rem - var(--frame-gutter, 1rem));
 }
 

@@ -60,25 +60,34 @@ export function HiddenSecret({
 }) {
 	const { m } = useI18n();
 	const isBig = size === "big";
-	const groups = end ? [4, 4, 4] : [length ?? (isBig ? 12 : 8)];
+	const groups = end
+		? [4, 4, 4]
+		: Array<number>(length ?? (isBig ? 12 : 8)).fill(1);
 	return (
 		<span
 			role="img"
 			aria-label={end ? m.ui_ends_in({ end }) : m.ui_hidden()}
+			// Written from the right, so that what does not fit wraps out of sight and the end stays.
 			className={cn(
-				"flex h-6 items-center pl-px",
-				isBig ? "gap-2" : "gap-1.25",
+				"flex h-6 flex-row-reverse flex-wrap content-start justify-end overflow-hidden pl-px",
+				isBig ? "gap-x-2" : "gap-x-1.25",
+				end && "gap-x-4",
 			)}
 		>
+			{end && (
+				<b className="flex h-6 items-center font-mono font-quiet text-secret leading-none tracking-[-0.015em] phone:font-medium phone:text-lead">
+					{end}
+				</b>
+			)}
 			{groups.map((dots, group) => (
 				<span
 					// biome-ignore lint/suspicious/noArrayIndexKey: a group is nothing but its place
 					key={group}
 					className={cn(
-						"flex",
-						isBig ? "gap-2 not-last:mr-2" : "gap-1.25",
+						"flex h-6 items-center gap-2",
 						// The phone has room for one group of a card, and for eight dots.
-						end && "phone:not-last:hidden",
+						end && "phone:nth-[n+3]:hidden",
+						isBig && !end && "phone:nth-[n+9]:hidden",
 					)}
 				>
 					{Array.from({ length: dots }, (_, dot) => (
@@ -90,17 +99,11 @@ export function HiddenSecret({
 								isBig
 									? "size-2 bg-ink phone:size-2.25"
 									: "size-1.25 bg-ink-soft",
-								isBig && !end && "phone:nth-[n+9]:hidden",
 							)}
 						/>
 					))}
 				</span>
 			))}
-			{end && (
-				<b className="font-mono font-quiet text-secret leading-none tracking-[-0.015em] phone:font-medium phone:text-lead">
-					{end}
-				</b>
-			)}
 		</span>
 	);
 }
