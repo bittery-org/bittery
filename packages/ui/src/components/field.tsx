@@ -1,11 +1,13 @@
 import { Field as BaseField } from "@base-ui/react/field";
 import { OTPField } from "@base-ui/react/otp-field";
-import type { ReactNode } from "react";
+import { type ComponentProps, type ReactNode, useId } from "react";
 import { IconCircleAlert } from "../icons";
 import { cn } from "../lib/utils";
 import { fieldLook, Input } from "./input";
+import { Switch } from "./switch";
 
 interface FieldProps {
+	/** What it is called. A field that somebody names themselves gives a `LabelInput` here. */
 	label: ReactNode;
 	/** What helps while filling it in. Nothing if the field explains itself. */
 	hint?: ReactNode;
@@ -17,12 +19,25 @@ interface FieldProps {
 	wordAbove?: boolean;
 	/** For a page with one question: high, and the word stands inside at every width. */
 	isTall?: boolean;
+	/**
+	 * Behind the field, like the button that takes the line away. A form with such buttons can set
+	 * `--form-aside`, so that the fields without one end at the same place.
+	 */
+	aside?: ReactNode;
 	className?: string;
 }
 
+const lineWord = "text-ink-quiet text-small leading-5";
+const lineHint =
+	"col-start-2 pt-1 text-pretty text-ink-quiet text-small leading-4.5 group-data-tall/field:col-start-1 group-data-tall/field:px-0 group-data-tall/field:pt-1.5 group-data-tall/field:text-tiny phone:col-start-1 phone:px-4 phone:group-not-data-tall/field:py-0.5 phone:group-[[data-word-inside]:not([data-tall])]/field:pt-2";
+
+const lineLook =
+	"group/field relative grid min-h-9 grid-cols-[var(--form-label,8.5rem)_minmax(0,1fr)] items-center phone:grid-cols-1";
+
 /**
- * One line of a form: what it is called, the field, and below what there is to say. The words have
- * the same column as in an open Item. On the phone the word stands inside the field.
+ * One line of a form: what it is called, the field, and below what there is to say. The words and what
+ * somebody writes have the same two columns as in an open Item: the field appears around the value. On
+ * the phone the word stands inside the field.
  */
 export function Field({
 	label,
@@ -31,35 +46,44 @@ export function Field({
 	children,
 	wordAbove = false,
 	isTall = false,
+	aside,
 	className,
 }: FieldProps) {
+	const hasWordInside = typeof label === "string" && !wordAbove;
 	return (
 		<BaseField.Root
 			invalid={Boolean(error)}
-			data-word-inside={wordAbove ? undefined : ""}
+			data-word-inside={hasWordInside ? "" : undefined}
 			data-tall={isTall ? "" : undefined}
 			className={cn(
-				"group/field relative grid grid-cols-[var(--form-label,8.5rem)_minmax(0,1fr)] items-center phone:grid-cols-1",
-				wordAbove && "items-start phone:gap-1.5",
+				lineLook,
+				wordAbove && "items-start",
+				!hasWordInside && "phone:gap-1.5",
 				isTall && "grid-cols-1",
 				className,
 			)}
 		>
-			<BaseField.Label
-				className={cn(
-					"text-ink-quiet text-small leading-5",
-					wordAbove
-						? "pt-2 phone:pt-0"
-						: "phone:pointer-events-none phone:absolute phone:top-2 phone:left-4 phone:z-1 phone:text-tiny phone:leading-4",
-					isTall &&
-						"pointer-events-none absolute top-2 left-4 z-1 text-tiny leading-4",
-				)}
-			>
-				{label}
-			</BaseField.Label>
-			<div className="flex min-w-0 items-center gap-1.5">{children}</div>
+			{typeof label === "string" ? (
+				<BaseField.Label
+					className={cn(
+						lineWord,
+						wordAbove
+							? "self-start pt-2 phone:pt-0"
+							: "phone:pointer-events-none phone:absolute phone:top-2 phone:left-4 phone:z-1 phone:text-tiny phone:leading-4",
+						isTall &&
+							"pointer-events-none absolute top-2 left-4 z-1 text-tiny leading-4",
+					)}
+				>
+					{label}
+				</BaseField.Label>
+			) : (
+				label
+			)}
+			<FieldBody wordAbove={wordAbove} aside={aside}>
+				{children}
+			</FieldBody>
 			{hint && !error && (
-				<BaseField.Description className="col-start-2 pt-1 text-pretty text-ink-quiet text-tiny leading-4.5 group-data-tall/field:col-start-1 group-data-tall/field:px-0 group-data-tall/field:pt-1.5 phone:col-start-1 phone:px-4">
+				<BaseField.Description render={<div />} className={lineHint}>
 					{hint}
 				</BaseField.Description>
 			)}
@@ -67,7 +91,10 @@ export function Field({
 				<BaseField.Error
 					match
 					role="alert"
-					className="col-start-2 flex animate-rise gap-1.5 pt-1 text-danger-ink text-tiny leading-4.5 group-data-tall/field:col-start-1 group-data-tall/field:px-0 group-data-tall/field:pt-1.5 phone:col-start-1 phone:px-4 [&_svg]:mt-0.5 [&_svg]:size-3.5"
+					className={cn(
+						lineHint,
+						"flex animate-rise gap-1.5 text-danger-ink [&_svg]:mt-0.5 [&_svg]:size-3.5",
+					)}
 				>
 					<IconCircleAlert />
 					{error}
@@ -77,7 +104,111 @@ export function Field({
 	);
 }
 
-/** The first field of a dialog: what the new thing is called. Its picture stands beside it. */
+/**
+ * The same line for several controls that belong together, like the parts of an address or a choice.
+ * Each of them has a name of its own, and the word is the name of the group.
+ */
+export function FieldGroup({
+	label,
+	hint,
+	children,
+	aside,
+	hasLines = false,
+	className,
+}: Omit<FieldProps, "error" | "wordAbove"> & {
+	label: string;
+	/** They stand below each other, so the word belongs beside the first of them. */
+	hasLines?: boolean;
+}) {
+	const id = useId();
+	return (
+		// biome-ignore lint/a11y/useSemanticElements: a fieldset cannot have the columns of the other lines
+		<div
+			role="group"
+			aria-labelledby={id}
+			className={cn(
+				lineLook,
+				"phone:gap-1.5",
+				hasLines && "items-start",
+				className,
+			)}
+		>
+			<span id={id} className={cn(lineWord, hasLines && "pt-2 phone:pt-0")}>
+				{label}
+			</span>
+			<FieldBody wordAbove={hasLines} aside={aside}>
+				{children}
+			</FieldBody>
+			{hint && <div className={lineHint}>{hint}</div>}
+		</div>
+	);
+}
+
+function FieldBody({
+	children,
+	wordAbove,
+	aside,
+}: Pick<FieldProps, "children" | "wordAbove" | "aside">) {
+	return (
+		<div
+			className={cn(
+				"-ml-inset flex min-w-0 items-center gap-1.5 group-data-tall/field:ml-0 phone:ml-0",
+				wordAbove && "items-start",
+				!aside && "mr-(--form-aside,0px) phone:mr-0",
+			)}
+		>
+			{children}
+			{aside && (
+				<div
+					data-slot="field-aside"
+					className="flex h-9 shrink-0 items-center phone:h-11"
+				>
+					{aside}
+				</div>
+			)}
+		</div>
+	);
+}
+
+/** On or off, in the same two columns. The note says what it means as it is now. */
+export function SwitchField({
+	label,
+	note,
+	...props
+}: Parameters<typeof Switch>[0] & { label: string; note?: ReactNode }) {
+	const id = useId();
+	return (
+		<label
+			htmlFor={id}
+			className="grid min-h-9 cursor-pointer grid-cols-[var(--form-label,8.5rem)_auto_minmax(0,1fr)] items-center text-ink-quiet text-small phone:grid-cols-[minmax(0,1fr)_auto]"
+		>
+			{label}
+			<Switch id={id} className="-ml-inset phone:ml-0" {...props} />
+			<span className="pl-2 phone:hidden">{note}</span>
+		</label>
+	);
+}
+
+/** The name of a field that somebody makes themselves. Looks like a word until somebody points at it. */
+export function LabelInput(props: ComponentProps<"textarea">) {
+	return (
+		<textarea
+			rows={1}
+			spellCheck={false}
+			className={cn(
+				lineWord,
+				"field-sizing-content block rounded-in bg-well px-inset shadow-well outline-none placeholder:text-ink-quiet focus:shadow-ring -ml-inset min-h-tap w-[calc(100%+var(--spacing-inset))] resize-none overflow-hidden py-1.5 pr-5 leading-4.5 not-hover:not-focus:not-placeholder-shown:bg-transparent not-hover:not-focus:not-placeholder-shown:shadow-none hover:text-ink-soft focus:text-ink phone:ml-0 phone:min-h-0 phone:w-full phone:px-0 phone:py-1 phone:text-small phone:leading-5.5 phone:shadow-none",
+			)}
+			onKeyDown={(event) => {
+				// A name has one line, however long it is.
+				if (event.key === "Enter") event.preventDefault();
+			}}
+			{...props}
+		/>
+	);
+}
+
+/** The first field of a dialog: what the new thing is called. Its picture stands where the words of the form stand. */
 export function NameField({
 	label,
 	picture,
@@ -89,10 +220,10 @@ export function NameField({
 	return (
 		<BaseField.Root
 			invalid={Boolean(error)}
-			className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 [--spacing-tile:3.25rem]"
+			className="group/field mb-1 grid phone:mt-1 phone:mb-1.5 grid-cols-[var(--form-label,8.5rem)_minmax(0,1fr)] items-center phone:grid-cols-[auto_minmax(0,1fr)] phone:gap-x-3"
 		>
-			{picture}
-			<div className="relative col-start-2">
+			<div className="flex">{picture}</div>
+			<div className="relative col-start-2 -ml-inset phone:ml-0">
 				<BaseField.Label className="pointer-events-none absolute top-2 left-3 text-ink-quiet text-tiny leading-4 phone:left-4">
 					{label}
 				</BaseField.Label>
@@ -101,49 +232,67 @@ export function NameField({
 					{...props}
 				/>
 			</div>
-			{(error ?? hint) && (
+			{hint && !error && (
+				<BaseField.Description
+					render={<div />}
+					className={cn(lineHint, "phone:col-span-2 phone:px-0")}
+				>
+					{hint}
+				</BaseField.Description>
+			)}
+			{error && (
 				<BaseField.Error
 					match
-					role={error ? "alert" : undefined}
+					role="alert"
 					className={cn(
-						"col-start-2 pt-1 text-tiny",
-						error ? "text-danger-ink" : "text-ink-quiet",
+						lineHint,
+						"flex animate-rise gap-1.5 text-danger-ink phone:col-span-2 phone:px-0 [&_svg]:mt-0.5 [&_svg]:size-3.5",
 					)}
 				>
-					{error ?? hint}
+					<IconCircleAlert />
+					{error}
 				</BaseField.Error>
 			)}
 		</BaseField.Root>
 	);
 }
 
-export type AddressPart = "street" | "zip" | "city" | "country";
+const ADDRESS_PARTS = ["street", "zip", "city", "state", "country"] as const;
+type AddressParts = Record<(typeof ADDRESS_PARTS)[number], string>;
 
-/** An address looks like one field and keeps its four parts, because a website asks for them one by one. */
+/** An address looks like one field and keeps its parts, because a website asks for them one by one. */
 export function AddressInput({
 	value,
 	onChange,
 	labels,
+	hasState = false,
+	autoFocus,
 }: {
-	value: Record<AddressPart, string>;
-	onChange: (value: Record<AddressPart, string>) => void;
-	labels: Record<AddressPart, string>;
+	value: AddressParts;
+	onChange: (part: Partial<AddressParts>) => void;
+	labels: AddressParts;
+	/** Only few countries have one in their addresses. */
+	hasState?: boolean;
+	autoFocus?: boolean;
 }) {
-	const part = (name: AddressPart, className: string) => (
-		<Input
-			aria-label={labels[name]}
-			placeholder={labels[name]}
-			value={value[name]}
-			onValueChange={(next) => onChange({ ...value, [name]: next })}
-			className={cn("rounded-none", className)}
-		/>
-	);
 	return (
 		<div className="grid w-full grid-cols-[6rem_minmax(0,1fr)] gap-px overflow-clip rounded-in">
-			{part("street", "col-span-full")}
-			{part("zip", "")}
-			{part("city", "")}
-			{part("country", "col-span-full")}
+			{ADDRESS_PARTS.filter((part) => part !== "state" || hasState).map(
+				(part) => (
+					<Input
+						key={part}
+						aria-label={labels[part]}
+						placeholder={labels[part]}
+						value={value[part]}
+						onValueChange={(next) => onChange({ [part]: next })}
+						autoFocus={autoFocus && part === "street"}
+						className={cn(
+							"rounded-none",
+							part !== "zip" && part !== "city" && "col-span-full",
+						)}
+					/>
+				),
+			)}
 		</div>
 	);
 }
