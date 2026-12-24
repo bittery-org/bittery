@@ -71,26 +71,6 @@ pub(crate) mod decimal_u64 {
     }
 }
 
-/// Optional timestamps retain the same canonical decimal spelling as required revisions.
-pub(crate) mod optional_decimal_u64 {
-    use serde::{Deserialize, Deserializer, Serialize, Serializer};
-    #[derive(Serialize, Deserialize)]
-    struct Value(#[serde(with = "super::decimal_u64")] u64);
-    pub fn serialize<S: Serializer>(value: &Option<u64>, serializer: S) -> Result<S::Ok, S::Error> {
-        value.map(Value).serialize(serializer)
-    }
-    pub fn deserialize<'de, D: Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<Option<u64>, D::Error> {
-        Ok(Option::<Value>::deserialize(deserializer)?.map(|value| value.0))
-    }
-    #[cfg(feature = "generators")]
-    pub fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
-        let value = super::decimal_u64::json_schema(generator);
-        schemars::json_schema!({ "anyOf": [value, { "type": "null" }] })
-    }
-}
-
 /// Signed durations use the same lossless wire representation as unsigned revisions.
 pub(crate) mod decimal_i64 {
     use serde::{Deserialize, Deserializer, Serializer};

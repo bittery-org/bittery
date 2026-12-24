@@ -1,12 +1,3 @@
-import type { AttachmentUploadSourceAnswer } from "../../generated/transfer-control/contract";
-import { validateAttachmentUploadSourceAnswer } from "../../generated/transfer-control/validator";
-import {
-	copyUint8ArrayIntrinsic,
-	inspectUint8ArrayIntrinsic,
-	isFullOwnedUint8Array,
-	wipeBinaryIntrinsic,
-} from "../binary-intrinsics";
-
 export const WORKER_CHANNELS = ["crypto", "runtime"] as const;
 
 export type WorkerChannelName = (typeof WORKER_CHANNELS)[number];
@@ -69,40 +60,6 @@ export class WorkerRpcError extends Error {
 	}
 }
 
-type PreparedWorkerValue = { value: unknown; transfer: Transferable[] };
-
-export function isAttachmentUploadSourceWorkerRequest(value: unknown): boolean {
-	if (!isRecord(value)) return false;
-	return (
-		exactOwnDataFields(value, [
-			"controlRequestJson",
-			"runtimeIncarnation",
-			"type",
-		]) &&
-		value.type === "attachmentUploadSource" &&
-		typeof value.runtimeIncarnation === "string" &&
-		typeof value.controlRequestJson === "string"
-	);
-}
-
-function wipeBinaryValue(value: unknown): void {
-	wipeBinaryIntrinsic(value);
-}
-
-export function wipeAttachmentUploadSourceResponseBinary(value: unknown): void {
-	if (!isRecord(value)) return;
-	wipeBinaryValue(Object.getOwnPropertyDescriptor(value, "binaryChunk")?.value);
-}
-
-/** Wipe a binary reachable through a malformed wire envelope without invoking accessors. */
-export function wipeWorkerEnvelopeBinary(value: unknown): void {
-	if (!isRecord(value)) return;
-	for (const field of ["payload", "value"] as const) {
-		const nested = Object.getOwnPropertyDescriptor(value, field)?.value;
-		wipeAttachmentUploadSourceResponseBinary(nested);
-	}
-}
-
 function exactOwnDataFields(
 	value: Record<string, unknown>,
 	expected: string[],
@@ -129,242 +86,6 @@ function ownDataValue(value: Record<string, unknown>, key: string): unknown {
 	return descriptor?.get === undefined && descriptor?.set === undefined
 		? descriptor?.value
 		: undefined;
-}
-
-function attachmentUploadSourceAnswerType(
-	value: unknown,
-): AttachmentUploadSourceAnswer["type"] | undefined {
-	if (typeof value !== "string") return undefined;
-	try {
-		const answer: unknown = JSON.parse(value);
-		if (!validateAttachmentUploadSourceAnswer(answer)) return undefined;
-		return answer.type;
-	} catch {
-		return undefined;
-	}
-}
-
-function isBinaryAttachmentUploadSourceResponse(
-	value: unknown,
-): value is { controlResponseJson: string; binaryChunk: Uint8Array } {
-	if (!isRecord(value)) return false;
-	const binary = ownDataValue(value, "binaryChunk");
-	if (inspectUint8ArrayIntrinsic(binary) === undefined) return false;
-	return (
-		exactOwnDataFields(value, ["controlResponseJson", "binaryChunk"]) &&
-		typeof ownDataValue(value, "controlResponseJson") === "string"
-	);
-}
-
-export function prepareHostResponseValueForPost(
-	value: unknown,
-	expectAttachmentUploadSource = false,
-): PreparedWorkerValue {
-	if (!expectAttachmentUploadSource)
-		return { value: copyWorkerValue(value), transfer: [] };
-	const binary = isRecord(value)
-		? Object.getOwnPropertyDescriptor(value, "binaryChunk")?.value
-		: undefined;
-	const hasBinary = binary !== undefined;
-	const exactShape =
-		isRecord(value) &&
-		exactOwnDataFields(
-			value,
-			hasBinary
-				? ["binaryChunk", "controlResponseJson"]
-				: ["controlResponseJson"],
-		);
-	const answer = isRecord(value)
-		? attachmentUploadSourceAnswerType(
-				Object.getOwnPropertyDescriptor(value, "controlResponseJson")?.value,
-			)
-		: undefined;
-	if (
-		!exactShape ||
-		answer === undefined ||
-		(answer === "chunk") !== hasBinary ||
-		(hasBinary && !isBinaryAttachmentUploadSourceResponse(value))
-	) {
-		wipeAttachmentUploadSourceResponseBinary(value);
-		throw new WorkerRpcError(
-			"invalid-input",
-			"Attachment Upload source returned an invalid answer and binary pairing.",
-		);
-	}
-	if (!hasBinary) return { value: copyWorkerValue(value), transfer: [] };
-	if (!isBinaryAttachmentUploadSourceResponse(value))
-		throw new Error("unreachable");
-	const source = value.binaryChunk;
-	const view = inspectUint8ArrayIntrinsic(source);
-	if (
-		view === undefined ||
-		!view.hasOnlyIndexedOwnData ||
-		!isFullOwnedUint8Array(view)
-	) {
-		wipeBinaryIntrinsic(source);
-		throw new WorkerRpcError(
-			"invalid-input",
-			"Attachment Upload plaintext requires a full owned ArrayBuffer view.",
-		);
-	}
-	return { value, transfer: [view.arrayBuffer as ArrayBuffer] };
-}
-
-export function receiveHostResponseValue(
-	value: unknown,
-	expectAttachmentUploadSource = false,
-): unknown {
-	if (!expectAttachmentUploadSource) return copyWorkerValue(value);
-	const binary = isRecord(value)
-		? Object.getOwnPropertyDescriptor(value, "binaryChunk")?.value
-		: undefined;
-	const hasBinary = binary !== undefined;
-	const exactShape =
-		isRecord(value) &&
-		exactOwnDataFields(
-			value,
-			hasBinary
-				? ["binaryChunk", "controlResponseJson"]
-				: ["controlResponseJson"],
-		);
-	const answer = isRecord(value)
-		? attachmentUploadSourceAnswerType(
-				Object.getOwnPropertyDescriptor(value, "controlResponseJson")?.value,
-			)
-		: undefined;
-	if (
-		!exactShape ||
-		answer === undefined ||
-		(answer === "chunk") !== hasBinary ||
-		(hasBinary && !isBinaryAttachmentUploadSourceResponse(value))
-	) {
-		wipeAttachmentUploadSourceResponseBinary(value);
-		throw new WorkerRpcError(
-			"invalid-input",
-			"Attachment Upload source returned an invalid answer and binary pairing.",
-		);
-	}
-	if (!hasBinary) return copyWorkerValue(value);
-	if (!isBinaryAttachmentUploadSourceResponse(value))
-		throw new Error("unreachable");
-	const source = value.binaryChunk;
-	const view = inspectUint8ArrayIntrinsic(source);
-	if (
-		view === undefined ||
-		!view.hasOnlyIndexedOwnData ||
-		!isFullOwnedUint8Array(view)
-	) {
-		wipeBinaryIntrinsic(source);
-		throw new WorkerRpcError(
-			"invalid-input",
-			"Attachment Upload plaintext requires transferred ownership.",
-		);
-	}
-	return value;
-}
-
-function isBinaryAttachmentDownloadSinkRequest(value: unknown): value is {
-	type: "attachmentDownloadSink";
-	runtimeIncarnation: string;
-	controlRequestJson: string;
-	binaryChunk: Uint8Array;
-} {
-	if (!isRecord(value)) return false;
-	const binary = ownDataValue(value, "binaryChunk");
-	if (inspectUint8ArrayIntrinsic(binary) === undefined) return false;
-	return (
-		exactOwnDataFields(value, [
-			"binaryChunk",
-			"controlRequestJson",
-			"runtimeIncarnation",
-			"type",
-		]) &&
-		ownDataValue(value, "type") === "attachmentDownloadSink" &&
-		typeof ownDataValue(value, "runtimeIncarnation") === "string" &&
-		typeof ownDataValue(value, "controlRequestJson") === "string"
-	);
-}
-
-/** Transfer ownership for the one audited plaintext reverse-RPC shape; copy everything else. */
-export function prepareWorkerValueForPost(value: unknown): PreparedWorkerValue {
-	if (!isBinaryAttachmentDownloadSinkRequest(value)) {
-		if (
-			isRecord(value) &&
-			ownDataValue(value, "type") === "attachmentDownloadSink" &&
-			Object.hasOwn(value, "binaryChunk")
-		) {
-			wipeAttachmentUploadSourceResponseBinary(value);
-			throw new WorkerRpcError(
-				"invalid-input",
-				"Attachment Download plaintext requires an exact host-request shape.",
-			);
-		}
-		try {
-			return { value: copyWorkerValue(value), transfer: [] };
-		} catch (error) {
-			wipeAttachmentUploadSourceResponseBinary(value);
-			throw error;
-		}
-	}
-	const source = value.binaryChunk;
-	const view = inspectUint8ArrayIntrinsic(source);
-	if (
-		view === undefined ||
-		!view.hasOnlyIndexedOwnData ||
-		!isFullOwnedUint8Array(view)
-	) {
-		wipeBinaryIntrinsic(source);
-		throw new WorkerRpcError(
-			"invalid-input",
-			"Attachment Download plaintext requires an owned ArrayBuffer.",
-		);
-	}
-	return {
-		value: {
-			type: value.type,
-			runtimeIncarnation: value.runtimeIncarnation,
-			controlRequestJson: value.controlRequestJson,
-			binaryChunk: source,
-		},
-		transfer: [view.arrayBuffer as ArrayBuffer],
-	};
-}
-
-/** Preserve transferred ownership for the audited plaintext shape; validate/copy all others. */
-export function receiveWorkerValue(value: unknown): unknown {
-	if (!isBinaryAttachmentDownloadSinkRequest(value)) {
-		if (
-			isRecord(value) &&
-			ownDataValue(value, "type") === "attachmentDownloadSink" &&
-			Object.hasOwn(value, "binaryChunk")
-		) {
-			wipeAttachmentUploadSourceResponseBinary(value);
-			throw new WorkerRpcError(
-				"invalid-input",
-				"Attachment Download plaintext requires an exact host-request shape.",
-			);
-		}
-		try {
-			return copyWorkerValue(value);
-		} catch (error) {
-			wipeAttachmentUploadSourceResponseBinary(value);
-			throw error;
-		}
-	}
-	const source = value.binaryChunk;
-	const view = inspectUint8ArrayIntrinsic(source);
-	if (
-		view === undefined ||
-		!view.hasOnlyIndexedOwnData ||
-		!isFullOwnedUint8Array(view)
-	) {
-		wipeBinaryIntrinsic(source);
-		throw new WorkerRpcError(
-			"invalid-input",
-			"Attachment Download plaintext requires a full owned ArrayBuffer view.",
-		);
-	}
-	return value;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -469,7 +190,10 @@ export function isWorkerReply(value: unknown): value is WorkerReply {
 	}
 }
 
-/** Validate the deliberately small worker wire vocabulary and copy every byte buffer. */
+/**
+ * Validates the deliberately small vocabulary of the wire and copies it. A file passes as it is: it
+ * cannot change, and the browser sends a reference to it.
+ */
 export function copyWorkerValue(
 	value: unknown,
 	seen: Set<object> = new Set(),
@@ -487,20 +211,11 @@ export function copyWorkerValue(
 	if (typeof value !== "object") {
 		throw new WorkerRpcError(
 			"invalid-input",
-			"The worker boundary accepts only plain data and byte arrays.",
+			"The worker boundary accepts only plain data, files and byte arrays.",
 		);
 	}
-	const byteView = inspectUint8ArrayIntrinsic(value);
-	if (byteView !== undefined) {
-		if (!byteView.hasOnlyIndexedOwnData) {
-			wipeBinaryIntrinsic(value);
-			throw new WorkerRpcError(
-				"invalid-input",
-				"Worker byte arrays may not carry custom own fields.",
-			);
-		}
-		return copyUint8ArrayIntrinsic(byteView);
-	}
+	if (value instanceof Blob) return value;
+	if (value instanceof Uint8Array) return Uint8Array.from(value);
 	if (seen.has(value)) {
 		throw new WorkerRpcError(
 			"invalid-input",
@@ -551,10 +266,9 @@ export function copyWorkerValue(
 		}
 		const prototype = Object.getPrototypeOf(value) as object | null;
 		if (prototype !== Object.prototype) {
-			wipeBinaryIntrinsic(value);
 			throw new WorkerRpcError(
 				"invalid-input",
-				"The worker boundary accepts only plain data and byte arrays.",
+				"The worker boundary accepts only plain data, files and byte arrays.",
 			);
 		}
 		if (Object.getOwnPropertySymbols(value).length > 0) {

@@ -85,10 +85,6 @@ impl TestTimer {
         timer.hold.store(true, Ordering::SeqCst);
         timer
     }
-
-    pub(super) fn requested(&self) -> Vec<u64> {
-        self.requests.lock().unwrap().clone()
-    }
 }
 
 #[async_trait]
@@ -109,12 +105,14 @@ impl DeviceTimer for TestTimer {
 
 pub(crate) struct MemoryPlatform {
     pub(super) values: Mutex<BTreeMap<(String, String), String>>,
+    pub(super) refuses_to_delete: AtomicBool,
 }
 
 impl MemoryPlatform {
     pub(crate) fn new() -> Arc<Self> {
         Arc::new(Self {
             values: Mutex::new(BTreeMap::new()),
+            refuses_to_delete: AtomicBool::new(false),
         })
     }
 }
@@ -127,6 +125,11 @@ impl crate::platform_storage::SerializedPlatformStorageExecutor for MemoryPlatfo
     ) -> Result<Zeroizing<String>, RuntimeError> {
         let request: Value = serde_json::from_str(&request_json).unwrap();
         let area = request["area"].as_str().unwrap().to_owned();
+        let deletes = request["type"].as_str().unwrap().starts_with("delete");
+        if deletes && self.refuses_to_delete.load(Ordering::SeqCst) {
+            let code = RuntimeErrorCode::StorageUnavailable;
+            return Err(RuntimeError::new(code, "the storage is in use"));
+        }
         Ok(Zeroizing::new(match request["type"].as_str().unwrap() {
             "get" => {
                 let key = request["key"].as_str().unwrap().to_owned();
@@ -166,23 +169,16 @@ impl crate::platform_storage::SerializedPlatformStorageExecutor for MemoryPlatfo
 
 pub(super) struct PlainReplica {
     pub(super) state: InMemoryReplica,
-    /// Commits to reject before any durable write, so a test can prove all-or-nothing.
-    pending_commit_failures: AtomicUsize,
-    failed_commits: AtomicUsize,
+    /// Others see what is stored before the one that stored it has the answer.
+    pub(super) answers_commits_late: AtomicBool,
 }
 
 impl PlainReplica {
     pub(super) fn new(state: InMemoryReplica) -> Arc<Self> {
         Arc::new(Self {
             state,
-            pending_commit_failures: AtomicUsize::new(0),
-            failed_commits: AtomicUsize::new(0),
+            answers_commits_late: AtomicBool::new(false),
         })
-    }
-
-    pub(super) fn fail_next_commits(&self, count: usize) {
-        self.pending_commit_failures
-            .fetch_add(count, Ordering::SeqCst);
     }
 }
 
@@ -190,21 +186,14 @@ impl PlainReplica {
 impl SerializedReplicaExecutor for PlainReplica {
     async fn invoke(&self, request_json: String) -> Result<String, RuntimeError> {
         let request: ReplicaPersistenceRequest = serde_json::from_str(&request_json).unwrap();
-        if matches!(request, ReplicaPersistenceRequest::Commit { .. })
-            && self
-                .pending_commit_failures
-                .try_update(Ordering::SeqCst, Ordering::SeqCst, |pending| {
-                    pending.checked_sub(1)
-                })
-                .is_ok()
-        {
-            self.failed_commits.fetch_add(1, Ordering::SeqCst);
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::InvariantViolation,
-                "injected commit failure",
-            ));
+        let is_commit = matches!(request, ReplicaPersistenceRequest::Commit { .. });
+        let response = self.state.invoke(request).await?;
+        if is_commit && self.answers_commits_late.load(Ordering::SeqCst) {
+            for _ in 0..20 {
+                tokio::task::yield_now().await;
+            }
         }
-        Ok(serde_json::to_string(&self.state.invoke(request).await?).unwrap())
+        Ok(serde_json::to_string(&response).unwrap())
     }
 }
 
@@ -933,10 +922,6 @@ pub(super) fn outcome_body(operation_id: &str, result: &StoredResult) -> Vec<u8>
     .unwrap()
 }
 
-pub(super) fn item_body(item: &StoredItem) -> Vec<u8> {
-    item_body_for_user(item, USER)
-}
-
 pub(super) fn item_body_for_user(item: &StoredItem, user_id: &str) -> Vec<u8> {
     serde_json::to_vec(&json!({
         "id": item.id,
@@ -1086,7 +1071,7 @@ async fn seeded_inner(hold_time: bool, authority: SeedAuthority) -> Harness {
     let vaults = |team| {
         let mut vault = personal_vault(TEST_VAULT_ID, USER);
         if team {
-            vault.vault_type = AuthorityVaultType::Team;
+            vault.vault_type = crate::replica::AuthorityVaultType::Team;
             vault.name = "Shared".into();
         }
         vec![vault]
@@ -1324,11 +1309,4 @@ pub(super) async fn until(label: &str, mut condition: impl FnMut() -> bool) {
         tokio::task::yield_now().await;
     }
     panic!("{label} never happened");
-}
-
-/// Gives every other task a generous run of the scheduler without asserting anything.
-pub(super) async fn settle() {
-    for _ in 0..2_000 {
-        tokio::task::yield_now().await;
-    }
 }

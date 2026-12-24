@@ -1,12 +1,10 @@
 use crate::{
-    account_retirement::{retirement_scope, RetirableObservation, RetirementLedger},
-    observation_buffer::{BufferedObservation, BufferedSink},
+    files::{request_file, JsFileSource, JsFileTarget, JsObjectStorage, ObjectStorage},
+    observation_buffer::BufferedSink,
     observation_slots::ObservationSlots,
-    web_attachment_bridge::{configured_runtime, WebAttachmentResources},
 };
 use bittery_client_core as core;
 use std::{
-    cell::Cell,
     collections::HashMap,
     rc::{Rc, Weak},
     sync::{Arc, Mutex},
@@ -214,32 +212,13 @@ pub struct WebClientRuntime {
     // The drain task holds a weak reference to this table and nothing else, so it can never keep
     // a freed Runtime alive: it stops the first time it wakes and finds the table gone.
     observations: Rc<ObservationSlots<WebObservation>>,
-    retirements: RetirementLedger,
     wake: Arc<Notify>,
-    attachment_resources: WebAttachmentResources,
 }
 
 struct WebObservation {
     handle: Arc<core::ObservationHandle>,
     sink: Arc<BufferedSink>,
     callback: js_sys::Function,
-    control_callback: Option<js_sys::Function>,
-    export_forwarded: Cell<bool>,
-    account_id: Option<core::AccountId>,
-}
-
-impl RetirableObservation for WebObservation {
-    fn retired_account(&self) -> Option<&core::AccountId> {
-        self.account_id.as_ref()
-    }
-
-    fn begin_retirement(&self) {
-        self.sink.begin_retirement();
-    }
-
-    fn end_retirement(&self) {
-        self.sink.end_retirement();
-    }
 }
 
 impl WebObservation {
@@ -251,39 +230,22 @@ impl WebObservation {
     }
 
     fn deliver(&self) -> Result<(), JsValue> {
-        self.sink.drain_events(|event| {
-            match event {
-                BufferedObservation::Projection(projection) => {
-                    let json = Zeroizing::new(
-                        serde_json::to_string(&projection)
-                            .map_err(|error| JsValue::from_str(&error.to_string()))?,
-                    );
-                    self.callback
-                        .call1(&JsValue::UNDEFINED, &JsValue::from_str(&json))?;
-                    if matches!(projection, core::RuntimeProjection::VaultExport(_)) {
-                        // Core delivered into our buffer. This exact slot can admit output only
-                        // after its host callback also returns successfully, including reentry.
-                        self.export_forwarded.set(true);
-                    }
-                }
-                BufferedObservation::Control(control) => {
-                    if let Some(callback) = &self.control_callback {
-                        let json = serde_json::to_string(&control)
-                            .map_err(|error| JsValue::from_str(&error.to_string()))?;
-                        callback.call1(&JsValue::UNDEFINED, &JsValue::from_str(&json))?;
-                    }
-                }
-            }
-            Ok(())
+        self.sink.drain(|projection| {
+            let json = Zeroizing::new(
+                serde_json::to_string(&projection)
+                    .map_err(|error| JsValue::from_str(&error.to_string()))?,
+            );
+            self.callback
+                .call1(&JsValue::UNDEFINED, &JsValue::from_str(&json))
+                .map(|_| ())
         })
     }
 }
 
 /// Delivers what the Runtime publishes when no host call is in flight.
 ///
-/// The wasm-bindgen executor polls this task from a microtask, which is the one place where the
-/// Runtime holds no borrow, no publication ordering, and no plaintext delivery lease. Publishing
-/// only wakes the task; it never calls the host itself.
+/// The wasm-bindgen executor polls this task from a microtask, where the Runtime holds nothing.
+/// Publishing only wakes the task; it never calls the host itself.
 async fn drain_published_observations(
     observations: Weak<ObservationSlots<WebObservation>>,
     wake: Arc<Notify>,
@@ -324,13 +286,10 @@ impl WebClientRuntime {
         platform_storage_invoke: js_sys::Function,
         http_invoke: js_sys::Function,
         http_cancel: js_sys::Function,
-        binary_executor: JsValue,
+        object_storage: JsObjectStorage,
         client_id: String,
         platform: String,
         version: String,
-        download_sink_executor: JsValue,
-        upload_source_executor: JsValue,
-        take_upload_source_binary: js_sys::Function,
         client_tab: Option<String>,
     ) -> Result<Self, JsValue> {
         let platform = client_platform(&platform)?;
@@ -340,7 +299,7 @@ impl WebClientRuntime {
                 None => Ok(config),
             })
             .map_err(|error| JsValue::from_str(&error.to_string()))?;
-        let (inner, resources) = configured_runtime(
+        let inner = core::Runtime::with_configured_serialized_executors(
             Arc::new(JsSerializedReplicaExecutor {
                 invoke: replica_invoke,
             }),
@@ -352,15 +311,12 @@ impl WebClientRuntime {
                 cancel: http_cancel,
             }),
             config,
-            binary_executor,
-            download_sink_executor,
-            upload_source_executor,
-            take_upload_source_binary,
-        )?;
-        Ok(Self::from_inner(inner, resources))
+        );
+        inner.install_object_storage(Arc::new(ObjectStorage(object_storage)));
+        Ok(Self::from_inner(inner))
     }
 
-    fn from_inner(inner: Arc<core::Runtime>, attachment_resources: WebAttachmentResources) -> Self {
+    fn from_inner(inner: Arc<core::Runtime>) -> Self {
         let observations = Rc::new(ObservationSlots::new());
         let wake = Arc::new(Notify::new());
         spawn_local(drain_published_observations(
@@ -376,9 +332,7 @@ impl WebClientRuntime {
             inner,
             cancellations: Mutex::new(HashMap::new()),
             observations,
-            retirements: RetirementLedger::default(),
             wake,
-            attachment_resources,
         }
     }
 
@@ -407,20 +361,6 @@ impl WebClientRuntime {
 
     #[cfg(feature = "binding-test-harness")]
     #[doc(hidden)]
-    #[wasm_bindgen(js_name = seedAttachmentUploadTestAuthority)]
-    pub async fn seed_attachment_upload_test_authority(
-        &self,
-        server_url: String,
-        mode: String,
-    ) -> Result<String, JsValue> {
-        self.inner
-            .seed_attachment_upload_binding_test_authority(server_url, mode)
-            .await
-            .map_err(|error| JsValue::from_str(&error.to_string()))
-    }
-
-    #[cfg(feature = "binding-test-harness")]
-    #[doc(hidden)]
     #[wasm_bindgen(js_name = seedCreateVaultTestAuthority)]
     pub async fn seed_create_vault_test_authority(
         &self,
@@ -433,44 +373,36 @@ impl WebClientRuntime {
             .map_err(|error| JsValue::from_str(&error.to_string()))
     }
 
+    /// `source` is the file that comes along, and without one the answer may put a file into `target`.
     pub async fn request_json(
         &self,
         request_id: String,
         request_json: String,
+        source: Option<JsFileSource>,
+        target: JsFileTarget,
     ) -> Result<String, JsValue> {
+        let request_json = Zeroizing::new(request_json);
         let request: core::RuntimeRequest = serde_json::from_str(&request_json)
             .map_err(|error| JsValue::from_str(&error.to_string()))?;
-        let retired = retirement_scope(&request);
-        if let Some(scope) = &retired {
-            self.retirements.begin(scope, &self.live_observations());
-        }
         let cancellation = core::RequestCancellation::new();
         self.cancellations
             .lock()
             .expect("cancellation lock poisoned")
             .insert(request_id.clone(), cancellation.clone());
-        let result = self.inner.request(request, cancellation).await;
-        if let Some(scope) = &retired {
-            // The Runtime may have closed some of these part-way through a destructive scope.
-            // Resuming a closed sink is silent, and the ledger stays balanced either way.
-            self.retirements.end(scope, &self.live_observations());
-        }
+        let file = request_file(source, target);
+        let answer = self
+            .inner
+            .answer(request, Some(file), cancellation, |outcome| {
+                // The declared outcome envelope, not Serde's implicit `Result` spelling, is the contract.
+                serde_json::to_string(&core::RuntimeOutcome::from(outcome))
+            });
+        let answer = answer.await;
         self.cancellations
             .lock()
             .expect("cancellation lock poisoned")
             .remove(&request_id);
         self.flush_observations()?;
-        // The declared outcome envelope, not Serde's implicit `Result` spelling, is the contract.
-        let outcome = core::RuntimeOutcome::from(result);
-        self.inner
-            .encode_outcome(outcome)
-            // A retired disclosure is still an ordinary typed command failure, not a Worker fault.
-            .or_else(|error| {
-                self.inner
-                    .encode_outcome(core::RuntimeOutcome::Failed(error))
-            })
-            .map(|encoded| encoded.to_string())
-            .map_err(lifecycle_js_error)
+        answer.map_err(|_| JsValue::from_str("Runtime outcome encoding failed"))
     }
 
     pub fn observe_json(
@@ -478,17 +410,9 @@ impl WebClientRuntime {
         observation_id: String,
         request_json: String,
         callback: js_sys::Function,
-        control_callback: Option<js_sys::Function>,
     ) -> Result<(), JsValue> {
         let request: core::ObservationRequest = serde_json::from_str(&request_json)
             .map_err(|error| JsValue::from_str(&error.to_string()))?;
-        let is_export = matches!(&request, core::ObservationRequest::VaultExport { .. });
-        if is_export && control_callback.is_none() {
-            return Err(JsValue::from_str(
-                "Vault Export requires its terminal control callback",
-            ));
-        }
-        let account_id = request.account_id().cloned();
         let sink = Arc::new(BufferedSink::new(Arc::clone(&self.wake)));
         let handle = self
             .inner
@@ -498,13 +422,7 @@ impl WebClientRuntime {
             handle,
             sink,
             callback,
-            control_callback,
-            export_forwarded: Cell::new(false),
-            account_id,
         });
-        // Nothing awaits between this catch-up and publication, so no in-flight retirement can
-        // finish in between and resume a sink it never suspended.
-        self.retirements.admit(&observation);
         // A repeated id is a host defect. Closing the previous handle instead would strand
         // its consumer and hand its `unobserve` to whoever claimed the id last.
         self.observations
@@ -513,50 +431,7 @@ impl WebClientRuntime {
                 observation.close();
                 JsValue::from_str(&error.to_string())
             })?;
-        if let Err(error) = self.flush_observation(&observation_id) {
-            if is_export {
-                // A callback can reenter, remove this id and install another observation.
-                // Failure belongs only to this exact fixed capture.
-                if let Some(failed) = self.observations.remove_if(&observation_id, &observation) {
-                    failed.close();
-                }
-            }
-            return Err(error);
-        }
-        Ok(())
-    }
-
-    pub fn begin_vault_export_output(&self, observation_id: &str) -> Result<String, JsValue> {
-        let observation = self
-            .observations
-            .get(observation_id)
-            .ok_or_else(export_output_unavailable)?;
-        if !observation.export_forwarded.get() {
-            return Err(export_output_unavailable());
-        }
-        observation
-            .handle
-            .begin_vault_export_output()
-            .map_err(lifecycle_js_error)
-    }
-
-    pub fn finish_vault_export_output(
-        &self,
-        observation_id: &str,
-        output_lease_id: &str,
-    ) -> Result<(), JsValue> {
-        let observation = self
-            .observations
-            .get(observation_id)
-            .ok_or_else(export_output_unavailable)?;
-        observation
-            .handle
-            .finish_vault_export_output(output_lease_id)
-            .map_err(lifecycle_js_error)?;
-        if let Some(finished) = self.observations.remove_if(observation_id, &observation) {
-            finished.close();
-        }
-        Ok(())
+        self.flush_observation(&observation_id)
     }
 
     pub fn unobserve(&self, observation_id: &str) {
@@ -587,9 +462,7 @@ impl WebClientRuntime {
         for cancellation in cancellations {
             cancellation.cancel();
         }
-        // Core drains Account execution before the host ends its transfers.
         self.inner.close().await;
-        self.attachment_resources.close();
         for observation in self.observations.drain() {
             observation.close();
         }
@@ -600,17 +473,8 @@ impl WebClientRuntime {
 // send. One last wake lets it observe the dropped table and finish.
 impl Drop for WebClientRuntime {
     fn drop(&mut self) {
-        self.attachment_resources.close();
         self.wake.notify_one();
     }
-}
-
-fn export_output_unavailable() -> JsValue {
-    lifecycle_js_error(core::RuntimeError {
-        code: core::RuntimeErrorCode::AccessDenied,
-        message: "Export output is unavailable on this observation".into(),
-        team_page_problem: None,
-    })
 }
 
 fn client_platform(platform: &str) -> Result<core::ClientPlatform, JsValue> {
@@ -626,14 +490,6 @@ fn client_platform(platform: &str) -> Result<core::ClientPlatform, JsValue> {
 }
 
 impl WebClientRuntime {
-    fn live_observations(&self) -> Vec<Arc<WebObservation>> {
-        self.observations
-            .ids()
-            .iter()
-            .filter_map(|id| self.observations.get(id))
-            .collect()
-    }
-
     fn flush_observations(&self) -> Result<(), JsValue> {
         for id in self.observations.ids() {
             self.flush_observation(&id)?;

@@ -1,6 +1,6 @@
 //! Moving an Item with files, from the request a person makes to the file they open afterwards.
-use super::attachment_tests::{DownloadSinkState, DownloadTransfer, TestDownloadSinkPort};
 use super::operation_fixtures::*;
+use super::test_files::{Objects, Saved};
 use super::*;
 use crate::{
     replica::{AuthorityAttachmentRecord, AuthorityItemRecord, OperationRecord},
@@ -115,13 +115,9 @@ impl Harness {
     }
 
     fn shown_item(&self) -> ItemProjection {
-        let request = ObservationRequest::Items {
-            account_id: self.account_id.clone(),
-        };
-        match self.runtime.projection(&request).unwrap().projection {
-            RuntimeProjection::Items(items) => items.items[0].clone(),
-            other => panic!("expected Items, got {other:?}"),
-        }
+        let session = self.runtime.opened(&self.account_id).unwrap();
+        let shown = session.shown();
+        shown.items[0].clone()
     }
 
     fn shown_files(&self) -> Vec<String> {
@@ -136,27 +132,19 @@ impl Harness {
     }
 
     async fn open_file(&self, id: &str) -> Vec<u8> {
-        let state = Arc::new(Mutex::new(DownloadSinkState::default()));
+        let storage = Objects::holding("attachment", stored_object(id));
+        self.runtime.install_object_storage(Arc::new(storage));
+        let saved = Saved::default();
+        let request = RuntimeRequest::DownloadAttachment {
+            account_id: self.account_id.clone(),
+            attachment_id: id.into(),
+        };
+        let (target, cancellation) = (saved.target(), RequestCancellation::new());
         self.runtime
-            .install_attachment_download(AttachmentDownloadFacade::new(
-                Arc::new(DownloadTransfer::new(stored_object(id))),
-                Arc::new(TestDownloadSinkPort {
-                    state: Arc::clone(&state),
-                }),
-            ));
-        self.runtime
-            .request(
-                RuntimeRequest::DownloadAttachment {
-                    account_id: self.account_id.clone(),
-                    attachment_id: id.into(),
-                    sink_capability_id: "sink".into(),
-                },
-                RequestCancellation::new(),
-            )
+            .answer(request, target, cancellation, |outcome| outcome)
             .await
             .unwrap();
-        let published = state.lock().unwrap().published.take();
-        published.expect("the file should be written completely")
+        saved.file().expect("the file should be written completely")
     }
 
     fn move_requests(&self) -> Vec<RecordedRequest> {

@@ -3,34 +3,40 @@
 use super::worker::{session_required, Link};
 use super::*;
 use crate::{
-    auth_http::Failure,
-    authentication_installation::parse_session_expiry_ms,
-    platform_storage::{CurrentSessionDocument, SessionProvenance},
+    auth_http::Failure, authentication_installation::parse_session_expiry_ms,
+    platform_storage::CurrentSessionDocument,
 };
 
 /// There is no Session that this Device would renew.
 const NEVER: u64 = u64::MAX;
 
 impl Runtime {
+    pub(super) async fn stored_session(
+        &self,
+        account_id: &AccountId,
+        incarnation: &crate::Incarnation,
+    ) -> Result<Option<CurrentSessionDocument>, RuntimeError> {
+        self.ensure_open()?;
+        self.platform_storage
+            .load_current_session(account_id, incarnation)
+            .await
+    }
+
     /// Renews the Session when half of its time is over, and answers when to look again.
     pub(super) async fn renew_session(&self, link: &Link<'_>) -> Result<u64, Failure> {
         let (account_id, incarnation) = (&link.scope.account_id, &link.scope.incarnation);
-        let Some(session) = self.effective_session(account_id, incarnation).await? else {
+        let Some(session) = self.stored_session(account_id, incarnation).await? else {
             return Ok(NEVER);
         };
-        // A borrowed one belongs to Desktop, and the answer to a deletion belongs to the Session that
-        // asked for it.
-        if session.provenance != SessionProvenance::Independent
-            || session.deletion_request_id.is_some()
-        {
+        // The answer to a deletion belongs to the Session that asked for it.
+        if session.deletion_request_id.is_some() {
             return Ok(NEVER);
         }
         let now_ms = self.now();
         if session.renew_at_ms > now_ms {
             return Ok(session.renew_at_ms);
         }
-        let renewal = self.work.renewal(account_id);
-        let _renewal = renewal.lock().await;
+        let _renewal = self.work.renewals.lock(account_id).await;
         let answer = link
             .http
             .refresh_session(&session.token, link.cancellation.clone())
@@ -43,15 +49,14 @@ impl Runtime {
         renewed.server_expires_at_ms = Some(expires_at_ms);
         renewed.renew_halfway(now_ms);
 
-        // A sign-in may have stored its own Session meanwhile, and that one counts.
-        let execution = self.account_execution_lock(account_id)?;
-        let _execution = execution.lock().await;
+        // A sign-in may have stored its own Session meanwhile, and that one counts. After a Lock the
+        // Server still takes the old token for a while, and after a Sign out nothing may come back.
+        let _storage = self.storage_of(account_id).await?;
         let storage = &self.platform_storage;
         let current = storage
             .load_current_session(account_id, incarnation)
             .await?;
-        self.ensure_not_closed()?;
-        if current.as_ref() != Some(&session) {
+        if current.as_ref() != Some(&session) || link.alive.is_over() {
             return Ok(now_ms);
         }
         storage.store_current_session(&renewed).await?;
@@ -67,13 +72,12 @@ impl Runtime {
         refused_token: &str,
         cancellation: &RequestCancellation,
     ) -> Result<CurrentSessionDocument, RuntimeError> {
-        let renewal = self.work.renewal(account_id);
         let _renewal = tokio::select! {
             biased;
             () = cancellation.cancelled() => return Err(Failure::Cancelled.into()),
-            guard = renewal.lock() => guard,
+            guard = self.work.renewals.lock(account_id) => guard,
         };
-        let current = self.effective_session(account_id, incarnation).await?;
+        let current = self.stored_session(account_id, incarnation).await?;
         if let Some(current) = current.filter(|current| &*current.token != refused_token) {
             return Ok(current);
         }

@@ -1,555 +1,175 @@
+//! Lock and Sign out. Both take the Session away in one step and then wait until nothing of it is
+//! left. They differ only in what the Device keeps.
+//!
+//! Neither touches the accepted work: it is encrypted, still waits here, and is sent all the same.
+use super::session::{AccountAccess, Ended};
 use super::*;
 
-struct PendingAccessRetirement {
-    intent: Arc<Mutex<usize>>,
-    active: bool,
-}
-
-impl PendingAccessRetirement {
-    fn new(intent: Arc<Mutex<usize>>) -> Self {
-        let mut pending = intent
-            .lock()
-            .expect("pending Account access retirement lock poisoned");
-        *pending += 1;
-        drop(pending);
-        Self {
-            intent,
-            active: true,
-        }
-    }
-
-    fn finish(mut self) {
-        self.remove();
-        self.active = false;
-    }
-
-    fn remove(&self) {
-        let mut pending = self
-            .intent
-            .lock()
-            .expect("pending Account access retirement lock poisoned");
-        assert!(
-            *pending > 0,
-            "pending Account access retirement was registered"
-        );
-        *pending -= 1;
-    }
-}
-
-impl Drop for PendingAccessRetirement {
-    fn drop(&mut self) {
-        if self.active {
-            self.remove();
-        }
-    }
-}
-
-/// How far one request retires an Account's access on this Device.
-///
-/// Both forms destroy the same live material. They differ only in what the Device keeps: `Lock`
-/// keeps the Quick Unlock material and Session that one master password reopens, while `SignOut`
-/// forgets them and leaves the Account needing a full Sign-in. Neither touches the durable
-/// Replica or its accepted Operations: sign-out is not a cancellation, and it cannot reverse a
-/// Server effect that may already be committed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum AccessRetirement {
-    Lock,
-    SignOut,
-    RefusedSession,
-}
-
-impl AccessRetirement {
-    fn resulting_access(self) -> AccountAccessState {
-        match self {
-            Self::Lock | Self::RefusedSession => AccountAccessState::Locked,
-            Self::SignOut => AccountAccessState::SignedOut,
-        }
-    }
+/// A Session that the Server has not been told about yet. It lives in memory for one attempt.
+pub(super) struct SessionToEnd {
+    server_url: String,
+    insecure_transport_confirmed: bool,
+    token: crate::SecretString,
 }
 
 impl Runtime {
-    #[cfg(test)]
-    pub(crate) async fn unlock_account(&self, account_id: &AccountId) -> Result<(), RuntimeError> {
-        let execution_lock = self.account_execution_lock(account_id)?;
-        let _execution_guard = execution_lock.lock().await;
-        self.ensure_open()?;
-        if self
-            .lock_epoch_pending
-            .lock()
-            .expect("pending lock epoch lock poisoned")
-            .contains_key(account_id)
-        {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::InvariantViolation,
-                "Account lock epoch persistence is pending",
-            ));
-        }
-        let snapshot = self.replica.snapshot(account_id).ok_or_else(|| {
-            RuntimeError::new(RuntimeErrorCode::AccountMissing, "account is not installed")
-        })?;
-        if snapshot.lock_epoch == u64::MAX {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::InvariantViolation,
-                "Account lock epoch is exhausted",
-            ));
-        }
-        {
-            let _publication = self.publication.lock().expect("publication lock poisoned");
-            self.account_access
-                .lock()
-                .expect("Account access lock poisoned")
-                .insert(account_id.clone(), AccountAccessState::Unlocked);
-            self.unlocked_items
-                .lock()
-                .expect("unlocked projection lock poisoned")
-                .entry(account_id.clone())
-                .or_default();
-            // The durable epoch, not zero: a Quick Unlock preserves what the Replica already
-            // holds, and a restored Account can carry an epoch a previous close advanced.
-            self.account_lock_epochs
-                .lock()
-                .expect("Account lock epoch lock poisoned")
-                .entry(account_id.clone())
-                .or_insert(snapshot.lock_epoch);
-            // A real unlock ends with the Account's live master unlock key in memory. Tests that
-            // write locally need the same key the seeded Vault fixture wrapped its Vault key
-            // under.
-            self.seed_live_master_unlock_key(account_id, &snapshot.incarnation);
-        }
-        // And a real unlock ends by projecting what the Replica already holds. Without this the
-        // shortcut would show an empty Account after every restart and quietly disagree with the
-        // Sign-in and Quick Unlock paths it stands in for.
-        self.decrypt_visible_items(account_id)?;
-        self.publish_all_unless_closed();
-        Ok(())
-    }
-
-    #[doc(hidden)]
-    pub async fn mark_account_locked(&self, account_id: &AccountId) -> Result<(), RuntimeError> {
-        self.retire_account_access(account_id, AccessRetirement::Lock)
-            .await
-            .map(|_| ())
-    }
-
-    /// Retires live access to one Account and answers the access state this Device now holds.
-    ///
-    /// An Account this Device does not have is already retired, so an unknown or removed Account
-    /// answers `SignedOut` instead of failing. That keeps a host's teardown path free of
-    /// error handling it cannot act on, and it makes a repeated request harmless.
-    pub(crate) async fn retire_account_access(
+    /// An Account that is not here is locked already, so asking twice does no harm.
+    pub(crate) async fn lock(
         &self,
         account_id: &AccountId,
-        retirement: AccessRetirement,
     ) -> Result<AccountAccessState, RuntimeError> {
-        self.discard_account_setup();
-        self.retire_account_access_guarded(account_id, retirement, None, None)
-            .await
+        self.lock_all(&[account_id]).await?;
+        let access = self.access();
+        let account = access.accounts.get(account_id);
+        Ok(account.map_or(AccountAccessState::SignedOut, AccountAccess::state))
     }
 
-    pub(super) async fn retire_refused_session(
-        &self,
-        session: &crate::platform_storage::CurrentSessionDocument,
-        lock_epoch: u64,
-    ) -> Result<AccountAccessState, RuntimeError> {
-        self.retire_account_access_guarded(
-            &session.account_id,
-            AccessRetirement::RefusedSession,
-            Some((session, lock_epoch)),
-            None,
-        )
-        .await
-    }
-
-    pub(super) async fn retire_account_generation(
-        &self,
-        snapshot: &AccountState,
-    ) -> Result<AccountAccessState, RuntimeError> {
-        self.retire_account_access_guarded(
-            &snapshot.account_id,
-            AccessRetirement::Lock,
-            None,
-            Some(snapshot),
-        )
-        .await
-    }
-
-    async fn require_retirement_authority(
-        &self,
-        session: Option<(&crate::platform_storage::CurrentSessionDocument, u64)>,
-        generation: Option<&AccountState>,
-    ) -> Result<(), RuntimeError> {
-        self.require_refused_session(session).await?;
-        self.require_retirement_generation(generation)
-    }
-
-    fn require_retirement_generation(
-        &self,
-        generation: Option<&AccountState>,
-    ) -> Result<(), RuntimeError> {
-        if generation.is_some_and(|expected| {
-            !self
-                .replica
-                .snapshot(&expected.account_id)
-                .is_some_and(|current| {
-                    current.incarnation == expected.incarnation
-                        && current.user_id == expected.user_id
-                        && current.lock_epoch == expected.lock_epoch
-                })
-        }) {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::Cancelled,
-                "Account authority was replaced before retirement",
-            ));
+    /// All of them close before anybody waits for one.
+    pub(super) async fn lock_all(&self, account_ids: &[&AccountId]) -> Result<(), RuntimeError> {
+        let mut closed = Vec::new();
+        for account_id in account_ids {
+            let taken = self.take_session(account_id, None)?;
+            closed.extend(taken.map(|taken| (account_id, taken)));
         }
-        Ok(())
+        let mut result = Ok(());
+        for (account_id, (held_number, ended)) in closed {
+            ended.gone().await;
+            let raised = async {
+                let _storage = self.storage_of(account_id).await?;
+                self.raise_lock_number(account_id, held_number).await
+            };
+            result = result.and(raised.await);
+        }
+        result
     }
-    async fn require_refused_session(
+
+    /// Also forgets how the Account is opened with the password alone. The Session at the Server ends
+    /// as well, if the Server can be reached now.
+    pub(super) async fn sign_out(
         &self,
-        expected: Option<(&crate::platform_storage::CurrentSessionDocument, u64)>,
+        account_id: &AccountId,
+    ) -> Result<AccountAccessState, RuntimeError> {
+        // No key is left when this answers, and the request to the Server goes on without the host.
+        let signed_out = AccountAccessState::SignedOut;
+        let Some((held_number, ended)) = self.take_session(account_id, Some(signed_out))? else {
+            return Ok(signed_out);
+        };
+        ended.gone().await;
+        let _storage = self.storage_of(account_id).await?;
+        let state = self.require_snapshot(account_id)?;
+        self.forget_sign_in(account_id, &state.incarnation).await?;
+        self.raise_lock_number(account_id, held_number).await?;
+        // A sign-in that was storing its result at that moment has called it locked.
+        self.access().account(account_id).closed_as = signed_out;
+        self.publish_change();
+        Ok(signed_out)
+    }
+
+    /// `None` when there is no such Account.
+    fn take_session(
+        &self,
+        account_id: &AccountId,
+        closed_as: Option<AccountAccessState>,
+    ) -> Result<Option<(Option<u64>, Ended)>, RuntimeError> {
+        self.ensure_open()?;
+        let mut access = self.access();
+        super::session::require_staying(&access, Some(account_id))?;
+        // Somebody who signs in at this moment does not get in either.
+        let sign_ins = access.end_sign_ins();
+        if self.replica.snapshot(account_id).is_none() {
+            return Ok(None);
+        }
+        let session = access.session(account_id);
+        let held_number = session.map(|session| session.scope.lock_epoch);
+        let ended = access.close(account_id, closed_as).and(sign_ins);
+        if closed_as.is_some() {
+            access.account(account_id).waiting_reason = None;
+        }
+        self.publish_in(&mut access);
+        Ok(Some((held_number, ended)))
+    }
+
+    /// Every other tab finds the Lock here with its next change, also when it missed the message. Two
+    /// tabs that lock at the same moment store the same number.
+    async fn raise_lock_number(
+        &self,
+        account_id: &AccountId,
+        held_number: Option<u64>,
     ) -> Result<(), RuntimeError> {
-        let Some((session, epoch)) = expected else {
+        let Some(stored) = self.replica.stored(account_id).await? else {
             return Ok(());
         };
-        if !self
-            .replica
-            .snapshot(&session.account_id)
-            .is_some_and(|snapshot| {
-                snapshot.incarnation == session.incarnation && snapshot.lock_epoch == epoch
-            })
-        {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::Cancelled,
-                "Refused Session belongs to retired authority",
-            ));
-        }
-        let current = self
-            .platform_storage
-            .load_current_session(&session.account_id, &session.incarnation)
-            .await?;
-        if current.as_ref() == Some(session) {
-            return Ok(());
-        }
-        // A primitive deletion can take effect and lose its reply. Only this exact refused
-        // Session's existing incomplete retirement may finish bookkeeping without a Session.
-        // Normal Lock has no expected Session and never enters this branch.
-        if current.is_none()
-            && self
-                .account_access
-                .lock()
-                .expect("Account access lock poisoned")
-                .get(&session.account_id)
-                == Some(&AccountAccessState::Locked)
-            && self
-                .waiting_reasons
-                .lock()
-                .expect("waiting reasons lock poisoned")
-                .get(&session.account_id)
-                == Some(&AccountWaitingReason::ReauthenticationRequired)
-            && epoch.checked_add(1).is_some_and(|desired| {
-                self.lock_epoch_pending
-                    .lock()
-                    .expect("pending lock epoch lock poisoned")
-                    .get(&session.account_id)
-                    == Some(&desired)
-            })
-        {
-            return Ok(());
-        }
-        Err(RuntimeError::new(
-            RuntimeErrorCode::Cancelled,
-            "Refused Session was replaced or removed",
-        ))
-    }
-
-    /// One immediate access fence for explicit Lock and native authority loss. Durable epoch
-    /// completion still belongs to the existing scoped retirement path.
-    pub(super) fn fence_account_access(
-        &self,
-        snapshot: &AccountState,
-        access: AccountAccessState,
-    ) -> Result<(Option<Arc<DeliveryToken>>, u64, bool), RuntimeError> {
-        let publication = self.publication.lock().expect("publication lock poisoned");
-        self.fence_account_access_under_publication(&publication, snapshot, access)
-    }
-
-    /// Native authority loss captures its foreground handoff in this same first-fence section.
-    pub(super) fn fence_account_access_under_publication(
-        &self,
-        _publication: &std::sync::MutexGuard<'_, ()>,
-        snapshot: &AccountState,
-        access: AccountAccessState,
-    ) -> Result<(Option<Arc<DeliveryToken>>, u64, bool), RuntimeError> {
-        let account_id = &snapshot.account_id;
-        let current = self.replica.snapshot(account_id).ok_or_else(|| {
-            RuntimeError::new(RuntimeErrorCode::Cancelled, "Account authority is absent")
-        })?;
-        if current.incarnation != snapshot.incarnation
-            || current.user_id != snapshot.user_id
-            || current.lock_epoch != snapshot.lock_epoch
-        {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::Cancelled,
-                "Account authority was replaced before retirement",
-            ));
-        }
-        let pending_epoch = self
-            .lock_epoch_pending
-            .lock()
-            .expect("pending lock epoch lock poisoned")
-            .get(account_id)
-            .copied();
-        let overflowed = snapshot.lock_epoch == u64::MAX;
-        let desired_epoch = if overflowed {
-            snapshot.lock_epoch
-        } else {
-            pending_epoch.unwrap_or(snapshot.lock_epoch + 1)
-        };
-        let invalidated_delivery = self.invalidate_delivery(account_id);
-        self.unlocked_items
-            .lock()
-            .expect("unlocked projection lock poisoned")
-            .remove(account_id);
-        self.clear_live_master_unlock_keys_for_account(account_id);
-        self.account_access
-            .lock()
-            .expect("Account access lock poisoned")
-            .insert(account_id.clone(), access);
-        self.account_lock_epochs
-            .lock()
-            .expect("Account lock epoch lock poisoned")
-            .insert(account_id.clone(), desired_epoch);
-        if overflowed {
-            self.lock_epoch_pending
-                .lock()
-                .expect("pending lock epoch lock poisoned")
-                .remove(account_id);
-        } else {
-            self.lock_epoch_pending
-                .lock()
-                .expect("pending lock epoch lock poisoned")
-                .insert(account_id.clone(), desired_epoch);
-        }
-        self.device_revision.fetch_add(1, Ordering::SeqCst);
-        Ok((invalidated_delivery, desired_epoch, overflowed))
-    }
-
-    /// Every other tab finds the Lock here with its next change, also when it missed the message.
-    pub(super) async fn raise_lock_number(
-        &self,
-        locked: &AccountState,
-        lock_epoch: u64,
-    ) -> Result<(), RuntimeError> {
-        // Another tab removed the Account. This one shows it as locked until the page starts again.
-        if self.replica.stored(&locked.account_id).await?.is_none() {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::AccountMissing,
-                "the Account is no longer stored",
-            ));
-        }
+        let number = held_number.unwrap_or(stored.lock_epoch).saturating_add(1);
         self.replica
-            .update(&locked.account_id, |state| {
-                if state.incarnation == locked.incarnation {
-                    state.lock_epoch = state.lock_epoch.max(lock_epoch);
+            .update(account_id, |state| {
+                if state.incarnation == stored.incarnation {
+                    state.lock_epoch = state.lock_epoch.max(number);
                 }
                 Ok(())
             })
-            .await
-    }
-
-    async fn retire_account_access_guarded(
-        &self,
-        account_id: &AccountId,
-        retirement: AccessRetirement,
-        expected: Option<(&crate::platform_storage::CurrentSessionDocument, u64)>,
-        generation: Option<&AccountState>,
-    ) -> Result<AccountAccessState, RuntimeError> {
-        let execution_lock = self.account_execution_lock(account_id)?;
-        // Register before waiting on the Account execution fence. Work already inside the fence
-        // may finish its durable commit, but it must not publish newly decrypted plaintext ahead
-        // of a Lock or Sign-out that is already queued behind it.
-        let guarded = expected.is_some() || generation.is_some();
-        let mut pending_retirement = (!guarded).then(|| {
-            PendingAccessRetirement::new(self.account_access_retirement_intent(account_id))
-        });
-        if !guarded {
-            self.native_authority.retire_account(account_id);
-            self.biometric.retire(account_id);
-        }
-        // Explicit user retirement cancels existing foreground loans before waiting for work
-        // holding Account execution. Guarded background refusals
-        // still prove their original authority before cancelling any current foreground work.
-        let mut foreground_retirement = if !guarded {
-            Some(
-                self.foreground_attachments
-                    .begin_account_retirement(account_id),
-            )
-        } else if generation.is_some() {
-            // Native lock names an exact generation. Snapshot publication and foreground fencing
-            // share this critical section so an old owner cannot cancel a replacement's loans.
-            let _publication = self.publication.lock().expect("publication lock poisoned");
-            self.require_retirement_generation(generation)?;
-            Some(
-                self.foreground_attachments
-                    .begin_account_retirement(account_id),
-            )
-        } else {
-            // A refused Session must still prove the current stored Session under execution;
-            // Account generation alone cannot distinguish renewal within the same lock epoch.
-            None
-        };
-        if let Some(retirement) = &foreground_retirement {
-            // The explicit or exact-generation first fence has already won. Notify the host
-            // after publication/native guards leave, before unrelated execution can delay cleanup.
-            retirement.notify_retirement();
-        }
-        let lifecycle_lock = self.account_lifecycle_lock(account_id)?;
-        let _lifecycle_guard = lifecycle_lock.lock().await;
-        let _admission = self.teardown_admission.read().await;
-        let lifecycle_request = match retirement {
-            AccessRetirement::Lock | AccessRetirement::RefusedSession => RuntimeRequest::Lock {
-                account_id: account_id.clone(),
-            },
-            AccessRetirement::SignOut => RuntimeRequest::SignOut {
-                account_id: account_id.clone(),
-            },
-        };
-        self.reject_request_during_pending_teardown(&lifecycle_request)?;
-        let execution_guard = execution_lock.lock().await;
-        self.require_retirement_authority(expected, generation)
             .await?;
-        if guarded {
-            // A background refusal names old authority, unlike an explicit user Lock. It must
-            // prove that authority is still current before fencing any new Account disclosure.
-            pending_retirement = Some(PendingAccessRetirement::new(
-                self.account_access_retirement_intent(account_id),
-            ));
-            self.native_authority.retire_account(account_id);
-            self.biometric.retire(account_id);
-        }
-        let foreground_retirement = foreground_retirement.take().unwrap_or_else(|| {
-            self.foreground_attachments
-                .begin_account_retirement(account_id)
-        });
-        drop(execution_guard);
-        foreground_retirement.drain().await;
-        let _execution_guard = execution_lock.lock().await;
-        self.require_retirement_authority(expected, generation)
-            .await?;
-        self.retire_attachment_download_account(account_id).await;
-        self.retire_attachment_upload_account(account_id).await;
-        self.ensure_open()?;
-        let Some(snapshot) = self.replica.snapshot(account_id) else {
-            self.forget_uninstalled_account_access(account_id);
-            self.complete_attachment_download_account_retirement(account_id)
-                .await;
-            self.complete_attachment_upload_account_retirement(account_id)
-                .await;
-            return Ok(AccountAccessState::SignedOut);
-        };
-        let access = retirement.resulting_access();
-        let (invalidated_delivery, desired_epoch, overflowed) =
-            self.fence_account_access(&snapshot, access)?;
-        finish_generation_fence(invalidated_delivery);
-        // Live keys are gone and every in-flight plaintext lease is revoked before the request
-        // answers. Everything below is durable bookkeeping.
-        self.publish_all();
-
-        if retirement == AccessRetirement::RefusedSession {
-            self.mark_reauthentication_required(account_id);
-            // Only this Session gets the answer to a deletion that was sent with it.
-            let awaits_deletion =
-                expected.is_some_and(|(session, _)| session.deletion_request_id.is_some());
-            if !awaits_deletion {
-                self.platform_storage
-                    .remove_current_session(account_id, &snapshot.incarnation)
-                    .await?;
-            }
-        }
-
-        if retirement == AccessRetirement::SignOut {
-            self.forget_sign_in_material(account_id, &snapshot.incarnation)
-                .await?;
-        }
-        if overflowed {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::InvariantViolation,
-                "Account lock epoch overflowed",
-            ));
-        }
-        self.raise_lock_number(&snapshot, desired_epoch).await?;
-        let _publication = self.publication.lock().expect("publication lock poisoned");
-        self.account_lock_epochs
-            .lock()
-            .expect("Account lock epoch lock poisoned")
-            .insert(account_id.clone(), desired_epoch);
-        self.lock_epoch_pending
-            .lock()
-            .expect("pending lock epoch lock poisoned")
-            .remove(account_id);
-        drop(_publication);
-        self.complete_attachment_download_account_retirement(account_id)
-            .await;
-        self.complete_attachment_upload_account_retirement(account_id)
-            .await;
-        pending_retirement
-            .expect("admitted retirement has an access intent")
-            .finish();
-        drop(foreground_retirement);
-        Ok(access)
+        self.wake_workers();
+        Ok(())
     }
 
-    pub(super) fn account_access_retirement_is_pending(&self, account_id: &AccountId) -> bool {
-        *self
-            .account_access_retirement_intent(account_id)
-            .lock()
-            .expect("pending Account access retirement lock poisoned")
-            > 0
-    }
-
-    pub(super) fn account_access_retirement_intent(
+    /// Deletes what opens the Account without the Secret Key. Nobody has its Session any more.
+    pub(super) async fn forget_sign_in(
         &self,
         account_id: &AccountId,
-    ) -> Arc<Mutex<usize>> {
-        self.account_access_retirement_intents
-            .lock()
-            .expect("Account access retirement intent map poisoned")
-            .entry(account_id.clone())
-            .or_insert_with(|| Arc::new(Mutex::new(0)))
-            .clone()
-    }
-
-    /// Deletes what a later password-only unlock would need. Account metadata and the durable
-    /// Replica stay: this Device still knows the Account and still owes its accepted Operations.
-    /// Removing the Account from the Device is a separate lifecycle action.
-    async fn forget_sign_in_material(
-        &self,
-        account_id: &AccountId,
-        incarnation: &crate::protocol::Incarnation,
+        incarnation: &crate::Incarnation,
     ) -> Result<(), RuntimeError> {
-        self.platform_storage
+        let storage = &self.platform_storage;
+        let session = storage.load_current_session(account_id, incarnation).await;
+        let metadata = storage.load_account_metadata(account_id, incarnation).await;
+        let server = match metadata {
+            Ok(Some(it)) => Some((it.normalized_server_url, it.insecure_transport_confirmed)),
+            // Another tab has removed the Account.
+            _ => {
+                let access = self.access();
+                let account = access.accounts.get(account_id);
+                let identity = account.and_then(|account| account.identity.as_ref());
+                identity.map(|identity| (identity.server_url.clone(), false))
+            }
+        };
+        if let (Ok(Some(session)), Some((server_url, insecure_transport_confirmed))) =
+            (session, server)
+        {
+            self.work.end_at_server(SessionToEnd {
+                server_url,
+                insecure_transport_confirmed,
+                token: session.token.clone(),
+            });
+        }
+        storage
             .remove_unlock_material(account_id, incarnation)
             .await
     }
 
-    fn forget_uninstalled_account_access(&self, account_id: &AccountId) {
-        let _publication = self.publication.lock().expect("publication lock poisoned");
-        let had_state = self
-            .account_access
-            .lock()
-            .expect("Account access lock poisoned")
-            .remove(account_id)
-            .is_some();
-        let had_items = self
-            .unlocked_items
-            .lock()
-            .expect("unlocked projection lock poisoned")
-            .remove(account_id)
-            .is_some();
-        self.clear_live_master_unlock_keys_for_account(account_id);
-        if had_state || had_items {
-            self.device_revision.fetch_add(1, Ordering::SeqCst);
-            drop(_publication);
-            self.publish_all();
+    /// Tells the Server which Sessions ended here. Each has one attempt, and nothing of it is stored.
+    pub(super) async fn end_sessions_at_server(&self) {
+        let mut attempts = super::worker::SideBySide::default();
+        loop {
+            let mut wake = std::pin::pin!(self.work.wake.notified());
+            wake.as_mut().enable();
+            if self.is_closed() {
+                return;
+            }
+            for session in self.work.take_sessions_to_end() {
+                attempts.push((), Box::pin(self.end_at_server(session)));
+            }
+            tokio::select! {
+                () = wake => {}
+                () = attempts.one_done() => {}
+            }
+        }
+    }
+
+    async fn end_at_server(&self, session: SessionToEnd) {
+        let http = self.sessionless_http(&session.server_url, session.insecure_transport_confirmed);
+        if let Ok(http) = http {
+            let _ = http
+                .end_session(&session.token, RequestCancellation::new())
+                .await;
         }
     }
 }

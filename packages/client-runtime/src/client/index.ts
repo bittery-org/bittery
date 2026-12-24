@@ -15,7 +15,7 @@ import type {
 	RuntimeRequest,
 	RuntimeResponse,
 	RuntimeStatusProjection,
-	VaultExportProjection,
+	VaultExport,
 	WritableVaultCatalogProjection,
 } from "../../generated/runtime-protocol/contract";
 import {
@@ -30,17 +30,6 @@ import {
 	type RuntimeSessionSnapshot,
 } from "./session";
 import type { RuntimeStore, Subscribable } from "./store";
-import {
-	observeVaultExport,
-	type RuntimeVaultExportHandle,
-	type RuntimeVaultExportOptions,
-} from "./vault-export";
-
-export type {
-	RuntimeVaultExportHandle,
-	RuntimeVaultExportOptions,
-} from "./vault-export";
-
 import { RuntimeRequestError, type RuntimeTransport } from "./transport";
 
 export type {
@@ -74,8 +63,8 @@ export type {
 	ShareLinkSummary,
 	TotpAlgorithm,
 	TotpDigits,
+	VaultExport,
 	VaultExportItem,
-	VaultExportProjection,
 	WritableVaultCatalogProjection,
 	WritableVaultProjection,
 } from "../../generated/runtime-protocol/contract";
@@ -438,7 +427,7 @@ export type DownloadAttachmentInput = Omit<
 >;
 export type UploadAttachmentInput = Omit<
 	Extract<RuntimeRequest, { type: "uploadAttachment" }>,
-	"type"
+	"type" | "fileSize"
 >;
 export type RuntimeAttachmentRenamed = Omit<
 	Extract<RuntimeResponse, { type: "attachmentRenamed" }>,
@@ -446,10 +435,6 @@ export type RuntimeAttachmentRenamed = Omit<
 >;
 export type RuntimeAttachmentDeleted = Omit<
 	Extract<RuntimeResponse, { type: "attachmentDeleted" }>,
-	"type"
->;
-export type RuntimeAttachmentDownloaded = Omit<
-	Extract<RuntimeResponse, { type: "attachmentDownloaded" }>,
 	"type"
 >;
 export type RuntimeAttachmentUploaded = Omit<
@@ -889,9 +874,10 @@ export interface RuntimeClient {
 	downloadAttachment(
 		input: DownloadAttachmentInput,
 		options?: RuntimeCallOptions,
-	): Promise<RuntimeAttachmentDownloaded>;
+	): Promise<Blob>;
 	uploadAttachment(
 		input: UploadAttachmentInput,
+		file: Blob,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeAttachmentUploaded>;
 	/** Online-only and never queued; offline rejects with `CONNECTION_REQUIRED`. */
@@ -899,11 +885,11 @@ export interface RuntimeClient {
 		input: CreateShareInput,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeCreatedShare>;
-	observeVaultExport(
-		input: { accountId: string; vaultIds: string[] },
-		listener: (snapshot: VaultExportProjection) => void,
-		options: RuntimeVaultExportOptions,
-	): Promise<RuntimeVaultExportHandle>;
+	/** The opened content of these Vaults, for a backup that the host writes. */
+	exportVaults(
+		input: Omit<Extract<RuntimeRequest, { type: "exportVaults" }>, "type">,
+		options?: RuntimeCallOptions,
+	): Promise<VaultExport>;
 	/** The Items observation for one Account. The same Account returns the same store. */
 	items(accountId: string): RuntimeStore<ItemsProjection>;
 	operations(accountId: string): RuntimeStore<OperationsProjection>;
@@ -960,18 +946,21 @@ export function createRuntimeClient(
 		options.activeAccount ?? createMemoryActiveAccountStorage(),
 	);
 
-	async function call<Variant extends RuntimeResponse["type"]>(
+	async function exchange<Variant extends RuntimeResponse["type"]>(
 		request: RuntimeRequest,
 		expected: Variant | readonly Variant[],
-		callOptions: RuntimeCallOptions | undefined,
-	): Promise<Extract<RuntimeResponse, { type: Variant }>> {
+		callOptions: (RuntimeCallOptions & { file?: Blob }) | undefined,
+	): Promise<{
+		response: Extract<RuntimeResponse, { type: Variant }>;
+		file?: Blob;
+	}> {
 		requests += 1;
-		const responseJson = await transport.request(
+		const { json, file } = await transport.request(
 			`${prefix}-request-${requests}`,
 			JSON.stringify(request),
 			callOptions,
 		);
-		const response = decodeOutcome(responseJson);
+		const response = decodeOutcome(json);
 		if (
 			typeof expected === "string"
 				? response.type !== expected
@@ -982,8 +971,17 @@ export function createRuntimeClient(
 				`The Runtime answered ${request.type} with ${response.type}`,
 			);
 		}
-		return response as Extract<RuntimeResponse, { type: Variant }>;
+		return {
+			response: response as Extract<RuntimeResponse, { type: Variant }>,
+			file,
+		};
 	}
+
+	const call = async <Variant extends RuntimeResponse["type"]>(
+		request: RuntimeRequest,
+		expected: Variant | readonly Variant[],
+		callOptions: RuntimeCallOptions | undefined,
+	) => (await exchange(request, expected, callOptions)).response;
 
 	return {
 		listAvailableVaultMembers: async (input, options) =>
@@ -1203,16 +1201,14 @@ export function createRuntimeClient(
 				"verifiedRecipientKey",
 				options,
 			),
-		observeVaultExport(input, listener, captureOptions) {
-			requests += 1;
-			return observeVaultExport(
-				transport,
-				`${prefix}-export-${requests}`,
-				input,
-				listener,
-				captureOptions,
-			);
-		},
+		exportVaults: async (input, callOptions) =>
+			(
+				await call(
+					{ type: "exportVaults", ...input },
+					"vaultsExported",
+					callOptions,
+				)
+			).export,
 		async signIn(input, callOptions) {
 			const { accountId, userId } = await call(
 				{ type: "signIn", ...input },
@@ -1358,12 +1354,12 @@ export function createRuntimeClient(
 			return Number(inactivityTimeoutMs);
 		},
 		async recheckDevice(callOptions) {
-			const { restartRequired, behind } = await call(
+			const { restartRequired } = await call(
 				{ type: "recheckDevice" },
 				"deviceRechecked",
 				callOptions,
 			);
-			return { restartRequired, behind };
+			return { restartRequired };
 		},
 		async networkReturned(callOptions) {
 			await call(
@@ -1546,19 +1542,25 @@ export function createRuntimeClient(
 			return { accountId, attachmentId };
 		},
 		async downloadAttachment(input, callOptions) {
-			const { accountId, attachmentId } = await call(
+			const { file } = await exchange(
 				{ type: "downloadAttachment", ...input },
 				"attachmentDownloaded",
 				callOptions,
 			);
-			return { accountId, attachmentId };
+			if (file === undefined)
+				throw new RuntimeRequestError(
+					"INVARIANT_VIOLATION",
+					"The Runtime finished a download without its file",
+				);
+			return file;
 		},
-		async uploadAttachment(input, callOptions) {
-			const { attachmentId, replicaRevision } = await call(
-				{ type: "uploadAttachment", ...input },
+		async uploadAttachment(input, file, callOptions) {
+			const { response } = await exchange(
+				{ type: "uploadAttachment", ...input, fileSize: String(file.size) },
 				"attachmentUploaded",
-				callOptions,
+				{ ...callOptions, file },
 			);
+			const { attachmentId, replicaRevision } = response;
 			return { attachmentId, replicaRevision };
 		},
 		createShare: (input, callOptions) =>

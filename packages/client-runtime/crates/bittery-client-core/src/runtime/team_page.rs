@@ -11,7 +11,6 @@ use crate::{
 };
 
 const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
-    cancelled,
     authentication_required,
     unreachable: RuntimeErrorCode::RetryableTransport,
 };
@@ -66,7 +65,7 @@ impl Runtime {
         let team: Option<server_contract::TeamSummaryResponse> =
             flow.read(TeamPageHttpRoute::CurrentTeam).await?;
         let Some(team) = team else {
-            return flow.publish(RuntimeResponse::TeamPage {
+            return Ok(RuntimeResponse::TeamPage {
                 page: Box::new(TeamPageData {
                     user,
                     team: None,
@@ -112,32 +111,9 @@ impl Runtime {
             members: members.into_iter().map(team_member).collect(),
             invitations: invitations.collect(),
         };
-        flow.publish(RuntimeResponse::TeamPage {
+        Ok(RuntimeResponse::TeamPage {
             page: Box::new(page),
         })
-    }
-
-    pub(super) fn require_team_page_scope(
-        &self,
-        expected: &AccountState,
-        cancellation: &RequestCancellation,
-    ) -> Result<(), RuntimeError> {
-        self.ensure_open()?;
-        if cancellation.is_cancelled()
-            || self.account_access_retirement_is_pending(&expected.account_id)
-            || self.account_teardown_is_pending(&expected.account_id)
-        {
-            return Err(cancelled());
-        }
-        let current = self.require_snapshot(&expected.account_id)?;
-        if current.incarnation != expected.incarnation || current.lock_epoch != expected.lock_epoch
-        {
-            return Err(cancelled());
-        }
-        if !self.generation_is_preparation_eligible(&current) {
-            return Err(authentication_required());
-        }
-        Ok(())
     }
 }
 
@@ -176,9 +152,6 @@ pub(super) fn role(role: server_contract::TeamRole) -> TeamPageRole {
         server_contract::TeamRole::Admin => TeamPageRole::Admin,
         server_contract::TeamRole::Member => TeamPageRole::Member,
     }
-}
-fn cancelled() -> RuntimeError {
-    RuntimeError::new(RuntimeErrorCode::Cancelled, "Team page read cancelled")
 }
 fn authentication_required() -> RuntimeError {
     RuntimeError::new(

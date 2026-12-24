@@ -21,17 +21,21 @@ impl Runtime {
         prepare_verified_travel_policy(&answer, self.now()).map_err(|_| Failure::NoAnswer)
     }
 
-    /// Stores a policy that the Server just named to the person who asked for it.
+    /// Stores a policy that the Server just named to the person who asked for it. When this returns,
+    /// nothing of a hidden Vault is open any more. So the caller is no transfer itself.
     pub(super) async fn apply_travel_policy(
         &self,
         scope: &AccountScope,
         policy: &VerifiedTravelModePolicy,
     ) -> Result<Arc<AccountState>, RuntimeError> {
-        self.change_account(scope, |state| {
-            state.apply_travel_policy(policy.clone());
-            Ok(())
-        })
-        .await?;
+        let (stored, ended) = self
+            .change_and_end(scope, |state| {
+                state.apply_travel_policy(policy.clone());
+                Ok(())
+            })
+            .await;
+        stored?;
+        ended.gone().await;
         self.wake_workers();
         self.require_snapshot(&scope.account_id)
     }

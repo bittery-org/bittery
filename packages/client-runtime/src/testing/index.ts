@@ -15,6 +15,7 @@ export type FakeTransportCall =
 			readonly type: "request";
 			readonly requestId: string;
 			readonly requestJson: string;
+			readonly file?: Blob;
 	  }
 	| {
 			readonly type: "observe";
@@ -45,7 +46,7 @@ export interface FakeRuntimeTransport extends RuntimeTransport {
 	 */
 	publish(projection: RuntimeProjection, observationId?: string): void;
 	/** Answers the oldest unanswered request, or the next one to arrive. */
-	answer(outcome: RuntimeOutcome): void;
+	answer(outcome: RuntimeOutcome, file?: Blob): void;
 	/** Makes every later `observe` reject, as a closed or missing Account would. */
 	failObservations(error: RuntimeError | null): void;
 	/** Releases the `unobserve` calls held back by `deferUnobserve`. */
@@ -72,9 +73,9 @@ export function createFakeRuntimeTransport(
 	const pending: Array<{
 		requestId: string;
 		request: RuntimeRequest;
-		settle(outcome: RuntimeOutcome): void;
+		settle(answer: { outcome: RuntimeOutcome; file?: Blob }): void;
 	}> = [];
-	const queuedAnswers: RuntimeOutcome[] = [];
+	const queuedAnswers: { outcome: RuntimeOutcome; file?: Blob }[] = [];
 	const heldUnobserves: Array<() => void> = [];
 	let observationFailure: RuntimeError | null = null;
 	let closed = false;
@@ -82,9 +83,9 @@ export function createFakeRuntimeTransport(
 	function drainAnswers(): void {
 		while (pending.length > 0 && queuedAnswers.length > 0) {
 			const next = pending.shift();
-			const outcome = queuedAnswers.shift();
-			if (next === undefined || outcome === undefined) return;
-			next.settle(outcome);
+			const answer = queuedAnswers.shift();
+			if (next === undefined || answer === undefined) return;
+			next.settle(answer);
 		}
 	}
 
@@ -110,8 +111,8 @@ export function createFakeRuntimeTransport(
 				open.listener(JSON.stringify(projection));
 			}
 		},
-		answer(outcome) {
-			queuedAnswers.push(outcome);
+		answer(outcome, file) {
+			queuedAnswers.push({ outcome, file });
 			drainAnswers();
 		},
 		failObservations(error) {
@@ -124,14 +125,21 @@ export function createFakeRuntimeTransport(
 			// Four turns clear the registry's queue chain: schedule, open, deliver, publish.
 			for (let turn = 0; turn < 4; turn += 1) await Promise.resolve();
 		},
-		request(requestId, requestJson) {
-			calls.push({ type: "request", requestId, requestJson });
+		request(requestId, requestJson, requestOptions) {
+			const file = requestOptions?.file;
+			calls.push({
+				type: "request",
+				requestId,
+				requestJson,
+				...(file && { file }),
+			});
 			if (closed) return Promise.reject(closedError());
-			return new Promise<string>((resolve) => {
+			return new Promise((resolve) => {
 				pending.push({
 					requestId,
 					request: JSON.parse(requestJson) as RuntimeRequest,
-					settle: (outcome) => resolve(JSON.stringify(outcome)),
+					settle: ({ outcome, file }) =>
+						resolve({ json: JSON.stringify(outcome), file }),
 				});
 				drainAnswers();
 			});

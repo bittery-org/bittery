@@ -14,35 +14,34 @@ export class WebClientRuntime {
   private constructor();
   free(): void;
   [Symbol.dispose](): void;
-  begin_vault_export_output(observation_id: string): string;
   cancel(request_id: string): void;
   close(): Promise<void>;
-  finish_vault_export_output(
-    observation_id: string,
-    output_lease_id: string,
-  ): void;
   installLocalDatabases(databases: any): void;
   observe_json(
     observation_id: string,
     request_json: string,
     callback: Function,
-    control_callback?: Function | null,
   ): void;
   open(): Promise<void>;
-  request_json(request_id: string, request_json: string): Promise<string>;
+  /**
+   * `source` is the file that comes along, and without one the answer may put a file into `target`.
+   */
+  request_json(
+    request_id: string,
+    request_json: string,
+    source: any | null | undefined,
+    target: any,
+  ): Promise<string>;
   unobserve(observation_id: string): void;
   static withConfiguredHost(
     replica_invoke: Function,
     platform_storage_invoke: Function,
     http_invoke: Function,
     http_cancel: Function,
-    binary_executor: any,
+    object_storage: any,
     client_id: string,
     platform: string,
     version: string,
-    download_sink_executor: any,
-    upload_source_executor: any,
-    take_upload_source_binary: Function,
     client_tab?: string | null,
   ): WebClientRuntime;
 }
@@ -1514,20 +1513,8 @@ export interface InitOutput {
     b: number,
     c: number,
   ) => bigint;
-  readonly webclientruntime_begin_vault_export_output: (
-    a: number,
-    b: number,
-    c: number,
-  ) => [number, number, number, number];
   readonly webclientruntime_cancel: (a: number, b: number, c: number) => void;
   readonly webclientruntime_close: (a: number) => any;
-  readonly webclientruntime_finish_vault_export_output: (
-    a: number,
-    b: number,
-    c: number,
-    d: number,
-    e: number,
-  ) => [number, number];
   readonly webclientruntime_installLocalDatabases: (a: number, b: any) => void;
   readonly webclientruntime_observe_json: (
     a: number,
@@ -1536,7 +1523,6 @@ export interface InitOutput {
     d: number,
     e: number,
     f: any,
-    g: number,
   ) => [number, number];
   readonly webclientruntime_open: (a: number) => any;
   readonly webclientruntime_request_json: (
@@ -1545,6 +1531,8 @@ export interface InitOutput {
     c: number,
     d: number,
     e: number,
+    f: number,
+    g: any,
   ) => any;
   readonly webclientruntime_unobserve: (
     a: number,
@@ -1563,11 +1551,8 @@ export interface InitOutput {
     i: number,
     j: number,
     k: number,
-    l: any,
-    m: any,
-    n: any,
-    o: number,
-    p: number,
+    l: number,
+    m: number,
   ) => [number, number, number];
   readonly ffi_bittery_crypto_api_rustbuffer_alloc: (
     a: number,
@@ -1589,12 +1574,27 @@ export interface InitOutput {
     c: bigint,
     d: number,
   ) => void;
+  readonly wasm_bindgen_5049909734251a57___convert__closures_____invoke___core_6a51abefd5362b2___option__Option_js_sys_e3907983d50e2742___Uint8Array___core_6a51abefd5362b2___result__Result_____wasm_bindgen_5049909734251a57___JsError___true_: (
+    a: number,
+    b: number,
+    c: number,
+  ) => [number, number];
   readonly wasm_bindgen_5049909734251a57___convert__closures_____invoke___js_sys_e3907983d50e2742___Function_fn_wasm_bindgen_5049909734251a57___JsValue_____wasm_bindgen_5049909734251a57___sys__Undefined___js_sys_e3907983d50e2742___Function_fn_wasm_bindgen_5049909734251a57___JsValue_____wasm_bindgen_5049909734251a57___sys__Undefined_______true_: (
     a: number,
     b: number,
     c: any,
     d: any,
   ) => void;
+  readonly wasm_bindgen_5049909734251a57___convert__closures_____invoke___js_sys_e3907983d50e2742___Uint8Array__core_6a51abefd5362b2___result__Result_____wasm_bindgen_5049909734251a57___JsError___true_: (
+    a: number,
+    b: number,
+    c: any,
+  ) => [number, number];
+  readonly wasm_bindgen_5049909734251a57___convert__closures_____invoke___js_sys_e3907983d50e2742___Uint8Array__core_6a51abefd5362b2___result__Result_____wasm_bindgen_5049909734251a57___JsError___true__164: (
+    a: number,
+    b: number,
+    c: any,
+  ) => [number, number];
   readonly wasm_bindgen_5049909734251a57___convert__closures_____invoke___wasm_bindgen_5049909734251a57___JsValue__core_6a51abefd5362b2___result__Result_____wasm_bindgen_5049909734251a57___JsError___true_: (
     a: number,
     b: number,

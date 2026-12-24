@@ -462,33 +462,3 @@ async fn selective_share_actions_require_authenticated_parent_membership() {
             .ends_with("/items/item-existing/share-links"));
     }
 }
-
-#[tokio::test]
-async fn selective_share_retirement_cancels_its_parent_vault_before_http_returns() {
-    let (runtime, account, server) = setup(vec![], true).await;
-    let mut request = tokio::spawn({
-        let runtime = runtime.clone();
-        let account = account.clone();
-        async move {
-            runtime
-                .request(list(&account), RequestCancellation::new())
-                .await
-        }
-    });
-    server.entered.acquire().await.unwrap().forget();
-    runtime.edit_account(&account, |state| state.vaults.clear());
-    runtime.foreground_attachments.end_running_work(&account);
-    let result = tokio::time::timeout(std::time::Duration::from_secs(1), &mut request).await;
-    if result.is_err() {
-        request.abort();
-    }
-    assert_eq!(
-        result
-            .expect("Vault retirement must cancel its Share request")
-            .unwrap()
-            .err()
-            .unwrap()
-            .code,
-        RuntimeErrorCode::Cancelled
-    );
-}

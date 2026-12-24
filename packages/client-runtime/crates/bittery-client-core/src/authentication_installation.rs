@@ -34,19 +34,6 @@ impl AuthenticationInstallationEvidence {
     }
 }
 
-/// Randomness needed by installation, kept private so tests can fix persistence identities.
-pub(crate) trait InstallationEntropy: Send + Sync {
-    fn generate_uuid(&self) -> String;
-}
-
-pub(crate) struct SystemInstallationEntropy;
-
-impl InstallationEntropy for SystemInstallationEntropy {
-    fn generate_uuid(&self) -> String {
-        bittery_crypto_core::generate_uuid()
-    }
-}
-
 /// Fully prepared generation documents. Construction validates all authenticated timestamps and
 /// filters hidden Travel Mode Vault keys before any installation write starts.
 pub(crate) struct PreparedAuthenticatedInstallation {

@@ -1,5 +1,4 @@
 //! Changes that the Server refused. They stay on this Device until the person decides about them.
-use super::changes::AccountScope;
 use super::reseal::decrypt_overlay;
 use super::shown_items::imported_overlays;
 use super::vault_key::{unwrap_vault_key, VaultKeyMaterial};
@@ -27,10 +26,9 @@ impl Runtime {
         account_id: AccountId,
         operation_id: String,
     ) -> Result<RuntimeResponse, RuntimeError> {
-        let execution = self.account_execution_lock(&account_id)?;
-        let _execution = execution.lock().await;
-        let (state, _) = self.require_accepting_account(&account_id)?;
-        self.change_account(&AccountScope::from(&state), |state| {
+        let _storage = self.storage_of(&account_id).await?;
+        let session = self.session(&account_id)?;
+        self.change_account(&session.scope, |state| {
             if state
                 .waiting()
                 .any(|operation| operation.answers_for(&operation_id))
@@ -69,24 +67,20 @@ impl Runtime {
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
         let work = self
-            .accept_work(
-                &account_id,
-                &cancellation,
-                || {},
-                |state, material, now| {
-                    let refused = state
-                        .operations
-                        .values()
-                        .find(|it| it.rejected.is_some() && it.answers_for(&operation_id))
-                        .filter(|it| it.has_content() && !state.is_hidden(it))
-                        .cloned()
-                        .ok_or_else(no_such_change)?;
-                    let drafts = refused_drafts(state, material, &refused)?;
-                    let new = prepare_new_items(state, material, &vault_id, &drafts, now)?;
-                    state.operations.remove(&refused.operation_id);
-                    Ok(new)
-                },
-            )
+            .accept_work(&account_id, &cancellation, |state, session, now| {
+                let material = &session.keys;
+                let refused = state
+                    .operations
+                    .values()
+                    .find(|it| it.rejected.is_some() && it.answers_for(&operation_id))
+                    .filter(|it| it.has_content() && !state.is_hidden(it))
+                    .cloned()
+                    .ok_or_else(no_such_change)?;
+                let drafts = refused_drafts(state, material, &refused)?;
+                let new = prepare_new_items(state, material, &vault_id, &drafts, now)?;
+                state.operations.remove(&refused.operation_id);
+                Ok(new)
+            })
             .await?;
         Ok(RuntimeResponse::ImportBatchAccepted {
             operation_id: work.operation_id,
@@ -145,8 +139,7 @@ fn vault_key_of(
     operation: &OperationRecord,
 ) -> Option<Zeroizing<Vec<u8>>> {
     let vault = state.vault(operation.vault_id())?;
-    let key = unwrap_vault_key(vault, &state.user_id, material);
-    key.ok().map(Zeroizing::new)
+    unwrap_vault_key(vault, &state.user_id, material).ok()
 }
 
 fn overlays_of(state: &AccountState, operation: &OperationRecord) -> Vec<(String, ItemOverlay)> {

@@ -1,125 +1,133 @@
-mod attachment;
-#[cfg(test)]
-mod attachment_tests;
-pub use attachment::{
-    AttachmentDownloadBinary, AttachmentDownloadBinaryRequest, AttachmentDownloadFacade,
-    AttachmentDownloadSink, AttachmentDownloadSinkError, AttachmentDownloadSinkPort,
-    AttachmentDownloadTransferPort, AttachmentTransferError, AttachmentUploadBinary,
-    AttachmentUploadBinaryOutcome, AttachmentUploadFacade, AttachmentUploadSource,
-    AttachmentUploadSourceError, AttachmentUploadSourcePort, AttachmentUploadTransferPort,
-};
+mod account_deletion;
 mod account_setup;
+mod attachment;
+mod audit_log;
+#[cfg(feature = "binding-test-harness")]
+mod binding_seeds;
 mod biometric;
 mod changes;
-mod inactivity;
-mod local_access;
-mod local_data;
-mod my_invitations;
-mod native_authority;
-mod travel_commands;
-mod travel_policy;
-pub use biometric::{BiometricPort, BiometricPromptResult};
-#[cfg(feature = "generators")]
-pub use native_authority::native_authority_contract_schema;
-pub use native_authority::{
-    NativeAccountAuthority, NativeAccountProfile, NativeAccountScope, NativeAuthorityFacade,
-    NativeAuthorityRequest, NativeAuthorityResponse, NativeAuthoritySnapshot,
-    NativeImportChallenge, NativeSourceAttachment, NativeTransferReply, NativeTravelEvidence,
-};
-mod account_deletion;
-mod audit_log;
-#[cfg(test)]
-mod audit_log_tests;
 mod confirmed_keys;
-#[cfg(test)]
-mod confirmed_keys_tests;
 mod create;
 mod create_share;
-#[cfg(test)]
-mod create_share_tests;
-#[cfg(test)]
-mod create_tests;
 mod create_vault;
-#[cfg(test)]
-mod create_vault_tests;
 mod credential_change;
 mod current_user;
-#[cfg(test)]
-mod current_user_tests;
 mod device_sessions;
-#[cfg(test)]
-mod device_sessions_tests;
+mod export;
 mod failure;
-mod foreground_attachment_lifecycle;
 mod foreground_server;
 mod hints;
 mod import;
-#[cfg(test)]
-mod import_tests;
+mod inactivity;
 mod install;
-mod installation_commit;
-#[cfg(test)]
-mod invitation_tests;
 mod invitations;
 mod item_content;
-#[cfg(test)]
-mod item_move_tests;
+mod local_access;
+mod local_data;
 mod lock;
-#[cfg(test)]
-mod my_invitation_tests;
+mod my_invitations;
 mod open;
-#[cfg(test)]
-pub(crate) mod operation_fixtures;
 mod other_tabs;
-#[cfg(test)]
-mod other_tabs_tests;
 mod outcome;
-#[cfg(test)]
-mod policy_tests;
 mod private_item_commands;
+mod projections;
 mod recipient_keys;
 mod renewal;
 mod reseal;
-#[cfg(test)]
-mod reseal_tests;
 mod rotation;
-#[cfg(test)]
-mod rotation_tests;
+mod session;
 mod share_management;
-#[cfg(test)]
-mod share_management_tests;
 mod shown_items;
-#[cfg(test)]
-mod store_tests;
 mod sync;
 mod team_admin;
-#[cfg(test)]
-mod team_admin_tests;
 mod team_page;
-#[cfg(test)]
-mod team_page_tests;
 mod teardown;
-#[cfg(test)]
-mod teardown_tests;
-#[cfg(test)]
-mod test_runtime;
-#[cfg(test)]
-mod test_server;
+mod travel_commands;
+mod travel_policy;
 mod unsaved_changes;
 mod vault_key;
 mod vault_members;
 mod vault_mutation;
+mod worker;
+
+#[cfg(test)]
+mod account_setup_tests;
+#[cfg(test)]
+mod attachment_tests;
+#[cfg(test)]
+mod audit_log_tests;
+#[cfg(test)]
+mod biometric_tests;
+#[cfg(test)]
+mod confirmed_keys_tests;
+#[cfg(test)]
+mod create_share_tests;
+#[cfg(test)]
+mod create_tests;
+#[cfg(test)]
+mod create_vault_tests;
+#[cfg(test)]
+mod current_user_tests;
+#[cfg(test)]
+mod device_sessions_tests;
+#[cfg(test)]
+mod import_tests;
+#[cfg(test)]
+mod invitation_tests;
+#[cfg(test)]
+mod item_move_tests;
+#[cfg(test)]
+mod my_invitation_tests;
+#[cfg(test)]
+pub(crate) mod operation_fixtures;
+#[cfg(test)]
+mod other_tabs_tests;
+#[cfg(test)]
+mod policy_tests;
+#[cfg(test)]
+mod recipient_keys_tests;
+#[cfg(test)]
+mod reseal_tests;
+#[cfg(test)]
+mod rotation_tests;
+#[cfg(test)]
+mod session_tests;
+#[cfg(test)]
+mod share_management_tests;
+#[cfg(test)]
+mod sign_in_tests;
+#[cfg(test)]
+mod startup_tests;
+#[cfg(test)]
+mod store_tests;
+#[cfg(test)]
+mod team_admin_tests;
+#[cfg(test)]
+mod team_page_tests;
+#[cfg(test)]
+mod teardown_tests;
+#[cfg(test)]
+mod test_files;
+#[cfg(test)]
+mod test_runtime;
+#[cfg(test)]
+mod test_server;
 #[cfg(test)]
 mod vault_mutation_tests;
-mod worker;
 #[cfg(test)]
 mod worker_tests;
 
-use crate::AccountUnlockCapabilities;
+pub use attachment::{
+    FileSource, FileTarget, ObjectDownload, ObjectStorage, ObjectUpload, ObjectUploadOutcome,
+    RequestFile, TransferFailed,
+};
+pub use biometric::{BiometricPort, BiometricPromptResult};
 pub use create_share::open_shared_item;
 pub use local_data::{LocalDatabases, Turn};
-use lock::AccessRetirement;
-pub use teardown::{TeardownHostCleanup, TeardownHostCleanupRequest, TeardownHostCleanupResponse};
+pub use session::ObservationHandle;
+
+use projections::{shown_operation, spelled, visible_vaults};
+use session::{Access, Alive, Locks, Session};
 
 use crate::{
     auth_http::{AuthClientConfig, AuthHttpClient},
@@ -127,520 +135,54 @@ use crate::{
         authenticate, credentials_rejected, AuthenticationInput, VerifiedAuthentication,
     },
     authentication_installation::{
-        prepare_authenticated_installation, prepare_quick_unlock, seal_biometric_unlock,
-        unwrap_master_unlock_key, AuthenticationInstallationEvidence, Clock, InstallationEntropy,
-        PreparedQuickUnlock, SystemClock, SystemInstallationEntropy,
+        prepare_quick_unlock, seal_biometric_unlock, AuthenticationInstallationEvidence, Clock,
+        SystemClock,
     },
     device_timer::{DeviceTimer, SystemDeviceTimer},
     http_transport::{HttpTransport, SerializedHttpExecutor},
     platform_storage::{
-        DeviceCatalogAccount, DeviceCatalogDocument, PendingAccountInstallIntent, PlatformStorage,
+        DeviceCatalogAccount, DeviceCatalogDocument, PlatformStorage,
         SerializedPlatformStorageExecutor,
     },
     replica::{
-        AccountState, AuthorityVaultRole, AuthorityVaultType, InMemoryReplica, OperationRecord,
-        Replica, ReplicaPersistence, SerializedReplicaExecutor, SerializedReplicaPersistence,
+        AccountState, InMemoryReplica, OperationRecord, Replica, ReplicaPersistence,
+        SerializedReplicaExecutor, SerializedReplicaPersistence,
     },
-    AccountAccessState, AccountDisplayIdentity, AccountId, AccountStatus, AccountWaitingReason,
-    ItemProjection, ItemProjectionStatus, ItemsProjection, ObservationRequest, ObservationSink,
-    RequestCancellation, RuntimeError, RuntimeErrorCode, RuntimeProjection, RuntimeRequest,
-    RuntimeResponse, RuntimeStatusProjection, TeardownPhase, TeardownScope, TeardownStatus,
-    VaultProjection, VaultProjectionRole, VaultProjectionType, WritableVaultCatalogProjection,
-    WritableVaultProjection,
+    AccountAccessState, AccountDisplayIdentity, AccountId, AccountWaitingReason, ItemProjection,
+    ItemProjectionStatus, ObservationRequest, ObservationSink, RequestCancellation, RuntimeError,
+    RuntimeErrorCode, RuntimeProjection, RuntimeRequest, RuntimeResponse, TeardownPhase,
+    TeardownScope, TeardownStatus,
 };
 use std::{
-    cell::RefCell,
-    collections::{HashMap, HashSet, VecDeque},
+    collections::HashMap,
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
-        Arc, Condvar, Mutex, Weak,
+        Arc, Mutex, Weak,
     },
-    thread::ThreadId,
 };
 use zeroize::{Zeroize, Zeroizing};
-
-thread_local! {
-    static ACTIVE_RUNTIME_DELIVERIES: RefCell<HashMap<usize, usize>> = RefCell::new(HashMap::new());
-}
-
-struct ActiveRuntimeDelivery {
-    runtime_identity: usize,
-}
-
-impl ActiveRuntimeDelivery {
-    fn enter(runtime_identity: usize) -> Self {
-        ACTIVE_RUNTIME_DELIVERIES.with(|deliveries| {
-            *deliveries.borrow_mut().entry(runtime_identity).or_insert(0) += 1;
-        });
-        Self { runtime_identity }
-    }
-
-    fn is_active(runtime_identity: usize) -> bool {
-        ACTIVE_RUNTIME_DELIVERIES.with(|deliveries| {
-            deliveries
-                .borrow()
-                .get(&runtime_identity)
-                .is_some_and(|depth| *depth > 0)
-        })
-    }
-}
-
-impl Drop for ActiveRuntimeDelivery {
-    fn drop(&mut self) {
-        ACTIVE_RUNTIME_DELIVERIES.with(|deliveries| {
-            let mut deliveries = deliveries.borrow_mut();
-            let depth = deliveries
-                .get_mut(&self.runtime_identity)
-                .expect("active Runtime delivery depth must exist");
-            *depth -= 1;
-            if *depth == 0 {
-                deliveries.remove(&self.runtime_identity);
-            }
-        });
-    }
-}
-
-#[derive(Clone, PartialEq, Eq)]
-struct DeliveryGeneration {
-    incarnation: crate::protocol::Incarnation,
-    epoch: u64,
-}
-
-#[derive(Clone)]
-struct AccountPresentation {
-    identity: AccountDisplayIdentity,
-    native_only: bool,
-}
-
-#[cfg(test)]
-impl From<AccountDisplayIdentity> for AccountPresentation {
-    fn from(identity: AccountDisplayIdentity) -> Self {
-        Self {
-            identity,
-            native_only: false,
-        }
-    }
-}
-
-struct LiveMasterUnlockKey(Zeroizing<[u8; 32]>, Option<String>);
-
-#[derive(Clone, Copy)]
-struct RecoveryAccountStatus {
-    replica_revision: u64,
-}
-
-impl LiveMasterUnlockKey {
-    fn with_private_key(value: Zeroizing<[u8; 32]>, encrypted_private_key: Option<String>) -> Self {
-        Self(value, encrypted_private_key)
-    }
-
-    fn copy_material(&self) -> vault_key::VaultKeyMaterial {
-        vault_key::VaultKeyMaterial {
-            master_unlock_key: self.copy_bytes(),
-            encrypted_private_key: self.1.clone(),
-        }
-    }
-
-    fn copy_bytes(&self) -> Zeroizing<[u8; 32]> {
-        Zeroizing::new(*self.0)
-    }
-}
-
-impl Drop for LiveMasterUnlockKey {
-    fn drop(&mut self) {
-        self.0.zeroize();
-        #[cfg(test)]
-        if self.0.iter().all(|byte| *byte == 0) {
-            LIVE_MASTER_UNLOCK_KEY_DROPS_AFTER_ZEROIZE.with(|drops| drops.set(drops.get() + 1));
-        }
-    }
-}
-
-#[cfg(test)]
-thread_local! {
-    static LIVE_MASTER_UNLOCK_KEY_DROPS_AFTER_ZEROIZE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-#[cfg(test)]
-fn take_zeroized_live_master_unlock_key_drops() -> usize {
-    LIVE_MASTER_UNLOCK_KEY_DROPS_AFTER_ZEROIZE.with(|drops| drops.replace(0))
-}
-
-struct DeliveryToken {
-    state: Mutex<DeliveryTokenState>,
-    finished: Condvar,
-}
-
-struct DeliveryTokenState {
-    invalidated: bool,
-    active: HashMap<ThreadId, usize>,
-}
-
-impl DeliveryToken {
-    fn new() -> Self {
-        Self {
-            state: Mutex::new(DeliveryTokenState {
-                invalidated: false,
-                active: HashMap::new(),
-            }),
-            finished: Condvar::new(),
-        }
-    }
-
-    fn begin(self: &Arc<Self>) -> Option<DeliveryLease> {
-        let thread = std::thread::current().id();
-        let mut state = self.state.lock().expect("delivery token lock poisoned");
-        if state.invalidated {
-            return None;
-        }
-        *state.active.entry(thread).or_insert(0) += 1;
-        Some(DeliveryLease {
-            token: Arc::clone(self),
-            thread,
-        })
-    }
-
-    fn invalidate(&self) {
-        self.state
-            .lock()
-            .expect("delivery token lock poisoned")
-            .invalidated = true;
-    }
-
-    fn wait_for_other_threads(&self) {
-        let current = std::thread::current().id();
-        let mut state = self.state.lock().expect("delivery token lock poisoned");
-        while state
-            .active
-            .iter()
-            .any(|(thread, depth)| *thread != current && *depth > 0)
-        {
-            state = self
-                .finished
-                .wait(state)
-                .expect("delivery token lock poisoned while invalidating");
-        }
-    }
-}
-
-struct DeliveryLease {
-    token: Arc<DeliveryToken>,
-    thread: ThreadId,
-}
-
-impl Drop for DeliveryLease {
-    fn drop(&mut self) {
-        let mut state = self
-            .token
-            .state
-            .lock()
-            .expect("delivery token lock poisoned");
-        let depth = state
-            .active
-            .get_mut(&self.thread)
-            .expect("delivery lease depth must exist");
-        *depth -= 1;
-        if *depth == 0 {
-            state.active.remove(&self.thread);
-        }
-        drop(state);
-        self.token.finished.notify_all();
-    }
-}
-
-struct ProjectedDelivery {
-    projection: RuntimeProjection,
-    generation: Option<DeliveryGeneration>,
-    tokens: Vec<Arc<DeliveryToken>>,
-}
-
-struct QueuedDelivery {
-    generation: Option<DeliveryGeneration>,
-    projection: RuntimeProjection,
-    tokens: Vec<Arc<DeliveryToken>>,
-    foreground_attachment: Option<foreground_attachment_lifecycle::ForegroundAttachmentPublication>,
-}
-
-struct Subscription {
-    request: ObservationRequest,
-    sink: Arc<dyn ObservationSink>,
-    vault_export: Mutex<Option<vault_export::VaultExportLifetime>>,
-    delivery: Mutex<DeliveryState>,
-    delivery_finished: Condvar,
-    runtime_identity: usize,
-}
-
-#[derive(Default)]
-struct DeliveryState {
-    closed: bool,
-    delivering_thread: Option<ThreadId>,
-    foreground_delivery: bool,
-    last_queued: Option<(Option<DeliveryGeneration>, u64, Vec<Arc<DeliveryToken>>)>,
-    queue: VecDeque<QueuedDelivery>,
-}
-
-struct DeliveryGuard<'a> {
-    subscription: &'a Subscription,
-    armed: bool,
-}
-
-impl DeliveryGuard<'_> {
-    fn finish(&mut self, delivery: &mut DeliveryState) {
-        delivery.delivering_thread = None;
-        delivery.foreground_delivery = false;
-        self.subscription.delivery_finished.notify_all();
-        self.armed = false;
-    }
-}
-
-impl Drop for DeliveryGuard<'_> {
-    fn drop(&mut self) {
-        if !self.armed {
-            return;
-        }
-        let mut delivery = self
-            .subscription
-            .delivery
-            .lock()
-            .expect("observation delivery lock poisoned");
-        delivery.delivering_thread = None;
-        delivery.foreground_delivery = false;
-        self.subscription.delivery_finished.notify_all();
-    }
-}
-
-impl Subscription {
-    fn forget_refused_delivery(&self, refused: QueuedDelivery) {
-        let refused_revision = refused.projection.revision();
-        let mut delivery = self
-            .delivery
-            .lock()
-            .expect("observation delivery lock poisoned");
-        if delivery
-            .last_queued
-            .as_ref()
-            .is_some_and(|(generation, revision, tokens)| {
-                generation == &refused.generation
-                    && *revision == refused_revision
-                    && tokens.len() == refused.tokens.len()
-                    && tokens
-                        .iter()
-                        .zip(&refused.tokens)
-                        .all(|(left, right)| Arc::ptr_eq(left, right))
-            })
-        {
-            delivery.last_queued = None;
-        }
-        drop(delivery);
-        if matches!(&refused.projection, RuntimeProjection::VaultExport(_)) {
-            if let Some(runtime) = self.restore_export_delivery(refused) {
-                // A resume may already have published while this exact frame was in flight.
-                runtime.publish_vault_export_snapshot(self);
-            }
-        }
-    }
-
-    fn new(
-        request: ObservationRequest,
-        sink: Arc<dyn ObservationSink>,
-        runtime_identity: usize,
-    ) -> Self {
-        Self {
-            request,
-            sink,
-            vault_export: Mutex::new(None),
-            delivery: Mutex::new(DeliveryState::default()),
-            delivery_finished: Condvar::new(),
-            runtime_identity,
-        }
-    }
-
-    fn publish(&self, projected: ProjectedDelivery) {
-        self.publish_with_foreground_attachment(projected, None);
-    }
-
-    fn publish_with_foreground_attachment(
-        &self,
-        projected: ProjectedDelivery,
-        foreground_attachment: Option<
-            foreground_attachment_lifecycle::ForegroundAttachmentPublication,
-        >,
-    ) {
-        let revision = projected.projection.revision();
-        let current_thread = std::thread::current().id();
-        {
-            let mut delivery = self
-                .delivery
-                .lock()
-                .expect("observation delivery lock poisoned");
-            if delivery.closed {
-                return;
-            }
-            if delivery
-                .last_queued
-                .as_ref()
-                .is_some_and(|(generation, last, tokens)| {
-                    generation == &projected.generation
-                        && revision <= *last
-                        && tokens.len() == projected.tokens.len()
-                        && tokens
-                            .iter()
-                            .zip(&projected.tokens)
-                            .all(|(left, right)| Arc::ptr_eq(left, right))
-                })
-            {
-                return;
-            }
-            delivery.last_queued = Some((
-                projected.generation.clone(),
-                revision,
-                projected.tokens.clone(),
-            ));
-            delivery.queue.push_back(QueuedDelivery {
-                generation: projected.generation,
-                projection: projected.projection,
-                tokens: projected.tokens,
-                foreground_attachment,
-            });
-            if delivery.delivering_thread.is_some() {
-                return;
-            }
-            delivery.delivering_thread = Some(current_thread);
-        }
-
-        let mut delivery_guard = DeliveryGuard {
-            subscription: self,
-            armed: true,
-        };
-        loop {
-            let next = {
-                let mut delivery = self
-                    .delivery
-                    .lock()
-                    .expect("observation delivery lock poisoned");
-                if delivery.closed {
-                    delivery.queue.clear();
-                    delivery_guard.finish(&mut delivery);
-                    return;
-                }
-                let Some(next) = delivery.queue.pop_front() else {
-                    delivery_guard.finish(&mut delivery);
-                    return;
-                };
-                // Lifecycle may close a foreground subscription as soon as callback begin wins;
-                // unlike ordinary deliveries, it must not wait for that copied host payload.
-                delivery.foreground_delivery = next.foreground_attachment.is_some();
-                next
-            };
-            // Test gates precede every admission loan so lifecycle can complete while a test
-            // holds the boundary. Production admission below contains no await or host callback.
-            #[cfg(test)]
-            if let Some(publication) = &next.foreground_attachment {
-                publication.before_admission();
-            }
-            let Some(leases) = next
-                .tokens
-                .iter()
-                .map(|token| token.begin())
-                .collect::<Option<Vec<_>>>()
-            else {
-                self.forget_refused_delivery(next);
-                continue;
-            };
-            let _leases = if let Some(publication) = &next.foreground_attachment {
-                if !publication.begin() {
-                    self.forget_refused_delivery(next);
-                    continue;
-                }
-                // Every Account represented in this projection has admitted delivery. The
-                // foreground callback then owns copied data; lifecycle never drains host code.
-                drop(leases);
-                Vec::new()
-            } else {
-                leases
-            };
-            let _active_delivery = ActiveRuntimeDelivery::enter(self.runtime_identity);
-            self.sink.publish(next.projection);
-            self.mark_export_snapshot_delivered();
-        }
-    }
-
-    fn close(&self) {
-        self.close_with_foreground_ownership(false);
-    }
-
-    fn close_for_lifecycle(&self) {
-        self.close_with_foreground_ownership(true);
-    }
-
-    fn close_with_foreground_ownership(&self, foreground_owns_payload: bool) {
-        let current_thread = std::thread::current().id();
-        let mut delivery = self
-            .delivery
-            .lock()
-            .expect("observation delivery lock poisoned");
-        delivery.closed = true;
-        delivery.queue.clear();
-        while delivery
-            .delivering_thread
-            .is_some_and(|owner| owner != current_thread)
-            && !(foreground_owns_payload && delivery.foreground_delivery)
-        {
-            delivery = self
-                .delivery_finished
-                .wait(delivery)
-                .expect("observation delivery lock poisoned while closing");
-        }
-    }
-}
-
-type ItemMutationLocks = HashMap<(AccountId, String), Arc<tokio::sync::Mutex<()>>>;
 
 pub struct Runtime {
     replica: Arc<Replica>,
     platform_storage: Arc<PlatformStorage>,
     http_transport: Arc<HttpTransport>,
     auth_client_config: Option<AuthClientConfig>,
-    observers: Mutex<HashMap<u64, Arc<Subscription>>>,
-    next_observer_id: AtomicU64,
-    device_revision: AtomicU64,
-    closed: AtomicBool,
+    access: Mutex<Access>,
+    /// Held while the list of Accounts changes, and before any of `storage`.
+    catalog: tokio::sync::Mutex<()>,
+    storage: Locks<AccountId>,
+    /// Renaming a file changes the version of its Item, so the changes of one Item wait for it.
+    item_changes: Locks<(AccountId, String)>,
     ready: AtomicBool,
-    close_complete: AtomicBool,
-    close_state_cleaned: AtomicBool,
-    close_finished: tokio::sync::Notify,
-    catalog_transition: tokio::sync::Mutex<()>,
-    publication: Mutex<()>,
-    unlocked_items: Mutex<HashMap<AccountId, shown_items::ShownItems>>,
-    live_master_unlock_keys:
-        Arc<Mutex<HashMap<(AccountId, crate::protocol::Incarnation), LiveMasterUnlockKey>>>,
-    account_access: Mutex<HashMap<AccountId, AccountAccessState>>,
-    account_display_identities: Mutex<HashMap<AccountId, AccountPresentation>>,
-    recovery_accounts: Mutex<HashMap<AccountId, RecoveryAccountStatus>>,
-    account_lock_epochs: Mutex<HashMap<AccountId, u64>>,
-    lock_epoch_pending: Mutex<HashMap<AccountId, u64>>,
-    account_access_retirement_intents: Mutex<HashMap<AccountId, Arc<Mutex<usize>>>>,
-    #[cfg(test)]
-    before_plaintext_commit: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
-    waiting_reasons: Mutex<HashMap<AccountId, AccountWaitingReason>>,
-    delivery_tokens: Mutex<HashMap<AccountId, (DeliveryGeneration, Arc<DeliveryToken>)>>,
-    account_execution_locks: Mutex<HashMap<AccountId, Arc<tokio::sync::Mutex<()>>>>,
-    account_lifecycle_locks: Mutex<HashMap<AccountId, Arc<tokio::sync::Mutex<()>>>>,
-    item_mutation_locks: Mutex<ItemMutationLocks>,
-    foreground_attachments: foreground_attachment_lifecycle::ForegroundAttachmentRegistry,
-    attachment_download: Mutex<Option<AttachmentDownloadFacade>>,
-    attachment_upload: Mutex<Option<AttachmentUploadFacade>>,
+    closed: AtomicBool,
+    closing: tokio::sync::Mutex<()>,
     biometric: biometric::BiometricState,
-    native_authority: native_authority::NativeAuthorityState,
     inactivity: inactivity::InactivityState,
+    work: worker::ServerWork,
     clock: Arc<dyn Clock>,
     device_timer: Arc<dyn DeviceTimer>,
-    work: worker::ServerWork,
-    teardown_admission: tokio::sync::RwLock<()>,
-    teardown_host_cleanup: Mutex<Arc<dyn TeardownHostCleanup>>,
+    object_storage: Mutex<Option<Arc<dyn ObjectStorage>>>,
     local_databases: Mutex<Option<Arc<dyn LocalDatabases>>>,
-    pending_teardown: Mutex<teardown::PendingTeardown>,
-    account_setup: Mutex<account_setup::AccountSetupSlot>,
 }
 
 impl Runtime {
@@ -732,71 +274,6 @@ impl Runtime {
         )
     }
 
-    /// Builds a Runtime for a test that decides itself when time passes.
-    #[cfg(test)]
-    pub(crate) fn with_test_dispatch_environment(
-        replica: Arc<dyn SerializedReplicaExecutor>,
-        platform: Arc<dyn SerializedPlatformStorageExecutor>,
-        http: Arc<dyn SerializedHttpExecutor>,
-        auth_config: AuthClientConfig,
-        clock: Arc<dyn Clock>,
-        device_timer: Arc<dyn DeviceTimer>,
-    ) -> Arc<Self> {
-        Self::with_persistence(
-            Arc::new(SerializedReplicaPersistence::new(replica)),
-            Arc::new(PlatformStorage::for_platform(
-                platform,
-                auth_config.platform,
-            )),
-            Arc::new(HttpTransport::new(http)),
-            Some(auth_config),
-            true,
-            clock,
-            device_timer,
-        )
-    }
-
-    #[cfg(test)]
-    pub(crate) fn with_test_teardown_environment(
-        persistence: Arc<dyn ReplicaPersistence>,
-        platform: Arc<dyn SerializedPlatformStorageExecutor>,
-        cleanup: Arc<dyn TeardownHostCleanup>,
-    ) -> Arc<Self> {
-        let runtime = Self::with_persistence(
-            persistence,
-            Arc::new(PlatformStorage::new(platform)),
-            Arc::new(HttpTransport::unavailable()),
-            Some(
-                AuthClientConfig::new("test-client".into(), crate::ClientPlatform::Web, "1".into())
-                    .expect("test auth config is valid"),
-            ),
-            true,
-            Arc::new(SystemClock),
-            Arc::new(SystemDeviceTimer),
-        );
-        runtime.install_teardown_host_cleanup(cleanup);
-        runtime
-    }
-
-    #[cfg(test)]
-    pub(crate) fn restart_test_teardown_environment(
-        persistence: Arc<dyn ReplicaPersistence>,
-        platform: Arc<dyn SerializedPlatformStorageExecutor>,
-        cleanup: Arc<dyn TeardownHostCleanup>,
-    ) -> Arc<Self> {
-        let runtime = Self::with_persistence(
-            persistence,
-            Arc::new(PlatformStorage::new(platform)),
-            Arc::new(HttpTransport::unavailable()),
-            None,
-            false,
-            Arc::new(SystemClock),
-            Arc::new(SystemDeviceTimer),
-        );
-        runtime.install_teardown_host_cleanup(cleanup);
-        runtime
-    }
-
     #[doc(hidden)]
     #[cfg_attr(
         target_arch = "wasm32",
@@ -839,642 +316,200 @@ impl Runtime {
         clock: Arc<dyn Clock>,
         device_timer: Arc<dyn DeviceTimer>,
     ) -> Arc<Self> {
-        let replica = Arc::new(Replica::new(persistence));
-        let live_master_unlock_keys = Arc::new(Mutex::new(HashMap::new()));
         Arc::new(Self {
-            replica,
+            replica: Arc::new(Replica::new(persistence)),
             platform_storage,
             http_transport,
             auth_client_config,
-            observers: Mutex::new(HashMap::new()),
-            next_observer_id: AtomicU64::new(1),
-            device_revision: AtomicU64::new(0),
-            closed: AtomicBool::new(false),
+            access: Mutex::default(),
+            catalog: tokio::sync::Mutex::default(),
+            storage: Locks::default(),
+            item_changes: Locks::default(),
             ready: AtomicBool::new(ready),
-            close_complete: AtomicBool::new(false),
-            close_state_cleaned: AtomicBool::new(false),
-            close_finished: tokio::sync::Notify::new(),
-            catalog_transition: tokio::sync::Mutex::new(()),
-            publication: Mutex::new(()),
-            unlocked_items: Mutex::new(HashMap::new()),
-            live_master_unlock_keys,
-            account_access: Mutex::new(HashMap::new()),
-            account_display_identities: Mutex::new(HashMap::new()),
-            recovery_accounts: Mutex::new(HashMap::new()),
-            account_lock_epochs: Mutex::new(HashMap::new()),
-            lock_epoch_pending: Mutex::new(HashMap::new()),
-            account_access_retirement_intents: Mutex::new(HashMap::new()),
-            #[cfg(test)]
-            before_plaintext_commit: Mutex::new(None),
-            waiting_reasons: Mutex::new(HashMap::new()),
-            delivery_tokens: Mutex::new(HashMap::new()),
-            account_execution_locks: Mutex::new(HashMap::new()),
-            account_lifecycle_locks: Mutex::new(HashMap::new()),
-            item_mutation_locks: Mutex::new(HashMap::new()),
-            foreground_attachments:
-                foreground_attachment_lifecycle::ForegroundAttachmentRegistry::default(),
-            attachment_download: Mutex::new(None),
-            attachment_upload: Mutex::new(None),
+            closed: AtomicBool::new(false),
+            closing: tokio::sync::Mutex::default(),
+            biometric: biometric::BiometricState::default(),
+            inactivity: inactivity::InactivityState::default(),
+            work: worker::ServerWork::default(),
             clock,
             device_timer,
-            work: worker::ServerWork::default(),
-            biometric: biometric::BiometricState::default(),
-            native_authority: native_authority::NativeAuthorityState::default(),
-            inactivity: inactivity::InactivityState::default(),
-            teardown_admission: tokio::sync::RwLock::new(()),
-            teardown_host_cleanup: Mutex::new(Arc::new(teardown::UnavailableTeardownHostCleanup)),
-            local_databases: Mutex::new(None),
-            pending_teardown: Mutex::new(teardown::PendingTeardown::default()),
-            account_setup: Mutex::new(account_setup::AccountSetupSlot::default()),
+            object_storage: Mutex::default(),
+            local_databases: Mutex::default(),
         })
     }
 
-    /// Installs the host-owned ciphertext-spool cleanup primitive. Runtime policy remains in Rust.
+    /// Where the content of files is kept.
     #[doc(hidden)]
-    pub fn install_teardown_host_cleanup(&self, cleanup: Arc<dyn TeardownHostCleanup>) {
-        *self
-            .teardown_host_cleanup
-            .lock()
-            .expect("teardown host cleanup lock poisoned") = cleanup;
+    pub fn install_object_storage(&self, storage: Arc<dyn ObjectStorage>) {
+        let installed = self.object_storage.lock();
+        *installed.expect("object storage lock poisoned") = Some(storage);
     }
 
-    #[doc(hidden)]
-    pub fn install_attachment_download(&self, facade: AttachmentDownloadFacade) {
-        *self
-            .attachment_download
-            .lock()
-            .expect("Attachment Download facade lock poisoned") = Some(facade);
-    }
-
-    #[doc(hidden)]
-    pub fn install_attachment_upload(&self, facade: AttachmentUploadFacade) {
-        *self
-            .attachment_upload
-            .lock()
-            .expect("Attachment Upload facade lock poisoned") = Some(facade);
-    }
-
-    #[cfg(test)]
-    pub(crate) fn replica(&self) -> Arc<Replica> {
-        Arc::clone(&self.replica)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn lock_epoch(&self, account_id: &AccountId) -> Option<u64> {
-        self.account_lock_epochs
-            .lock()
-            .expect("Account lock epoch lock poisoned")
-            .get(account_id)
-            .copied()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn lock_epoch_is_pending(&self, account_id: &AccountId) -> bool {
-        self.lock_epoch_pending
-            .lock()
-            .expect("pending lock epoch lock poisoned")
-            .contains_key(account_id)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn account_access_state(
-        &self,
-        account_id: &AccountId,
-    ) -> Option<AccountAccessState> {
-        self.account_access
-            .lock()
-            .expect("Account access lock poisoned")
-            .get(account_id)
-            .copied()
-    }
-
-    /// The guard of an Item as the list shows it now.
-    #[cfg(test)]
-    pub(crate) fn edit_guard_of(
-        &self,
-        account_id: &AccountId,
-        item_id: &str,
-    ) -> crate::ItemEditGuard {
-        let shown = self.unlocked_items.lock().unwrap();
-        let mut items = shown[account_id].items.iter();
-        let item = items.find(|item| item.item_id == item_id).unwrap();
-        item.edit_guard.clone().unwrap()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn has_live_master_unlock_key(
-        &self,
-        account_id: &AccountId,
-        incarnation: &crate::protocol::Incarnation,
-    ) -> bool {
-        self.live_master_unlock_keys
-            .lock()
-            .expect("live master unlock key lock poisoned")
-            .contains_key(&(account_id.clone(), incarnation.clone()))
-    }
-
-    pub fn request(
+    pub async fn request(
         &self,
         request: RuntimeRequest,
         cancellation: RequestCancellation,
-    ) -> impl std::future::Future<Output = Result<RuntimeResponse, RuntimeError>> + '_ {
-        // Hosts compose many requests in one async task. Keep the dispatcher's largest command
-        // future out of every caller's frame while preserving caller-owned polling and cancellation.
-        Box::pin(self.request_with_hooks(request, cancellation, || {}, || {}))
-    }
-
-    #[cfg(test)]
-    pub(crate) async fn request_with_acceptance_hook(
-        &self,
-        request: RuntimeRequest,
-        cancellation: RequestCancellation,
-        accepted: impl FnOnce(),
     ) -> Result<RuntimeResponse, RuntimeError> {
-        self.request_with_hooks(request, cancellation, || {}, accepted)
+        self.answer(request, None, cancellation, |outcome| outcome)
             .await
     }
 
-    async fn request_with_hooks(
+    /// `deliver` hands the answer to the host. It runs in one step with the last look at the Session,
+    /// so it must not wait or call the Runtime.
+    pub async fn answer<T>(
         &self,
         request: RuntimeRequest,
+        mut file: Option<RequestFile>,
         cancellation: RequestCancellation,
-        before_acceptance: impl FnOnce(),
-        accepted: impl FnOnce(),
-    ) -> Result<RuntimeResponse, RuntimeError> {
-        if let RuntimeRequest::QuickUnlockAccounts {
-            account_ids,
-            master_password,
-        } = request
-        {
-            // Each target polls the single-Account ceremony. Keep batch orchestration
-            // outside the ordinary dispatcher's frame.
-            return self
-                .quick_unlock_accounts(account_ids, Zeroizing::new(master_password), cancellation)
-                .await;
-        }
-        if let RuntimeRequest::QuickUnlock {
-            account_id,
-            master_password,
-        } = request
-        {
-            // A single-Account ceremony must not poll inside the large ordinary dispatcher.
-            return Box::pin(self.quick_unlock_account(
+        deliver: impl FnOnce(Result<RuntimeResponse, RuntimeError>) -> T,
+    ) -> T {
+        // Hosts compose many requests in one task, so the largest one must not fill their frames.
+        let answer = Box::pin(self.handle(request, &mut file, &cancellation)).await;
+        self.hand_over(answer, file, deliver)
+    }
+
+    /// What does not depend on the next Lock, and what only this Device takes part in.
+    async fn handle(
+        &self,
+        request: RuntimeRequest,
+        file: &mut Option<RequestFile>,
+        cancellation: &RequestCancellation,
+    ) -> Answer {
+        use RuntimeRequest as Request;
+        let cancelled = || cancellation.clone();
+        let outcome = match request {
+            request @ Request::SignIn { .. } => self.sign_in(request, cancelled()).await,
+            request @ (Request::PrepareSignup
+            | Request::CompleteSignup { .. }
+            | Request::VerifyRecovery { .. }
+            | Request::RecoverAccount { .. }
+            | Request::DiscardAccountSetup) => {
+                self.request_account_setup(request, cancelled()).await
+            }
+            Request::QuickUnlock {
                 account_id,
                 master_password,
-                cancellation,
-                None,
-                before_acceptance,
-                accepted,
-            ))
-            .await;
-        }
-        if matches!(&request, RuntimeRequest::SignIn { .. }) {
-            // Installation polls outside the large ordinary dispatcher.
-            return Box::pin(self.sign_in(request, cancellation, before_acceptance, accepted))
-                .await;
-        }
-        if matches!(
-            &request,
-            RuntimeRequest::PrepareSignup
-                | RuntimeRequest::CompleteSignup { .. }
-                | RuntimeRequest::VerifyRecovery { .. }
-                | RuntimeRequest::RecoverAccount { .. }
-                | RuntimeRequest::DiscardAccountSetup
-        ) {
-            return Box::pin(self.request_account_setup(request, cancellation)).await;
-        }
-        if matches!(
-            &request,
-            RuntimeRequest::PrepareAccountKey { .. }
-                | RuntimeRequest::PrepareEmailChange { .. }
-                | RuntimeRequest::ChangeCredentials { .. }
-        ) {
-            return Box::pin(self.request_credential_change(request, cancellation)).await;
-        }
-        if matches!(&request, RuntimeRequest::DeleteAccount { .. }) {
-            return Box::pin(self.delete_account(request, cancellation)).await;
-        }
-        self.request_in_local_scope(request, cancellation, before_acceptance, accepted)
-            .await
-    }
-
-    async fn request_in_local_scope(
-        &self,
-        request: RuntimeRequest,
-        cancellation: RequestCancellation,
-        _before_acceptance: impl FnOnce(),
-        accepted: impl FnOnce(),
-    ) -> Result<RuntimeResponse, RuntimeError> {
-        if matches!(
-            &request,
-            RuntimeRequest::LocalSecuritySettings { .. }
-                | RuntimeRequest::SetInactivityTimeout { .. }
-                | RuntimeRequest::RecordActivity { .. }
-        ) {
-            return self.request_local_security(request, cancellation).await;
-        }
-        if matches!(
-            &request,
-            RuntimeRequest::BiometricAvailability { .. }
-                | RuntimeRequest::SetBiometricEnabled { .. }
-                | RuntimeRequest::BiometricUnlock { .. }
-                | RuntimeRequest::BiometricUnlockAccounts { .. }
-                | RuntimeRequest::SetMasterPasswordReentryPeriod { .. }
-        ) {
-            return self.request_biometric(request, cancellation).await;
-        }
-        match &request {
-            RuntimeRequest::RemoveAccount { account_id } => {
-                return self.remove_account(account_id.clone()).await;
+            } => {
+                let password = Zeroizing::new(master_password);
+                self.quick_unlock(account_id, &password, cancellation).await
             }
-            RuntimeRequest::Wipe => {
-                return self.wipe_device().await;
+            Request::QuickUnlockAccounts {
+                account_ids,
+                master_password,
+            } => {
+                let password = Zeroizing::new(master_password);
+                self.quick_unlock_accounts(account_ids, &password, cancellation)
+                    .await
             }
-            RuntimeRequest::RecheckDevice => return Box::pin(self.recheck_device()).await,
-            RuntimeRequest::NetworkReturned => {
-                self.ensure_open()?;
+            request @ (Request::BiometricAvailability { .. }
+            | Request::SetBiometricEnabled { .. }
+            | Request::BiometricUnlock { .. }
+            | Request::BiometricUnlockAccounts { .. }
+            | Request::SetMasterPasswordReentryPeriod { .. }) => {
+                self.request_biometric(request, cancelled()).await
+            }
+            Request::Lock { account_id } => {
+                let access = self.lock(&account_id).await;
+                access.map(|access| RuntimeResponse::AccessChanged { account_id, access })
+            }
+            Request::SignOut { account_id } => {
+                let access = self.sign_out(&account_id).await;
+                access.map(|access| RuntimeResponse::AccessChanged { account_id, access })
+            }
+            Request::RemoveAccount { account_id } => self.remove_account(account_id).await,
+            Request::Wipe => self.teardown(TeardownScope::Device).await,
+            request @ Request::PrepareEmailChange { .. } => {
+                self.prepare_email_change(request, cancelled()).await
+            }
+            request @ Request::ChangeCredentials { .. } => {
+                self.change_credentials(request, cancelled()).await
+            }
+            request @ Request::DeleteAccount { .. } => {
+                self.delete_account(request, cancelled()).await
+            }
+            Request::LeaveTeam {
+                account_id,
+                team_id,
+            } => self.leave_team(account_id, team_id, cancellation).await,
+            request @ (Request::LocalSecuritySettings { .. }
+            | Request::SetInactivityTimeout { .. }
+            | Request::RecordActivity { .. }) => self.request_local_security(request).await,
+            Request::RecheckDevice => self.recheck_device().await,
+            Request::NetworkReturned => self.ensure_open().map(|()| {
                 self.note_network_returned();
-                return Ok(RuntimeResponse::NetworkReturnNoted);
+                RuntimeResponse::NetworkReturnNoted
+            }),
+            Request::InspectLocalData => self.inspect_local_data().await,
+            Request::ResetLocalData => self.reset_local_data().await,
+            Request::AcknowledgeLostChanges { account_id } => {
+                self.acknowledge_lost_changes(account_id).await
             }
-            RuntimeRequest::InspectLocalData => return self.inspect_local_data().await,
-            RuntimeRequest::ResetLocalData => return self.reset_local_data().await,
-            RuntimeRequest::AcknowledgeLostChanges { account_id } => {
-                let _admission = self.teardown_admission.read().await;
-                self.reject_request_during_pending_teardown(&request)?;
-                return self.acknowledge_lost_changes(account_id.clone()).await;
-            }
-            RuntimeRequest::SaveUnsavedChange {
+            Request::SaveUnsavedChange {
                 account_id,
                 operation_id,
                 vault_id,
             } => {
-                let _admission = self.teardown_admission.read().await;
-                self.reject_request_during_pending_teardown(&request)?;
-                let (account_id, vault_id) = (account_id.clone(), vault_id.clone());
-                let operation_id = operation_id.clone();
-                return self
-                    .save_unsaved_change(account_id, operation_id, vault_id, cancellation)
-                    .await;
+                self.save_unsaved_change(account_id, operation_id, vault_id, cancelled())
+                    .await
             }
-            RuntimeRequest::DismissUnsavedChange {
+            Request::DismissUnsavedChange {
                 account_id,
                 operation_id,
-            } => {
-                let _admission = self.teardown_admission.read().await;
-                self.reject_request_during_pending_teardown(&request)?;
-                return self
-                    .dismiss_unsaved_change(account_id.clone(), operation_id.clone())
-                    .await;
-            }
-            RuntimeRequest::ConfirmVaultKey {
+            } => self.dismiss_unsaved_change(account_id, operation_id).await,
+            Request::ConfirmVaultKey {
                 account_id,
                 vault_id,
                 key_id,
-            } => {
-                let _admission = self.teardown_admission.read().await;
-                self.reject_request_during_pending_teardown(&request)?;
-                let (vault_id, key_id) = (vault_id.clone(), key_id.clone());
-                return self
-                    .confirm_vault_key(account_id.clone(), vault_id, key_id)
-                    .await;
-            }
-            RuntimeRequest::Lock { account_id } => {
-                return self
-                    .retire_account_access(account_id, AccessRetirement::Lock)
-                    .await
-                    .map(|access| RuntimeResponse::AccessChanged {
-                        account_id: account_id.clone(),
-                        access,
-                    });
-            }
-            RuntimeRequest::SignOut { account_id } => {
-                return self
-                    .retire_account_access(account_id, AccessRetirement::SignOut)
-                    .await
-                    .map(|access| RuntimeResponse::AccessChanged {
-                        account_id: account_id.clone(),
-                        access,
-                    });
-            }
-            _ => {}
-        }
-        if matches!(
-            &request,
-            RuntimeRequest::ListItemShareLinks { .. }
-                | RuntimeRequest::ListShareAccessLogs { .. }
-                | RuntimeRequest::RevokeShareLink { .. }
-        ) {
-            let teardown_admission = self.teardown_admission.read().await;
-            self.reject_request_during_pending_teardown(&request)?;
-            return self
-                .manage_share(request, cancellation, teardown_admission)
-                .await;
-        }
-        if let RuntimeRequest::RenameAttachment {
-            account_id,
-            attachment_id,
-            name,
-        } = &request
-        {
-            let teardown_admission = self.teardown_admission.read().await;
-            self.reject_request_during_pending_teardown(&RuntimeRequest::RenameAttachment {
-                account_id: account_id.clone(),
-                attachment_id: attachment_id.clone(),
-                name: name.clone(),
-            })?;
-            return self
-                .rename_attachment(
-                    account_id.clone(),
-                    attachment_id.clone(),
-                    name.clone(),
-                    cancellation,
-                    teardown_admission,
-                )
-                .await;
-        }
-        if let RuntimeRequest::DeleteAttachment {
-            account_id,
-            attachment_id,
-        } = &request
-        {
-            let teardown_admission = self.teardown_admission.read().await;
-            self.reject_request_during_pending_teardown(&RuntimeRequest::DeleteAttachment {
-                account_id: account_id.clone(),
-                attachment_id: attachment_id.clone(),
-            })?;
-            return self
-                .delete_attachment(
-                    account_id.clone(),
-                    attachment_id.clone(),
-                    cancellation,
-                    teardown_admission,
-                )
-                .await;
-        }
-        if let RuntimeRequest::DownloadAttachment {
-            account_id,
-            attachment_id,
-            sink_capability_id,
-        } = &request
-        {
-            let prepared = self.prepare_attachment_download(
-                account_id.clone(),
-                attachment_id.clone(),
-                sink_capability_id.clone(),
-                cancellation.clone(),
-            )?;
-            return self.download_attachment(prepared, cancellation).await;
-        }
-        if let RuntimeRequest::UploadAttachment {
-            account_id,
-            item_id,
-            name,
-            content_type,
-            file_size,
-            source_capability_id,
-        } = &request
-        {
-            let prepared = self
-                .prepare_attachment_upload(
-                    attachment::UploadAttachmentRequest {
-                        account_id: account_id.clone(),
-                        item_id: item_id.clone(),
-                        name: name.clone(),
-                        content_type: content_type.clone(),
-                        file_size: *file_size,
-                        source_capability_id: source_capability_id.clone(),
-                    },
-                    cancellation.clone(),
-                )
-                .await?;
-            return self.upload_attachment(prepared, cancellation).await;
-        }
-        let _admission = self.teardown_admission.read().await;
-        self.reject_request_during_pending_teardown(&request)?;
-        match request {
-            request @ (RuntimeRequest::LeaveTeam { .. }
-            | RuntimeRequest::RemoveTeamMember { .. }
-            | RuntimeRequest::RemoveVaultMember { .. }
-            | RuntimeRequest::ReplaceVaultKey { .. }) => {
-                Box::pin(self.request_rotation(request, cancellation)).await
-            }
-            request @ (RuntimeRequest::ListMyTeamInvitations { .. }
-            | RuntimeRequest::AcceptMyTeamInvitation { .. }
-            | RuntimeRequest::DeclineMyTeamInvitation { .. }) => {
-                self.request_my_team_invitation(request, cancellation).await
-            }
-            request @ (RuntimeRequest::CreateTeamInvitation { .. }
-            | RuntimeRequest::ReleaseInvitationContinuation { .. }
-            | RuntimeRequest::CancelTeamInvitation { .. }
-            | RuntimeRequest::ResendTeamInvitation { .. }) => {
-                self.request_team_invitation(request, cancellation).await
-            }
-            request @ (RuntimeRequest::ListAvailableVaultMembers { .. }
-            | RuntimeRequest::ListVaultMembers { .. }) => {
-                self.request_vault_membership(request, cancellation).await
-            }
-            RuntimeRequest::AddVaultMember { ref account_id, .. } => {
-                self.with_current_vault_keys(account_id, &cancellation, || {
-                    self.request_vault_membership(request.clone(), cancellation.clone())
-                })
-                .await
-            }
-            RuntimeRequest::ProvisionTeamInvitation { ref account_id, .. } => {
-                self.with_current_vault_keys(account_id, &cancellation, || {
-                    self.request_team_invitation(request.clone(), cancellation.clone())
-                })
-                .await
-            }
-            RuntimeRequest::CreateShare {
+            } => self.confirm_vault_key(account_id, vault_id, key_id).await,
+            Request::ReleaseInvitationContinuation {
                 account_id,
-                item_id,
-                draft,
+                continuation_id,
             } => {
-                self.create_share_link(account_id, item_id, draft, cancellation)
-                    .await
+                self.release_invitation(&account_id, &continuation_id);
+                Ok(RuntimeResponse::InvitationContinuationReleased)
             }
-            RuntimeRequest::ReadTeamPage { account_id } => {
-                self.read_team_page(account_id, cancellation).await
-            }
-            RuntimeRequest::ReadCurrentUser { account_id } => {
-                self.read_current_user(account_id, cancellation).await
-            }
-            request @ (RuntimeRequest::ReadDeviceSessions { .. }
-            | RuntimeRequest::RenameDeviceSession { .. }
-            | RuntimeRequest::RevokeDeviceSession { .. }) => {
-                self.request_device_sessions(request, cancellation).await
-            }
-            request @ (RuntimeRequest::ReadTeamAdmin { .. }
-            | RuntimeRequest::ReadTeamMemberAccess { .. }
-            | RuntimeRequest::ReadAuditLog { .. }
-            | RuntimeRequest::UpdateTeam { .. }
-            | RuntimeRequest::UpdateVaultMemberRole { .. }
-            | RuntimeRequest::SendTestMail { .. }
-            | RuntimeRequest::SetTeamImage { .. }
-            | RuntimeRequest::RemoveTeamImage { .. }
-            | RuntimeRequest::SetVaultImage { .. }
-            | RuntimeRequest::RemoveVaultImage { .. }
-            | RuntimeRequest::ConvertVaultType { .. }) => {
-                self.request_team_admin(request, cancellation).await
-            }
-            request @ (RuntimeRequest::RecipientKeyScope { .. }
-            | RuntimeRequest::OwnKeyFingerprint { .. }
-            | RuntimeRequest::VerifyRecipientKey { .. }
-            | RuntimeRequest::VerifiedRecipientKey { .. }) => {
-                self.request_recipient_key(request, cancellation).await
-            }
-            RuntimeRequest::SignIn { .. }
-            | RuntimeRequest::PrepareSignup
-            | RuntimeRequest::CompleteSignup { .. }
-            | RuntimeRequest::VerifyRecovery { .. }
-            | RuntimeRequest::RecoverAccount { .. }
-            | RuntimeRequest::DiscardAccountSetup
-            | RuntimeRequest::PrepareAccountKey { .. }
-            | RuntimeRequest::PrepareEmailChange { .. }
-            | RuntimeRequest::ChangeCredentials { .. } => {
-                unreachable!("Signing in and up is handled before ordinary admission")
-            }
-            RuntimeRequest::LocalSecuritySettings { .. }
-            | RuntimeRequest::SetInactivityTimeout { .. }
-            | RuntimeRequest::RecordActivity { .. } => {
-                unreachable!("Local security is handled before ordinary admission")
-            }
-            RuntimeRequest::SetTravelModeHiddenVaults {
-                account_id,
-                hidden_vault_ids,
-            } => {
-                self.change_travel_mode_selection(
-                    account_id,
-                    hidden_vault_ids,
-                    travel_commands::TravelSelectionAction::Save,
-                    cancellation,
-                )
-                .await
-            }
-            RuntimeRequest::EnableTravelMode {
-                account_id,
-                hidden_vault_ids,
-            } => {
-                self.change_travel_mode_selection(
-                    account_id,
-                    hidden_vault_ids,
-                    travel_commands::TravelSelectionAction::Enable,
-                    cancellation,
-                )
-                .await
-            }
-            RuntimeRequest::DisableTravelMode {
-                account_id,
-                master_password,
-            } => {
-                self.disable_travel_mode(account_id, master_password, cancellation)
-                    .await
-            }
-            RuntimeRequest::RefreshTravelMode { account_id } => {
-                self.refresh_travel_mode(account_id, cancellation).await
-            }
-            RuntimeRequest::DeviceSetup { account_id } => {
-                self.device_setup(account_id, cancellation).await
-            }
-            RuntimeRequest::QuickUnlockAccounts { .. }
-            | RuntimeRequest::BiometricAvailability { .. }
-            | RuntimeRequest::SetBiometricEnabled { .. }
-            | RuntimeRequest::BiometricUnlock { .. }
-            | RuntimeRequest::BiometricUnlockAccounts { .. }
-            | RuntimeRequest::SetMasterPasswordReentryPeriod { .. } => {
-                unreachable!("Local biometric commands are handled before ordinary admission")
-            }
-            RuntimeRequest::QuickUnlock { .. } | RuntimeRequest::DeleteAccount { .. } => {
-                unreachable!("they are handled before ordinary admission")
-            }
-            // Retiring access is the one request a caller cannot take back. Cancellation is
-            // never consulted, and the accepted Operations this Account already owes stay
-            // durable: signing out is not a cancellation of committed Server work.
-            RuntimeRequest::Lock { .. } | RuntimeRequest::SignOut { .. } => {
-                unreachable!("Account lifecycle requests are handled before ordinary admission")
-            }
-            RuntimeRequest::DeleteVault {
+            Request::DeleteVault {
                 account_id,
                 vault_id,
             } => {
-                self.accept_vault_deletion(account_id, vault_id, cancellation, accepted)
+                self.accept_vault_deletion(account_id, vault_id, cancelled())
                     .await
             }
-            RuntimeRequest::UpdateVault {
+            Request::UpdateVault {
                 account_id,
                 vault_id,
                 name,
                 icon,
             } => {
-                self.accept_vault_update(account_id, vault_id, name, icon, cancellation, accepted)
+                self.accept_vault_update(account_id, vault_id, name, icon, cancelled())
                     .await
             }
-            RuntimeRequest::CreateVault {
+            Request::CreateVault {
                 account_id,
                 name,
                 vault_type,
                 icon,
             } => {
-                self.accept_create_vault(account_id, name, vault_type, icon, cancellation, accepted)
+                self.accept_create_vault(account_id, name, vault_type, icon, cancelled())
                     .await
             }
-            RuntimeRequest::CreateItem {
+            Request::CreateItem {
                 account_id,
                 vault_id,
                 draft,
             } => {
-                self.accept_create_login_item(account_id, vault_id, draft, cancellation, accepted)
+                self.accept_create_login_item(account_id, vault_id, draft, cancelled())
                     .await
             }
-            RuntimeRequest::ImportItems {
+            Request::ImportItems {
                 account_id,
                 vault_id,
                 items,
             } => {
-                self.accept_import_items(account_id, vault_id, items, cancellation, accepted)
+                self.accept_import_items(account_id, vault_id, items, cancelled())
                     .await
             }
-            RuntimeRequest::UpdateItem {
-                account_id,
-                item_id,
-                guard,
-                draft,
-            } => {
-                self.accept_existing_item_operation(
-                    account_id,
-                    item_id,
-                    create::ExistingItemIntent::Update {
-                        draft: Box::new(draft),
-                        guard,
-                    },
-                    cancellation,
-                    accepted,
-                )
-                .await
-            }
-            RuntimeRequest::RemovePasskey {
-                account_id,
-                item_id,
-                guard,
-                rp_id,
-                credential_id,
-                public_key_fingerprint,
-            } => {
-                self.accept_remove_passkey(
-                    account_id,
-                    item_id,
-                    guard,
-                    private_item_commands::PasskeyRemovalSelection {
-                        rp_id,
-                        credential_id,
-                        public_key_fingerprint,
-                    },
-                    cancellation,
-                    accepted,
-                )
-                .await
-            }
-            RuntimeRequest::DuplicateItem {
+            Request::DuplicateItem {
                 account_id,
                 source_item_id,
                 source_guard,
@@ -1485,344 +520,201 @@ impl Runtime {
                     source_item_id,
                     source_guard,
                     title,
-                    cancellation,
-                    accepted,
+                    cancelled(),
                 )
                 .await
             }
-            RuntimeRequest::SetItemFavorite {
-                account_id,
-                item_id,
-                favorite,
-            } => {
-                self.accept_existing_item_operation(
-                    account_id,
-                    item_id,
-                    create::ExistingItemIntent::SetFavorite(favorite),
-                    cancellation,
-                    accepted,
-                )
-                .await
-            }
-            RuntimeRequest::TrashItem {
-                account_id,
-                item_id,
-            } => {
-                self.accept_existing_item_operation(
-                    account_id,
-                    item_id,
-                    create::ExistingItemIntent::Trash,
-                    cancellation,
-                    accepted,
-                )
-                .await
-            }
-            RuntimeRequest::RestoreItem {
-                account_id,
-                item_id,
-            } => {
-                self.accept_existing_item_operation(
-                    account_id,
-                    item_id,
-                    create::ExistingItemIntent::Restore,
-                    cancellation,
-                    accepted,
-                )
-                .await
-            }
-            RuntimeRequest::MoveItem {
-                account_id,
-                item_id,
-                target_vault_id,
-            } => {
-                self.accept_existing_item_operation(
-                    account_id,
-                    item_id,
-                    create::ExistingItemIntent::Move { target_vault_id },
-                    cancellation,
-                    accepted,
-                )
-                .await
-            }
-            RuntimeRequest::PermanentlyDeleteItem {
-                account_id,
-                item_id,
-            } => {
-                self.accept_existing_item_operation(
-                    account_id,
-                    item_id,
-                    create::ExistingItemIntent::PermanentlyDelete,
-                    cancellation,
-                    accepted,
-                )
-                .await
-            }
-            RuntimeRequest::ListItemShareLinks { .. }
-            | RuntimeRequest::ListShareAccessLogs { .. }
-            | RuntimeRequest::RevokeShareLink { .. } => {
-                unreachable!("Share management is handled before ordinary admission")
-            }
-            RuntimeRequest::RenameAttachment { .. } => unreachable!(
-                "Rename is handled before ordinary admission so callback delivery can release it"
-            ),
-            RuntimeRequest::DeleteAttachment { .. } => unreachable!(
-                "Delete is handled before ordinary admission so callback delivery can release it"
-            ),
-            RuntimeRequest::DownloadAttachment { .. } => unreachable!(
-                "Download is handled before ordinary admission so sink cleanup can release it"
-            ),
-            RuntimeRequest::UploadAttachment { .. } => unreachable!(
-                "Upload is handled before ordinary admission so source cleanup can release it"
-            ),
-            // Teardown returns before ordinary admission. A Runtime bug must not abort the host,
-            // so this reports an error rather than panicking on the request path.
-            RuntimeRequest::RemoveAccount { .. }
-            | RuntimeRequest::Wipe
-            | RuntimeRequest::RecheckDevice
-            | RuntimeRequest::NetworkReturned
-            | RuntimeRequest::InspectLocalData
-            | RuntimeRequest::ResetLocalData
-            | RuntimeRequest::DismissUnsavedChange { .. }
-            | RuntimeRequest::SaveUnsavedChange { .. }
-            | RuntimeRequest::ConfirmVaultKey { .. }
-            | RuntimeRequest::AcknowledgeLostChanges { .. } => Err(RuntimeError::new(
-                RuntimeErrorCode::InvariantViolation,
-                "teardown and local data requests are handled before ordinary admission",
-            )),
-        }
-    }
-
-    /// Changes an Account like another tab would, and shows it.
-    #[cfg(test)]
-    pub(crate) fn edit_account<T>(
-        &self,
-        account_id: &AccountId,
-        mut change: impl FnMut(&mut AccountState) -> T,
-    ) -> T {
-        let value =
-            crate::test_fixtures::now(self.replica.update(account_id, |state| Ok(change(state))));
-        self.decrypt_visible_items(account_id).unwrap();
-        self.device_revision.fetch_add(1, Ordering::SeqCst);
-        self.publish_all();
-        value.unwrap()
-    }
-
-    /// Leaves an Account as ready for local writes as a first Sync would.
-    #[cfg(test)]
-    pub(crate) fn seed_personal_vault(&self, account_id: &AccountId) {
-        self.edit_account(account_id, |state| {
-            let vault = crate::test_fixtures::personal_vault("vault-1", &state.user_id);
-            let cursor = crate::replica::SyncCursor::CapturedEmpty;
-            state.replace_cache(vec![vault], Vec::new(), cursor);
-        });
-    }
-
-    #[cfg_attr(
-        target_arch = "wasm32",
-        allow(
-            clippy::arc_with_non_send_sync,
-            reason = "WASM is single-threaded, while observation ownership still shares the Runtime"
-        )
-    )]
-    pub fn observe(
-        self: &Arc<Self>,
-        request: ObservationRequest,
-        sink: Arc<dyn ObservationSink>,
-    ) -> Result<Arc<ObservationHandle>, RuntimeError> {
-        let native = self.native_observation_guard();
-        let publication = self.publication.lock().expect("publication lock poisoned");
-        self.ensure_open()?;
-        if self.observation_teardown_is_pending(&request) {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::AccountMissing,
-                "Account teardown is pending",
-            ));
-        }
-        let id = self.next_observer_id.fetch_add(1, Ordering::SeqCst);
-        let subscription = Arc::new(Subscription::new(request, sink, self.identity()));
-        self.observers
-            .lock()
-            .expect("observer lock poisoned")
-            .insert(id, Arc::clone(&subscription));
-        let (initial, _foreground_publication) = match self
-            .projection_locked(&subscription.request, &native)
-            .and_then(|initial| self.install_vault_export_lifetime(&subscription, initial))
-        {
-            Ok(initial) => initial,
-            Err(error) => {
-                self.observers
-                    .lock()
-                    .expect("observer lock poisoned")
-                    .remove(&id);
-                subscription.close();
-                return Err(error);
-            }
+            request => match create::ItemChange::of(request) {
+                Ok(change) => self.accept_item_change(change, cancelled()).await,
+                Err(request) => return self.while_unlocked(*request, file, cancellation).await,
+            },
         };
-        drop(publication);
-        drop(native);
-        // A panicking initial host callback must still release a registered Export loan.
-        let handle = Arc::new(ObservationHandle {
-            id,
-            runtime: Arc::downgrade(self),
-            subscription: Arc::clone(&subscription),
-            closed: AtomicBool::new(false),
-        });
-        // The existing admission hook also exposes capture-before-initial-queue races for Export.
-        #[cfg(test)]
-        if let Some(publication) = &_foreground_publication {
-            publication.before_admission();
-        }
-        if let Some(initial) = initial {
-            subscription.publish(initial);
-        } else if matches!(subscription.request, ObservationRequest::VaultExport { .. }) {
-            self.publish_vault_export_snapshot(&subscription);
-        }
-        Ok(handle)
+        Answer::from(outcome)
     }
 
-    pub(crate) fn publish_all(&self) {
-        self.work.wake.notify_waiters();
-        let subscriptions: Vec<_> = self
-            .observers
-            .lock()
-            .expect("observer lock poisoned")
-            .values()
-            .cloned()
-            .collect();
-        for subscription in subscriptions {
-            if matches!(
-                &subscription.request,
-                ObservationRequest::VaultExport { .. }
-            ) {
-                self.publish_vault_export_snapshot(&subscription);
-                continue;
+    /// What holds a key or what it opened while it waits. It ends with the next Lock, and its answer
+    /// counts only until then. What is about the content of a Vault ends as soon as any Vault goes.
+    async fn while_unlocked(
+        &self,
+        request: RuntimeRequest,
+        file: &mut Option<RequestFile>,
+        cancellation: &RequestCancellation,
+    ) -> Answer {
+        let account_id = request.account_id().expect("it is about an Account");
+        let session = match self.session(account_id) {
+            Ok(session) => session,
+            Err(error) => return Answer::from(Err(error)),
+        };
+        let mut belongs_to = vec![session.alive.clone()];
+        let uses_content = matches!(
+            request,
+            RuntimeRequest::UploadAttachment { .. }
+                | RuntimeRequest::DownloadAttachment { .. }
+                | RuntimeRequest::RenameAttachment { .. }
+                | RuntimeRequest::ExportVaults { .. }
+                | RuntimeRequest::CreateShare { .. }
+                | RuntimeRequest::AddVaultMember { .. }
+                | RuntimeRequest::ProvisionTeamInvitation { .. }
+        );
+        belongs_to.extend(uses_content.then(|| session.transfers()));
+        let work = Box::pin(self.work_with(&session, request, file, cancellation));
+        let outcome = match &belongs_to[..] {
+            [alive, transfers] => {
+                alive
+                    .run(cancellation, transfers.run(cancellation, work))
+                    .await
             }
-            if let Ok(projection) = self.projection(&subscription.request) {
-                subscription.publish(projection);
-            }
-        }
-    }
-
-    fn publish_all_unless_closed(&self) {
-        if !self.is_closed() {
-            self.publish_all();
+            _ => belongs_to[0].run(cancellation, work).await,
+        };
+        Answer {
+            outcome,
+            belongs_to,
         }
     }
 
-    pub async fn close(&self) {
-        let already_closed = self.closed.swap(true, Ordering::SeqCst);
-        self.biometric.retire_all();
-        self.native_authority.retire_all();
-        self.discard_account_setup();
-        if already_closed {
-            self.wake_workers();
-            let reentrant_delivery = ActiveRuntimeDelivery::is_active(self.identity());
-            loop {
-                let finished = self.close_finished.notified();
-                if self.close_complete.load(Ordering::SeqCst)
-                    || (reentrant_delivery && self.close_state_cleaned.load(Ordering::SeqCst))
-                {
-                    return;
-                }
-                finished.await;
+    async fn work_with(
+        &self,
+        session: &Arc<Session>,
+        request: RuntimeRequest,
+        file: &mut Option<RequestFile>,
+        cancellation: &RequestCancellation,
+    ) -> Result<RuntimeResponse, RuntimeError> {
+        use RuntimeRequest as Request;
+        let cancelled = || cancellation.clone();
+        match request {
+            Request::DeviceSetup { account_id } => self.device_setup(session, account_id).await,
+            Request::ExportVaults { vault_ids, .. } => self.export_vaults(session, &vault_ids),
+            Request::PrepareAccountKey {
+                account_id,
+                current_master_password,
+                kind,
+            } => {
+                self.prepare_account_key(session, account_id, &current_master_password, kind)
+                    .await
             }
-        } else {
-            self.wake_workers();
-            self.foreground_attachments.fence_all_and_drain().await;
-            self.retire_all_attachment_downloads().await;
-            self.retire_all_attachment_uploads().await;
-            let _catalog_guard = self.catalog_transition.lock().await;
-            let mut execution_locks: Vec<_> = self
-                .account_execution_locks
-                .lock()
-                .expect("Account execution lock map poisoned")
-                .iter()
-                .map(|(account_id, lock)| (account_id.clone(), Arc::clone(lock)))
-                .collect();
-            execution_locks.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
-            let mut execution_guards = Vec::with_capacity(execution_locks.len());
-            for (_, lock) in &execution_locks {
-                execution_guards.push(lock.lock().await);
+            request @ (Request::ListItemShareLinks { .. }
+            | Request::ListShareAccessLogs { .. }
+            | Request::RevokeShareLink { .. }) => self.manage_share(request, cancelled()).await,
+            Request::RenameAttachment {
+                account_id,
+                attachment_id,
+                name,
+            } => {
+                self.rename_attachment(account_id, attachment_id, name, cancelled())
+                    .await
             }
-            let pending = self
-                .lock_epoch_pending
-                .lock()
-                .expect("pending lock epoch lock poisoned")
-                .clone();
-            let durable_advances: Vec<_> = self
-                .replica
-                .snapshots()
-                .into_iter()
-                .filter_map(|snapshot| {
-                    if snapshot.lock_epoch == u64::MAX {
-                        return None;
-                    }
-                    let desired = pending
-                        .get(&snapshot.account_id)
-                        .copied()
-                        .or_else(|| snapshot.lock_epoch.checked_add(1))?;
-                    Some((snapshot, desired))
+            Request::DeleteAttachment {
+                account_id,
+                attachment_id,
+            } => {
+                self.delete_attachment(account_id, attachment_id, cancelled())
+                    .await
+            }
+            Request::DownloadAttachment {
+                account_id,
+                attachment_id,
+            } => {
+                self.download_attachment(account_id, attachment_id, file, cancelled())
+                    .await
+            }
+            Request::UploadAttachment {
+                account_id,
+                item_id,
+                name,
+                content_type,
+                file_size,
+            } => {
+                let upload = attachment::Upload {
+                    account_id,
+                    item_id,
+                    name,
+                    content_type,
+                    file_size,
+                };
+                self.upload_attachment(upload, file, cancelled()).await
+            }
+            request @ (Request::RemoveTeamMember { .. }
+            | Request::RemoveVaultMember { .. }
+            | Request::ReplaceVaultKey { .. }) => self.request_rotation(request, cancelled()).await,
+            request @ (Request::ListMyTeamInvitations { .. }
+            | Request::AcceptMyTeamInvitation { .. }
+            | Request::DeclineMyTeamInvitation { .. }) => {
+                self.request_my_team_invitation(request, cancelled()).await
+            }
+            request @ (Request::CreateTeamInvitation { .. }
+            | Request::CancelTeamInvitation { .. }
+            | Request::ResendTeamInvitation { .. }) => {
+                self.request_team_invitation(request, cancelled()).await
+            }
+            request @ (Request::ListAvailableVaultMembers { .. }
+            | Request::ListVaultMembers { .. }) => {
+                self.request_vault_membership(request, cancelled()).await
+            }
+            Request::AddVaultMember { ref account_id, .. } => {
+                self.with_current_vault_keys(account_id, cancellation, || {
+                    self.request_vault_membership(request.clone(), cancelled())
                 })
-                .collect();
-            let _publication = self.publication.lock().expect("publication lock poisoned");
-            let invalidated_deliveries: Vec<_> = execution_locks
-                .iter()
-                .filter_map(|(account_id, _)| self.invalidate_delivery(account_id))
-                .collect();
-            let subscriptions: Vec<_> = self
-                .observers
-                .lock()
-                .expect("observer lock poisoned")
-                .values()
-                .cloned()
-                .collect();
-            self.unlocked_items
-                .lock()
-                .expect("unlocked projection lock poisoned")
-                .clear();
-            self.live_master_unlock_keys
-                .lock()
-                .expect("live master unlock key lock poisoned")
-                .clear();
-            self.recovery_accounts
-                .lock()
-                .expect("recovery Account lock poisoned")
-                .clear();
-            self.account_access
-                .lock()
-                .expect("Account access lock poisoned")
-                .clear();
-            self.account_display_identities
-                .lock()
-                .expect("Account display identity lock poisoned")
-                .clear();
-            *self
-                .account_lock_epochs
-                .lock()
-                .expect("Account lock epoch lock poisoned") = durable_advances
-                .iter()
-                .map(|(snapshot, epoch)| (snapshot.account_id.clone(), *epoch))
-                .collect();
-            drop(_publication);
-            drop(execution_guards);
-            drop(_catalog_guard);
-            self.close_state_cleaned.store(true, Ordering::SeqCst);
-            self.close_finished.notify_waiters();
-            for token in invalidated_deliveries {
-                token.wait_for_other_threads();
+                .await
             }
-            for subscription in subscriptions {
-                subscription.close_for_lifecycle();
+            Request::ProvisionTeamInvitation { ref account_id, .. } => {
+                self.with_current_vault_keys(account_id, cancellation, || {
+                    self.request_team_invitation(request.clone(), cancelled())
+                })
+                .await
             }
-            self.observers
-                .lock()
-                .expect("observer lock poisoned")
-                .clear();
-            for (snapshot, desired_epoch) in durable_advances {
-                let _ = self.raise_lock_number(&snapshot, desired_epoch).await;
+            Request::CreateShare {
+                account_id,
+                item_id,
+                draft,
+            } => {
+                self.create_share_link(account_id, item_id, draft, cancelled())
+                    .await
             }
-            self.close_complete.store(true, Ordering::SeqCst);
-            self.close_finished.notify_waiters();
+            Request::ReadTeamPage { account_id } => {
+                self.read_team_page(account_id, cancelled()).await
+            }
+            Request::ReadCurrentUser { account_id } => {
+                self.read_current_user(account_id, cancelled()).await
+            }
+            request @ (Request::ReadDeviceSessions { .. }
+            | Request::RenameDeviceSession { .. }
+            | Request::RevokeDeviceSession { .. }) => {
+                self.request_device_sessions(request, cancelled()).await
+            }
+            request @ (Request::RecipientKeyScope { .. }
+            | Request::OwnKeyFingerprint { .. }
+            | Request::VerifyRecipientKey { .. }
+            | Request::VerifiedRecipientKey { .. }) => {
+                self.request_recipient_key(session, request).await
+            }
+            Request::SetTravelModeHiddenVaults {
+                account_id,
+                hidden_vault_ids,
+            } => {
+                let action = travel_commands::TravelSelectionAction::Save;
+                self.change_travel_mode_selection(account_id, hidden_vault_ids, action, cancelled())
+                    .await
+            }
+            Request::EnableTravelMode {
+                account_id,
+                hidden_vault_ids,
+            } => {
+                let action = travel_commands::TravelSelectionAction::Enable;
+                self.change_travel_mode_selection(account_id, hidden_vault_ids, action, cancelled())
+                    .await
+            }
+            Request::DisableTravelMode {
+                account_id,
+                master_password,
+            } => {
+                self.disable_travel_mode(account_id, master_password, cancelled())
+                    .await
+            }
+            Request::RefreshTravelMode { account_id } => {
+                self.refresh_travel_mode(account_id, cancelled()).await
+            }
+            // Everything else is about the Team.
+            request => self.request_team_admin(request, cancelled()).await,
         }
     }
 
@@ -1830,1061 +722,55 @@ impl Runtime {
         self.closed.load(Ordering::SeqCst)
     }
 
-    fn account_execution_lock(
-        &self,
-        account_id: &AccountId,
-    ) -> Result<Arc<tokio::sync::Mutex<()>>, RuntimeError> {
-        self.ensure_open()?;
-        self.account_execution_lock_internal(account_id)
-    }
-
-    /// Startup uses the same execution fence while public work is still refused.
-    fn account_execution_lock_internal(
-        &self,
-        account_id: &AccountId,
-    ) -> Result<Arc<tokio::sync::Mutex<()>>, RuntimeError> {
-        let mut locks = self
-            .account_execution_locks
-            .lock()
-            .expect("Account execution lock map poisoned");
-        self.ensure_not_closed()?;
-        Ok(locks
-            .entry(account_id.clone())
-            .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
-            .clone())
-    }
-
-    fn account_lifecycle_lock(
-        &self,
-        account_id: &AccountId,
-    ) -> Result<Arc<tokio::sync::Mutex<()>>, RuntimeError> {
-        self.ensure_not_closed()?;
-        Ok(self
-            .account_lifecycle_locks
-            .lock()
-            .expect("Account lifecycle lock map poisoned")
-            .entry(account_id.clone())
-            .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
-            .clone())
-    }
-
-    fn item_mutation_lock(
-        &self,
-        account_id: &AccountId,
-        item_id: &str,
-    ) -> Arc<tokio::sync::Mutex<()>> {
-        self.item_mutation_locks
-            .lock()
-            .expect("Item mutation lock map poisoned")
-            .entry((account_id.clone(), item_id.to_owned()))
-            .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
-            .clone()
-    }
-
-    fn generation_is_preparation_eligible(&self, snapshot: &AccountState) -> bool {
-        !self.is_closed()
-            && self.ready.load(Ordering::SeqCst)
-            && !self.account_teardown_is_pending(&snapshot.account_id)
-            && !self.account_access_retirement_is_pending(&snapshot.account_id)
-            && self
-                .account_access
-                .lock()
-                .expect("Account access lock poisoned")
-                .get(&snapshot.account_id)
-                == Some(&AccountAccessState::Unlocked)
-            && self
-                .replica
-                .snapshot(&snapshot.account_id)
-                .is_some_and(|current| {
-                    current.incarnation == snapshot.incarnation
-                        && current.lock_epoch == snapshot.lock_epoch
-                })
-    }
-
-    fn invalidate_delivery(&self, account_id: &AccountId) -> Option<Arc<DeliveryToken>> {
-        let token = self
-            .delivery_tokens
-            .lock()
-            .expect("delivery token map poisoned")
-            .remove(account_id)
-            .map(|(_, token)| token);
-        if let Some(token) = &token {
-            token.invalidate();
-        }
-        token
-    }
-
-    pub(crate) fn copy_live_master_unlock_key(
-        &self,
-        account_id: &AccountId,
-        incarnation: &crate::protocol::Incarnation,
-    ) -> Option<Zeroizing<[u8; 32]>> {
-        self.live_master_unlock_keys
-            .lock()
-            .expect("live master unlock key lock poisoned")
-            .get(&(account_id.clone(), incarnation.clone()))
-            .map(LiveMasterUnlockKey::copy_bytes)
-    }
-
-    fn copy_live_vault_key_material(
-        &self,
-        account_id: &AccountId,
-        incarnation: &crate::protocol::Incarnation,
-    ) -> Option<vault_key::VaultKeyMaterial> {
-        self.live_master_unlock_keys
-            .lock()
-            .expect("live master unlock key lock poisoned")
-            .get(&(account_id.clone(), incarnation.clone()))
-            .map(LiveMasterUnlockKey::copy_material)
-    }
-
-    /// Puts the fixture master unlock key in memory, the way a real Sign-in or unlock leaves one.
-    ///
-    /// This is the only seam that publishes `TEST_MASTER_UNLOCK_KEY`, and it is compiled out of
-    /// every non-test build together with the fixture module that owns the constant.
-    #[cfg(test)]
-    pub(crate) fn seed_live_master_unlock_key(
-        &self,
-        account_id: &AccountId,
-        incarnation: &crate::protocol::Incarnation,
-    ) {
-        self.live_master_unlock_keys
-            .lock()
-            .expect("live master unlock key lock poisoned")
-            .insert(
-                (account_id.clone(), incarnation.clone()),
-                LiveMasterUnlockKey::with_private_key(
-                    Zeroizing::new(crate::test_fixtures::TEST_MASTER_UNLOCK_KEY),
-                    Some(crate::test_fixtures::encrypted_private_key().to_owned()),
-                ),
-            );
-    }
-
-    #[cfg(test)]
-    pub(crate) fn seed_unlocked_preparation_account(&self, account_id: &AccountId) {
-        let snapshot = self
-            .replica
-            .snapshot(account_id)
-            .expect("preparation Account is loaded");
-        self.seed_live_master_unlock_key(account_id, &snapshot.incarnation);
-        self.account_access
-            .lock()
-            .expect("Account access lock poisoned")
-            .insert(account_id.clone(), AccountAccessState::Unlocked);
-        self.account_lock_epochs
-            .lock()
-            .expect("Account lock epoch lock poisoned")
-            .insert(account_id.clone(), snapshot.lock_epoch);
-        self.wake_workers();
-    }
-
-    /// Seeds only the authority that C's joined generated-Upload browser proof needs. The real
-    /// authentication ceremony and restart/unlock acceptance remain exclusively Ticket 28 D.
-    #[cfg(feature = "binding-test-harness")]
-    #[doc(hidden)]
-    pub async fn seed_attachment_upload_binding_test_authority(
-        &self,
-        server_url: String,
-        mode: String,
-    ) -> Result<String, RuntimeError> {
-        self.seed_attachment_upload_binding_test_account(server_url, mode, false)
-            .await
-    }
-
-    #[cfg(feature = "binding-test-harness")]
-    async fn seed_attachment_upload_binding_test_account(
-        &self,
-        server_url: String,
-        mode: String,
-        second_account: bool,
-    ) -> Result<String, RuntimeError> {
-        use crate::{
-            platform_storage::{AccountMetadataDocument, CurrentSessionDocument},
-            replica::{AuthorityItemCategory, AuthorityItemRecord},
-            test_fixtures::{
-                personal_vault, TEST_MASTER_UNLOCK_KEY, TEST_VAULT_ID, TEST_VAULT_KEY,
-            },
-        };
-        use bittery_crypto_core::{encrypt_with_aad, AadContext};
-
-        if !matches!(mode.as_str(), "writable" | "read-only" | "optimistic") {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::InvariantViolation,
-                "binding Upload seed mode is invalid",
-            ));
-        }
-        let account_id = AccountId::from(if second_account {
-            "account-2"
-        } else {
-            "account-1"
-        });
-        let incarnation = crate::Incarnation::from(if second_account {
-            "joined-import-second-incarnation"
-        } else {
-            "joined-upload-incarnation"
-        });
-        let user_id = if second_account { "user-2" } else { "user-1" }.to_owned();
-        let item_id = "item-existing";
-        let draft = crate::LoginItemData {
-            title: "Joined Upload Item".into(),
-            url: None,
-            urls: Vec::new(),
-            username: None,
-            password: None,
-            password_history: Vec::new(),
-            passkeys: Vec::new(),
-            notes: None,
-            note: None,
-            custom_fields: Vec::new(),
-            tags: Vec::new(),
-            totp_secret: None,
-            totp_issuer: None,
-            totp_account_name: None,
-            totp_algorithm: None,
-            totp_digits: None,
-            totp_period: None,
-        };
-        let encrypted = encrypt_with_aad(
-            &serde_json::to_string(&draft).map_err(|_| {
-                RuntimeError::new(
-                    RuntimeErrorCode::InvariantViolation,
-                    "binding Upload seed could not serialize its Item",
-                )
-            })?,
-            &TEST_VAULT_KEY,
-            &AadContext {
-                vault_id: TEST_VAULT_ID.into(),
-                entity_id: item_id.into(),
-                entity_type: "item".into(),
-                version: 1,
-                user_id: user_id.clone(),
-            },
-        )
-        .map_err(|_| {
-            RuntimeError::new(
-                RuntimeErrorCode::InvariantViolation,
-                "binding Upload seed could not encrypt its Item",
-            )
-        })?;
-        let item = AuthorityItemRecord {
-            id: item_id.into(),
-            vault_id: TEST_VAULT_ID.into(),
-            category: AuthorityItemCategory::Login,
-            favorite: false,
-            encrypted_data: encrypted.ciphertext.clone(),
-            encryption_iv: encrypted.iv.clone(),
-            encryption_algorithm: encrypted.algorithm.clone(),
-            version: 1,
-            encryption_version: 1,
-            encrypted_by_user_id: user_id.clone(),
-            last_modified_by: user_id.clone(),
-            created_at: "2026-08-30T00:00:00Z".into(),
-            updated_at: "2026-08-30T00:00:00Z".into(),
-            deleted_at: None,
-            attachments: Vec::new(),
-        };
-        let mut vault = personal_vault(TEST_VAULT_ID, &user_id);
-        if mode == "read-only" {
-            vault.role = AuthorityVaultRole::ReadOnly;
-        }
-        self.replica
-            .install(
-                account_id.clone(),
-                user_id.clone(),
-                incarnation.clone(),
-                None,
-            )
-            .await?;
-        self.replica
-            .update(&account_id, |state| {
-                state.replace_cache(
-                    vec![vault.clone()],
-                    vec![item.clone()],
-                    crate::replica::SyncCursor::CapturedEmpty,
-                );
-                if mode == "optimistic" {
-                    state.accept(crate::test_fixtures::test_operation(
-                        "binding-upload-optimistic",
-                        item_id,
-                    ))?;
-                }
-                Ok(())
-            })
-            .await?;
-        let snapshot = self.require_snapshot(&account_id)?;
-        self.platform_storage
-            .store_account_metadata(&AccountMetadataDocument::new(
-                account_id.clone(),
-                incarnation.clone(),
-                user_id.clone(),
-                if second_account {
-                    "joined-second@example.test"
-                } else {
-                    "joined@example.test"
-                }
-                .into(),
-                "Joined Upload".into(),
-                server_url,
-                None,
-                None,
-                "A3".into(),
-                1_777_500_000_000,
-                1_777_500_000_000,
-                true,
-                bittery_crypto_core::current_kdf_profile(),
-            )?)
-            .await?;
-        self.platform_storage
-            .store_current_session(&CurrentSessionDocument::new(
-                account_id.clone(),
-                incarnation.clone(),
-                if second_account {
-                    "joined-second-session-token"
-                } else {
-                    "joined-session-token"
-                }
-                .into(),
-                Some("joined-session".into()),
-                4_102_444_800_000,
-                Some(4_102_444_800_000),
-                "joined-encrypted-private-key".into(),
-            )?)
-            .await?;
-        self.live_master_unlock_keys
-            .lock()
-            .expect("live master unlock key lock poisoned")
-            .insert(
-                (account_id.clone(), incarnation.clone()),
-                LiveMasterUnlockKey::with_private_key(
-                    Zeroizing::new(TEST_MASTER_UNLOCK_KEY),
-                    Some(crate::test_fixtures::encrypted_private_key().to_owned()),
-                ),
-            );
-        self.account_access
-            .lock()
-            .expect("Account access lock poisoned")
-            .insert(account_id.clone(), AccountAccessState::Unlocked);
-        self.account_lock_epochs
-            .lock()
-            .expect("Account lock epoch lock poisoned")
-            .insert(account_id.clone(), snapshot.lock_epoch);
-        self.decrypt_visible_items(&account_id)?;
-        if second_account {
-            self.note_session_available(&account_id);
-        }
-        serde_json::to_string(&serde_json::json!({
-            "id": item_id,
-            "vaultId": TEST_VAULT_ID,
-            "category": "login",
-            "favorite": false,
-            "encryptedData": encrypted.ciphertext,
-            "encryptionIv": encrypted.iv,
-            "encryptionAlgorithm": encrypted.algorithm,
-            "encryptionVersion": 1,
-            "version": 1,
-            "encryptedByUserId": user_id,
-            "lastModifiedBy": user_id,
-            "createdAt": "2026-08-30T00:00:00Z",
-            "updatedAt": "2026-08-30T00:00:00Z",
-            "deletedAt": null,
-        }))
-        .map_err(|_| {
-            RuntimeError::new(
-                RuntimeErrorCode::InvariantViolation,
-                "binding Upload seed could not serialize authority",
-            )
-        })
-    }
-
-    /// Restores the smallest authenticated authority needed by the joined create-Vault browser
-    /// matrix. Unlike the Upload seed, a restart keeps the persisted Replica byte-for-byte so the
-    /// generated Core must resume the accepted Operation.
-    #[cfg(feature = "binding-test-harness")]
-    #[doc(hidden)]
-    pub async fn seed_create_vault_binding_test_authority(
-        &self,
-        server_url: String,
-        second_account: bool,
-    ) -> Result<(), RuntimeError> {
-        use crate::{
-            platform_storage::{AccountMetadataDocument, CurrentSessionDocument},
-            test_fixtures::TEST_MASTER_UNLOCK_KEY,
-        };
-
-        let server_url_for_second_account = server_url.clone();
-        let account_id = AccountId::from("account-1");
-        let snapshot = match self.replica.load(&account_id).await? {
-            Some(snapshot) => snapshot,
-            None => {
-                self.seed_attachment_upload_binding_test_authority(
-                    server_url.clone(),
-                    "writable".into(),
-                )
-                .await?;
-                self.replica.snapshot(&account_id).ok_or_else(|| {
-                    RuntimeError::new(
-                        RuntimeErrorCode::InvariantViolation,
-                        "binding create-Vault seed lost its Account",
-                    )
-                })?
-            }
-        };
-        self.platform_storage
-            .store_account_metadata(&AccountMetadataDocument::new(
-                account_id.clone(),
-                snapshot.incarnation.clone(),
-                snapshot.user_id.clone(),
-                "joined@example.test".into(),
-                "Joined Create Vault".into(),
-                server_url,
-                None,
-                None,
-                "A3".into(),
-                1_777_500_000_000,
-                1_777_500_000_000,
-                true,
-                bittery_crypto_core::current_kdf_profile(),
-            )?)
-            .await?;
-        self.platform_storage
-            .store_current_session(&CurrentSessionDocument::new(
-                account_id.clone(),
-                snapshot.incarnation.clone(),
-                "joined-session-token".into(),
-                Some("joined-session".into()),
-                4_102_444_800_000,
-                Some(4_102_444_800_000),
-                "joined-encrypted-private-key".into(),
-            )?)
-            .await?;
-        self.live_master_unlock_keys
-            .lock()
-            .expect("live master unlock key lock poisoned")
-            .insert(
-                (account_id.clone(), snapshot.incarnation.clone()),
-                LiveMasterUnlockKey::with_private_key(
-                    Zeroizing::new(TEST_MASTER_UNLOCK_KEY),
-                    Some(crate::test_fixtures::encrypted_private_key().to_owned()),
-                ),
-            );
-        self.account_access
-            .lock()
-            .expect("Account access lock poisoned")
-            .insert(account_id.clone(), AccountAccessState::Unlocked);
-        self.account_lock_epochs
-            .lock()
-            .expect("Account lock epoch lock poisoned")
-            .insert(account_id, snapshot.lock_epoch);
-        self.note_session_available(&AccountId::from("account-1"));
-        if second_account {
-            self.seed_attachment_upload_binding_test_account(
-                server_url_for_second_account,
-                "writable".into(),
-                true,
-            )
-            .await?;
-        }
-        // The joined fixture represents installed Accounts. Persist their catalog identities and
-        // use the same Device-key initialization owner before exercising locked recovery/restart.
-        let _catalog = self.catalog_transition.lock().await;
-        let catalog = self
-            .platform_storage
-            .load_device_catalog()
-            .await?
-            .unwrap_or(DeviceCatalogDocument::new(Vec::new())?);
-        let mut catalog_accounts = catalog.accounts.clone();
-        for id in [Some("account-1"), second_account.then_some("account-2")]
-            .into_iter()
-            .flatten()
-        {
-            let account = AccountId::from(id);
-            let snapshot = self.require_snapshot(&account)?;
-            let metadata = self
-                .platform_storage
-                .load_account_metadata(&account, &snapshot.incarnation)
-                .await?
-                .ok_or_else(|| {
-                    RuntimeError::new(
-                        RuntimeErrorCode::InvariantViolation,
-                        "joined fixture Account metadata is missing",
-                    )
-                })?;
-            self.account_display_identities
-                .lock()
-                .expect("Account display identity lock poisoned")
-                .insert(account.clone(), account_presentation(&metadata));
-            catalog_accounts.retain(|entry| entry.account_id != account);
-            catalog_accounts.push(DeviceCatalogAccount {
-                account_id: account,
-                active_incarnation: Some(snapshot.incarnation.clone()),
-                removal_pending: false,
-                pending_install: None,
-            });
-        }
-        self.platform_storage
-            .store_device_catalog(&catalog.with_accounts(catalog_accounts)?)
-            .await?;
-        Ok(())
-    }
-
-    fn clear_live_master_unlock_keys_for_account(&self, account_id: &AccountId) {
-        self.live_master_unlock_keys
-            .lock()
-            .expect("live master unlock key lock poisoned")
-            .retain(|(installed_account_id, _), _| installed_account_id != account_id);
-    }
-
-    fn identity(&self) -> usize {
-        std::ptr::from_ref(self).addr()
-    }
-
-    fn projection(&self, request: &ObservationRequest) -> Result<ProjectedDelivery, RuntimeError> {
-        let native = self.native_observation_guard();
-        let _publication = self.publication.lock().expect("publication lock poisoned");
-        self.projection_locked(request, &native)
-    }
-
-    fn projection_locked(
-        &self,
-        request: &ObservationRequest,
-        native: &native_authority::NativeObservationGuard<'_>,
-    ) -> Result<ProjectedDelivery, RuntimeError> {
-        match request {
-            ObservationRequest::VaultExport {
-                account_id,
-                vault_ids,
-            } => {
-                let mut delivery = self.projection_locked(
-                    &ObservationRequest::Items {
-                        account_id: account_id.clone(),
-                    },
-                    native,
-                )?;
-                let RuntimeProjection::Items(mut items) = delivery.projection else {
-                    unreachable!("Items observation returned another projection");
-                };
-                items
-                    .items
-                    .retain(|item| item.deleted_at.is_none() && vault_ids.contains(&item.vault_id));
-                items
-                    .vaults
-                    .retain(|vault| vault_ids.contains(&vault.vault_id));
-                let snapshot = self.require_snapshot(account_id)?;
-                let private_items = self.private_vault_export_items(&snapshot, &items)?;
-                delivery.projection =
-                    RuntimeProjection::VaultExport(crate::VaultExportProjection {
-                        account_id: items.account_id,
-                        replica_revision: items.replica_revision,
-                        items: private_items,
-                        vaults: items.vaults,
-                    });
-                Ok(delivery)
-            }
-            ObservationRequest::TravelMode { account_id } => {
-                let state = self.require_snapshot(account_id)?;
-                Ok(ProjectedDelivery {
-                    projection: RuntimeProjection::TravelMode(crate::TravelModeProjection {
-                        account_id: account_id.clone(),
-                        revision: self.device_revision.load(Ordering::SeqCst),
-                        enforcement: travel_commands::travel_enforcement(&state),
-                        last_verified_policy: state
-                            .travel_policy
-                            .as_ref()
-                            .map(travel_commands::policy_projection),
-                    }),
-                    generation: None,
-                    tokens: vec![],
-                })
-            }
-            ObservationRequest::WritableVaultCatalog => {
-                let access = self
-                    .account_access
-                    .lock()
-                    .expect("Account access lock poisoned")
-                    .clone();
-                let mut vaults = Vec::new();
-                let mut tokens = Vec::new();
-                let mut snapshots = self.replica.snapshots();
-                snapshots
-                    .sort_by(|left, right| left.account_id.as_str().cmp(right.account_id.as_str()));
-                for snapshot in snapshots {
-                    if access.get(&snapshot.account_id) != Some(&AccountAccessState::Unlocked)
-                        || self.account_teardown_is_pending(&snapshot.account_id)
-                    {
-                        continue;
-                    }
-                    tokens.push(self.delivery_token(
-                        &snapshot,
-                        &DeliveryGeneration {
-                            incarnation: snapshot.incarnation.clone(),
-                            epoch: snapshot.lock_epoch,
-                        },
-                    ));
-                    vaults.extend(visible_vaults(&snapshot).into_iter().filter_map(|vault| {
-                        (vault.role != VaultProjectionRole::ReadOnly).then_some(
-                            WritableVaultProjection {
-                                account_id: snapshot.account_id.clone(),
-                                vault_id: vault.vault_id,
-                                name: vault.name,
-                                vault_type: vault.vault_type,
-                                icon: vault.icon,
-                                image_url: vault.image_url,
-                                role: vault.role,
-                            },
-                        )
-                    }));
-                }
-                vaults.sort_by(|left, right| {
-                    left.account_id
-                        .as_str()
-                        .cmp(right.account_id.as_str())
-                        .then_with(|| left.vault_id.cmp(&right.vault_id))
-                });
-                Ok(ProjectedDelivery {
-                    projection: RuntimeProjection::WritableVaultCatalog(
-                        WritableVaultCatalogProjection {
-                            revision: self.device_revision.load(Ordering::SeqCst),
-                            vaults,
-                        },
-                    ),
-                    generation: None,
-                    tokens,
-                })
-            }
-            ObservationRequest::Operations { account_id } => {
-                let snapshot = self.require_snapshot(account_id)?;
-                let mut operations: Vec<_> = snapshot
-                    .operations
-                    .values()
-                    .flat_map(|operation| shown_operations(operation))
-                    .collect();
-                // The Server has these, so their rows are gone. A host may still wait for one.
-                operations.extend(snapshot.applied.iter().map(|applied| {
-                    crate::OperationProjection {
-                        operation_id: applied.given_id.clone(),
-                        kind: applied.kind.into(),
-                        resolution: crate::OperationResolution::Applied,
-                        imported_count: applied.imported_count,
-                        rejection_code: None,
-                    }
-                }));
-                operations.sort_by(|left, right| left.operation_id.cmp(&right.operation_id));
-                Ok(ProjectedDelivery {
-                    projection: RuntimeProjection::Operations(crate::OperationsProjection {
-                        account_id: account_id.clone(),
-                        replica_revision: snapshot.revision,
-                        operations,
-                    }),
-                    generation: None,
-                    tokens: vec![],
-                })
-            }
-            ObservationRequest::Items { account_id } => {
-                let snapshot = self.replica.snapshot(account_id).ok_or_else(|| {
-                    RuntimeError::new(RuntimeErrorCode::AccountMissing, "account is not installed")
-                })?;
-                if self
-                    .account_access
-                    .lock()
-                    .expect("Account access lock poisoned")
-                    .get(account_id)
-                    != Some(&AccountAccessState::Unlocked)
-                {
-                    return Err(RuntimeError::new(
-                        RuntimeErrorCode::AuthenticationRequired,
-                        "the selected Account is signed out or locked",
-                    ));
-                }
-                let epoch = *self
-                    .account_lock_epochs
-                    .lock()
-                    .expect("Account lock epoch lock poisoned")
-                    .get(account_id)
-                    .unwrap_or(&0);
-                let generation = DeliveryGeneration {
-                    incarnation: snapshot.incarnation.clone(),
-                    epoch,
-                };
-                let token = self.delivery_token(&snapshot, &generation);
-                let mut shown = self
-                    .unlocked_items
-                    .lock()
-                    .expect("unlocked projection lock poisoned")
-                    .get(account_id)
-                    .cloned()
-                    .unwrap_or_default();
-                // The plaintext may be one change behind. The frame says which state it shows, and
-                // nothing of a Vault that is gone meanwhile.
-                shown
-                    .items
-                    .retain(|item| snapshot.vaults.contains_key(&item.vault_id));
-                shown
-                    .unreadable
-                    .retain(|item| snapshot.vaults.contains_key(&item.vault_id));
-                let state = shown.state.unwrap_or_else(|| snapshot.clone());
-                let mut vaults = visible_vaults(&state);
-                vaults.retain(|vault| snapshot.vaults.contains_key(&vault.vault_id));
-                Ok(ProjectedDelivery {
-                    projection: RuntimeProjection::Items(ItemsProjection {
-                        account_id: account_id.clone(),
-                        replica_revision: state.revision,
-                        items: shown.items,
-                        unreadable: shown.unreadable,
-                        unsaved: shown.unsaved,
-                        vaults,
-                    }),
-                    generation: Some(generation),
-                    tokens: vec![token],
-                })
-            }
-            ObservationRequest::RuntimeStatus { account_id } => {
-                let recovery = self
-                    .recovery_accounts
-                    .lock()
-                    .expect("recovery Account lock poisoned")
-                    .clone();
-                let snapshots = match account_id {
-                    Some(account_id) => self.replica.snapshot(account_id).into_iter().collect(),
-                    None => self.replica.snapshots(),
-                };
-                let mut accounts: Vec<_> = snapshots
-                    .into_iter()
-                    .map(|value| {
-                        let access = self
-                            .account_access
-                            .lock()
-                            .expect("Account access lock poisoned")
-                            .get(&value.account_id)
-                            .copied()
-                            .unwrap_or(AccountAccessState::SignedOut);
-                        let presentation = self
-                            .account_display_identities
-                            .lock()
-                            .expect("Account display identity lock poisoned")
-                            .get(&value.account_id)
-                            .cloned();
-                        AccountStatus {
-                            unlock_capabilities: native.unlock_capabilities(
-                                presentation.as_ref(),
-                                &value.user_id,
-                                access,
-                            ),
-                            access,
-                            display_identity: presentation
-                                .map(|presentation| presentation.identity),
-                            waiting_reason: self
-                                .waiting_reasons
-                                .lock()
-                                .expect("waiting reason lock poisoned")
-                                .get(&value.account_id)
-                                .copied(),
-                            account_id: value.account_id.clone(),
-                            replica_revision: value.revision,
-                            lost_changes: value.lost_changes,
-                            unsaved_changes: u32::try_from(value.unsaved().count())
-                                .unwrap_or(u32::MAX),
-                        }
-                    })
-                    .collect();
-                let visible: HashSet<_> = accounts
-                    .iter()
-                    .map(|status| status.account_id.clone())
-                    .collect();
-                accounts.extend(
-                    recovery
-                        .into_iter()
-                        .filter(|(recovery_account_id, _)| {
-                            account_id
-                                .as_ref()
-                                .is_none_or(|requested| requested == recovery_account_id)
-                                && !visible.contains(recovery_account_id)
-                        })
-                        .map(|(account_id, recovery)| AccountStatus {
-                            account_id,
-                            replica_revision: recovery.replica_revision,
-                            access: AccountAccessState::SignedOut,
-                            unlock_capabilities: AccountUnlockCapabilities::default(),
-                            display_identity: None,
-                            waiting_reason: None,
-                            lost_changes: 0,
-                            unsaved_changes: 0,
-                        }),
-                );
-                if let Some(requested) = account_id {
-                    if accounts.is_empty() {
-                        return Err(RuntimeError::new(
-                            RuntimeErrorCode::AccountMissing,
-                            "account is not installed",
-                        ));
-                    }
-                    debug_assert!(accounts
-                        .iter()
-                        .all(|status| &status.account_id == requested));
-                }
-                accounts.sort_by(|a, b| a.account_id.as_str().cmp(b.account_id.as_str()));
-                let revision = self.device_revision.load(Ordering::SeqCst);
-                Ok(ProjectedDelivery {
-                    projection: RuntimeProjection::RuntimeStatus(RuntimeStatusProjection {
-                        account_id: account_id.clone(),
-                        revision,
-                        accounts,
-                        closed: self.is_closed(),
-                    }),
-                    generation: None,
-                    tokens: vec![],
-                })
-            }
-        }
-    }
-
     fn ensure_open(&self) -> Result<(), RuntimeError> {
         self.ensure_not_closed()?;
         if !self.ready.load(Ordering::SeqCst) {
-            Err(RuntimeError::new(
-                RuntimeErrorCode::InvariantViolation,
+            return Err(startup_invariant(
                 "Runtime must finish opening before it accepts work",
-            ))
-        } else {
-            Ok(())
+            ));
         }
+        Ok(())
     }
 
     fn ensure_not_closed(&self) -> Result<(), RuntimeError> {
         if self.is_closed() {
-            Err(RuntimeError::new(
+            return Err(RuntimeError::new(
                 RuntimeErrorCode::RuntimeClosed,
                 "Runtime has been closed",
-            ))
-        } else {
-            Ok(())
+            ));
         }
+        Ok(())
     }
 }
 
-fn reconcile_catalog_account(
-    account: &DeviceCatalogAccount,
-    snapshot: Option<&AccountState>,
-) -> Result<
-    (
-        Option<crate::protocol::Incarnation>,
-        Option<crate::protocol::Incarnation>,
-    ),
-    RuntimeError,
-> {
-    if snapshot.is_none() && account.active_incarnation.is_some() {
-        return Err(crate::replica::unreadable_local_data());
-    }
-    let Some(pending) = &account.pending_install else {
-        let active = account
-            .active_incarnation
-            .clone()
-            .ok_or_else(|| startup_invariant("catalog Account has no active incarnation"))?;
-        if snapshot.is_none_or(|snapshot| snapshot.incarnation != active) {
-            return Err(crate::replica::unreadable_local_data());
-        }
-        return Ok((Some(active), None));
-    };
-
-    match snapshot.map(|snapshot| &snapshot.incarnation) {
-        Some(head) if head == &pending.incarnation => Ok((
-            Some(pending.incarnation.clone()),
-            account.active_incarnation.clone(),
-        )),
-        Some(head) if Some(head) == account.active_incarnation.as_ref() => Ok((
-            account.active_incarnation.clone(),
-            Some(pending.incarnation.clone()),
-        )),
-        None if account.active_incarnation.is_none() => {
-            Ok((None, Some(pending.incarnation.clone())))
-        }
-        _ => Err(crate::replica::unreadable_local_data()),
-    }
+/// What a host gets, and the lifetimes that have to last until it has it.
+struct Answer {
+    outcome: Result<RuntimeResponse, RuntimeError>,
+    belongs_to: Vec<Alive>,
 }
 
-fn stage_catalog_install(
-    catalog: &DeviceCatalogDocument,
-    account_id: AccountId,
-    incarnation: crate::protocol::Incarnation,
-    expected_active_incarnation: Option<crate::protocol::Incarnation>,
-) -> Result<DeviceCatalogDocument, RuntimeError> {
-    let mut accounts = catalog.accounts.clone();
-    let pending = PendingAccountInstallIntent {
-        incarnation,
-        expected_active_incarnation: expected_active_incarnation.clone(),
-    };
-    match accounts
-        .iter_mut()
-        .find(|account| account.account_id == account_id)
-    {
-        Some(account) => {
-            if account.active_incarnation != expected_active_incarnation
-                || account.pending_install.is_some()
-            {
-                return Err(startup_invariant(
-                    "catalog Account changed while staging installation",
-                ));
-            }
-            account.pending_install = Some(pending);
+impl From<Result<RuntimeResponse, RuntimeError>> for Answer {
+    fn from(outcome: Result<RuntimeResponse, RuntimeError>) -> Self {
+        Self {
+            outcome,
+            belongs_to: Vec::new(),
         }
-        None => accounts.push(DeviceCatalogAccount {
-            account_id,
-            active_incarnation: None,
-            removal_pending: false,
-            pending_install: Some(pending),
-        }),
     }
-    catalog.with_accounts(accounts)
-}
-
-fn promote_catalog_install(
-    staged: &DeviceCatalogDocument,
-    account_id: &AccountId,
-    incarnation: &crate::protocol::Incarnation,
-) -> Result<DeviceCatalogDocument, RuntimeError> {
-    let mut accounts = staged.accounts.clone();
-    let account = accounts
-        .iter_mut()
-        .find(|account| &account.account_id == account_id)
-        .ok_or_else(|| startup_invariant("staged catalog Account disappeared"))?;
-    if account
-        .pending_install
-        .as_ref()
-        .is_none_or(|pending| &pending.incarnation != incarnation)
-    {
-        return Err(startup_invariant(
-            "staged catalog Account has another pending incarnation",
-        ));
-    }
-    account.active_incarnation = Some(incarnation.clone());
-    account.pending_install = None;
-    staged.with_accounts(accounts)
 }
 
 fn account_presentation(
     metadata: &crate::platform_storage::AccountMetadataDocument,
-) -> AccountPresentation {
-    AccountPresentation {
-        identity: AccountDisplayIdentity {
-            email: metadata.email.clone(),
-            name: metadata.name.clone(),
-            team_name: metadata.team_name.clone(),
-            team_avatar_url: metadata.team_avatar_url.clone(),
-            server_url: metadata.normalized_server_url.clone(),
-            secret_key_hint: metadata.secret_key_hint.clone(),
-        },
-        native_only: metadata.native_only,
+) -> AccountDisplayIdentity {
+    AccountDisplayIdentity {
+        email: metadata.email.clone(),
+        name: metadata.name.clone(),
+        team_name: metadata.team_name.clone(),
+        team_avatar_url: metadata.team_avatar_url.clone(),
+        server_url: metadata.normalized_server_url.clone(),
+        secret_key_hint: metadata.secret_key_hint.clone(),
     }
-}
-
-fn finish_generation_fence(token: Option<Arc<DeliveryToken>>) {
-    if let Some(token) = token {
-        token.wait_for_other_threads();
-    }
-}
-
-/// In the spelling of the Server, which hosts turn into words.
-fn spelled(code: crate::replica::RejectionCode) -> String {
-    let code = serde_json::to_value(code).ok();
-    let code = code.as_ref().and_then(|code| code.as_str());
-    code.unwrap_or_default().to_owned()
-}
-
-/// One answer for every identity that a host was given.
-fn shown_operations(operation: &OperationRecord) -> Vec<crate::OperationProjection> {
-    let shown = shown_operation(operation);
-    let others = operation.stands_for.iter().map(|given_id| {
-        let operation_id = given_id.clone();
-        crate::OperationProjection {
-            operation_id,
-            ..shown.clone()
-        }
-    });
-    others.chain([shown.clone()]).collect()
-}
-
-fn shown_operation(operation: &OperationRecord) -> crate::OperationProjection {
-    crate::OperationProjection {
-        operation_id: operation.given_id().to_owned(),
-        kind: operation.kind.into(),
-        resolution: match operation.rejected {
-            None => crate::OperationResolution::Pending,
-            Some(_) => crate::OperationResolution::Rejected,
-        },
-        imported_count: None,
-        rejection_code: operation.rejected.map(spelled),
-    }
-}
-
-/// The Vaults of an Account, in the order a host can rely on. Their names were never ciphertext.
-fn visible_vaults(state: &AccountState) -> Vec<VaultProjection> {
-    let vaults = state.vaults.values();
-    vaults
-        .map(|vault| VaultProjection {
-            vault_id: vault.id.clone(),
-            name: vault.name.clone(),
-            vault_type: match vault.vault_type {
-                AuthorityVaultType::Personal => VaultProjectionType::Personal,
-                AuthorityVaultType::Team => VaultProjectionType::Team,
-            },
-            icon: vault.icon.clone(),
-            image_url: vault.image_url.clone(),
-            key_rotation_due: vault.key_rotation_due,
-            unconfirmed_key_id: (!state.is_key_confirmed(vault)).then(|| vault.key_id()),
-            role: match vault.role {
-                AuthorityVaultRole::Owner => VaultProjectionRole::Owner,
-                AuthorityVaultRole::Admin => VaultProjectionRole::Admin,
-                AuthorityVaultRole::Member => VaultProjectionRole::Member,
-                AuthorityVaultRole::ReadOnly => VaultProjectionRole::ReadOnly,
-            },
-        })
-        .collect()
 }
 
 fn startup_invariant(message: impl Into<String>) -> RuntimeError {
     RuntimeError::new(RuntimeErrorCode::InvariantViolation, message)
 }
-
-fn quick_unlock_material_required() -> RuntimeError {
-    RuntimeError::new(
-        RuntimeErrorCode::AuthenticationRequired,
-        "Stored Quick Unlock material is unavailable",
-    )
-}
-
-pub struct ObservationHandle {
-    id: u64,
-    runtime: Weak<Runtime>,
-    subscription: Arc<Subscription>,
-    closed: AtomicBool,
-}
-
-impl ObservationHandle {
-    pub fn close(&self) {
-        if self.closed.swap(true, Ordering::SeqCst) {
-            return;
-        }
-        if let Some(runtime) = self.runtime.upgrade() {
-            runtime
-                .observers
-                .lock()
-                .expect("observer lock poisoned")
-                .remove(&self.id);
-        }
-        self.subscription.close();
-        self.subscription.close_vault_export();
-    }
-}
-
-impl Drop for ObservationHandle {
-    fn drop(&mut self) {
-        self.close();
-    }
-}
-
-#[cfg(test)]
-mod startup_tests;
-
-mod vault_export;
-
-#[cfg(test)]
-mod authenticated_installation_tests;

@@ -388,12 +388,13 @@ async fn remove_member(
         &request.session.user_id,
         team::RemoveTeamMemberInput {
             team_id,
-            user_id,
+            user_id: user_id.clone(),
             client_id: request.effective_client_id(),
         },
     )
     .await
     .notify_sync(&state)?;
+    state.notify_sessions_ended(&user_id);
     Ok(Json(RemoveTeamMemberResponse { shared_vault_ids }))
 }
 

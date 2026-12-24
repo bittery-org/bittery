@@ -1,1543 +1,281 @@
-use super::{shared_vault::items, *};
+//! Unlocking with a fingerprint or a face. The host only shows the prompt, and Core decides the rest.
+use super::test_runtime::*;
+use super::test_server::*;
+use super::*;
+use crate::{BiometricFailure, BiometricHardware};
 
-#[tokio::test]
-async fn biometric_capability_is_unavailable_until_a_host_installs_it() {
-    let (runtime, _, _) = routing_harness(Arc::new(UnusedHttp)).await;
-    let response = runtime
-        .request(
-            RuntimeRequest::BiometricAvailability {
-                account_ids: Vec::new(),
-            },
-            RequestCancellation::new(),
-        )
-        .await
-        .unwrap();
-    let RuntimeResponse::BiometricAvailability {
-        hardware, accounts, ..
-    } = response
-    else {
-        panic!("Expected biometric availability");
-    };
-    assert!(!hardware.has_hardware);
-    assert!(!hardware.is_enrolled);
-    assert!(accounts.is_empty());
-}
+const HOME: &str = "vault-home";
+const DAY: u64 = 24 * 3_600_000;
 
-struct TestBiometry {
+/// A sensor, and a person who takes as long as the test says.
+struct Sensor {
     prompts: AtomicU64,
-}
-#[async_trait]
-impl crate::BiometricPort for TestBiometry {
-    async fn hardware(&self) -> Result<crate::BiometricHardware, RuntimeError> {
-        Ok(crate::BiometricHardware {
-            has_hardware: true,
-            is_enrolled: true,
-            kind: Some(crate::BiometricKind::Fingerprint),
-        })
-    }
-    async fn authenticate(&self, _: &str, _: RequestCancellation) -> crate::BiometricPromptResult {
-        self.prompts.fetch_add(1, Ordering::SeqCst);
-        crate::BiometricPromptResult::Authenticated
-    }
-}
-#[derive(Default)]
-struct OfflineTravel {
-    strict: AtomicBool,
-    responses: Mutex<VecDeque<String>>,
-}
-#[async_trait]
-impl SerializedHttpExecutor for OfflineTravel {
-    fn cancel(&self, _: &str) {}
-    async fn invoke(&self, request: zeroize::Zeroizing<String>) -> Result<String, RuntimeError> {
-        let request: Value = serde_json::from_str(&request).unwrap();
-        if self.strict.load(Ordering::SeqCst) {
-            assert_eq!(
-                request["method"], "GET",
-                "biometrics must not create or refresh a Session"
-            );
-            let url = request["url"].as_str().unwrap();
-            assert!(url.ends_with("/travel-mode"));
-        }
-        Ok(self
-            .responses
-            .lock()
-            .unwrap()
-            .pop_front()
-            .unwrap_or_else(|| json!({ "type": "networkFailure" }).to_string()))
-    }
-}
-async fn biometric_harness() -> (Arc<Runtime>, Arc<InstallationPlatform>, Arc<TestBiometry>) {
-    biometric_harness_with_http(Arc::new(OfflineTravel::default())).await
-}
-// Device setup discloses credentials and requires verified admission. Keep the ordinary
-// biometric fixture offline: local unlock itself does not require a new Server Session.
-async fn device_setup_harness() -> (Arc<Runtime>, Arc<InstallationPlatform>, Arc<TestBiometry>) {
-    let http = Arc::new(OfflineTravel::default());
-    let setup = biometric_harness_with_http(http.clone()).await;
-    http.responses.lock().unwrap().push_back(routing_completed(
-        200,
-        json!({
-            "enabled": false, "hiddenVaultIds": [], "enabledAt": null,
-            "updatedAt": "2023-11-14T22:13:20Z"
-        }),
-    ));
-    let verified = setup
-        .0
-        .request(
-            RuntimeRequest::RefreshTravelMode {
-                account_id: "account-1".into(),
-            },
-            RequestCancellation::new(),
-        )
-        .await
-        .unwrap();
-    assert!(matches!(verified, RuntimeResponse::TravelMode {
-        result: crate::TravelModeCommandResult::Confirmed { policy, .. }, ..
-    } if !policy.enabled));
-    assert!(http.responses.lock().unwrap().is_empty());
-    setup
-}
-async fn biometric_harness_with_http(
-    http: Arc<OfflineTravel>,
-) -> (Arc<Runtime>, Arc<InstallationPlatform>, Arc<TestBiometry>) {
-    biometric_harness_with_clock(http, Arc::new(FixedClock(NOW_MS))).await
-}
-async fn biometric_harness_with_clock(
-    http: Arc<OfflineTravel>,
-    clock: Arc<dyn Clock>,
-) -> (Arc<Runtime>, Arc<InstallationPlatform>, Arc<TestBiometry>) {
-    biometric_harness_with_platform(http, clock, ClientPlatform::Desktop).await
-}
-async fn biometric_harness_with_platform(
-    http: Arc<OfflineTravel>,
-    clock: Arc<dyn Clock>,
-    platform_kind: ClientPlatform,
-) -> (Arc<Runtime>, Arc<InstallationPlatform>, Arc<TestBiometry>) {
-    let events = Arc::new(Mutex::new(Vec::new()));
-    let replica = Arc::new(InstallationReplica::new(events.clone()));
-    let platform = Arc::new(InstallationPlatform {
-        events,
-        ..InstallationPlatform::default()
-    });
-    let runtime = Runtime::with_test_dispatch_environment(
-        replica,
-        platform.clone(),
-        http.clone(),
-        AuthClientConfig::new("biometry-test".into(), platform_kind, "test".into()).unwrap(),
-        clock,
-        Arc::new(SystemDeviceTimer),
-    );
-    runtime.open().await.unwrap();
-    install(
-        &runtime,
-        "user-1",
-        &FixedEntropy::new(&["account-1", "incarnation-1"]),
-    )
-    .await
-    .unwrap();
-    http.strict.store(true, Ordering::SeqCst);
-    let port = Arc::new(TestBiometry {
-        prompts: AtomicU64::new(0),
-    });
-    runtime.install_biometric_port(port.clone());
-    (runtime, platform, port)
-}
-async fn biometric_request(runtime: &Runtime, request: RuntimeRequest) -> RuntimeResponse {
-    runtime
-        .request(request, RequestCancellation::new())
-        .await
-        .unwrap()
-}
-#[tokio::test]
-async fn biometric_unlock_reuses_retained_session_and_does_not_record_password_entry() {
-    let (runtime, platform, port) = biometric_harness().await;
-    biometric_request(
-        &runtime,
-        RuntimeRequest::SetBiometricEnabled {
-            account_id: "account-1".into(),
-            enabled: true,
-        },
-    )
-    .await;
-    biometric_request(
-        &runtime,
-        RuntimeRequest::Lock {
-            account_id: "account-1".into(),
-        },
-    )
-    .await;
-    let before = platform.values.lock().unwrap().clone();
-    let response = biometric_request(
-        &runtime,
-        RuntimeRequest::BiometricUnlock {
-            account_id: "account-1".into(),
-            prompt_message: "Unlock Bittery".into(),
-        },
-    )
-    .await;
-    let RuntimeResponse::BiometricUnlock { accounts } = response else {
-        panic!("Expected biometric result")
-    };
-    assert_eq!(accounts[0].failure, None);
-    assert_eq!(port.prompts.load(Ordering::SeqCst), 1);
-    assert_eq!(
-        runtime_status(&runtime).accounts[0].access,
-        AccountAccessState::Unlocked
-    );
-    assert_eq!(
-        *platform.values.lock().unwrap(),
-        before,
-        "Local release must not rewrite retained credentials or password-entry evidence"
-    );
-}
-/// The documents on this Device that hold the master unlock key or a key that opens it.
-fn stored_key_copies(platform: &InstallationPlatform) -> Vec<String> {
-    platform
-        .values
-        .lock()
-        .unwrap()
-        .iter()
-        .filter(|(_, value)| {
-            value.contains("encryptedMasterUnlockKey") || value.contains("deviceKey")
-        })
-        .map(|((_, key), _)| key.rsplit(':').next().unwrap().to_owned())
-        .collect()
+    shown: Mutex<Option<RequestCancellation>>,
+    answer: Mutex<BiometricPromptResult>,
+    person: tokio::sync::Semaphore,
 }
 
-async fn set_biometric_enabled(
-    runtime: &Runtime,
-    enabled: bool,
-) -> Result<RuntimeResponse, RuntimeError> {
-    runtime
-        .request(
-            RuntimeRequest::SetBiometricEnabled {
-                account_id: "account-1".into(),
-                enabled,
-            },
-            RequestCancellation::new(),
-        )
-        .await
-}
-
-#[tokio::test]
-async fn a_device_stores_the_wrapped_master_unlock_key_only_while_biometric_unlock_is_on() {
-    let account_id = || AccountId::from("account-1");
-    for turn_off in [
-        RuntimeRequest::SetBiometricEnabled {
-            account_id: account_id(),
-            enabled: false,
-        },
-        RuntimeRequest::SignOut {
-            account_id: account_id(),
-        },
-        RuntimeRequest::RemoveAccount {
-            account_id: account_id(),
-        },
-        RuntimeRequest::Wipe,
-    ] {
-        let (runtime, platform, _) = biometric_harness().await;
-        crate::runtime::teardown_tests::install_empty_cleanup_ports(&runtime);
-        platform
-            .allow_teardown_prefixes
-            .store(true, Ordering::SeqCst);
-        assert!(stored_key_copies(&platform).is_empty());
-
-        set_biometric_enabled(&runtime, true).await.unwrap();
-        assert_eq!(stored_key_copies(&platform), ["biometric-unlock"]);
-
-        biometric_request(&runtime, turn_off.clone()).await;
-        assert!(stored_key_copies(&platform).is_empty(), "{turn_off:?}");
-    }
-}
-
-#[tokio::test]
-async fn biometric_unlock_can_only_be_turned_on_for_an_unlocked_account() {
-    let (runtime, platform, _) = biometric_harness().await;
-    biometric_request(
-        &runtime,
-        RuntimeRequest::Lock {
-            account_id: "account-1".into(),
-        },
-    )
-    .await;
-    let error = set_biometric_enabled(&runtime, true).await.unwrap_err();
-    assert_eq!(error.code, RuntimeErrorCode::AuthenticationRequired);
-    assert!(stored_key_copies(&platform).is_empty());
-}
-
-/// Another Device changed the master password. This one still has the Vault keys and the biometric copy
-/// of the old master unlock key, and its Secret Key is still right.
-#[tokio::test]
-async fn quick_unlock_after_a_change_on_another_device_opens_the_items_again() {
-    const OLD_MASTER_UNLOCK_KEY: [u8; 32] = [0x11; 32];
-    let http = Arc::new(RoutingAuthHttp::new(
-        current_kdf_profile(),
-        RoutingAuthBehavior::Success,
-        None,
-    ));
-    let vault_key = [23; 32];
-    let (_, item) = sealed_login_item_with_key("item-1", "Bank", "item-secret", &vault_key);
-    let mut old_item = item.clone();
-    old_item["vault"]["encryptedVaultKey"] = json!(encrypt_vault_key_with_muk(
-        &vault_key,
-        &OLD_MASTER_UNLOCK_KEY,
-        &VaultKeyWrapContext::new("vault-1", "user-1", 1),
-    )
-    .unwrap());
-    let page = |item: &Value| {
-        json!({
-            "hasMore": false, "items": [item], "nextCursor": null,
-            "syncCursor": { "id": "cursor-1" }
-        })
-    };
-    *http.bootstrap_pages.lock().unwrap() = vec![page(&old_item), page(&item)];
-    let (runtime, _, platform) = routing_harness(http).await;
-    runtime.install_biometric_port(Arc::new(TestBiometry {
-        prompts: AtomicU64::new(0),
-    }));
-    let mut before = verified_with_derived_muk();
-    before.master_unlock_key = Zeroizing::new(OLD_MASTER_UNLOCK_KEY);
-    before.travel_mode.enabled = false;
-    before.travel_mode.enabled_at = None;
-    before.travel_mode.hidden_vault_ids.clear();
-    runtime
-        .install_verified_authentication_with(
-            before,
-            evidence(),
-            &FixedClock(NOW_MS),
-            &FixedEntropy::new(&["account-1", "generation-1"]),
-        )
-        .await
-        .unwrap();
-    let account_id = AccountId::from("account-1");
-    assert_eq!(items(&runtime, &account_id).len(), 1);
-    set_biometric_enabled(&runtime, true).await.unwrap();
-    runtime.mark_account_locked(&account_id).await.unwrap();
-
-    runtime
-        .request(
-            quick_unlock_request("account-1"),
-            RequestCancellation::new(),
-        )
-        .await
-        .unwrap();
-
-    assert_eq!(items(&runtime, &account_id).len(), 1);
-    assert_eq!(stored_key_copies(&platform), ["biometric-unlock"]);
-    let stored = runtime
-        .platform_storage
-        .load_biometric_unlock(&account_id, &"generation-1".into())
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(
-        *crate::authentication_installation::unwrap_master_unlock_key(
-            &stored.encrypted_master_unlock_key,
-            &stored.device_key,
-        )
-        .unwrap(),
-        fixture_keys(NORMALIZED_EMAIL, &current_kdf_profile()).master_unlock_key
-    );
-}
-
-#[tokio::test]
-async fn biometric_reentry_zero_requires_password_without_prompt() {
-    let (runtime, _, port) = biometric_harness().await;
-    biometric_request(
-        &runtime,
-        RuntimeRequest::SetBiometricEnabled {
-            account_id: "account-1".into(),
-            enabled: true,
-        },
-    )
-    .await;
-    biometric_request(
-        &runtime,
-        RuntimeRequest::SetMasterPasswordReentryPeriod { period_ms: 0 },
-    )
-    .await;
-    biometric_request(
-        &runtime,
-        RuntimeRequest::Lock {
-            account_id: "account-1".into(),
-        },
-    )
-    .await;
-    let response = biometric_request(
-        &runtime,
-        RuntimeRequest::BiometricUnlock {
-            account_id: "account-1".into(),
-            prompt_message: "Unlock".into(),
-        },
-    )
-    .await;
-    let RuntimeResponse::BiometricUnlock { accounts } = response else {
-        panic!("Expected biometric result")
-    };
-    assert_eq!(
-        accounts[0].failure,
-        Some(crate::BiometricFailure::PasswordRequired)
-    );
-    assert_eq!(port.prompts.load(Ordering::SeqCst), 0);
-}
-
-#[tokio::test]
-async fn biometric_expired_session_requires_password_without_prompt_or_http() {
-    let (runtime, _, port) = biometric_harness().await;
-    biometric_request(
-        &runtime,
-        RuntimeRequest::SetBiometricEnabled {
-            account_id: "account-1".into(),
-            enabled: true,
-        },
-    )
-    .await;
-    let mut session = runtime
-        .platform_storage
-        .load_current_session(&"account-1".into(), &"incarnation-1".into())
-        .await
-        .unwrap()
-        .unwrap();
-    session.expires_at_ms = NOW_MS;
-    runtime
-        .platform_storage
-        .store_current_session(&session)
-        .await
-        .unwrap();
-    biometric_request(
-        &runtime,
-        RuntimeRequest::Lock {
-            account_id: "account-1".into(),
-        },
-    )
-    .await;
-    let RuntimeResponse::BiometricUnlock { accounts } = biometric_request(
-        &runtime,
-        RuntimeRequest::BiometricUnlock {
-            account_id: "account-1".into(),
-            prompt_message: "Unlock".into(),
-        },
-    )
-    .await
-    else {
-        panic!("Expected biometric result")
-    };
-    assert_eq!(
-        accounts[0].failure,
-        Some(crate::BiometricFailure::PasswordRequired)
-    );
-    assert_eq!(port.prompts.load(Ordering::SeqCst), 0);
-    assert_eq!(
-        runtime_status(&runtime).accounts[0].access,
-        AccountAccessState::Locked
-    );
-}
-
-#[tokio::test]
-async fn biometric_grace_is_retired_by_lock_and_explicit_multiple_unlock_always_prompts() {
-    let (runtime, _, port) = biometric_harness().await;
-    biometric_request(
-        &runtime,
-        RuntimeRequest::SetBiometricEnabled {
-            account_id: "account-1".into(),
-            enabled: true,
-        },
-    )
-    .await;
-    for _ in 0..2 {
-        let RuntimeResponse::BiometricUnlock { accounts } = biometric_request(
-            &runtime,
-            RuntimeRequest::BiometricUnlock {
-                account_id: "account-1".into(),
-                prompt_message: "Unlock".into(),
-            },
-        )
-        .await
-        else {
-            panic!("Expected result")
-        };
-        assert_eq!(accounts[0].failure, None);
-    }
-    assert_eq!(port.prompts.load(Ordering::SeqCst), 1);
-    let RuntimeResponse::BiometricUnlock { accounts } = biometric_request(
-        &runtime,
-        RuntimeRequest::BiometricUnlockAccounts {
-            account_ids: vec!["account-1".into(), "missing".into(), "account-1".into()],
-            prompt_message: "Unlock accounts".into(),
-        },
-    )
-    .await
-    else {
-        panic!("Expected result")
-    };
-    assert_eq!(accounts.len(), 2);
-    assert_eq!(accounts[0].failure, None);
-    assert_eq!(
-        accounts[1].failure,
-        Some(crate::BiometricFailure::AccountChanged)
-    );
-    assert_eq!(port.prompts.load(Ordering::SeqCst), 2);
-    biometric_request(
-        &runtime,
-        RuntimeRequest::Lock {
-            account_id: "account-1".into(),
-        },
-    )
-    .await;
-    biometric_request(
-        &runtime,
-        RuntimeRequest::BiometricUnlock {
-            account_id: "account-1".into(),
-            prompt_message: "Unlock".into(),
-        },
-    )
-    .await;
-    assert_eq!(port.prompts.load(Ordering::SeqCst), 3);
-}
-
-struct PendingBiometry {
-    reached: tokio::sync::Notify,
-    release: tokio::sync::Notify,
-    cancellation: Mutex<Option<RequestCancellation>>,
-}
-#[async_trait]
-impl crate::BiometricPort for PendingBiometry {
-    async fn hardware(&self) -> Result<crate::BiometricHardware, RuntimeError> {
-        Ok(crate::BiometricHardware {
+#[async_trait::async_trait]
+impl BiometricPort for Sensor {
+    async fn hardware(&self) -> Result<BiometricHardware, RuntimeError> {
+        Ok(BiometricHardware {
             has_hardware: true,
             is_enrolled: true,
             kind: None,
         })
     }
+
     async fn authenticate(
         &self,
         _: &str,
         cancellation: RequestCancellation,
-    ) -> crate::BiometricPromptResult {
-        *self.cancellation.lock().unwrap() = Some(cancellation);
-        self.reached.notify_one();
-        self.release.notified().await;
-        crate::BiometricPromptResult::Authenticated
+    ) -> BiometricPromptResult {
+        self.prompts.fetch_add(1, Ordering::SeqCst);
+        *self.shown.lock().unwrap() = Some(cancellation);
+        self.person.acquire().await.unwrap().forget();
+        *self.answer.lock().unwrap()
     }
 }
-#[tokio::test]
-async fn lock_cancels_pending_os_prompt_and_stale_success_cannot_install_keys() {
-    let (runtime, _, _) = biometric_harness().await;
-    let port = Arc::new(PendingBiometry {
-        reached: tokio::sync::Notify::new(),
-        release: tokio::sync::Notify::new(),
-        cancellation: Mutex::new(None),
+
+async fn device() -> (TestRuntime, Arc<Sensor>) {
+    let server = TestServer::new();
+    for vault_id in [HOME, "vault-work"] {
+        server.add_vault(vault_id, Holds::AsOwner);
+        server.add_item(vault_id, &format!("item-of-{vault_id}"), &login(vault_id));
+    }
+    let device = TestRuntime::start(&server).await;
+    let sensor = Arc::new(Sensor {
+        prompts: AtomicU64::new(0),
+        shown: Mutex::default(),
+        answer: Mutex::new(BiometricPromptResult::Authenticated),
+        person: tokio::sync::Semaphore::new(1_000),
     });
-    runtime.install_biometric_port(port.clone());
-    biometric_request(
-        &runtime,
-        RuntimeRequest::SetBiometricEnabled {
-            account_id: "account-1".into(),
-            enabled: true,
-        },
-    )
-    .await;
-    biometric_request(
-        &runtime,
-        RuntimeRequest::Lock {
-            account_id: "account-1".into(),
-        },
-    )
-    .await;
-    let unlocking = tokio::spawn({
-        let runtime = runtime.clone();
-        async move {
-            biometric_request(
-                &runtime,
-                RuntimeRequest::BiometricUnlock {
-                    account_id: "account-1".into(),
-                    prompt_message: "Unlock".into(),
-                },
-            )
-            .await
-        }
-    });
-    port.reached.notified().await;
-    biometric_request(
-        &runtime,
-        RuntimeRequest::Lock {
-            account_id: "account-1".into(),
-        },
-    )
-    .await;
-    assert!(port
-        .cancellation
-        .lock()
-        .unwrap()
-        .as_ref()
-        .unwrap()
-        .is_cancelled());
-    port.release.notify_one();
-    let RuntimeResponse::BiometricUnlock { accounts } = unlocking.await.unwrap() else {
-        panic!("Expected result")
+    device.runtime.install_biometric_port(sensor.clone());
+    assert!(turn(&device, true).await.unwrap());
+    device.lock().await;
+    (device, sensor)
+}
+
+async fn turn(device: &TestRuntime, enabled: bool) -> Result<bool, RuntimeError> {
+    let request = RuntimeRequest::SetBiometricEnabled {
+        account_id: account(),
+        enabled,
     };
-    assert_eq!(
-        accounts[0].failure,
-        Some(crate::BiometricFailure::AccountChanged)
-    );
-    assert_eq!(
-        runtime_status(&runtime).accounts[0].access,
-        AccountAccessState::Locked
-    );
+    let RuntimeResponse::BiometricEnabled { enabled, .. } = device.request(request).await? else {
+        panic!("it says what is set now")
+    };
+    Ok(enabled)
+}
+
+fn unlock() -> RuntimeRequest {
+    RuntimeRequest::BiometricUnlock {
+        account_id: account(),
+        prompt_message: "Unlock Bittery".into(),
+    }
+}
+
+fn failure(answer: Result<RuntimeResponse, RuntimeError>) -> Option<BiometricFailure> {
+    match answer.unwrap() {
+        RuntimeResponse::BiometricUnlock { accounts } => accounts[0].failure,
+        other => panic!("expected a biometric answer, got {other:?}"),
+    }
+}
+
+fn access(device: &TestRuntime) -> AccountAccessState {
+    device.status().access
 }
 
 #[tokio::test]
-async fn disabling_during_os_prompt_cannot_be_undone_by_its_late_success() {
-    let (runtime, _, _) = biometric_harness().await;
-    let port = Arc::new(PendingBiometry {
-        reached: tokio::sync::Notify::new(),
-        release: tokio::sync::Notify::new(),
-        cancellation: Mutex::new(None),
-    });
-    runtime.install_biometric_port(port.clone());
-    biometric_request(
-        &runtime,
-        RuntimeRequest::SetBiometricEnabled {
-            account_id: "account-1".into(),
-            enabled: true,
-        },
-    )
-    .await;
-    biometric_request(
-        &runtime,
-        RuntimeRequest::Lock {
-            account_id: "account-1".into(),
-        },
-    )
-    .await;
-    let unlocking = tokio::spawn({
-        let runtime = runtime.clone();
-        async move {
-            biometric_request(
-                &runtime,
-                RuntimeRequest::BiometricUnlock {
-                    account_id: "account-1".into(),
-                    prompt_message: "Unlock".into(),
-                },
-            )
-            .await
-        }
-    });
-    port.reached.notified().await;
-    biometric_request(
-        &runtime,
-        RuntimeRequest::SetBiometricEnabled {
-            account_id: "account-1".into(),
-            enabled: false,
-        },
-    )
-    .await;
-    port.release.notify_one();
-    let RuntimeResponse::BiometricUnlock { accounts } = unlocking.await.unwrap() else {
-        panic!("Expected result")
-    };
-    assert_eq!(
-        accounts[0].failure,
-        Some(crate::BiometricFailure::AccountChanged)
-    );
-    assert_eq!(
-        runtime_status(&runtime).accounts[0].access,
-        AccountAccessState::Locked
-    );
-    let RuntimeResponse::BiometricAvailability { accounts, .. } = biometric_request(
-        &runtime,
-        RuntimeRequest::BiometricAvailability {
-            account_ids: vec!["account-1".into()],
-        },
-    )
-    .await
-    else {
-        panic!("Expected availability")
-    };
-    assert!(!accounts[0].enabled);
+async fn a_finger_opens_the_account_with_the_session_that_is_here() {
+    let (device, sensor) = device().await;
+    let sign_ins = device.server.state().open_sessions();
+
+    assert_eq!(failure(device.request(unlock()).await), None);
+    device.settle().await;
+
+    assert_eq!(access(&device), AccountAccessState::Unlocked);
+    assert_eq!(device.titles().len(), 2);
+    assert_eq!(sensor.prompts.load(Ordering::SeqCst), 1);
+    assert_eq!(device.server.state().open_sessions(), sign_ins);
+    // Another one asks again, however short the time in between was.
+    device.lock().await;
+    assert_eq!(failure(device.request(unlock()).await), None);
+    assert_eq!(sensor.prompts.load(Ordering::SeqCst), 2);
 }
 
 #[tokio::test]
-async fn close_drains_an_admitted_local_security_write() {
-    let (runtime, platform, _) = biometric_harness().await;
-    let pause = Pause::new(PersistenceStep::LocalSecurity);
-    platform.pause_at(pause.clone());
-    let setting = tokio::spawn({
-        let runtime = runtime.clone();
-        async move {
-            runtime
-                .request(
-                    RuntimeRequest::SetMasterPasswordReentryPeriod { period_ms: -1 },
-                    RequestCancellation::new(),
-                )
-                .await
-        }
-    });
-    pause.wait_until_reached().await;
-    let mut closing = tokio::spawn({
-        let runtime = runtime.clone();
-        async move { runtime.close().await }
-    });
-    assert!(
-        tokio::time::timeout(std::time::Duration::from_millis(50), &mut closing)
-            .await
-            .is_err(),
-        "close must drain the admitted storage mutation"
-    );
-    pause.release();
-    setting.await.unwrap().unwrap();
-    closing.await.unwrap();
-    let error = runtime
-        .request(
-            RuntimeRequest::SetMasterPasswordReentryPeriod { period_ms: 0 },
-            RequestCancellation::new(),
-        )
+async fn only_an_unlocked_account_turns_it_on_and_nothing_stays_after_it_is_off() {
+    let (device, _) = device().await;
+    let refused = turn(&device, true).await.unwrap_err();
+    assert_eq!(refused.code, RuntimeErrorCode::AuthenticationRequired);
+    assert!(device
+        .everything_stored()
         .await
-        .unwrap_err();
-    assert_eq!(error.code, RuntimeErrorCode::RuntimeClosed);
-}
+        .contains("biometric-unlock"));
 
-#[tokio::test]
-async fn a_newly_hidden_vault_is_gone_after_the_unlock_and_stays_hidden_offline() {
-    let http = Arc::new(OfflineTravel::default());
-    let (runtime, _, _) = biometric_harness_with_http(http.clone()).await;
-    biometric_request(
-        &runtime,
-        RuntimeRequest::SetBiometricEnabled {
-            account_id: "account-1".into(),
-            enabled: true,
-        },
-    )
-    .await;
-    biometric_request(
-        &runtime,
-        RuntimeRequest::Lock {
-            account_id: "account-1".into(),
-        },
-    )
-    .await;
-    http.responses.lock().unwrap().push_back(routing_completed(200, json!({ "enabled": true, "enabledAt": "2023-11-14T22:13:20Z", "hiddenVaultIds": ["visible"], "updatedAt": "2023-11-14T22:13:20Z" })));
-    for _ in 0..2 {
-        let RuntimeResponse::BiometricUnlock { accounts } = biometric_request(
-            &runtime,
-            RuntimeRequest::BiometricUnlock {
-                account_id: "account-1".into(),
-                prompt_message: "Unlock".into(),
-            },
-        )
+    assert!(!turn(&device, false).await.unwrap());
+
+    assert!(!device
+        .everything_stored()
         .await
-        else {
-            panic!("Expected result")
-        };
-        assert_eq!(accounts[0].failure, None);
-        let snapshot = runtime.replica.snapshot(&"account-1".into()).unwrap();
-        assert!(!snapshot.vaults.contains_key("visible"));
-        assert!(snapshot.items.is_empty());
-        biometric_request(
-            &runtime,
-            RuntimeRequest::Lock {
-                account_id: "account-1".into(),
-            },
-        )
-        .await;
+        .contains("biometric-unlock"));
+    let failed = failure(device.request(unlock()).await);
+    assert_eq!(failed, Some(BiometricFailure::NotEnabled));
+}
+
+#[tokio::test]
+async fn the_password_is_asked_for_when_it_was_not_entered_for_long() {
+    for (period_ms, passed_ms) in [(0, 0), (2 * DAY as i64, 2 * DAY), (-1, 15 * DAY)] {
+        let (device, sensor) = device().await;
+        let period = RuntimeRequest::SetMasterPasswordReentryPeriod { period_ms };
+        device.request(period).await.unwrap();
+        device.advance(passed_ms).await;
+
+        let failed = failure(device.request(unlock()).await);
+
+        assert_eq!(failed, Some(BiometricFailure::PasswordRequired));
+        assert_eq!(sensor.prompts.load(Ordering::SeqCst), 0);
     }
 }
 
 #[tokio::test]
-async fn local_release_wakes_parked_work_without_creating_or_refreshing_a_session() {
-    let (runtime, _, _) = biometric_harness().await;
-    biometric_request(
-        &runtime,
-        RuntimeRequest::SetBiometricEnabled {
-            account_id: "account-1".into(),
-            enabled: true,
-        },
-    )
-    .await;
-    biometric_request(
-        &runtime,
-        RuntimeRequest::Lock {
-            account_id: "account-1".into(),
-        },
-    )
-    .await;
-    runtime.mark_reauthentication_required(&"account-1".into());
-    biometric_request(
-        &runtime,
-        RuntimeRequest::BiometricUnlock {
-            account_id: "account-1".into(),
-            prompt_message: "Unlock".into(),
-        },
-    )
-    .await;
-    assert_eq!(runtime_status(&runtime).accounts[0].waiting_reason, None);
-    assert_eq!(
-        *runtime
-            .copy_live_master_unlock_key(&"account-1".into(), &"incarnation-1".into())
-            .unwrap(),
-        [0xA5; 32]
-    );
-}
-
-struct BiometricClock(AtomicU64);
-impl Clock for BiometricClock {
-    fn now_ms(&self) -> Result<u64, RuntimeError> {
-        Ok(self.0.load(Ordering::SeqCst))
-    }
-}
-#[tokio::test]
-async fn password_reentry_deadline_is_rechecked_after_os_success() {
-    let clock = Arc::new(BiometricClock(AtomicU64::new(NOW_MS)));
-    let (runtime, _, _) =
-        biometric_harness_with_clock(Arc::new(OfflineTravel::default()), clock.clone()).await;
-    let port = Arc::new(PendingBiometry {
-        reached: tokio::sync::Notify::new(),
-        release: tokio::sync::Notify::new(),
-        cancellation: Mutex::new(None),
-    });
-    runtime.install_biometric_port(port.clone());
-    biometric_request(
-        &runtime,
-        RuntimeRequest::SetBiometricEnabled {
-            account_id: "account-1".into(),
-            enabled: true,
-        },
-    )
-    .await;
-    biometric_request(
-        &runtime,
-        RuntimeRequest::SetMasterPasswordReentryPeriod { period_ms: 1 },
-    )
-    .await;
-    biometric_request(
-        &runtime,
-        RuntimeRequest::Lock {
-            account_id: "account-1".into(),
-        },
-    )
-    .await;
-    let unlocking = tokio::spawn({
-        let runtime = runtime.clone();
-        async move {
-            biometric_request(
-                &runtime,
-                RuntimeRequest::BiometricUnlock {
-                    account_id: "account-1".into(),
-                    prompt_message: "Unlock".into(),
-                },
-            )
-            .await
-        }
-    });
-    port.reached.notified().await;
-    clock.0.store(NOW_MS + 1, Ordering::SeqCst);
-    port.release.notify_one();
-    let RuntimeResponse::BiometricUnlock { accounts } = unlocking.await.unwrap() else {
-        panic!("Expected result")
+async fn whoever_takes_too_long_at_the_prompt_enters_the_password() {
+    let (device, sensor) = device().await;
+    let period = RuntimeRequest::SetMasterPasswordReentryPeriod {
+        period_ms: DAY as i64,
     };
-    assert_eq!(
-        accounts[0].failure,
-        Some(crate::BiometricFailure::PasswordRequired)
-    );
-    assert_eq!(
-        runtime_status(&runtime).accounts[0].access,
-        AccountAccessState::Locked
-    );
-    assert!(!runtime.has_live_master_unlock_key(&"account-1".into(), &"incarnation-1".into()));
+    device.request(period).await.unwrap();
+    sensor.person.forget_permits(1_000);
+    let unlocking = device.begin(unlock(), None);
+    device.settle().await;
+    device.advance(DAY).await;
+    sensor.person.add_permits(1);
+
+    let failed = failure(unlocking.await.unwrap());
+    assert_eq!(failed, Some(BiometricFailure::PasswordRequired));
 }
 
-#[test]
-fn local_security_wire_preserves_signed_extremes_and_rejects_noncanonical_numbers() {
-    for period_ms in [i64::MIN, -1, 0, i64::MAX] {
-        let request = RuntimeRequest::SetMasterPasswordReentryPeriod { period_ms };
-        let json = serde_json::to_value(&request).unwrap();
-        assert_eq!(json["periodMs"], period_ms.to_string());
-        assert!(
-            matches!(serde_json::from_value::<RuntimeRequest>(json).unwrap(), RuntimeRequest::SetMasterPasswordReentryPeriod { period_ms: parsed } if parsed == period_ms)
-        );
-    }
-    for invalid in [
-        json!(0),
-        json!("-0"),
-        json!("+1"),
-        json!("01"),
-        json!("9223372036854775808"),
-        json!("-9223372036854775809"),
+#[tokio::test]
+async fn a_lock_takes_the_prompt_away_and_a_late_finger_opens_nothing() {
+    for ending in [
+        RuntimeRequest::Lock {
+            account_id: account(),
+        },
+        RuntimeRequest::SignOut {
+            account_id: account(),
+        },
+        RuntimeRequest::RemoveAccount {
+            account_id: account(),
+        },
     ] {
-        assert!(serde_json::from_value::<RuntimeRequest>(
-            json!({"type": "setMasterPasswordReentryPeriod", "periodMs": invalid})
-        )
-        .is_err());
+        let (device, sensor) = device().await;
+        sensor.person.forget_permits(1_000);
+        let unlocking = device.begin(unlock(), None);
+        device.settle().await;
+        assert_eq!(sensor.prompts.load(Ordering::SeqCst), 1);
+
+        device.request(ending).await.unwrap();
+        device.settle().await;
+
+        assert!(unlocking.is_finished(), "nobody waits for the person");
+        let failed = failure(unlocking.await.unwrap());
+        assert_eq!(failed, Some(BiometricFailure::AccountChanged));
+        let shown = sensor.shown.lock().unwrap().take();
+        assert!(shown.unwrap().is_cancelled(), "the prompt goes away");
+        sensor.person.add_permits(1);
+        device.settle().await;
+        assert!(device.runtime.opened(&account()).is_none());
     }
 }
 
 #[tokio::test]
-async fn one_password_unlocks_only_explicit_targets_and_preserves_partial_results() {
-    let http = Arc::new(RoutingAuthHttp::new(
-        current_kdf_profile(),
-        RoutingAuthBehavior::Success,
-        None,
-    ));
-    let (runtime, _, platform) = routing_harness(http).await;
-    install_quick_unlock_account(&runtime, &platform).await;
-    let RuntimeResponse::AccountsUnlocked { accounts } = biometric_request(
-        &runtime,
-        RuntimeRequest::QuickUnlockAccounts {
-            account_ids: vec!["missing".into(), "account-1".into(), "account-1".into()],
-            master_password: MASTER_PASSWORD.into(),
-        },
-    )
-    .await
-    else {
-        panic!("Expected Account results")
-    };
-    assert_eq!(accounts.len(), 2);
-    assert_eq!(accounts[0].account_id, AccountId::from("missing"));
-    assert_eq!(accounts[0].failure, Some(RuntimeErrorCode::AccountMissing));
-    assert_eq!(accounts[1].account_id, AccountId::from("account-1"));
-    assert_eq!(accounts[1].failure, None);
-    assert_eq!(
-        runtime_status(&runtime).accounts[0].access,
-        AccountAccessState::Unlocked
-    );
-}
-
-#[tokio::test]
-async fn device_setup_is_scoped_transient_redacted_and_late_delivery_is_fenced_by_lock() {
-    let (runtime, platform, _) = device_setup_harness().await;
-    let response = biometric_request(
-        &runtime,
-        RuntimeRequest::DeviceSetup {
-            account_id: "account-1".into(),
-        },
-    )
-    .await;
-    let RuntimeResponse::DeviceSetup { disclosure } = &response else {
-        panic!("Expected setup disclosure")
-    };
-    assert_eq!(disclosure.account_id, AccountId::from("account-1"));
-    assert_eq!(disclosure.email, "user-1@example.com");
-    assert_eq!(disclosure.server_url, "https://vault.example.com");
-    assert_eq!(disclosure.secret_key.as_ref(), SECRET_KEY);
-    assert!(!format!("{response:?}").contains(SECRET_KEY));
-    let encoded = runtime
-        .encode_outcome(crate::RuntimeOutcome::Succeeded(response.clone()))
-        .unwrap();
-    assert!(encoded.contains(SECRET_KEY));
-    drop(encoded);
-    biometric_request(
-        &runtime,
-        RuntimeRequest::Lock {
-            account_id: "account-1".into(),
-        },
-    )
-    .await;
-    assert_eq!(
-        runtime
-            .encode_outcome(crate::RuntimeOutcome::Succeeded(response))
-            .unwrap_err()
-            .code,
-        RuntimeErrorCode::AuthenticationRequired
-    );
-    platform.clear_events();
-    let error = runtime
-        .request(
-            RuntimeRequest::DeviceSetup {
-                account_id: "account-1".into(),
-            },
-            RequestCancellation::new(),
-        )
-        .await
-        .unwrap_err();
-    assert_eq!(error.code, RuntimeErrorCode::AuthenticationRequired);
-    assert_eq!(
-        platform.invocation_count(),
-        0,
-        "Locked disclosure must not load retained credentials"
-    );
-}
-
-#[tokio::test]
-async fn inactivity_uses_core_receipt_time_and_exact_deadline_without_unlocking() {
-    let clock = Arc::new(BiometricClock(AtomicU64::new(NOW_MS)));
-    let (runtime, _, _) =
-        biometric_harness_with_clock(Arc::new(OfflineTravel::default()), clock.clone()).await;
-    let settings = biometric_request(
-        &runtime,
-        RuntimeRequest::LocalSecuritySettings {
-            account_id: "account-1".into(),
-        },
-    )
-    .await;
-    assert!(matches!(
-        settings,
-        RuntimeResponse::LocalSecuritySettings {
-            inactivity_timeout_ms: 600_000,
-            ..
-        }
-    ));
-    biometric_request(
-        &runtime,
-        RuntimeRequest::SetInactivityTimeout {
-            account_id: "account-1".into(),
-            timeout_ms: 60_000,
-        },
-    )
-    .await;
-    biometric_request(
-        &runtime,
-        RuntimeRequest::RecordActivity {
-            account_id: "account-1".into(),
-            kind: crate::ActivityKind::Interaction,
-        },
-    )
-    .await;
-    clock.0.store(NOW_MS + 59_999, Ordering::SeqCst);
-    assert_eq!(runtime.evaluate_inactivity().await.unwrap(), Some(1));
-    assert_eq!(
-        runtime_status(&runtime).accounts[0].access,
-        AccountAccessState::Unlocked
-    );
-    clock.0.store(NOW_MS + 60_000, Ordering::SeqCst);
-    runtime.evaluate_inactivity().await.unwrap();
-    assert_eq!(
-        runtime_status(&runtime).accounts[0].access,
-        AccountAccessState::Locked
-    );
-    biometric_request(
-        &runtime,
-        RuntimeRequest::RecordActivity {
-            account_id: "account-1".into(),
-            kind: crate::ActivityKind::Focus,
-        },
-    )
-    .await;
-    assert_eq!(
-        runtime_status(&runtime).accounts[0].access,
-        AccountAccessState::Locked
-    );
-}
-
-#[tokio::test]
-async fn device_setup_conversion_uses_the_existing_plaintext_delivery_drain() {
-    let (runtime, _, _) = device_setup_harness().await;
-    let response = biometric_request(
-        &runtime,
-        RuntimeRequest::DeviceSetup {
-            account_id: "account-1".into(),
-        },
-    )
-    .await;
-    let (entered_tx, entered_rx) = std::sync::mpsc::channel();
-    let (release_tx, release_rx) = std::sync::mpsc::channel();
-    let delivering = runtime.clone();
-    let delivery = std::thread::spawn(move || {
-        delivering.deliver_response(response, |_| {
-            entered_tx.send(()).unwrap();
-            release_rx.recv().unwrap();
-        })
-    });
-    entered_rx
-        .recv_timeout(std::time::Duration::from_secs(2))
-        .unwrap();
-    let locking = runtime.clone();
-    let lock = std::thread::spawn(move || {
-        tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap()
-            .block_on(locking.mark_account_locked(&"account-1".into()))
-    });
-    while runtime_status(&runtime).accounts[0].access != AccountAccessState::Locked {
-        tokio::task::yield_now().await;
-    }
-    assert!(
-        !lock.is_finished(),
-        "Lock must drain already-linearized secret conversion"
-    );
-    release_tx.send(()).unwrap();
-    delivery.join().unwrap().unwrap();
-    lock.join().unwrap().unwrap();
-}
-
-#[tokio::test]
-async fn password_unlock_all_rechecks_its_captured_scope_after_waiting_for_execution() {
-    let (runtime, platform, _) = biometric_harness().await;
-    let account_id = AccountId::from("account-1");
-    let nobody = RequestCancellation::new();
-    let other = runtime.begin_signing_in(&account_id, &nobody);
-    let guard = other.await.unwrap();
-    let mut request = Box::pin(runtime.request(
-        RuntimeRequest::QuickUnlockAccounts {
-            account_ids: vec!["account-1".into()],
-            master_password: MASTER_PASSWORD.into(),
-        },
-        RequestCancellation::new(),
-    ));
-    std::future::poll_fn(|cx| {
-        assert!(std::future::Future::poll(request.as_mut(), cx).is_pending());
-        std::task::Poll::Ready(())
-    })
-    .await;
-    runtime.edit_account(&"account-1".into(), |state| state.lock_epoch += 1);
-    platform.clear_events();
-    drop(guard);
-    let RuntimeResponse::AccountsUnlocked { accounts } = request.await.unwrap() else {
-        panic!("Expected partial results")
-    };
-    assert_eq!(
-        accounts[0].failure,
-        Some(RuntimeErrorCode::AuthenticationRequired)
-    );
-    assert_eq!(
-        platform.invocation_count(),
-        0,
-        "A retired explicit target cannot read new generation credentials"
-    );
-}
-
-#[tokio::test]
-async fn inactivity_starts_at_successful_unlock_without_waiting_for_a_renderer_input() {
-    let clock = Arc::new(BiometricClock(AtomicU64::new(NOW_MS)));
-    let (runtime, _, _) =
-        biometric_harness_with_clock(Arc::new(OfflineTravel::default()), clock.clone()).await;
-    clock.0.store(NOW_MS + 600_000, Ordering::SeqCst);
-    runtime.evaluate_inactivity().await.unwrap();
-    assert_eq!(
-        runtime_status(&runtime).accounts[0].access,
-        AccountAccessState::Locked
-    );
-}
-
-#[tokio::test]
-async fn inactivity_uses_selected_account_never_and_preserves_preferences_across_replacement() {
-    let clock = Arc::new(BiometricClock(AtomicU64::new(NOW_MS)));
-    let http = Arc::new(OfflineTravel::default());
-    let (runtime, _, _) = biometric_harness_with_clock(http.clone(), clock.clone()).await;
-    http.strict.store(false, Ordering::SeqCst);
-    install(
-        &runtime,
-        "user-2",
-        &FixedEntropy::new(&["account-2", "incarnation-2"]),
-    )
-    .await
-    .unwrap();
-    biometric_request(
-        &runtime,
-        RuntimeRequest::SetInactivityTimeout {
-            account_id: "account-1".into(),
-            timeout_ms: 1,
-        },
-    )
-    .await;
-    biometric_request(
-        &runtime,
-        RuntimeRequest::SetInactivityTimeout {
-            account_id: "account-2".into(),
-            timeout_ms: -1,
-        },
-    )
-    .await;
-    biometric_request(
-        &runtime,
-        RuntimeRequest::RecordActivity {
-            account_id: "account-2".into(),
-            kind: crate::ActivityKind::Blur,
-        },
-    )
-    .await;
-    clock.0.store(NOW_MS + 86_400_000, Ordering::SeqCst);
-    assert_eq!(runtime.evaluate_inactivity().await.unwrap(), None);
-    assert!(runtime_status(&runtime)
-        .accounts
-        .iter()
-        .all(|account| account.access == AccountAccessState::Unlocked));
-    install(&runtime, "user-1", &FixedEntropy::new(&["replacement"]))
-        .await
-        .unwrap();
-    assert!(matches!(
-        biometric_request(
-            &runtime,
-            RuntimeRequest::LocalSecuritySettings {
-                account_id: "account-1".into()
+async fn a_lock_wins_at_every_moment_after_the_prompt() {
+    let (device, _) = device().await;
+    for step in 0.. {
+        let steps = &device.server.steps;
+        steps.stop_after(step);
+        let mut unlocking = device.begin(unlock(), None);
+        tokio::select! {
+            biased;
+            answer = &mut unlocking => {
+                assert_eq!(failure(answer.unwrap()), None);
+                assert!(step > 10, "only {step} steps");
+                steps.go_on();
+                return;
             }
-        )
-        .await,
-        RuntimeResponse::LocalSecuritySettings {
-            inactivity_timeout_ms: 1,
-            ..
+            () = steps.reached() => {}
         }
-    ));
-    biometric_request(
-        &runtime,
-        RuntimeRequest::RecordActivity {
-            account_id: "account-1".into(),
-            kind: crate::ActivityKind::Focus,
-        },
-    )
-    .await;
-    clock.0.fetch_add(1, Ordering::SeqCst);
-    runtime.evaluate_inactivity().await.unwrap();
-    assert!(runtime_status(&runtime)
-        .accounts
-        .iter()
-        .all(|account| account.access == AccountAccessState::Locked));
-}
-
-#[tokio::test]
-async fn inactivity_driver_survives_observer_detach_and_stops_with_runtime_owner() {
-    let clock = Arc::new(BiometricClock(AtomicU64::new(NOW_MS)));
-    let http = Arc::new(OfflineTravel::default());
-    let (runtime, _, _) = biometric_harness_with_clock(http.clone(), clock.clone()).await;
-    http.strict.store(false, Ordering::SeqCst);
-    biometric_request(
-        &runtime,
-        RuntimeRequest::RecordActivity {
-            account_id: "account-1".into(),
-            kind: crate::ActivityKind::Interaction,
-        },
-    )
-    .await;
-    let observer = runtime
-        .observe(
-            ObservationRequest::RuntimeStatus { account_id: None },
-            Arc::new(Sink::default()),
-        )
-        .unwrap();
-    let driver = tokio::spawn(runtime.clone().run_background_work());
-    tokio::task::yield_now().await;
-    observer.close();
-    clock.0.store(NOW_MS + 600_000, Ordering::SeqCst);
-    runtime.wake_workers();
-    tokio::time::timeout(std::time::Duration::from_secs(2), async {
-        while runtime_status(&runtime).accounts[0].access != AccountAccessState::Locked {
+        let locking = device.begin(
+            RuntimeRequest::Lock {
+                account_id: account(),
+            },
+            None,
+        );
+        for _ in 0..20 {
             tokio::task::yield_now().await;
         }
-    })
-    .await
-    .unwrap();
-    runtime.close().await;
-    tokio::time::timeout(std::time::Duration::from_secs(2), driver)
-        .await
-        .unwrap()
-        .unwrap();
+        steps.go_on();
+        locking.await.unwrap().unwrap();
+
+        assert!(device.runtime.opened(&account()).is_none(), "step {step}");
+        assert!(failure(unlocking.await.unwrap()).is_some(), "step {step}");
+        device.settle().await;
+        assert_eq!(access(&device), AccountAccessState::Locked, "step {step}");
+    }
 }
 
 #[tokio::test]
-async fn inactivity_uses_default_when_selected_account_is_removed_without_new_host_input() {
-    let clock = Arc::new(BiometricClock(AtomicU64::new(NOW_MS)));
-    let http = Arc::new(OfflineTravel::default());
-    let (runtime, _, _) = biometric_harness_with_clock(http.clone(), clock.clone()).await;
-    crate::runtime::teardown_tests::install_empty_cleanup_ports(&runtime);
-    http.strict.store(false, Ordering::SeqCst);
-    install(
-        &runtime,
-        "user-2",
-        &FixedEntropy::new(&["account-2", "incarnation-2"]),
-    )
-    .await
-    .unwrap();
-    biometric_request(
-        &runtime,
-        RuntimeRequest::SetInactivityTimeout {
-            account_id: "account-1".into(),
-            timeout_ms: -1,
-        },
-    )
-    .await;
-    biometric_request(
-        &runtime,
-        RuntimeRequest::RecordActivity {
-            account_id: "account-1".into(),
-            kind: crate::ActivityKind::Interaction,
-        },
-    )
-    .await;
-    biometric_request(
-        &runtime,
-        RuntimeRequest::RemoveAccount {
-            account_id: "account-1".into(),
-        },
-    )
-    .await;
-    clock.0.store(NOW_MS + 600_000, Ordering::SeqCst);
-    runtime.evaluate_inactivity().await.unwrap();
-    assert_eq!(
-        runtime_status(&runtime).accounts[0].account_id,
-        AccountId::from("account-2")
-    );
-    assert_eq!(
-        runtime_status(&runtime).accounts[0].access,
-        AccountAccessState::Locked
-    );
+async fn turning_it_off_during_the_prompt_counts() {
+    let (device, sensor) = device().await;
+    sensor.person.forget_permits(1_000);
+    let unlocking = device.begin(unlock(), None);
+    device.settle().await;
+    turn(&device, false).await.unwrap();
+    sensor.person.add_permits(1);
+
+    let failed = failure(unlocking.await.unwrap());
+
+    assert_eq!(failed, Some(BiometricFailure::NotEnabled));
+    assert_eq!(access(&device), AccountAccessState::Locked);
+}
+
+/// Travel mode may have been turned on elsewhere since the last time.
+#[tokio::test]
+async fn a_newly_hidden_vault_is_gone_after_the_unlock_and_stays_hidden_offline() {
+    let (device, _) = device().await;
+    device.server.hide_vaults(&[HOME]);
+    for is_offline in [false, true] {
+        device.server.state().offline = is_offline;
+        assert_eq!(failure(device.request(unlock()).await), None);
+        let titles = device.titles();
+        assert_eq!(titles.len(), 1);
+        assert_eq!(titles[0].0, "vault-work");
+        device.lock().await;
+    }
 }
 
 #[tokio::test]
-async fn inactivity_does_not_start_in_the_extension_before_its_cutover() {
-    let clock = Arc::new(BiometricClock(AtomicU64::new(NOW_MS)));
-    let (runtime, _, _) = biometric_harness_with_platform(
-        Arc::new(OfflineTravel::default()),
-        clock.clone(),
-        ClientPlatform::Extension,
-    )
-    .await;
-    clock.0.store(NOW_MS + 600_000, Ordering::SeqCst);
-    runtime.evaluate_inactivity().await.unwrap();
-    assert_eq!(
-        runtime_status(&runtime).accounts[0].access,
-        AccountAccessState::Unlocked
-    );
+async fn a_session_that_the_server_ended_asks_for_the_password() {
+    let (device, _) = device().await;
+    device.server.state().end_sessions();
+    let failed = failure(device.request(unlock()).await);
+    assert_eq!(failed, Some(BiometricFailure::PasswordRequired));
 }
 
 #[tokio::test]
-async fn background_session_refresh_does_not_count_as_user_activity() {
-    let clock = Arc::new(BiometricClock(AtomicU64::new(NOW_MS)));
-    let (runtime, _, _) =
-        biometric_harness_with_clock(Arc::new(OfflineTravel::default()), clock.clone()).await;
-    clock.0.store(NOW_MS + 599_999, Ordering::SeqCst);
-    runtime.note_session_available(&"account-1".into());
-    clock.0.store(NOW_MS + 600_000, Ordering::SeqCst);
-    runtime.evaluate_inactivity().await.unwrap();
-    assert_eq!(
-        runtime_status(&runtime).accounts[0].access,
-        AccountAccessState::Locked
-    );
-}
-
-#[tokio::test]
-async fn activity_counts_from_its_input_and_waits_for_no_other_work() {
-    let clock = Arc::new(BiometricClock(AtomicU64::new(NOW_MS)));
-    let (runtime, _, _) =
-        biometric_harness_with_clock(Arc::new(OfflineTravel::default()), clock.clone()).await;
-    let lock = runtime.account_execution_lock(&"account-1".into()).unwrap();
-    let guard = lock.lock().await;
-    let mut activity = Box::pin(runtime.request(
-        RuntimeRequest::RecordActivity {
-            account_id: "account-1".into(),
-            kind: crate::ActivityKind::Interaction,
-        },
-        RequestCancellation::new(),
-    ));
-    std::future::poll_fn(|cx| {
-        assert!(std::future::Future::poll(activity.as_mut(), cx).is_ready());
-        std::task::Poll::Ready(())
-    })
-    .await;
-    drop(guard);
-    clock.0.store(NOW_MS + 600_000, Ordering::SeqCst);
-    runtime.evaluate_inactivity().await.unwrap();
-    assert_eq!(
-        runtime_status(&runtime).accounts[0].access,
-        AccountAccessState::Locked
-    );
-}
-
-#[tokio::test]
-async fn device_setup_refuses_pending_lock_before_epoch_or_key_retirement() {
-    let (runtime, platform, _) = device_setup_harness().await;
-    let disclosure = biometric_request(
-        &runtime,
-        RuntimeRequest::DeviceSetup {
-            account_id: "account-1".into(),
-        },
-    )
-    .await;
-    let lifecycle = runtime.account_lifecycle_lock(&"account-1".into()).unwrap();
-    let held = lifecycle.lock().await;
-    let account_id = AccountId::from("account-1");
-    let mut locking = Box::pin(runtime.mark_account_locked(&account_id));
-    std::future::poll_fn(|cx| {
-        assert!(std::future::Future::poll(locking.as_mut(), cx).is_pending());
-        std::task::Poll::Ready(())
-    })
-    .await;
-    assert!(runtime.account_access_retirement_is_pending(&"account-1".into()));
-    let encoded = runtime.encode_outcome(crate::RuntimeOutcome::Succeeded(disclosure));
-    assert!(
-        matches!(
-            encoded,
-            Err(RuntimeError {
-                code: RuntimeErrorCode::AuthenticationRequired,
-                ..
-            })
-        ),
-        "Pending Lock must fence retained disclosure encoding"
-    );
-    platform.clear_events();
-    let result = runtime
-        .request(
-            RuntimeRequest::DeviceSetup {
-                account_id: "account-1".into(),
-            },
-            RequestCancellation::new(),
-        )
-        .await;
-    assert!(matches!(
-        result,
-        Err(RuntimeError {
-            code: RuntimeErrorCode::AuthenticationRequired,
-            ..
-        })
-    ));
-    assert_eq!(platform.invocation_count(), 0);
-    drop(locking);
-    drop(held);
-}
-
-#[tokio::test]
-async fn biometric_enrollment_cannot_modify_replacement_after_waiting_for_execution() {
-    let (runtime, platform, _) = biometric_harness().await;
-    let account_id = AccountId::from("account-1");
-    let original = runtime.replica.snapshot(&account_id).unwrap();
-    let mut metadata = runtime
-        .platform_storage
-        .load_account_metadata(&account_id, &original.incarnation)
-        .await
-        .unwrap()
-        .unwrap();
-    let mut quick = runtime
-        .platform_storage
-        .load_quick_unlock(&account_id, &original.incarnation)
-        .await
-        .unwrap()
-        .unwrap();
-    let lock = runtime.account_execution_lock(&account_id).unwrap();
-    let held = lock.lock().await;
-    let mut request = Box::pin(runtime.request(
-        RuntimeRequest::SetBiometricEnabled {
-            account_id: account_id.clone(),
-            enabled: true,
-        },
-        RequestCancellation::new(),
-    ));
-    std::future::poll_fn(|cx| {
-        assert!(std::future::Future::poll(request.as_mut(), cx).is_pending());
-        std::task::Poll::Ready(())
-    })
-    .await;
-    let replacement = crate::Incarnation::from("replacement");
-    metadata.incarnation = replacement.clone();
-    quick.incarnation = replacement.clone();
-    runtime
-        .platform_storage
-        .store_account_metadata(&metadata)
-        .await
-        .unwrap();
-    runtime
-        .platform_storage
-        .store_quick_unlock(&quick)
-        .await
-        .unwrap();
-    runtime.edit_account(&account_id, |state| state.incarnation = replacement.clone());
-    platform.clear_events();
-    drop(held);
-    assert!(matches!(
-        request.await,
-        Err(RuntimeError {
-            code: RuntimeErrorCode::AuthenticationRequired,
-            ..
-        })
-    ));
-    assert_eq!(platform.invocation_count(), 0);
-    assert!(runtime
-        .platform_storage
-        .load_biometric_unlock(&account_id, &replacement)
-        .await
-        .unwrap()
-        .is_none());
-}
-
-#[tokio::test]
-async fn retired_biometric_preflight_cannot_start_an_os_prompt_after_lock() {
-    let (runtime, platform, port) = biometric_harness().await;
-    biometric_request(
-        &runtime,
-        RuntimeRequest::SetBiometricEnabled {
-            account_id: "account-1".into(),
-            enabled: true,
-        },
-    )
-    .await;
-    let pause = Pause::new(PersistenceStep::BiometricUnlock);
-    *platform.biometric_read_pause.lock().unwrap() = Some(pause.clone());
-    let unlocking = runtime.clone();
-    let request = tokio::spawn(async move {
-        biometric_request(
-            &unlocking,
-            RuntimeRequest::BiometricUnlock {
-                account_id: "account-1".into(),
-                prompt_message: "Unlock".into(),
-            },
-        )
-        .await
-    });
-    pause.wait_until_reached().await;
-    runtime
-        .mark_account_locked(&"account-1".into())
-        .await
-        .unwrap();
-    pause.release();
-    let RuntimeResponse::BiometricUnlock { accounts } = request.await.unwrap() else {
-        panic!("Expected local unlock result")
+async fn a_host_without_a_sensor_says_so() {
+    let server = TestServer::new();
+    let device = TestRuntime::start(&server).await;
+    let available = RuntimeRequest::BiometricAvailability {
+        account_ids: vec![account()],
     };
-    assert_eq!(
-        accounts[0].failure,
-        Some(crate::BiometricFailure::AccountChanged)
-    );
-    assert_eq!(
-        port.prompts.load(Ordering::SeqCst),
-        0,
-        "Retired preflight cannot create a new OS prompt"
-    );
+    let RuntimeResponse::BiometricAvailability {
+        hardware, accounts, ..
+    } = device.request(available).await.unwrap()
+    else {
+        panic!("it says what is there")
+    };
+    assert!(!hardware.has_hardware);
+    assert_eq!(accounts[0].failure, Some(BiometricFailure::Unavailable));
+    assert!(!turn(&device, true).await.unwrap());
 }
-
-#[tokio::test]
-async fn replacement_installation_retires_an_existing_os_prompt() {
-    let http = Arc::new(OfflineTravel::default());
-    let (runtime, _, _) = biometric_harness_with_http(http.clone()).await;
-    http.strict.store(false, Ordering::SeqCst);
-    let port = Arc::new(PendingBiometry {
-        reached: tokio::sync::Notify::new(),
-        release: tokio::sync::Notify::new(),
-        cancellation: Mutex::new(None),
-    });
-    runtime.install_biometric_port(port.clone());
-    biometric_request(
-        &runtime,
-        RuntimeRequest::SetBiometricEnabled {
-            account_id: "account-1".into(),
-            enabled: true,
-        },
-    )
-    .await;
-    let unlocking = runtime.clone();
-    let request = tokio::spawn(async move {
-        biometric_request(
-            &unlocking,
-            RuntimeRequest::BiometricUnlock {
-                account_id: "account-1".into(),
-                prompt_message: "Unlock".into(),
-            },
-        )
-        .await
-    });
-    port.reached.notified().await;
-    install(&runtime, "user-1", &FixedEntropy::new(&["replacement"]))
-        .await
-        .unwrap();
-    let cancelled = port
-        .cancellation
-        .lock()
-        .unwrap()
-        .as_ref()
-        .unwrap()
-        .is_cancelled();
-    port.release.notify_one();
-    let _ = request.await.unwrap();
-    assert!(
-        cancelled,
-        "Replacing an Account generation must cancel its existing OS prompt"
-    );
-}
-#[path = "recipient_keys_tests.rs"]
-mod recipient_keys;

@@ -36,10 +36,10 @@ test("the browser points at no Account once nothing of it is left", async () => 
 });
 
 test("what is left is named, and the Account stays selected for the next attempt", async () => {
-	const { client, calls } = device(["replica", "hostCleanup"], "refused");
+	const { client, calls } = device(["replica", "platformStorage"], "refused");
 	expect(await removeAccountFromDevice(client, "account-1")).toEqual({
 		accountId: "account-1",
-		areas: ["replica", "hostCleanup"],
+		areas: ["replica", "platformStorage"],
 	});
 	expect(await removeAccountFromDevice(client, "account-1")).toEqual({
 		accountId: "account-1",

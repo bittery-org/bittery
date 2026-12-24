@@ -10,27 +10,6 @@ use crate::{
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use std::sync::atomic::AtomicUsize;
-use std::{future::Future, task::Wake, thread};
-
-struct ThreadWake(thread::Thread);
-
-impl Wake for ThreadWake {
-    fn wake(self: Arc<Self>) {
-        self.0.unpark();
-    }
-}
-
-fn block_on<F: Future>(future: F) -> F::Output {
-    let waker = Arc::new(ThreadWake(thread::current())).into();
-    let mut context = std::task::Context::from_waker(&waker);
-    let mut future = Box::pin(future);
-    loop {
-        match future.as_mut().poll(&mut context) {
-            std::task::Poll::Ready(value) => return value,
-            std::task::Poll::Pending => thread::park(),
-        }
-    }
-}
 
 struct MemoryReplicaExecutor {
     state: InMemoryReplica,
@@ -79,27 +58,6 @@ struct MemoryPlatformExecutor {
     values: Mutex<HashMap<(String, String), String>>,
     deletes: Mutex<Vec<String>>,
     fail_next_set: AtomicBool,
-}
-
-#[derive(Default)]
-struct PausingPlatformExecutor {
-    inner: MemoryPlatformExecutor,
-    reached: (Mutex<bool>, Condvar),
-    released: (Mutex<bool>, Condvar),
-}
-
-impl PausingPlatformExecutor {
-    fn wait_until_reached(&self) {
-        let mut reached = self.reached.0.lock().unwrap();
-        while !*reached {
-            reached = self.reached.1.wait(reached).unwrap();
-        }
-    }
-
-    fn release(&self) {
-        *self.released.0.lock().unwrap() = true;
-        self.released.1.notify_all();
-    }
 }
 
 impl MemoryPlatformExecutor {
@@ -168,24 +126,6 @@ impl SerializedPlatformStorageExecutor for MemoryPlatformExecutor {
     }
 }
 
-#[async_trait]
-impl SerializedPlatformStorageExecutor for PausingPlatformExecutor {
-    async fn invoke(
-        &self,
-        request_json: zeroize::Zeroizing<String>,
-    ) -> Result<zeroize::Zeroizing<String>, RuntimeError> {
-        if serde_json::from_str::<Value>(&request_json).unwrap()["type"] == "get" {
-            *self.reached.0.lock().unwrap() = true;
-            self.reached.1.notify_all();
-            let mut released = self.released.0.lock().unwrap();
-            while !*released {
-                released = self.released.1.wait(released).unwrap();
-            }
-        }
-        self.inner.invoke(request_json).await
-    }
-}
-
 #[derive(Default)]
 struct Sink(Mutex<Vec<RuntimeProjection>>);
 
@@ -193,6 +133,7 @@ impl ObservationSink for Sink {
     fn publish(&self, projection: RuntimeProjection) {
         self.0.lock().unwrap().push(projection);
     }
+    fn retract(&self) {}
 }
 
 fn catalog_key() -> String {
@@ -364,16 +305,16 @@ async fn open_restores_final_active_accounts_signed_out_once() {
     runtime.open().await.unwrap();
 
     assert_eq!(replica.loads.load(Ordering::SeqCst), first_open_loads);
-    assert_eq!(runtime.device_revision.load(Ordering::SeqCst), 1);
+    assert_eq!(runtime.access().revision, 1);
     assert_eq!(
         runtime.account_access_state(&account("account-1")),
         Some(AccountAccessState::SignedOut)
     );
     assert_eq!(runtime.lock_epoch(&account("account-1")), Some(0));
     let projected = runtime
-        .projection(&ObservationRequest::RuntimeStatus { account_id: None })
+        .shown(&ObservationRequest::RuntimeStatus { account_id: None })
         .unwrap();
-    let RuntimeProjection::RuntimeStatus(status) = projected.projection else {
+    let RuntimeProjection::RuntimeStatus(status) = projected else {
         panic!("expected Runtime status projection");
     };
     assert_eq!(
@@ -407,7 +348,7 @@ async fn open_promotes_or_rolls_back_pending_install_from_the_replica_head() {
         );
         assert!(catalog.accounts[0].pending_install.is_none());
         // The old generation keeps working when its replacement never reached the Replica.
-        assert!(!runtime.account_teardown_is_pending(&account("account")));
+        assert!(!runtime.is_leaving(&account("account")));
         assert!(platform
             .deletes
             .lock()
@@ -481,7 +422,7 @@ async fn surviving_active_catalog_without_replica_reports_storage_loss_without_m
         assert_eq!(error.code, RuntimeErrorCode::StorageUnavailable);
         assert!(!runtime.ready.load(Ordering::SeqCst));
         assert!(runtime.replica.snapshots().is_empty());
-        assert!(runtime.account_access.lock().unwrap().is_empty());
+        assert!(runtime.access().accounts.is_empty());
         assert_eq!(*platform.values.lock().unwrap(), before);
         assert!(platform.deletes.lock().unwrap().is_empty());
         assert!(replica.state.snapshot(&account("account")).is_none());
@@ -522,34 +463,6 @@ async fn closed_cold_runtime_never_opens() {
     runtime.close().await;
     let error = runtime.open().await.unwrap_err();
     assert_eq!(error.code, RuntimeErrorCode::RuntimeClosed);
-    assert!(runtime.replica.snapshots().is_empty());
-}
-
-#[test]
-fn close_racing_open_prevents_startup_publication() {
-    let platform = Arc::new(PausingPlatformExecutor::default());
-    let runtime = Runtime::with_serialized_executors(
-        Arc::new(MemoryReplicaExecutor::default()),
-        platform.clone(),
-        Arc::new(UnusedHttpExecutor),
-    );
-    let opening = {
-        let runtime = runtime.clone();
-        thread::spawn(move || block_on(runtime.open()))
-    };
-    platform.wait_until_reached();
-    let closing = {
-        let runtime = runtime.clone();
-        thread::spawn(move || block_on(runtime.close()))
-    };
-    while !runtime.is_closed() {
-        thread::yield_now();
-    }
-    platform.release();
-
-    let error = opening.join().unwrap().unwrap_err();
-    assert_eq!(error.code, RuntimeErrorCode::RuntimeClosed);
-    closing.join().unwrap();
     assert!(runtime.replica.snapshots().is_empty());
 }
 

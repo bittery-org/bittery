@@ -32,7 +32,6 @@ export interface ItemAttachmentsProps {
 	isLoading: boolean;
 	onDecryptMeta: (attachment: AttachmentItem) => Promise<{ name: string }>;
 	onUpload: (file: File & { displayName?: string }) => Promise<unknown>;
-	onPrepareUpload?: () => ItemAttachmentsProps["onUpload"];
 	onDownload: (attachment: AttachmentItem) => Promise<{
 		bytes: Uint8Array;
 		fileName: string;
@@ -270,7 +269,6 @@ export function ItemAttachments({
 	isLoading,
 	onDecryptMeta,
 	onUpload,
-	onPrepareUpload,
 	onDownload,
 	onRename,
 	onDelete,
@@ -280,7 +278,6 @@ export function ItemAttachments({
 }: ItemAttachmentsProps) {
 	const { m } = useI18n();
 	const fileInputRef = useRef<HTMLInputElement>(null);
-	const selectedUpload = useRef<ItemAttachmentsProps["onUpload"] | null>(null);
 	const [isUploading, setIsUploading] = useState(false);
 	const [pendingFile, setPendingFile] = useState<File | null>(null);
 	const [pendingName, setPendingName] = useState("");
@@ -301,7 +298,7 @@ export function ItemAttachments({
 		if (!pendingFile) return;
 		setIsUploading(true);
 		try {
-			await (selectedUpload.current ?? onUpload)(
+			await onUpload(
 				Object.assign(pendingFile, {
 					displayName: pendingName.trim() || pendingFile.name,
 				}),
@@ -310,7 +307,6 @@ export function ItemAttachments({
 		} catch (error) {
 			toast.error(errorText(error));
 		} finally {
-			selectedUpload.current = null;
 			setIsUploading(false);
 			setPendingFile(null);
 			setPendingName("");
@@ -354,10 +350,7 @@ export function ItemAttachments({
 						<Button
 							size="sm"
 							variant="outline"
-							onClick={() => {
-								try { selectedUpload.current = onPrepareUpload?.() ?? onUpload; fileInputRef.current?.click(); }
-								catch (error) { toast.error(errorText(error)); }
-							}}
+							onClick={() => fileInputRef.current?.click()}
 							disabled={!canUpload || isUploading || !!pendingFile}
 						>
 							<Upload className="mr-1 h-3 w-3" />

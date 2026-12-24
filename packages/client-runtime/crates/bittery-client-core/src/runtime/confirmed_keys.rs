@@ -7,7 +7,6 @@
 //! both are here. Without that proof the person decides.
 //!
 //! `vault_key::sealing_key` is the one place that asks for the result.
-use super::changes::AccountScope;
 use super::item_content::{open_sealed_item, SealedItem};
 use super::vault_key::{outdated_here, unwrap_vault_key, VaultKeyMaterial};
 use super::*;
@@ -57,7 +56,7 @@ fn proves_itself(
     items: &[AuthorityItemRecord],
     material: &VaultKeyMaterial,
 ) -> bool {
-    let open = |vault| unwrap_vault_key(vault, &state.user_id, material).map(Zeroizing::new);
+    let open = |vault| unwrap_vault_key(vault, &state.user_id, material);
     let Ok(new) = open(fetched) else {
         return false;
     };
@@ -122,14 +121,13 @@ impl Runtime {
         vault_id: String,
         key_id: String,
     ) -> Result<RuntimeResponse, RuntimeError> {
-        let execution = self.account_execution_lock(&account_id)?;
-        let _execution = execution.lock().await;
-        let (state, material) = self.require_accepting_account(&account_id)?;
-        self.change_account(&AccountScope::from(&state), |state| {
+        let _storage = self.storage_of(&account_id).await?;
+        let session = self.session(&account_id)?;
+        self.change_account(&session.scope, |state| {
             let vault = state.vault(&vault_id).cloned();
             let vault = vault.filter(|vault| vault.key_id() == key_id);
             state.trust_key(&vault.ok_or_else(outdated_here)?);
-            self.seal_waiting_work_again(state, Some(&material));
+            self.seal_waiting_work_again(state, Some(&session.keys));
             Ok(())
         })
         .await?;

@@ -1,38 +1,12 @@
-import { expect, mock, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { createRuntimeClient } from "@bittery/client-runtime/client";
 import { RuntimeProvider } from "@bittery/client-runtime/react";
 import { createFakeRuntimeTransport } from "@bittery/client-runtime/testing";
-import type { AtomicAttachmentDownloadSink } from "@bittery/client-runtime/web";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 
-let sink: AtomicAttachmentDownloadSink | undefined;
-let releasedUploads = 0;
-let releasedDownloads = 0;
-const currentSink = () => sink;
-mock.module("@/lib/runtime", () => ({
-	attachmentDownloadSinks: {
-		captureScope: () => ({}),
-		release: async () => {
-			releasedDownloads++;
-		},
-		grant(input: { sink: AtomicAttachmentDownloadSink }) {
-			sink = input.sink;
-			return "download-grant";
-		},
-	},
-	attachmentUploadSources: {
-		captureScope: () => ({}),
-		grant: () => "upload-grant",
-		release: async () => {
-			releasedUploads++;
-		},
-	},
-}));
-const { useRuntimeItemAttachments } = await import(
-	"./use-runtime-item-attachments"
-);
+import { useRuntimeItemAttachments } from "./use-runtime-item-attachments";
 
 for (const departure of [
 	"none",
@@ -44,9 +18,6 @@ for (const departure of [
 	"after-unmount",
 ] as const)
 	test(`foreground Download never caches plaintext or publishes after ${departure}`, async () => {
-		sink = undefined;
-		releasedUploads = 0;
-		releasedDownloads = 0;
 		const transport = createFakeRuntimeTransport();
 		const runtime = createRuntimeClient({ transport });
 		const release = runtime.session().subscribe(() => {});
@@ -66,11 +37,6 @@ for (const departure of [
 							accountId,
 							access,
 							replicaRevision: "1",
-							unlockCapabilities: {
-								password: false,
-								desktop: false,
-								signIn: false,
-							},
 							displayIdentity: {
 								email: "a@example.test",
 								name: "Test Account",
@@ -142,10 +108,6 @@ for (const departure of [
 			await act(async () => {
 				await transport.settled();
 			});
-			if (departure !== "upload") {
-				await currentSink()?.write(new Uint8Array([1, 2, 3]));
-				await currentSink()?.commit();
-			}
 			await act(async () => {
 				if (departure === "item") changeItem();
 				if (departure === "unmount") {
@@ -162,28 +124,30 @@ for (const departure of [
 				}
 			});
 			if (departure === "after-unmount") {
-				expect(sink).toBeUndefined();
 				expect(
 					transport.calls.filter((call) => call.type === "request"),
 				).toEqual([]);
 			}
 			let value: unknown;
 			await act(async () => {
-				transport.answer({
-					type: "succeeded",
-					value:
-						departure === "upload"
-							? {
-									type: "attachmentUploaded",
-									attachmentId: "attachment",
-									replicaRevision: "2",
-								}
-							: {
-									type: "attachmentDownloaded",
-									accountId: "account",
-									attachmentId: "attachment",
-								},
-				});
+				transport.answer(
+					{
+						type: "succeeded",
+						value:
+							departure === "upload"
+								? {
+										type: "attachmentUploaded",
+										attachmentId: "attachment",
+										replicaRevision: "2",
+									}
+								: {
+										type: "attachmentDownloaded",
+										accountId: "account",
+										attachmentId: "attachment",
+									},
+					},
+					new Blob([new Uint8Array([1, 2, 3])]),
+				);
 				value = await outcome;
 			});
 			if (departure === "upload")
@@ -191,16 +155,13 @@ for (const departure of [
 					attachmentId: "attachment",
 					replicaRevision: "2",
 				});
-			else if (departure === "none")
+			// Whoever looks at another Item meanwhile still gets the file.
+			else if (departure === "none" || departure === "item")
 				expect(value).toEqual({
 					bytes: new Uint8Array([1, 2, 3]),
 					fileName: "private.txt",
 				});
 			else expect(value).toBe("AbortError");
-			expect(releasedUploads).toBe(departure === "upload" ? 1 : 0);
-			expect(releasedDownloads).toBe(
-				departure !== "upload" && departure !== "after-unmount" ? 1 : 0,
-			);
 			expect(
 				query
 					.getMutationCache()
@@ -238,11 +199,6 @@ test("a new Item takes no file before the Server has the Item", async () => {
 					accountId: "account",
 					access: "unlocked",
 					replicaRevision: "1",
-					unlockCapabilities: {
-						password: false,
-						desktop: false,
-						signIn: false,
-					},
 				},
 			],
 		},

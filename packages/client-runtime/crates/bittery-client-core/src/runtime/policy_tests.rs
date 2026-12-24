@@ -99,24 +99,5 @@ async fn setup() -> Setup {
     }
 }
 
-#[derive(Default)]
-struct ItemsSink(Mutex<Vec<RuntimeProjection>>);
-impl crate::ObservationSink for ItemsSink {
-    fn publish(&self, projection: RuntimeProjection) {
-        self.0.lock().unwrap().push(projection);
-    }
-}
-
-async fn permit(semaphore: &Semaphore) {
-    tokio::time::timeout(std::time::Duration::from_secs(2), semaphore.acquire())
-        .await
-        .unwrap()
-        .unwrap()
-        .forget();
-}
-
 #[path = "travel_command_tests.rs"]
 mod travel_commands_test;
-
-#[path = "vault_export_tests.rs"]
-mod vault_export;

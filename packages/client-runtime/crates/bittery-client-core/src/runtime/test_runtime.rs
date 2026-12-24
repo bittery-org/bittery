@@ -4,7 +4,8 @@
 //! stop at any write and a clock that only moves when a test moves it. Tests ask through `request`
 //! and look at what `observe` delivered.
 use super::operation_fixtures::{auth_config, MemoryPlatform, PlainReplica};
-use super::test_server::{TestServer, NEIGHBOUR, USER};
+use super::test_files::chosen;
+use super::test_server::{Credentials, Step, Steps, TestServer, NEIGHBOUR, SECRET_KEY, USER};
 use super::*;
 use crate::{
     platform_storage::{
@@ -15,12 +16,14 @@ use crate::{
         InMemoryReplica, ReplicaPersistenceRequest, SerializedReplicaExecutor,
         SerializedReplicaPersistence,
     },
-    ItemDraft, ItemProjectionStatus, LoginItemData, OperationProjection, OperationResolution,
+    AccountStatus, ItemDraft, ItemProjectionStatus, LoginItemData, OperationProjection,
+    OperationResolution, VaultProjection,
 };
 use async_trait::async_trait;
 
 pub(super) const START_MS: u64 = 1_700_000_000_000;
 const INCARNATION: &str = "incarnation-1";
+pub(super) const HOME_SERVER: &str = "https://vault.example.test";
 
 /// An Account at another Server, for tests about two of them.
 pub(super) fn other_account() -> AccountId {
@@ -57,6 +60,8 @@ pub(super) fn login(title: &str) -> ItemDraft {
 #[derive(Default)]
 struct ManualClock {
     passed_ms: AtomicU64,
+    /// How long the computer slept. Its clock goes on then, and its timers do not.
+    slept_ms: AtomicU64,
     /// How far somebody set the clock back. It shows another time then, and a timer runs on.
     set_back_ms: AtomicU64,
     moved: tokio::sync::Notify,
@@ -70,7 +75,8 @@ impl ManualClock {
 
 impl Clock for ManualClock {
     fn now_ms(&self) -> Result<u64, RuntimeError> {
-        Ok(self.now() - self.set_back_ms.load(Ordering::SeqCst))
+        let slept_ms = self.slept_ms.load(Ordering::SeqCst);
+        Ok(self.now() + slept_ms - self.set_back_ms.load(Ordering::SeqCst))
     }
 }
 
@@ -95,10 +101,13 @@ impl DeviceTimer for ManualClock {
 
 /// Everything one Device stores. It outlives every Runtime that uses it.
 pub(super) struct TestDisk {
+    steps: Arc<Steps>,
     rows: Arc<dyn SerializedReplicaExecutor>,
     documents: Arc<MemoryPlatform>,
     /// How many more writes happen before the power goes out.
     writes_left: Mutex<Option<usize>>,
+    /// How many more writes work before the disk is full.
+    room: Mutex<Option<usize>>,
     calls: AtomicU64,
     /// How often somebody read all rows of the Account.
     full_reads: AtomicU64,
@@ -136,7 +145,9 @@ impl LocalDatabases for TestDisk {
 }
 
 /// The storage as one tab sees it. The Session is its own, everything else is shared.
+#[derive(Clone)]
 pub(super) struct TabStorage {
+    pub(super) steps: Arc<Steps>,
     pub(super) browser: Arc<dyn SerializedPlatformStorageExecutor>,
     pub(super) tab: Arc<dyn SerializedPlatformStorageExecutor>,
 }
@@ -151,6 +162,7 @@ impl SerializedPlatformStorageExecutor for TabStorage {
         } else {
             &self.browser
         };
+        self.steps.pass(Step::Local).await;
         storage.invoke(request).await
     }
 }
@@ -158,7 +170,15 @@ impl SerializedPlatformStorageExecutor for TabStorage {
 impl TestDisk {
     /// A write after the power went out never answers, because nobody is there to hear it.
     async fn write(&self) -> Result<(), RuntimeError> {
-        if self.is_full.load(Ordering::SeqCst) {
+        let is_full = match &mut *self.room.lock().unwrap() {
+            Some(0) => true,
+            Some(room) => {
+                *room -= 1;
+                false
+            }
+            None => false,
+        };
+        if is_full || self.is_full.load(Ordering::SeqCst) {
             let code = RuntimeErrorCode::StorageUnavailable;
             return Err(RuntimeError::new(code, "the disk is full"));
         }
@@ -179,6 +199,24 @@ impl TestDisk {
     /// Lets this many more writes happen. `None` brings the power back.
     pub(super) fn stop_after(&self, writes: impl Into<Option<usize>>) {
         *self.writes_left.lock().unwrap() = writes.into();
+    }
+
+    /// The settings of the Account say nothing readable any more.
+    pub(super) fn spoil(&self, document: &str) {
+        let mut values = self.documents.values.lock().unwrap();
+        let key = format!("{}:{document}", account().as_str());
+        let area = "devicePlain".to_owned();
+        let stored = values.keys().find(|(_, stored)| stored.ends_with(&key));
+        let key = stored.map_or(
+            format!("bittery:runtime:platform-storage:account:9:{key}"),
+            |(_, stored)| stored.clone(),
+        );
+        values.insert((area, key), "{".into());
+    }
+
+    /// The disk is full after this many writes. `None` makes room again.
+    pub(super) fn fail_after(&self, writes: impl Into<Option<usize>>) {
+        *self.room.lock().unwrap() = writes.into();
     }
 
     pub(super) fn is_stopped(&self) -> bool {
@@ -209,6 +247,7 @@ impl SerializedReplicaExecutor for TestDisk {
         } else if !request.contains("\"type\":\"loadHead\"") {
             self.write().await?;
         }
+        self.steps.pass(Step::Local).await;
         self.rows.invoke(request).await
     }
 }
@@ -253,6 +292,164 @@ impl ObservationSink for Seen {
             _ => {}
         }
     }
+
+    fn retract(&self) {
+        self.items.lock().unwrap().clear();
+        self.unreadable.lock().unwrap().clear();
+        self.unsaved.lock().unwrap().clear();
+        self.vaults.lock().unwrap().clear();
+    }
+}
+
+/// Shortcuts to a state that a person reaches with requests. The ceremonies have tests of their own.
+impl Runtime {
+    pub(crate) fn replica(&self) -> Arc<Replica> {
+        Arc::clone(&self.replica)
+    }
+
+    /// Builds a Runtime for a test that decides itself when time passes.
+    pub(crate) fn with_test_dispatch_environment(
+        replica: Arc<dyn SerializedReplicaExecutor>,
+        platform: Arc<dyn SerializedPlatformStorageExecutor>,
+        http: Arc<dyn SerializedHttpExecutor>,
+        auth_config: AuthClientConfig,
+        clock: Arc<dyn Clock>,
+        device_timer: Arc<dyn DeviceTimer>,
+    ) -> Arc<Self> {
+        let platform = PlatformStorage::for_platform(platform, auth_config.platform);
+        Self::with_persistence(
+            Arc::new(SerializedReplicaPersistence::new(replica)),
+            Arc::new(platform),
+            Arc::new(HttpTransport::new(http)),
+            Some(auth_config),
+            true,
+            clock,
+            device_timer,
+        )
+    }
+
+    /// Unlocks an Account whose keys are those of the fixtures.
+    pub(crate) async fn unlock_account(&self, account_id: &AccountId) -> Result<(), RuntimeError> {
+        self.unlock_now(account_id)
+    }
+
+    fn unlock_now(&self, account_id: &AccountId) -> Result<(), RuntimeError> {
+        self.open_with_keys(
+            account_id,
+            crate::test_fixtures::TEST_MASTER_UNLOCK_KEY,
+            crate::test_fixtures::encrypted_private_key(),
+        )
+    }
+
+    fn open_with(&self, account_id: &AccountId, person: &Credentials) -> Result<(), RuntimeError> {
+        self.open_with_keys(
+            account_id,
+            person.master_unlock_key,
+            &person.encrypted_private_key,
+        )
+    }
+
+    fn open_with_keys(
+        &self,
+        account_id: &AccountId,
+        master_unlock_key: [u8; 32],
+        encrypted_private_key: &str,
+    ) -> Result<(), RuntimeError> {
+        let alive = self.until_lock(account_id)?;
+        let keys = vault_key::VaultKeyMaterial::new(
+            Zeroizing::new(master_unlock_key),
+            encrypted_private_key.to_owned(),
+        );
+        self.open_session(alive, &self.require_snapshot(account_id)?, keys)
+    }
+
+    /// An Account that has just signed in for the first time.
+    pub(crate) fn install_account(
+        &self,
+        account_id: AccountId,
+        user_id: String,
+        incarnation: crate::Incarnation,
+    ) -> Result<(), RuntimeError> {
+        self.ensure_open()?;
+        let installed = self
+            .replica
+            .install(account_id.clone(), user_id, incarnation, None);
+        self.replica.cache(crate::test_fixtures::now(installed)?);
+        self.unlock_now(&account_id)
+    }
+
+    /// Reads what is stored, like a start without any of its checks.
+    pub(crate) async fn restore_known_accounts(
+        &self,
+        account_ids: Vec<AccountId>,
+    ) -> Result<(), RuntimeError> {
+        let mut restored = Vec::new();
+        for account_id in &account_ids {
+            let state = self.replica.load(account_id).await?;
+            restored.push(state.ok_or_else(local_access::sign_in_required)?);
+        }
+        self.replica.replace_cache(&restored);
+        self.publish_change();
+        Ok(())
+    }
+
+    /// Changes an Account like another tab would, and shows it.
+    pub(crate) fn edit_account<T>(
+        &self,
+        account_id: &AccountId,
+        mut change: impl FnMut(&mut AccountState) -> T,
+    ) -> T {
+        let change = self.replica.update(account_id, |state| Ok(change(state)));
+        let value = crate::test_fixtures::now(change);
+        let _ = self.follow_stored(account_id);
+        self.publish_change();
+        value.unwrap()
+    }
+
+    /// Leaves an Account as ready for local writes as a first Sync would.
+    pub(crate) fn seed_personal_vault(&self, account_id: &AccountId) {
+        self.edit_account(account_id, |state| {
+            let vault = crate::test_fixtures::personal_vault("vault-1", &state.user_id);
+            let cursor = crate::replica::SyncCursor::CapturedEmpty;
+            state.replace_cache(vec![vault], Vec::new(), cursor);
+        });
+    }
+
+    /// What an observation would show now.
+    pub(crate) fn shown(
+        &self,
+        request: &ObservationRequest,
+    ) -> Result<RuntimeProjection, RuntimeError> {
+        self.projection(&self.access(), request)
+    }
+
+    pub(crate) fn lock_epoch(&self, account_id: &AccountId) -> Option<u64> {
+        let state = self.replica.snapshot(account_id);
+        state.map(|state| state.lock_epoch)
+    }
+
+    pub(crate) fn account_access_state(
+        &self,
+        account_id: &AccountId,
+    ) -> Option<AccountAccessState> {
+        let access = self.access();
+        access
+            .accounts
+            .get(account_id)
+            .map(|account| account.state())
+    }
+
+    /// The guard of an Item as the list shows it now.
+    pub(crate) fn edit_guard_of(
+        &self,
+        account_id: &AccountId,
+        item_id: &str,
+    ) -> crate::ItemEditGuard {
+        let session = self.opened(account_id).expect("the Account is unlocked");
+        let shown = session.shown();
+        let item = shown.items.iter().find(|item| item.item_id == item_id);
+        item.unwrap().edit_guard.clone().unwrap()
+    }
 }
 
 pub(super) struct TestRuntime {
@@ -278,11 +475,14 @@ impl Drop for TestRuntime {
 async fn installed_disk(
     rows: Arc<dyn SerializedReplicaExecutor>,
     accounts: &[(AccountId, &str)],
+    steps: &Arc<Steps>,
 ) -> Arc<TestDisk> {
     let disk = Arc::new(TestDisk {
+        steps: steps.clone(),
         rows,
         documents: MemoryPlatform::new(),
         writes_left: Mutex::new(None),
+        room: Mutex::new(None),
         calls: AtomicU64::new(0),
         full_reads: AtomicU64::new(0),
         turn: Arc::default(),
@@ -321,7 +521,7 @@ async fn installed_disk(
         let quick_unlock = QuickUnlockDocument::new(
             account_id.clone(),
             incarnation.clone(),
-            "A3-ABCDEF-GHIJKL-MNOPQ-RSTUV-WXYZ2".into(),
+            SECRET_KEY.into(),
             START_MS,
             Some(START_MS),
         );
@@ -359,7 +559,7 @@ async fn sign_in(tab: &Arc<MemoryPlatform>, account_id: AccountId, server: &Test
         Some("session-1".into()),
         expires,
         Some(expires),
-        "encrypted-private-key".into(),
+        server.state().credentials.encrypted_private_key.clone(),
     )
     .unwrap();
     session.renew_halfway(server.state().now_ms);
@@ -379,9 +579,18 @@ impl TestRuntime {
         server: &Arc<TestServer>,
         rows: Arc<dyn SerializedReplicaExecutor>,
     ) -> Self {
-        let disk = installed_disk(rows, &[(account(), "https://vault.example.test")]).await;
+        let disk = installed_disk(rows, &[(account(), HOME_SERVER)], &server.steps).await;
         let device = Self::open(server.clone(), disk, new_tab(server).await, Arc::default()).await;
         device.unlock().await;
+        device
+    }
+
+    /// A Device that nobody has used yet.
+    pub(super) async fn empty(server: &Arc<TestServer>) -> Self {
+        let rows = PlainReplica::new(InMemoryReplica::default());
+        let disk = installed_disk(rows, &[], &server.steps).await;
+        let device = Self::start_up(server.clone(), disk, MemoryPlatform::new(), Arc::default());
+        device.runtime.open().await.unwrap();
         device
     }
 
@@ -391,12 +600,9 @@ impl TestRuntime {
         other: &Arc<TestServer>,
     ) -> Self {
         server.set_neighbour(other);
-        let accounts = [
-            (account(), "https://vault.example.test"),
-            (other_account(), NEIGHBOUR),
-        ];
+        let accounts = [(account(), HOME_SERVER), (other_account(), NEIGHBOUR)];
         let rows = PlainReplica::new(InMemoryReplica::default());
-        let disk = installed_disk(rows, &accounts).await;
+        let disk = installed_disk(rows, &accounts, &server.steps).await;
         let tab = new_tab(server).await;
         sign_in(&tab, other_account(), other).await;
         let device = Self::open(server.clone(), disk, tab, Arc::default()).await;
@@ -412,11 +618,30 @@ impl TestRuntime {
         tab: Arc<MemoryPlatform>,
         clock: Arc<ManualClock>,
     ) -> Self {
+        let device = Self::start_up(server, disk, tab, clock);
+        device.runtime.open().await.unwrap();
+        device.observe(ObservationRequest::Operations {
+            account_id: account(),
+        });
+        device.observe(ObservationRequest::RuntimeStatus {
+            account_id: Some(account()),
+        });
+        device.settle().await;
+        device
+    }
+
+    fn start_up(
+        server: Arc<TestServer>,
+        disk: Arc<TestDisk>,
+        tab: Arc<MemoryPlatform>,
+        clock: Arc<ManualClock>,
+    ) -> Self {
         let config = auth_config();
         let runtime = Runtime::with_persistence(
             Arc::new(SerializedReplicaPersistence::new(disk.clone())),
             Arc::new(PlatformStorage::for_platform(
                 Arc::new(TabStorage {
+                    steps: server.steps.clone(),
                     browser: disk.clone(),
                     tab: tab.clone(),
                 }),
@@ -429,9 +654,7 @@ impl TestRuntime {
             clock.clone(),
         );
         runtime.install_local_databases(disk.clone());
-        super::teardown_tests::install_empty_cleanup_ports(&runtime);
-        runtime.open().await.unwrap();
-        let device = Self {
+        Self {
             background: vec![tokio::spawn(Arc::clone(&runtime).run_background_work())],
             runtime,
             server,
@@ -440,30 +663,39 @@ impl TestRuntime {
             clock,
             seen: Arc::default(),
             observations: Mutex::default(),
-        };
-        device.observe(ObservationRequest::Operations {
-            account_id: account(),
-        });
-        device.observe(ObservationRequest::RuntimeStatus {
-            account_id: Some(account()),
-        });
-        device.settle().await;
-        device
+        }
     }
 
     /// The process ends without a word and the app starts again. The Account is locked.
     pub(super) async fn crash_and_restart(self) -> Self {
+        let (device, opened) = self.crash_and_try_again().await;
+        opened.unwrap();
+        if device.runtime.replica.snapshot(&account()).is_some() {
+            device.observe(ObservationRequest::Operations {
+                account_id: account(),
+            });
+            device.observe(ObservationRequest::RuntimeStatus {
+                account_id: Some(account()),
+            });
+        }
+        device.settle().await;
+        device
+    }
+
+    /// Also answers whether the start worked.
+    pub(super) async fn crash_and_try_again(self) -> (Self, Result<(), RuntimeError>) {
         for task in &self.background {
             task.abort();
         }
         self.disk.stop_after(None);
-        Self::open(
+        let device = Self::start_up(
             self.server.clone(),
             self.disk.clone(),
             self.tab.clone(),
             self.clock.clone(),
-        )
-        .await
+        );
+        let opened = device.runtime.open().await;
+        (device, opened)
     }
 
     /// The same Account in another tab of the same browser.
@@ -495,9 +727,17 @@ impl TestRuntime {
     }
 
     async fn unlock_as(&self, account_id: &AccountId) {
-        self.runtime.unlock_account(account_id).await.unwrap();
-        self.runtime.note_local_unlock_completed(account_id).await;
-        self.runtime.note_session_available(account_id);
+        let person = self.server.state().credentials.clone();
+        self.runtime.open_with(account_id, &person).unwrap();
+        self.runtime.share_unlock().await;
+    }
+
+    /// What the person types on the lock screen.
+    pub(super) async fn enter_password(
+        &self,
+        password: &str,
+    ) -> Result<RuntimeResponse, RuntimeError> {
+        self.request(quick_unlock(password)).await
     }
 
     /// The person proves the master password again, which brings a new Session.
@@ -522,9 +762,56 @@ impl TestRuntime {
     pub(super) async fn has_session(&self) -> bool {
         let storage = &self.runtime.platform_storage;
         let session = storage
-            .load_current_session(&account(), &INCARNATION.into())
+            .load_current_session(&account(), &self.incarnation())
             .await;
         session.unwrap().is_some()
+    }
+
+    /// Whether the master password alone could open the Account.
+    pub(super) async fn has_unlock_material(&self) -> bool {
+        let storage = &self.runtime.platform_storage;
+        let quick_unlock = storage
+            .load_quick_unlock(&account(), &self.incarnation())
+            .await;
+        quick_unlock.unwrap().is_some() || self.has_session().await
+    }
+
+    fn incarnation(&self) -> crate::Incarnation {
+        let state = self.runtime.replica.snapshot(&account());
+        state.map_or(INCARNATION.into(), |state| state.incarnation.clone())
+    }
+
+    /// Everything this Device stores, with the names under which it does.
+    pub(super) async fn everything_stored(&self) -> String {
+        let shared = self.disk.documents.values.lock().unwrap().clone();
+        let of_the_tab = self.tab.values.lock().unwrap().clone();
+        format!("{shared:?}{of_the_tab:?}{}", self.disk.stored().await)
+    }
+
+    /// How many sign-ins have left something on this Device.
+    pub(super) async fn incarnations_stored(&self) -> usize {
+        let keys = self.disk.documents.values.lock().unwrap();
+        let of_an_account = keys.keys().filter_map(|(_, key)| {
+            let (_, rest) = key.split_once(":incarnation:")?;
+            rest.split(':').nth(1).map(str::to_owned)
+        });
+        of_an_account
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+    }
+
+    /// Like a host that sends a request and goes on.
+    pub(super) fn begin(
+        &self,
+        request: RuntimeRequest,
+        file: Option<RequestFile>,
+    ) -> tokio::task::JoinHandle<Result<RuntimeResponse, RuntimeError>> {
+        let runtime = Arc::clone(&self.runtime);
+        tokio::spawn(async move {
+            runtime
+                .answer(request, file, RequestCancellation::new(), |outcome| outcome)
+                .await
+        })
     }
 
     pub(super) async fn lock(&self) {
@@ -542,6 +829,25 @@ impl TestRuntime {
     ) -> Result<RuntimeResponse, RuntimeError> {
         self.runtime
             .request(request, RequestCancellation::new())
+            .await
+    }
+
+    pub(super) async fn upload(
+        &self,
+        item_id: &str,
+        content: &[u8],
+    ) -> Result<RuntimeResponse, RuntimeError> {
+        self.request_with(upload(item_id, content), chosen(content))
+            .await
+    }
+
+    pub(super) async fn request_with(
+        &self,
+        request: RuntimeRequest,
+        file: Option<RequestFile>,
+    ) -> Result<RuntimeResponse, RuntimeError> {
+        self.runtime
+            .answer(request, file, RequestCancellation::new(), |outcome| outcome)
             .await
     }
 
@@ -570,6 +876,12 @@ impl TestRuntime {
         self.server.state().now_ms = self.clock.now();
         self.clock.moved.notify_waiters();
         self.settle().await;
+    }
+
+    /// The person closes the computer and opens it again.
+    pub(super) fn sleep(&self, milliseconds: u64) {
+        let slept = &self.clock.slept_ms;
+        slept.fetch_add(milliseconds, Ordering::SeqCst);
     }
 
     pub(super) fn set_clock_back(&self, milliseconds: u64) {
@@ -724,6 +1036,35 @@ pub(super) fn create(vault_id: &str, title: &str) -> RuntimeRequest {
         account_id: account(),
         vault_id: vault_id.into(),
         draft: login(title),
+    }
+}
+
+pub(super) fn quick_unlock(password: &str) -> RuntimeRequest {
+    RuntimeRequest::QuickUnlock {
+        account_id: account(),
+        master_password: password.into(),
+    }
+}
+
+/// Everything that a new Device asks for.
+pub(super) fn full_sign_in(password: &str) -> RuntimeRequest {
+    RuntimeRequest::SignIn {
+        server_url: HOME_SERVER.into(),
+        email: super::test_server::EMAIL.into(),
+        master_password: password.into(),
+        secret_key: SECRET_KEY.into(),
+        insecure_transport_confirmed: false,
+    }
+}
+
+/// `report.txt` as a new file of an Item.
+pub(super) fn upload(item_id: &str, content: &[u8]) -> RuntimeRequest {
+    RuntimeRequest::UploadAttachment {
+        account_id: account(),
+        item_id: item_id.into(),
+        name: "report.txt".into(),
+        content_type: "text/plain".into(),
+        file_size: content.len() as u64,
     }
 }
 

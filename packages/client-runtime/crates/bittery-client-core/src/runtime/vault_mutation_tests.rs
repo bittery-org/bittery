@@ -3,11 +3,10 @@ use crate::VaultIconPatch;
 
 fn vaults(runtime: &Runtime, account_id: &AccountId) -> Vec<crate::VaultProjection> {
     let projection = runtime
-        .projection(&ObservationRequest::Items {
+        .shown(&ObservationRequest::Items {
             account_id: account_id.clone(),
         })
-        .unwrap()
-        .projection;
+        .unwrap();
     let RuntimeProjection::Items(items) = projection else {
         panic!("expected Items projection");
     };

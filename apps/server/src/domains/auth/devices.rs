@@ -115,14 +115,6 @@ pub(crate) async fn revoke_device(
         .await?;
 
     if !revoked_session_ids.is_empty() {
-        for revoked_session_id in &revoked_session_ids {
-            app_state.sync_pubsub.notify_session_revoked(
-                &session.user_id,
-                revoked_session_id,
-                "device_revoked",
-            );
-        }
-
         record_session_revocations(
             &app_state.db_pool,
             &session.user_id,
@@ -131,6 +123,7 @@ pub(crate) async fn revoke_device(
         )
         .await
         .map_err(|error| database_error(error, "Failed to record session revocations"))?;
+        app_state.notify_sessions_ended(&session.user_id);
         insert_audit_event(
             &app_state.db_pool,
             &format!(
@@ -150,6 +143,19 @@ pub(crate) async fn revoke_device(
         })?;
     }
 
+    Ok(LogoutResponse { success: true })
+}
+
+/// Signing out. Other tabs of the same browser keep their own Sessions.
+pub(crate) async fn end_session(
+    app_state: &AppState,
+    session: &VerifiedSession,
+) -> Result<LogoutResponse, AppError> {
+    app_state
+        .sessions
+        .delete_session(&session.session_id)
+        .await?;
+    app_state.notify_sessions_ended(&session.user_id);
     Ok(LogoutResponse { success: true })
 }
 

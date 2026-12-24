@@ -23,7 +23,6 @@ use crate::{
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 
 const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
-    cancelled,
     authentication_required,
     unreachable: RuntimeErrorCode::ConnectionRequired,
 };
@@ -49,17 +48,17 @@ impl Runtime {
         match request {
             RuntimeRequest::ReadTeamAdmin { .. } => {
                 let admin = Box::new(read_team_admin(&mut flow).await?);
-                flow.publish(RuntimeResponse::TeamAdmin { admin })
+                Ok(RuntimeResponse::TeamAdmin { admin })
             }
             RuntimeRequest::ReadTeamMemberAccess { user_id, .. } => {
                 require_identifier(&user_id)?;
                 let access = Box::new(read_member_access(&mut flow, &user_id).await?);
-                flow.publish(RuntimeResponse::TeamMemberAccess { access })
+                Ok(RuntimeResponse::TeamMemberAccess { access })
             }
             RuntimeRequest::ReadAuditLog { query, .. } => {
                 let audit = audit_log_request(&query)?;
                 let log = Box::new(read_audit_log(&mut flow, &audit).await?);
-                flow.publish(RuntimeResponse::AuditLog { log })
+                Ok(RuntimeResponse::AuditLog { log })
             }
             RuntimeRequest::UpdateTeam { team_id, name, .. } => {
                 require_identifier(&team_id)?;
@@ -70,7 +69,7 @@ impl Runtime {
                     name,
                 })
                 .await?;
-                flow.publish(RuntimeResponse::TeamUpdated { team_id })
+                Ok(RuntimeResponse::TeamUpdated { team_id })
             }
             RuntimeRequest::UpdateVaultMemberRole {
                 vault_id,
@@ -96,7 +95,7 @@ impl Runtime {
                     role: &role,
                 })
                 .await?;
-                flow.publish(RuntimeResponse::VaultMemberRoleUpdated {
+                Ok(RuntimeResponse::VaultMemberRoleUpdated {
                     vault_id,
                     user_id,
                     role,
@@ -107,7 +106,7 @@ impl Runtime {
                 let outcome = answer
                     .ok_or_else(|| invalid_answer("The test mail got no answer"))?
                     .outcome;
-                flow.publish(RuntimeResponse::TestMail { outcome })
+                Ok(RuntimeResponse::TestMail { outcome })
             }
             RuntimeRequest::SetTeamImage { team_id, image, .. } => {
                 require_identifier(&team_id)?;
@@ -164,7 +163,7 @@ async fn change_team(
 ) -> Result<RuntimeResponse, RuntimeError> {
     flow.send(&route).await?;
     let team_id = team_id.to_owned();
-    flow.publish(RuntimeResponse::TeamUpdated { team_id })
+    Ok(RuntimeResponse::TeamUpdated { team_id })
 }
 
 async fn change_vault(
@@ -174,7 +173,7 @@ async fn change_vault(
 ) -> Result<RuntimeResponse, RuntimeError> {
     flow.send(&route).await?;
     let vault_id = vault_id.to_owned();
-    flow.publish(RuntimeResponse::VaultChanged { vault_id })
+    Ok(RuntimeResponse::VaultChanged { vault_id })
 }
 
 /// The bytes of a picture file as the host sent them.
@@ -384,13 +383,6 @@ fn member_missing() -> RuntimeError {
     RuntimeError::new(
         RuntimeErrorCode::AuthorityMissing,
         "The member is not on the current Team",
-    )
-}
-
-fn cancelled() -> RuntimeError {
-    RuntimeError::new(
-        RuntimeErrorCode::Cancelled,
-        "Team administration request was cancelled",
     )
 }
 

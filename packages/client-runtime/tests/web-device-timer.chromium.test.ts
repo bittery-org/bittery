@@ -6,7 +6,7 @@ import {
 import type { timerProbe as probe } from "./web-device-timer-chromium-harness";
 
 test("actual WASM Device timer preserves long deadlines and clears cancelled host waits", async () => {
-	const root = process.env.BITTERY_JOINED_UPLOAD_BINDINGS_ROOT;
+	const root = process.env.BITTERY_TEST_BINDINGS_ROOT;
 	if (!root) throw new Error("Feature WASM bindings are required");
 	const build = await Bun.build({
 		entrypoints: [

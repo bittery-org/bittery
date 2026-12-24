@@ -6,8 +6,6 @@
 
 mod desktop_ipc;
 mod ipc_security;
-mod native_runtime_ipc;
-mod native_runtime_proxy;
 // This binary only consumes the extension-ID allowlist from the installer
 // module; the manifest-installation half is used exclusively by the Tauri app.
 #[allow(dead_code)]
@@ -574,38 +572,6 @@ fn watch_stdout_retirement(retired_tx: watch::Sender<bool>) {
     });
 }
 
-#[derive(serde::Deserialize)]
-#[serde(untagged)]
-enum FirstNativeRequest {
-    Runtime(Box<native_runtime_ipc::NativeRuntimeRequest>),
-    Legacy(Box<NativeRequest>),
-}
-
-#[cfg(any(unix, windows))]
-async fn run_runtime_source(
-    request: native_runtime_ipc::NativeRuntimeRequest,
-    browser_extension_id: &str,
-) -> Result<(), String> {
-    let desktop = connect_desktop_ipc().await?;
-    native_runtime_proxy::relay(
-        tokio::io::stdin(),
-        tokio::io::stdout(),
-        desktop,
-        request,
-        format!("chrome-extension://{browser_extension_id}/"),
-    )
-    .await
-    .map_err(|_| "Native source port closed".to_owned())
-}
-
-#[cfg(not(any(unix, windows)))]
-async fn run_runtime_source(
-    _request: native_runtime_ipc::NativeRuntimeRequest,
-    _browser_extension_id: &str,
-) -> Result<(), String> {
-    Err("Native source transport unavailable on this platform build".to_owned())
-}
-
 #[tokio::main]
 async fn main() {
     let Some(browser_extension_id) = std::env::args_os().nth(1).and_then(|origin| {
@@ -618,19 +584,7 @@ async fn main() {
     };
     log_native("started");
 
-    let mut first = Some(match read_native_message::<FirstNativeRequest>() {
-        Ok(FirstNativeRequest::Legacy(request)) => Ok(*request),
-        Ok(FirstNativeRequest::Runtime(request)) => {
-            let result = run_runtime_source(*request, &browser_extension_id).await;
-            if let Err(error) = &result {
-                log_native(error);
-            }
-            // Tokio cannot cancel the OS-backed stdin worker. The port has retired and its
-            // socket is dropped; exit this dedicated native process without waiting for stdin.
-            std::process::exit(if result.is_ok() { 0 } else { 1 });
-        }
-        Err(error) => Err(error),
-    });
+    let mut first = Some(read_native_message::<NativeRequest>());
 
     let (retired_tx, mut retired_rx) = watch::channel(false);
     #[cfg(unix)]

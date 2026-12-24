@@ -253,6 +253,7 @@ pub(crate) async fn reset_password(
     )
     .await
     .map_err(|error| database_error(error, "Failed to record session revocations"))?;
+    app_state.notify_sessions_ended(&user_id);
     let session = app_state
         .sessions
         .create_session(&user_id, &input.srp_verifier, request)

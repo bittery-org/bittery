@@ -31,10 +31,7 @@ function client(state: RuntimeSessionState) {
 			getSnapshot: () => session,
 			subscribe: () => () => {},
 		}),
-		recheckDevice: mock(async () => ({
-			restartRequired: false,
-			behind: false,
-		})),
+		recheckDevice: mock(async () => ({ restartRequired: false })),
 		networkReturned: mock(async () => {}),
 		recordActivity: mock(async () => {}),
 	};
@@ -42,10 +39,7 @@ function client(state: RuntimeSessionState) {
 
 test("a page that comes back stays empty until Core has answered, and without an answer starts again", async () => {
 	const runtime = client("unlocked");
-	const answer = Promise.withResolvers<{
-		restartRequired: boolean;
-		behind: boolean;
-	}>();
+	const answer = Promise.withResolvers<{ restartRequired: boolean }>();
 	runtime.recheckDevice.mockImplementationOnce(() => answer.promise);
 	const restart = mock(() => {});
 	keepTabCurrent(runtime, () => {}, restart);
@@ -53,7 +47,7 @@ test("a page that comes back stays empty until Core has answered, and without an
 	show("hidden");
 	show("visible");
 	expect(document.body.style.opacity).toBe("0");
-	answer.resolve({ restartRequired: false, behind: false });
+	answer.resolve({ restartRequired: false });
 	await Bun.sleep(0);
 	expect(document.body.style.opacity).toBe("");
 
@@ -76,24 +70,6 @@ test("changes that arrive while Core looks are looked at once more, not one by o
 	for (let change = 0; change < 5; change += 1) changed();
 	await Bun.sleep(0);
 	expect(runtime.recheckDevice.mock.calls.length).toBeLessThanOrEqual(2);
-});
-
-test("a busy Core is asked again once, however many changes came", async () => {
-	const runtime = client("unlocked");
-	runtime.recheckDevice.mockImplementation(async () => ({
-		restartRequired: false,
-		behind: true,
-	}));
-	let changed = () => {};
-	keepTabCurrent(runtime, (listener) => {
-		changed = listener;
-	});
-	for (let change = 0; change < 3; change += 1) {
-		changed();
-		await Bun.sleep(0);
-	}
-	await Bun.sleep(1_100);
-	expect(runtime.recheckDevice).toHaveBeenCalledTimes(4);
 });
 
 test("Core hears at once that the browser is online again", () => {

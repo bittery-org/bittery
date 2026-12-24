@@ -24,11 +24,6 @@ describe("Settings deletion Runtime identity wiring", () => {
 						secretKeyHint: "A3-A••••",
 					},
 					replicaRevision: "1",
-					unlockCapabilities: {
-						password: false,
-						desktop: false,
-						signIn: false,
-					},
 				},
 				{
 					accountId: "account-2",
@@ -42,11 +37,6 @@ describe("Settings deletion Runtime identity wiring", () => {
 						secretKeyHint: "A3-A••••",
 					},
 					replicaRevision: "1",
-					unlockCapabilities: {
-						password: false,
-						desktop: false,
-						signIn: false,
-					},
 				},
 			],
 			waitingReason: null,
@@ -67,11 +57,6 @@ describe("Settings deletion Runtime identity wiring", () => {
 					accountId: "account-recovery",
 					access: "signedOut",
 					replicaRevision: "0",
-					unlockCapabilities: {
-						password: false,
-						desktop: false,
-						signIn: false,
-					},
 				},
 			],
 			waitingReason: null,
@@ -146,11 +131,6 @@ describe("Settings deletion Runtime identity wiring", () => {
 						secretKeyHint: "A3-A••••",
 					},
 					replicaRevision: "1",
-					unlockCapabilities: {
-						password: false,
-						desktop: false,
-						signIn: false,
-					},
 				},
 				{
 					accountId: "account-2",
@@ -164,11 +144,6 @@ describe("Settings deletion Runtime identity wiring", () => {
 						secretKeyHint: "A3-A••••",
 					},
 					replicaRevision: "1",
-					unlockCapabilities: {
-						password: false,
-						desktop: false,
-						signIn: false,
-					},
 				},
 			],
 			waitingReason: null,

@@ -55,7 +55,3 @@ name = "generate-runtime-protocol-contract-schema"
 path = "src/bin/generate_runtime_protocol_contract_schema.rs"
 required-features = ["generators"]
 
-[[bin]]
-name = "generate-native-authority-contract-schema"
-path = "src/bin/generate_native_authority_contract_schema.rs"
-required-features = ["generators"]

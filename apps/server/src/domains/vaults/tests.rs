@@ -1927,11 +1927,7 @@ async fn queued_item_create_replays_a_lost_success_without_duplicate_side_effect
             "encryptionIv": "queued-create-iv",
             "encryptionAlgorithm": "aes-gcm"
         });
-		let (mut sync_notifications, _control_notifications) = app
-			.state
-			.sync_pubsub
-			.subscribe(&fixture.owner_user_id)
-			.await;
+        let mut sync_notifications = app.state.sync_pubsub.subscribe().changed;
 
         let first = app
             .api_json(
