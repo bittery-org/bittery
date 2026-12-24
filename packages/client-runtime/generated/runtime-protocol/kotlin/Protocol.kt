@@ -246,6 +246,73 @@ sealed interface DuplicateSourceGuard {
 	}
 }
 
+@OptIn(ExperimentalSerializationApi::class)
+@JsonClassDiscriminator("category")
+@Serializable
+sealed interface EditableItemDraft {
+	@Serializable
+	@SerialName("login")
+	data class Login(
+		val data: EditableLoginItemData,
+	) : EditableItemDraft {
+		override fun toString() = "Login"
+	}
+
+	@Serializable
+	@SerialName("secure-note")
+	data class SecureNote(
+		val data: SecureNoteItemData,
+	) : EditableItemDraft {
+		override fun toString() = "SecureNote"
+	}
+
+	@Serializable
+	@SerialName("credit-card")
+	data class CreditCard(
+		val data: CreditCardItemData,
+	) : EditableItemDraft {
+		override fun toString() = "CreditCard"
+	}
+
+	@Serializable
+	@SerialName("identity")
+	data class Identity(
+		val data: IdentityItemData,
+	) : EditableItemDraft {
+		override fun toString() = "Identity"
+	}
+
+	@Serializable
+	@SerialName("authenticator")
+	data class Authenticator(
+		val data: AuthenticatorItemData,
+	) : EditableItemDraft {
+		override fun toString() = "Authenticator"
+	}
+}
+
+@Serializable
+data class EditableLoginItemData(
+	val customFields: List<CustomField> = emptyList(),
+	val note: String? = null,
+	val notes: String? = null,
+	val password: String? = null,
+	val passwordHistory: List<PasswordHistoryEntry> = emptyList(),
+	val tags: List<String> = emptyList(),
+	val title: String,
+	val totpAccountName: String? = null,
+	val totpAlgorithm: TotpAlgorithm? = null,
+	val totpDigits: Int? = null,
+	val totpIssuer: String? = null,
+	val totpPeriod: Long? = null,
+	val totpSecret: String? = null,
+	val url: String? = null,
+	val urls: List<String> = emptyList(),
+	val username: String? = null,
+) {
+	override fun toString() = "EditableLoginItemData"
+}
+
 @Serializable
 data class EmergencyKit(
 	val email: String,
@@ -420,6 +487,20 @@ sealed interface ItemDetail {
 	) : ItemDetail {
 		override fun toString() = "CardEnd"
 	}
+}
+
+@Serializable
+enum class ItemDraftField {
+	@SerialName("title")
+	Title,
+	@SerialName("cardNumber")
+	CardNumber,
+	@SerialName("expiryDate")
+	ExpiryDate,
+	@SerialName("dateOfBirth")
+	DateOfBirth,
+	@SerialName("totpSecret")
+	TotpSecret,
 }
 
 @Serializable
@@ -638,6 +719,17 @@ enum class ItemStep {
 	PostalAddress,
 	@SerialName("address")
 	Address,
+}
+
+@Serializable
+data class ItemSuggestions(
+	val firstName: String? = null,
+	val lastName: String? = null,
+	val title: String? = null,
+	val usernames: List<String>,
+	val website: String? = null,
+) {
+	override fun toString() = "ItemSuggestions"
 }
 
 @Serializable
@@ -1142,6 +1234,27 @@ sealed interface RuntimeRequest {
 	}
 
 	@Serializable
+	@SerialName("createItem")
+	data class CreateItem(
+		val accountId: String,
+		val draft: EditableItemDraft,
+		val vaultId: String,
+	) : RuntimeRequest {
+		override fun toString() = "CreateItem"
+	}
+
+	@Serializable
+	@SerialName("updateItem")
+	data class UpdateItem(
+		val accountId: String,
+		val draft: EditableItemDraft,
+		val guard: ItemEditGuard,
+		val itemId: String,
+	) : RuntimeRequest {
+		override fun toString() = "UpdateItem"
+	}
+
+	@Serializable
 	@SerialName("setItemFavorite")
 	data class SetItemFavorite(
 		val accountId: String,
@@ -1159,6 +1272,24 @@ sealed interface RuntimeRequest {
 		val vaultId: String?,
 	) : RuntimeRequest {
 		override fun toString() = "SearchItems"
+	}
+
+	@Serializable
+	@SerialName("suggestItemValues")
+	data class SuggestItemValues(
+		val accountId: String,
+		val vaultId: String,
+		val written: WrittenLine?,
+	) : RuntimeRequest {
+		override fun toString() = "SuggestItemValues"
+	}
+
+	@Serializable
+	@SerialName("readTotpLink")
+	data class ReadTotpLink(
+		val link: String,
+	) : RuntimeRequest {
+		override fun toString() = "ReadTotpLink"
 	}
 
 	@Serializable
@@ -1353,6 +1484,23 @@ sealed interface RuntimeResponse {
 	}
 
 	@Serializable
+	@SerialName("itemEditNotSaved")
+	data class ItemEditNotSaved(
+		val operationId: String,
+		val rejectionCode: String,
+	) : RuntimeResponse {
+		override fun toString() = "ItemEditNotSaved"
+	}
+
+	@Serializable
+	@SerialName("itemDraftRefused")
+	data class ItemDraftRefused(
+		val field: ItemDraftField,
+	) : RuntimeResponse {
+		override fun toString() = "ItemDraftRefused"
+	}
+
+	@Serializable
 	@SerialName("noted")
 	data object Noted : RuntimeResponse
 
@@ -1370,6 +1518,22 @@ sealed interface RuntimeResponse {
 		val value: String,
 	) : RuntimeResponse {
 		override fun toString() = "ItemValueRead"
+	}
+
+	@Serializable
+	@SerialName("itemValuesSuggested")
+	data class ItemValuesSuggested(
+		val suggestions: ItemSuggestions,
+	) : RuntimeResponse {
+		override fun toString() = "ItemValuesSuggested"
+	}
+
+	@Serializable
+	@SerialName("totpLinkRead")
+	data class TotpLinkRead(
+		val setup: TotpSetup?,
+	) : RuntimeResponse {
+		override fun toString() = "TotpLinkRead"
 	}
 
 	@Serializable
@@ -1498,6 +1662,18 @@ enum class TotpAlgorithm {
 }
 
 @Serializable
+data class TotpSetup(
+	val accountName: String? = null,
+	val algorithm: TotpAlgorithm,
+	val digits: Int,
+	val issuer: String? = null,
+	val period: Long,
+	val secret: String,
+) {
+	override fun toString() = "TotpSetup"
+}
+
+@Serializable
 data class UnsavedMark(
 	val itemCount: Long,
 	val operationId: String,
@@ -1581,4 +1757,50 @@ enum class VaultProjectionType {
 	Personal,
 	@SerialName("team")
 	Team,
+}
+
+@OptIn(ExperimentalSerializationApi::class)
+@JsonClassDiscriminator("line")
+@Serializable
+sealed interface WrittenLine {
+	@Serializable
+	@SerialName("loginTitle")
+	data class LoginTitle(
+		val text: String,
+	) : WrittenLine {
+		override fun toString() = "LoginTitle"
+	}
+
+	@Serializable
+	@SerialName("website")
+	data class Website(
+		val text: String,
+	) : WrittenLine {
+		override fun toString() = "Website"
+	}
+
+	@Serializable
+	@SerialName("cardNumber")
+	data class CardNumber(
+		val text: String,
+	) : WrittenLine {
+		override fun toString() = "CardNumber"
+	}
+
+	@Serializable
+	@SerialName("identityTitle")
+	data class IdentityTitle(
+		val text: String,
+	) : WrittenLine {
+		override fun toString() = "IdentityTitle"
+	}
+
+	@Serializable
+	@SerialName("personName")
+	data class PersonName(
+		val firstName: String,
+		val lastName: String,
+	) : WrittenLine {
+		override fun toString() = "PersonName"
+	}
 }

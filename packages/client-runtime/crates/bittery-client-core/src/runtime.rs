@@ -5,6 +5,7 @@ mod audit_log;
 #[cfg(feature = "binding-test-harness")]
 mod binding_seeds;
 mod biometric;
+mod cards;
 mod changes;
 mod confirmed_keys;
 mod create;
@@ -27,6 +28,7 @@ mod inactivity;
 mod install;
 mod invitations;
 mod item_content;
+mod item_form;
 mod item_list;
 mod item_search;
 mod item_totp;
@@ -38,6 +40,7 @@ mod lock;
 mod logins;
 mod move_to_account;
 mod my_invitations;
+mod naming;
 mod open;
 mod other_tabs;
 mod outcome;
@@ -55,6 +58,7 @@ mod sync;
 mod team_admin;
 mod team_page;
 mod teardown;
+mod totp_link;
 mod travel_commands;
 mod travel_policy;
 mod unsaved_changes;
@@ -97,6 +101,8 @@ mod give_access_tests;
 mod import_tests;
 #[cfg(test)]
 mod invitation_tests;
+#[cfg(test)]
+mod item_form_tests;
 #[cfg(test)]
 mod item_list_tests;
 #[cfg(test)]
@@ -653,6 +659,14 @@ impl Runtime {
                 query,
                 vault_id,
             } => return self.search_items(&account_id, &query, vault_id.as_deref()),
+            Request::SuggestItemValues {
+                account_id,
+                vault_id,
+                written,
+            } => return self.suggest_item_values(&account_id, &vault_id, written.as_ref()),
+            Request::ReadTotpLink { link } => Ok(RuntimeResponse::TotpLinkRead {
+                setup: totp_link::read(&link),
+            }),
             Request::ReadItemValue {
                 account_id,
                 item_id,

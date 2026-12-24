@@ -8,6 +8,7 @@ export const androidSurface = {
 	RuntimeRequest: [
 		"biometricAvailability",
 		"biometricUnlock",
+		"createItem",
 		"findServer",
 		"inspectLocalData",
 		"itemTotp",
@@ -21,6 +22,7 @@ export const androidSurface = {
 		"readEmergencyKit",
 		"readItemValue",
 		"readSecretKeyHint",
+		"readTotpLink",
 		"recheckDevice",
 		"recordActivity",
 		"removeAccount",
@@ -33,6 +35,8 @@ export const androidSurface = {
 		"setMasterPasswordReentryPeriod",
 		"signIn",
 		"signOut",
+		"suggestItemValues",
+		"updateItem",
 	],
 	RuntimeResponse: [
 		"accepted",
@@ -43,8 +47,11 @@ export const androidSurface = {
 		"biometricUnlock",
 		"deviceRechecked",
 		"emergencyKitRead",
+		"itemDraftRefused",
+		"itemEditNotSaved",
 		"itemTotp",
 		"itemValueRead",
+		"itemValuesSuggested",
 		"itemsFound",
 		"localData",
 		"localDataReset",
@@ -56,6 +63,7 @@ export const androidSurface = {
 		"serverSearched",
 		"signedIn",
 		"teardown",
+		"totpLinkRead",
 	],
 };
 

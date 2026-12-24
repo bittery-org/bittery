@@ -2041,6 +2041,17 @@
         }
       ]
     },
+    "ItemDraftField": {
+      "description": "A line in which something stands that cannot be right.",
+      "type": "string",
+      "enum": [
+        "title",
+        "cardNumber",
+        "expiryDate",
+        "dateOfBirth",
+        "totpSecret"
+      ]
+    },
     "ItemDuplicateGuard": {
       "description": "Selection evidence for same-Vault Duplicate. This names either one confirmed Item version\nor one exact locally accepted encrypted overlay, never a synthetic confirmed authority row.",
       "type": "object",
@@ -2646,6 +2657,48 @@
           "type": "string",
           "const": "address"
         }
+      ]
+    },
+    "ItemSuggestions": {
+      "description": "What one line says about the others. An empty text means that there is no guess any more. A line that\nis not named here has nothing to do with what was written. Nothing takes the place of what somebody\nwrote themselves.",
+      "type": "object",
+      "properties": {
+        "firstName": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lastName": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "description": "Also for a login whose title is a website. It then takes the place of that title, but only once\nsomebody has left the line.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "usernames": {
+          "description": "The addresses that somebody signs in with most.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "website": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "usernames"
       ]
     },
     "ItemsProjection": {
@@ -6927,6 +6980,59 @@
           ]
         },
         {
+          "description": "What the form of a new Item can fill in by itself. It asks no server.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "suggestItemValues"
+            },
+            "vaultId": {
+              "description": "The Vault that the Item goes into.",
+              "type": "string"
+            },
+            "written": {
+              "description": "The line that somebody writes in. Nothing for a form that has just opened.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WrittenLine"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "vaultId",
+            "written"
+          ]
+        },
+        {
+          "description": "Reads the text of a clipboard or a camera that sets up one-time codes, if it is one.",
+          "type": "object",
+          "properties": {
+            "link": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "readTotpLink"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "link"
+          ]
+        },
+        {
           "description": "One value of an Item to copy it, for a host whose list has none. A code has a request of its own.",
           "type": "object",
           "properties": {
@@ -9003,6 +9109,24 @@
           ]
         },
         {
+          "description": "A line of the form cannot be right. Nothing was saved, so the form stays open.",
+          "type": "object",
+          "properties": {
+            "field": {
+              "$ref": "#/$defs/ItemDraftField"
+            },
+            "type": {
+              "type": "string",
+              "const": "itemDraftRefused"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "field"
+          ]
+        },
+        {
           "type": "object",
           "properties": {
             "itemIds": {
@@ -9177,6 +9301,48 @@
           "required": [
             "type",
             "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "suggestions": {
+              "$ref": "#/$defs/ItemSuggestions"
+            },
+            "type": {
+              "type": "string",
+              "const": "itemValuesSuggested"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "suggestions"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "setup": {
+              "description": "Nothing if the text sets up no codes.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/TotpSetup"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "totpLinkRead"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "setup"
           ]
         },
         {
@@ -10346,6 +10512,45 @@
         8
       ]
     },
+    "TotpSetup": {
+      "description": "What a link or a QR code for one-time codes says.",
+      "type": "object",
+      "properties": {
+        "accountName": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "algorithm": {
+          "$ref": "#/$defs/TotpAlgorithm"
+        },
+        "digits": {
+          "$ref": "#/$defs/TotpDigits"
+        },
+        "issuer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "period": {
+          "type": "integer",
+          "maximum": 4294967295,
+          "minimum": 0
+        },
+        "secret": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "secret",
+        "algorithm",
+        "digits",
+        "period"
+      ]
+    },
     "TravelModeCommandResult": {
       "oneOf": [
         {
@@ -10894,6 +11099,100 @@
         "vaultType",
         "role",
         "members"
+      ]
+    },
+    "WrittenLine": {
+      "description": "What somebody has just written in the form of a new Item.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "line": {
+              "type": "string",
+              "const": "loginTitle"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "line",
+            "text"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "line": {
+              "type": "string",
+              "const": "website"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "line",
+            "text"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "line": {
+              "type": "string",
+              "const": "cardNumber"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "line",
+            "text"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "line": {
+              "type": "string",
+              "const": "identityTitle"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "line",
+            "text"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "firstName": {
+              "type": "string"
+            },
+            "lastName": {
+              "type": "string"
+            },
+            "line": {
+              "type": "string",
+              "const": "personName"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "line",
+            "firstName",
+            "lastName"
+          ]
+        }
       ]
     }
   },
