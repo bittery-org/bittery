@@ -11,6 +11,7 @@ import type {
 	ItemsProjection,
 	LocalDataAccount,
 	LoginsForPage,
+	LoginValues,
 	NewPasskey,
 	ObservationRequest,
 	OperationsProjection,
@@ -60,6 +61,8 @@ export type {
 	LoginForPage,
 	LoginItemData,
 	LoginsForPage,
+	LoginValue,
+	LoginValues,
 	OperationProjection,
 	OperationsProjection,
 	Passkey,
@@ -880,6 +883,11 @@ export interface RuntimeClient {
 		address: string,
 		options?: RuntimeCallOptions,
 	): Promise<LoginsForPage>;
+	/** What the page at this address has fields for, after a person chose this Login for it. */
+	fillIn(
+		input: Omit<Extract<RuntimeRequest, { type: "fillIn" }>, "type">,
+		options?: RuntimeCallOptions,
+	): Promise<LoginValues>;
 	/** Adds the website of a page to a Login, for everybody who sees it, or takes it back. */
 	setLoginAddress(
 		input: Omit<Extract<RuntimeRequest, { type: "setLoginAddress" }>, "type">,
@@ -1608,6 +1616,14 @@ export function createRuntimeClient(
 				callOptions,
 			);
 			return logins;
+		},
+		async fillIn(input, callOptions) {
+			const { values } = await call(
+				{ type: "fillIn", ...input },
+				"filledIn",
+				callOptions,
+			);
+			return values;
 		},
 		setLoginAddress: (input, callOptions) =>
 			call({ type: "setLoginAddress", ...input }, "accepted", callOptions),

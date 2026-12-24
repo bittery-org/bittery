@@ -7,7 +7,6 @@ import {
 	useItems,
 	VaultSign,
 } from "@bittery/app/for-extension";
-import type { LoginForPage } from "@bittery/client-runtime/client";
 import type { RuntimeVaultOption } from "@bittery/client-runtime/presentation";
 import { errorText } from "@bittery/client-runtime/presentation";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
@@ -26,14 +25,13 @@ import {
 	IconChevronLeft,
 	IconChevronRight,
 	IconLock,
-	IconTriangleAlert,
 } from "@bittery/ui/icons";
 import { type KeyboardEvent, type ReactNode, useMemo, useState } from "react";
 import { useI18n } from "@/providers/i18n-provider";
-import { differenceOf } from "./difference";
 import { Entry } from "./entry";
 import { Heading, Sheet } from "./frame";
-import { openWebsite, type PageBelow, usePageBelow } from "./page";
+import { fillIn, hostOf, type PageBelow, usePageBelow } from "./page";
+import { SimilarPage } from "./warnings";
 
 const MOST_RECENT = 6;
 const MOST_FOUND = 40;
@@ -84,6 +82,18 @@ export function Home({ name }: { name: string }) {
 		setOpenId(undefined);
 		setChosen(-1);
 	};
+	const fill = async (item: Item, isForeign: boolean): Promise<boolean> => {
+		if (page === null) return false;
+		const { tabId } = page;
+		const { accountId, id: itemId } = item;
+		const wish = { tabId, accountId, itemId, isForeign };
+		const isFilled = await fillIn(wish).catch(() => false);
+		if (!isFilled) toast.error(m.window_fill_nothing());
+		return isFilled;
+	};
+	const fillAndClose = async (item: Item) => {
+		if (await fill(item, false)) window.close();
+	};
 	const press = (row: string | undefined) => {
 		if (row?.startsWith("vault:")) return enter(row.slice("vault:".length));
 		if (row) setOpenId(row === shownId ? null : row);
@@ -95,7 +105,14 @@ export function Home({ name }: { name: string }) {
 			setChosen(Math.max(0, Math.min(rows.length - 1, next)));
 		} else if (event.key === "Enter") {
 			event.preventDefault();
-			press(rows[Math.max(0, chosen)]);
+			const row = rows[Math.max(0, chosen)];
+			const item = listedItems.find(({ id }) => id === row);
+			const login = item && start.loginOf(item);
+			// Whoever searched, or whose page has no encryption, sees first what it is.
+			const isClear = !isSearching && !login?.losesEncryption;
+			if (item && login && page?.hasFields && (isClear || row === shownId))
+				void fillAndClose(item);
+			else press(row);
 		} else if (event.key === "Escape" && isSearching) {
 			// Only then: with nothing to take back the browser closes the window.
 			event.preventDefault();
@@ -151,8 +168,10 @@ export function Home({ name }: { name: string }) {
 											key={item.id}
 											item={item}
 											query={query}
-											belongsHere={part.isHere}
-											detail={part.isHere && start.addressOf(item)}
+											login={start.loginOf(item)}
+											page={page}
+											onFill={fill}
+											detail={part.isHere ? start.addressOf(item) : undefined}
 											isOpen={item.id === shownId}
 											isChosen={rows[chosen] === item.id}
 											onToggle={() => press(item.id)}
@@ -280,8 +299,6 @@ function useStart(
 			key: "for-page",
 			children: m.window_for_page({ host: page.host }),
 		});
-		if (logins.some(({ losesEncryption }) => losesEncryption))
-			parts.push(place("http", <NoEncryption />));
 		parts.push({ kind: "items", key: "here", items: shown, isHere: true });
 		if (shown.length < here.length)
 			parts.push(
@@ -310,6 +327,7 @@ function useStart(
 	return {
 		parts,
 		onlyId: here.length === 1 ? here[0]?.id : null,
+		loginOf: (item: Item) => logins.find(({ itemId }) => itemId === item.id),
 		/** Only where it is not the address of the page itself. */
 		addressOf: (item: Item): string | undefined => {
 			const login = logins.find(({ itemId }) => itemId === item.id);
@@ -379,93 +397,3 @@ const Nothing = ({
 		</p>
 	</section>
 );
-
-function NoEncryption() {
-	const { m } = useI18n();
-	return (
-		<div
-			role="alert"
-			className="mb-2.5 flex gap-2.5 rounded-in bg-quiet px-3 py-2.5 text-small"
-		>
-			<IconTriangleAlert className="mt-0.5 size-4 shrink-0 text-symbol" />
-			<div>
-				<b className="font-medium">{m.window_http_title()}</b>
-				<p className="text-ink-soft">{m.window_http_text()}</p>
-			</div>
-		</div>
-	);
-}
-
-/** Bittery cannot know whether it is a fake. Both addresses stand below each other. */
-function SimilarPage({
-	login,
-	isSuspicious,
-	host,
-}: {
-	login: LoginForPage;
-	isSuspicious: boolean;
-	host: string;
-}) {
-	const { m } = useI18n();
-	const savedHost = hostOf(login.address);
-	const line = "grid grid-cols-[6.5rem_minmax(0,1fr)] text-small leading-6";
-	return (
-		<section
-			role={isSuspicious ? "alert" : undefined}
-			data-testid="similar-page"
-			className="mt-1 rounded-box bg-paper p-3 shadow-paper dark:bg-key dark:shadow-key"
-		>
-			<h2 className="flex items-center gap-2 font-semibold text-value">
-				{isSuspicious && (
-					<IconTriangleAlert className="size-4.5 text-danger-ink" />
-				)}
-				{isSuspicious ? m.window_fake_title() : m.window_other_title()}
-			</h2>
-			<dl className="mt-2 [&_dd]:font-medium [&_dd]:[overflow-wrap:anywhere] [&_dt]:text-ink-soft">
-				<div className={line}>
-					<dt>{m.window_saved_for()}</dt>
-					<dd>{savedHost}</dd>
-				</div>
-				<div className={line}>
-					<dt>{m.window_shown_is()}</dt>
-					<dd>
-						<Difference shown={host} saved={savedHost} />
-					</dd>
-				</div>
-			</dl>
-			{isSuspicious && (
-				<p className="mt-1 text-ink-soft text-small">
-					{m.window_fake_text({ title: login.title })}
-				</p>
-			)}
-			<Button
-				variant={isSuspicious ? "main" : "normal"}
-				size="big"
-				className="mt-2.5"
-				onClick={() => openWebsite(login.address)}
-			>
-				{m.window_real_page()}
-			</Button>
-		</section>
-	);
-}
-
-function Difference({ shown, saved }: { shown: string; saved: string }) {
-	const [before, other, after] = differenceOf(shown, saved);
-	return (
-		<>
-			{before}
-			<mark className="bg-transparent text-danger-ink">{other}</mark>
-			{after}
-		</>
-	);
-}
-
-function hostOf(address: string): string {
-	try {
-		return new URL(address.includes("://") ? address : `https://${address}`)
-			.hostname;
-	} catch {
-		return address;
-	}
-}

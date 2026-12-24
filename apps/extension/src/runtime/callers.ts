@@ -6,9 +6,10 @@
  */
 
 import type { RuntimeTransport } from "@bittery/client-runtime/client";
-import type { PasskeyDesk } from "./passkey-desk";
+import type { FillDesk } from "./fill-desk";
+import type { PasskeyDesk, Website } from "./passkey-desk";
 import { PASSKEY_WINDOW_PORT } from "./passkey-messages";
-import { PASSKEY_PORT } from "./wake";
+import { FILL_PORT, FILL_WINDOW_PORT, PASSKEY_PORT } from "./wake";
 import { serveWindow, WINDOW_PORT } from "./window-port";
 
 export type Caller =
@@ -36,24 +37,38 @@ export function whoAsks(
 		: { kind: "website", origin, tabId: tab.id };
 }
 
+interface Desks {
+	runtime: RuntimeTransport;
+	passkeys: PasskeyDesk;
+	fill: FillDesk;
+}
+
 export function serveCallers(
 	onConnect: Pick<typeof chrome.runtime.onConnect, "addListener">,
-	runtime: RuntimeTransport,
-	passkeys: PasskeyDesk,
+	{ runtime, passkeys, fill }: Desks,
 ): void {
+	const forWindow: Record<string, (port: chrome.runtime.Port) => void> = {
+		[WINDOW_PORT]: (port) => serveWindow(port, runtime),
+		[PASSKEY_WINDOW_PORT]: passkeys.serveWindow,
+		[FILL_WINDOW_PORT]: fill.serveWindow,
+	};
+	/** All that a website may ask. */
+	const forWebsite: Record<
+		string,
+		(port: chrome.runtime.Port, website: Website) => void
+	> = {
+		[PASSKEY_PORT]: passkeys.serveWebsite,
+		[FILL_PORT]: fill.serveWebsite,
+	};
 	onConnect.addListener((port) => {
 		const { name } = port;
 		// Other parts of the Extension have Ports of their own.
-		if (![WINDOW_PORT, PASSKEY_WINDOW_PORT, PASSKEY_PORT].includes(name))
-			return;
+		if (!Object.hasOwn({ ...forWindow, ...forWebsite }, name)) return;
 		const caller = whoAsks(port.sender);
-		if (caller?.kind === "window" && name === WINDOW_PORT)
-			return serveWindow(port, runtime);
-		if (caller?.kind === "window" && name === PASSKEY_WINDOW_PORT)
-			return passkeys.serveWindow(port);
-		// The one thing that a website may ask.
-		if (caller?.kind === "website" && name === PASSKEY_PORT)
-			return passkeys.serveWebsite(port, caller);
-		port.disconnect();
+		if (caller?.kind === "window" && Object.hasOwn(forWindow, name))
+			forWindow[name]?.(port);
+		else if (caller?.kind === "website" && Object.hasOwn(forWebsite, name))
+			forWebsite[name]?.(port, caller);
+		else port.disconnect();
 	});
 }

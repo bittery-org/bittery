@@ -624,6 +624,7 @@ impl Runtime {
                 | RuntimeRequest::RenameAttachment { .. }
                 | RuntimeRequest::ExportVaults { .. }
                 | RuntimeRequest::UsePasskey { .. }
+                | RuntimeRequest::FillIn { .. }
                 | RuntimeRequest::CreateShare { .. }
                 | RuntimeRequest::ListOwnShareLinks { .. }
                 | RuntimeRequest::GiveAccess { .. }
@@ -655,6 +656,7 @@ impl Runtime {
         let cancelled = || cancellation.clone();
         match request {
             Request::DeviceSetup { account_id } => self.device_setup(session, account_id).await,
+            request @ Request::FillIn { .. } => self.fill_in(session, request).await,
             Request::UsePasskey {
                 account_id,
                 passkey,

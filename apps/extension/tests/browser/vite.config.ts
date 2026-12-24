@@ -57,6 +57,11 @@ export default defineConfig({
 						run_at: "document_start",
 					},
 					{
+						matches: ["<all_urls>"],
+						js: ["src/runtime/fill-content-entry.ts"],
+						run_at: "document_idle",
+					},
+					{
 						matches: ["http://localhost/*"],
 						js: ["tests/browser/content.ts"],
 						all_frames: true,

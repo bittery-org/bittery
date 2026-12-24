@@ -45,6 +45,35 @@ pub struct SimilarLogin {
     pub is_suspicious: bool,
 }
 
+/// What a page has a field for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum LoginValue {
+    UserName,
+    Password,
+    OneTimeCode,
+}
+
+/// Values that go into a page. Only what was asked for and what the Login has.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LoginValues {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub one_time_code: Option<String>,
+}
+
+impl fmt::Debug for LoginValues {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("LoginValues([redacted])")
+    }
+}
+
 // Which websites somebody uses is nobody's business, also in a log.
 impl fmt::Debug for LoginsForPage {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {

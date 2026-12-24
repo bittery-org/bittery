@@ -31,7 +31,7 @@ scripts at `document_start`, only for the page itself, and the window shows `Pas
 `openQuestion` has one. `tests/browser` shows how they fit together, and its manifest goes away here.
 
 The new small window is in `apps/extension/src/window`: first start, locked, the Logins for the page below, search and an
-open entry. Still missing there: filling in, a new entry and editing, the generator, several Accounts, and the settings. If
+open entry. It fills in the page below. Still missing there: a new entry and editing, the generator, several Accounts, and the settings. If
 somebody chooses "never" for Auto-lock, a sentence says that the browser can still lock.
 
 The old rule that asks for a click in the small window after five minutes without use goes. It wants no password, so it

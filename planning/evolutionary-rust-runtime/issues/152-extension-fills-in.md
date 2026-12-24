@@ -2,6 +2,7 @@
 
 Status: ready-for-agent
 Blocked by: 76, 153
+Core hands out values with `fillIn`, only for the address that the browser names and only for fields that are there.
 What a field is for: done. `fieldPurposes` in `apps/extension/src/lib/field-detection/purpose.ts` gives purpose and value
 for each field; `recognizeFields` reads the page for it. The forms and the table are in `apps/extension/tests/lib`.
 

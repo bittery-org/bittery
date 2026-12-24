@@ -177,7 +177,9 @@ async function withWindow(act: (look: Look) => Promise<void>) {
 					helper.evaluate((name) => {
 						const [view] = chrome.extension.getViews({ type: "popup" });
 						const buttons = view?.document.querySelectorAll("button") ?? [];
-						const button = [...buttons].find((it) => it.textContent === name);
+						const button = [...buttons].find(
+							(it) => (it.ariaLabel ?? it.textContent) === name,
+						);
 						if (!button || button.disabled) return false;
 						button.click();
 						return true;
@@ -378,8 +380,8 @@ test("a lost Runtime leaves no website waiting, and the passkey is still there",
 	);
 });
 
-test("the window shows what belongs to the page below it", async () => {
-	await withWindow(async ({ page, helper, text }) => {
+test("a login goes from the window only into the page that somebody means", async () => {
+	await withWindow(async ({ page, helper, text, click }) => {
 		await helper.evaluate(
 			async (accountId) => {
 				const items = window.client.items(accountId);
@@ -414,33 +416,60 @@ test("the window shows what belongs to the page below it", async () => {
 			await accountId(helper),
 		);
 		const port = new URL(website.url).port;
-		const openOver = async (host: string) => {
-			await page.goto(`http://${host}:${port}/`);
+		const openOver = async (host: string, path = "") => {
+			await page.goto(`http://${host}:${port}/${path}`);
 			await page.bringToFront();
 			await helper.evaluate(() => chrome.action.openPopup());
 		};
-		const close = () =>
-			helper.evaluate(() =>
+		const close = async () => {
+			await helper.evaluate(() =>
 				chrome.extension.getViews({ type: "popup" })[0]?.close(),
 			);
+			await expect.poll(text).toBe("");
+		};
+		const typed = () =>
+			page
+				.locator("input")
+				.evaluateAll((inputs) =>
+					inputs.map((input) => (input as HTMLInputElement).value),
+				);
 
 		await openOver("leine-bank.example");
 		await expect.poll(text).toContain("4471 0082");
 		expect(await text()).not.toContain("never-shown");
 		// It was saved with https, and this page has no encryption.
 		expect(await text()).toContain("not encrypted");
+		// This page has no field.
+		expect(await text()).not.toContain("Fill in");
 		await close();
+
+		await openOver("leine-bank.example", "login");
+		await click("Fill in");
+		await expect.poll(typed).toEqual(["4471 0082", "never-shown"]);
 		await expect.poll(text).toBe("");
 
-		await openOver("leine-bank-service.example");
+		await openOver("leine-bank-service.example", "login");
 		await expect.poll(text).toContain("this may be a fake");
 		expect(await text()).toContain("leine-bank-service.example");
+		expect(await typed()).toEqual(["", ""]);
 		await close();
+
+		await openOver("zugvogel.example", "login");
+		await expect.poll(text).toContain("Nothing for this page");
+		// Another login only after both addresses were seen.
+		await click("Leine Bank");
+		await click("Fill in here");
+		await expect.poll(text).toContain("Does not belong to this page");
+		expect(await typed()).toEqual(["", ""]);
+		await click("Fill in anyway");
+		await expect.poll(typed).toEqual(["4471 0082", "never-shown"]);
+		await click("Add");
 		await expect.poll(text).toBe("");
 
-		await openOver("zugvogel.example");
-		await expect.poll(text).toContain("Nothing for this page");
-		await close();
+		await openOver("zugvogel.example", "login");
+		await click("Fill in");
+		await expect.poll(typed).toEqual(["4471 0082", "never-shown"]);
+		await expect.poll(text).toBe("");
 	});
 });
 

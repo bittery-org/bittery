@@ -2600,5 +2600,17 @@
 	"window_sign_in_title": "Sign in",
 	"window_steps": "Step {step} of 3",
 	"window_stopped": "Bittery does not answer. Close this window and open it again.",
-	"window_open_in_bittery": "Open in Bittery"
+	"window_open_in_bittery": "Open in Bittery",
+	"window_fill": "Fill in",
+	"window_fill_here": "Fill in here",
+	"window_fill_nothing": "There is no matching field here.",
+	"window_foreign_title": "Does not belong to this page",
+	"window_foreign_text": "Only fill in the login if you know the page.",
+	"window_foreign_fill": "Fill in anyway",
+	"window_add_title": "Add this address?",
+	"window_add_text": "Bittery will then also fill in {title} on {host}. Only if both sites belong together.",
+	"window_add_people": "Then also applies to the {count} others in {vault}.",
+	"window_add_person": "Then also applies to the other person in {vault}.",
+	"window_add": "Add",
+	"window_no": "No"
 }

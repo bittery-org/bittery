@@ -2383,6 +2383,40 @@
         "title"
       ]
     },
+    "LoginValue": {
+      "description": "What a page has a field for.",
+      "type": "string",
+      "enum": [
+        "userName",
+        "password",
+        "oneTimeCode"
+      ]
+    },
+    "LoginValues": {
+      "description": "Values that go into a page. Only what was asked for and what the Login has.",
+      "type": "object",
+      "properties": {
+        "oneTimeCode": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "password": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "userName": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
     "LoginsForPage": {
       "description": "The logins for a page. When none fits, `similar` says whether its address looks like a saved one.",
       "type": "object",
@@ -5560,6 +5594,43 @@
           ]
         },
         {
+          "description": "Hands out what a page has fields for, after a person chose this Login for it. The host takes\n`address` from the browser or the system. `is_foreign` says that the person saw both addresses\nand wants it all the same: without it only a Login that belongs to the page is filled in.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "address": {
+              "type": "string"
+            },
+            "isForeign": {
+              "type": "boolean"
+            },
+            "itemId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "fillIn"
+            },
+            "wanted": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/LoginValue"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "itemId",
+            "address",
+            "wanted",
+            "isForeign"
+          ]
+        },
+        {
           "description": "Says whether the website of this page belongs to a Login. It counts for everybody who sees the\nLogin, and the other answer takes it back.",
           "type": "object",
           "properties": {
@@ -7663,6 +7734,23 @@
           "additionalProperties": false,
           "required": [
             "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "filledIn"
+            },
+            "values": {
+              "$ref": "#/$defs/LoginValues"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "values"
           ]
         },
         {

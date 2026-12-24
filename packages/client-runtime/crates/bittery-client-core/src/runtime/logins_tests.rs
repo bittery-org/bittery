@@ -2,7 +2,7 @@
 use super::test_runtime::*;
 use super::test_server::*;
 use super::*;
-use crate::protocol::{LoginsForPage, PublicItemDraft};
+use crate::protocol::{LoginValue, LoginValues, LoginsForPage, PublicItemDraft};
 use crate::ItemDraft;
 
 const HOME: &str = "vault-home";
@@ -157,4 +157,92 @@ async fn a_lock_takes_the_logins_away() {
     device.lock().await;
     let found = find(&device, "https://leine-bank.example").await;
     assert!(found.logins.is_empty() && found.similar.is_none());
+}
+
+async fn fill(
+    device: &TestRuntime,
+    address: &str,
+    wanted: &[LoginValue],
+    is_foreign: bool,
+) -> Result<LoginValues, RuntimeError> {
+    let request = RuntimeRequest::FillIn {
+        account_id: account(),
+        item_id: "bank".into(),
+        address: address.into(),
+        wanted: wanted.to_vec(),
+        is_foreign,
+    };
+    match device.request(request).await? {
+        RuntimeResponse::FilledIn { values } => Ok(values),
+        other => panic!("expected values, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_page_gets_only_what_it_has_fields_for() {
+    let device = device().await;
+    let page = "https://leine-bank.example/login";
+    let values = fill(&device, page, &[LoginValue::UserName], false).await;
+    let values = values.unwrap();
+    assert_eq!(values.user_name.as_deref(), Some("user"));
+    assert_eq!((&values.password, &values.one_time_code), (&None, &None));
+
+    let all = [LoginValue::Password, LoginValue::OneTimeCode];
+    let values = fill(&device, page, &all, false).await.unwrap();
+    assert_eq!(values.password.as_deref(), Some("secret"));
+    // This one has no key for codes.
+    assert_eq!((&values.user_name, &values.one_time_code), (&None, &None));
+    assert!(device.last_used().items.contains_key("bank"));
+    assert!(!format!("{values:?}").contains("secret"));
+}
+
+#[tokio::test]
+async fn another_page_gets_nothing_until_the_person_wants_it() {
+    let device = device().await;
+    let password = [LoginValue::Password];
+    for page in [
+        "https://leine-bank-service.example",
+        "https://wolkenkiste.example",
+        "about:blank",
+    ] {
+        let refused = fill(&device, page, &password, false).await;
+        assert_eq!(refused.unwrap_err().code, RuntimeErrorCode::AccessDenied);
+    }
+    assert!(device.last_used().items.is_empty());
+    let page = "https://leine-bank-service.example";
+    let values = fill(&device, page, &password, true).await.unwrap();
+    assert_eq!(values.password.as_deref(), Some("secret"));
+    // No choice makes a website of this.
+    assert!(fill(&device, "about:blank", &password, true).await.is_err());
+
+    device.lock().await;
+    let locked = fill(&device, "https://leine-bank.example", &password, false).await;
+    assert_eq!(
+        locked.unwrap_err().code,
+        RuntimeErrorCode::AuthenticationRequired
+    );
+}
+
+#[tokio::test]
+async fn the_code_is_the_one_of_this_moment() {
+    let server = TestServer::new();
+    server.add_vault(HOME, Holds::AsOwner);
+    let mut draft = saved("Bank", "https://leine-bank.example");
+    if let ItemDraft::Login(login) = &mut draft {
+        login.totp_secret = Some("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ".into());
+    }
+    server.add_item(HOME, "bank", &draft);
+    let device = TestRuntime::start(&server).await;
+    let page = "https://leine-bank.example";
+    let code = || fill(&device, page, &[LoginValue::OneTimeCode], false);
+    let expected = |at_ms: u64| {
+        let secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+        bittery_crypto_core::totp::generate_totp_at(secret, "SHA1", 6, 30, at_ms / 1_000).unwrap()
+    };
+    let first = code().await.unwrap().one_time_code.clone();
+    assert_eq!(first, Some(expected(START_MS)));
+    device.sleep(30_000);
+    let second = code().await.unwrap().one_time_code.clone();
+    assert_eq!(second, Some(expected(START_MS + 30_000)));
+    assert_ne!(first, second);
 }

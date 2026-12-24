@@ -1,6 +1,8 @@
 export const OFFSCREEN_PAGE = "offscreen.html";
 export const WAKE = "bittery:wake";
 export const PASSKEY_PORT = "bittery:passkey";
+export const FILL_PORT = "bittery:fill";
+export const FILL_WINDOW_PORT = "bittery:fill-window";
 
 /** What the document of the Runtime cannot do itself: Chrome gives it nothing but messages. */
 export interface OpenWindow {

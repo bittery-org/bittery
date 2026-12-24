@@ -307,6 +307,9 @@ type: "itemShareLinks"
 } | {
 type: "useNoted"
 } | {
+type: "filledIn"
+values: LoginValues
+} | {
 logins: LoginsForPage
 type: "loginsFound"
 } | {
@@ -877,6 +880,13 @@ type: "findLogins"
 } | {
 accountId: string
 address: string
+isForeign: boolean
+itemId: string
+type: "fillIn"
+wanted: LoginValue[]
+} | {
+accountId: string
+address: string
 belongs: boolean
 itemId: string
 type: "setLoginAddress"
@@ -1044,6 +1054,10 @@ data: IdentityItemData
 category: "authenticator"
 data: AuthenticatorItemData
 })
+/**
+ * What a page has a field for.
+ */
+export type LoginValue = ("userName" | "password" | "oneTimeCode")
 export type PasskeyPlace = ({
 itemId: string
 type: "login"
@@ -1574,6 +1588,14 @@ isOneTimeUse: boolean
 lastAccessedAt: (string | null)
 maxAccessCount: (number | null)
 status: ShareLinkStatus
+}
+/**
+ * Values that go into a page. Only what was asked for and what the Login has.
+ */
+export interface LoginValues {
+oneTimeCode?: (string | null)
+password?: (string | null)
+userName?: (string | null)
 }
 /**
  * The logins for a page. When none fits, `similar` says whether its address looks like a saved one.
