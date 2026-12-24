@@ -5,6 +5,7 @@ export type Purpose =
 	| "changePassword"
 	| "pay"
 	| "deliver"
+	| "contact"
 	| "code"
 	| "newsletter";
 
@@ -186,7 +187,13 @@ const PERSON: FieldValue[] = [
 	"phone",
 	"dateOfBirth",
 ];
-const CONTACT: FieldValue[] = [...ADDRESS, ...PERSON, "email"];
+const CONTACT: FieldValue[] = [
+	"name",
+	"firstName",
+	"lastName",
+	"email",
+	"phone",
+];
 
 /** Makes `billing[firstName]`, `billing_first_name` and `Straße` readable for the patterns. */
 function plain(words: string): string {
@@ -347,11 +354,15 @@ export function fieldPurposes(form: FormDescription): (FieldMeaning | null)[] {
 		PASSWORD_LOST.test(words) ||
 		(has("currentPassword") > 0 && has("newPassword") > 0);
 	const userName = findUserName(fields, passwords);
+	// One field alone says too little: it can be a newsletter that does not say so.
+	const isContact = !passwords.length && has(...CONTACT) >= 2;
 
 	let account: Purpose | null = null;
 	if (has("newPassword")) {
 		account =
-			isChange || !(userName || has(...CONTACT)) ? "changePassword" : "signUp";
+			isChange || !(userName || has(...CONTACT, ...ADDRESS, "dateOfBirth"))
+				? "changePassword"
+				: "signUp";
 	} else if (has("currentPassword")) account = "signIn";
 	else if (isNewsletter || hasAddress || isPayment || has("code"))
 		account = null;
@@ -389,6 +400,9 @@ export function fieldPurposes(form: FormDescription): (FieldMeaning | null)[] {
 		}
 		if (account === "signUp" && !isCheckout)
 			return { purpose: "signUp", value };
-		return hasAddress ? { purpose: "deliver", value } : null;
+		if (hasAddress) return { purpose: "deliver", value };
+		return isContact && CONTACT.includes(value)
+			? { purpose: "contact", value }
+			: null;
 	});
 }

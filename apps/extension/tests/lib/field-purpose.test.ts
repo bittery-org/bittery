@@ -17,7 +17,7 @@ const EXPECTED: Record<string, Record<string, string>> = {
 	},
 	"wordpress-lost-password": { user_login: "changePassword username" },
 	"wordpress-reset-password": { pass1: "changePassword newPassword" },
-	"wordpress-comment": {},
+	"wordpress-comment": { author: "contact name", email: "contact email" },
 	"woocommerce-account": {
 		username: "signIn username",
 		password: "signIn currentPassword",
@@ -193,7 +193,7 @@ const EXPECTED: Record<string, Record<string, string>> = {
 	},
 	"trap-at-sign-up": { mail: "signUp email", pw: "signUp newPassword" },
 	bank: { b1: "signIn username", b2: "signIn currentPassword" },
-	contact: {},
+	contact: { c1: "contact name", c2: "contact email", c3: "contact phone" },
 	"phone-login": { phone: "signIn username", pass: "signIn currentPassword" },
 	"sign-up-german": {
 		r1: "signUp username",
