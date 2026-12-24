@@ -19,7 +19,7 @@ struct UnlockView: View {
 	}
 
 	var body: some View {
-		OutsidePage(serverUrl: account.displayIdentity?.serverUrl) {
+		OutsidePage(serverHost: account.displayIdentity.map { hostOf($0.serverUrl) }) {
 			// Large text needs the place where the list sleeps.
 			if typeSize <= .xxLarge {
 				GeometryReader { page in

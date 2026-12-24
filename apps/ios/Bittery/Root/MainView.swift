@@ -128,7 +128,8 @@ struct MainView: View {
 
 	@ViewBuilder private func first(_ main: MainPlace) -> some View {
 		switch main {
-		case .items: ItemsPage(model: items, places: places, rows: rows, offline: account.offline, unsaved: notice)
+		case .items: ItemsPage(model: items, places: places, rows: rows, offline: account.offline, unsaved: notice,
+			newAddress: account.waitingReason == .serverClosed ? NewAddressNotice { root.enterAddress() } : nil)
 		case .search: SearchPage(model: search, lately: lately, items: items, places: places, rows: rows)
 		case .security, .team: Color.clear.navigationTitle(Text(main.label)).toolbarTitleDisplayMode(.inlineLarge)
 		}

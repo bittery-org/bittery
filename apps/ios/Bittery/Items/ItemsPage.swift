@@ -7,6 +7,7 @@ struct ItemsPage: View {
 	let rows: Namespace.ID
 	let offline: OfflineStatus?
 	let unsaved: UnsavedNotice?
+	let newAddress: NewAddressNotice?
 
 	var body: some View {
 		Group {
@@ -26,6 +27,7 @@ struct ItemsPage: View {
 	}
 
 	@ViewBuilder private var head: some View {
+		if let newAddress { newAddress.padding(.bottom, 4) }
 		if let unsaved { unsaved.padding(.bottom, 4) }
 		if let offline { OfflineLine(offline: offline).padding(.bottom, 4) }
 		Filters(place: model.place, ways: model.places) { places.show($0) }

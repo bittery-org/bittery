@@ -47,7 +47,7 @@ private struct Step<Behind: View, Content: View>: View {
 	@ViewBuilder let content: () -> Content
 
 	var body: some View {
-		OutsidePage(serverUrl: step == .server ? nil : model.serverUrl) {
+		OutsidePage(serverHost: step == .server ? nil : model.serverHost) {
 			if step == .server { Ended(reason: model.ended) }
 			sheet()
 			PageHead(title: title, text: text, step: (step.rawValue + 1, of: SignInStep.allCases.count))
@@ -78,7 +78,7 @@ private struct Ended: View {
 		switch reason {
 		case .deviceSignedOut: (.signedOutTitle, .signedOutText)
 		case .removedFromTeam: (.leftTeamTitle, .leftTeamText)
-		case .reauthenticationRequired, nil: nil
+		case .reauthenticationRequired, .serverClosed, nil: nil
 		}
 	}
 }
@@ -107,8 +107,24 @@ private struct NextButton: View {
 /// The first question of an app that did not come from a Server: where is it?
 private struct ServerStep: View {
 	@Bindable var model: SignInModel
+	@State private var isScanning = false
+	@State private var isChoosing = false
 
 	var body: some View {
+		page
+			.question(isPresented: $isScanning) {
+				CodeScanner { code in
+					let isKit = await model.readAddress(ofCode: code)
+					if isKit { isScanning = false }
+					return isKit
+				}
+			}
+			.fileImporter(isPresented: $isChoosing, allowedContentTypes: [.pdf, .plainText]) { file in
+				if case .success(let file) = file { Task { await model.readAddress(in: file) } }
+			}
+	}
+
+	private var page: some View {
 		Step(step: .server, model: model, title: .serverStepTitle, text: .serverStepText) {
 			Field(label: .serverStepAddress, text: $model.address, placeholder: .serverStepPlaceholder, error: model.problem)
 				.keyboardType(.URL)
@@ -120,6 +136,13 @@ private struct ServerStep: View {
 			if model.needsConsent { PlainHttpConsent(isAllowed: $model.allowsPlainHttp).padding(.top, 12) }
 			NextButton(text: .outsideContinue, model: model, busy: .serverStepBusy)
 				.disabled(model.needsConsent && !model.allowsPlainHttp)
+			HStack {
+				QuietLink(.kitScan) { isScanning = true }
+				Spacer()
+				QuietLink(.kitOpenFile) { isChoosing = true }
+			}
+			.disabled(model.isWorking)
+			.padding(.top, 4)
 		}
 	}
 }
@@ -240,7 +263,7 @@ private struct OtherKitQuestion: View {
 			onConfirm: model.useOtherKit
 		) {
 			Group {
-				if let server = other.server { Text(.kitOtherServerText(kit: server, here: serverOnKit(model.serverUrl ?? ""))) }
+				if let server = other.server { Text(.kitOtherServerText(kit: server, here: model.serverHost)) }
 				if let email = other.email { Text(.kitOtherEmailText(kit: email, here: model.writtenEmail)) }
 			}
 			.writing(.row)

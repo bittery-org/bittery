@@ -27,7 +27,7 @@ struct RootView: View {
 			case .signIn(let account):
 				SignInView(
 					core: core, known: account?.displayIdentity, ended: account?.waitingReason, onSignedIn: model.show,
-					onLeave: model.others.first.map { other in { model.show(other.accountId) } }
+					onLeave: model.needsAddress ? { model.enterAddress(false) } : model.others.first.map { other in { model.show(other.accountId) } }
 				)
 				.transition(.opacity)
 			case .addAccount:

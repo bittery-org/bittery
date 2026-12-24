@@ -3,8 +3,8 @@ import SwiftUI
 /// Every page before the app: a headline, one question, one button, and no box around them. It stands in a
 /// `NavigationStack`, which has the bar with the name of the app.
 struct OutsidePage<Behind: View, Content: View>: View {
-	/// Which Server this is about, if somebody knows it already.
-	var serverUrl: String?
+	/// Which Server this is about, if somebody knows it already. Only its host, because the rest opens it.
+	var serverHost: String?
 	/// Lies below everything, like the list that sleeps.
 	@ViewBuilder var behind: () -> Behind
 	@ViewBuilder let content: () -> Content
@@ -22,8 +22,8 @@ struct OutsidePage<Behind: View, Content: View>: View {
 						.padding(.vertical, 24)
 						.frame(maxWidth: 472)
 					Spacer(minLength: 0)
-					if let serverUrl {
-						Text(verbatim: serverUrl.replacing(/^https:\/\//, with: "")).writing(.tiny)
+					if let serverHost {
+						Text(verbatim: serverHost).writing(.tiny)
 							.foregroundStyle(look.inkQuiet)
 							.multilineTextAlignment(.center)
 							.padding(.horizontal, 36)
@@ -51,8 +51,8 @@ struct OutsidePage<Behind: View, Content: View>: View {
 }
 
 extension OutsidePage where Behind == EmptyView {
-	init(serverUrl: String? = nil, @ViewBuilder content: @escaping () -> Content) {
-		self.init(serverUrl: serverUrl, behind: { EmptyView() }, content: content)
+	init(serverHost: String? = nil, @ViewBuilder content: @escaping () -> Content) {
+		self.init(serverHost: serverHost, behind: { EmptyView() }, content: content)
 	}
 }
 

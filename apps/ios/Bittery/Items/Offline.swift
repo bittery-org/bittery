@@ -20,6 +20,24 @@ extension OfflineStatus {
 	}
 }
 
+/// The Server has a new address. What somebody changes waits here until they have entered it.
+struct NewAddressNotice: View {
+	let onEnter: () -> Void
+	@Environment(\.look) private var look
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: 4) {
+			Text(.doorNewAddress).writing(.small)
+			Button(action: onEnter) { Text(.doorNewAddressAction) }.bitteryButton()
+		}
+		.padding(.horizontal, 16)
+		.padding(.vertical, 10)
+		.frame(maxWidth: .infinity, alignment: .leading)
+		.surface(.inner, look.quiet)
+		.padding(.horizontal, 16)
+	}
+}
+
 /// Above every list while the Server does not answer: how old this is, and that nothing is lost.
 struct OfflineLine: View {
 	let offline: OfflineStatus

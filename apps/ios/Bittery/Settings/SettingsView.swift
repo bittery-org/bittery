@@ -51,7 +51,7 @@ private struct Person: View {
 					Text(verbatim: identity.email).writing(.small)
 					HStack(spacing: 6) {
 						Sign(.lucideGlobe, size: 14)
-						Text(verbatim: serverOnKit(identity.serverUrl)).writing(.small)
+						Text(verbatim: hostOf(identity.serverUrl)).writing(.small)
 					}
 				}
 			}
