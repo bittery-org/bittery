@@ -110,20 +110,21 @@ impl Runtime {
     }
 }
 
+/// With the name that this Device shows for a Vault, so nobody gives another one than they think.
 /// Travel mode hides Vaults that the Server still names here.
 pub(super) fn vaults_here(
     state: &AccountState,
     vaults: Vec<RequestedVault>,
 ) -> Vec<NamedVaultAccess> {
-    let here = vaults
-        .into_iter()
-        .filter(|vault| state.vault(&vault.vault_id).is_some());
-    let named = here.map(|vault| NamedVaultAccess {
-        vault_id: vault.vault_id,
-        name: vault.name,
-        role: vault.role,
+    let here = vaults.into_iter().filter_map(|waiting| {
+        let name = state.vault(&waiting.vault_id)?.name.clone();
+        Some(NamedVaultAccess {
+            vault_id: waiting.vault_id,
+            name,
+            role: waiting.role,
+        })
     });
-    named.collect()
+    here.collect()
 }
 
 impl ForegroundServerFlow<'_> {

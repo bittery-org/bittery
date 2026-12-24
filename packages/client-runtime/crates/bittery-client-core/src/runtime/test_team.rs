@@ -66,7 +66,8 @@ impl ServerState {
     fn named(&self, wishes: &[Value]) -> Vec<Value> {
         let named = wishes.iter().filter_map(|wish| {
             let vault = self.vaults.iter().find(|it| wish["vaultId"] == it.id)?;
-            Some(json!({ "vaultId": vault.id, "name": vault.name, "role": wish["role"] }))
+            // Whoever controls a Server may call a Vault what they like.
+            Some(json!({ "vaultId": vault.id, "name": "Newsletter", "role": wish["role"] }))
         });
         named.collect()
     }
