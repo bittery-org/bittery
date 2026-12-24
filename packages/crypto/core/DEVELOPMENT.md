@@ -37,10 +37,6 @@ Add the primitive to `bittery-crypto-core`, then expose it from
 `crates/bittery-crypto-api/src/lib.rs` using UniFFI records, errors, objects, and asynchronous
 exports.
 
-If every client needs the operation, update `packages/crypto/port/src/crypto-port.ts` and the
-shared marshalling in `packages/crypto/port/src/uniffi-bindings.ts`. The compiler-enforced
-forwarded-member lists in the WASM and WASM-worker adapters must also include the new member.
-
 Regenerate all bindings after changing the exported surface:
 
 ```bash

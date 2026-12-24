@@ -4,7 +4,7 @@ Bittery is a zero-knowledge, end-to-end-encrypted password manager that runs on 
 
 ## Language
 
-For storage *design* context — tiers, ports, and the invariants behind where a value lives — read `packages/storage/CONTEXT.md`. For the crypto seam, opaque key lifetime and adapter-conformance limits, read `packages/crypto/port/CONTEXT.md`. This file names things; those explain the machinery.
+How the Runtime stores and protects things is in `packages/client-runtime/CONTEXT.md`. This file names things; that one explains the machinery.
 
 ### Identity
 
@@ -194,7 +194,7 @@ The periodic requirement to type the master password even where biometric unlock
 _Avoid_: reauth, password check
 
 **Session-bound**:
-A stored value that dies when the app session does. Contrast device-bound, which survives a restart. See `packages/storage/CONTEXT.md` for which values are which and why.
+A stored value that dies when the app session does. Contrast device-bound, which survives a restart.
 _Avoid_: ephemeral, temporary
 
 **Device-bound**:

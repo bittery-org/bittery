@@ -2,9 +2,8 @@
 
 Zero-knowledge password manager: a Rust Server with Web, Desktop and Extension clients. Native mobile
 apps follow.
-Client behaviour is moving into one shared Rust Runtime, `packages/client-runtime`. The TypeScript
-owners in `packages/core`, `packages/storage` and `packages/sync` stay live for clients that have not
-moved yet; new code does not copy their patterns.
+Client behaviour lives once, in the shared Rust Runtime `packages/client-runtime`. The clients are its
+hosts.
 
 - `CONTEXT.md`: product vocabulary for code, UI copy and docs.
 - `docs/adr/`: settled decisions. If a change conflicts with one, say so and amend the ADR first.

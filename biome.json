@@ -65,13 +65,8 @@
 					"level": "error",
 					"options": {
 						"paths": {
-							"@bittery/core/hooks/auth": "Removed alias. Import from \"@bittery/core/services/auth-service\" instead.",
-							"@bittery/core/hooks/utils": "Removed barrel over compatibility wrappers. Import the underlying service from \"@bittery/core/services/*\" instead.",
-							"@bittery/core/hooks/services": "Removed forwarder. Import the underlying service from \"@bittery/core/services/*\" instead.",
-							"@bittery/core/types": "Removed cross-package alias. Import from \"@bittery/types\" instead.",
-							"@bittery/core/core-context": "Removed subpath export. Import from the \"@bittery/core\" root entry instead.",
 							"@bittery/api-contract/src/generated/schema": "Import server types from @bittery/api-contract's public exports, never the generated schema directly.",
-							"@bittery/crypto-wasm": "Only @bittery/crypto-port may import generated crypto bindings."
+							"@bittery/crypto-wasm": "Only a Worker of the Runtime loads the crypto bindings, from @bittery/crypto-wasm/runtime."
 						},
 						"patterns": [
 							{
@@ -83,7 +78,7 @@
 									"@bittery/crypto-wasm/**",
 									"!@bittery/crypto-wasm/runtime"
 								],
-								"message": "Only @bittery/crypto-port may import generated crypto bindings."
+								"message": "Only a Worker of the Runtime loads the crypto bindings, from @bittery/crypto-wasm/runtime."
 							}
 						]
 					}
@@ -134,16 +129,6 @@
 		},
 		{
 			"includes": ["apps/extension/src/background/desktop-protocol.ts"],
-			"linter": {
-				"rules": {
-					"style": {
-						"noRestrictedImports": "off"
-					}
-				}
-			}
-		},
-		{
-			"includes": ["packages/crypto/port/**"],
 			"linter": {
 				"rules": {
 					"style": {

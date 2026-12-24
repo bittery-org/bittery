@@ -10,7 +10,6 @@ import {
 	signUp,
 	type TestUser,
 	test,
-	vaultsOpenedByTypeScript,
 } from "../fixtures/auth";
 import { mailOutboxNow, waitForCode } from "../fixtures/mail-outbox";
 import { uiText } from "../fixtures/messages";
@@ -216,7 +215,6 @@ test.describe("recovery", () => {
 			"/vaults",
 			page.getByTestId("vault-nav-link").first(),
 		);
-		expect(await vaultsOpenedByTypeScript(page, recoveredUser)).toBe(1);
 	});
 
 	test("the previous password no longer signs in", async ({ page }) => {

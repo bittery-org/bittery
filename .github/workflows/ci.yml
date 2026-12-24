@@ -740,9 +740,7 @@ jobs:
   # dispatch, and release/v* PRs - because it builds the server from source and
   # boots two dev servers, which is not ordinary-PR cost.
   #
-  # Single job, no sharding: playwright.config.ts pins `workers: 1` because
-  # Chromium loads one unpacked extension per browser context and the specs
-  # share a save-prompt surface.
+  # Single job, no sharding: the cases use one browser with one Account, one after the other.
   extension-e2e-run:
     if: >-
       github.event_name == 'schedule' ||
@@ -809,11 +807,6 @@ jobs:
 
       - name: Migrate database
         run: cargo run --manifest-path apps/server/Cargo.toml --bin migrate
-
-      # Chromium loads the unpacked extension from apps/extension/dist, so the
-      # build has to exist before Playwright launches.
-      - name: Build extension
-        run: pnpm --filter extension run build:release
 
       - name: Install Chromium
         run: pnpm --filter extension exec playwright install --with-deps chromium
