@@ -448,6 +448,12 @@ test("a login goes from the window only into the page that somebody means", asyn
 		await expect.poll(typed).toEqual(["4471 0082", "never-shown"]);
 		await expect.poll(text).toBe("");
 
+		// The page shows its form only after the window has opened.
+		await openOver("leine-bank.example", "late-login");
+		await click("Fill in");
+		await expect.poll(typed).toEqual(["4471 0082", "never-shown"]);
+		await expect.poll(text).toBe("");
+
 		await openOver("leine-bank-service.example", "login");
 		await expect.poll(text).toContain("this may be a fake");
 		expect(await text()).toContain("leine-bank-service.example");

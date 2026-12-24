@@ -157,7 +157,11 @@ export async function openWebsite(): Promise<Website> {
 				? `<iframe src="/" width="400"></iframe>`
 				: pathname === "/login"
 					? LOGIN
-					: PAGE,
+					: pathname === "/late-login"
+						? `<div id="here"></div><template>${LOGIN}</template><script>setTimeout(() => {
+	document.getElementById("here").append(document.querySelector("template").content);
+}, 1500)</script>`
+						: PAGE,
 		);
 	}).listen(0, "localhost");
 	await new Promise((resolve) => server.once("listening", resolve));

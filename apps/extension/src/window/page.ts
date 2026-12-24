@@ -20,6 +20,8 @@ export interface PageBelow {
 	found: LoginsForPage;
 }
 
+const LOOK_AGAIN_MS = 400;
+
 /** `null` over a page that is no website, and until Core has answered. */
 export function usePageBelow(items: unknown): PageBelow | null {
 	const runtime = useRuntimeClient();
@@ -34,12 +36,17 @@ export function usePageBelow(items: unknown): PageBelow | null {
 			});
 			const { id: tabId, url: address } = tab ?? {};
 			if (!tabId || !address || !/^https?:/.test(address)) return;
-			const [found, hasFields] = await Promise.all([
-				runtime.findLogins(address),
-				askPage(tabId, LOOK_FOR_FIELDS),
-			]);
+			const found = await runtime.findLogins(address);
 			const { host } = new URL(address);
-			if (isCurrent) setPage({ tabId, address, host, found, hasFields });
+			let hasFields = false;
+			// The page may still load, or show its form later.
+			for (let isFirst = true; isCurrent; isFirst = false) {
+				hasFields = await askPage(tabId, LOOK_FOR_FIELDS);
+				if (isCurrent && (isFirst || hasFields))
+					setPage({ tabId, address, host, found, hasFields });
+				if (hasFields) return;
+				await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS));
+			}
 		})().catch(() => {});
 		return () => {
 			isCurrent = false;
