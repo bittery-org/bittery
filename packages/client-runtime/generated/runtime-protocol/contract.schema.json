@@ -3348,7 +3348,7 @@
       ]
     },
     "NewPasswordStrength": {
-      "description": "How good a password is that Bittery made. It follows from the recipe and says nothing about a typed\none.",
+      "description": "How good a password is. For one that Bittery made it follows from the recipe.",
       "type": "string",
       "enum": [
         "weak",

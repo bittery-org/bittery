@@ -1,4 +1,7 @@
-/** How good a password is. */
+/**
+ * How good a password is, for the Web and Desktop. The native apps ask `password_rating.rs` in Core:
+ * whoever changes one of them changes the other one too.
+ */
 
 import zxcvbn from "zxcvbn";
 

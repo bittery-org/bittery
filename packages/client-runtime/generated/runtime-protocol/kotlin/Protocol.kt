@@ -675,6 +675,25 @@ data class LocalDataAccount(
 }
 
 @Serializable
+data class NewPassword(
+	val password: String,
+	val recipe: PasswordRecipe,
+	val strength: NewPasswordStrength,
+) {
+	override fun toString() = "NewPassword"
+}
+
+@Serializable
+enum class NewPasswordStrength {
+	@SerialName("weak")
+	Weak,
+	@SerialName("fair")
+	Fair,
+	@SerialName("strong")
+	Strong,
+}
+
+@Serializable
 sealed interface ObservationRequest {
 	@Serializable
 	@SerialName("itemList")
@@ -773,6 +792,28 @@ data class PasswordHistoryEntry(
 	val password: String,
 ) {
 	override fun toString() = "PasswordHistoryEntry"
+}
+
+@Serializable
+sealed interface PasswordRecipe {
+	@Serializable
+	@SerialName("characters")
+	data class Characters(
+		val digits: Boolean,
+		val length: Int,
+		val symbols: Boolean,
+	) : PasswordRecipe {
+		override fun toString() = "Characters"
+	}
+
+	@Serializable
+	@SerialName("words")
+	data class Words(
+		val count: Int,
+		val language: WordLanguage,
+	) : PasswordRecipe {
+		override fun toString() = "Words"
+	}
 }
 
 @Serializable
@@ -1001,6 +1042,22 @@ sealed interface RuntimeProjection {
 
 @Serializable
 sealed interface RuntimeRequest {
+	@Serializable
+	@SerialName("makePassword")
+	data class MakePassword(
+		val recipe: PasswordRecipe,
+	) : RuntimeRequest {
+		override fun toString() = "MakePassword"
+	}
+
+	@Serializable
+	@SerialName("ratePassword")
+	data class RatePassword(
+		val password: String,
+	) : RuntimeRequest {
+		override fun toString() = "RatePassword"
+	}
+
 	@Serializable
 	@SerialName("readEmergencyKit")
 	data class ReadEmergencyKit(
@@ -1232,16 +1289,49 @@ sealed interface RuntimeRequest {
 	) : RuntimeRequest {
 		override fun toString() = "ItemTotp"
 	}
+
+	@Serializable
+	@SerialName("itemTotpKey")
+	data class ItemTotpKey(
+		val accountId: String,
+		val itemId: String,
+	) : RuntimeRequest {
+		override fun toString() = "ItemTotpKey"
+	}
 }
 
 @Serializable
 sealed interface RuntimeResponse {
+	@Serializable
+	@SerialName("passwordMade")
+	data class PasswordMade(
+		val made: NewPassword,
+	) : RuntimeResponse {
+		override fun toString() = "PasswordMade"
+	}
+
+	@Serializable
+	@SerialName("passwordRated")
+	data class PasswordRated(
+		val strength: NewPasswordStrength,
+	) : RuntimeResponse {
+		override fun toString() = "PasswordRated"
+	}
+
 	@Serializable
 	@SerialName("itemTotp")
 	data class ItemTotp(
 		val code: String,
 	) : RuntimeResponse {
 		override fun toString() = "ItemTotp"
+	}
+
+	@Serializable
+	@SerialName("itemTotpKey")
+	data class ItemTotpKey(
+		val key: String,
+	) : RuntimeResponse {
+		override fun toString() = "ItemTotpKey"
 	}
 
 	@Serializable
@@ -1606,4 +1696,12 @@ enum class VaultProjectionType {
 	Personal,
 	@SerialName("team")
 	Team,
+}
+
+@Serializable
+enum class WordLanguage {
+	@SerialName("en")
+	En,
+	@SerialName("de")
+	De,
 }

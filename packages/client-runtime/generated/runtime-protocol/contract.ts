@@ -442,8 +442,7 @@ export type InvitationStatus = ("pending" | "accepted" | "declined" | "expired")
 export type VaultRole = ("owner" | "admin" | "member" | "read-only")
 export type WordLanguage = ("en" | "de")
 /**
- * How good a password is that Bittery made. It follows from the recipe and says nothing about a typed
- * one.
+ * How good a password is. For one that Bittery made it follows from the recipe.
  */
 export type NewPasswordStrength = ("weak" | "fair" | "strong")
 export type TeamMemberShareLinkStatus = ("active" | "expired" | "exhausted" | "revoked")

@@ -8,8 +8,11 @@ description = "Shared Bittery client Runtime and Replica policy"
 [features]
 default = []
 # Everything the generator binaries need. One feature, so all of them share one build.
-generators = ["dep:schemars", "bittery-crypto-core/contract-schema"]
+generators = ["dep:schemars", "bittery-crypto-core/contract-schema", "mobile"]
 binding-test-harness = []
+# What only the native apps ask for. The Web and Desktop have it in TypeScript, and in the WASM the word
+# lists for the password rating would weigh 600 KB.
+mobile = ["dep:zxcvbn"]
 
 [dependencies]
 async-trait.workspace = true
@@ -31,6 +34,7 @@ unicode-normalization = "0.1"
 unicode-security = "0.1"
 url.workspace = true
 zeroize.workspace = true
+zxcvbn = { version = "3.1.2", default-features = false, optional = true }
 
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
 js-sys = "0.3"
