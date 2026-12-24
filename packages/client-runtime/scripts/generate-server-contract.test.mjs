@@ -35,7 +35,7 @@ test("generation is deterministic and contains only the recursive allowlist", as
 			.join("");
 		assert.match(first, new RegExp(`(?:struct|enum|type) ${rustName}`));
 	}
-	assert.doesNotMatch(first, /struct ApiMetadata\b/);
+	assert.doesNotMatch(first, /struct PublicShareInfoResponse\b/);
 	assert.doesNotMatch(first, /derive\([^)]*Debug[^)]*\)\]\npub struct/);
 	for (const name of ["ErrorCode", "InvitationStatus"]) {
 		assert.match(
