@@ -18,7 +18,7 @@ pub(crate) enum RowKind {
     Vault,
     Item,
     Operation,
-    LastUsed,
+    DeviceNotes,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -185,8 +185,8 @@ pub(super) fn difference(
     compare(RowKind::Item, &before.items, &after.items, &mut commit)?;
     let operations = (&before.operations, &after.operations);
     compare(RowKind::Operation, operations.0, operations.1, &mut commit)?;
-    let last_used = (&before.last_used, &after.last_used);
-    compare(RowKind::LastUsed, last_used.0, last_used.1, &mut commit)?;
+    let notes = (&before.device_notes, &after.device_notes);
+    compare(RowKind::DeviceNotes, notes.0, notes.1, &mut commit)?;
     Ok(commit)
 }
 
@@ -255,7 +255,7 @@ pub(super) fn read_rows(state: &mut AccountState, rows: &[StoredRow]) -> Vec<Row
         RowKind::Vault => read(&mut state.vaults, row, |vault| &vault.id),
         RowKind::Item => read(&mut state.items, row, |item| &item.id),
         RowKind::Operation => read(&mut state.operations, row, |work| &work.operation_id),
-        RowKind::LastUsed => read(&mut state.last_used, row, |used| &used.vault_id),
+        RowKind::DeviceNotes => read(&mut state.device_notes, row, |notes| &notes.vault_id),
     });
     let keys = unreadable.map(|row| RowKey {
         kind: row.kind,

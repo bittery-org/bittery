@@ -6,7 +6,7 @@ use crate::{
     replica::{
         AuthorityVaultRecord, AuthorityVaultRole, AuthorityVaultType, OperationRecord, VaultMember,
     },
-    AccountStatus, ItemsProjection, ItemsUpdate, LastUsed, RuntimeStatusProjection,
+    AccountStatus, FormerMember, ItemsProjection, ItemsUpdate, LastUsed, RuntimeStatusProjection,
     VaultMemberProjection, VaultProjection, VaultProjectionRole, VaultProjectionType,
     WritableVaultCatalogProjection, WritableVaultProjection,
 };
@@ -17,7 +17,7 @@ type VaultsOf = (AccountId, Arc<ShownVaults>);
 #[derive(Default)]
 pub(super) struct SeenParts {
     vaults: Vec<VaultsOf>,
-    items: Option<(u64, Arc<LastUsed>)>,
+    items: Option<(u64, Arc<LastUsed>, Arc<Vec<FormerMember>>)>,
 }
 
 impl SeenParts {
@@ -41,7 +41,10 @@ pub(super) fn is_empty_update(projection: &RuntimeProjection) -> bool {
     let RuntimeProjection::ItemsUpdate(update) = projection else {
         return false;
     };
-    update.items.is_none() && update.vaults.is_none() && update.last_used.is_none()
+    update.items.is_none()
+        && update.vaults.is_none()
+        && update.last_used.is_none()
+        && update.former_members.is_none()
 }
 
 impl Runtime {
@@ -118,13 +121,16 @@ impl Runtime {
         let is_behind = !Arc::ptr_eq(&vaults, &shown.vaults);
         let is_known = seen.items.is_some() && !is_behind;
         let has_new_vaults = seen.take_over(vec![(account_id.clone(), vaults.clone())]);
-        let before = seen
-            .items
-            .replace((shown.items_number, shown.last_used.clone()));
+        let before = seen.items.replace((
+            shown.items_number,
+            shown.last_used.clone(),
+            shown.former_members.clone(),
+        ));
         if is_known {
             let before = before.expect("it was seen");
             let has_new_items = before.0 != shown.items_number;
             let has_new_times = !Arc::ptr_eq(&before.1, &shown.last_used);
+            let has_new_lists = !Arc::ptr_eq(&before.2, &shown.former_members);
             return Ok(RuntimeProjection::ItemsUpdate(ItemsUpdate {
                 account_id,
                 replica_revision,
@@ -134,6 +140,7 @@ impl Runtime {
                 next_vault_color: has_new_vaults.then(|| vaults.next_color(&state)),
                 vaults: has_new_vaults.then(|| vaults.list.clone()),
                 last_used: has_new_times.then(|| LastUsed::clone(&shown.last_used)),
+                former_members: has_new_lists.then(|| shown.former_members.to_vec()),
             }));
         }
         if is_behind {
@@ -156,6 +163,12 @@ impl Runtime {
             next_vault_color: vaults.next_color(&state),
             vaults: vaults.list.clone(),
             last_used,
+            // They compare Items of several Vaults, so while one is going there are none.
+            former_members: if is_behind {
+                Vec::new()
+            } else {
+                shown.former_members.to_vec()
+            },
             items,
         }))
     }

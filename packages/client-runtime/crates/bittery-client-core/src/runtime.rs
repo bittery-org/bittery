@@ -12,10 +12,12 @@ mod create_share;
 mod create_vault;
 mod credential_change;
 mod current_user;
+mod device_notes;
 mod device_sessions;
 mod export;
 mod failure;
 mod foreground_server;
+mod former_members;
 mod give_access;
 mod hints;
 mod import;
@@ -24,7 +26,6 @@ mod install;
 mod invitations;
 mod item_content;
 mod known_keys;
-mod last_used;
 mod local_access;
 mod local_data;
 mod lock;
@@ -73,7 +74,11 @@ mod create_vault_tests;
 #[cfg(test)]
 mod current_user_tests;
 #[cfg(test)]
+mod device_notes_tests;
+#[cfg(test)]
 mod device_sessions_tests;
+#[cfg(test)]
+mod former_members_tests;
 #[cfg(test)]
 mod give_access_tests;
 #[cfg(test)]
@@ -82,8 +87,6 @@ mod import_tests;
 mod invitation_tests;
 #[cfg(test)]
 mod item_move_tests;
-#[cfg(test)]
-mod last_used_tests;
 #[cfg(test)]
 mod my_invitation_tests;
 #[cfg(test)]
@@ -581,6 +584,14 @@ impl Runtime {
                 account_id,
                 vault_id,
             } => self.note_vault_opened(account_id, &vault_id).await,
+            Request::NotePasswordHandled {
+                account_id,
+                item_id,
+                is_handled,
+            } => {
+                self.note_password_handled(account_id, &item_id, is_handled)
+                    .await
+            }
             Request::FindPasskeys {
                 origin,
                 rp_id,
@@ -733,6 +744,13 @@ impl Runtime {
                 vaults,
             } => {
                 self.give_access(account_id, user_ids, vaults, cancelled())
+                    .await
+            }
+            Request::HideFormerMember {
+                account_id,
+                user_id,
+            } => {
+                self.hide_former_member(account_id, user_id, cancelled())
                     .await
             }
             Request::ReadKeyWords {

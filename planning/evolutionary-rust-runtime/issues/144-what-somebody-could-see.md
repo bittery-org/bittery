@@ -6,6 +6,11 @@ Server: done. In `bootstrapSync` each Vault carries `formerMembers` (User, name 
 those who do not manage it) and each Item `inVaultSince`, also in `getItemAuthority`. "Hide" is `hideFormerVaultMember`
 (`DELETE /vaults/{vaultId}/former-members/{userId}`). An entry stays until somebody hides it; that of a deleted Account
 goes a year after the access ended.
+Core: done. The `Items` observation has `formerMembers`, the one who left last first: name, the Vaults with the time,
+`passwords` with `itemId` and `sameAs`, and `handled`, the number that is done. `useRuntimeItemsView()` gives the Items
+themselves. `notePasswordHandled` ticks a password off here, or takes that back; `hideFormerMember` ends the note in all
+Vaults. The page and its browser test are missing. An Item that is moved to another Vault afterwards leaves the list,
+because nothing says any more that it was in the first one.
 
 After Paula leaves, the passwords she could read are still valid. Bittery says which ones they are, the important ones
 first, and the list gets shorter with every password that is changed. Other password managers advise the same: change

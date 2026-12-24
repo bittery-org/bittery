@@ -321,7 +321,7 @@ impl Runtime {
                 let operation =
                     self.prepare_existing_item_operation(state, keys, &item_id, intent, now)?;
                 if operation.kind == OperationKind::MoveItem {
-                    last_used::follow_item(state, keys, &item_id, operation.vault_id());
+                    device_notes::follow_item(state, keys, &item_id, operation.vault_id());
                 }
                 let rejected = operation.rejected;
                 Ok((operation, rejected))
@@ -804,6 +804,7 @@ fn item_of_the_form(
         last_modified_by: String::new(),
         created_at: accepted_at.to_owned(),
         updated_at: accepted_at.to_owned(),
+        in_vault_since: accepted_at.to_owned(),
         deleted_at: None,
         attachments: Vec::new(),
     }

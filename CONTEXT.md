@@ -227,6 +227,10 @@ _Avoid_: collaborator, participant, user
 A Member ceasing to belong to a Team, either by leaving voluntarily or by being removed by an authorised Member. Access ends at once; the Vaults they shared are then due for Key rotation.
 _Avoid_: removal (when the departure is voluntary), leave (when the departure is administrative), membership change
 
+**Former member**:
+Somebody who lost access to a shared vault. Whoever manages it sees which passwords they could see and that still count, until each is changed or ticked off. "Could see", never "knew": nobody learns what they looked at or copied.
+_Avoid_: ex-member, leaver
+
 **Role**:
 The permission level a member holds. A team role is owner, admin or member; a vault role adds read-only. The two are separate — a team admin is not automatically in a vault. Every vault has exactly one owner. When the owner leaves the team, the remaining member with the highest role takes the vault over, and a vault nobody else is in leaves with its owner as a personal vault.
 _Avoid_: permission, access level, tier

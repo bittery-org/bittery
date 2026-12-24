@@ -519,6 +519,11 @@ export interface RuntimeClient {
 		>,
 		options?: RuntimeCallOptions,
 	): Promise<void>;
+	/** Nobody who manages these Vaults sees any more what this former Member could see. */
+	hideFormerMember(
+		input: Omit<Extract<RuntimeRequest, { type: "hideFormerMember" }>, "type">,
+		options?: RuntimeCallOptions,
+	): Promise<void>;
 	/** The words of a person of the Team, or without a User the own ones. They are only shown. */
 	readKeyWords(
 		input: Omit<Extract<RuntimeRequest, { type: "readKeyWords" }>, "type">,
@@ -895,6 +900,12 @@ export interface RuntimeClient {
 	): Promise<CreatedPasskey | null>;
 	/** Somebody opened a Vault. */
 	noteVaultOpened(accountId: string, vaultId: string): Promise<void>;
+	/** Ticks off a password that a former Member could see. Only this Device remembers it. */
+	notePasswordHandled(
+		accountId: string,
+		itemId: string,
+		isHandled: boolean,
+	): Promise<void>;
 	trashItem(
 		input: TrashItemInput,
 		options?: RuntimeCallOptions,
@@ -1085,6 +1096,13 @@ export function createRuntimeClient(
 			await call(
 				{ type: "dismissWaitingVault", ...input },
 				"waitingVaultDismissed",
+				options,
+			);
+		},
+		hideFormerMember: async (input, options) => {
+			await call(
+				{ type: "hideFormerMember", ...input },
+				"formerMemberHidden",
 				options,
 			);
 		},
@@ -1584,7 +1602,7 @@ export function createRuntimeClient(
 		async noteItemUsed(accountId, itemId) {
 			await call(
 				{ type: "noteItemUsed", accountId, itemId },
-				"useNoted",
+				"noted",
 				undefined,
 			);
 		},
@@ -1623,7 +1641,14 @@ export function createRuntimeClient(
 		async noteVaultOpened(accountId, vaultId) {
 			await call(
 				{ type: "noteVaultOpened", accountId, vaultId },
-				"useNoted",
+				"noted",
+				undefined,
+			);
+		},
+		async notePasswordHandled(accountId, itemId, isHandled) {
+			await call(
+				{ type: "notePasswordHandled", accountId, itemId, isHandled },
+				"noted",
 				undefined,
 			);
 		},

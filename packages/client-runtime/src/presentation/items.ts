@@ -6,6 +6,7 @@ import type {
 } from "@bittery/types/item-data";
 import type {
 	EditableItemDraft,
+	FormerMember,
 	ItemsProjection,
 	PublicItemDraft,
 	RuntimeErrorCode,
@@ -69,6 +70,8 @@ export interface RuntimeItemsView {
 	readonly unreadable: readonly UnreadableItem[];
 	/** Changes that the Server refused, until the person has decided about them. */
 	readonly unsaved: readonly UnsavedChange[];
+	/** Who could see passwords that still count. The one who left last comes first. */
+	readonly formerMembers: readonly RuntimeFormerMember[];
 	/** The Account these Items belong to, as the Runtime itself names it. */
 	readonly accountId: string | null;
 	/**
@@ -88,11 +91,38 @@ const NOTHING = {
 	trashedItems: NO_ITEMS,
 	unreadable: [],
 	unsaved: [],
+	formerMembers: [],
 	accountId: null,
 	vaults: NO_VAULTS,
 	nextVaultColor: null,
 	code: null,
 } satisfies Omit<RuntimeItemsView, "state">;
+
+/** Somebody who lost access to Vaults that this person manages, with the Items to change. */
+export interface RuntimeFormerMember extends Omit<FormerMember, "passwords"> {
+	readonly passwords: readonly {
+		readonly item: RuntimeListItem;
+		/** The person could not see `item`, but this one, which had the same password. */
+		readonly sameAs: RuntimeListItem | null;
+	}[];
+}
+
+function formerMembers(
+	people: readonly FormerMember[],
+	items: readonly RuntimeListItem[],
+): readonly RuntimeFormerMember[] {
+	if (people.length === 0) return [];
+	const byId = new Map(items.map((item) => [item.id, item]));
+	return people.map((person) => ({
+		...person,
+		passwords: person.passwords.flatMap(({ itemId, sameAs }) => {
+			const item = byId.get(itemId);
+			return item
+				? [{ item, sameAs: (sameAs && byId.get(sameAs)) || null }]
+				: [];
+		}),
+	}));
+}
 
 /**
  * Folds the Device session and the Items observation into one answer.
@@ -119,6 +149,7 @@ export function deriveRuntimeItemsView(
 			trashedItems: saved.filter((item) => item.deletedAt != null),
 			unreadable: items.value.unreadable ?? [],
 			unsaved: items.value.unsaved ?? [],
+			formerMembers: formerMembers(items.value.formerMembers ?? [], saved),
 			accountId: items.value.accountId,
 			vaults: mapRuntimeVaults(items.value),
 			nextVaultColor: items.value.nextVaultColor,

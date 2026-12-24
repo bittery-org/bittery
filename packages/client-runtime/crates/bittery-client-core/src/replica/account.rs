@@ -35,7 +35,7 @@ pub(crate) struct AccountState {
     /// Vault that comes back is compared with what it was.
     pub known_keys: BTreeMap<String, KnownKey>,
     /// By Vault, so that a Vault that goes takes its part along, also while the Account is locked.
-    pub last_used: BTreeMap<String, Arc<LastUsedRecord>>,
+    pub device_notes: BTreeMap<String, Arc<DeviceNotesRecord>>,
     pub vaults: BTreeMap<String, Arc<AuthorityVaultRecord>>,
     pub items: BTreeMap<String, Arc<AuthorityItemRecord>>,
     pub operations: BTreeMap<String, Arc<OperationRecord>>,
@@ -112,6 +112,17 @@ pub(crate) struct AuthorityVaultRecord {
     pub key_rotation_due: bool,
     /// Everybody who can open it, in the order they joined. Empty until the Server has named them.
     pub members: Vec<VaultMember>,
+    /// Who lost access to it, for those who manage it. Everybody else gets nobody.
+    pub former_members: Vec<FormerMemberRecord>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct FormerMemberRecord {
+    pub user_id: String,
+    /// The name at the time when the access ended.
+    pub name: String,
+    pub access_ended_at: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -197,15 +208,17 @@ pub(crate) struct AuthorityItemRecord {
     pub last_modified_by: String,
     pub created_at: String,
     pub updated_at: String,
+    /// A Move begins it again.
+    pub in_vault_since: String,
     pub deleted_at: Option<String>,
     pub attachments: Vec<AuthorityAttachmentRecord>,
 }
 
-/// When this person used a Vault and its Items on this Device, sealed under the master unlock key. It
-/// is never sent.
+/// What this person noted about a Vault and its Items on this Device, sealed under the master unlock
+/// key. It is never sent.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct LastUsedRecord {
+pub(crate) struct DeviceNotesRecord {
     pub vault_id: String,
     pub sealed: String,
 }
@@ -225,7 +238,7 @@ impl AccountState {
             lost_changes: 0,
             applied: Vec::new(),
             known_keys: BTreeMap::new(),
-            last_used: BTreeMap::new(),
+            device_notes: BTreeMap::new(),
             vaults: BTreeMap::new(),
             items: BTreeMap::new(),
             operations: BTreeMap::new(),
@@ -298,6 +311,7 @@ impl AccountState {
             last_modified_by: self.user_id.clone(),
             created_at: overlay.created_at.clone(),
             updated_at: overlay.updated_at.clone(),
+            in_vault_since: overlay.created_at.clone(),
             deleted_at: overlay.deleted_at.clone(),
             attachments: overlay.attachments.clone(),
         };
@@ -522,7 +536,7 @@ impl AccountState {
         self.items = shared(items, &self.items, |item| &item.id);
         self.items
             .retain(|_, item| self.vaults.contains_key(&item.vault_id));
-        self.last_used
+        self.device_notes
             .retain(|vault_id, _| self.vaults.contains_key(vault_id));
         for vault in self.vaults.values().cloned().collect::<Vec<_>>() {
             self.remember(&vault);
@@ -538,7 +552,7 @@ impl AccountState {
         self.travel_policy = Some(policy);
         let hidden = self.hidden_vault_ids().to_vec();
         self.vaults.retain(|id, _| !hidden.contains(id));
-        self.last_used.retain(|id, _| !hidden.contains(id));
+        self.device_notes.retain(|id, _| !hidden.contains(id));
         self.items
             .retain(|_, item| !hidden.contains(&item.vault_id));
         for operation in self.operations.values_mut() {

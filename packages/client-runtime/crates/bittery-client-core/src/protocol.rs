@@ -95,6 +95,12 @@ pub enum RuntimeRequest {
         vault_id: String,
         user_id: String,
     },
+    /// Nobody who manages these Vaults sees any more what this former Member could see.
+    HideFormerMember {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        user_id: String,
+    },
     /// Eight words for the key that this Device uses for a person of the Team, or without `user_id` for
     /// the own one. They are only shown.
     ReadKeyWords {
@@ -636,6 +642,14 @@ pub enum RuntimeRequest {
         account_id: AccountId,
         vault_id: String,
     },
+    /// Ticks off a password that a former Member could see, or takes that back. Only this Device
+    /// remembers it. When somebody else leaves later, the password is on their list again.
+    NotePasswordHandled {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        item_id: String,
+        is_handled: bool,
+    },
     TrashItem {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
@@ -789,6 +803,7 @@ impl fmt::Debug for RuntimeRequest {
                 .finish(),
             Self::GiveAccess { account_id, .. }
             | Self::DismissWaitingVault { account_id, .. }
+            | Self::HideFormerMember { account_id, .. }
             | Self::ReadKeyWords { account_id, .. } => formatter
                 .debug_struct("GiveAccess")
                 .field("account_id", account_id)
@@ -1081,6 +1096,9 @@ impl fmt::Debug for RuntimeRequest {
             | Self::CreatePasskey { .. } => formatter.write_str("Passkeys([redacted])"),
             Self::NoteItemUsed { .. } => formatter.write_str("NoteItemUsed([redacted])"),
             Self::NoteVaultOpened { .. } => formatter.write_str("NoteVaultOpened([redacted])"),
+            Self::NotePasswordHandled { .. } => {
+                formatter.write_str("NotePasswordHandled([redacted])")
+            }
             Self::TrashItem {
                 account_id,
                 item_id,
@@ -1206,6 +1224,7 @@ impl RuntimeRequest {
         match self {
             Self::GiveAccess { account_id, .. }
             | Self::DismissWaitingVault { account_id, .. }
+            | Self::HideFormerMember { account_id, .. }
             | Self::ReadKeyWords { account_id, .. } => Some(account_id),
             Self::LeaveTeam { account_id, .. }
             | Self::RemoveTeamMember { account_id, .. }
@@ -1292,6 +1311,7 @@ impl RuntimeRequest {
             | Self::SetItemFavorite { account_id, .. }
             | Self::NoteItemUsed { account_id, .. }
             | Self::NoteVaultOpened { account_id, .. }
+            | Self::NotePasswordHandled { account_id, .. }
             | Self::TrashItem { account_id, .. }
             | Self::RestoreItem { account_id, .. }
             | Self::MoveItem { account_id, .. }
@@ -2188,6 +2208,9 @@ pub enum RuntimeResponse {
     AccessGiven {
         results: Vec<GivenAccess>,
     },
+    FormerMemberHidden {
+        user_id: String,
+    },
     WaitingVaultDismissed {
         vault_id: String,
         user_id: String,
@@ -2539,7 +2562,8 @@ pub enum RuntimeResponse {
         links: Vec<ShareLinkSummary>,
         base_share_url: String,
     },
-    UseNoted,
+    /// This Device remembers it.
+    Noted,
     PasskeyChoices {
         choices: Vec<PasskeyChoice>,
     },
@@ -2907,6 +2931,9 @@ pub struct ItemsProjection {
     /// The colour that a new Vault gets when nobody chooses one: the one that is used least.
     pub next_vault_color: VaultColor,
     pub last_used: LastUsed,
+    /// Who could see passwords that still count. The one who left last comes first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub former_members: Vec<FormerMember>,
 }
 
 /// Any later frame of an `Items` observation. It names only what is different from the frame before:
@@ -2935,6 +2962,47 @@ pub struct ItemsUpdate {
     pub next_vault_color: Option<VaultColor>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_used: Option<LastUsed>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub former_members: Option<Vec<FormerMember>>,
+}
+
+/// Somebody who lost access to Vaults that this person manages. They could see these passwords. Whether
+/// they looked at one or copied it, nobody knows.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FormerMember {
+    pub user_id: String,
+    /// The name at the time when the access ended.
+    pub name: String,
+    /// The last one first.
+    pub vaults: Vec<EndedAccess>,
+    /// What still opens something. A changed password leaves the list by itself.
+    pub passwords: Vec<SeenPassword>,
+    /// How many were changed since then or ticked off.
+    #[cfg_attr(
+        feature = "generators",
+        schemars(schema_with = "team_page::integer_schema")
+    )]
+    pub handled: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct EndedAccess {
+    pub vault_id: String,
+    pub ended_at: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SeenPassword {
+    pub item_id: String,
+    /// The person could not see this Item, but this one, which had the same password.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub same_as: Option<String>,
 }
 
 /// When this person used something on this Device, in the spelling of the other dates. Nobody else
